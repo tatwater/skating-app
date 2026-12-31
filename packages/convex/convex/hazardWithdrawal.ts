@@ -14,7 +14,9 @@
  * or `healing_unsafe` blocks it — the warning is theirs now as much as the author's. No votes, or only
  * others' `fully_healed` / `never_existed`, leave it withdrawable; the author's own votes never count
  * either way. **Another skater's crossing marked on it blocks it too** (founder, 2026-12-30): it says the ridge was
- * there, and it would leave the map with it. A moderator having acted on it does not block it (their verdict stays on the record,
+ * there, and it would leave the map with it. **So does another skater's answer on a crossing its author marked on
+ * it**, whichever answer (D613): the crossing would go too, and their word with it. That's the rule a move of
+ * the ridge has always had (`hazardReshape`). A moderator having acted on it does not block it (their verdict stays on the record,
  * as on any withdrawn content), except a promotion to a permanent feature, which made it the lake's.
  *
  * **Never: a pin joined to others' records** (founder ruling, 2026-11-13). Once a pin is folded
@@ -26,7 +28,13 @@
  * verdict or an open flag holds it (`erasure`).
  */
 
-import { type HoldingAnswer, holdingAnswers, type StaysUp, staysUpLine } from '@skating/core';
+import {
+  type HazardVerdict,
+  type HoldingAnswer,
+  holdingAnswers,
+  type StaysUp,
+  staysUpLine,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
@@ -55,12 +63,15 @@ export const HAZARD_WITHDRAW_REFUSALS = {
 } as const;
 
 /** What holds a hazard up: which reason, and what the other skater said where that's the reason. */
-type HeldUp = { why: StaysUp; said?: HoldingAnswer };
+type HeldUp = { why: StaysUp; said?: HazardVerdict };
 
 /** The refusal of taking it back: the line its page has already, and what they can still do. */
 export function withdrawRefusalWords({ why, said }: HeldUp, type: Doc<'hazards'>['type']): string {
-  if (why !== 'confirmed' && why !== 'crossed') return HAZARD_WITHDRAW_REFUSALS[why];
-  return `${staysUpLine(why, { type, said })} You can still say what you see now.`;
+  if (why === 'feature' || why === 'joined' || why === 'unknown')
+    return HAZARD_WITHDRAW_REFUSALS[why];
+  const line = staysUpLine(why, { type, said });
+  if (why === 'crowded') return `${line} Take some of them back first.`;
+  return `${line} You can still say what you see now.`;
 }
 
 /**
@@ -73,7 +84,16 @@ async function othersSayItIsThere(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
 ): Promise<HoldingAnswer | null> {
-  for (const verdict of holdingAnswers(hazard.type)) {
+  return othersAnswer(ctx, hazard, holdingAnswers(hazard.type));
+}
+
+/** Which of these another skater has given on it, the first there is one of. */
+async function othersAnswer<V extends HazardVerdict>(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  verdicts: readonly V[],
+): Promise<V | null> {
+  for (const verdict of verdicts) {
     const someoneElse = await ctx.db
       .query('hazardConfirmations')
       .withIndex('by_hazard_and_verdict', (q) =>
@@ -84,6 +104,29 @@ async function othersSayItIsThere(
     if (someoneElse) return verdict;
   }
   return null;
+}
+
+/** On a crossing, the one to be warier of first: which of several is told (D3). */
+const CROSSING_ANSWERS: readonly HazardVerdict[] = [
+  'healing_unsafe',
+  'fully_healed',
+  'never_existed',
+  'still_there',
+];
+
+/**
+ * What another skater has answered on a crossing this ridge's author marked on it, or that there are too many
+ * to look at them all: an answer nobody could be told of would leave the map with its crossing. One a
+ * moderator took down is on nobody's map to be answered on.
+ */
+async function othersOnItsCrossings(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<HeldUp | null> {
+  const { crossings, more } = await ownCrossings(ctx, hazard);
+  for (const crossing of crossings) {
+    if (crossing.moderationStatus === 'removed') continue;
+    const said = await othersAnswer(ctx, crossing, CROSSING_ANSWERS);
+    if (said !== null) return { why: 'crossing_answered', said };
+  }
+  return more ? { why: 'crowded' } : null;
 }
 
 type LakePatterns = readonly Doc<'hazardRecurrence'>[];
@@ -152,7 +195,7 @@ async function staysUp(
   const said = await othersSayItIsThere(ctx, hazard);
   if (said !== null) return { why: 'confirmed', said };
   if (await othersCross(ctx, hazard)) return { why: 'crossed' };
-  return null;
+  return othersOnItsCrossings(ctx, hazard);
 }
 
 /**

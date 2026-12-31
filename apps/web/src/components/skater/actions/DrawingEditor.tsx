@@ -21,7 +21,7 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
 import {
   type Box,
-  besidePoint,
+  besidePointOver,
   CROSSING_SNAP_PX,
   canClose,
   type Handle,
@@ -439,6 +439,8 @@ function Handles({
   // Far enough out to be told from the middle, however small the spot is on screen.
   const stoodPx = Math.max(edgePx, SIDE_ROOM_PX[reach] / 2);
   const whole = kind !== 'spot' && points.length >= 2 ? wholeAt(px, projection, reach) : null;
+  /** *Remove point* has the place its handle was in: the handle's back once the point's let go of. */
+  const [wholeUnder, setWholeUnder] = useState(false);
   const chosenAt = chosen === null || !shaped || draft.placing ? undefined : px[chosen];
 
   return (
@@ -463,7 +465,7 @@ function Handles({
         closed={closed}
         tone={tone}
       />
-      {whole !== null && !draft.placing ? (
+      {whole !== null && !draft.placing && !(wholeUnder && chosenAt !== undefined) ? (
         <MapHandle
           kind="move"
           aria-label={kind === 'shore' ? 'Move the whole stretch' : `Move the whole ${kind}`}
@@ -509,7 +511,12 @@ function Handles({
           at={chosenAt}
           reach={reach}
           // Every other handle there is: any of them may be what's wanted next.
-          handles={stands.filter(({ handle }) => keyOf(handle) !== `point:${chosen}`)}
+          handles={stands.filter(
+            ({ handle }) => handle.role !== 'whole' && keyOf(handle) !== `point:${chosen}`,
+          )}
+          // But the one that moves it all, which can wait till this is done with.
+          whole={whole?.at ?? null}
+          onOver={setWholeUnder}
           onRemove={() => {
             edits.remove(chosen);
             setSelected(null);
@@ -540,6 +547,8 @@ function RemovePoint({
   at,
   reach,
   handles,
+  whole,
+  onOver,
   onRemove,
   children,
 }: {
@@ -548,6 +557,9 @@ function RemovePoint({
   at: readonly [number, number];
   reach: 'fine' | 'coarse';
   handles: readonly Pick<Stand, 'xy'>[];
+  whole: readonly [number, number] | null;
+  /** It has the place of the handle for the whole drawing, or hasn't. */
+  onOver: (over: boolean) => void;
   onRemove: () => void;
   children: string;
 }) {
@@ -571,19 +583,21 @@ function RemovePoint({
     setControls((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
   }, [map, projection, x, y]);
   const span = HANDLE_PX[reach];
-  const taken = handles.map(({ xy: [x, y] }) => ({
+  const boxOf = ([x, y]: readonly [number, number]): Box => ({
     left: x - span / 2,
     top: y - span / 2,
     width: span,
     height: span,
-  }));
-  const { left, top } = besidePoint(
+  });
+  const { left, top, over } = besidePointOver(
     at,
     size,
     REMOVE_GAP_PX[reach],
-    [...taken, ...controls],
+    [...handles.map(({ xy }) => boxOf(xy)), ...controls],
+    whole === null ? null : boxOf(whole),
     projection,
   );
+  useLayoutEffect(() => onOver(over), [over, onOver]);
   return (
     <Button
       ref={own}

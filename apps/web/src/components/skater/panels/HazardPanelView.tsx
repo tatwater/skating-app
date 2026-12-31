@@ -18,6 +18,7 @@ import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
+import { useComesIntoView } from '../sheet/useComesIntoView';
 import { type CardPhoto, CardPhotos } from './CardPhotos';
 import { CardHead, CardNote, CardRule, PlaceGlyph, useCardEscape } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
@@ -137,9 +138,12 @@ export function HazardPanelView({
     node.focus({ preventScroll: true });
   }, [action, showVerdicts]);
 
-  // The second confirmation opens with focus on its words, so they're heard before the button.
+  // The second confirmation opens with focus on its words, so they're heard before the button, and whole:
+  // on a phone its two answers were under the bar along the foot. The second of two quick presses isn't one.
+  const confirmBox = useRef<HTMLDivElement>(null);
+  const notYet = useComesIntoView(confirmBox, arming ? 'arming' : null);
   useEffect(() => {
-    if (arming) confirmRef.current?.focus();
+    if (arming) confirmRef.current?.focus({ preventScroll: true });
   }, [arming]);
 
   const where = (
@@ -247,6 +251,7 @@ export function HazardPanelView({
               verdict === 'fully_healed' && arming ? (
                 <div
                   key={verdict}
+                  ref={confirmBox}
                   data-slot="healed-confirm"
                   className="flex flex-col gap-(--space-3) border border-solid border-acc bg-acc-wash px-(--space-3_5) py-(--space-3)"
                 >
@@ -269,6 +274,7 @@ export function HazardPanelView({
                       variant="primary"
                       data-attr="hazard-healed-confirm"
                       disabled={confirming}
+                      onClickCapture={notYet}
                       className="bg-acc text-inv-fg [--dot-opacity:0] lit:bg-acc lit:text-inv-fg lit:[--dot-opacity:0] pressed:bg-acc"
                       onClick={() => {
                         setArming(false);

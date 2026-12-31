@@ -1,5 +1,5 @@
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode, Ref } from 'react';
 import { Collapsible, CollapsibleChevron, CollapsibleContent } from '@/components/kit/collapsible';
 import { InfoTip } from '@/components/kit/info-tip';
 import { cn } from '@/lib/utils';
@@ -150,14 +150,21 @@ export function QuestionBlock({
   onDone,
   extra,
   children,
+  ...box
 }: {
   title: string;
   onDone: () => void;
   extra?: ReactNode;
   children: ReactNode;
+  /** For one that comes into view as it opens (`useComesIntoView`). */
+  ref?: Ref<HTMLDivElement>;
+  onClickCapture?: (e: MouseEvent) => void;
 }) {
   return (
-    <div className="flex flex-col gap-(--space-2_5) border border-solid border-acc bg-acc-wash p-(--space-3_5)">
+    <div
+      {...box}
+      className="flex flex-col gap-(--space-2_5) border border-solid border-acc bg-acc-wash p-(--space-3_5)"
+    >
       <div className="flex items-center gap-(--space-2_5)">
         <span className="text-kick leading-none font-semibold tracking-head text-fg uppercase">
           {title}

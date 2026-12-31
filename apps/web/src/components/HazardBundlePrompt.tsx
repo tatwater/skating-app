@@ -6,6 +6,7 @@ import {
   type HazardTold,
   type HazardType,
   hazardDetailLine,
+  hazardTags,
   hazardTypeLabel,
   type PlaceNamesNear,
   tellHazardsApart,
@@ -14,6 +15,7 @@ import { useQuery } from 'convex/react';
 import { useEffect } from 'react';
 import { useSheet } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
+import { Badge } from './kit/badge';
 import { hazardWhen } from './skater/panels/panelTime';
 import { MapButton } from './skater/sheet/MapButton';
 import { Checkbox } from './ui/checkbox';
@@ -38,6 +40,9 @@ export interface BundleCandidate {
   geometryKind?: HazardShape['geometryKind'];
   geometry?: HazardShape['geometry'];
   radiusMeters?: number;
+  /** What's been said of it since: a crossing it was called dicey on is dicey here too. */
+  healingState?: 'none' | 'healing_unsafe' | 'disputed';
+  provisional?: boolean;
 }
 
 export function HazardBundlePromptView({
@@ -90,7 +95,14 @@ export function HazardBundlePromptView({
           />
           <Label htmlFor={`bundle-${candidate._id}`} className="font-normal text-sm">
             <span className="flex min-w-0 flex-col">
-              <span>{hazardTypeLabel(candidate.type)}</span>
+              <span>
+                {hazardTypeLabel(candidate.type)}
+                {hazardTags(candidate).map((tag) => (
+                  <Badge key={tag} variant="outline" className="ml-(--space-1_5)">
+                    {tag}
+                  </Badge>
+                ))}
+              </span>
               <span className="text-foreground-muted text-xs">
                 {hazardDetailLine(told(candidate._id), hazardWhen(candidate, now))}
               </span>

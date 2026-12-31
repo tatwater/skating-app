@@ -2,10 +2,11 @@ import { api } from '@skating/convex/api';
 import {
   bundledIds,
   earlierAnswerLine,
+  givenAnswerNote,
   type HazardVerdict,
-  haversineMeters,
   hazardAnswers,
   hazardDetailLine,
+  hazardTags,
   hazardTypeLabel,
   type LatLng,
   NO_KNOWN_HAZARDS,
@@ -21,17 +22,16 @@ import {
   toggleBundleOptOut,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
 import { Badge } from '@/components/kit/badge';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
+import { useHeldRead } from '@/lib/useHeldRead';
 import { cn } from '@/lib/utils';
-import { hazardTags } from '../lake/lakeModel';
 import { dayInSentence, hazardSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
-import { middleOf } from './instrumentFeatures';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { SheetHazards } from './SheetHazards';
@@ -40,17 +40,19 @@ import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
 import { tellSheetHazards } from './tellSheetHazards';
 import { useUnfinishedHazard } from './unfinishedHazard';
-import type { SheetHazard } from './useSheetBody';
-
-/** How many of the body's hazards the no-track list offers — nearest to the put-in first (§6 (d)). */
-const NO_TRACK_LIST_MAX = 8;
+import { useAimedElsewhere } from './useAimedElsewhere';
+import { useOfferedHazards } from './useOfferedHazards';
 
 /**
  * *Hazards* (A10 §6), the console's half. Top to bottom: the ones this report has put on the map
  * (`SheetHazards`), *mark one here*, the author's own hazards to bundle (D55, pre-checked), and the tick-through — **you skated past
  * these** when the Report is linked to a track, else **did you see any of these?** over the body's
  * active hazards nearest the chosen put-in. Each answer is one of D52's three verdicts or *didn't
- * look*, and silence is never a vote: only an answer files a confirmation, at Post.
+ * look*, and silence is never a vote: only an answer files a confirmation, at Post. One press gives one, and
+ * the same press takes it back.
+ *
+ * **Its rows never change places under anybody** (D612, core's `offeredHazards`): one press on a row answers
+ * for somebody else's hazard, and *Access* below it is where a launch is chosen.
  *
  * **Marking one is a hand-off, as it is on the phone.** Drawing a hazard needs the real map — the
  * drag, the shore snap, the duplicate nudge — and the console is a full-screen route beside it,
@@ -115,22 +117,32 @@ export function HazardsPanel({
   );
   const given = useMemo(
     (): Record<string, HazardVerdict> =>
-      Object.fromEntries((posted ?? []).map((h) => [h.id, h.verdict])),
+      // One answered about again elsewhere since is an earlier answer here, and not this report's.
+      Object.fromEntries(
+        (posted ?? []).filter((h) => h.againAt === undefined).map((h) => [h.id, h.verdict]),
+      ),
     [posted],
   );
   const verdicts = useMemo(
     (): Record<string, PassedVerdict | HazardVerdict> => ({ ...given, ...answers }),
     [given, answers],
   );
-  const offered = useMemo(() => {
-    const near = offeredHazards(others, passed, anchor);
-    // One answered for from its own question (*Confirm that one*) is shown with its answer, however far
-    // down the list it was, and theirs or not: an answer that goes with the report is never out of sight.
-    const answered = (body?.hazards ?? [])
-      .filter((h) => verdicts[h.id] !== undefined && !near.some((o) => o.hazard.id === h.id))
-      .map((hazard): OfferedHazard => ({ hazard }));
-    return [...answered, ...near];
-  }, [body?.hazards, others, passed, anchor, verdicts]);
+  // Their track says which of these they went past, so the list waits for one that's on its way.
+  const waiting = report.activityId !== undefined && mine === undefined;
+  const rows = useOfferedHazards(`${report.id}:${report.idempotencyKey}:${body?.waterBodyId}`, {
+    open: !sheet.collapsed.hazards,
+    up: (body?.hazards ?? []).map((h) => h.id),
+    hazards: waiting ? [] : others,
+    passed: passed.map((p) => p.hazardId),
+    // One answered for from its own question (*Confirm that one*) is shown with its answer, however far off
+    // it is, and theirs or not: an answer that goes with the report is never out of sight.
+    answered: Object.keys(verdicts),
+    near: anchor,
+  });
+  const offered = rows.flatMap((id) => {
+    const hazard = body?.hazards.find((h) => h.id === id);
+    return hazard ? [{ hazard, passed: passed.find((p) => p.hazardId === id) }] : [];
+  });
 
   // Two of a kind read the same, so each says where it is and is shown on the map, beside or over.
   const { look } = useConsoleMode();
@@ -139,9 +151,13 @@ export function HazardsPanel({
   const now = Date.now();
 
   // What they've said of these before, given anywhere: an answer here is instead of that one.
-  const saidBefore = useQuery(
-    api.hazardAnswers.mine,
-    useSignedInArgs(offered.length > 0 ? { hazardIds: offered.map((o) => o.hazard.id) } : 'skip'),
+  // Held while a row that has come in is asked about, or every line of it would blink out and back.
+  const saidBefore = useHeldRead(
+    useQuery(
+      api.hazardAnswers.mine,
+      useSignedInArgs(offered.length > 0 ? { hazardIds: rows } : 'skip'),
+    ),
+    offered.length === 0,
   );
   const earlier = new Map((saidBefore ?? []).map((m) => [m.hazardId as string, m]));
 
@@ -170,6 +186,8 @@ export function HazardsPanel({
   );
 
   const unfinished = useUnfinishedHazard(body?.waterBodyId);
+  const list = useRef<HTMLDivElement>(null);
+  const aimedElsewhere = useAimedElsewhere(list);
 
   const said = {
     ...sheet,
@@ -241,9 +259,14 @@ export function HazardsPanel({
         />
       ) : null}
       {offered.length > 0 ? (
-        <div className="flex flex-col gap-2.5">
+        <div
+          ref={list}
+          data-slot="offered-hazards"
+          {...aimedElsewhere}
+          className="flex flex-col gap-2.5"
+        >
           <SubLabel tip="Only what you answer is sent. Not answering is not a vote.">
-            {passed.length > 0 ? 'You skated past these' : 'Did you see any of these?'}
+            {offered.every((o) => o.passed) ? 'You skated past these' : 'Did you see any of these?'}
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
@@ -251,7 +274,6 @@ export function HazardsPanel({
             const called = one?.called ?? hazardTypeLabel(hazard.type);
             const before =
               given[hazard.id] === undefined &&
-              verdict === undefined &&
               // This report's own answer isn't an earlier one, and it isn't known yet which it is.
               !(editing && posted === undefined)
                 ? earlier.get(hazard.id)
@@ -266,13 +288,11 @@ export function HazardsPanel({
                 <div className="flex items-start justify-between gap-(--space-3)">
                   <p className="font-semibold text-foreground text-sm">
                     {hazardTypeLabel(hazard.type)}
-                    {hazardTags({ ...hazard, provisional: hazard.provisional === true }).map(
-                      (tag) => (
-                        <Badge key={tag} variant="outline" className="ml-(--space-1_5)">
-                          {tag}
-                        </Badge>
-                      ),
-                    )}
+                    {hazardTags(hazard).map((tag) => (
+                      <Badge key={tag} variant="outline" className="ml-(--space-1_5)">
+                        {tag}
+                      </Badge>
+                    ))}
                     {p ? (
                       <span className="font-normal text-foreground-muted text-xs">
                         {'  '}
@@ -319,11 +339,23 @@ export function HazardsPanel({
                       label={passedVerdictLabel(v, hazard.type)}
                       {...(verdict === v ? { tier: 'solid' as const } : {})}
                       onClick={() =>
-                        dispatch({ type: 'answerPassed', hazardId: hazard.id, verdict: v })
+                        // What the report says already isn't taken back by not saying it again.
+                        verdict !== v || answers[hazard.id] === undefined
+                          ? dispatch({ type: 'answerPassed', hazardId: hazard.id, verdict: v })
+                          : dispatch({ type: 'unanswerPassed', hazardId: hazard.id })
                       }
                     />
                   ))}
                 </div>
+                {/* Under them, so that an answer moves none of what it was pressed among. */}
+                {verdict !== undefined ? (
+                  <p data-slot="answer-given" className="m-0 text-assist text-fg2">
+                    {givenAnswerNote(verdict, {
+                      editing,
+                      posted: answers[hazard.id] === undefined,
+                    })}
+                  </p>
+                ) : null}
               </fieldset>
             );
           })}
@@ -345,31 +377,6 @@ const passable = (given: Readonly<Record<string, HazardVerdict>>) =>
         entry[1] !== 'never_existed',
     ),
   );
-
-interface OfferedHazard {
-  hazard: SheetHazard;
-  passed?: PassedHazard;
-}
-
-/** What to ask about: what the track went past, else the nearest to where they went on. */
-function offeredHazards(
-  others: readonly SheetHazard[],
-  passed: readonly PassedHazard[],
-  anchor: LatLng | undefined,
-): OfferedHazard[] {
-  if (passed.length > 0) {
-    return passed.flatMap((p) => {
-      const hazard = others.find((h) => h.id === p.hazardId);
-      return hazard ? [{ hazard, passed: p }] : [];
-    });
-  }
-  if (!anchor) return others.slice(0, NO_TRACK_LIST_MAX).map((hazard) => ({ hazard }));
-  return [...others]
-    .map((hazard) => ({ hazard, meters: haversineMeters(anchor, middleOf(hazard)) }))
-    .sort((a, b) => a.meters - b.meters)
-    .slice(0, NO_TRACK_LIST_MAX)
-    .map(({ hazard }) => ({ hazard }));
-}
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);

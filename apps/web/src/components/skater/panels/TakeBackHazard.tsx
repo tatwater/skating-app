@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type HazardType, type HoldingAnswer, type StaysUp, staysUpLine } from '@skating/core';
+import { type HazardType, type HazardVerdict, type StaysUp, staysUpLine } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 
@@ -36,7 +36,7 @@ export interface WhichHazard {
 
 /**
  * The author removes a hazard they posted by mistake, or reads in one line why it stays up. Which of the
- * two is the server's to say (`hazardWithdrawal.offer`: not once another skater has said it's there, or marked a crossing on it), and
+ * two is the server's to say (`hazardWithdrawal.offer`: not once another skater has said it's there, marked a crossing on it, or answered on theirs), and
  * it's asked again as it's sent: a refusal then is its own words in a toast. What's said afterwards is about
  * the marker, never the ice (D3).
  */
@@ -107,7 +107,7 @@ export function TakeBackHazardView({
   /** How many crossings they marked on it: these come off the map when it does. */
   crossings?: number;
   /** What keeps it on the map, when it can't be taken back. */
-  staysUp?: { why: StaysUp; type: HazardType; said?: HoldingAnswer | undefined };
+  staysUp?: { why: StaysUp; type: HazardType; said?: HazardVerdict | undefined };
   onTakeBack: () => Promise<'answered' | 'unsent'>;
 }) {
   const [open, setOpen] = useState(false);

@@ -2100,6 +2100,87 @@ name is on file near it.
 rest has its tests. On a real phone, look at − and + on a hazard's size, *Is that the one you mean?* coming into view with
 the keyboard up, and two overlapping marks each taking their own press.
 
+### 8.28 What the checks after §8.26 still found about hazards
+
+Two more looks at the website in a browser. Twice the sheet's own rows moved under the pointer, so an answer about one
+hazard went in for another. The standard here: a press lands on what was under it, and a page says what is so now. Built
+2026-12-31 for the web and the server; the words in core reach the phone app. All five decisions are the builder's calls.
+The founder has looked at D613 and D614 ("As built"); D612 is still theirs to look over.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The hazards a report asks about** | re-sorted by where you'd said you were, as you pressed | stay where they are; a new one goes on the end (D612) |
+| **An answer on one of them** | "This goes in with your report" | "Goes in with your report. Press it again to take it back." |
+| **Lots after another launch is chosen, launches when a bay arrives late** | the list under the pointer was swapped | what's shown stays, and the likelier ones are added at the end |
+| **A ridge, when somebody has answered on its crossing** | could be taken back, and their answer went with it | stays up: "Another skater answered “Crossing looks dicey now” on the crossing you marked on this one, so it stays on the map." (D613) |
+| **A report whose author has answered again since** | said nothing of it any more | "They answered about this one again on Thursday" (D614) |
+| **A hazard its author has moved, on the report that found it** | the old place, in the old words | where it is now, and "Moved by the person who reported it, 2 hours ago" (D615) |
+| **A stretch of shore** | "An area about 905 ft across" | "A stretch of shore about 880 ft long, reaching about 80 ft out" (D616) |
+| **A number on the map, pressed** | zoomed in and left its words hanging there | the words go with it |
+| ***More parking* and *More launches*** | the search field was off the bottom | the field is in view, with the cursor in it |
+| **"You flagged 3 hazards here"** | their names | what's been said of each since: Healing, Dicey, Disputed, Unconfirmed |
+| ***Remove point*** | up to 66 px from its point | within 45 px on a phone and 40 at a desk, along every edge |
+| **Placing one spot when others are placed** | the map had only the new one | the others are on it, faint |
+| **The map's key while placing** | faded | full strength |
+| **A spot on a named place** | "Brewster Beach · near Brewster Beach" | "Brewster Beach" |
+| **"Fully healed?" and *Somewhere else*** | opened below what could be seen | come into view, and a quick second press can't answer them |
+
+**One rule for every list whose rows are pressed:** nothing a person does in the sheet moves a row that's on the screen.
+A row can join at the end, and a row with an answer never leaves. The order is settled when the question comes up, and
+again only when the lake changes. Every other sorted list in the sheet and on the map was read against it. The ones left
+alone are in a fixed order, or open a page rather than record an answer.
+
+**What another skater's answer holds:**
+
+| What the other skater did | The ridge | Its author's crossing on it |
+| --- | --- | --- |
+| Nothing | can be moved or taken back, and the crossing goes along | the same |
+| Marked a crossing of their own on it | neither | both |
+| Answered about the ridge | can't be moved; can be taken back only if they said it has healed or was never there | both |
+| Answered about the author's crossing | **neither** (taking it back was allowed before) | can't be moved; can be taken back only if they said it's closed or not there |
+
+More than 25 of the author's own crossings on one ridge is more than can be checked at once, so the ridge stays up until
+some are taken back. It could be taken back before this.
+
+**Schema:** two optional fields on a report: `answeredAgain`, the hazards its author has answered about again since, and
+`movedSightings`, the drawings its author has moved since. Nothing to run, and no backfill: a report whose answer was
+changed before this ships stays silent about it, and one whose hazard was moved before it still draws the first place
+too. The server ships before the web.
+
+**Taking a ridge back, on a throwaway backend (2026-12-31).** That write reads more than it did, so it was run at its edge
+on a local, anonymous Convex with the real limits, never dev: a 500-point ridge with 25 crossings and its author's own
+answers of every kind on each, on a lake with an 8,000-corner outline, 27 islands, 300 other hazards and the full 1,000
+patterns.
+
+| | Limit | Taken back, 25 crossings | Refused, the last of 25 answered on | Refused, 26 crossings |
+| --- | --- | --- | --- | --- |
+| **Documents read** | 32,000 | 2,506 | 1,152 | 1,153 |
+| **Index ranges** | 4,096 | 339 | 154 | 154 |
+| **Documents written** | 16,000 | 131 | 0 | 0 |
+| **Read** | 16.8 MB | 5.8 MB | 2.6 MB | 2.6 MB |
+| **Written** | 16.8 MB | 0.3 MB | 0 | 0 |
+| **Time** | 1 s | 0.23 to 0.27 s | 0.10 s | 0.10 s |
+
+The times are from outside the write, so they're a little more than it took. The two refusals left the ridge and every
+crossing up. The other writes here add one short entry to a report, and don't grow with anything.
+
+**What the build found.**
+- The sheet held a row still by its place in the page, and let go at the first scroll that wasn't its own. A phone
+  scrolls by itself when a field takes the cursor. It holds the row that was pressed now, and only until the layout
+  settles.
+- A stretch of shore is stored as an outline, with nothing to say it is one. How long it is and how far out it goes are
+  read back from that, and only where about half of it is on land, as a stretch of shore's is: a lead out in the middle
+  can be drawn that shape too. On six real lakes, about 4 in 100 bands 25 m deep and 1 in 4 bands 60 m deep are too bent
+  to read, and still say "An area about 900 ft across".
+- *Remove point* gave up its place to the handle that moves the whole line. The handle gives way now, only when there's
+  no other room, and comes back when the point is let go.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. The layouts were run in a real browser in Storybook, and the
+rest has its tests. On a real phone, look at answering two or three hazards in a row, *More parking* bringing the keyboard
+up, *Remove point* near each edge, and *Fully healed?* coming into view.
+
 ### 8.29 A browser that can't draw a map (2026-12-31)
 
 A tester on Edge got no map. MapLibre asks the browser for WebGL2 and throws when it gets none

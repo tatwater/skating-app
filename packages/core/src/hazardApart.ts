@@ -1,4 +1,5 @@
-import { drawnExtent } from './drawnSize';
+import type { MultiPolygon, Polygon } from 'geojson';
+import { type DrawnShore, drawnExtent, drawnShore } from './drawnSize';
 import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
@@ -25,10 +26,12 @@ export interface HazardToTell {
   /** What it covers, or just the middle of that: where it's said to be, as the server's place line is. */
   bbox?: BBox | undefined;
   coord?: LatLng | undefined;
-  /** What was drawn, or just the kind and how big it is. */
-  shape?: HazardShape | undefined;
+  /** What was drawn, with what the lake left of it where some was on land, or just the kind and how big it is. */
+  shape?: (HazardShape & { clippedFootprint?: Polygon | MultiPolygon | undefined }) | undefined;
   geometryKind?: HazardShape['geometryKind'] | undefined;
   extentMeters?: number | undefined;
+  /** For an area that was drawn as a stretch of shore. */
+  shore?: DrawnShore | undefined;
 }
 
 /** What the lake has to say where something is by. */
@@ -120,12 +123,20 @@ function placeOf(
   return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
 }
 
-/** "A line about 1,200 ft long", "A spot about 40 ft across": what was drawn, not a survey of it. */
+/**
+ * "A line about 1,200 ft long", "A spot about 40 ft across", "A stretch of shore about 880 ft long, reaching
+ * about 80 ft out": what was drawn, not a survey of it.
+ */
 export function drawnWords(
   geometryKind: HazardShape['geometryKind'],
   extentMeters: number | undefined,
   units: Units = 'us',
+  shore?: DrawnShore,
 ): string {
+  if (shore !== undefined) {
+    const [along, out] = [shore.alongMeters, shore.outMeters].map((m) => aboutLength(m, units));
+    return `A stretch of shore about ${along} long, reaching about ${out} out`;
+  }
   const what = { point_radius: 'A spot', line: 'A line', polygon: 'An area' }[geometryKind];
   if (extentMeters === undefined || !(extentMeters > 0)) return what;
   const size = `about ${aboutLength(extentMeters, units)}`;
@@ -170,11 +181,16 @@ export function tellHazardsApart(
     const extent = isPassageMarker(hazard.type)
       ? undefined
       : (hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape)));
+    const shore = isPassageMarker(hazard.type)
+      ? undefined
+      : (hazard.shore ?? (hazard.shape && drawnShore(hazard.shape, hazard.shape.clippedFootprint)));
     const label = hazardTypeLabel(hazard.type);
     told.set(hazard.id, {
       label,
       ...(where !== undefined ? { where } : {}),
-      ...(geometryKind !== undefined ? { drawn: drawnWords(geometryKind, extent, units) } : {}),
+      ...(geometryKind !== undefined
+        ? { drawn: drawnWords(geometryKind, extent, units, shore) }
+        : {}),
       called: where === undefined ? label : `${label} · ${where}`,
     });
   }

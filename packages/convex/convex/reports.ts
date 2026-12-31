@@ -39,6 +39,7 @@ import {
   seasonStartMs,
   seasonsBetween,
   selectRecommended,
+  sightingKey,
   type TrustClass,
   toLocatedChip,
   validateAccident,
@@ -800,6 +801,10 @@ export const update = mutation({
       skateEndPrecision: n.skateEndPrecision,
       observedFrom: n.observedFrom,
       sightings: n.sightings,
+      // One taken off, or put somewhere else, is another answer if it's ever given again.
+      movedSightings: existing.movedSightings?.filter((key) =>
+        n.sightings?.some((s) => sightingKey(s) === key),
+      ),
       iceTypes: n.iceTypes,
       surfaceTags: n.surfaceTags,
       skateQuality: n.skateQuality,

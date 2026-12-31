@@ -139,16 +139,7 @@ const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
 /** The key's order, whatever order a map hands its kinds in. */
 const MAP_KEY_ORDER = Object.keys(ENTRIES) as MapKeyKind[];
 
-function MapKey({
-  kinds,
-  dim = false,
-  className,
-}: {
-  kinds: readonly MapKeyKind[];
-  /** A mode has the map: the key steps back with the rest of the pane. */
-  dim?: boolean;
-  className?: string;
-}) {
+function MapKey({ kinds, className }: { kinds: readonly MapKeyKind[]; className?: string }) {
   const shown = MAP_KEY_ORDER.filter((kind) => kinds.includes(kind));
   if (shown.length === 0) return null;
   return (
@@ -163,8 +154,6 @@ function MapKey({
         'text-kick leading-none font-medium tracking-rail whitespace-nowrap text-fg2 uppercase',
         // A phone's width scrolls the row rather than wrapping it.
         'overflow-x-auto [scrollbar-width:none]',
-        'transition-opacity duration-(--duration-base) ease-standard',
-        dim && 'opacity-30',
         className,
       )}
     >

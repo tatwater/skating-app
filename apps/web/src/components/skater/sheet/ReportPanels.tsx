@@ -7,6 +7,7 @@ import {
   type IceType,
   lakeAxis,
   landmarkPointsOf,
+  MOVED_SIGHTING_HINT,
   OBSERVED_FROM,
   OBSERVED_FROM_LABELS,
   type ObservedFrom,
@@ -74,6 +75,7 @@ import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
 import { useHoldStill } from './useHoldStill';
+import { useMovedSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
 import { type WhereCard, WhereCards } from './WhereCards';
 import { WritingNudges } from './WritingNudges';
@@ -288,6 +290,7 @@ export function ObservedFromPanel({
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
   const seen = selectedChips(sheet, 'sightings');
+  const moved = useMovedSightings();
   // The ones they've said are hazards already up go on the map as nothing new.
   const upAlready = new Set<string | null>(saidSame(sheet).map((s) => s.sighting));
   const cards: WhereCard[] = whereCardsFor(sheet, 'sightings', dispatch, {
@@ -402,6 +405,9 @@ export function ObservedFromPanel({
             landmarkPointsOf(body),
           ) ? (
             <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
+          ) : null}
+          {seen.some((c) => moved.has(sheetSightingKey(c.value))) ? (
+            <SheetHint>{MOVED_SIGHTING_HINT}</SheetHint>
           ) : null}
         </>
       ) : null}

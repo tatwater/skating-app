@@ -45,10 +45,10 @@ describe('what stays when a report is deleted', () => {
     const words = (...answers: (typeof lead | typeof way)[]) =>
       staysUpWords({ access: none, hazards: [], answers });
     expect(words(lead)).toEqual([
-      'You answered “Still here” about another hazard, and that answer stays. Change it on that hazard’s own page.',
+      'You answered “Still there” about another hazard, and that answer stays. Change it on that hazard’s own page.',
     ]);
     expect(words(lead, lead, way)).toEqual([
-      'You answered about 3 other hazards (“Still here”, “Crossing looks dicey now”), and those answers stay. Change one on that hazard’s own page.',
+      'You answered about 3 other hazards (“Still there”, “Looks dicey now”), and those answers stay. Change one on that hazard’s own page.',
     ]);
   });
 });

@@ -1,9 +1,11 @@
 import type { api } from '@skating/convex/api';
 import {
+  answeredAgainWords,
   crossingOffMapBadge,
   type HazardTold,
   hazardDetailLine,
   type LatLng,
+  movedLine,
   type PlaceNamesNear,
   reportAnswerWords,
   seasonOf,
@@ -13,7 +15,7 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import type { AccidentStorySpot } from '../accident/AccidentStory';
-import { hazardWhen } from './panelTime';
+import { agoInSentence, dayInSentence, hazardWhen } from './panelTime';
 
 /** One of a report's hazards, as the server lists it. */
 export type ReportHazard = FunctionReturnType<typeof api.hazards.listForReport>[number];
@@ -22,7 +24,7 @@ export type ReportHazard = FunctionReturnType<typeof api.hazards.listForReport>[
 export type AnsweredHazard = FunctionReturnType<typeof api.hazardAnswers.inReport>[number];
 
 /** Either, as far as a list of them needs. */
-export type ListedHazard = Omit<AnsweredHazard, 'verdict'>;
+export type ListedHazard = Omit<AnsweredHazard, 'verdict' | 'againAt'>;
 
 /** One of a report's hazards, in words: the same line on the report's page and in its sheet. */
 export interface ReportHazardLine {
@@ -33,8 +35,13 @@ export interface ReportHazardLine {
   detail: string;
   /** The kind and the place, for a button or a question about this one of them. */
   called: string;
-  /** What the report said of one that was already on the map: "They said it was still there". */
+  /**
+   * What the report said of one that was already on the map: "They said it was still there". Of one its
+   * author has answered about again since, that, and never what it said.
+   */
   said?: string;
+  /** "Moved by the person who reported it, 2 hours ago", as its own page says: where it is now is `detail`'s. */
+  moved?: string;
 }
 
 /** Where someone went through, of a report's hazards (D542). */
@@ -81,7 +88,10 @@ export function reportHazardLines(
     place,
     units,
     lake,
+    own = false,
   }: {
+    /** The report is the reader's. */
+    own?: boolean;
     place?: PlaceNamesNear | undefined;
     units?: Units;
     /** What each is called among all of the lake's, where they're listed beside others of them. */
@@ -92,6 +102,14 @@ export function reportHazardLines(
   return hazards.map((hazard) => {
     const one = lake?.get(hazard.id) ?? told.get(hazard.id);
     const label = one?.label ?? '';
+    const { mayTakeBack, wentThrough } = hazard as Partial<ReportHazard>;
+    const accident = wentThrough !== undefined;
+    // Theirs, by the way to take it back: which a spot where someone went through never has.
+    const moved = movedLine(
+      hazard,
+      { own: mayTakeBack === true || (own && accident), accident },
+      (ms) => agoInSentence(ms, now),
+    );
     const offMap = hazard.retired
       ? 'Retired'
       : hazard.expired || hazard.ridgeGone
@@ -102,6 +120,7 @@ export function reportHazardLines(
       label,
       detail: hazardDetailLine(one, hazardWhen(hazard, now), offMap),
       called: one?.called ?? label,
+      ...(moved !== null ? { moved } : {}),
     };
   });
 }
@@ -119,10 +138,16 @@ export function reportPageHazards(
   // One it filed can be the one it answered about by now, folded together: the pin it put up speaks for it.
   const its = new Set(filed.map((hazard) => hazard.id));
   const others = new Map(answered.filter((h) => !its.has(h.id)).map((h) => [h.id as string, h]));
-  return reportHazardLines([...filed, ...others.values()], now, words).map((line) => {
+  return reportHazardLines([...filed, ...others.values()], now, { own, ...words }).map((line) => {
     const other = others.get(line.id);
     return other === undefined
       ? line
-      : { ...line, said: reportAnswerWords(other.verdict, other.type, { own }) };
+      : {
+          ...line,
+          said:
+            other.againAt === undefined
+              ? reportAnswerWords(other.verdict, other.type, { own })
+              : answeredAgainWords(dayInSentence(other.againAt, now), { own }),
+        };
   });
 }

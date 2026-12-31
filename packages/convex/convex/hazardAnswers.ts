@@ -21,9 +21,14 @@ type Verdict = Doc<'hazardConfirmations'>['verdict'];
 /** A hazard a report answered about, and what it said. */
 export interface AnsweredHazard extends ListedHazard {
   verdict: Verdict;
+  /**
+   * When they answered about it again, somewhere else, which is the answer that stands: `verdict` is what
+   * this report said, and isn't to be told as if it did. Absent on one that stands.
+   */
+  againAt?: number;
 }
 
-/** The answers a report holds now: one its author has since changed elsewhere is no longer this report's. */
+/** The answers a report holds now: one its author has since given again elsewhere is no longer this report's. */
 async function answersIn(
   ctx: QueryCtx,
   report: Doc<'reports'>,
@@ -43,10 +48,31 @@ async function answersIn(
   return rows;
 }
 
+/** What this skater says of a hazard now, and when they'd looked: the latest, of a hazard joined with others too. */
+async function latestAnswer(
+  ctx: QueryCtx,
+  userId: Id<'profiles'>,
+  hazardIds: ReadonlySet<Id<'hazards'>>,
+): Promise<Doc<'hazardConfirmations'> | undefined> {
+  const rows: Doc<'hazardConfirmations'>[] = [];
+  for (const hazardId of hazardIds)
+    rows.push(
+      ...(await ctx.db
+        .query('hazardConfirmations')
+        .withIndex('by_hazard_and_user', (q) => q.eq('hazardId', hazardId).eq('userId', userId))
+        .collect()),
+    );
+  return rows.sort((a, b) => b.createdAt - a.createdAt)[0];
+}
+
 /**
  * The hazards on the map a report answered about, each with its answer. **Anyone else is given only the
  * ones it said are there**: a hazard's page keeps one person's "it's gone" to that person, and a report's
  * page saying it would read as an all-clear (D3).
+ *
+ * **One they've answered about again since is here too, dated by that later answer** (`againAt`, D614), so the
+ * report never looks as if it had said nothing. Anyone else is told of it only when both answers say it's
+ * there: the later one may be an "it's gone" that is only its author's to see.
  *
  * **And none of a private profile's.** An answer says a person stood at a point, where a report says they
  * were on a lake, so they are named with one only where a hazard's own page names them (`listForHazard`, D65).
@@ -66,10 +92,23 @@ export const inReport = query({
       Awaited<ReturnType<typeof liveLandmarksForBody>>
     >();
     const answered = new Map<Id<'hazards'>, AnsweredHazard>();
-    for (const vote of await answersIn(ctx, report)) {
-      if (!own && !saysStillPresent(vote.verdict)) continue;
-      const hazard = await resolveHazardSurvivor(ctx, vote.hazardId);
-      if (!isUserVisibleHazard(hazard) || answered.has(hazard._id)) continue;
+    const add = async (
+      { hazardId, verdict }: Pick<Doc<'hazardConfirmations'>, 'hazardId' | 'verdict'>,
+      /** The row that holds this answer, when it still does. */
+      row?: Id<'hazardConfirmations'>,
+    ) => {
+      if (!own && !saysStillPresent(verdict)) return;
+      const hazard = await resolveHazardSurvivor(ctx, hazardId);
+      if (!isUserVisibleHazard(hazard) || answered.has(hazard._id)) return;
+      // One that stands is the only one they have, unless it's on a pin that was folded into another since:
+      // they can have answered on that one too.
+      const latest =
+        row === undefined || hazard._id !== hazardId
+          ? await latestAnswer(ctx, report.authorId, new Set([hazardId, hazard._id]))
+          : undefined;
+      if (row === undefined && latest === undefined) return;
+      const since = latest?._id === row ? undefined : latest;
+      if (since !== undefined && !own && !saysStillPresent(since.verdict)) return;
       let near = landmarks.get(hazard.waterBodyId);
       if (near === undefined) {
         near = await liveLandmarksForBody(ctx, hazard.waterBodyId);
@@ -77,9 +116,12 @@ export const inReport = query({
       }
       answered.set(hazard._id, {
         ...(await listedHazard(ctx, hazard, near, now)),
-        verdict: vote.verdict,
+        verdict,
+        ...(since !== undefined ? { againAt: since.createdAt } : {}),
       });
-    }
+    };
+    for (const vote of await answersIn(ctx, report)) await add(vote, vote._id);
+    for (const answer of report.answeredAgain ?? []) await add(answer);
     return [...answered.values()].sort((a, b) => a.firstReportedAt - b.firstReportedAt);
   },
 });

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
 import { QuestionBlock, SheetHint } from './SheetPanel';
+import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody } from './useSheetBody';
 import { POINT_RADIUS_M, patchWhere, WherePicker } from './WherePicker';
 
@@ -86,6 +87,10 @@ export function WhereCards({
     return () => disarm('where');
   }, [open, activeCardId, activeWhere, activeLabel, activeQuestion, instrument, setMode, disarm]);
 
+  // Open below what can be seen, all that showed of it was its name. Whichever card is up, it's one box.
+  const box = useRef<HTMLDivElement>(null);
+  const notYet = useComesIntoView(box, open && active !== null ? 'open' : null);
+
   if (!open || !active) return null;
   const openMap = () =>
     setMode({
@@ -103,6 +108,8 @@ export function WhereCards({
 
   return (
     <QuestionBlock
+      ref={box}
+      onClickCapture={notYet}
       title={active.question ?? `Where is the ${active.label.toLowerCase()}?`}
       onDone={onClose}
       extra={

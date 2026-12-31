@@ -177,7 +177,7 @@ export async function postSheetOnWeb(
   // Three tries, as the phone's quick ones: the tab has no queue to keep a Post trying after that
   // (§10.3), even one whose open water or thin ice still isn't up — so it stops, and says so.
   let votesFiled = false;
-  let votesLost = 0;
+  let lostEarly = Number.POSITIVE_INFINITY;
   let at = now;
   while (
     !result.ok &&
@@ -186,14 +186,17 @@ export async function postSheetOnWeb(
   ) {
     if (!votesFiled) {
       votesFiled = true;
-      votesLost = await fileConfirmations(convex, post);
+      lostEarly = await fileConfirmations(convex, post);
     }
     await serverRetryPause(Math.max(0, result.retryAt - at));
     at = result.retryAt;
     result = await flushPost(result.draft, effects, at);
   }
   if (result.ok) {
-    if (!votesFiled) votesLost = await fileConfirmations(convex, post);
+    // Sent again where they went ahead of it: one a newer answer already stood over leaves word on the
+    // Report (D614), which wasn't there to have it. One that got through either time isn't lost: the first
+    // *It's gone* can have been what took the hazard down.
+    const votesLost = Math.min(lostEarly, await fileConfirmations(convex, post));
     const reportId = result.reportIds[0];
     const notice = [
       result.notice,

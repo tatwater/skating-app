@@ -58,6 +58,31 @@ it('calls each by what the rest of the sheet calls it, and by its own where the 
   expect(screen.getByRole('checkbox', { name: /Open water/ })).toHaveAccessibleName(/North Cove/);
 });
 
+it('says what’s been said of one since, in its kind’s own words, as every other list does', () => {
+  render(
+    <HazardBundlePromptView
+      candidates={[
+        { ...(CANDIDATES[0] as BundleCandidate), healingState: 'disputed' },
+        { ...(CANDIDATES[1] as BundleCandidate), healingState: 'healing_unsafe' },
+        {
+          ...(CANDIDATES[0] as BundleCandidate),
+          _id: 'h3',
+          type: 'ridge_crossing',
+          healingState: 'healing_unsafe',
+          provisional: true,
+        },
+      ]}
+      selectedIds={[]}
+      onToggle={() => {}}
+    />,
+  );
+  const names = screen.getAllByRole('checkbox').map((box) => box.closest('div')?.textContent);
+  expect(names[0]).toMatch(/^Open water \/ leadDisputed/);
+  expect(names[1]).toMatch(/^Pressure ridgeHealing/);
+  expect(names[2]).toMatch(/^Ridge crossingDiceyUnconfirmed/);
+  expect(names[2]).not.toMatch(/Healing/);
+});
+
 describe('HazardBundlePromptView', () => {
   // Attaching changes how an observation is attributed and how it presents in the feed, so every
   // hazard about to be bundled is named on screen — nothing is ever attached invisibly (D55).

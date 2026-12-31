@@ -260,6 +260,46 @@ export const HazardYoursAnswered: Story = {
   },
 };
 
+/** A ridge whose own crossing another skater has answered on: neither moved nor taken back, and why for each. */
+export const RidgeWithItsCrossingAnswered: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="24rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Hazard" foot={null}>
+          <div className="flex flex-col gap-(--space-3) p-(--space-4)">
+            <ReshapeHazardView why="answered" type="pressure_ridge" onCrossing onOpen={() => {}} />
+            <TakeBackHazardView
+              which={{
+                label: 'Pressure ridge',
+                detail: 'By Shaker Bridge · Reported today · A line about 400 ft long',
+                called: 'Pressure ridge · By Shaker Bridge',
+              }}
+              staysUp={{
+                why: 'crossing_answered',
+                type: 'pressure_ridge',
+                said: 'healing_unsafe',
+              }}
+              onTakeBack={async () => 'answered'}
+            />
+          </div>
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      await expect(within(quad).getByText(/so neither can be moved now\.$/)).toBeVisible();
+      await expect(
+        within(quad).getByText(
+          'Another skater answered “Crossing looks dicey now” on the crossing you marked on this one, so it stays on the map.',
+        ),
+      ).toBeVisible();
+      await expect(within(quad).queryByRole('button', { name: /Take/ })).toBeNull();
+    }
+  },
+};
+
 /** 2.3: thin ice off Black Point, "Fully healed" pressed — the second confirmation, in ice, not red. */
 export const FullyHealedConfirm: Story = {
   args: {} as never,

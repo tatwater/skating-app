@@ -125,7 +125,7 @@ describe('how long a hazard’s drawing can change', () => {
   it('a ridge held by what was said of its crossing says it was the crossing', () => {
     const held = { type: 'pressure_ridge', onCrossing: true } as const;
     expect(closedWords('answered', held)).toBe(
-      'Someone else has answered on the crossing you marked on this one, so both stay put.',
+      'Someone else has answered on the crossing you marked on this one, so neither can be moved now.',
     );
     expect(closedWords('moderated', held)).toMatch(/looked at the crossing you marked/);
     // Any other reason is the ridge's own.

@@ -1,4 +1,9 @@
-import { type HazardType, type HazardVerdict, verdictLabel } from '@skating/core';
+import {
+  type HazardType,
+  type HazardVerdict,
+  passedVerdictLabel,
+  verdictLabel,
+} from '@skating/core';
 
 /**
  * What a delete confirmation says about a skater's own post (Ma281, B07 §7.1): the report's and the
@@ -17,6 +22,10 @@ export interface LeftUp {
   /** What it answered about hazards that aren't its own, and that are on the map now. */
   answers: readonly { type: HazardType; verdict: HazardVerdict }[];
 }
+
+/** What the button they gave it with says, in the sheet; a hazard's page has one answer the sheet hasn't. */
+const pressedLabel = (verdict: HazardVerdict, type: HazardType) =>
+  verdict === 'never_existed' ? verdictLabel(verdict, type) : passedVerdictLabel(verdict, type);
 
 /**
  * What stays, who it says it's from, and how to take it down: a line for each kind there is, and none for a
@@ -48,7 +57,7 @@ export function staysUpWords({ access, hazards, answers }: LeftUp): string[] {
   }
   if (answers.length > 0) {
     const said = [
-      ...new Set(answers.map(({ type, verdict }) => `“${verdictLabel(verdict, type)}”`)),
+      ...new Set(answers.map(({ type, verdict }) => `“${pressedLabel(verdict, type)}”`)),
     ];
     lines.push(
       answers.length === 1

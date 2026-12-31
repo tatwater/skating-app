@@ -1,4 +1,4 @@
-import type { SheetReport } from '@skating/core';
+import { openPostSheet, type SheetReport } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor, within } from 'storybook/test';
 import { phoneScreen, settled } from '@/components/kit/storyKit';
@@ -99,7 +99,12 @@ export const HazardSheet = hazard();
 export const HazardSheetOnAPhone = hazard([390, 844]);
 
 const PUT_IN: ConsoleMode = { kind: 'putIn', onPickPin: fn(), onPickShore: fn() };
-const REPORT = { bodyName: 'Mascoma Lake', photos: [] } as unknown as SheetReport;
+const REPORT = openPostSheet(
+  'body',
+  { waterBodyId: 'b0', bodyName: 'Mascoma Lake' },
+  Date.UTC(2027, 0, 16, 16, 52),
+  () => 'r0',
+).reports[0] as SheetReport;
 export const PuttingInOnAPhone: Story = {
   tags: ['!dev'],
   render: () => (

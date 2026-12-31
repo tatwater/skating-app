@@ -1,8 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { drawnExtent, pathMeters, widestMeters } from './drawnSize';
+import { drawnExtent, drawnShore, pathMeters, widestMeters } from './drawnSize';
 import { haversineMeters, type LatLng } from './geometry';
+import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
+import { heldByLake } from './pinPlacement';
+import { deriveShoreBand } from './shoreBand';
 
 const at = (east: number, north: number): LatLng => ({
   lat: 43.6 + north / 111_320,
@@ -79,6 +82,128 @@ describe('how big a drawing is', () => {
         geometryKind: 'point_radius',
         geometry: { type: 'Point', coordinates: [-72, 43] },
       }),
+    ).toBeUndefined();
+  });
+});
+
+describe('an area drawn as a stretch of shore', () => {
+  const area = (corners: readonly LatLng[]) => ({
+    geometryKind: 'polygon' as const,
+    geometry: {
+      type: 'Polygon' as const,
+      coordinates: [[...corners, corners[0] as LatLng].map((p) => [p.lng, p.lat])],
+    },
+  });
+  /** What the lake keeps of it, as the server stores a hazard. */
+  const shoreOf = (corners: readonly LatLng[], lake: ReturnType<typeof area>['geometry']) =>
+    drawnShore(area(corners), heldByLake(area(corners), lake)?.clippedFootprint ?? undefined);
+  /** A lake with bays and points, `radius` meters out. */
+  const lakeOf = (radius: number, rough: number, seed: number, corners: number) =>
+    area(
+      Array.from({ length: corners }, (_, i) => {
+        const a = (2 * Math.PI * i) / corners;
+        const r = radius * (1 + rough * (Math.sin(3 * a + seed) + Math.sin(11 * a + 2 * seed) / 2));
+        return at(r * Math.cos(a), r * Math.sin(a));
+      }),
+    ).geometry;
+
+  it('says how much shore, and how far out', () => {
+    const lake = area([at(0, 0), at(2000, 0), at(2000, 1500), at(0, 1500)]).geometry;
+    const drawn = deriveShoreBand(lake, at(500, 0), at(768, 0), { halfWidthMeters: 25 });
+    if (!drawn.ok) throw new Error('a straight shore makes a band');
+    const shore = shoreOf(drawn.band.vertices, lake);
+    expect(shore?.outMeters).toBe(25);
+    expect(shore?.alongMeters).toBeCloseTo(268, 0);
+  });
+
+  it('never says another depth than it was drawn with, nor far off the shore it follows (property)', () => {
+    let known = 0;
+    let asked = 0;
+    fc.assert(
+      fc.property(
+        fc.record({
+          radius: fc.integer({ min: 400, max: 4000 }),
+          rough: fc.double({ min: 0, max: 0.1, noNaN: true }),
+          seed: fc.double({ min: 0, max: 6, noNaN: true }),
+          corners: fc.integer({ min: 20, max: 400 }),
+          from: fc.nat(1000),
+          on: fc.integer({ min: 1, max: 8 }),
+          halfWidthMeters: fc.constantFrom(...HAZARD_BUFFER_STEPS_M),
+        }),
+        ({ radius, rough, seed, corners, from, on, halfWidthMeters }) => {
+          const lake = lakeOf(radius, rough, seed, corners);
+          const [a, b] = [from, from + on].map((i) => {
+            const [lng = 0, lat = 0] = lake.coordinates[0]?.[i % corners] ?? [];
+            return { lng, lat };
+          }) as [LatLng, LatLng];
+          const drawn = deriveShoreBand(lake, a, b, { halfWidthMeters });
+          fc.pre(drawn.ok && drawn.band.arcLengthMeters > halfWidthMeters);
+          if (!drawn.ok) return;
+          asked++;
+          const shore = shoreOf(drawn.band.vertices, lake);
+          // One neither end of which could be cut square is an area, as it was.
+          if (shore === undefined) return;
+          known++;
+          expect(shore.outMeters).toBe(halfWidthMeters);
+          const share = shore.alongMeters / drawn.band.arcLengthMeters;
+          expect(share).toBeGreaterThan(0.6);
+          expect(share).toBeLessThan(1.6);
+        },
+      ),
+      { numRuns: 300 },
+    );
+    expect(known / asked).toBeGreaterThan(0.6);
+  });
+
+  it('is no word for an area out on the lake, however like a band it’s drawn', () => {
+    const lake = area([at(0, 0), at(2000, 0), at(2000, 1500), at(0, 1500)]).geometry;
+    // 50 m by 300 m: as wide as a band 25 m deep is, and square at both ends.
+    const by = (y: number) =>
+      shoreOf([at(500, y), at(800, y), at(800, y + 50), at(500, y + 50)], lake);
+    expect(by(-25)).toEqual({
+      alongMeters: expect.closeTo(300, -1),
+      outMeters: 25,
+    });
+    expect(by(700)).toBeUndefined();
+    // Its edge up on land, and most of it out on the ice.
+    expect(by(-5)).toBeUndefined();
+    // Mostly up on land.
+    expect(by(-45)).toBeUndefined();
+  });
+
+  it('is no word for an area drawn by hand along the shore, or for anything else', () => {
+    const lake = area([at(-1000, 0), at(2000, 0), at(2000, 1500), at(-1000, 1500)]).geometry;
+    // As wide as a band can be, and nowhere near as long: a plain square of ice.
+    const by = (w: number, h: number) =>
+      shoreOf([at(0, -h / 2), at(w, -h / 2), at(w, h / 2), at(0, h / 2)], lake);
+    expect(by(300, 90)).toBeUndefined();
+    expect(by(300, 200)).toBeUndefined();
+    // One side as long as a band is wide, and the rest of it wider.
+    expect(shoreOf([at(0, -80), at(300, -80), at(340, -30), at(0, 100)], lake)).toBeUndefined();
+    const nothing = { type: 'Polygon' as const, coordinates: [[]] };
+    expect(drawnShore({ geometryKind: 'polygon', geometry: nothing }, nothing)).toBeUndefined();
+    expect(
+      drawnShore(
+        { geometryKind: 'point_radius', geometry: { type: 'Point', coordinates: [0, 0] } },
+        lake,
+      ),
+    ).toBeUndefined();
+  });
+
+  it('is no word for one drawn as several people’s together, which is more than it was', () => {
+    const lake = area([at(0, 0), at(2000, 0), at(2000, 1500), at(0, 1500)]).geometry;
+    const band = [at(500, -25), at(800, -25), at(800, 25), at(500, 25)];
+    const both = area([at(500, 0), at(800, 0), at(800, 200), at(500, 200)]).geometry;
+    const [kept] = [heldByLake(area(band), lake)?.clippedFootprint];
+    if (!kept) throw new Error('some of it is on land');
+    expect(drawnShore(area(band), kept)).toBeDefined();
+    expect(drawnShore(area(band), both)).toBeUndefined();
+    // In two pieces, and with a hole in it, it's still the ground that's counted.
+    const half = kept.type === 'Polygon' ? kept.coordinates : (kept.coordinates[0] ?? []);
+    expect(drawnShore(area(band), { type: 'MultiPolygon', coordinates: [half] })).toBeDefined();
+    const island = area([at(500, 0), at(800, 0), at(800, 21), at(500, 21)]).geometry.coordinates[0];
+    expect(
+      drawnShore(area(band), { type: 'Polygon', coordinates: [...half, island ?? []] }),
     ).toBeUndefined();
   });
 });
