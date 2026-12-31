@@ -346,8 +346,9 @@ describe('a draft kept with more reports than a post holds', () => {
     );
     expect(document.querySelector('[data-slot="notice-over-limit"]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Another report' })).toBeNull();
-    expect(screen.getByText(POST_FULL.title)).toBeInTheDocument();
-    expect(screen.getByText(POST_FULL.sub)).toBeInTheDocument();
+    // Beside the tabs, and under them where a tablet has no room: one of the two is drawn.
+    for (const words of [POST_FULL.title, POST_FULL.sub])
+      expect(screen.getAllByText(words)).toHaveLength(2);
   });
 });
 
@@ -608,18 +609,22 @@ describe('on a phone (9.8, 9.9)', () => {
     expect(tabs().join()).not.toMatch(/Today/);
   });
 
-  it('another lake starts at the top of the column, not where the last one was scrolled', () => {
-    h.phone = true;
-    setSheet(twoLakes());
-    render(<Connected />);
-    const column = document.querySelector('[data-slot="sheet-column"]') as HTMLElement;
-    column.scrollTop = 900;
-    // Answering a question isn't moving to another lake.
-    act(() => updateSheet((p) => ({ ...p, title: 'Glassy by the inlet', dirty: true })));
-    expect(column.scrollTop).toBe(900);
-    fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
-    expect(column.scrollTop).toBe(0);
-  });
+  for (const at of ['phone'] as const) {
+    it(`another lake starts at its top, not where the last one was scrolled (${at})`, () => {
+      h.phone = at === 'phone';
+      setSheet(twoLakes());
+      render(<Connected />);
+      const scroller = document.querySelector(
+        at === 'phone' ? '[data-slot="sheet-column"]' : '[data-slot="sheet-questions"]',
+      ) as HTMLElement;
+      scroller.scrollTop = 900;
+      // Answering a question isn't moving to another lake.
+      act(() => updateSheet((p) => ({ ...p, title: 'Glassy by the inlet', dirty: true })));
+      expect(scroller.scrollTop).toBe(900);
+      fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
+      expect(scroller.scrollTop).toBe(0);
+    });
+  }
 
   it('opens the lake over the sheet for a put-in, and Done files the spot', async () => {
     h.phone = true;
@@ -1632,6 +1637,52 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(asked).toHaveTextContent('Its GPS track leaves this post too.');
     fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['second']));
+  });
+});
+
+describe('taking one of several lakes off by its key', () => {
+  const three = () => {
+    const one = withLake(openSheet());
+    const [first] = one.reports as [SheetReport];
+    const named = (id: string, bodyName: string) => ({ ...first, id, bodyName });
+    return {
+      ...one,
+      reports: [named('a', 'Mascoma Lake'), named('b', 'Crystal Lake'), named('c', 'Goose Pond')],
+    };
+  };
+  const open = () => screen.getByRole('tab', { selected: true });
+
+  it('asks as the × does, and goes on to the lake that’s open after', async () => {
+    setSheet(three());
+    render(<Connected />);
+    act(() => open().focus());
+    fireEvent.keyDown(open(), { key: 'a' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.keyDown(open(), { key: 'Delete' });
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['b', 'c']));
+    await waitFor(() => expect(open()).toHaveFocus());
+  });
+
+  it('kept, is back on its own tab', async () => {
+    setSheet(three());
+    render(<Connected />);
+    act(() => open().focus());
+    fireEvent.keyDown(open(), { key: 'Backspace' });
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(open()).toHaveFocus());
+    expect(open()).toHaveTextContent('Mascoma Lake');
+    expect(getSheet()?.reports).toHaveLength(3);
+  });
+
+  it('does nothing on the only lake, whose × is a stop of its own', () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.keyDown(open(), { key: 'Delete' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change lake' })).not.toHaveAttribute('tabindex');
   });
 });
 

@@ -82,6 +82,31 @@ export const Grid: Story = {
   },
 };
 
+/** No look of its own, for a row that draws its tabs: the keys, the focus and the names are the kit's. */
+export const Plain: Story = {
+  render: (args) => (
+    <Tabs {...args}>
+      <TabsList variant="plain" activateOnFocus loopFocus={false} aria-label="Lakes">
+        <TabsTab value="home" className="border-0 bg-transparent p-(--space-3) text-row text-fg1">
+          Mirror Lake
+        </TabsTab>
+        <TabsTab value="next" className="border-0 bg-transparent p-(--space-3) text-row text-fg1">
+          Goose Pond
+        </TabsTab>
+      </TabsList>
+    </Tabs>
+  ),
+  play: async ({ canvasElement }) => {
+    const [first, last] = within(canvasElement).getAllByRole('tab');
+    await expect(getComputedStyle(must(first)).textTransform).toBe('none');
+    must(first).focus();
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    await expect(must(last)).toHaveFocus();
+    await expect(must(last)).toHaveAttribute('aria-selected', 'true');
+    await expect(getComputedStyle(must(last)).boxShadow).not.toBe('none');
+  },
+};
+
 /** Arrow keys move along the row; Enter chooses (activation waits for intent). */
 export const Keyboard: Story = {
   ...Joined,
