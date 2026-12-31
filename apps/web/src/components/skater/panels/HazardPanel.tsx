@@ -337,6 +337,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             <WeatherSince
               hazardId={hazardId}
               label="Recent weather here"
+              from={hazard.lastConfirmedAt}
               since={`Since ${dayLabel(hazard.lastConfirmedAt, now)}`}
               {...(hazard.snowHidden ? { caveat: 'Possibly snow-hidden.' } : {})}
             />

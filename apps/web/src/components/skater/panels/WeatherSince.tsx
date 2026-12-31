@@ -49,13 +49,20 @@ export function WeatherSinceView({
 
 /**
  * The live strip: `weather.getWeatherSinceForBody` is an action (a query can't reach Open-Meteo), so
- * it runs once on mount. The server derives the window from the id; the client sends no time.
+ * it runs on mount, and again when `from` changes. The server derives the window from the id; the client
+ * sends no time.
  */
 export function WeatherSince(
-  props: { label: string; since?: ReactNode; caveat?: string } & (
-    | { reportId: string }
-    | { hazardId: string }
-  ),
+  props: {
+    label: string;
+    since?: ReactNode;
+    caveat?: string;
+    /**
+     * When its window starts, as the page has it: an answer moves a hazard's up. The figures are for the
+     * window they were asked for, so they go with it, and never sit under a later *Since*.
+     */
+    from: number;
+  } & ({ reportId: string } | { hazardId: string }),
 ) {
   const getWeather = useAction(api.weather.getWeatherSinceForBody);
   const units = useUnits();
@@ -63,8 +70,10 @@ export function WeatherSince(
   const reportId = 'reportId' in props ? props.reportId : undefined;
   const hazardId = 'hazardId' in props ? props.hazardId : undefined;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `from` isn't sent; a change in it is a new window.
   useEffect(() => {
     let live = true;
+    setSummary(null);
     getWeather({
       ...(reportId !== undefined ? { reportId: reportId as Id<'reports'> } : {}),
       ...(hazardId !== undefined ? { hazardId: hazardId as Id<'hazards'> } : {}),
@@ -80,7 +89,7 @@ export function WeatherSince(
     return () => {
       live = false;
     };
-  }, [getWeather, reportId, hazardId]);
+  }, [getWeather, reportId, hazardId, props.from]);
 
   return (
     <WeatherSinceView

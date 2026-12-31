@@ -338,6 +338,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       <WeatherSince
         reportId={reportId}
         label="Weather since this report"
+        from={report.skateEndTime}
         since={`Since ${sinceLabel(report.skateEndTime, now)}`}
       />
     ) : undefined;
