@@ -345,6 +345,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
               takeBack: (
                 <TakeBackHazard
                   hazardId={hazard._id}
+                  type={hazard.type}
                   onSending={setTakingBack}
                   onTakenBack={close}
                 />

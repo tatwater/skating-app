@@ -26,6 +26,7 @@
  * verdict or an open flag holds it (`erasure`).
  */
 
+import { type HoldingAnswer, holdingAnswers, type StaysUp, staysUpLine } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
@@ -34,7 +35,7 @@ import { currentContributor, requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncPassTasks } from './lib/corpusPass';
-import { crossingsShownOn, othersCross, ownCrossings } from './lib/crossingTies';
+import { crossingsShownOn, isOffMap, othersCross, ownCrossings } from './lib/crossingTies';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -43,10 +44,6 @@ import { syncWithdrawal } from './lib/withdrawals';
 /** The refusals, worded once for the mutation and its tests. */
 export const HAZARD_WITHDRAW_REFUSALS = {
   notYours: 'Only the person who posted this hazard can withdraw it.',
-  confirmed:
-    'Another skater has reported this hazard is there, so it stays up. You can still say what you see now.',
-  crossed:
-    'Another skater has marked where they got across this, so it stays up. You can still say what you see now.',
   feature:
     'A moderator made this hazard a permanent feature of the lake, so it is a shared record now and stays up.',
   joined:
@@ -57,14 +54,26 @@ export const HAZARD_WITHDRAW_REFUSALS = {
     "This lake's record of past hazards is too large to check this one against, so it stays up.",
 } as const;
 
+/** What holds a hazard up: which reason, and what the other skater said where that's the reason. */
+type HeldUp = { why: StaysUp; said?: HoldingAnswer };
+
+/** The refusal of taking it back: the line its page has already, and what they can still do. */
+export function withdrawRefusalWords({ why, said }: HeldUp, type: Doc<'hazards'>['type']): string {
+  if (why !== 'confirmed' && why !== 'crossed') return HAZARD_WITHDRAW_REFUSALS[why];
+  return `${staysUpLine(why, { type, said })} You can still say what you see now.`;
+}
+
 /**
- * Whether anyone but the author has said the hazard is there. Exact, with no cap to reach: a skater
+ * What another skater has said that there's still something here, or `null`. Exact, with no cap to reach: a skater
  * has one vote row per hazard (`hazardConfirmations.confirm` patches theirs in place), so within one
  * verdict the author owns at most a row — a few, from rows older than that upsert — and the read
  * stops at the first row that is someone else's.
  */
-async function othersSayItIsThere(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean> {
-  for (const verdict of ['still_there', 'healing_unsafe'] as const) {
+async function othersSayItIsThere(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+): Promise<HoldingAnswer | null> {
+  for (const verdict of holdingAnswers(hazard.type)) {
     const someoneElse = await ctx.db
       .query('hazardConfirmations')
       .withIndex('by_hazard_and_verdict', (q) =>
@@ -72,9 +81,9 @@ async function othersSayItIsThere(ctx: QueryCtx, hazard: Doc<'hazards'>): Promis
       )
       .filter((q) => q.neq(q.field('userId'), hazard.createdByUserId))
       .first();
-    if (someoneElse) return true;
+    if (someoneElse) return verdict;
   }
-  return false;
+  return null;
 }
 
 type LakePatterns = readonly Doc<'hazardRecurrence'>[];
@@ -119,32 +128,30 @@ export async function hazardWithdrawRefusal(
   authorId: Id<'profiles'>,
 ): Promise<string | null> {
   if (hazard.createdByUserId !== authorId) return HAZARD_WITHDRAW_REFUSALS.notYours;
-  const why = await staysUp(ctx, hazard);
-  return why === null ? null : HAZARD_WITHDRAW_REFUSALS[why];
+  const held = await staysUp(ctx, hazard);
+  return held === null ? null : withdrawRefusalWords(held, hazard.type);
 }
-
-/** What keeps a hazard up when its own author would take it back. */
-export type StaysUp = Exclude<keyof typeof HAZARD_WITHDRAW_REFUSALS, 'notYours'>;
 
 /** Which of them holds this one, or `null` when it can go: the one rule, for its page and the mutation. */
 async function staysUp(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
   patterns?: LakePatterns,
-): Promise<StaysUp | null> {
+): Promise<HeldUp | null> {
   // A feature on the map, asked, never the backlink alone: a demote's job clears its pins' backlinks
   // in steps (B01-7d, `featureMembers.ts`), so for moments a pin can point at a feature off the map.
   if (
     hazard.promotedToFeatureId !== undefined &&
     (await ctx.db.get(hazard.promotedToFeatureId))?.active === true
   ) {
-    return 'feature';
+    return { why: 'feature' };
   }
   const joined = await isJoined(ctx, hazard, patterns);
-  if (joined === 'unknown') return 'unknown';
-  if (joined) return 'joined';
-  if (await othersSayItIsThere(ctx, hazard)) return 'confirmed';
-  if (await othersCross(ctx, hazard)) return 'crossed';
+  if (joined === 'unknown') return { why: 'unknown' };
+  if (joined) return { why: 'joined' };
+  const said = await othersSayItIsThere(ctx, hazard);
+  if (said !== null) return { why: 'confirmed', said };
+  if (await othersCross(ctx, hazard)) return { why: 'crossed' };
   return null;
 }
 
@@ -206,10 +213,11 @@ export type TakeBackOffer =
       /** How many crossings its author marked on it come off the map with it. */
       crossings: number;
     }
-  | { open: false; why: StaysUp };
+  | ({ open: false } & HeldUp);
 
 /**
- * Can the reader take this hazard back, and if not, why? `null` for anyone who didn't post it. `withdraw`
+ * Can the reader take this hazard back, and if not, why? `null` for anyone who didn't post it, and for one
+ * that couldn't be and is off the map already: *it stays on the map* isn't true of it. `withdraw`
  * asks the same rule again, so what changes after this answer still counts. It never says who confirmed
  * it, only that someone did.
  */
@@ -219,10 +227,10 @@ export const offer = query({
     const profile = await currentContributor(ctx);
     const hazard = profile === null ? null : await ctx.db.get(hazardId);
     if (!profile || !hazard || hazard.createdByUserId !== profile._id) return null;
-    const why = await staysUp(ctx, hazard);
-    if (why !== null) return { open: false, why };
+    const [held, now] = [await staysUp(ctx, hazard), Date.now()];
+    if (held !== null) return (await isOffMap(ctx, hazard, now)) ? null : { open: false, ...held };
     const shown = hazard.moderationStatus === 'visible' && hazard.status === 'active';
-    return { open: true, crossings: shown ? await crossingsShownOn(ctx, hazard, Date.now()) : 0 };
+    return { open: true, crossings: shown ? await crossingsShownOn(ctx, hazard, now) : 0 };
   },
 });
 

@@ -642,10 +642,18 @@ export const HazardsOnTheMap: Story = {
                   mayTakeBack: true,
                 },
               ]}
-              takeBack={(id, inSheet) => (
+              takeBack={({ id, type }, inSheet) => (
                 <TakeBackHazardView
                   inSheet={inSheet}
-                  {...(id === 'h3' ? { staysUp: 'confirmed' as const } : {})}
+                  {...(id === 'h3'
+                    ? {
+                        staysUp: {
+                          why: 'confirmed' as const,
+                          type,
+                          said: 'still_there' as const,
+                        },
+                      }
+                    : {})}
                   onTakeBack={async () => 'answered'}
                 />
               )}

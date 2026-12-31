@@ -276,7 +276,11 @@ describe('the hazards it has put on the map', () => {
 
   it('one somebody else has confirmed says why it stays, where the button would be', () => {
     fakes.queries.set('hazards:listOwn', ownList([row('h7')]));
-    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    fakes.queries.set('hazardWithdrawal:offer', {
+      open: false,
+      why: 'confirmed',
+      said: 'still_there',
+    });
     renderPanel(bodyWith([]), { hazardIds: ['h7'] });
     expect(rows()[0]).toMatch(/Another skater has said it’s there, so it stays on the map\.$/);
     expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();

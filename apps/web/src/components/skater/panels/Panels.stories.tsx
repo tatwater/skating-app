@@ -142,7 +142,7 @@ export const HazardYours: Story = {
                 'Seen Thursday, posted today by Sarah Berman · nobody else has confirmed it yet',
             }}
             onVerdict={() => {}}
-            reshape={<ReshapeHazardView why={null} onOpen={() => {}} />}
+            reshape={<ReshapeHazardView why={null} type="open_water" onOpen={() => {}} />}
             takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
           />
         </Frame>
@@ -222,9 +222,12 @@ export const HazardYoursAnswered: Story = {
           <HazardPanelView
             data={HAZARD_LEAD}
             onVerdict={() => {}}
-            reshape={<ReshapeHazardView why="answered" onOpen={() => {}} />}
+            reshape={<ReshapeHazardView why="answered" type="open_water" onOpen={() => {}} />}
             takeBack={
-              <TakeBackHazardView staysUp="confirmed" onTakeBack={async () => 'answered'} />
+              <TakeBackHazardView
+                staysUp={{ why: 'confirmed', type: 'open_water', said: 'still_there' }}
+                onTakeBack={async () => 'answered'}
+              />
             }
           />
         </Frame>

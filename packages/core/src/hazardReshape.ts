@@ -17,7 +17,7 @@ import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
 import { type HazardShape, hazardBbox, pointRadiusShape, storableShape } from './hazardGeometry';
 import { hazardOnWater } from './pinPlacement';
-import type { HazardType } from './types';
+import { type HazardType, isPassageMarker } from './types';
 
 /** What the server knows of a hazard that decides whether its drawing can still change. */
 export interface ReshapeFacts {
@@ -95,9 +95,45 @@ export const SPOT_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
   time: `This spot has been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so it stays where it is.`,
 };
 
+/** The same, on a crossing: one spot, which has nowhere to go and no shape to speak of. */
+export const CROSSING_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
+  off_map: 'This crossing isn’t on the map anymore, so there’s nothing to move.',
+  moderated: 'A moderator has looked at this crossing, so it stays where it is.',
+  joined: 'This crossing has been joined with another mark here, so it stays where it is.',
+  answered: 'Someone else has answered on this crossing, so it stays where it is.',
+  crossed: 'Someone else has marked a crossing here too, so this one stays where it is.',
+  crowded: 'There are a lot of crossings marked here, so this one stays where it is.',
+  time: `This crossing has been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so it stays where it is.`,
+};
+
+/**
+ * On a ridge held by what was said of the crossing its author marked on it: the ridge itself has no answer,
+ * and saying it had one would read as somebody else having seen it.
+ */
+export const HELD_BY_CROSSING_WORDS: Readonly<Partial<Record<ReshapeClosed, string>>> = {
+  moderated: 'A moderator has looked at the crossing you marked on this one, so both stay put.',
+  answered: 'Someone else has answered on the crossing you marked on this one, so both stay put.',
+};
+
+/** Which hazard the reason is about, and what it's a drawing of. */
+export interface ClosedFor {
+  type: HazardType;
+  /** It's where someone went through the ice (D503). */
+  spot?: boolean | undefined;
+  /** It was the crossing marked on it that was answered or ruled on, not this. */
+  onCrossing?: boolean | undefined;
+}
+
 /** Why it can't change anymore, in the words for what it is. */
-export const closedWords = (why: ReshapeClosed, spot: boolean): string =>
-  (spot ? SPOT_CLOSED_WORDS : RESHAPE_CLOSED_WORDS)[why];
+export function closedWords(
+  why: ReshapeClosed,
+  { type, spot = false, onCrossing = false }: ClosedFor,
+): string {
+  const held = onCrossing ? HELD_BY_CROSSING_WORDS[why] : undefined;
+  if (held !== undefined) return held;
+  if (spot) return SPOT_CLOSED_WORDS[why];
+  return (isPassageMarker(type) ? CROSSING_CLOSED_WORDS : RESHAPE_CLOSED_WORDS)[why];
+}
 
 /** The no to redrawing a spot where someone went through as anything but the same spot, moved. */
 export const SPOT_MOVES_ONLY_WORDS = 'Only where the spot is can change here.';

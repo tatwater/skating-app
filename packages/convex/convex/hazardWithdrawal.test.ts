@@ -5,13 +5,18 @@
  * blocks it; no votes, or only others' `fully_healed`, leave it withdrawable; the author's own votes
  * never count. Withdrawn means never here — the pin is gone, never healed or cleared (D3).
  */
-import { HAZARD_VERDICTS, WITHDRAWN_ERASE_MS } from '@skating/core';
+import {
+  HAZARD_VERDICTS,
+  type HoldingAnswer,
+  type StaysUp,
+  WITHDRAWN_ERASE_MS,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { HAZARD_WITHDRAW_REFUSALS, type StaysUp } from './hazardWithdrawal';
+import { HAZARD_WITHDRAW_REFUSALS, withdrawRefusalWords } from './hazardWithdrawal';
 import { AUTHOR_DELETED_RESTORE } from './lib/authorDeletion';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
 import schema from './schema';
@@ -119,9 +124,11 @@ async function setup() {
   const withdraw = () => author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
   const offer = (who = author) => who.as.query(api.hazardWithdrawal.offer, { hazardId });
   /** Said on its page and refused at the server alike: the button is never there to be told no. */
-  const staysUp = async (why: StaysUp) => {
-    expect(await offer()).toEqual({ open: false, why });
-    await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS[why]));
+  const staysUp = async (why: StaysUp, said?: HoldingAnswer) => {
+    const held = { why, ...(said !== undefined ? { said } : {}) };
+    expect(await offer()).toEqual({ open: false, ...held });
+    const type = await t.run(async (ctx) => (await ctx.db.get(hazardId))?.type ?? 'open_water');
+    await expect(withdraw()).rejects.toThrow(literally(withdrawRefusalWords(held, type)));
   };
   return { t, author, other, mod, waterBodyId, hazardId, vote, withdraw, offer, staysUp };
 }
@@ -156,12 +163,40 @@ describe('withdrawing a hazard', () => {
   test.each(['still_there', 'healing_unsafe'] as const)(
     "another skater's %s blocks it",
     async (verdict) => {
-      const { t, other, hazardId, vote, staysUp } = await setup();
+      const { t, other, hazardId, vote, withdraw, staysUp } = await setup();
       await vote(other.id, verdict);
-      await staysUp('confirmed');
+      await staysUp('confirmed', verdict);
       expect((await t.run((ctx) => ctx.db.get(hazardId)))?.moderationStatus).toBe('visible');
+      // Its kind's own word for it: on a crossing the same answer is a warning, or that they got across.
+      await t.run((ctx) => ctx.db.patch(hazardId, { type: 'ridge_crossing' }));
+      await staysUp('confirmed', verdict);
+      await expect(withdraw()).rejects.toThrow(
+        verdict === 'still_there' ? /I got across here/ : /Crossing looks dicey now/,
+      );
     },
   );
+
+  test('where both were said, the author hears the one to be warier of', async () => {
+    const { t, other, mod, hazardId, vote, staysUp } = await setup();
+    await vote(other.id, 'healing_unsafe');
+    await vote(mod.id, 'still_there');
+    await staysUp('confirmed', 'still_there');
+    await t.run((ctx) => ctx.db.patch(hazardId, { type: 'ridge_crossing' }));
+    await staysUp('confirmed', 'healing_unsafe');
+  });
+
+  test('off the map, nothing says it stays on it, and it still can’t be taken back', async () => {
+    const { t, other, hazardId, vote, offer, withdraw } = await setup();
+    await vote(other.id, 'still_there');
+    await t.run((ctx) => ctx.db.patch(hazardId, { status: 'archived' }));
+    expect(await offer()).toBeNull();
+    await expect(withdraw()).rejects.toThrow(/said it’s there/);
+    // A crossing past its three days is off it too.
+    await t.run((ctx) => ctx.db.patch(hazardId, { status: 'active', type: 'ridge_crossing' }));
+    expect(await offer()).toMatchObject({ open: false });
+    vi.setSystemTime(T0 + 73 * 60 * 60 * 1000);
+    expect(await offer()).toBeNull();
+  });
 
   test("others' fully_healed or never_existed, and the author's own votes, do not", async () => {
     const { t, author, other, mod, hazardId, vote, withdraw, offer } = await setup();

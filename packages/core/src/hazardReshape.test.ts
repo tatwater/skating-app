@@ -101,8 +101,8 @@ describe('how long a hazard’s drawing can change', () => {
   it('on the spot where someone went through, says only that it stays, and never who or whose fault', () => {
     expect(Object.keys(SPOT_CLOSED_WORDS).sort()).toEqual([...RESHAPE_CLOSED].sort());
     for (const why of RESHAPE_CLOSED) {
-      expect(closedWords(why, true)).toBe(SPOT_CLOSED_WORDS[why]);
-      expect(closedWords(why, false)).toBe(RESHAPE_CLOSED_WORDS[why]);
+      expect(closedWords(why, { type: 'thin_ice', spot: true })).toBe(SPOT_CLOSED_WORDS[why]);
+      expect(closedWords(why, { type: 'thin_ice' })).toBe(RESHAPE_CLOSED_WORDS[why]);
     }
     for (const words of [...Object.values(SPOT_CLOSED_WORDS), SPOT_MOVES_ONLY_WORDS]) {
       expect(words).toMatch(/spot/i);
@@ -110,6 +110,24 @@ describe('how long a hazard’s drawing can change', () => {
         /safe|skateable|good to go|all clear|wrong|mistake|fault|sorry|!|\bice\b|D\d|§/i,
       );
     }
+  });
+
+  it('a crossing is a crossing, and has no shape to stay put', () => {
+    for (const why of RESHAPE_CLOSED) {
+      const words = closedWords(why, { type: 'ridge_crossing' });
+      expect(words).toMatch(/crossing/);
+      expect(words).not.toMatch(/shape|safe|heal|there’s still/i);
+    }
+  });
+
+  it('a ridge held by what was said of its crossing says it was the crossing', () => {
+    const held = { type: 'pressure_ridge', onCrossing: true } as const;
+    expect(closedWords('answered', held)).toBe(
+      'Someone else has answered on the crossing you marked on this one, so both stay put.',
+    );
+    expect(closedWords('moderated', held)).toMatch(/looked at the crossing you marked/);
+    // Any other reason is the ridge's own.
+    expect(closedWords('time', held)).toBe(RESHAPE_CLOSED_WORDS.time);
   });
 
   it('knows a no about the hazard from any other', () => {

@@ -44,9 +44,10 @@ export function SheetHazards({
       hazards={(editing ? filed : own?.hazards) ?? []}
       editing={editing}
       now={Date.now()}
-      takeBack={(id, inSheet) => (
+      takeBack={({ id, type }, inSheet) => (
         <TakeBackHazard
           hazardId={id}
+          type={type}
           inSheet={inSheet}
           onTakenBack={() => setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }))}
         />
@@ -85,7 +86,7 @@ export function SheetHazardsView({
   editing: boolean;
   now: number;
   /** The way to take one back, or why it stays up. */
-  takeBack: (id: ReportHazard['id'], inSheet: InSheet) => ReactNode;
+  takeBack: (hazard: ReportHazard, inSheet: InSheet) => ReactNode;
 }) {
   const container = useSheetContainer();
   if (hazards.length === 0) return null;
@@ -108,7 +109,7 @@ export function SheetHazardsView({
                 <span className="font-medium text-fg text-row">{line.label}</span>
                 <span className="text-assist text-fg2 [text-wrap:pretty]">{line.detail}</span>
               </span>
-              {hazard.mayTakeBack ? takeBack(hazard.id, { label: line.label, container }) : null}
+              {hazard.mayTakeBack ? takeBack(hazard, { label: line.label, container }) : null}
             </li>
           );
         })}

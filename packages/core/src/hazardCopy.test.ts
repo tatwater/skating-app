@@ -22,6 +22,7 @@ import {
   healingBadge,
   healingNote,
   healingTag,
+  holdingAnswers,
   indefiniteArticle,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
@@ -29,7 +30,9 @@ import {
   passedVerdictLabel,
   relativeWhen,
   STALE_HAZARD_MESSAGE,
+  STAYS_UP,
   stalenessCaveat,
+  staysUpLine,
   UNREPORTED_HAZARDS_POSSIBLE,
   verdictHelp,
   verdictLabel,
@@ -651,6 +654,47 @@ describe('hazardDayRefusal', () => {
       expect(words).not.toMatch(/§|D\d|safe/);
     }
     expect(hazardDayRefusal('Report not found')).toBeNull();
+  });
+});
+
+describe('why a hazard stays up though its author would take it back', () => {
+  it('gives what the other skater said, in that kind’s own words', () => {
+    const danger = { type: 'open_water' } as const;
+    const crossing = { type: 'ridge_crossing' } as const;
+    expect(staysUpLine('confirmed', { ...danger, said: 'still_there' })).toBe(
+      'Another skater has said it’s there, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', { ...danger, said: 'healing_unsafe' })).toBe(
+      'Another skater has said it’s healing but still unsafe, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', { ...crossing, said: 'healing_unsafe' })).toBe(
+      'Another skater answered “Crossing looks dicey now” on this crossing, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', { ...crossing, said: 'still_there' })).toBe(
+      'Another skater answered “I got across here” on this crossing, so it stays on the map.',
+    );
+    // From a server that doesn't say which, it claims neither.
+    expect(staysUpLine('confirmed', danger)).toBe(
+      'Another skater has answered on this one, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', crossing)).toBe(
+      'Another skater has answered on this crossing, so it stays on the map.',
+    );
+  });
+
+  it('where a hazard has both answers, it’s the one to be warier of', () => {
+    expect(holdingAnswers('ridge_crossing')[0]).toBe('healing_unsafe');
+    expect(holdingAnswers('thin_ice')[0]).toBe('still_there');
+  });
+
+  it('every reason says it stays on the map, and nothing of the ice', () => {
+    for (const why of STAYS_UP)
+      for (const type of HAZARD_TYPES)
+        for (const said of [undefined, ...holdingAnswers(type)]) {
+          const line = staysUpLine(why, { type, said });
+          expect(line).toMatch(/, so it stays on the map\.$/);
+          expect(line).not.toMatch(/\bsafe\b|skateable|good to go|all clear/i);
+        }
   });
 });
 

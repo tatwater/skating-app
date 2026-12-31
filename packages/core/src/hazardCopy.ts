@@ -239,6 +239,49 @@ export function passedVerdictLabel(verdict: PassedVerdict, type: HazardType): st
   }
 }
 
+/** Why a hazard stays up though the skater who posted it would take it back. */
+export const STAYS_UP = ['confirmed', 'crossed', 'joined', 'feature', 'unknown'] as const;
+export type StaysUp = (typeof STAYS_UP)[number];
+
+/** The answers that keep a hazard up: whoever gave one says there's still something there to warn about. */
+export type HoldingAnswer = Extract<HazardVerdict, 'still_there' | 'healing_unsafe'>;
+
+/** Which of them is told where a hazard has both: the one that leaves the reader the warier. */
+export const holdingAnswers = (type: HazardType): readonly HoldingAnswer[] =>
+  isPassageMarker(type) ? ['healing_unsafe', 'still_there'] : ['still_there', 'healing_unsafe'];
+
+/**
+ * Said to a hazard's author where the way to take it back would be. It gives the other skater's answer as
+ * they gave it: a crossing somebody called dicey was never *said to be there*, and told so its author would
+ * read a warning about it as word that it's good (D3).
+ */
+export function staysUpLine(
+  why: StaysUp,
+  { type, said }: { type: HazardType; said?: HoldingAnswer | undefined },
+): string {
+  switch (why) {
+    case 'confirmed':
+      if (isPassageMarker(type)) {
+        return said === undefined
+          ? 'Another skater has answered on this crossing, so it stays on the map.'
+          : `Another skater answered “${verdictLabel(said, type)}” on this crossing, so it stays on the map.`;
+      }
+      if (said === 'still_there')
+        return 'Another skater has said it’s there, so it stays on the map.';
+      return said === 'healing_unsafe'
+        ? 'Another skater has said it’s healing but still unsafe, so it stays on the map.'
+        : 'Another skater has answered on this one, so it stays on the map.';
+    case 'crossed':
+      return 'Another skater marked where they got across it, so it stays on the map.';
+    case 'joined':
+      return 'It’s one with other marks of the same spot now, so it stays on the map.';
+    case 'feature':
+      return 'A moderator made it a lasting feature of this lake, so it stays on the map.';
+    case 'unknown':
+      return 'This lake has too many past marks to check it against, so it stays on the map.';
+  }
+}
+
 /**
  * "Confirmed by Alex R., Sam K. and 3 others" (D65).
  *

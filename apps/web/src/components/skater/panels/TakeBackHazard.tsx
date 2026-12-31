@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
+import { type HazardType, type HoldingAnswer, type StaysUp, staysUpLine } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
-import type { FunctionReturnType } from 'convex/server';
 import { useState } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -26,19 +26,6 @@ export interface InSheet {
   container: HTMLElement | null;
 }
 
-type TakeBackOffer = NonNullable<FunctionReturnType<typeof api.hazardWithdrawal.offer>>;
-/** Why a hazard stays up though its author would take it back. */
-export type StaysUp = Extract<TakeBackOffer, { open: false }>['why'];
-
-/** Said where the button would be. */
-export const STAYS_UP_WORDS: Readonly<Record<StaysUp, string>> = {
-  confirmed: 'Another skater has said it’s there, so it stays on the map.',
-  crossed: 'Another skater marked where they got across it, so it stays on the map.',
-  joined: 'It’s one with other marks of the same spot now, so it stays on the map.',
-  feature: 'A moderator made it a lasting feature of this lake, so it stays on the map.',
-  unknown: 'This lake has too many past marks to check it against, so it stays on the map.',
-};
-
 /**
  * The author removes a hazard they posted by mistake, or reads in one line why it stays up. Which of the
  * two is the server's to say (`hazardWithdrawal.offer`: not once another skater has said it's there, or marked a crossing on it), and
@@ -47,11 +34,13 @@ export const STAYS_UP_WORDS: Readonly<Record<StaysUp, string>> = {
  */
 export function TakeBackHazard({
   hazardId,
+  type,
   inSheet,
   onSending,
   onTakenBack,
 }: {
   hazardId: Id<'hazards'>;
+  type: HazardType;
   inSheet?: InSheet;
   /** It's on its way to the server, or came back from it still on the map. */
   onSending?: (sending: boolean) => void;
@@ -64,7 +53,9 @@ export function TakeBackHazard({
   return (
     <TakeBackHazardView
       {...(inSheet !== undefined ? { inSheet } : {})}
-      {...(offer.open ? { crossings: offer.crossings } : { staysUp: offer.why })}
+      {...(offer.open
+        ? { crossings: offer.crossings }
+        : { staysUp: { why: offer.why, type, said: offer.said } })}
       onTakeBack={async () => {
         onSending?.(true);
         try {
@@ -103,7 +94,7 @@ export function TakeBackHazardView({
   /** How many crossings they marked on it: these come off the map when it does. */
   crossings?: number;
   /** What keeps it on the map, when it can't be taken back. */
-  staysUp?: StaysUp;
+  staysUp?: { why: StaysUp; type: HazardType; said?: HoldingAnswer | undefined };
   onTakeBack: () => Promise<'answered' | 'unsent'>;
 }) {
   const [open, setOpen] = useState(false);
@@ -117,7 +108,7 @@ export function TakeBackHazardView({
           inSheet !== undefined && 'max-w-1/2 shrink-0',
         )}
       >
-        {STAYS_UP_WORDS[staysUp]}
+        {staysUpLine(staysUp.why, staysUp)}
       </p>
     );
   return (
