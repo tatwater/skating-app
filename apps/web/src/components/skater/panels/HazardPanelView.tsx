@@ -65,6 +65,8 @@ export interface HazardPanelData {
   byline: string;
   /** The notes that do the work of not sounding like an all-clear, in reading order. */
   notes: readonly string[];
+  /** That its author has moved or redrawn it (core's `movedLine`): about the mark, apart from the sightings. */
+  moved?: string | null;
   description?: string;
   photos: readonly CardPhoto[];
 }
@@ -209,9 +211,15 @@ export function HazardPanelView({
       )}
       {weather}
       <CardPhotos photos={data.photos} by={data.reporter?.displayName} data-attr="hazard-photo" />
-      <p className="-mt-(--space-2_5) mb-0 text-[0.78125rem] leading-body text-fg3">
-        {FOOTPRINT_IS_APPROXIMATE}
-      </p>
+      {/* Both about how it's drawn, and well away from who saw it and when: a move is no sighting (D3). */}
+      <div className="-mt-(--space-2_5) flex flex-col gap-(--space-1) text-[0.78125rem] leading-body">
+        {data.moved != null && (
+          <p data-slot="hazard-moved" className="m-0 text-fg2">
+            {data.moved}
+          </p>
+        )}
+        <p className="m-0 text-fg3">{FOOTPRINT_IS_APPROXIMATE}</p>
+      </div>
       {showVerdicts && (
         <>
           <CardRule />

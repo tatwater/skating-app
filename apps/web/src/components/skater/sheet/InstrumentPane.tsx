@@ -26,7 +26,7 @@ import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
-import type { InstrumentInput } from './instrumentFeatures';
+import { type InstrumentInput, middleOf } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
@@ -149,14 +149,30 @@ export function InstrumentPane({
 
   const units = useUnits();
   const bay = useBayBehind(body);
-  const input: InstrumentInput = useMemo(
-    () => ({
+  const input: InstrumentInput = useMemo(() => {
+    const pins = [...(body?.putIns ?? []), ...(body?.parking ?? [])];
+    const spots = placedSpots(sheet, units);
+    const { putInId, parkingAreaId, point } = sheet.scalars;
+    const photos = report.photos.flatMap((p) =>
+      p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
+    );
+    return {
       polygon: body?.polygon ?? null,
       // A track may leave the bay, and it's the skate.
       ...(bay !== undefined && track === undefined ? { frame: bay } : {}),
-      pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
-      ...(sheet.scalars.putInId !== undefined || sheet.scalars.parkingAreaId !== undefined
-        ? { chosenPinId: sheet.scalars.putInId ?? sheet.scalars.parkingAreaId }
+      // Not by the question that's up: one asked and left has chosen nothing new. *See on map* has.
+      chosen: [
+        ...pins.flatMap((p) => (p.id === putInId || p.id === parkingAreaId ? [p.coord] : [])),
+        ...(point !== undefined ? [point] : []),
+        ...spots.map((s) => s.point.coord),
+        ...photos.map((p) => p.coord),
+        ...(body?.hazards ?? []).flatMap((h) =>
+          mode?.kind === 'look' && h.id === mode.hazardId ? [middleOf(h)] : [],
+        ),
+      ],
+      pins,
+      ...(putInId !== undefined || parkingAreaId !== undefined
+        ? { chosenPinId: putInId ?? parkingAreaId }
         : {}),
       hazards: asking
         ? []
@@ -166,18 +182,15 @@ export function InstrumentPane({
             passage: isPassageMarker(h.type),
             ...(h.healing ? { healing: true } : {}),
           })),
-      photos: report.photos.flatMap((p) =>
-        p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
-      ),
+      photos,
       ...(track !== undefined ? { track } : {}),
       ...(body?.places ? { places: body.places } : {}),
       ...(body?.hazardShapes && !asking ? { hazardShapes: body.hazardShapes } : {}),
-      ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
+      ...(point !== undefined ? { point } : {}),
       // While a question has the map, only its own answer is on it.
-      ...(mode === null ? { spots: placedSpots(sheet, units) } : {}),
-    }),
-    [body, bay, sheet, mode, asking, report.photos, track, units],
-  );
+      ...(mode === null ? { spots } : {}),
+    };
+  }, [body, bay, sheet, mode, asking, report.photos, track, units]);
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
   const onPick = (coord: LatLng) => {

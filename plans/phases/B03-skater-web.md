@@ -1770,6 +1770,100 @@ Worked, centimeters read in inches: 4 → 1.5″, 4.8 → 1.75″, 5 → 1.75″
 Storybook stories in each unit, and the rest has only its tests. On a real phone, look at the lake page and the forecast in
 metric, type a range in centimeters, and type a temperature below zero.
 
+### 8.22 What moving a hazard left open
+
+§8.18 let a hazard's author move it, and left three things: the spot where someone went through couldn't be moved, nobody
+else was told of a move, and a merge could drop part of a ridge. This closes them, with what a second look at §8.18 and
+§8.20 in a browser turned up. Two optional fields on `hazards` (`movedAt`, `redrawnAt`), no new index. **The backend goes
+first**, and one function is run once on each deployment after it
+([the runbook](../../docs/deployment-and-release.md#hazards-drawn-without-what-was-folded-into-them)).
+
+| | Before | Now |
+| --- | --- | --- |
+| **Where someone went through, marked wrong** | it stays where it was marked | *Move it*, from the report or the spot's page, for a day (D563); nothing is sent (D564) |
+| **A hazard that was moved** | nothing says so | "Moved by the person who reported it, 2 hours ago" on its page (D565) |
+| **A ridge once folded in twice** | dropped out of the outline | drawn from every mark under it, however deep (D566) |
+| **Too much to draw as one** | — | the marks stay two (D567) |
+| **"Crossing looks dicey now"** | the crossing read *Healing*, and its author was told it was "healing but not safe yet" | *Reported dicey*, everywhere (D546) |
+| **A button pressed twice to confirm** | moved up from under the finger when the note came in | stays put |
+| **A stretch of shore opened to be changed** | an area of hundreds of points after its first save | a stretch, with its two ends and its depth |
+| **Crossings a move takes off the map** | said above, out of sight on a phone | said beside *Save* |
+| **Another kind picked after drawing** | the drawing was thrown away | it stays; a stretch of shore is put by, and the form says so |
+| **"Remove point"** | under the drawing, and sometimes on another point | over the drawing, clear of the other points and the map's buttons |
+| **A hazard's form opened from a bay's report** | the whole lake | the bay |
+| **Post, with something to put right** | went to the first, open or folded away | goes to the first that can be seen, and opens its section |
+
+**What a map opened from a bay shows.** The bay, for as long as everything already on it is in the bay; the whole lake
+when anything isn't. It moves after that only for something just chosen that's out of sight. One hook has the rule
+(`useBayBehind`), and every map a report or a hazard's form opens goes by it.
+
+**What an answer on a crossing does.** The four are stored under the names a danger's answers have, which is how a crossing
+came to read *Healing*:
+
+| The answer | Stored as | What readers see | What it does |
+| --- | --- | --- | --- |
+| *I got across here* | `still_there` | confirmed, by whom | its three days start again; two make it confirmed; an earlier *dicey* clears |
+| *Crossing looks dicey now* | `healing_unsafe` | "Reported dicey: the last skater who looked says this crossing has gotten worse." | its three days start again; it counts toward nothing, and the marker stays |
+| *Ridge closed / healed* | `fully_healed` | *Disputed* after one | two take it off the map |
+| *No crossing here* | `never_existed` | *Disputed* after one | the same two, and a moderator is told |
+
+**What the build found.**
+- §8.19 landed while this was being built, and nothing folds marks by itself any more (D548). The merges made before
+  that are still on the map, which is what D566 puts right, and a moderator can put one back, which is what D567 holds.
+  Being close to somebody else's mark no longer closes a move either.
+- A mark that stands for several hazards names each of them, so a crossing that looks dicey is one there too: "Ridge
+  crossing (reported dicey)".
+- The phone's map can draw where someone went in as a line or an area. One like that is carried whole by the same one
+  tap, and the server takes nothing but the same drawing somewhere else.
+- Another kind of line keeps the line, and its width goes with the kind unless somebody set it. *Undo* brought back the
+  width of the kind it was.
+- A hazard with others folded into it that can't be drawn on the lake it should be on is refused, whole
+  (`hazards.refileToFootprintBody`). It would have moved with its outline still cut to the lake it left.
+- The accident spot had to close on a moderator's decision and not on staff reading the report, or it would have closed
+  within minutes every time. What counts is what's done to the spot itself.
+- Moving the spot writes to four tables and none of them can send. A test compares every table and everything scheduled
+  before and after, for each answer to how they are, on both sides of the alert going out.
+- The outline of a pin in the middle of a chain is left as it was stored, since nobody sees it. Whoever draws it next
+  draws it whole.
+- A stretch of shore is stored as an area. Which shore it follows, how far out and which way round is worked out from the
+  outline and the lake's. It's taken for a stretch only if drawing that stretch again gives the same outline. All 1,482
+  made on ordinary shores were known. On shores made far more ragged than any lake's about 2 in 100 weren't, and those
+  open as an area, as before.
+- One saved before §8.20 reached 10 m further than it said. It opens at the next depth that covers what's on the map, or
+  as deep as it is where that's past them all, so changing it can't bring the warned ice in.
+- The drawing was on a layer above its own handles, which is why *Remove point* was under it.
+- A press on the map gives it the keyboard, so Enter while tracing by mouse put a point in the middle of the map. It marks
+  only a cross that's been seen now.
+- An answer moved a hazard's *Since* up to today over yesterday's weather. The figures are asked for again.
+
+**The biggest merge, on a throwaway backend (2026-12-30).** A local, anonymous Convex with the real limits, never dev. The
+lake had an outline of 8,000 corners with 27 islands, 14 bays and 300 other hazards.
+
+| | Limit | The pair (2 × 109 points) | Twenty in a chain | Twenty in a star |
+| --- | --- | --- | --- | --- |
+| **The last that fits** | 1 s | 0.18 to 0.20 s | 0.18 to 0.19 s | 0.14 s |
+| **One past it** | 1 s | refused in 0.09 s | refused in 0.03 s | — |
+| **One taken out** | 1 s | 0.17 s | 0.18 to 0.21 s | 0.18 to 0.19 s |
+| **That undone** | 1 s | 0.18 to 0.19 s | refused, in words | 0.18 to 0.21 s |
+| **The lake's list after** | 1 s | 0.05 s | 0.04 s | 0.06 s |
+| **Most read, by any of them** | 16.8 MB | 1.07 MB | 1.05 MB | — |
+| **Most index ranges** | 4,096 | 17 | 53 | — |
+
+The times are the backend's own. None of these went over a second. They were taken before §8.19 was joined in; the merge,
+the unmerge and the redraw are the same code after it.
+
+- **It didn't start there.** The cap was 7,000 corners, and three merges in six took over a second. At 2,000 the pair still
+  did when the laptop was busy. It's 1,500.
+- **One past the edge changes nothing:** the two marks stay two.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list). One thing was looked for and not
+found: opening a map now and then logs a bare "Error" in the browser, with nothing wrong to see. It has no message and no
+trace, and it isn't what MapLibre logs for a request it gave up on.
+
+**Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at moving the spot from the report, *Remove
+point* on a small area, *Take it off the map* pressed twice, a stretch of shore opened again, and a ridge moved with a
+crossing on it.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

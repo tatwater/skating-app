@@ -470,17 +470,6 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   - A posted report from the watch can also show "Got on at State launch", and a thickness "told by someone else".
 - **2026-12-30 · found by** the build of B03 §8.18 — **the phone app** can't move or redraw a posted hazard, and a
   crossing posted from it isn't tied to its ridge, so it stays up when the ridge comes down. *Not yet planned.*
-- **2026-12-30 · asked for by** the founder, on the build of B03 §8.18 — **the spot where someone went through can't be
-  moved**. Its author should be able to, the same day, from the accident report: "in case the author needs to make a
-  quick revision when emotions calm down". Today its page says it stays where it was marked. *Next PR.*
-- **2026-12-30 · asked for by** the founder, on the same build — **other skaters aren't told that a hazard was moved**.
-  "Let's do this": a line on its page such as *Moved by the person who reported it, 2 hours ago*, worded so it can't read
-  as a fresh sighting (D3). *Next PR.*
-- **2026-12-30 · found by** the same build, and older than it — **a hazard folded in twice drops out of the outline**. When
-  a report seen earlier arrives late and takes in a hazard others were already folded into, the map draws only those two:
-  a ridge drawn 1,500 m long went back to 1,000 m. A merge must never shrink the ice it warns about (D80).
-  `refreshMergedFootprint` reads one step down and has to read them all, and an unmerge has to put right every ridge
-  above it. *Not yet planned.*
 - **2026-12-30 · found by** the build of B03 §8.19 — **the phone's report sheet** doesn't ask *Is that the one you mean?*
   of an *Open water* or *Thin ice* answer that lies on somebody's hazard, so each goes up as a hazard of its own (D548).
   *Not yet planned.*
@@ -548,6 +537,19 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   A report from the watch gains nothing and loses nothing. For someone who picks metric, the numbers on it are in their
   units: the looked-up weather, the weather since, thicknesses and snow, the lake's size, and the map's scale. The
   watch's own track shows no length on either app's report, and its credit is unchanged.
+- **2026-12-30 · left by** the build of B03 §8.22 — **the phone app** can't move the spot where someone went through, and
+  doesn't say that a hazard was moved. Its hazard page would need the line (`movedLine`, in core), and *Went through the
+  ice* the button. *Not yet planned.*
+- **2026-12-30 · left by** the same build — **a hazard moved before this shipped** has no line saying so. The day it can
+  be moved in ends within a day of the release. *Not planned.*
+- **2026-12-30 · found by** the same build — **the console's list of what's folded into a hazard** shows the marks
+  folded straight into it, not the ones folded into those. Taking the first out shows them. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **putting back a merge** is refused when the mark that came out has others
+  in it, as it always was. They have to be taken apart first. *Not yet planned.*
+- **2026-12-30 · left by** the same build — **the phone app** still drops a stretch of shore, without saying so, when
+  another kind is picked. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a bare "Error" in the browser's log** now and then when a map opens, with
+  nothing wrong to see. It has no message and no trace; what logs it wasn't found. *Not yet planned.*
 
 ---
 

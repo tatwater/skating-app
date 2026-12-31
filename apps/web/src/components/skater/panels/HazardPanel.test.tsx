@@ -192,6 +192,52 @@ describe('what the page says of who saw it, and when', () => {
   });
 });
 
+describe('a hazard its author has moved (D565)', () => {
+  const HOUR = 3_600_000;
+  const line = () => document.querySelector('[data-slot="hazard-moved"]')?.textContent;
+
+  it('says who and when, apart from who saw it and when', async () => {
+    seed();
+    const { unmount } = renderPanel();
+    const byline = (await screen.findByText(/ by Sarah Berman/)).textContent;
+    expect(line()).toBeUndefined();
+    unmount();
+    seed({ movedAt: now - 2 * HOUR, redrawnAt: now - HOUR });
+    renderPanel();
+    await screen.findByText('Moved by the person who reported it, 2 hours ago');
+    // What was said of who saw it hasn't changed by a word.
+    expect(screen.getByText(/ by Sarah Berman/)).toHaveTextContent(byline as string);
+    expect(byline).not.toMatch(/moved/i);
+  });
+
+  it('a day after it was marked and seen again by the same skater, each says its own thing', async () => {
+    const seen = { firstReportedAt: now - 9 * DAY, lastConfirmedAt: now - DAY, confirmCount: 0 };
+    seed({ ...seen, seenAgainByReporter: true });
+    fakes.queries.set('hazardConfirmations:listForHazard', []);
+    const { unmount } = renderPanel();
+    const sighting = (await screen.findByText(/last seen .* by the same skater/)).textContent;
+    unmount();
+    // Moved since that look: the last sighting isn't a minute newer for it.
+    seed({ ...seen, seenAgainByReporter: true, movedAt: now - 2 * HOUR });
+    renderPanel();
+    expect((await screen.findByText(/last seen .* by the same skater/)).textContent).toBe(sighting);
+    expect(line()).toBe('Moved by the person who reported it, 2 hours ago');
+    expect(line()).not.toMatch(/seen|look|confirm|check|found|still/i);
+  });
+
+  it('is the author’s own to them, and a spot where someone went in', async () => {
+    seed({ movedAt: now - 2 * HOUR });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    const { unmount } = renderPanel();
+    await screen.findByText('Moved by you, 2 hours ago');
+    unmount();
+    seed({ movedAt: now - 2 * HOUR, wentThroughAt: now - 5 * HOUR });
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    renderPanel();
+    await screen.findByText('Spot moved by the person who reported it, 2 hours ago');
+  });
+});
+
 describe('HazardPanel', () => {
   it('loads in the frame, then says not found without saying it’s gone (D3)', async () => {
     const { unmount } = renderPanel();
@@ -502,6 +548,18 @@ describe('HazardPanel', () => {
     expect(
       await screen.findByText(/Reported healing, but still called unsafe/),
     ).toBeInTheDocument();
+  });
+
+  it('says a crossing somebody called dicey is dicey, and never that it’s healing', async () => {
+    seed({ healingState: 'healing_unsafe', type: 'ridge_crossing' });
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Reported dicey: the last skater who looked says this crossing has gotten worse.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Reported dicey')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/healing/i);
   });
 });
 

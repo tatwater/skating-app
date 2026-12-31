@@ -10,10 +10,12 @@ import {
   accidentLead,
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_LABELS,
+  SPOT_CLOSED_WORDS,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { withSpot } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { ReportCard } from '../cards/ReportCard';
 import { AccidentHereView } from '../lake/AccidentHere';
@@ -29,9 +31,12 @@ import { HazardPanelView } from '../panels/HazardPanelView';
 import { InsetCard, PanelColumn } from '../panels/InsetCard';
 import { BOARD_NOW, CARD_SARAH, POST_ANA } from '../panels/panelFixtures';
 import { ReportPanelView } from '../panels/ReportPanelView';
+import { ReshapeHazardView } from '../panels/ReshapeHazard';
 import { StoryRouter } from '../panels/storyRouter';
 import { NotificationsSection } from '../settings/NotificationsSection';
 import { AccidentWaitDialog } from '../sheet/AccidentWaitDialog';
+import { HazardSheetChrome } from '../sheet/HazardSheetFrame';
+import { MoveSpotAside } from '../sheet/MoveSpotSheet';
 import { pairQuads, SkaterPair } from '../storySupport';
 import {
   ACCIDENT,
@@ -128,6 +133,73 @@ export const SheetSection: Story = {
       )}
     </SkaterPair>
   ),
+};
+
+/** The spot is up: moved from right there, or in one line why it stays. */
+const SpotUp = ({ why, mode }: { why: 'answered' | null; mode: string }) => (
+  <Sheet>
+    <AccidentSheetPart
+      start={withSpot(
+        accidentReport(`up-${why}-${mode}`, { ...ACCIDENT, at: WENT_IN, rescue: RESCUE.text }, {}),
+        {
+          coord: { lat: 43.65, lng: -72.15 },
+          key: 'k',
+          hazardId: 'h-accident',
+        },
+      )}
+      movePin={() => <ReshapeHazardView why={why} spot onOpen={() => {}} />}
+    />
+  </Sheet>
+);
+export const SheetSpotUp: Story = {
+  args: {} as never,
+  render: () => <SkaterPair>{(mode) => <SpotUp why={null} mode={mode} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const where = within(within(quad).getByRole('group', { name: ACCIDENT_QUESTIONS.where }));
+      await expect(where.getByText(ACCIDENT_QUESTIONS.pinned)).toBeVisible();
+      await expect(where.getByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeVisible();
+    }
+  },
+};
+export const SheetSpotStays: Story = {
+  args: {} as never,
+  render: () => <SkaterPair>{(mode) => <SpotUp why="answered" mode={mode} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      await expect(within(quad).getByText(SPOT_CLOSED_WORDS.answered)).toBeVisible();
+      await expect(
+        within(quad).queryByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot }),
+      ).toBeNull();
+    }
+  },
+};
+
+/** Moving it, on its own map: one thing to do, and what it does and doesn't do. */
+export const MoveTheSpot: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="34rem">
+      {(mode) => (
+        <HazardSheetChrome
+          name="Example Pond"
+          title={ACCIDENT_QUESTIONS.where}
+          asideLabel="The spot"
+          placing
+          onClose={fn()}
+          map={<div className="size-full bg-panel" />}
+        >
+          <MoveSpotAside moved={mode === 'dark'} onSave={fn()} onCancel={fn()} />
+        </HazardSheetChrome>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      await expect(within(quad).getByText(ACCIDENT_WEB_WORDS.moveQuiet)).toBeVisible();
+      await expect(within(quad).getByRole('button', { name: 'Save' })).toBeVisible();
+    }
+  },
 };
 
 /** The hardest answer: three reminders under it, and nothing taken away. */
@@ -333,7 +405,7 @@ export const OwnReportEditing: Story = {
   },
 };
 
-/** The pin: the day someone went in, over its usual lines, and the way to the story. */
+/** The pin: the day someone went in, over its usual lines, and the way to the story. Its spot was moved. */
 export const Pin: Story = {
   args: {} as never,
   render: () => (
@@ -342,7 +414,13 @@ export const Pin: Story = {
         <StoryRouter>
           <PanelColumn>
             <InsetCard backTo="Example Pond" onClose={fn()} returnKey="story" label="Hazard">
-              <HazardPanelView data={HAZARD_ACCIDENT} onVerdict={fn()} />
+              <HazardPanelView
+                data={{
+                  ...HAZARD_ACCIDENT,
+                  moved: 'Spot moved by the person who reported it, 2 hours ago',
+                }}
+                onVerdict={fn()}
+              />
             </InsetCard>
           </PanelColumn>
         </StoryRouter>

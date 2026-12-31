@@ -6,6 +6,7 @@ import {
   type HazardType,
   HEIGHT_UNIT,
   hazardTypeLabel,
+  healingTag,
   isHazardVisibleByDefault,
   isMeasuredDepthSource,
   isPassageMarker,
@@ -264,14 +265,14 @@ export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
   const tags: string[] = [];
   if (isPassageMarker(h.type)) tags.push('Crossing');
   if (h.healingState === 'disputed') tags.push('Disputed');
-  if (h.healingState === 'healing_unsafe') tags.push('Healing');
+  if (h.healingState === 'healing_unsafe') tags.push(healingTag(h.type));
   if (h.provisional) tags.push('Unconfirmed');
   return {
     id: h._id,
     title: hazardTypeLabel(h.type),
     line,
     confidence: freshnessLabel(h.freshness),
-    caveat: h.freshness === 'fresh' ? null : stalenessCaveat(h.type),
+    caveat: h.freshness === 'fresh' ? null : stalenessCaveat(h.type, h.healingState),
     tags,
     older: !isHazardVisibleByDefault(h.freshness),
   };

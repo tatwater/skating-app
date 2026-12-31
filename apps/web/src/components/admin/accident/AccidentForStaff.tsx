@@ -19,6 +19,7 @@ import { ReadNote } from '../reads/ReadNote';
 import { useUndo } from '../shell/undo';
 import { AccidentStaffActions } from './AccidentStaffActions';
 import { ACCIDENT_ADMIN_WORDS as W } from './accidentAdminWords';
+import { type SpotMove, SpotMoves } from './SpotMoves';
 
 /**
  * *What happened*, as staff read it (D503): every answer, how everyone is among them, with whether readers
@@ -29,12 +30,15 @@ export function AccidentForStaffView({
   skateEndTime,
   timeZone,
   now,
+  spotMoves = [],
   children,
 }: {
   accident: Accident;
   skateEndTime: number;
   timeZone: string;
   now: number;
+  /** Each time the author moved the spot on the map (D563). */
+  spotMoves?: readonly SpotMove[];
   /** What staff can do about it. */
   children?: ReactNode;
 }) {
@@ -51,6 +55,9 @@ export function AccidentForStaffView({
         rows={[
           { label: W.who, value: whoWords(accident) },
           { label: W.when, value: when.charAt(0).toUpperCase() + when.slice(1) },
+          ...(spotMoves.length > 0
+            ? [{ label: W.spotMoved, value: <SpotMoves moves={spotMoves} /> }]
+            : []),
           {
             label: ACCIDENT_OUTCOME_ROW,
             value: (
@@ -114,6 +121,7 @@ export function AccidentForStaff({ reportId, now }: { reportId: string; now: num
       // Without the lake's clock, the reader's own: an answer is worth more here than its exact hour.
       timeZone={told.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
       now={now}
+      spotMoves={told.spotMoves}
     >
       <AccidentStaffActions
         reportId={reportId}

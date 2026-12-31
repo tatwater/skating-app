@@ -140,6 +140,8 @@ const DRAWING = [
   'subAreaName',
   'crossesHazardId',
   'reshapedAt',
+  'movedAt',
+  'redrawnAt',
 ] as const;
 const besidesItsDrawing = (hazard: Doc<'hazards'>) =>
   Object.fromEntries(
@@ -147,7 +149,7 @@ const besidesItsDrawing = (hazard: Doc<'hazards'>) =>
   );
 
 describe('moving a hazard you posted', () => {
-  test('puts it where you say, keeps where it was, and says nothing of it to skaters', async () => {
+  test('puts it where you say, keeps where it was, and tells skaters only that it moved and when', async () => {
     const w = await world();
     const id = await w.draw(w.author, { ...pinArgs(), seenAt: NOW - 5 * HOUR });
     expect(await w.offer(id)).toEqual({
@@ -170,8 +172,11 @@ describe('moving a hazard you posted', () => {
     });
     expect(after.bbox.minLng).toBeGreaterThan(before.bbox.minLng);
 
-    // A skater's copy has no sign of it; a moderator's says how far.
+    // A skater's copy says when it was moved and nothing of where it was; a moderator's says how far.
+    expect([before.movedAt, before.redrawnAt]).toEqual([undefined, undefined]);
+    expect([after.movedAt, after.redrawnAt]).toEqual([after.reshapedAt, after.reshapedAt]);
     const seen = await w.other.as.query(api.hazards.get, { hazardId: id });
+    expect(seen).toMatchObject({ movedAt: after.movedAt, redrawnAt: after.redrawnAt });
     expect(seen).not.toHaveProperty('reshapedAt');
     const listed = await w.other.as.query(api.hazards.listForBody, { waterBodyId: w.lake });
     expect(listed[0]).not.toHaveProperty('reshapedAt');
@@ -185,6 +190,29 @@ describe('moving a hazard you posted', () => {
       'about 82 ft',
     ]);
     await expect(w.other.as.query(api.contentRevisions.listForTarget, target)).rejects.toThrow();
+  });
+
+  test('redrawn in place is a new drawing and not a move, and off the map it says neither', async () => {
+    const w = await world();
+    const id = await w.draw(w.author, pinArgs());
+    const served = async () => {
+      const seen = await w.other.as.query(api.hazards.get, { hazardId: id });
+      return { movedAt: seen?.movedAt, redrawnAt: seen?.redrawnAt };
+    };
+    expect(await served()).toEqual({});
+    const { lastConfirmedAt } = await w.row(id);
+    vi.setSystemTime(NOW + HOUR);
+    await w.reshape(id, spot(0, { radiusMeters: 90 }));
+    expect(await served()).toEqual({ redrawnAt: NOW + HOUR });
+    vi.setSystemTime(NOW + 2 * HOUR);
+    await w.reshape(id, spot(60, { radiusMeters: 90 }));
+    vi.setSystemTime(NOW + 3 * HOUR);
+    await w.reshape(id, spot(60));
+    expect(await served()).toEqual({ movedAt: NOW + 2 * HOUR, redrawnAt: NOW + 3 * HOUR });
+    // Seen and confirmed go by their own clocks, whatever was moved since.
+    expect((await w.row(id)).lastConfirmedAt).toBe(lastConfirmedAt);
+    await w.t.run((ctx) => ctx.db.patch(id, { status: 'archived' }));
+    expect(await served()).toEqual({});
   });
 
   test('every map and list has it at the new place, and nobody has seen it there but its author', async () => {
@@ -468,7 +496,7 @@ describe('when a hazard can’t be changed anymore', () => {
     const w = await world();
     const ridge = await w.draw(w.author, ridgeArgs());
     const theirs = await w.draw(w.other, crossingArgs(ridge));
-    await expectClosed(w, ridge, 'answered', line(20) as never);
+    await expectClosed(w, ridge, 'crossed', line(20) as never);
     // It never says who.
     expect(JSON.stringify(await w.offer(ridge))).not.toContain(w.other.id);
     await w.other.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: theirs });
@@ -602,13 +630,6 @@ describe('when a hazard can’t be changed anymore', () => {
     });
     vi.setSystemTime(NOW + 3 * HOUR);
     await expectClosed(w, crossing, 'off_map');
-  });
-
-  test('it’s where someone went through', async () => {
-    const w = await world();
-    const id = await w.draw(w.author, pinArgs());
-    await w.t.run((ctx) => ctx.db.patch(id, { wentThroughAt: NOW }));
-    await expectClosed(w, id, 'accident');
   });
 
   test('more crossings are marked on it than could follow', async () => {

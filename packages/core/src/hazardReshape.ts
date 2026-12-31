@@ -11,11 +11,11 @@
  * sighting, no newer than it was.
  */
 
-import type { Geometry, MultiPolygon, Polygon } from 'geojson';
+import type { Geometry, MultiPolygon, Polygon, Position } from 'geojson';
 import { type CrossableHazard, type OnCrossable, onCrossable } from './crossings';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
-import { type HazardShape, pointRadiusShape, storableShape } from './hazardGeometry';
+import { type HazardShape, hazardBbox, pointRadiusShape, storableShape } from './hazardGeometry';
 import { hazardOnWater } from './pinPlacement';
 import type { HazardType } from './types';
 
@@ -25,10 +25,10 @@ export interface ReshapeFacts {
   postedAt: number;
   /** Off the map: taken back, cleared, hidden, or a crossing past its time or without its ridge. */
   offMap: boolean;
-  /** The spot where someone went through, which its report tells. */
-  accident: boolean;
-  /** Another skater answered on it, or marked a crossing on it. */
+  /** Another skater answered on it, or on a crossing its author marked on it. */
   answered: boolean;
+  /** Another skater marked a crossing on it: they got across there, so it was there. */
+  crossed: boolean;
   /** Joined with another mark. */
   joined: boolean;
   /** A moderator has ruled on it. */
@@ -40,10 +40,10 @@ export interface ReshapeFacts {
 /** Why a hazard's drawing can't change anymore. */
 export const RESHAPE_CLOSED = [
   'off_map',
-  'accident',
   'moderated',
   'joined',
   'answered',
+  'crossed',
   'crowded',
   'time',
 ] as const;
@@ -59,10 +59,10 @@ export const reshapeUntil = (postedAt: number): number =>
  */
 export function reshapeClosed(facts: ReshapeFacts, now: number): ReshapeClosed | null {
   if (facts.offMap) return 'off_map';
-  if (facts.accident) return 'accident';
   if (facts.moderated) return 'moderated';
   if (facts.joined) return 'joined';
   if (facts.answered) return 'answered';
+  if (facts.crossed) return 'crossed';
   if (facts.crowded) return 'crowded';
   return now < reshapeUntil(facts.postedAt) ? null : 'time';
 }
@@ -73,13 +73,59 @@ const windowWords = (hours: number): string =>
 /** Said on the card in place of the button, and in a toast when it closed while they were drawing. */
 export const RESHAPE_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
   off_map: 'This one isn’t on the map anymore, so there’s nothing to move.',
-  accident: 'This is where someone went through, so it stays where it was marked.',
   moderated: 'A moderator has looked at this one, so its shape stays put.',
   joined: 'This one has been joined with another mark here, so its shape stays put.',
   answered: 'Someone else has answered on this one, so its shape stays put.',
+  crossed: 'Someone else has marked a crossing on this one, so its shape stays put.',
   crowded: 'There are a lot of crossings marked on this one, so its shape stays put.',
   time: `It’s been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so its shape stays put.`,
 };
+
+/**
+ * The same, on the spot where someone went through the ice (D503, D563). It's read by the person it
+ * happened to, so it says what can't be changed and nothing else, and never who.
+ */
+export const SPOT_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
+  off_map: 'This spot isn’t on the map anymore, so there’s nothing to move.',
+  moderated: 'A moderator has made a decision on this spot, so it stays where it is.',
+  joined: 'This spot has been joined with another mark here, so it stays where it is.',
+  answered: 'Someone else has answered on this spot, so it stays where it is.',
+  crossed: 'Someone else has marked a crossing on this spot, so it stays where it is.',
+  crowded: 'A lot has been marked on this spot, so it stays where it is.',
+  time: `This spot has been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so it stays where it is.`,
+};
+
+/** Why it can't change anymore, in the words for what it is. */
+export const closedWords = (why: ReshapeClosed, spot: boolean): string =>
+  (spot ? SPOT_CLOSED_WORDS : RESHAPE_CLOSED_WORDS)[why];
+
+/** The no to redrawing a spot where someone went through as anything but the same spot, moved. */
+export const SPOT_MOVES_ONLY_WORDS = 'Only where the spot is can change here.';
+
+/** Who's reading the line about a move: the one who made it reads it as theirs. */
+export interface MovedLineFor {
+  /** It's the reader's own hazard. */
+  own: boolean;
+  /** It's where someone went through the ice (D503). */
+  accident: boolean;
+}
+
+/**
+ * *Moved by the person who reported it, 2 hours ago* (D565): that a hazard isn't where it was first put, or
+ * isn't drawn as it was; `null` for one nobody has touched. It says where the mark went and nothing about the
+ * ice: no word of seeing, confirming or checking, so it can't be read as a sighting (D3). A move is the news
+ * where there's been one, whatever was redrawn in place after it. `ago` is the reader's own clock words.
+ */
+export function movedLine(
+  at: { movedAt?: number | undefined; redrawnAt?: number | undefined },
+  { own, accident }: MovedLineFor,
+  ago: (ms: number) => string,
+): string | null {
+  const by = own ? 'you' : 'the person who reported it';
+  if (at.movedAt !== undefined)
+    return `${accident ? 'Spot moved' : 'Moved'} by ${by}, ${ago(at.movedAt)}`;
+  return at.redrawnAt === undefined ? null : `Redrawn by ${by}, ${ago(at.redrawnAt)}`;
+}
 
 /** Somebody saved another drawing of it since this one was opened: the author, on another screen. */
 export const RESHAPE_OVERTAKEN_WORDS =
@@ -166,6 +212,68 @@ export function crossingAfter(
   const spot = pointRadiusShape(at, mark.radiusMeters);
   const held = outline === null ? spot : hazardOnWater(spot, outline);
   return held === null ? { how: 'off', why: 'ashore' } : { how: 'along', shape: held };
+}
+
+/** The middle of the ground a drawing covers: where it is, when it's said as one place. */
+export function middleOfDrawing(shape: HazardShape): LatLng {
+  if (shape.geometry.type === 'Point') {
+    const [lng = 0, lat = 0] = shape.geometry.coordinates as Position;
+    return { lat, lng };
+  }
+  const { minLat, maxLat, minLng, maxLng } = hazardBbox(shape);
+  return { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+}
+
+/**
+ * Points moved together, each as far on the ground as `from` is to `to`: a degree of longitude is shorter
+ * further north, so carrying the degrees over would squeeze a shape as it went.
+ */
+export function carried(points: readonly LatLng[], from: LatLng, to: LatLng): LatLng[] {
+  const cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
+  const stretch = cos(from.lat) / cos(to.lat);
+  return points.map((p) => ({
+    lat: to.lat + (p.lat - from.lat),
+    lng: to.lng + (p.lng - from.lng) * stretch,
+  }));
+}
+
+const isPosition = (value: unknown): value is Position =>
+  Array.isArray(value) && typeof value[0] === 'number';
+
+/** Every position of a drawing, however its kind nests them. */
+const positionsOf = (coordinates: unknown): LatLng[] =>
+  isPosition(coordinates)
+    ? [{ lat: coordinates[1] as number, lng: coordinates[0] as number }]
+    : (coordinates as unknown[]).flatMap(positionsOf);
+
+/** A drawing carried whole to where its middle is `to`: the same shape and size, somewhere else. */
+export function carriedTo(shape: HazardShape, to: LatLng): HazardShape {
+  const all = carried(positionsOf(shape.geometry.coordinates), middleOfDrawing(shape), to);
+  let next = 0;
+  const put = (value: unknown): unknown => {
+    if (!isPosition(value)) return (value as unknown[]).map(put);
+    const { lat, lng } = all[next++] as LatLng;
+    return [lng, lat];
+  };
+  const coordinates = put(shape.geometry.coordinates);
+  return { ...shape, geometry: { ...shape.geometry, coordinates } as HazardShape['geometry'] };
+}
+
+/** Is this the same drawing as before, somewhere else: as big, as wide, and no point of it out of place? */
+export function onlyCarried(was: HazardShape, now: HazardShape): boolean {
+  if (
+    was.geometryKind !== now.geometryKind ||
+    was.geometry.type !== now.geometry.type ||
+    was.radiusMeters !== now.radiusMeters ||
+    was.bufferMeters !== now.bufferMeters
+  )
+    return false;
+  const [before, after] = [was, now].map((shape) => positionsOf(shape.geometry.coordinates));
+  const [from, to] = [before?.[0], after?.[0]];
+  if (!before || !after || !from || !to || before.length !== after.length) return false;
+  return carried(before, from, to).every(
+    (at, i) => haversineMeters(at, after[i] as LatLng) < SAME_PLACE_M,
+  );
 }
 
 /** Two drawings of a hazard: the same one, position for position? */

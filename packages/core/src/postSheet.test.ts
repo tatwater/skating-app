@@ -542,7 +542,31 @@ describe('postRefusals (D189 / D199 before Post)', () => {
       }),
     }));
     expect(postRefusals(seen, NOW)).toMatchObject([
-      { gaps: [], section: 'observedFrom', message: SIGHTING_NEEDS_VANTAGE_WORDS },
+      { gaps: [], sections: ['observedFrom'], message: SIGHTING_NEEDS_VANTAGE_WORDS },
+    ]);
+  });
+
+  it('two things to put right are both named, in the order the page has them', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const both = updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+      ...r,
+      sheet: [
+        {
+          type: 'select' as const,
+          field: 'thickness' as const,
+          key: 'reading:1',
+          value: { method: 'measured' as const },
+        },
+        {
+          type: 'select' as const,
+          field: 'sightings' as const,
+          key: 'open',
+          value: { type: 'open' as const },
+        },
+      ].reduce(sheetReducer, r.sheet),
+    }));
+    expect(postRefusals(both, NOW)).toMatchObject([
+      { gaps: [], sections: ['observedFrom', 'thickness'] },
     ]);
   });
 
@@ -1618,7 +1642,7 @@ describe('what was found getting on, in an edit (D538)', () => {
       {
         reportId: 'rep-1',
         gaps: [],
-        section: 'thickness',
+        sections: ['thickness'],
         message: expect.stringMatching(/^One of your thickness readings has no number\./),
       },
     ]);
@@ -1629,9 +1653,11 @@ describe('what was found getting on, in an edit (D538)', () => {
     const line = { type: 'setScalar' as const, key: 'accessNote' as const, value: long };
     const edit = change(opened({ conditions: ['plank_needed'] }), line);
     expect(postRefusals(edit, NOW)).toEqual([
-      { reportId: 'rep-1', gaps: [], section: 'access', message: ACCESS_LINE_TOO_LONG },
+      { reportId: 'rep-1', gaps: [], sections: ['access'], message: ACCESS_LINE_TOO_LONG },
     ]);
-    expect(postRefusals({ ...edit, mode: { kind: 'create' } }, NOW)[0]?.section).toBe('access');
+    expect(postRefusals({ ...edit, mode: { kind: 'create' } }, NOW)[0]?.sections).toEqual([
+      'access',
+    ]);
     // It goes with a condition: with none picked it isn't sent, so it holds nothing.
     expect(postRefusals(change(opened({ conditions: [] }), line), NOW)).toEqual([]);
     expect(postRefusals(change(edit, { ...line, value: ` ${long.slice(1)} ` }), NOW)).toEqual([]);

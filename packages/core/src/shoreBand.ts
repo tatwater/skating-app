@@ -116,7 +116,7 @@ interface BoundaryHit {
 }
 
 /** Every ring of a body, keyed so two hits can be compared for "same ring" without deep equality. */
-function boundaryRings(body: Polygon | MultiPolygon): { key: string; ring: LatLng[] }[] {
+export function boundaryRings(body: Polygon | MultiPolygon): { key: string; ring: LatLng[] }[] {
   const parts: Position[][][] = body.type === 'Polygon' ? [body.coordinates] : body.coordinates;
   const rings: { key: string; ring: LatLng[] }[] = [];
   parts.forEach((part, p) => {
@@ -200,7 +200,7 @@ function shoreBetween(from: BoundaryHit, to: BoundaryHit): LatLng[] {
 }
 
 /** Total great-circle length of a path in meters. */
-function pathLengthMeters(path: readonly LatLng[]): number {
+export function pathLengthMeters(path: readonly LatLng[]): number {
   let total = 0;
   for (let i = 0; i + 1 < path.length; i++) {
     total += haversineMeters(path[i] as LatLng, path[i + 1] as LatLng);

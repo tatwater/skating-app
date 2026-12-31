@@ -337,6 +337,7 @@ describe('what happened, for staff', () => {
       skateEndTime: OFF_ICE,
       timeZone: null,
       inStrip: true,
+      spotMoves: [],
     });
     await t.run((ctx) => ctx.db.patch(id, { moderationStatus: 'hidden' }));
     expect(await told(mod, id)).toMatchObject({ accident, inStrip: false });

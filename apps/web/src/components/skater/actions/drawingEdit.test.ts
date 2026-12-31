@@ -1,4 +1,12 @@
-import { type HazardType, haversineMeters, type LatLng } from '@skating/core';
+import {
+  carried,
+  HAZARD_DEFAULT_BUFFER_M,
+  HAZARD_TYPES,
+  type HazardType,
+  haversineMeters,
+  type LatLng,
+  offersShoreBand,
+} from '@skating/core';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
@@ -6,10 +14,10 @@ import { describe, expect, it } from 'vitest';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import {
+  besidePoint,
   canClose,
   canRedo,
   canUndo,
-  carried,
   closeArea,
   drewSomething,
   type Handle,
@@ -30,6 +38,7 @@ import {
   applyMapClick,
   chooseDrawKind,
   chooseType,
+  clearType,
   drawnPoints,
   flipShore,
   resize,
@@ -367,5 +376,117 @@ describe('property: undo and redo', () => {
     let long = NO_HISTORY;
     for (let i = 0; i < 150; i++) long = remember(long, spot);
     expect(long.past).toHaveLength(100);
+  });
+});
+
+describe('a step back past another kind', () => {
+  const from: HazardType = 'wet_crack';
+  const wide = (draft: HazardDraft) =>
+    draft.shape?.geometryKind === 'line' ? draft.shape.bufferMeters : null;
+
+  it('is drawn as wide as the kind it is now, there and back', () => {
+    const one = tapped(chooseType(fresh, from), [A]);
+    const history = remember(NO_HISTORY, one);
+    const two = chooseType(clearType(tapped(one, [B])), 'pressure_ridge');
+    expect(wide(two)).toBe(HAZARD_DEFAULT_BUFFER_M.pressure_ridge);
+    const back = undo(history, two);
+    expect(drawnPoints(back.draft)).toEqual([A]);
+    expect(back.draft.hazardType).toBe('pressure_ridge');
+    expect(wide(back.draft)).toBe(HAZARD_DEFAULT_BUFFER_M.pressure_ridge);
+    const crack = chooseType(clearType(back.draft), from);
+    const on = redo(back.history, crack);
+    expect(drawnPoints(on.draft)).toEqual([A, B]);
+    expect(wide(on.draft)).toBe(HAZARD_DEFAULT_BUFFER_M[from]);
+    // While another's being picked, it's still the last one's.
+    expect(wide(undo(history, clearType(two)).draft)).toBe(HAZARD_DEFAULT_BUFFER_M.pressure_ridge);
+  });
+
+  it('keeps a width somebody set', () => {
+    const wider = resize(tapped(chooseType(fresh, from), [A, B]), 1, LAKE);
+    const history = remember(NO_HISTORY, wider);
+    const three = chooseType(tapped(wider, [C]), 'pressure_ridge');
+    expect(wide(undo(history, three).draft)).toBe(wide(wider));
+  });
+});
+
+describe('a stretch of shore and the kind it is', () => {
+  it('no step, back or forward, leaves another kind in the shape of a shoreline (property)', () => {
+    const step = fc.oneof(
+      fc.constantFrom(...HAZARD_TYPES).map((type) => ({ type })),
+      fc.constantFrom('undo' as const, 'redo' as const),
+    );
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
+        let now = shore;
+        let history = NO_HISTORY;
+        for (const each of steps) {
+          if (each === 'undo') ({ history, draft: now } = undo(history, now));
+          else if (each === 'redo') ({ history, draft: now } = redo(history, now));
+          else {
+            const picking = clearType(now);
+            const next = chooseType(picking, each.type);
+            if (now.drawKind === 'shore' && next.drawKind !== 'shore')
+              history = remember(history, picking);
+            now = next;
+          }
+          const along = now.hazardType !== null && offersShoreBand(now.hazardType);
+          if (along) expect(now.shape).toEqual(shore.shape);
+          else expect(drawnPoints(now)).toEqual([]);
+          expect(now.drawKind === 'shore').toBe(along);
+        }
+      }),
+    );
+  });
+});
+
+describe('beside a point', () => {
+  const MAP = { width: 390, height: 285 };
+  const SIZE = { width: 150, height: 40 };
+  const handleAt = ([x, y]: readonly [number, number]) => ({
+    left: x - 22,
+    top: y - 22,
+    width: 44,
+    height: 44,
+  });
+  const apart = (at: { left: number; top: number }, box: ReturnType<typeof handleAt>) =>
+    at.left + SIZE.width <= box.left ||
+    box.left + box.width <= at.left ||
+    at.top + SIZE.height <= box.top ||
+    box.top + box.height <= at.top;
+
+  it('stands over it, and under it where there’s no room', () => {
+    expect(besidePoint([195, 140], SIZE, 30, [], MAP)).toEqual({ left: 120, top: 70 });
+    expect(besidePoint([195, 20], SIZE, 30, [], MAP)).toEqual({ left: 120, top: 50 });
+    expect(besidePoint([195, 140], SIZE, 30, [handleAt([195, 80])], MAP)).toEqual({
+      left: 120,
+      top: 170,
+    });
+  });
+
+  it('is whole on the map and over no other handle, wherever they are (property)', () => {
+    const place = fc.tuple(fc.integer({ min: 0, max: 390 }), fc.integer({ min: 0, max: 285 }));
+    fc.assert(
+      fc.property(place, fc.array(place, { maxLength: 6 }), (point, others) => {
+        const at = besidePoint(point, SIZE, 30, others.map(handleAt), MAP);
+        expect(at.left).toBeGreaterThanOrEqual(0);
+        expect(at.top).toBeGreaterThanOrEqual(0);
+        expect(at.left + SIZE.width).toBeLessThanOrEqual(MAP.width);
+        expect(at.top + SIZE.height).toBeLessThanOrEqual(MAP.height);
+        // Six fingers' worth can leave nowhere clear; then it covers as little as it can.
+        const free = [];
+        for (let left = 0; left <= 240; left += 8)
+          for (let top = 0; top <= 245; top += 8)
+            if ([point, ...others].every((p) => apart({ left, top }, handleAt(p)))) free.push(left);
+        fc.pre(free.length > 200);
+        for (const other of others) expect(apart(at, handleAt(other))).toBe(true);
+      }),
+    );
+  });
+
+  it('with nowhere clear it’s still on the map', () => {
+    const wall = [{ left: 0, top: 0, width: 390, height: 285 }];
+    const at = besidePoint([380, 280], SIZE, 30, wall, MAP);
+    expect(at.left + SIZE.width).toBeLessThanOrEqual(MAP.width);
+    expect(at.top + SIZE.height).toBeLessThanOrEqual(MAP.height);
   });
 });

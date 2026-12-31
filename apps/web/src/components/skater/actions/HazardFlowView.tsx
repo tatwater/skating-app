@@ -52,6 +52,7 @@ import {
   shoreToggleLabel,
   sizeCopy,
   stepOf,
+  stretchLine,
   whereLine,
 } from './hazardFlowModel';
 import { useMeantPress } from './useMeantPress';
@@ -144,6 +145,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   } = props;
   const step = stepOf(draft);
   const placing = draft.placing;
+  const stretch = stretchLine(draft, props.undoable);
   const placed = step === 'details' || step === 'confirm';
   const blocker = postBlocker(draft, offLake, crossingTooOld, props.seenRefused);
   const heldId = useId();
@@ -204,7 +206,10 @@ export function HazardFlowView(props: HazardFlowViewProps) {
             </Button>
           </div>
         ) : (
-          <TypePicker onChoose={props.onChooseType} />
+          <>
+            {stretch !== null && <Note data-slot="hazard-stretch">{stretch}</Note>}
+            <TypePicker onChoose={props.onChooseType} />
+          </>
         )}
       </Question>
 
@@ -215,6 +220,11 @@ export function HazardFlowView(props: HazardFlowViewProps) {
         dim={draft.hazardType === null}
         listening={placing}
       >
+        {draft.hazardType !== null && stretch !== null && (
+          <Note data-slot="hazard-stretch" role="status">
+            {stretch}
+          </Note>
+        )}
         {draft.hazardType !== null && <WhereBody {...props} drawingInFoot={drawing} />}
         {draft.hazardType === null && (
           <p className="m-0 text-assist text-fg3">
@@ -741,7 +751,9 @@ export function SizeQuestion({
           size="icon-sm"
           aria-label={copy.narrower}
           data-attr="hazard-size-down"
-          disabled={!live}
+          disabled={!live || copy.end?.at === -1}
+          // It turns off under the finger that pressed it: the keyboard stays where it was.
+          focusableWhenDisabled={live}
           onClick={() => onResize(-1)}
         >
           <FontAwesomeIcon icon={faMinus} aria-hidden="true" />
@@ -758,17 +770,29 @@ export function SizeQuestion({
           >
             {copy.value}
           </InfoTip>
+          <span className="sr-only">{copy.end?.words}</span>
         </span>
         <Button
           size="icon-sm"
           aria-label={copy.wider}
           data-attr="hazard-size-up"
-          disabled={!live}
+          disabled={!live || copy.end?.at === 1}
+          focusableWhenDisabled={live}
           onClick={() => onResize(1)}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
         </Button>
       </div>
+      {/* Under the row, which stays where it is: the other button is what's pressed next. */}
+      {live && copy.end !== null && (
+        <p
+          data-slot="hazard-size-end"
+          aria-hidden="true"
+          className="m-0 text-center text-assist text-fg3"
+        >
+          {copy.end.words}
+        </p>
+      )}
     </Question>
   );
 }

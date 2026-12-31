@@ -26,6 +26,7 @@ import {
   type FeedAuthor,
   HAZARD_LIFECYCLE_PHASES,
   type HazardLifecyclePhase,
+  isPassageMarker,
   type NotificationActors,
   type NotificationBodyRef,
   type NotificationView,
@@ -474,6 +475,7 @@ async function resolveOne(
         target: { id: payload.hazardId, available: hazard?.moderationStatus === 'visible' },
         body: await bodyRef(load, hazard?.waterBodyId),
         phase: payload.phase,
+        ...(hazard && isPassageMarker(hazard.type) ? { crossing: true } : {}),
       };
     }
     case 'flag_resolved':

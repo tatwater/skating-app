@@ -44,6 +44,7 @@ vi.mock('./InstrumentMap', () => ({
       track?: unknown[];
       photos: unknown[];
       spots?: { said: string }[];
+      chosen?: { lat: number; lng: number }[];
     };
     keyDim?: boolean;
     children?: ReactNode;
@@ -57,6 +58,7 @@ vi.mock('./InstrumentMap', () => ({
         data-hazards={input.hazards.length}
         data-track={input.track?.length ?? 0}
         data-photos={input.photos.length}
+        data-chosen={input.chosen?.map((c) => `${c.lat},${c.lng}`).join(' ')}
         data-spots={input.spots?.map((s) => s.said).join('; ')}
       >
         {children}
@@ -178,6 +180,48 @@ describe('InstrumentPane (5.1)', () => {
     expect(place).not.toHaveClass('invisible');
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
     expect(place).toHaveClass('invisible');
+  });
+
+  it('tells the map everything they’ve chosen, whatever question is up, so it can be in view', () => {
+    const at = { lat: 43.66, lng: -72.16 };
+    const post = openSheet();
+    setSheet({
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        photos: [{ id: 'ph', coord: { lat: 43.62, lng: -72.12 }, placeOnMap: true } as never],
+        sheet: [
+          { type: 'setScalar' as const, key: 'putInId' as const, value: 'p1' },
+          {
+            type: 'select' as const,
+            field: 'sightings' as const,
+            key: 'open',
+            value: { type: 'open' as const, where: { point: { coord: at } } },
+          },
+        ].reduce(sheetReducer, r.sheet),
+      })),
+    });
+    renderPane();
+    const chosen = () =>
+      screen.getByRole('region', { name: /with your put-in/ }).getAttribute('data-chosen');
+    const all = '43.61,-72.15 43.66,-72.16 43.62,-72.12';
+    expect(chosen()).toBe(all);
+    act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
+    expect(chosen()).toBe(all);
+    // *See on map* is a hazard anywhere on the lake, a bay's page behind or not.
+    act(() => mode.set({ kind: 'look', hazardId: 'h1', label: 'Open water' }));
+    expect(chosen()).toBe(`${all} 43.65,-72.15`);
+    act(() => mode.set(null));
+    act(() =>
+      setSheet({
+        ...post,
+        reports: post.reports.map((r) => ({
+          ...r,
+          sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'point', value: at }),
+        })),
+      }),
+    );
+    expect(chosen()).toBe('43.66,-72.16');
   });
 
   it('waits for the outline', () => {

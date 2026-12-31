@@ -332,6 +332,8 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
        * transition is no longer news.
        */
       phase: HazardLifecyclePhase;
+      /** It's a crossing, whose answers mean other things than a danger's (`crossingPhaseTitle`). */
+      crossing?: boolean;
     }
   | {
       type: 'content_flag_resolved';
@@ -523,6 +525,25 @@ export interface DescribeNotificationOptions {
 }
 
 /**
+ * What became of a crossing, to whoever marked it. Never in a danger's words: "healing" is what's stored for
+ * one somebody says has gotten worse, and "healed" for one whose ridge has closed (D3).
+ */
+function crossingPhaseTitle(phase: HazardLifecyclePhase, where: string): string {
+  switch (phase) {
+    case 'provisional':
+      return `The crossing you marked${where} is back to unconfirmed`;
+    case 'confirmed':
+      return `Other skaters say they got across at the crossing you marked${where}`;
+    case 'healing_unsafe':
+      return `A skater says the crossing you marked${where} looks dicey now`;
+    case 'disputed':
+      return `A skater says the ridge has closed at the crossing you marked${where}`;
+    case 'archived':
+      return `Skaters say there’s no crossing where you marked one${where}, so it’s off the map`;
+  }
+}
+
+/**
  * The sentence and tap target for a resolved notification. Pure given `options`, and the only place
  * notification copy lives — see the module note.
  */
@@ -582,6 +603,12 @@ export function describeNotification(
         return { title: `An update on ${UNAVAILABLE_HAZARD}`, target: null };
       }
       const where = onLake(view.body);
+      if (view.crossing) {
+        return {
+          title: crossingPhaseTitle(view.phase, where),
+          target: contentTarget('hazard', view.target),
+        };
+      }
       const title = {
         provisional: `Your hazard${where} is back to a single sighting`,
         confirmed: `Another skater confirmed your hazard${where} is still there`,

@@ -578,6 +578,68 @@ export const OneOfTwoClosePoints: Story = {
   },
 };
 
+/**
+ * *Remove point* on a laptop and on a phone, with the point near each edge of the map and others close to it:
+ * whole on the map, over the drawing, and over nothing else that's pressed.
+ */
+export const RemovingAPoint: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} inForm />,
+  play: async ({ canvasElement }) => {
+    for (const [width, height] of [
+      [1280, 800],
+      [390, 420],
+    ] as const) {
+      await phoneScreen(width, height);
+      const { map, button } = await ready(canvasElement);
+      const point = must(RIDGE[1]);
+      const frame = () => map.getContainer().getBoundingClientRect();
+      await waitFor(() => expect(frame().width).toBe(width));
+      // Zoomed out on, the other two are within a finger of it.
+      for (const zoom of [14, 12.5]) {
+        for (const [x, y] of [
+          [width / 2, height / 2],
+          [30, height / 2],
+          [width - 30, height / 2],
+          [width / 2, 30],
+          [width / 2, height - 60],
+        ] as const) {
+          map.jumpTo({ center: [point.lng, point.lat], zoom });
+          map.panBy([width / 2 - x, height / 2 - y], { animate: false });
+          await waitFor(() => near(middle(button('Point 2 of 3')), { x, y }));
+          button('Point 2 of 3').focus();
+          button('Point 2 of 3').click();
+          const remove = await within(canvasElement).findByRole('button', { name: 'Remove point' });
+          const box = remove.getBoundingClientRect();
+          const where = `at ${x}, ${y} of ${width} by ${height}, zoom ${zoom}`;
+          await expect(box.left, where).toBeGreaterThanOrEqual(0);
+          await expect(box.top, where).toBeGreaterThanOrEqual(0);
+          await expect(box.right, where).toBeLessThanOrEqual(width);
+          await expect(box.bottom, where).toBeLessThanOrEqual(height);
+          for (const other of canvasElement.querySelectorAll('button')) {
+            if (other === remove) continue;
+            const { left, right, top, bottom } = other.getBoundingClientRect();
+            const clear =
+              right <= box.left || left >= box.right || bottom <= box.top || top >= box.bottom;
+            await expect(clear, `${where}: ${other.ariaLabel ?? other.textContent}`).toBe(true);
+          }
+          canvasElement.ownerDocument.body.dispatchEvent(
+            new PointerEvent('pointerdown', { bubbles: true }),
+          );
+          await waitFor(() =>
+            expect(
+              within(canvasElement).queryByRole('button', { name: 'Remove point' }),
+            ).toBeNull(),
+          );
+        }
+      }
+      const depth = (slot: string) =>
+        Number(getComputedStyle(must(canvasElement.querySelector(`[data-slot="${slot}"]`))).zIndex);
+      await expect(depth('instrument-draft-layer')).toBeLessThan(depth('drawing-editor'));
+    }
+  },
+};
+
 const smallSpot = along('thin_ice', RIDGE.slice(1, 2));
 const small: HazardDraft = {
   ...smallSpot,

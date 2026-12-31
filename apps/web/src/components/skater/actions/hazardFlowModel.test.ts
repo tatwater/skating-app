@@ -1,10 +1,12 @@
 import {
   deriveShoreBand,
+  HAZARD_DEFAULT_RADIUS_M,
   HAZARD_TYPES,
   type HazardShape,
   type HazardType,
   haversineMeters,
   type LatLng,
+  offersShoreBand,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
   sameDrawing,
 } from '@skating/core';
@@ -30,6 +32,7 @@ import {
   drawnPoints,
   flipShore,
   HANDLED_POINTS,
+  hasWork,
   isDense,
   isFull,
   isOffLake,
@@ -44,6 +47,7 @@ import {
   startDraft,
   stepOf,
   stopPlacing,
+  stretchLine,
   undoPlacement,
   whereLine,
 } from './hazardFlowModel';
@@ -94,17 +98,106 @@ describe('choosing what you saw (3.1)', () => {
     expect(retyped.step).toBe('details');
   });
 
-  it('a retype after a shore band starts over (a ridge never takes the shoreline’s shape)', () => {
-    const banded = applyMapClick(
+  const banded = () =>
+    applyMapClick(
       applyMapClick(chooseDrawKind(chooseType(base, 'thin_ice'), 'shore'), LAKE[0] as LatLng, POLY),
       LAKE[3] as LatLng,
       POLY,
     );
-    expect(banded.shore?.arcLengthMeters).toBeGreaterThan(0);
-    const retyped = chooseType(banded, 'pressure_ridge');
-    expect(retyped.shore).toBeNull();
-    expect(retyped.drawKind).toBe('line');
-    expect(retyped.placing).toBe(true);
+
+  it('a stretch of shore goes with the kinds drawn along one, and no other takes its shape', () => {
+    const stretch = resize(banded(), 1, POLY);
+    expect(stretch.shore).toMatchObject({ halfWidthMeters: 40, refusal: null });
+    for (const type of HAZARD_TYPES) {
+      const picking = clearType(stretch);
+      expect(stretchLine(picking, true)).toBe(
+        'The stretch of shore you drew only goes with thin ice or open water. For anything else you’ll mark where it is again.',
+      );
+      const other = chooseType(picking, type);
+      if (offersShoreBand(type)) {
+        expect(other, type).toMatchObject({ drawKind: 'shore', placing: false, step: 'details' });
+        expect(shapeOf(other), type).toEqual(shapeOf(stretch));
+        expect(stretchLine(other, true), type).toBeNull();
+        continue;
+      }
+      expect(drawnPoints(other), type).toEqual([]);
+      expect(other, type).toMatchObject({ shore: null, placing: true, step: 'where' });
+      expect(stretchLine(other, true), type).toBe(
+        'This kind isn’t drawn along the shore, so the stretch you drew was left out. Undo brings it back.',
+      );
+      expect(stretchLine(other, false), type).toMatch(
+        /Pick thin ice or open water to have it back/,
+      );
+      expect(hasWork(other), type).toBe(true);
+      // By way of any other kind, the first one has it back, as it was.
+      const back = chooseType(clearType(chooseType(clearType(other), 'drilled_hole')), 'thin_ice');
+      expect(shapeOf(back), type).toEqual(shapeOf(stretch));
+      expect(back, type).toMatchObject({ drawKind: 'shore', shore: stretch.shore });
+      expect(back.stretch, type).toBeUndefined();
+    }
+  });
+
+  it('something drawn since is what’s kept, not the stretch left behind', () => {
+    const ridge = stopPlacing(
+      tapped(chooseType(clearType(banded()), 'pressure_ridge'), [
+        at(43.63, -72.15),
+        at(43.631, -72.15),
+      ]),
+    );
+    expect(stretchLine(ridge, true)).toBeNull();
+    const thin = chooseType(clearType(ridge), 'thin_ice');
+    expect(thin.drawKind).toBe('line');
+    expect(shapeOf(thin)?.geometry).toEqual(shapeOf(ridge)?.geometry);
+  });
+
+  it('a stretch half picked is carried on with, or starts as the new kind is drawn', () => {
+    const one = applyMapClick(
+      chooseDrawKind(chooseType(base, 'thin_ice'), 'shore'),
+      LAKE[0] as LatLng,
+      POLY,
+    );
+    const water = chooseType(clearType(one), 'open_water');
+    expect(water).toMatchObject({ drawKind: 'shore', placing: true });
+    expect(water.shore?.taps).toHaveLength(1);
+    const ridge = chooseType(clearType(one), 'pressure_ridge');
+    expect(ridge).toMatchObject({ drawKind: 'line', placing: true, shore: null });
+  });
+
+  it('whatever is drawn is kept by every kind for every other', () => {
+    const [a, b, c] = [at(43.625, -72.155), at(43.635, -72.15), at(43.625, -72.145)];
+    const shapes: Record<string, (type: HazardType) => HazardDraft> = {
+      spot: (type) => applyMapClick(chooseDrawKind(chooseType(base, type), 'spot'), a, POLY),
+      line: (type) =>
+        stopPlacing(tapped(chooseDrawKind(chooseType(base, type), 'line'), [a, b, c])),
+      area: (type) =>
+        stopPlacing(tapped(chooseDrawKind(chooseType(base, type), 'area'), [a, b, c])),
+    };
+    for (const [kind, drawn] of Object.entries(shapes))
+      for (const from of HAZARD_TYPES)
+        for (const to of HAZARD_TYPES) {
+          const draft = drawn(from);
+          const kept = chooseType(clearType(draft), to);
+          expect(kept.drawKind, `${kind}: ${from} to ${to}`).toBe(kind);
+          expect(drawnPoints(kept), `${kind}: ${from} to ${to}`).toEqual(drawnPoints(draft));
+          expect(kept.placing, `${kind}: ${from} to ${to}`).toBe(false);
+        }
+  });
+
+  it('an area half drawn goes on being drawn, and a size somebody set is theirs', () => {
+    const open = tapped(chooseDrawKind(chooseType(base, 'thin_ice'), 'area'), [
+      at(43.625, -72.155),
+      at(43.635, -72.15),
+    ]);
+    const on = chooseType(clearType(stopPlacing(open)), 'overflow_slush');
+    expect(on).toMatchObject({ drawKind: 'area', ringOpen: true, placing: true });
+    const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.63, -72.15), POLY);
+    const sizeOf = (d: HazardDraft) =>
+      d.shape?.geometryKind === 'point_radius' ? d.shape.radiusMeters : null;
+    expect(sizeOf(chooseType(clearType(spot), 'drilled_hole'))).toBe(
+      HAZARD_DEFAULT_RADIUS_M.drilled_hole,
+    );
+    const bigger = resize(spot, 1, POLY);
+    expect(sizeOf(chooseType(clearType(bigger), 'drilled_hole'))).toBe(sizeOf(bigger));
   });
 
   it('the × goes back to every type and stops listening, keeping the shape', () => {
@@ -365,6 +458,30 @@ describe('size copy, in feet (3.7)', () => {
     expect(sizeCopy(base)).toBeNull();
   });
 
+  it('says when it’s at either end, and then the step does nothing', () => {
+    const words = (d: HazardDraft) => sizeCopy(d)?.end ?? null;
+    const walk = (from: HazardDraft, direction: 1 | -1) => {
+      let d = from;
+      for (let i = 0; i < 12 && words(d)?.at !== direction; i++) {
+        const next = resize(d, direction, POLY);
+        // Anywhere short of the end, a press changes what's said.
+        expect(sizeCopy(next)?.value).not.toBe(sizeCopy(d)?.value);
+        d = next;
+      }
+      expect(sizeCopy(resize(d, direction, POLY))?.value).toBe(sizeCopy(d)?.value);
+      return words(d)?.words;
+    };
+    const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.62, -72.14), POLY);
+    expect(words(spot)).toBeNull();
+    expect(walk(spot, -1)).toBe('That’s the smallest it goes.');
+    expect(walk(spot, 1)).toBe('That’s the biggest it goes.');
+    expect(walk(chooseType(base, 'pressure_ridge'), -1)).toBe('That’s the narrowest it goes.');
+    let shore = chooseDrawKind(chooseType(base, 'thin_ice'), 'shore');
+    for (const i of [1, 4]) shore = applyMapClick(shore, LAKE[i] as LatLng, POLY);
+    expect(walk(shore, -1)).toBe('That’s the narrowest it goes.');
+    expect(walk(shore, 1)).toBe('That’s the widest it goes.');
+  });
+
   it('steps the draft’s own size', () => {
     const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.62, -72.14), POLY);
     const bigger = resize(spot, 1, POLY);
@@ -565,7 +682,9 @@ describe('an area half drawn', () => {
     const done = stopPlacing(open);
     expect(done).toMatchObject({ step: 'details', ringOpen: false });
     expect(postBlocker(done)).toBeNull();
-    expect(adjustLine(done)).toBe('Drag a corner to move it, or the middle of a side to add one.');
+    expect(adjustLine(done)).toBe(
+      'Drag a corner to move it, or the middle of a side to add one. If a side has nothing to drag, zoom in.',
+    );
   });
 
   it('corners along a line are no area: it says so, and is drawn again from nothing', () => {

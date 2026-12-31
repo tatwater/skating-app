@@ -51,11 +51,17 @@ export function withSpot(report: SheetReport, spot: AccidentSpot | undefined): S
   return spot === undefined ? rest : ({ ...rest, accidentSpot: spot } as WithSpot);
 }
 
-/** Tap the spot: a new one, or the same one moved. Once it's on the map it stays where it is. */
+/** Tap the spot: a new one, or the same one moved. One that's on the map is moved there (`MoveSpotSheet`). */
 export function placeSpot(report: SheetReport, coord: LatLng, mint: () => string): SheetReport {
   const spot = spotOf(report);
   if (spot?.hazardId !== undefined) return report;
   return withSpot(report, { coord, key: spot?.key ?? mint() });
+}
+
+/** A spot that's on the map was moved there (`hazardReshape`): this is where it is now. */
+export function withMovedSpot(report: SheetReport, coord: LatLng): SheetReport {
+  const spot = spotOf(report);
+  return spot === undefined ? report : withSpot(report, { ...spot, coord });
 }
 
 /** The section is gone: a spot nobody has seen goes with it, and one on the map stays known. */

@@ -130,8 +130,6 @@ export function useDrawing({
     redoable: typed && !locked && canRedo(history),
     undo: () => step(undo),
     redo: () => step(redo),
-    /** Nothing before now to step back to. */
-    forget: () => setHistory(NO_HISTORY),
   };
 }
 

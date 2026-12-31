@@ -14,13 +14,16 @@ function firstGap(sheet: ParentNode, photos: boolean): HTMLElement | null {
   const lake = sheet.querySelector<HTMLElement>('[data-attr="which-lake-search"]');
   if (lake !== null) return lake;
   const gap = sheet.querySelector('[data-gap]');
-  // Nothing missing: the box whose words are past their limit, or an answer with
-  // something still to give: a reading's number, how something was seen.
+  // Nothing missing: the box whose words are past their limit, or an answer with something still to
+  // give: a reading's number, how something was seen. The first of them in an open section, since one
+  // behind a folded line can't be looked at or typed in; failing that, the line that opens it.
   if (gap === null) {
-    const wrong = sheet.querySelector<HTMLElement>('[data-too-long], [data-to-fix]');
-    return wrong?.matches('[data-to-fix]')
-      ? (wrong.querySelector<HTMLElement>('input') ?? wrong.querySelector<HTMLElement>('button'))
-      : wrong;
+    const wrong = [...sheet.querySelectorAll<HTMLElement>('[data-too-long], [data-to-fix]')];
+    const first = wrong.find((node) => foldedLine(node) === null);
+    if (first === undefined) return wrong[0] === undefined ? null : foldedLine(wrong[0]);
+    return first.matches('[data-to-fix]')
+      ? (first.querySelector<HTMLElement>('input') ?? first.querySelector<HTMLElement>('button'))
+      : first;
   }
   return (
     gap.querySelector<HTMLElement>(
@@ -28,6 +31,13 @@ function firstGap(sheet: ParentNode, photos: boolean): HTMLElement | null {
     ) ?? null
   );
 }
+
+/** The line of the folded section this is in, or `null` when it's in the open. */
+const foldedLine = (node: HTMLElement): HTMLElement | null =>
+  node
+    .closest('[data-slot="sheet-section"]')
+    ?.querySelector<HTMLElement>('[data-slot="sheet-section-trigger"][aria-expanded="false"]') ??
+  null;
 
 /**
  * Goes there, and stays with it while the question unfolds: near the end of the sheet there's

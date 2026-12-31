@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -19,6 +20,8 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
 import {
+  type Box,
+  besidePoint,
   CROSSING_SNAP_PX,
   canClose,
   type Handle,
@@ -500,25 +503,100 @@ function Handles({
         />
       ))}
       {chosenAt !== undefined && chosen !== null ? (
-        <Button
-          size="sm"
-          data-attr="hazard-remove-point"
-          // Solid: the drawing runs under it.
-          className="absolute top-0 left-0 bg-panel"
-          style={{
-            transform: `translate(${chosenAt[0]}px, ${chosenAt[1] - (reach === 'coarse' ? 30 : 18)}px) translate(-50%, -100%)`,
-          }}
-          onClick={() => {
+        <RemovePoint
+          map={map}
+          projection={projection}
+          at={chosenAt}
+          reach={reach}
+          // Every other handle there is: any of them may be what's wanted next.
+          handles={stands.filter(({ handle }) => keyOf(handle) !== `point:${chosen}`)}
+          onRemove={() => {
             edits.remove(chosen);
             setSelected(null);
           }}
         >
-          <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
           {`Remove ${noun.toLowerCase()}`}
-        </Button>
+        </RemovePoint>
       ) : null}
       {holding !== null ? <HeldSize draft={draft} holding={holding} px={px} /> : null}
     </div>
+  );
+}
+
+/** *Remove point* before it's been measured, px. */
+const REMOVE_PX = { width: 160, height: 44 } as const;
+const REMOVE_GAP_PX = { fine: 18, coarse: 30 } as const;
+
+/** The map's own things over it, which a button beside a point keeps clear of as well. */
+const MAPS_OWN = 'button, a, [data-slot="map-key"]';
+
+/**
+ * Takes the chosen point out. Beside it, over the drawing and never over another handle, one of the map's
+ * controls, or its edge (`besidePoint`).
+ */
+function RemovePoint({
+  map,
+  projection,
+  at,
+  reach,
+  handles,
+  onRemove,
+  children,
+}: {
+  map: OverlayMap;
+  projection: Projection;
+  at: readonly [number, number];
+  reach: 'fine' | 'coarse';
+  handles: readonly Pick<Stand, 'xy'>[];
+  onRemove: () => void;
+  children: string;
+}) {
+  const [size, setSize] = useState<Pick<Box, 'width' | 'height'>>(REMOVE_PX);
+  const [controls, setControls] = useState<readonly Box[]>([]);
+  const own = useRef<HTMLButtonElement>(null);
+  const [x, y] = at;
+  // Measured again for every point and every move of the map: its things come, go and grow with both.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what's read is the page, as it stands after each
+  useLayoutEffect(() => {
+    const { offsetWidth: width, offsetHeight: height } = own.current as HTMLButtonElement;
+    if (width > 0)
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+    const frame = map.getContainer().getBoundingClientRect();
+    const now = Array.from(map.getContainer().querySelectorAll(MAPS_OWN))
+      .filter((el) => el.closest('[data-slot="drawing-editor"]') === null)
+      .map((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return { left: left - frame.left, top: top - frame.top, width, height };
+      });
+    setControls((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
+  }, [map, projection, x, y]);
+  const span = HANDLE_PX[reach];
+  const taken = handles.map(({ xy: [x, y] }) => ({
+    left: x - span / 2,
+    top: y - span / 2,
+    width: span,
+    height: span,
+  }));
+  const { left, top } = besidePoint(
+    at,
+    size,
+    REMOVE_GAP_PX[reach],
+    [...taken, ...controls],
+    projection,
+  );
+  return (
+    <Button
+      ref={own}
+      size="sm"
+      data-attr="hazard-remove-point"
+      // Solid: the drawing runs under it.
+      className="absolute top-0 left-0 bg-panel"
+      style={{ transform: `translate(${left}px, ${top}px)` }}
+      onClick={onRemove}
+    >
+      <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
+      {children}
+    </Button>
   );
 }
 

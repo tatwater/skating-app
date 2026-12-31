@@ -3,6 +3,7 @@ import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  accidentPinType,
   DELETE_WITH_PINS_WORDS,
   type DraftPhoto,
   findPhoto,
@@ -38,7 +39,12 @@ import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
 import { toast } from '@/components/kit/toast';
 import { INK_PRIMARY } from '@/components/skater/styles';
-import { fileSpotWithReport, hasSpotToSend, withFiledSpots } from '@/lib/accidentSpot';
+import {
+  fileSpotWithReport,
+  hasSpotToSend,
+  withFiledSpots,
+  withMovedSpot,
+} from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
@@ -68,6 +74,7 @@ import { useConnection } from '@/lib/useConnection';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
+import { ReshapeHazard } from '../panels/ReshapeHazard';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
@@ -320,10 +327,15 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, [active, activeId]);
 
   // The board's fold (5.1): the minimum-set questions open, the rest a line each — once per sheet,
-  // quietly (the sheet's doing, not the author's), and never over a Post owed a resend.
+  // quietly (the sheet's doing, not the author's), and never over a Post owed a resend. A report is
+  // looked at once: every section open later is the author's doing, or a refused *Post*'s, and folding
+  // them again would shut the question it had just gone to.
+  const foldLooked = useRef(new Set<string>());
   useEffect(() => {
     if (getSheetResend() !== 'none') return;
     for (const r of post.reports) {
+      if (foldLooked.current.has(r.id)) continue;
+      foldLooked.current.add(r.id);
       if (defaultFold(r.sheet) === null) continue;
       // Folded inside the update, on the sheet as it stands then — never over a newer one.
       updateSheet(
@@ -553,6 +565,24 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const finishing = post.reports.find((r) => r.id === finishingOn)?.sheet.waterBodyId;
   const unfinished = findUnfinished(asksAbout?.sheet.waterBodyId);
   const spotFor = post.reports.find((r) => r.id === spot.pickingFor);
+  // Saved as it's moved, whatever becomes of the rest of the form: it's a warning, and it's up already.
+  const movePin = (hazardId: string) =>
+    active.sheet.waterBodyId === undefined ? null : (
+      <ReshapeHazard
+        key={hazardId}
+        hazardId={hazardId}
+        waterBodyId={active.sheet.waterBodyId}
+        type={accidentPinType(active.sheet.scalars.accident)}
+        within={{
+          container,
+          onMoved: (coord) =>
+            updateSheet(
+              (p) => updateReport(p, active.id, (r) => withMovedSpot(r, coord), { quiet: true }),
+              { quiet: true },
+            ),
+        }}
+      />
+    );
   const waitingForLake = active.sheet.waterBodyId === undefined && active.coord === undefined;
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
@@ -681,6 +711,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                       spot,
                       canPin,
                       needsWho: needsAccidentWho(refusals, active.id),
+                      movePin,
                     }}
                   />
                 </div>

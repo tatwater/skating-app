@@ -50,8 +50,6 @@ const PROFILE_NAME_WRITERS: Record<string, string> = {
 
 /** Declarations that name one of the three for something other than a profile's name, and which. */
 const OTHER_NAME: Record<string, string> = {
-  'hazards.ts:refileToFootprintBody':
-    'a pin’s person as the fold reads it (`{ userId, displayName }`), never written to a row',
   'inboxSeed.ts:ensureActivity': 'the seed’s list of people it made, returned, never written',
   'lib/groupShares.ts:cancelShare':
     'a share’s cancel stamp; the `displayName` it spans is the claim type declared after it',

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +24,8 @@ export const portalInto = (container: HTMLElement | null | undefined) =>
 
 /**
  * What a sheet asks before it throws work away: the question, what goes, and two ways to answer, the
- * one that keeps the work the stronger. The report's own (`LeaveDialog`) and a hazard's both ask it.
+ * one that keeps the work the stronger, and where the keyboard starts: Enter pressed without reading
+ * throws nothing away. The report's own (`LeaveDialog`) and a hazard's both ask it.
  */
 export function LeaveQuestion({
   open,
@@ -47,10 +48,16 @@ export function LeaveQuestion({
   onLeave: () => void;
   children: ReactNode;
 }) {
+  const keeps = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && onKeep()}>
       {/* On top: the host asks it over whatever is up, a hazard stacked on the sheet included. */}
-      <AlertDialogContent data-slot="leave-dialog" layer="top" {...portalInto(container)}>
+      <AlertDialogContent
+        data-slot="leave-dialog"
+        layer="top"
+        initialFocus={keeps}
+        {...portalInto(container)}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
         </AlertDialogHeader>
@@ -59,7 +66,7 @@ export function LeaveQuestion({
           <AlertDialogAction data-attr="leave-confirm" onClick={onLeave}>
             {leave}
           </AlertDialogAction>
-          <AlertDialogCancel data-attr="leave-keep" className={INK_PRIMARY}>
+          <AlertDialogCancel ref={keeps} data-attr="leave-keep" className={INK_PRIMARY}>
             {keep}
           </AlertDialogCancel>
         </AlertDialogFooter>

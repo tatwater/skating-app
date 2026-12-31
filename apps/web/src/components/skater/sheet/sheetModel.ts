@@ -83,7 +83,7 @@ export function sectionsToOpen(
 ): Set<SheetSection> {
   const set = gapsFor(refusals, reportId);
   for (const r of refusals)
-    if (r.reportId === reportId && r.section !== undefined) set.add(r.section);
+    if (r.reportId === reportId) for (const section of r.sections ?? []) set.add(section);
   return set;
 }
 
@@ -101,11 +101,15 @@ export function stillRefused(
       (was) =>
         was.reportId === now.reportId &&
         (was.gaps.length === 0
-          ? now.gaps.length === 0 && was.section === now.section
+          ? now.gaps.length === 0 && samePlace(was.sections, now.sections)
           : was.gaps.some((term) => now.gaps.includes(term))),
     ),
   );
 }
+
+/** Do two refusals ask about one of the same sections, or neither about any? */
+const samePlace = (was: readonly SheetSection[] = [], now: readonly SheetSection[] = []) =>
+  was.length === 0 ? now.length === 0 : was.some((section) => now.includes(section));
 
 /** Does a refusal need to know who went in (D503)? Its section isn't one of the counted ones. */
 export function needsAccidentWho(refusals: readonly ReportRefusal[], reportId: string): boolean {

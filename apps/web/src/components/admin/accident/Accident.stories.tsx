@@ -58,6 +58,25 @@ export const Told: Story = {
 
 export const ToldLight: Story = { ...Told, globals: { surface: 'admin', mode: 'light' } };
 
+/** The author has moved the spot since: when, how far, and from where to where. */
+export const SpotMoved: Story = {
+  args: {
+    spotMoves: [
+      {
+        at: OFF_ICE + 4 * HOUR,
+        from: { lat: 43.65, lng: -72.15 },
+        to: { lat: 43.6509, lng: -72.1494 },
+        meters: 111,
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    await expect(q.getByText(W.spotMoved)).toBeVisible();
+    await expect(q.getByText('From 43.65000, -72.15000 to 43.65090, -72.14940')).toBeVisible();
+  },
+};
+
 /** Only who went in: what wasn't said says so, and there are no rescue words to clear. */
 export const JustWho: Story = {
   args: { accident: { who: ['companion'] } },

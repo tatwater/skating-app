@@ -13,9 +13,11 @@ import {
   freshnessLabel,
   type HazardVerdict,
   hazardTypeLabel,
+  healingBadge,
   healingNote,
   isLeaving,
   isPassageMarker,
+  movedLine,
   ownAnswerLine,
   seasonOf,
   stalenessCaveat,
@@ -37,7 +39,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayInSentence, dayLabel, hazardSentence } from './panelTime';
+import { agoInSentence, dayInSentence, dayLabel, hazardSentence } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { ReshapeHazard } from './ReshapeHazard';
 import { TakeBackHazard } from './TakeBackHazard';
@@ -214,7 +216,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     notes.push(consensusSummary(hazard.clusterReporterCount ?? cluster.length, cluster.length));
   }
   if (hazard.promotedFeatureType !== undefined) notes.push(ALSO_A_KNOWN_FEATURE);
-  if (hazard.freshness !== 'fresh') notes.push(stalenessCaveat(hazard.type));
+  if (hazard.freshness !== 'fresh') notes.push(stalenessCaveat(hazard.type, hazard.healingState));
   // A disputed crossing outranks a healing note: it's the stronger claim (D64).
   if (disputed) notes.push(disputedNote());
   else if (healing) notes.push(healingNote(hazard.type));
@@ -222,7 +224,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const badges = [
     hazard.provisional ? 'Unconfirmed' : null,
     disputed ? 'Disputed' : null,
-    healing ? 'Reported healing' : null,
+    healing ? healingBadge(hazard.type) : null,
     passage ? 'Crossing point' : null,
     hazard.expired ? crossingOffMapBadge(hazard) : null,
     archived ? 'Retired' : null,
@@ -265,6 +267,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
           },
     byline: hazardSentence(hazard, now, { reporter: reporter?.displayName, evidence }),
     notes,
+    moved: movedLine(hazard, { own: isOwn, accident: wentThroughAt !== undefined }, (ms) =>
+      agoInSentence(ms, now),
+    ),
     ...(hazard.description !== undefined ? { description: hazard.description } : {}),
     photos: photos ?? [],
   };
@@ -321,6 +326,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             <WeatherSince
               hazardId={hazardId}
               label="Recent weather here"
+              from={hazard.lastConfirmedAt}
               since={`Since ${dayLabel(hazard.lastConfirmedAt, now)}`}
               {...(hazard.snowHidden ? { caveat: 'Possibly snow-hidden.' } : {})}
             />

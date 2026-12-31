@@ -12,7 +12,9 @@
  * asks again in its own transaction: an answer that lands while someone is dragging a corner wins.
  *
  * **Nobody is told.** A hazard being posted tells nobody either; what does send something is another
- * skater's answer on it, and a drawing with one of those can't be changed.
+ * skater's answer on it, and a drawing with one of those can't be changed. The spot where someone went
+ * through is no different (D563): its report is what alerts people and mails staff, when it's posted and when
+ * its answers change, and moving the spot writes nothing to the report and schedules nothing.
  *
  * **It never joins one hazard to another**, any more than posting does (D548): one moved onto somebody
  * else's mark is still a hazard of its own, and counts for nothing about theirs.
@@ -23,6 +25,7 @@
 import {
   CROSSINGS_CHANGED_WORDS,
   type CrossingMark,
+  closedWords,
   crossingAfter,
   describeSighting,
   type HazardShape,
@@ -30,7 +33,8 @@ import {
   isMinor,
   isPassageExpired,
   type LatLng,
-  RESHAPE_CLOSED_WORDS,
+  middleOfDrawing,
+  onlyCarried,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
   type ReshapeFacts,
@@ -40,6 +44,7 @@ import {
   SAME_PLACE_M,
   SIGHTING_HAZARD_TYPE,
   type Sighting,
+  SPOT_MOVES_ONLY_WORDS,
   sameDrawing,
   smallestContainingSubArea,
 } from '@skating/core';
@@ -55,7 +60,6 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import {
   crossingMarkOf,
   drawnShapeOf,
-  markOf,
   othersCross,
   ownCrossings,
   ridgeGone,
@@ -146,8 +150,8 @@ async function reshapeFacts(
       hazard.status !== 'active' ||
       isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
       (await ridgeGone(ctx, hazard)),
-    accident: hazard.wentThroughAt !== undefined,
-    answered: answered || (await othersCross(ctx, hazard)),
+    answered,
+    crossed: await othersCross(ctx, hazard),
     // Closed as well when it can't tell. Two that are only close are two hazards (D548).
     joined: (await isJoined(ctx, hazard)) !== false,
     moderated,
@@ -156,11 +160,22 @@ async function reshapeFacts(
   };
 }
 
+/**
+ * Is it where someone went through the ice (D503)? Its author can move it for as long as any hazard (D563:
+ * "in case the author needs to make a quick revision when emotions calm down"), and only move it: how big a
+ * spot it warns of isn't a thing to correct on a map. One drawn as a line or an area, as the phone can, is
+ * carried whole. Staff reading its report, or acting on the report,
+ * closes nothing here; what they do to the spot itself does, as on any hazard.
+ */
+const isAccidentSpot = (hazard: Doc<'hazards'>): boolean => hazard.wentThroughAt !== undefined;
+
 /** What a card says to a hazard's author about changing its drawing, and what the editor starts from. */
 export type ReshapeOffer =
-  | { open: false; why: ReshapeClosed }
+  /** `spot`: it's where someone went through, so it's told and moved as one. */
+  | { open: false; why: ReshapeClosed; spot?: true }
   | {
       open: true;
+      spot?: true;
       /** When the time to change it runs out. The page asks its own clock: this answer can sit there past it. */
       until: number;
       /** The drawing as it stands, and the stamp a save of a new one is checked against. */
@@ -187,12 +202,14 @@ export const offer = query({
     if (profile.canPostHazards === false || isMinor(profile.dateOfBirth, now)) return null;
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
-    if (why !== null) return { open: false, why };
+    const spot = isAccidentSpot(hazard) ? { spot: true as const } : {};
+    if (why !== null) return { open: false, why, ...spot };
     // The one it's folded into, once it is: what the map shows for it.
     const ridge =
       hazard.crossesHazardId && (await resolveHazardSurvivor(ctx, hazard.crossesHazardId));
     return {
       open: true,
+      ...spot,
       until: reshapeUntil(hazard.createdAt),
       drawing: drawnShapeOf(hazard),
       basedOn: hazard.reshapedAt ?? null,
@@ -206,12 +223,8 @@ export const offer = query({
  * What a hazard made from a report's answer says once it's been moved (D210): the answer named a place, and
  * it isn't standing there anymore. Anything a person wrote is left as they wrote it.
  */
-function wordsAfterMove(
-  hazard: Doc<'hazards'>,
-  placed: HazardShape,
-): Partial<Pick<Doc<'hazards'>, 'description'>> {
+function wordsAfterMove(hazard: Doc<'hazards'>): Partial<Pick<Doc<'hazards'>, 'description'>> {
   if (hazard.fromSighting === undefined || hazard.description === undefined) return {};
-  if (haversineMeters(markOf(drawnShapeOf(hazard)), markOf(placed)) < SAME_PLACE_M) return {};
   const sighting = (Object.keys(SIGHTING_HAZARD_TYPE) as Sighting[]).find(
     (type) => SIGHTING_HAZARD_TYPE[type] === hazard.type,
   );
@@ -248,6 +261,11 @@ async function redraw(
     hazard.createdByUserId,
     now,
   );
+  const stamp = stampAfter(hazard, now);
+  const drawing = drawnShapeOf(placed);
+  const moved =
+    haversineMeters(middleOfDrawing(drawnShapeOf(hazard)), middleOfDrawing(drawing)) >=
+    SAME_PLACE_M;
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,
@@ -258,8 +276,10 @@ async function redraw(
     clippedFootprint: placed.clippedFootprint,
     ...bayStampAt(hazardCenter(placed), bays),
     crossesHazardId,
-    ...wordsAfterMove(hazard, drawnShapeOf(placed)),
-    reshapedAt: stampAfter(hazard, now),
+    ...(moved ? wordsAfterMove(hazard) : {}),
+    ...(moved ? { movedAt: stamp } : {}),
+    redrawnAt: stamp,
+    reshapedAt: stamp,
   });
 }
 
@@ -368,9 +388,12 @@ export const reshape = mutation({
 
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
-    if (why !== null) throw refusal('reshape_closed', RESHAPE_CLOSED_WORDS[why]);
+    const spot = isAccidentSpot(hazard);
+    if (why !== null) throw refusal('reshape_closed', closedWords(why, spot));
     if (args.basedOn !== (hazard.reshapedAt ?? null))
       throw refusal('reshape_overtaken', RESHAPE_OVERTAKEN_WORDS);
+    if (spot && !onlyCarried(drawnShapeOf(hazard), drawn))
+      throw new ConvexError(SPOT_MOVES_ONLY_WORDS);
     // Marked or moved on another screen since: nothing comes off the map that they weren't told would. The
     // editor has it by now and says so, and the same save goes through. One gone since isn't news.
     const { crossings: told } = args;
@@ -378,7 +401,7 @@ export const reshape = mutation({
       told !== undefined &&
       facts.crossings
         .filter((crossing) => isShown(crossing, now))
-        .map((crossing) => markOf(drawnShapeOf(crossing)))
+        .map((crossing) => middleOfDrawing(drawnShapeOf(crossing)))
         .some((mark) => !told.some((at) => haversineMeters(at, mark) < SAME_PLACE_M))
     )
       throw new ConvexError(CROSSINGS_CHANGED_WORDS);
