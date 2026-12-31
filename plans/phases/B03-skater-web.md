@@ -1223,7 +1223,7 @@ another without a word; a hazard begun inside a report and never posted left no 
 and photos taken at another lake joined the report that was open and set its end time, on a phone.
 
 The last tester's walk found three more, at every width: search filled its page with inactive namesakes
-before it ranked the active lakes (now read apart, from the library's rows, `libraryBodiesNamed`); a report
+before it ranked the active lakes (now read apart, from the library's rows, `activeBodiesNamed`); a report
 with no title or story said no day; and no date said its year, so last winter's *Dec 24* read as
 yesterday's (`yearIfOld`, past 183 days, on the phone app and in accident emails too).
 
