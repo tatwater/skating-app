@@ -224,7 +224,7 @@ describe('on a phone (B10)', () => {
     expect(screen.queryByRole('button', { name: /^Post/ })).toBeNull();
   });
 
-  it('keeps a way back and forward once it’s drawn, and none before there is one', () => {
+  it('keeps a way back and forward once it’s drawn, asleep until there is one, and none before', () => {
     phone();
     const p = { ...props({ ...tracing, placing: false, shape: LINE }), onRedo: vi.fn() };
     const { rerender } = render(<HazardFlowView {...p} redoable />);
@@ -232,7 +232,16 @@ describe('on a phone (B10)', () => {
     expect(p.onRedo).toHaveBeenCalledOnce();
     expect(foot().getByRole('button', { name: 'Post pressure ridge' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    // Coming up with the first change, they'd push the size's − and + down from under the finger.
     rerender(<HazardFlowView {...p} undoable={false} />);
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    rerender(
+      <HazardFlowView
+        {...p}
+        undoable={false}
+        draft={{ ...p.draft, shape: { ...LINE, vertices: [] } as typeof LINE }}
+      />,
+    );
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 

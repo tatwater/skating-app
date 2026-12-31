@@ -38,11 +38,13 @@ import { cn } from '@/lib/utils';
 import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
 
 import { useSheetPhone } from '../sheet/sheetLayout';
+import { useHoldStill } from '../sheet/useHoldStill';
 import { INK_PRIMARY } from '../styles';
 import {
   adjustLine,
   DRAW_KIND_LABELS,
   drawKindsFor,
+  drawnPoints,
   postBlocker,
   postDistinctLabel,
   postLabel,
@@ -109,6 +111,8 @@ export interface HazardFlowViewProps {
   onStopPlacing: () => void;
   /** Is there a step in the drawing to take back, and one to put back? */
   undoable: boolean;
+  /** What was drawn is gone, and *Undo* has it. */
+  cleared?: boolean;
   redoable: boolean;
   onUndo: () => void;
   onRedo: () => void;
@@ -177,8 +181,15 @@ export function HazardFlowView(props: HazardFlowViewProps) {
     if (phone && placing) where.current?.scrollIntoView?.({ block: 'start' });
   }, [phone, placing]);
   const tip = container !== undefined ? { container } : {};
+  const flow = useRef<HTMLDivElement>(null);
+  useHoldStill(flow);
   return (
-    <div data-slot="hazard-flow" data-step={step} className="flex flex-col gap-(--space-4)">
+    <div
+      ref={flow}
+      data-slot="hazard-flow"
+      data-step={step}
+      className="flex flex-col gap-(--space-4)"
+    >
       {lostPhotos > 0 && (
         <Note data-slot="hazard-restored">
           Your draft is back. The {lostPhotos === 1 ? 'photo' : `${lostPhotos} photos`} you added
@@ -320,25 +331,19 @@ export function HazardFlowView(props: HazardFlowViewProps) {
             </div>
           </fieldset>
         )}
-        {blocker !== null && !drawing && (
-          // Why Post is asleep, said out loud where there's no hover to ask it with.
-          <p
-            id={heldId}
-            data-slot="hazard-post-held"
-            className="m-0 hidden basis-full text-assist text-fg2 [text-wrap:pretty] max-md:block pointer-coarse:block"
-          >
-            {blocker}.
-          </p>
-        )}
-        {inFoot === 'post' && blocker === null && (
-          // Read before the press it's about, whichever size the screen is.
-          <p
-            data-slot="hazard-post-public"
-            className="m-0 basis-full text-assist text-fg2 [text-wrap:pretty]"
-          >
-            This goes on the map as soon as you post it, for everyone to see.
-            {draft.stackedInReport ? ' It doesn’t wait for your report.' : ''}
-          </p>
+        {!drawing && (
+          <FootLine id={heldId} blocker={blocker}>
+            {/* Read before the press it's about, whichever size the screen is. */}
+            {inFoot === 'post' && (blocker === null || drawnPoints(draft).length > 0) && (
+              <p
+                data-slot="hazard-post-public"
+                className={cn(FOOT_LINE, blocker !== null && 'invisible')}
+              >
+                This goes on the map as soon as you post it, for everyone to see.
+                {draft.stackedInReport ? ' It doesn’t wait for your report.' : ''}
+              </p>
+            )}
+          </FootLine>
         )}
         {inFoot === 'post' && (
           <Button data-attr="hazard-cancel" disabled={submitting} onClick={props.onCancel}>
@@ -377,6 +382,52 @@ export function HazardFlowView(props: HazardFlowViewProps) {
           </Button>
         )}
       </div>
+    </div>
+  );
+}
+
+const FOOT_LINE = 'm-0 text-assist text-fg2 [text-wrap:pretty]';
+
+/**
+ * Why the foot's button is asleep, said out loud where there's no hover to ask it with, or what pressing it
+ * does. Whichever isn't being said has its room kept: with the questions scrolled to their end, a foot that
+ * got shorter moved all of them down, and the − or + being pressed with them.
+ */
+export function FootLine({
+  id,
+  blocker,
+  children,
+}: {
+  id: string;
+  blocker: string | null;
+  children?: ReactNode;
+}) {
+  const [last, setLast] = useState(blocker);
+  if (blocker !== null && blocker !== last) setLast(blocker);
+  const held = blocker ?? last;
+  if (held === null && !children) return null;
+  return (
+    <div
+      className={cn(
+        'basis-full *:[grid-area:1/1]',
+        children ? 'grid' : 'hidden max-md:grid pointer-coarse:grid',
+      )}
+    >
+      {held !== null && (
+        <p
+          {...(blocker !== null
+            ? { id, 'data-slot': 'hazard-post-held' }
+            : { 'aria-hidden': true as const })}
+          className={cn(
+            FOOT_LINE,
+            'hidden max-md:block pointer-coarse:block',
+            blocker === null && 'invisible',
+          )}
+        >
+          {held}.
+        </p>
+      )}
+      {children}
     </div>
   );
 }
@@ -542,6 +593,8 @@ export type DrawingButtonsProps = Pick<
   'draft' | 'undoable' | 'redoable' | 'onUndo' | 'onRedo' | 'onStopPlacing'
 >;
 
+const CLEARED = 'What you’d drawn is off the map. Undo brings it back.';
+
 /** Where is it (3.2–3.6): the draw chips, what's placed, and the controls of the current mode. */
 export function WhereBody({
   draft,
@@ -552,18 +605,19 @@ export function WhereBody({
   onChooseDrawKind,
   onFlipShore,
   drawingInFoot,
+  cleared = false,
   ...rest
 }: DrawingButtonsProps &
   Pick<
     HazardFlowViewProps,
-    'offLake' | 'bay' | 'crossed' | 'container' | 'onChooseDrawKind' | 'onFlipShore'
+    'cleared' | 'offLake' | 'bay' | 'crossed' | 'container' | 'onChooseDrawKind' | 'onFlipShore'
   > & {
     /** The foot has Undo and Done (a phone, drawing). */
     drawingInFoot: boolean;
   }) {
   const kinds = drawKindsFor(draft.hazardType);
   const replace = replaceLabel(draft);
-  const adjust = adjustLine(draft);
+  const adjust = cleared ? CLEARED : adjustLine(draft);
   const press = useCoarsePointer() ? 'tap' : 'click';
   const units = useUnits();
   const tip = container !== undefined ? { container } : {};
@@ -635,18 +689,14 @@ export function WhereBody({
           {adjust}
         </p>
       )}
-      {draft.shore?.refusal && (
-        <Note tone="warn" role="alert">
-          {shoreBandRefusalText(draft.shore.refusal)}
-        </Note>
-      )}
     </div>
   );
 }
 
 /**
  * What anything is drawn with: a step back, a step forward, and *Done* while a line or an area is still
- * taking points. The steps stay once it's drawn, for as long as there's one to take.
+ * taking points. The steps are there once anything is drawn, there to take or not: coming up with the
+ * first change, they would push down the − or + that made it.
  */
 export function DrawingButtons({
   draft,
@@ -657,7 +707,7 @@ export function DrawingButtons({
   onStopPlacing,
 }: DrawingButtonsProps) {
   const drawing = draft.placing && (draft.drawKind === 'line' || draft.drawKind === 'area');
-  if (!drawing && !undoable && !redoable) return null;
+  if (!drawing && !undoable && !redoable && drawnPoints(draft).length === 0) return null;
   return (
     <>
       <Button
@@ -725,7 +775,10 @@ export function AnswerChip({
   );
 }
 
-/** How big (3.7): a step down, what it comes to, a step up. */
+/**
+ * How big (3.7): a step down, what it comes to, a step up. The two buttons are pressed over and over, so
+ * nothing a press changes is above them, and what it says beside them has its room kept.
+ */
 export function SizeQuestion({
   draft,
   placed,
@@ -746,7 +799,7 @@ export function SizeQuestion({
   const live = placed || (draft.drawKind === 'shore' && (draft.shore?.taps.length ?? 0) === 2);
   return (
     <Question title={copy.question} done={placed} dim={dim || !live}>
-      <div className="flex items-center gap-(--space-2_5)">
+      <div className="flex items-start gap-(--space-2_5)">
         <Button
           size="icon-sm"
           aria-label={copy.narrower}
@@ -758,19 +811,31 @@ export function SizeQuestion({
         >
           <FontAwesomeIcon icon={faMinus} aria-hidden="true" />
         </Button>
-        <span
-          data-slot="hazard-size"
-          aria-live="polite"
-          className="min-w-0 flex-1 text-center text-row text-fg1"
-        >
-          <InfoTip
-            content={copy.tip}
-            className="pointer-coarse:underline pointer-coarse:decoration-dotted pointer-coarse:underline-offset-4"
-            {...tip}
+        <span className="flex min-w-0 flex-1 flex-col gap-(--space-0_5) text-center">
+          <span
+            data-slot="hazard-size"
+            aria-live="polite"
+            className="flex min-h-btn-sm flex-col justify-center text-row text-fg1"
           >
-            {copy.value}
-          </InfoTip>
-          <span className="sr-only">{copy.end?.words}</span>
+            <InfoTip
+              content={copy.tip}
+              className="pointer-coarse:underline pointer-coarse:decoration-dotted pointer-coarse:underline-offset-4"
+              {...tip}
+            >
+              {copy.value}
+            </InfoTip>
+            <span className="sr-only">{copy.end?.words}</span>
+          </span>
+          {/* Between the buttons, where a phone shows it: under them it was behind the foot. */}
+          {live && (
+            <span
+              aria-hidden="true"
+              {...(copy.end !== null ? { 'data-slot': 'hazard-size-end' } : {})}
+              className="min-h-[1lh] text-assist text-fg3"
+            >
+              {copy.end?.words}
+            </span>
+          )}
         </span>
         <Button
           size="icon-sm"
@@ -783,15 +848,11 @@ export function SizeQuestion({
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
         </Button>
       </div>
-      {/* Under the row, which stays where it is: the other button is what's pressed next. */}
-      {live && copy.end !== null && (
-        <p
-          data-slot="hazard-size-end"
-          aria-hidden="true"
-          className="m-0 text-center text-assist text-fg3"
-        >
-          {copy.end.words}
-        </p>
+      {/* Under the buttons, one of which is the way out of it. */}
+      {draft.shore?.refusal && (
+        <Note tone="warn" role="alert">
+          {shoreBandRefusalText(draft.shore.refusal)}
+        </Note>
       )}
     </Question>
   );

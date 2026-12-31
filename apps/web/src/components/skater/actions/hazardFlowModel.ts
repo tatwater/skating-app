@@ -650,6 +650,8 @@ export function whereLine(
       return `Following about ${aboutLength(arcLengthMeters, units)} of shoreline${bay ? ` in ${bay}` : ''}.`;
     }
     if (taps.length === 1) return `Now ${press} the other end.`;
+    // Why there's no stretch between them is said under the width, which is one way out of it.
+    if (taps.length === 2) return 'Both ends are picked.';
     // A finger can't hover the chip for this, so it's said here, while there is a stretch to pick.
     return press === 'tap' ? shoreTip(press) : 'Picking a stretch of shore.';
   }
@@ -816,7 +818,11 @@ export function postBlocker(
   crossingTooOld = false,
   seen: 'too_old' | 'in_future' | null = null,
 ): string | null {
-  if (draft.hazardType === null) return 'Pick what you saw, then place it on the map';
+  // Another kind may be on its way to what's already drawn.
+  if (draft.hazardType === null)
+    return shapeOf(draft) === null
+      ? 'Pick what you saw, then place it on the map'
+      : 'Pick what you saw';
   if (seen === 'in_future') return 'That time hasn’t come yet. Check when you saw it';
   if (seen === 'too_old') return 'Hazards can be posted up to a week after you saw them';
   if (crossingTooOld) return CROSSING_TOO_OLD;

@@ -461,6 +461,7 @@ export function HazardFlow({
         submitting={submitting}
         {...(container !== undefined ? { container } : {})}
         undoable={drawing.undoable}
+        cleared={drawing.cleared}
         redoable={drawing.redoable}
         onChooseType={(type) => {
           // A stretch of shore left behind, or brought back, is a step to take back. Anything else is still

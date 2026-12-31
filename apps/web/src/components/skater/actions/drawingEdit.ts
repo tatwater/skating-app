@@ -288,6 +288,16 @@ export function drewSomething(before: HazardDraft, after: HazardDraft): boolean 
   );
 }
 
+/** Is there nothing drawn now, where a step back has something? */
+export function clearedDrawing(history: DrawingHistory, draft: HazardDraft): boolean {
+  const last = history.past.at(-1);
+  return (
+    last !== undefined &&
+    drawnPoints(draft).length === 0 &&
+    drawnPoints({ ...draft, ...last }).length > 0
+  );
+}
+
 /** One more step to take back. What had been taken back is gone: this is a new way on. */
 export function remember(history: DrawingHistory, before: HazardDraft): DrawingHistory {
   return { past: [...history.past, drawingOf(before)].slice(-MAX_STEPS), future: [] };
