@@ -1,0 +1,187 @@
+import { emptySheet, type SheetReport, sectorFrame, sheetReducer } from '@skating/core';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
+import { useRef, useState } from 'react';
+import { expect, waitFor, within } from 'storybook/test';
+import { must, phoneScreen } from '@/components/kit/storyKit';
+import { AccessPanel } from './AccessPanel';
+import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import { SHEET_COLUMN } from './sheetFrame';
+import { useHoldStill } from './useHoldStill';
+import type { SheetBody } from './useSheetBody';
+
+/**
+ * *Access* on a lake with seventy lots: a handful by name, the map before them, and nothing that moves out
+ * from under a finger once something is chosen.
+ */
+const NOW = Date.UTC(2026, 11, 30, 20);
+const pin = (kind: 'putIn' | 'parking') => (_: unknown, i: number) => ({
+  id: `${kind}-${i}`,
+  coord: { lat: 43.5 + i / 400, lng: -71.35 - (i % 7) / 100 },
+  name: kind === 'parking' ? 'Parking' : i % 3 === 0 ? 'WNW launch' : `Launch ${i}`,
+  kind,
+});
+const BODY = {
+  waterBodyId: 'big',
+  name: 'Big Lake',
+  bays: [],
+  landmarks: [0, 1, 2, 3].map((i) => ({
+    _id: `l${i}`,
+    name: `${['Doe', 'Fox', 'Elm', 'Oak'][i]} Point`,
+    kind: 'point',
+    point: { lat: 43.5 + i / 20, lng: -71.37 },
+    aliases: [],
+    prominence: 1,
+  })),
+  putIns: Array.from({ length: 60 }, pin('putIn')),
+  parking: Array.from({ length: 73 }, pin('parking')),
+  hazards: [],
+  frame: sectorFrame(
+    {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-71.42, 43.49],
+          [-71.34, 43.49],
+          [-71.34, 43.69],
+          [-71.42, 43.69],
+          [-71.42, 43.49],
+        ],
+      ],
+    },
+    undefined,
+  ),
+} as unknown as SheetBody;
+const NO_BACKEND = new ConvexReactClient('https://no-backend.convex.cloud');
+
+const signedOut = () => ({
+  isLoading: true,
+  isAuthenticated: false,
+  fetchAccessToken: async () => null,
+});
+
+/** The map beside the sheet, for the one press it takes here. */
+function Beside() {
+  const { mode } = useConsoleMode();
+  return (
+    <button
+      type="button"
+      className="w-40 shrink-0"
+      onClick={() => mode?.kind === 'putIn' && mode.onPickPin('putIn-9', 'putIn')}
+    >
+      A launch on the map
+    </button>
+  );
+}
+
+function Sheet({ phone }: { phone: boolean }) {
+  const [report, setReport] = useState<SheetReport>(() => {
+    const sheet = emptySheet(NOW, 'big');
+    return {
+      id: 'r1',
+      idempotencyKey: 'k1',
+      sheet: { ...sheet, collapsed: { ...sheet.collapsed, access: false } },
+      photos: [],
+      keptPhotoIds: [],
+      bundleCandidateIds: [],
+      unbundledHazardIds: [],
+    };
+  });
+  const sections = useRef<HTMLDivElement>(null);
+  useHoldStill(sections);
+  const near = report.sheet.scalars.point !== undefined;
+  return (
+    <ConvexProviderWithAuth client={NO_BACKEND} useAuth={signedOut}>
+      <ConsoleModeProvider instrument={!phone}>
+        <div {...(phone ? { 'data-phone': '' } : {})} className="flex h-svh bg-bg">
+          {phone ? null : <Beside />}
+          <div
+            data-slot="sheet-column"
+            className={phone ? SHEET_COLUMN : 'relative w-[29.25rem] overflow-y-auto'}
+          >
+            <div ref={sections} className="flex shrink-0 flex-col px-(--space-4)">
+              {/* What's asked of the lake's hazards goes by where they got on: more of them, once it's said. */}
+              <div className="shrink-0" style={{ height: near ? '44rem' : '22rem' }} />
+              <AccessPanel
+                report={report}
+                body={BODY}
+                dispatch={(action) =>
+                  setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))
+                }
+                setReport={(update) => setReport(update)}
+                gaps={new Set()}
+                editing={false}
+                timeZone="America/New_York"
+              />
+              <div className="h-svh shrink-0" />
+            </div>
+          </div>
+        </div>
+      </ConsoleModeProvider>
+    </ConvexProviderWithAuth>
+  );
+}
+
+const meta = {
+  title: 'Skater/Access on a big lake',
+  tags: ['!dev'],
+  globals: { surface: 'skater', mode: 'light' },
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta;
+export default meta;
+
+const column = () => must(document.querySelector<HTMLElement>('[data-slot="sheet-column"]'));
+const drawn = () =>
+  new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+export const OnAPhone: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    c.getByRole('button', { name: 'Choose a launch' }).click();
+    const [map] = await c.findAllByRole('button', { name: 'Choose on the map' });
+    column().scrollTop = 200;
+    await drawn();
+    const more = c.getByRole('button', { name: /^More launches/ });
+    // The whole question, map first, on one screen.
+    await expect(
+      more.getBoundingClientRect().bottom - must(map).getBoundingClientRect().top,
+    ).toBeLessThan(500);
+    const launches = () =>
+      c.getAllByRole('button', { name: /^(Launch|WNW)/ }).map((b) => b.textContent);
+    const before = launches();
+    await expect(new Set(before).size).toBe(before.length);
+    const chosen = must(c.getAllByRole('button', { name: /^Launch \d/ })[2]);
+    const was = chosen.getBoundingClientRect();
+    chosen.click();
+    await drawn();
+    await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+    // Where it was, with twice as much over it, and in the same company.
+    await expect(Math.abs(chosen.getBoundingClientRect().top - was.top)).toBeLessThan(1);
+    await expect(chosen.getBoundingClientRect().left).toBe(was.left);
+    await expect(launches()).toEqual(before);
+    more.click();
+    await expect(await c.findByRole('searchbox')).toBeVisible();
+  },
+};
+
+/** A launch pressed on the map: *Done* is still where it was for the next press. */
+export const ChosenOnTheMapBeside: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    c.getByRole('button', { name: 'Choose on the lake' }).click();
+    const done = await c.findByRole('button', { name: 'Done' });
+    column().scrollTop = 120;
+    await drawn();
+    const was = done.getBoundingClientRect();
+    c.getByRole('button', { name: 'A launch on the map' }).click();
+    await drawn();
+    await waitFor(() => expect(c.getByRole('button', { name: 'Launch 1' })).toBeInTheDocument());
+    await expect(c.getAllByRole('button', { pressed: true })).toHaveLength(1);
+    await expect(Math.abs(done.getBoundingClientRect().top - was.top)).toBeLessThan(1);
+    const under = document.elementFromPoint(was.left + 4, was.top + 4);
+    await expect(under !== null && done.contains(under)).toBe(true);
+  },
+};

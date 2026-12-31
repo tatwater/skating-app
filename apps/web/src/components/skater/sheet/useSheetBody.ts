@@ -8,6 +8,7 @@ import {
   type LakePlace,
   type LatLng,
   lakePlace,
+  orderAccessPutIns,
   type PassableHazard,
   type SectorFrame,
   type SheetLandmark,
@@ -178,6 +179,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
   const result = useMemo<SheetBody | null>(() => {
     if (waterBodyId === undefined) return null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
+    const lots = new Set((access?.parking ?? []).map((lot) => lot.id as string));
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
       .map((h) => ({
@@ -214,7 +216,8 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
         .map((b) => ({ id: b._id, name: b.name, bbox: b.bbox })),
       landmarks: landmarkRows ?? [],
       places,
-      putIns: (access?.putIns ?? []).map((p) => ({
+      // As the lake's page lists them, whatever is said of a launch today: they've been, and got on.
+      putIns: orderAccessPutIns(access?.putIns ?? [], undefined, lots).map((p) => ({
         id: p.id,
         coord: p.coord,
         name: p.name ?? 'Launch',
