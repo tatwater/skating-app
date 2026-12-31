@@ -616,6 +616,12 @@ export const RemovingAPoint: Story = {
           await expect(box.top, where).toBeGreaterThanOrEqual(0);
           await expect(box.right, where).toBeLessThanOrEqual(width);
           await expect(box.bottom, where).toBeLessThanOrEqual(height);
+          // Within reach of the point it's about, along every edge, where there's room between the others.
+          const reached = Math.hypot(
+            Math.max(box.left - x, 0, x - box.right),
+            Math.max(box.top - y, 0, y - box.bottom),
+          );
+          await expect(reached, where).toBeLessThan(width < 400 ? 45 : 40);
           for (const other of canvasElement.querySelectorAll('button')) {
             if (other === remove) continue;
             const { left, right, top, bottom } = other.getBoundingClientRect();
@@ -637,6 +643,41 @@ export const RemovingAPoint: Story = {
         Number(getComputedStyle(must(canvasElement.querySelector(`[data-slot="${slot}"]`))).zIndex);
       await expect(depth('instrument-draft-layer')).toBeLessThan(depth('drawing-editor'));
     }
+  },
+};
+
+/** In the corner of a phone's map the handle that moves it all has the place under the point: it gives it up. */
+export const RemovingAPointAlongTheTop: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <Drawing
+      initial={{
+        ...along(
+          'pressure_ridge',
+          RIDGE.slice(0, 2).map((p) => ({ ...p, lat: must(RIDGE[0]).lat })),
+        ),
+        placing: false,
+      }}
+      inForm
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 420);
+    const { map, button } = await ready(canvasElement);
+    const point = must(RIDGE[0]);
+    const q = within(canvasElement);
+    map.jumpTo({ center: [point.lng, point.lat], zoom: 14.1 });
+    map.panBy([195 - 15, 210 - 30], { animate: false });
+    await waitFor(() => near(middle(button('Point 1 of 2')), { x: 15, y: 30 }));
+    await expect(q.getByRole('button', { name: 'Move the whole line' })).toBeVisible();
+    button('Point 1 of 2').click();
+    const remove = await q.findByRole('button', { name: 'Remove point' });
+    await waitFor(() => expect(remove.getBoundingClientRect().top - 30).toBeLessThanOrEqual(45));
+    await expect(remove.getBoundingClientRect().top - 30).toBeGreaterThanOrEqual(30);
+    await expect(q.queryByRole('button', { name: 'Move the whole line' })).toBeNull();
+    // Let go of the point, and it's back.
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await q.findByRole('button', { name: 'Move the whole line' });
   },
 };
 
