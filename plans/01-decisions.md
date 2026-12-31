@@ -16048,3 +16048,24 @@ out makes people doubt the rest.
 - ***Experienced only* is as it was**: under 2″, with nothing thicker beside it. So is what is recommended.
 
 **Related:** D3, D502, D542, D561, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
+
+## D600 — A report's map keeps hold of its lake (B03; amends D535)
+
+**Decided (2026-12-31, on the founder's look at the sheet; the numbers are the builder's):** the map a report, a hazard
+or a photo is placed on could be zoomed and dragged until its lake was nowhere to be seen.
+
+- **Zoomed all the way out, the lake is a third of the pane**, by its width or its height, whichever it fills more of
+  (the founder's number). Further only where that's what it takes to see a lot up the road or a track that left the lake.
+- **Dragged as far as it goes, a quarter of the pane still has the lake in it** each way, or all of the lake where it's
+  smaller than that. A share of the lake can't be the rule: zoomed in, most of it is off the pane already.
+- **A button shows the whole lake again**, from anywhere.
+- ***Your location* is offered to someone who may be at the lake**: known to be within 2 km of it, or not known and on a
+  phone. At a desk somewhere else it could only say they weren't there.
+- **The buttons are at the top right**, where the region map has its own. The scale has the bottom left.
+
+**Why:** one lake is what the map is about, and it's mostly looked at from home.
+
+**Cost:** the hold is on the lake's box, not its outline, so zoomed well in, the corner of a bent lake's box is land. A
+laptop at the lake isn't offered *Your location* until its browser has said where it is.
+
+**Related:** D535, [`phase-B03`](./phases/B03-skater-web.md) §8.24.

@@ -2,11 +2,13 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { SilhouetteData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Map as MapLibreMap } from 'maplibre-gl';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { MapModeBar, MapPane } from '@/components/kit/map-controls';
-import { MapKey } from '@/components/kit/map-key';
+import { MAP_FOOT_ROOM, MapKey } from '@/components/kit/map-key';
+import { FoldedAttributionControl } from '@/lib/mapAttribution';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
+import { cn } from '@/lib/utils';
 import {
   fingerPath,
   must,
@@ -16,8 +18,12 @@ import {
   realKeyboard,
   realPair,
 } from '../../kit/storyKit';
-import { InstrumentDock } from '../sheet/InstrumentDock';
-import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
+import { HazardSheetChrome } from '../sheet/HazardSheetFrame';
+import { CLEAR_OF_THE_DOCK, INSTRUMENT_BOX, InstrumentDock } from '../sheet/InstrumentDock';
+import { HEAD_ROOM_PX, InstrumentHead, questionRoomPx } from '../sheet/InstrumentHead';
+import { frameRing, InstrumentOverlay } from '../sheet/InstrumentOverlay';
+import type { LngLatBox } from '../sheet/instrumentFeatures';
+import { fitRoom, useLakeLimits } from '../sheet/useLakeLimits';
 import { HazardChooser } from './HazardChooser';
 import { HAZARD_NUDGE_MAX_M } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
@@ -56,7 +62,16 @@ const zoomIn = fn();
 let live: MapLibreMap | null = null;
 
 /** A real map with nothing on it, and what `over` draws over it once it's up. */
-function RealMap({ over }: { over: (map: MapLibreMap | null) => ReactNode }) {
+function RealMap({
+  over,
+  credited = false,
+  className = 'h-dvh w-full',
+}: {
+  over: (map: MapLibreMap | null) => ReactNode;
+  /** With the credits the app's maps have, behind their ⓘ. */
+  credited?: boolean;
+  className?: string;
+}) {
   const container = useRef<HTMLDivElement | null>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   useEffect(() => {
@@ -70,6 +85,11 @@ function RealMap({ over }: { over: (map: MapLibreMap | null) => ReactNode }) {
         layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#dfeaf2' } }],
       },
     });
+    if (credited) {
+      const credits = new FoldedAttributionControl();
+      credits.setExtraAttribution('© OpenStreetMap contributors');
+      made.addControl(credits);
+    }
     leaveControls(made, () => true);
     made.on('click', (e) => {
       if (onOpenMap(made, e.originalEvent) || onFormsMark(e.originalEvent)) pressMap();
@@ -82,10 +102,10 @@ function RealMap({ over }: { over: (map: MapLibreMap | null) => ReactNode }) {
       live = null;
       made.remove();
     };
-  }, []);
+  }, [credited]);
   return (
     // The frame's `touch-none` (`MapFrame`), which this stands in for.
-    <MapPane className="h-dvh w-full touch-none">
+    <MapPane className={cn('touch-none', INSTRUMENT_BOX, MAP_FOOT_ROOM, className)}>
       <div ref={container} className={MAP_CONTAINER_CLASS} />
       <MapOverlay map={map}>{over(map)}</MapOverlay>
     </MapPane>
@@ -158,8 +178,10 @@ const TheFormsOverARealMap = () => (
           silhouette={LAKE}
           marks={FORM_MARKS}
         />
-        <MapModeBar mode="Placing a spot">Click where it is.</MapModeBar>
-        <InstrumentDock map={map} polygon={null} />
+        <MapModeBar mode="Placing a spot" className={CLEAR_OF_THE_DOCK}>
+          Click where it is.
+        </MapModeBar>
+        <InstrumentDock map={map} polygon={null} onWholeLake={fn()} />
       </>
     )}
   />
@@ -759,7 +781,7 @@ export const TapsInTheForms: Story = {
   },
 };
 
-/** On a phone the ring's letters and the scale are each clear of the buttons, and of each other. */
+/** On a phone the ring's letters, the scale and a mode's bar are each clear of the buttons. */
 export const TheRingBesideTheButtons: Story = {
   render: () => <TheFormsOverARealMap />,
   play: async ({ canvasElement }) => {
@@ -778,17 +800,18 @@ export const TheRingBesideTheButtons: Story = {
             ...canvasElement.querySelectorAll('[data-slot="instrument-ring"] text'),
           ].map(box);
           const scale = box(must(canvasElement.querySelector('[data-slot="map-scale"]')));
+          const bar = box(must(canvasElement.querySelector('[data-slot="map-mode-bar"]')));
           const buttons = [
             ...must(canvasElement.querySelector('[data-slot="instrument-dock"]')).querySelectorAll(
               'button',
             ),
           ].map(box);
           expect(letters).toHaveLength(8);
-          expect(buttons).toHaveLength(3);
+          expect(buttons).toHaveLength(4);
           expect(must(live).getContainer().clientWidth).toBe(width);
           for (const button of buttons) {
             expect(button.right).toBeLessThanOrEqual(width);
-            for (const one of [...letters, scale]) expect(apart(one, button)).toBe(true);
+            for (const one of [...letters, scale, bar]) expect(apart(one, button)).toBe(true);
           }
           for (const one of letters) expect(apart(one, scale)).toBe(true);
           expect(scale.left).toBeGreaterThanOrEqual(0);
@@ -829,6 +852,244 @@ export const TheRingOnAScreenThatChanges: Story = {
     await waitFor(() => expect(map.getContainer().clientWidth).toBe(390));
     await wait(100);
     await expect(map.getZoom()).toBe(zoom);
+  },
+};
+
+const LAKE_BOX: LngLatBox = [
+  [LAKE.bbox.minLng, LAKE.bbox.minLat],
+  [LAKE.bbox.maxLng, LAKE.bbox.maxLat],
+];
+const doneAsking = fn();
+
+/** The report sheet's map: held to its lake, its name or its question over it. */
+function TheReportsMap({ map, asking }: { map: MapLibreMap | null; asking: boolean }) {
+  const liveMap = useMemo(() => () => map, [map]);
+  const { setFloor, alsoReach } = useLakeLimits(liveMap, LAKE_BOX, LAKE_BOX, HEAD_ROOM_PX);
+  const floor = useRef(setFloor);
+  floor.current = setFloor;
+  useLayoutEffect(() => {
+    if (map === null) return;
+    map.addSource('lake', {
+      type: 'geojson',
+      data: { type: 'Polygon', coordinates: LAKE.rings as [number, number][][] },
+    });
+    map.addLayer({ id: 'lake', type: 'fill', source: 'lake', paint: { 'fill-color': '#7ba7c9' } });
+    map.fitBounds(LAKE_BOX, { padding: fitRoom(map, HEAD_ROOM_PX), animate: false });
+    floor.current(map);
+  }, [map]);
+  return (
+    <>
+      <InstrumentOverlay
+        map={map}
+        mode={
+          asking ? { kind: 'where', label: 'Snow', where: undefined, onChange: pickSector } : null
+        }
+        silhouette={LAKE}
+        marks={FORM_MARKS}
+        headRoom={questionRoomPx}
+      />
+      <InstrumentHead
+        name="Long Pond"
+        credit={null}
+        place={<span className="text-assist text-fg2">Northeast Piscataquis, ME</span>}
+        question={
+          asking
+            ? {
+                t: 'Where is the snow?',
+                s: 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map',
+              }
+            : null
+        }
+        onDone={doneAsking}
+      />
+      <MapKey kinds={['putIn', 'lot']} className="touch-pan-x" />
+      <InstrumentDock
+        map={map}
+        polygon={null}
+        onGoTo={alsoReach}
+        onWholeLake={() => {
+          if (map === null) return;
+          if (asking) frameRing(map, LAKE, questionRoomPx);
+          else map.fitBounds(LAKE_BOX, { padding: fitRoom(map, HEAD_ROOM_PX) });
+        }}
+      />
+    </>
+  );
+}
+
+/** How much of the pane the lake takes, and how much of what could be seen of it is, each way. */
+const lakeInPane = (map: MapLibreMap) => {
+  const [[w, s], [e, n]] = LAKE_BOX;
+  const [nw, se] = [map.project([w, n]), map.project([e, s])];
+  const { clientWidth, clientHeight } = map.getContainer();
+  const seen = (from: number, to: number, size: number) =>
+    (Math.min(to, size) - Math.max(from, 0)) / Math.min(to - from, size);
+  return {
+    wide: (se.x - nw.x) / clientWidth,
+    tall: (se.y - nw.y) / clientHeight,
+    across: seen(nw.x, se.x, clientWidth),
+    down: seen(nw.y, se.y, clientHeight),
+  };
+};
+
+/** On a phone's hazard form the map is short: every button is on it, and none is over the credits. */
+export const TheCreditsBesideTheButtons: Story = {
+  render: () => (
+    <div className="h-svh">
+      <HazardSheetChrome
+        name="Lake Winnipesaukee"
+        place="Laconia, Gilford and Meredith, NH"
+        onClose={fn()}
+        map={
+          <RealMap
+            credited
+            className="absolute inset-0"
+            over={(map) => (
+              <>
+                <MapKey kinds={['putIn', 'lot', 'hazard']} className="touch-pan-x" />
+                <InstrumentDock map={map} polygon={null} onWholeLake={fn()} />
+              </>
+            )}
+          />
+        }
+      >
+        <p>What is it?</p>
+      </HazardSheetChrome>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    // Phones with a browser's bars taken off, and one without.
+    for (const [width, height] of [
+      [390, 664],
+      [375, 553],
+      [390, 844],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(
+        () => {
+          expect(must(live).getContainer().clientWidth).toBe(width);
+          const one = (selector: string) => must(canvasElement.querySelector(selector));
+          const box = (selector: string) => one(selector).getBoundingClientRect();
+          const buttons = one('[data-slot="instrument-dock"]').querySelectorAll('button');
+          expect(buttons).toHaveLength(4);
+          for (const button of [...buttons, one('.maplibregl-ctrl-attrib-button')]) {
+            const { x, y } = middle(button);
+            expect(button.contains(document.elementFromPoint(x, y))).toBe(true);
+            expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+              box('[data-slot="map-key"]').top,
+            );
+          }
+          const name = box('[data-slot="instrument-head"]');
+          expect(name.right).toBeLessThan(box('[data-slot="instrument-dock"]').left);
+        },
+        { timeout: 10_000 },
+      );
+    }
+  },
+};
+
+/** However it's dragged or wheeled, the lake stays on the report's map, and a button brings it all back. */
+export const TheReportsLakeStays: Story = {
+  render: () => <RealMap over={(map) => <TheReportsMap map={map} asking={false} />} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(1050, 700);
+    await waitFor(() => expect(must(live).getContainer().clientWidth).toBe(1050), {
+      timeout: 10_000,
+    });
+    const map = must(live);
+    await within(canvasElement).findByRole('button', { name: 'Show the whole lake' });
+    const button = (name: string) => within(canvasElement).getByRole('button', { name });
+    const settled = () => waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });
+    button('Show the whole lake').click();
+    await settled();
+    const framed = map.getZoom();
+
+    // Out as far as a wheel takes it, from off the lake's side.
+    const canvas = map.getCanvas();
+    for (let i = 0; i < 25; i++) {
+      const at = { deltaY: 400, clientX: 40, clientY: 400 };
+      canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...at }));
+      await wait(16);
+    }
+    await wait(300);
+    await settled();
+    const out = lakeInPane(map);
+    await expect(Math.max(out.wide, out.tall)).toBeCloseTo(1 / 3, 2);
+    await expect(Math.min(out.across, out.down)).toBeGreaterThan(0.7);
+    await expect(button('Zoom out')).toHaveAttribute('data-disabled');
+
+    // Dragged the same way over and over, at both ends of the zoom and past the lake's own size.
+    for (const zoom of [map.getMinZoom(), framed, framed + 3]) {
+      map.jumpTo({ center: [LAKE.origin.lng, LAKE.origin.lat], zoom });
+      for (let i = 0; i < 12; i++) await mouseDrag(canvas, 500);
+      await settled();
+      const { wide, across, down } = lakeInPane(map);
+      // A quarter of the pane still has the lake in it, and no more: it was dragged as far as it goes.
+      await expect(across * Math.min(wide, 1)).toBeCloseTo(1 / 4, 2);
+      await expect(down).toBeGreaterThan(0.5);
+    }
+
+    button('Show the whole lake').click();
+    await settled();
+    await expect(map.getZoom()).toBeCloseTo(framed, 3);
+    const back = lakeInPane(map);
+    await expect(Math.min(back.across, back.down)).toBeCloseTo(1, 3);
+
+    // Its name is over the map, clear of the lake as it opens, and the map's own to drag.
+    const head = must(canvasElement.querySelector('[data-slot="instrument-head"]'));
+    const { x, y } = middle(must(head.querySelector('h2')));
+    await expect(document.elementFromPoint(x, y)).toBe(canvas);
+    await expect(head.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      map.project([LAKE.bbox.minLng, LAKE.bbox.maxLat]).y,
+    );
+  },
+};
+
+/**
+ * The question's bar with the ring under it: in a pane so low and wide that the ring is past the usual limit,
+ * and in ones as narrow as a tablet held up gives it.
+ */
+export const TheReportsQuestion: Story = {
+  render: () => <RealMap over={(map) => <TheReportsMap map={map} asking />} />,
+  play: async ({ canvasElement }) => {
+    const box = (slot: string) =>
+      must(canvasElement.querySelector(`[data-slot="${slot}"]`)).getBoundingClientRect();
+    for (const [width, height] of [
+      [1050, 700],
+      [1400, 300],
+      [700, 560],
+      [492, 400],
+      [403, 640],
+      [351, 640],
+    ] as const) {
+      await phoneScreen(width, height);
+      const ringIsClear = () => {
+        // The canvas, which is MapLibre's to size: its container is that wide before the map knows.
+        const { clientWidth, clientHeight } = must(live).getCanvas();
+        expect([clientWidth, clientHeight]).toEqual([width, height]);
+        const bar = box('instrument-mode');
+        expect(bar.right).toBeLessThan(box('instrument-dock').left);
+        // All of it reads, and its *Done* is in it.
+        const done = within(canvasElement).getByRole('button', { name: 'Done' });
+        expect(done.getBoundingClientRect().right).toBeLessThanOrEqual(bar.right);
+        expect(bar.height).toBeLessThanOrEqual(90);
+        expect(box('map-scale').bottom).toBeLessThanOrEqual(box('map-key').top);
+        const letters = [...canvasElement.querySelectorAll('[data-slot="instrument-ring"] text')];
+        expect(letters).toHaveLength(8);
+        for (const { top, bottom } of letters.map((l) => l.getBoundingClientRect())) {
+          expect(top).toBeGreaterThanOrEqual(bar.bottom);
+          expect(bottom).toBeLessThanOrEqual(height);
+        }
+      };
+      await waitFor(ringIsClear, { timeout: 10_000 });
+      // Moved off it, the button brings back the ring too, not just the lake.
+      const map = must(live);
+      map.jumpTo({ center: [-71.2, 43.5], zoom: map.getZoom() + 1.5 });
+      within(canvasElement).getByRole('button', { name: 'Show the whole lake' }).click();
+      await waitFor(ringIsClear);
+    }
+    within(canvasElement).getByRole('button', { name: 'Done' }).click();
+    await expect(doneAsking).toHaveBeenCalled();
   },
 };
 
@@ -879,7 +1140,7 @@ async function twoStepsAtEveryPace(
   await waitFor(() => must(canvasElement.querySelector('[data-sector="S"]')), { timeout: 10_000 });
   const map = must(live);
   const at = (name: string) => middle(within(canvasElement).getByRole('button', { name }));
-  // On a phone the buttons go to its foot, once the pane has its size.
+  // The buttons move once the pane has a phone's size.
   await wait(TAP_APART);
   const from = map.getZoom();
   const seen: Record<string, number> = {};

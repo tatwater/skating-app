@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Polygon } from 'geojson';
+import { LngLat } from 'maplibre-gl';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InstrumentMapCanvas, { INSTRUMENT_SOURCES } from './InstrumentMapCanvas';
 
@@ -28,11 +29,27 @@ class FakeMap {
   getCanvas = () => this.canvas;
   getCanvasContainer = () => this.inside;
   getContainer = () => this.inside;
-  getCenter = () => ({ lat: 43.66, lng: -72.16 });
+  getCenter = () => this.center;
   zoom = 13;
   getZoom = () => this.zoom;
   getMaxZoom = () => 20;
-  getMinZoom = () => 3;
+  min = 0;
+  getMinZoom = () => this.min;
+  setMinZoom = vi.fn((zoom: number) => {
+    this.min = zoom;
+  });
+  constrain: null | ((center: LngLat, zoom: number) => { center: LngLat; zoom: number }) = null;
+  setTransformConstrain = vi.fn((constrain: FakeMap['constrain']) => {
+    this.constrain = constrain;
+  });
+  center = { lat: 43.66, lng: -72.16 };
+  jumpTo = vi.fn();
+  size(width: number, height: number) {
+    Object.defineProperties(this.inside, {
+      clientWidth: { value: width, configurable: true },
+      clientHeight: { value: height, configurable: true },
+    });
+  }
   zoomTo = vi.fn();
   moving = false;
   isMoving = () => this.moving;
@@ -301,6 +318,120 @@ describe('the instrument’s map', () => {
       fireEvent.click(dock().getByRole('button', { name: 'Zoom in' }));
       expect(h.map?.zoomTo).toHaveBeenLastCalledWith(zoom);
     }
+  });
+
+  describe('its hold on the lake', () => {
+    const lots = (lat: number) => [
+      { id: 'lot', coord: { lat, lng: -72.15 }, name: 'Lot', kind: 'parking' as const },
+    ];
+    const sized = () => {
+      const map = new FakeMap();
+      map.size(1000, 700);
+      h.map = map;
+      return map;
+    };
+
+    it('stops at a third of the pane, and further out only for something off the lake', () => {
+      const map = sized();
+      const { rerender } = render(<InstrumentMapCanvas input={input} />);
+      const least = map.min;
+      expect(least).toBeGreaterThan(8);
+      expect(least).toBeLessThan(map.zoom);
+      // Over the ceiling and under the floor are refused; what's between is left alone.
+      const at = new LngLat(-72.15, 43.65);
+      expect(map.constrain?.(at, 2).zoom).toBe(least);
+      expect(map.constrain?.(at, 30).zoom).toBe(20);
+      expect(map.constrain?.(at, 12)).toEqual({ center: at, zoom: 12 });
+      rerender(<InstrumentMapCanvas input={{ ...input, pins: lots(43.9) }} />);
+      expect(map.min).toBeLessThan(least);
+    });
+
+    it('holds the middle of the map near the lake, and near anything it draws off it', () => {
+      const map = sized();
+      const { rerender } = render(<InstrumentMapCanvas input={input} />);
+      const away = new LngLat(-72.15, 45);
+      const held = map.constrain?.(away, 13).center.lat ?? 0;
+      expect(held).toBeGreaterThan(43.7);
+      expect(held).toBeLessThan(43.73);
+      rerender(<InstrumentMapCanvas input={{ ...input, pins: lots(43.8) }} />);
+      expect(map.constrain?.(away, 13).center.lat).toBeGreaterThan(43.8);
+      // Taken off again, with the map up there: the marks hear it come back.
+      map.center = { lat: 43.8, lng: -72.15 };
+      expect(map.jumpTo).not.toHaveBeenCalled();
+      map.setTransformConstrain.mockImplementation((constrain) => {
+        map.constrain = constrain;
+        map.center = { lat: 43.72, lng: -72.15 };
+      });
+      rerender(<InstrumentMapCanvas input={input} />);
+      expect(map.jumpTo).toHaveBeenCalledExactlyOnceWith({ center: [-72.15, 43.72] });
+    });
+
+    it('never pulls in a map that a pane’s new size leaves further out', () => {
+      const map = sized();
+      render(<InstrumentMapCanvas input={input} />);
+      map.zoom = map.min;
+      map.size(3000, 2100);
+      act(() => map.handlers.get('resize')?.({}));
+      expect(map.min).toBe(map.zoom);
+      // Closer in again, there's a floor worth having.
+      map.zoom = 14;
+      act(() => map.handlers.get('resize')?.({}));
+      expect(map.min).toBeGreaterThan(9);
+    });
+
+    it('leaves a pane with no size be', () => {
+      render(<InstrumentMapCanvas input={input} />);
+      expect(h.map?.setMinZoom).not.toHaveBeenCalled();
+    });
+  });
+
+  it('puts the whole lake back, wherever it was opened and whatever has moved it', () => {
+    const frame = { minLat: 43.61, minLng: -72.14, maxLat: 43.63, maxLng: -72.12 };
+    const { rerender } = render(<InstrumentMapCanvas input={{ ...input, frame }} headRoom={60} />);
+    const map = h.map as FakeMap;
+    const press = () =>
+      fireEvent.click(dock().getByRole('button', { name: 'Show the whole lake' }));
+    press();
+    expect(map.fitBounds).toHaveBeenLastCalledWith(
+      [
+        [-72.2, 43.6],
+        [-72.1, 43.7],
+      ],
+      { padding: { top: 84, right: 24, bottom: 54, left: 24 } },
+    );
+    // Their own move: a bay that lands late doesn't take it from them.
+    const before = map.fitBounds.mock.calls.length;
+    rerender(
+      <InstrumentMapCanvas input={{ ...input, frame: { ...frame, minLat: 43.6 } }} headRoom={60} />,
+    );
+    expect(map.fitBounds).toHaveBeenCalledTimes(before);
+    // A question with a ring round the lake frames it its own way.
+    const onWholeLake = vi.fn(() => true);
+    rerender(<InstrumentMapCanvas input={input} onWholeLake={onWholeLake} />);
+    press();
+    expect(onWholeLake).toHaveBeenCalledOnce();
+    expect(map.fitBounds).toHaveBeenCalledTimes(before);
+    // Where the ring has no room to go round it, there's still the lake.
+    onWholeLake.mockReturnValue(false);
+    press();
+    expect(map.fitBounds).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('leaves the lake a quarter of a map too low for the room it’s given', () => {
+    const map = new FakeMap();
+    map.size(667, 108);
+    h.map = map;
+    render(<InstrumentMapCanvas input={input} headRoom={60} />);
+    // Three quarters of its 108 px, shared out as 84 over it and 54 under it would have been.
+    expect(map.fitBounds).toHaveBeenCalledWith(expect.anything(), {
+      padding: {
+        top: expect.closeTo((81 * 84) / 138, 6),
+        right: 48,
+        bottom: expect.closeTo((81 * 54) / 138, 6),
+        left: 48,
+      },
+      animate: false,
+    });
   });
 
   it('has no closer to go at its closest', () => {

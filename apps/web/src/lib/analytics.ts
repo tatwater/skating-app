@@ -124,6 +124,8 @@ export interface AnalyticsEventProperties {
 
   /** The hazard flow began, from the lake page or stacked inside the report sheet. */
   hazard_flow_started: { entry: HazardFlowEntry };
+  /** Photos joined a hazard being written, by source, as `report_photos_added` counts a report's. */
+  hazard_photos_added: { source: ReportPhotoSource; count: number };
   /**
    * A verdict on an existing hazard was submitted. The values are the author's own claims, as
    * labeled in the UI (D3: a record of what a person said they saw, never what the ice is).

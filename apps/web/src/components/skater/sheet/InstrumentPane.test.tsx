@@ -23,6 +23,7 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 const h = vi.hoisted(() => ({
   queries: new Map<string, unknown>(),
   pick: null as null | ((c: { lat: number; lng: number }) => void),
+  onMap: null as null | ((map: unknown) => void),
 }));
 vi.mock('convex/react', () => ({
   useQuery: (ref: unknown, args: unknown) =>
@@ -33,12 +34,14 @@ vi.mock('./InstrumentMap', () => ({
   InstrumentMap: ({
     label,
     onPick,
+    onMap,
     input,
     keyDim,
     children,
   }: {
     label: string;
     onPick: (c: { lat: number; lng: number }) => void;
+    onMap: (map: unknown) => void;
     input: {
       hazards: { healing?: boolean }[];
       track?: unknown[];
@@ -50,6 +53,7 @@ vi.mock('./InstrumentMap', () => ({
     children?: ReactNode;
   }) => {
     h.pick = onPick;
+    h.onMap = onMap;
     return (
       <section
         aria-label={label}
@@ -176,10 +180,23 @@ describe('InstrumentPane (5.1)', () => {
 
   it('says where the lake is under its name, out of the way while the map asks something', () => {
     renderPane();
-    const place = screen.getByText('Enfield and Lebanon, NH').parentElement;
-    expect(place).not.toHaveClass('invisible');
+    expect(screen.getByText('Enfield and Lebanon, NH')).toBeInTheDocument();
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
-    expect(place).toHaveClass('invisible');
+    expect(screen.queryByText('Enfield and Lebanon, NH')).toBeNull();
+    expect(screen.getByText('Where did you get on?')).toBeInTheDocument();
+  });
+
+  it('puts the question in the map once it’s up, so a wheel over it is the map’s', () => {
+    renderPane();
+    act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
+    const inside = document.createElement('div');
+    const map = { getCanvasContainer: () => inside, getContainer: () => inside };
+    act(() => h.onMap?.(map));
+    expect(inside).toHaveTextContent('Where did you get on?');
+    // Gone with its map (a theme switch builds another), the question isn't.
+    act(() => h.onMap?.(null));
+    expect(screen.getByText('Where did you get on?')).toBeInTheDocument();
+    expect(inside).toBeEmptyDOMElement();
   });
 
   it('tells the map everything they’ve chosen, whatever question is up, so it can be in view', () => {

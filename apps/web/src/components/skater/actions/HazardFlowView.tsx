@@ -37,6 +37,7 @@ import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
 
+import type { Phase } from '../sheet/GooglePhotos';
 import { useSheetPhone } from '../sheet/sheetLayout';
 import { INK_PRIMARY } from '../styles';
 import {
@@ -96,6 +97,10 @@ export interface HazardFlowViewProps {
   /** *When did you see it?*, for a hazard of its own. One in a report goes by the report's day. */
   when?: ReactNode;
   photos: readonly PhotoPreview[];
+  /** *From Google Photos*, where it's offered, and its line while a pick is on. */
+  googlePhotos?: ReactNode;
+  /** How far a pick at Google has got. Post waits for one, since its photos would miss the hazard. */
+  picking?: Phase;
   /** How many photos a restored draft had that didn't come back (`0` hides the note). */
   lostPhotos: number;
   nudge: NudgeView | null;
@@ -123,6 +128,13 @@ export interface HazardFlowViewProps {
   onCancel: () => void;
 }
 
+/** Why Post waits while photos are picked at Google, and while they come over. */
+const PICKING_WORDS: Record<Phase, string | null> = {
+  idle: null,
+  waiting: 'You’re still picking in Google Photos. Finish there, or cancel it here',
+  adding: 'Your photos are still coming over',
+};
+
 const OTHER_TYPES = HAZARD_TYPES.filter(
   (t) => !(HAZARD_TYPE_PRESETS as readonly string[]).includes(t) && !isPassageMarker(t),
 );
@@ -147,7 +159,9 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   const placing = draft.placing;
   const stretch = stretchLine(draft, props.undoable);
   const placed = step === 'details' || step === 'confirm';
-  const blocker = postBlocker(draft, offLake, crossingTooOld, props.seenRefused);
+  const blocker =
+    postBlocker(draft, offLake, crossingTooOld, props.seenRefused) ??
+    PICKING_WORDS[props.picking ?? 'idle'];
   const heldId = useId();
   const askedId = useId();
   const press = useCoarsePointer() ? 'tap' : 'click';
@@ -245,10 +259,23 @@ export function HazardFlowView(props: HazardFlowViewProps) {
 
       {draft.hazardType !== null && props.when}
 
-      <Optional title="Photos" open={placed || photos.length > 0} dim={placing}>
-        <PhotosBody photos={photos} onAdd={props.onAddPhotos} onRemove={props.onRemovePhoto} />
+      <Optional
+        title="Photos"
+        open={!phone || placed || photos.length > 0 || (props.picking ?? 'idle') !== 'idle'}
+        dim={placing}
+      >
+        <PhotosBody
+          photos={photos}
+          googlePhotos={props.googlePhotos}
+          onAdd={props.onAddPhotos}
+          onRemove={props.onRemovePhoto}
+        />
       </Optional>
-      <Optional title="Anything worth adding?" open={placed || draft.note !== ''} dim={placing}>
+      <Optional
+        title="Anything worth adding?"
+        open={!phone || placed || draft.note !== ''}
+        dim={placing}
+      >
         <Textarea
           aria-label="Anything worth adding?"
           className="ph-no-capture"
@@ -436,7 +463,7 @@ export const OPTIONAL = (
   <span className="text-assist font-regular tracking-normal text-fg3 normal-case">Optional</span>
 );
 
-/** An optional question, folded to its title line until it's worth opening. */
+/** An optional question: on a phone, folded to its title line until it's worth opening. */
 function Optional({
   title,
   open,
@@ -799,16 +826,18 @@ export function SizeQuestion({
 
 function PhotosBody({
   photos,
+  googlePhotos,
   onAdd,
   onRemove,
 }: {
   photos: readonly PhotoPreview[];
+  googlePhotos?: ReactNode;
   onAdd: (files: File[]) => void;
   onRemove: (id: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="ph-no-capture flex flex-wrap gap-(--space-2)">
+    <div className="ph-no-capture flex flex-wrap items-center gap-(--space-2)">
       {photos.map((photo) => (
         <div key={photo.id} className="relative size-16 border border-solid border-line2">
           <img src={photo.url} alt="" className="block size-full object-cover" />
@@ -850,6 +879,7 @@ function PhotosBody({
           e.target.value = '';
         }}
       />
+      {googlePhotos}
     </div>
   );
 }

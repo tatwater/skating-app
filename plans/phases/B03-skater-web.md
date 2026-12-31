@@ -511,7 +511,7 @@ super-property (§1.0).
    | Search | `search_opened` (`surface`: top_bar, phone, hotkey) · `search_result_opened` (`result_kind`: water_body, sub_area, skater; `rank` 1–6; `query_length_bucket`: 1-2, 3-5, 6-11, 12+, or `recent` for a pick from Recent with no query) · `search_no_results` (`query_length_bucket`, never `recent`) |
    | Latest | `latest_filter_changed` (`filter`: drive_time, posted, quality, ice_type, thickness, weather_match, snow_cover) · `latest_report_opened` · `wanted_bounty_opened` |
    | Report flow | `report_sheet_opened` (`entry`: top_bar, water_body, notification, phone_tab, edit, recorded_skate, deep_link) · `report_sheet_refused` (`missing_count`) · `report_sheet_abandoned` (`sections_answered`; fired on `pagehide` plus next-open reconciliation — `beforeunload` is unreliable) · `report_draft_restored` · `report_post_retried` (`offline`) · `report_photos_added` (`source`: device, google_photos; `count`) · `gpx_import_started` / `gpx_import_completed` (`point_count_bucket`) — `report_posted` / `report_updated` exist already |
-   | Hazards | `hazard_flow_started` (`entry`: water_body, report_sheet) · `hazard_verdict_submitted` (`verdict`: still_there, crossed_here, healing, fully_healed, never_was, didnt_look) — these are the author's own claims, as labeled in the UI; `hazard_reported` / `existing_hazard_confirmed` exist |
+   | Hazards | `hazard_flow_started` (`entry`: water_body, report_sheet) · `hazard_photos_added` (`source`: device, google_photos; `count`) · `hazard_verdict_submitted` (`verdict`: still_there, crossed_here, healing, fully_healed, never_was, didnt_look) — these are the author's own claims, as labeled in the UI; `hazard_reported` / `existing_hazard_confirmed` exist |
    | Map | `map_layer_toggled` (`layer`, `on`) · `imagery_opened` (`band`) · `return_to_region_used` · `directions_opened` (`target`: put_in, parking) |
    | Account | `notifications_opened` (`unread_bucket`) · `notification_opened` (`kind`) · `theme_changed` (`mode`) · `strava_connect_started` · `sign_in_code_sent` / `sign_in_completed` (`method`: email_code) |
 
@@ -1928,6 +1928,31 @@ through the nightly repair, by about 2027-01-07; the same command there only mak
 
 **Not tried:** any of it in a signed-in app or on a device. The layouts and the ring were run in a real browser in
 Storybook, and the rest has its tests.
+
+### 8.24 The report's map and the hazard form's, edge to edge
+
+The founder's look at the report sheet's map, then at the hazard form's. Built 2026-12-31, web only.
+
+- The map fills its pane. The lake's name and its towns lie over it, and a question's bar takes their place, so the map
+  keeps its size either way. The lake opens clear of both, and so does the ring.
+- It keeps hold of its lake, the buttons moved to the top right, and one of them shows the whole lake (D600). The hazard
+  form has the same map and the same name over it; a phone's placing screens have all of it but the name.
+- The buttons had been at the bottom right since §8.16 only because the dock was borrowed from the console's map.
+- The hazard form names its lake once. The name in its top bar was drawn as a tab, and there was never a second one.
+- A hazard takes photos from Google Photos too, by the report's own picker. They stay in memory until the hazard is
+  posted, like any other photo on one. Post waits while a pick is on, and says so, since its photos would miss the hazard.
+- *Photos* and *Anything worth adding?* are open from the start beside the map. They're last in the form, so folding them
+  saved nothing there. On a phone they still fold.
+
+**What the build found.**
+- MapLibre's `maxBounds` zooms in until the view fits inside it, so it can't say "some of the lake stays". The hold is
+  `setTransformConstrain`, which every wheel, drag, flick and key goes through.
+- The ring needs a long lake smaller than a third in a low, wide pane, so framing it lets the map further out first.
+- One column of buttons is taller than the map a phone's hazard form has under a browser's bars, and it went over the
+  credits' ⓘ. On a map under 17rem tall they stand two by two. On one under 40rem wide (a tablet held up), what to do goes
+  under the question in its bar, and the ring opens clear of the taller bar.
+
+**Not tried:** in a signed-in app or on a phone. It was dragged, wheeled and resized in a real browser in Storybook.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

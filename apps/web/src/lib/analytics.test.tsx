@@ -143,6 +143,7 @@ describe('the event contract', () => {
     gpx_import_started: true,
     gpx_import_completed: true,
     hazard_flow_started: true,
+    hazard_photos_added: true,
     hazard_verdict_submitted: true,
     map_layer_toggled: true,
     imagery_opened: true,

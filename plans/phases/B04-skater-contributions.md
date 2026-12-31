@@ -566,6 +566,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a town most of whose letters are everywhere**, like *York*, may still
   find nothing, because the search reads a fixed number of rows before it ranks them. Not tried. *Not yet planned.*
+- **2026-12-31 · the founder's idea** — **on the phone, a hazard could start with a photo** rather than with its kind:
+  take a picture on the ice, send it, and fill in the rest later, somewhere warm. The web keeps starting with the kind. To
+  settle when it's planned: what shows on the map before anyone has said what it is. The photo's place and time are known,
+  so it could go up at once as a hazard of no stated kind, fading as the shortest-lived ones do, with a reminder to its
+  author to finish it. That leans on a kind for *not sure*, which the hazard-kinds work is weighing. *Not yet planned.*
 
 ---
 
