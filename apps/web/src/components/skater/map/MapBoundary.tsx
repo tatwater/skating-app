@@ -11,10 +11,13 @@ import { cn } from '@/lib/utils';
  */
 export function MapBoundary({
   without,
+  onRetry,
   className,
   children,
 }: {
   without: string;
+  /** Runs before the map is tried again: it may be the map's code that never arrived (`lazyAgain`). */
+  onRetry: () => void;
   /** Where the note sits in the map's place. */
   className?: string;
   children: ReactNode;
@@ -22,6 +25,7 @@ export function MapBoundary({
   return (
     <ReadBoundary
       resetKey="map"
+      onRetry={onRetry}
       fallback={(retry, error) => (
         <NoMap
           without={without}

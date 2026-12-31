@@ -1,8 +1,9 @@
 import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
-import { lazy, type ReactNode, Suspense } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import { MapPane } from '@/components/kit/map-controls';
 import { useTheme } from '@/components/theme-provider';
+import { lazyAgain } from '@/lib/lazyAgain';
 import { cn } from '@/lib/utils';
 import { MAP_FLAVORS } from '@/lib/waterMap';
 import { MAP_FOOT_ROOM, MapKey } from '../../kit/map-key';
@@ -10,7 +11,7 @@ import { MapBoundary } from '../map/MapBoundary';
 import { mapMarkVars } from '../map/mapPalette';
 import { type InstrumentInput, instrumentKeyKinds } from './instrumentFeatures';
 
-const InstrumentMapCanvas = lazy(() => import('./InstrumentMapCanvas'));
+const InstrumentMapCanvas = lazyAgain(() => import('./InstrumentMapCanvas'));
 
 /**
  * The instrument's map pane: light, so the sheet renders on the server; the canvas (MapLibre, WebGL)
@@ -69,10 +70,12 @@ export function InstrumentMap({
     >
       {/* No canvas while the GL slot is lent out, so no marks and no key either: they go with the map. */}
       {suspended ? null : (
-        // Clear of the question's bar over it, at its tallest; a pane too short for the note scrolls it.
+        // Clear of the question's bar over it, at its tallest, and of *Add your GPS track* along its foot,
+        // which a phone's map doesn't have. A pane too short for the note scrolls it.
         <MapBoundary
           without={without}
-          className="absolute inset-0 overflow-y-auto pt-[6.5rem] pb-(--space-4)"
+          onRetry={InstrumentMapCanvas.refetch}
+          className="absolute inset-0 overflow-y-auto pt-[6.5rem] pb-[2.5rem] max-md:pb-(--space-4)"
         >
           <Suspense fallback={null}>
             <InstrumentMapCanvas

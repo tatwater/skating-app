@@ -196,6 +196,12 @@ describe('InstrumentPane (5.1)', () => {
     expect(without()).toMatch(/fill in your report and post it/);
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
     expect(without()).toMatch(/pick your launch from the list/);
+    const photo = { kind: 'place', photoId: 'p1', reportId: 'r1', onPlace: vi.fn() } as const;
+    act(() => mode.set(photo));
+    expect(without()).toMatch(/without a spot on the map/);
+    // One that has a spot goes with it: never told it won't be on the map.
+    act(() => mode.set({ ...photo, placed: { coord: { lat: 43.6, lng: -72.1 } } }));
+    expect(without()).toMatch(/keeps the spot it already has/);
   });
 
   it('puts the question in the map once it’s up, so a wheel over it is the map’s', () => {

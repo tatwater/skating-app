@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { MapPane } from '@/components/kit/map-controls';
 import { useTheme } from '@/components/theme-provider';
+import { lazyAgain } from '@/lib/lazyAgain';
 import { cn } from '@/lib/utils';
 import { MAP_FLAVORS } from '@/lib/waterMap';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
@@ -19,7 +20,7 @@ import { mapMarkVars } from './mapPalette';
  * The pane carries `ph-no-capture` (D240): its DOM labels name lakes.
  */
 
-const SkaterMapCanvas = lazy(() => import('./SkaterMapCanvas'));
+const SkaterMapCanvas = lazyAgain(() => import('./SkaterMapCanvas'));
 
 export function SkaterMap({ className }: { className?: string }) {
   const spec = useSkaterMapStore((s) => effectiveMapSpec(s.specs));
@@ -49,6 +50,7 @@ export function SkaterMap({ className }: { className?: string }) {
         // The note is at the top, clear of a phone's sheet.
         <MapBoundary
           without="Search still finds any lake, and you can still post a report."
+          onRetry={SkaterMapCanvas.refetch}
           className="pt-(--space-7)"
         >
           <Suspense fallback={null}>

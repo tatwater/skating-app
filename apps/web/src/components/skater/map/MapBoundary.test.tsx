@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const pointer = vi.hoisted(() => ({ coarse: false }));
@@ -13,12 +13,13 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 const noGraphics = () => Object.assign(new Error('no'), { name: 'GPUInitializationError' });
+const onRetry = vi.fn();
 const show = (error: Error) => {
   const Throws = (): never => {
     throw error;
   };
   render(
-    <MapBoundary without="You can still post.">
+    <MapBoundary without="You can still post." onRetry={onRetry}>
       <Throws />
     </MapBoundary>,
   );
@@ -44,5 +45,7 @@ describe('MapBoundary', () => {
     const note = show(new Error('Failed to fetch dynamically imported module'));
     expect(note).toHaveTextContent('You can still post.');
     expect(note).not.toHaveTextContent(/opening it again/);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });

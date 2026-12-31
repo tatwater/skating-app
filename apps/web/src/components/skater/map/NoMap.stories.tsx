@@ -62,13 +62,14 @@ const LAKE = {
 
 /** The note, whole and pressable: inside what holds it, with nothing over its button. */
 async function noteFits() {
+  // Asked until it holds: a screen that has just become a phone's still has a desk's longer words on it.
   const note = await waitFor(() => {
     const el = document.querySelector<HTMLElement>('[data-slot="no-map"]');
     if (el === null) throw new Error('no note yet');
+    expect(el).toHaveTextContent('The map couldn’t start in this browser.');
+    expect(el.scrollHeight).toBeLessThanOrEqual(el.clientHeight);
     return el;
   });
-  await expect(note).toHaveTextContent('The map couldn’t start in this browser.');
-  await expect(note.scrollHeight).toBeLessThanOrEqual(note.clientHeight);
   const again = within(note).getByRole('button', { name: 'Try again' }).getBoundingClientRect();
   const over = document.elementFromPoint(
     again.left + again.width / 2,
@@ -77,25 +78,30 @@ async function noteFits() {
   await expect(over !== null && note.contains(over)).toBe(true);
 }
 
-const hazard = (size: [number, number]): Story => ({
+const hazard = (phone?: [number, number]): Story => ({
+  ...(phone ? { tags: ['!dev'] } : {}),
   render: () => (
     <HazardMapSheet body={LAKE} placing={false} mapState={null} capturing={false} onExit={fn()}>
       <p className="m-0 text-row text-fg1">The questions</p>
     </HazardMapSheet>
   ),
   play: async () => {
-    await phoneScreen(...size);
+    if (phone) await phoneScreen(...phone);
     await noteFits();
+    // The longer note, for a desk: a phone's browser has no such setting to look for.
+    const setting = within(document.body).queryByText(/hardware acceleration/);
+    await expect(setting === null).toBe(phone !== undefined);
     await expect(within(document.body).getByText('The questions')).toBeVisible();
     await expect(within(document.body).getByText(/can’t be posted from here/)).toBeVisible();
   },
 });
-export const HazardSheet = hazard([1440, 900]);
+export const HazardSheet = hazard();
 export const HazardSheetOnAPhone = hazard([390, 844]);
 
 const PUT_IN: ConsoleMode = { kind: 'putIn', onPickPin: fn(), onPickShore: fn() };
 const REPORT = { bodyName: 'Mascoma Lake', photos: [] } as unknown as SheetReport;
 export const PuttingInOnAPhone: Story = {
+  tags: ['!dev'],
   render: () => (
     <PlacingFrameView mode={PUT_IN} report={REPORT} body={LAKE} container={null} onClose={fn()} />
   ),

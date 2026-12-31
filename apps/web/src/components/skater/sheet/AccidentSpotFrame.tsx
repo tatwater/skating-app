@@ -31,7 +31,7 @@ import { useSheetLayer } from './sheetLayers';
 import { useSheetPhone } from './sheetLayout';
 import { useBayBehind } from './useBayBehind';
 import type { SheetBody } from './useSheetBody';
-import { ACCIDENT_WITHOUT_MAP } from './withoutMap';
+import { accidentWithoutMap } from './withoutMap';
 
 /**
  * *Where was it?* (D503): the lake alone, in the frame *Report a hazard* stacks inside the report,
@@ -85,7 +85,6 @@ const SPOT_WORDS = {
   question: ACCIDENT_QUESTIONS.where,
   hint: ACCIDENT_QUESTIONS.whereHint,
   picked: ACCIDENT_QUESTIONS.spotPicked,
-  without: ACCIDENT_WITHOUT_MAP,
 };
 
 function AccidentSpotPhone({ report, body, container, onPlace, onClose }: AccidentSpotProps) {
@@ -109,7 +108,7 @@ function AccidentSpotPhone({ report, body, container, onPlace, onClose }: Accide
       report={report}
       container={container}
       onClose={onClose}
-      words={SPOT_WORDS}
+      words={{ ...SPOT_WORDS, without: accidentWithoutMap(placed !== undefined) }}
       draftOf={(coord) => pinDraft(report, coord, body)}
       spotFor={spotFor}
     />
@@ -175,7 +174,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
               aim
               headRoom={HEAD_ROOM_PX}
               label={`${name}: where someone went through`}
-              without={ACCIDENT_WITHOUT_MAP}
+              without={accidentWithoutMap(spot !== undefined)}
               className="absolute inset-0 cursor-crosshair"
             >
               <InstrumentOverlay

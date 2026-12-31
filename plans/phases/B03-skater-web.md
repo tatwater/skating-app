@@ -2116,9 +2116,14 @@ crash screen. Nobody in such a browser could post a report, though the note on t
   start and what can still be done there (`withoutMap`): a part of the lake, a launch from the list, a photo with no
   spot. A report posts without its map.
 - A hazard can't be posted without the map, since it is drawn on it. The sheet says so, and says to try another browser
-  or device, or to describe it in a report. The same goes for moving one.
+  or device, or to describe it in a report. The same goes for moving one. One drawn before the map stopped can be: its
+  draft comes back with its drawing, *Post* is lit for it, and the sheet says that instead.
+- What has a spot already keeps it, and the note says that too: a photo placed by its own location is never said to be
+  going without one.
 - Where the browser gave no graphics, the note says what usually brings the map back: closing the browser all the way
   and opening it again, then the acceleration setting on a computer. Any other failure doesn't blame the graphics.
+- *Try again* fetches the map's code anew where that is what failed (`lazyAgain`). React's `lazy` keeps a failed fetch, so
+  a connection that dropped for a moment left the button doing nothing until a reload.
 - Sentry gets the browser's own reason (`statusMessage`) under the tag `map: no-graphics`. MapLibre's words are the same
   whatever the cause.
 
