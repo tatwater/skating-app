@@ -204,7 +204,7 @@ describe('MapMarksLayer', () => {
   describe('where hazards crowd', () => {
     /** Three on one spot, and one well away from it. */
     const spot = [
-      hazard({ id: 'ridge', hazardType: 'pressure_ridge', lng: 5.02 }),
+      hazard({ id: 'ridge', hazardType: 'pressure_ridge', lng: 5.0003 }),
       hazard({ id: 'water', memberIds: ['water', 'folded'] }),
       hazard({ id: 'way', hazardType: 'ridge_crossing', tone: 'passage' }),
       hazard({ id: 'far', lng: 8 }),
@@ -241,15 +241,16 @@ describe('MapMarksLayer', () => {
       expect(one()).toHaveAccessibleName(
         '3 hazards here: Pressure ridge, Open water / lead, Ridge crossing',
       );
-      expect(one().style.transform).toBe('translate(485px, 483px)');
+      expect(one().style.transform).toBe('translate(483.03px, 483px)');
       expect(one()).toHaveTextContent('3');
       // The worst of them is its color, not the crossing's.
       expect(one().querySelector('svg')).toHaveAttribute('data-tone', 'danger');
       fireEvent.click(one(), { detail: 1, clientX: 502, clientY: 500 });
-      expect(onChooseHazard).toHaveBeenCalledExactlyOnceWith(['ridge', 'water', 'way'], {
-        x: expect.closeTo(502),
-        y: 500,
-      });
+      expect(onChooseHazard).toHaveBeenCalledExactlyOnceWith(
+        ['ridge', 'water', 'way'],
+        { x: expect.closeTo(500, 0), y: 500 },
+        false,
+      );
       // By a key too.
       fireEvent.click(one(), { detail: 0 });
       expect(onChooseHazard).toHaveBeenCalledTimes(2);
@@ -283,7 +284,7 @@ describe('MapMarksLayer', () => {
       const { map } = crowded();
       const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
       fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
-      act(() => map.zoom(5_000));
+      act(() => map.zoom(100_000));
       act(() => map.rest());
       expect(plate()).toHaveTextContent('Pressure ridge');
       expect(plate()).not.toHaveTextContent('hazards here');
@@ -305,11 +306,14 @@ describe('MapMarksLayer', () => {
     it('comes apart as the map zooms in, and keeps the focus as it closes up again', () => {
       const { map } = crowded();
       const near = map.project;
-      map.project = ([lng, lat]) => ({ x: 500 + (lng - 5) * 40_000, y: 500 + (lat - 5) * 40_000 });
+      map.project = ([lng, lat]) => ({
+        x: 500 + (lng - 5) * 100_000,
+        y: 500 + (lat - 5) * 100_000,
+      });
       act(() => map.pan(0));
-      // The two on one point are still one; the ridge is eight hundred px off.
+      // The two on one point are still one; the ridge is thirty px off.
       const ridge = screen.getByRole('button', { name: 'Hazard: Pressure ridge' });
-      expect(ridge.style.transform).toBe('translate(1283px, 483px)');
+      expect(ridge.style.transform).toBe('translate(513px, 483px)');
       expect(screen.getByRole('button', { name: /2 hazards here/ })).toBeInTheDocument();
       const water = screen.getByRole('button', { name: /2 hazards here/ });
       act(() => water.focus());

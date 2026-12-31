@@ -1,3 +1,4 @@
+import { haversineMeters } from '@skating/core';
 import { MARK_BOX } from '@/components/kit/map-marks';
 import type { HazardMarkModel, HazardTone } from './mapDerive';
 
@@ -11,6 +12,12 @@ import type { HazardMarkModel, HazardTone } from './mapDerive';
  * - further out than that, one mark for all of them, on the point of one and saying how many
  *   (`PlacedMark.ids`). Pressing it lets the skater choose.
  *
+ * **"Here" is a place** ({@link HAZARDS_HERE_MAX_M}). Hazards further apart than that are only close because
+ * the map is far out, so each keeps a mark on its own ice for as long as one can be seen and pressed there,
+ * lying over its neighbor's edge if it has to. Only where they'd be drawn one on top of the other is there one
+ * mark for them, and that one is `spread`: it says they're in this part of the lake, never that they're
+ * here, it's drawn to look it, and a press goes in to where they come apart.
+ *
  * The open hazard's mark is always on its own point, whatever crowds it: the others step aside for it, or
  * it's the one that says how many.
  */
@@ -21,32 +28,53 @@ export const HAZARD_NUDGE_MAX_M = 15;
 /** Two marks nearer than this, px across and down, would cover each other: one's face under another's box. */
 export const CROWD_PX = 26;
 
+/**
+ * How far from a numbered mark the hazards it calls "here" can be, in meters on the ground: what someone
+ * standing at the one would see. Further than that, a skater sent to the mark would miss them.
+ */
+export const HAZARDS_HERE_MAX_M = 50;
+
+/** Nearer than this, px, one mark hides another: of a 16 px face, too little is left to see or press. */
+export const HIDDEN_PX = 14;
+
 const M_PER_DEG = 111_320;
 
 interface Point {
   x: number;
   y: number;
 }
+type LngLat = Pick<HazardMarkModel, 'lng' | 'lat'>;
 
 export interface PlacedMark extends Point {
   /** The hazard it's drawn for: the open one, else the most dangerous of those it stands for. */
   id: string;
   /** Every hazard it stands for, its own first. More than one, and it says how many. */
   ids: readonly string[];
+  /** They aren't together on the ground, only this far out. */
+  spread: boolean;
 }
 
 type Project = (lngLat: [number, number]) => Point;
 
 /** The worst of them speaks for them all: a crossing never covers for the open water beside it. */
-const RANK: Record<HazardTone, number> = { danger: 0, healing: 1, passage: 2 };
+export const TONE_RANK: Record<HazardTone, number> = { danger: 0, healing: 1, passage: 2 };
 
-const crowds = (a: Point, b: Point) =>
-  Math.abs(a.x - b.x) < CROWD_PX && Math.abs(a.y - b.y) < CROWD_PX;
+const within = (px: number) => (a: Point, b: Point) =>
+  Math.abs(a.x - b.x) < px && Math.abs(a.y - b.y) < px;
+const crowds = within(CROWD_PX);
+const hides = within(HIDDEN_PX);
+
+/** Near enough on the ground for one mark to say both are here. */
+export const together = (a: LngLat, b: LngLat): boolean =>
+  haversineMeters(a, b) <= HAZARDS_HERE_MAX_M;
 const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** The color one mark for several wears. */
 export const worstTone = (marks: readonly HazardMarkModel[]): HazardTone =>
-  marks.reduce<HazardTone>((worst, m) => (RANK[m.tone] < RANK[worst] ? m.tone : worst), 'passage');
+  marks.reduce<HazardTone>(
+    (worst, m) => (TONE_RANK[m.tone] < TONE_RANK[worst] ? m.tone : worst),
+    'passage',
+  );
 
 interface Mark extends Point {
   mark: HazardMarkModel;
@@ -78,7 +106,7 @@ function sideBySide(project: Project, crowd: readonly Mark[]): PlacedMark[] | nu
   for (const [i, m] of row.entries()) {
     const spot = { x: first + i * MARK_BOX, y };
     if (apart(spot, m) > reachAt(project, m.mark)) return null;
-    placed.push({ id: m.mark.id, ids: [m.mark.id], ...spot });
+    placed.push({ id: m.mark.id, ids: [m.mark.id], spread: false, ...spot });
   }
   return placed;
 }
@@ -93,28 +121,63 @@ export function placeHazards(
     const { x, y } = project([mark.lng, mark.lat]);
     return { mark, x, y, open: standsFor(mark, openId) };
   });
-  marks.sort((a, b) => Number(b.open) - Number(a.open) || RANK[a.mark.tone] - RANK[b.mark.tone]);
+  marks.sort(
+    (a, b) => Number(b.open) - Number(a.open) || TONE_RANK[a.mark.tone] - TONE_RANK[b.mark.tone],
+  );
   // Around the first of them, not from one to the next: a line of hazards down a lake is never one mark.
   const crowdsOf: [Mark, ...Mark[]][] = [];
   for (const m of marks) {
+    // In with what it's beside on the ground first, then with what would hide it.
+    const joins = [
+      (own: Mark) => crowds(own, m) && together(own.mark, m.mark),
+      (own: Mark) => hides(own, m),
+    ];
     let nearest: [Mark, ...Mark[]] | null = null;
-    for (const crowd of crowdsOf)
-      if (crowds(crowd[0], m) && (nearest === null || apart(crowd[0], m) < apart(nearest[0], m)))
-        nearest = crowd;
+    for (const joinsWith of joins) {
+      for (const crowd of crowdsOf)
+        if (joinsWith(crowd[0]) && (nearest === null || apart(crowd[0], m) < apart(nearest[0], m)))
+          nearest = crowd;
+      if (nearest !== null) break;
+    }
     if (nearest) nearest.push(m);
     else crowdsOf.push([m]);
   }
   const placed: PlacedMark[] = [];
   for (const crowd of crowdsOf) {
     const [own] = crowd;
-    const row = crowd.length > 1 ? sideBySide(project, crowd) : null;
+    const spread = crowd.some((m) => !together(own.mark, m.mark));
+    const row = crowd.length > 1 && !spread ? sideBySide(project, crowd) : null;
     const taken = (p: Point) =>
       placed.some((other) => crowds(p, other)) ||
       crowdsOf.some((other) => other !== crowd && crowds(p, other[0]));
     if (row !== null && !row.some(taken)) placed.push(...row);
-    else placed.push({ id: own.mark.id, ids: crowd.map((m) => m.mark.id), x: own.x, y: own.y });
+    else {
+      const ids = crowd.map((m) => m.mark.id);
+      placed.push({ id: own.mark.id, ids, spread, x: own.x, y: own.y });
+    }
   }
   return placed;
+}
+
+/**
+ * How much closer in, in zoom levels, hazards that aren't together each have a mark by themselves; `null`
+ * where the map can't get that close.
+ */
+export function zoomsToPart(
+  project: Project,
+  marks: readonly HazardMarkModel[],
+  zoomsLeft: number,
+): number | null {
+  const at = marks.map((m) => project([m.lng, m.lat]));
+  let closest = Number.POSITIVE_INFINITY;
+  for (const [i, a] of marks.entries())
+    for (const [j, b] of marks.entries()) {
+      if (j <= i || together(a, b)) continue;
+      const [p, q] = [at[i] as Point, at[j] as Point];
+      closest = Math.min(closest, Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y)));
+    }
+  const zooms = Math.max(0, Math.log2(WORTH_A_LOOK_PX / closest));
+  return zooms > 0 && zooms <= zoomsLeft ? zooms : null;
 }
 
 /** The least room, px, two hazards want between them for a closer look to be worth taking. */
@@ -141,4 +204,20 @@ export function worthZoomingTo(
       2 ** zoomsLeft >=
     WORTH_A_LOOK_PX
   );
+}
+
+/**
+ * Whether a press on one mark for several goes in to them rather than asking which, and how far: only as far
+ * as parts the ones that aren't together, so the lake around them still says where they are.
+ */
+export function wayIn(
+  map: { project: Project; getZoom: () => number; getMaxZoom: () => number },
+  marks: readonly HazardMarkModel[],
+  spread: boolean,
+): { maxZoom?: number } | null {
+  const project: Project = (lngLat) => map.project(lngLat);
+  const zoomsLeft = map.getMaxZoom() - map.getZoom();
+  const closer = spread ? zoomsToPart(project, marks, zoomsLeft) : null;
+  if (closer !== null) return { maxZoom: map.getZoom() + closer };
+  return worthZoomingTo(project, marks, zoomsLeft) ? {} : null;
 }

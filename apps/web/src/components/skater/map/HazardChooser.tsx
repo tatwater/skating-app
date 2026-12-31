@@ -26,6 +26,17 @@ export const hazardName = (type: string): string =>
 export const hazardsHere = (count: number): string =>
   `${count} ${count === 1 ? 'hazard' : 'hazards'} here`;
 
+/**
+ * What a mark says of several that aren't together: how many are around, and never that they're here. The map
+ * is only too far out to show where each one is.
+ */
+export function hazardsAround(hazards: readonly Pick<HazardMarkModel, 'bodyId'>[]): string {
+  const lakes = new Set(hazards.map((h) => h.bodyId)).size;
+  return `${hazards.length} hazards ${lakes > 1 ? `on ${lakes} lakes` : 'in this part of the lake'}`;
+}
+/** What pressing it does, under a mouse and to whoever hears it. */
+export const LOOK_CLOSER = 'Press to look closer';
+
 /** A hazard's name, and what was last said of a crossing with it: "Ridge crossing (reported dicey)". */
 export const hazardCalled = (hazard: HazardMarkModel): string =>
   hazardName(hazard.hazardType) +
@@ -51,6 +62,7 @@ export function hazardChoiceLine(hazard: HazardMarkModel, now: number): string {
  */
 export function HazardChooser({
   hazards,
+  spread = false,
   at,
   openId,
   now,
@@ -58,6 +70,8 @@ export function HazardChooser({
   onClose,
 }: {
   hazards: readonly HazardMarkModel[];
+  /** They aren't together, and the map can't get close enough to say so itself. */
+  spread?: boolean;
   /** Where in the window the press meant. */
   at: { x: number; y: number };
   /** The hazard whose page is open, if it's one of them. */
@@ -88,7 +102,9 @@ export function HazardChooser({
         className="w-[min(19rem,calc(100vw-2rem))]"
       >
         <PopoverHeader>
-          <PopoverTitle>{hazardsHere(hazards.length)}</PopoverTitle>
+          <PopoverTitle>
+            {spread && hazards.length > 1 ? hazardsAround(hazards) : hazardsHere(hazards.length)}
+          </PopoverTitle>
         </PopoverHeader>
         <PopoverBody className="gap-0 p-0">
           {rows.map((h) => (

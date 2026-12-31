@@ -182,15 +182,18 @@ const TONE_STROKE: Record<HazardTone, string> = {
  * A hazard: a 16 px square with a triangle (a suggested crossing gets two bars instead — it is a
  * route somebody reported, not a warning). `selected` — the hazard an inset card is open on — adds
  * the brackets, as `highlight` does; `dim` recedes it behind a hazard that is chosen. `count` — more
- * than one hazard stands here — is the same square with how many in it, over the edge of another.
+ * than one hazard stands here — is the same square with how many in it, over the edge of another. `spread` —
+ * they're around here and not at this spot — swaps that edge for a dashed ring.
  */
 function HazardMark({
   tone = 'danger',
   selected = false,
   highlight = false,
   count = 1,
+  spread = false,
   ...props
-}: MarkSvgProps & MarkState & { tone?: HazardTone; selected?: boolean; count?: number }) {
+}: MarkSvgProps &
+  MarkState & { tone?: HazardTone; selected?: boolean; count?: number; spread?: boolean }) {
   const many = count > 1;
   return (
     <Mark
@@ -201,9 +204,19 @@ function HazardMark({
       data-tone={tone}
       highlight={selected || highlight}
       {...(many ? { 'data-count': count } : {})}
+      {...(many && spread ? { 'data-spread': '' } : {})}
       {...props}
     >
-      {many ? (
+      {many && spread ? (
+        <circle
+          data-slot="hazard-mark-around"
+          r={14}
+          fill="none"
+          strokeWidth={1.8}
+          strokeDasharray="4 2.6"
+          className={TONE_STROKE[tone]}
+        />
+      ) : many ? (
         <path
           data-slot="hazard-mark-behind"
           d="M-6 -8 V-11.5 H11.5 V6 H8"

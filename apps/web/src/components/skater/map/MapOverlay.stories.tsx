@@ -588,6 +588,112 @@ export const OneMarkForSeveral: Story = {
   },
 };
 
+/** One at a time: a lead, and others ten meters, a hundred meters and a kilometer from it. */
+const APART: HazardMarkModel[] = (
+  [
+    ['lead', 'open_water', 0],
+    ['ten', 'thin_ice', 10],
+    ['hundred', 'pressure_ridge', 100],
+    ['kilometer', 'gas_hole', 1000],
+  ] as const
+).map(([id, hazardType, meters]) => ({
+  id,
+  hazardType,
+  geometryKind: 'point_radius',
+  lng: -72 + meters / (111_320 * Math.cos((44 * Math.PI) / 180)),
+  lat: 44,
+  tone: 'danger',
+  provisional: false,
+  bodyId: 'lake',
+}));
+
+const FarAndNear = () => (
+  <RealMap
+    over={(map) =>
+      map && (
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={APART}
+          onOpenHazard={openHazard}
+          onChooseHazard={chooseHazard}
+        />
+      )
+    }
+  />
+);
+
+/**
+ * A number says hazards are here only of ones that are. What's further off has a mark on its own ice, and
+ * where the map is too far out for even that, the number says they're spread over this part of the lake.
+ */
+const hereMeansHere =
+  (phone: boolean): NonNullable<Story['play']> =>
+  async ({ canvasElement, step }) => {
+    if (phone) await phoneScreen(390, 844);
+    await waitFor(() => must(canvasElement.querySelector('[data-pin="lead"]')), {
+      timeout: 10_000,
+    });
+    const map = must(live);
+    chooseHazard.mockClear();
+    const marks = () => [
+      ...canvasElement.querySelectorAll<HTMLElement>('[data-slot="hazard"]:not([hidden])'),
+    ];
+    // A press just after another is the same one, twice.
+    const press = async (el: Element) => {
+      await wait(1300);
+      await userEvent.click(el);
+    };
+    const names = () => marks().map((el) => el.getAttribute('aria-label') ?? '');
+    const look = async (zoom: number, expected: readonly RegExp[]) => {
+      map.jumpTo({ center: START.center, zoom });
+      await waitFor(() => {
+        expect(names()).toHaveLength(expected.length);
+        for (const [i, words] of expected.entries()) expect(names()[i]).toMatch(words);
+      });
+      // Each can be pressed in its own middle: nothing lies over it.
+      for (const el of marks()) {
+        const { x, y } = middle(el);
+        if (x > window.innerWidth) continue; // Off the side of a phone, a kilometer away.
+        const top = document.elementFromPoint(x, y);
+        await expect(el.contains(top) ? 'itself' : top?.outerHTML.slice(0, 200)).toBe('itself');
+      }
+    };
+    await step('the whole lake: all four are within a few px, and not together', async () => {
+      await look(9, [/^4 hazards in this part of the lake: .*Press to look closer/]);
+      await press(must(marks()[0]));
+      await expect(chooseHazard).toHaveBeenLastCalledWith(
+        ['lead', 'ten', 'hundred', 'kilometer'],
+        expect.anything(),
+        true,
+      );
+    });
+    await step('closer: the one a kilometer off is on its own ice', async () => {
+      await look(12, [/^3 hazards in this part of the lake/, /^Hazard: Gas/]);
+    });
+    await step('closer still: only the two within ten meters are here', async () => {
+      await look(15, [
+        /^2 hazards here: Open water \/ lead, Thin ice$/,
+        /^Hazard: Pressure/,
+        /^Haz/,
+      ]);
+      const [here] = marks();
+      await press(must(here));
+      await expect(chooseHazard).toHaveBeenLastCalledWith(
+        ['lead', 'ten'],
+        expect.anything(),
+        false,
+      );
+      await wait(1300);
+    });
+  };
+export const HereMeansHere: Story = { render: () => <FarAndNear />, play: hereMeansHere(false) };
+export const HereMeansHereOnAPhone: Story = {
+  render: () => <FarAndNear />,
+  play: hereMeansHere(true),
+};
+
 /** The same with a mouse. */
 export const OneMarkForSeveralByMouse: Story = {
   render: () => <CloseTogether />,
