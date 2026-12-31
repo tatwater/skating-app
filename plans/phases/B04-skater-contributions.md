@@ -588,6 +588,9 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   since no launch stores one. *Not yet planned.*
 - **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
   together near the map's edge. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.27 — **the phone app's lake page** doesn't show a report's title on its card
+  (D607). The server sends it (`postTitle`). Deleting a report there goes to the lake's page without saying it's deleted.
+  *Not yet planned.*
 
 ---
 

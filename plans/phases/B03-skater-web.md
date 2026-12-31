@@ -2047,6 +2047,72 @@ name is on file near it.
 rest has its tests. On a real phone, look at − and + on a hazard's size, *Is that the one you mean?* coming into view with
 the keyboard up, and two overlapping marks each taking their own press.
 
+### 8.27 What the checks after §8.23 still found on the sheet
+
+What people trying the sheet and a lake's page in a browser still ran into, and three rulings of the founder's (D607,
+D608, D611). Built 2026-12-31 for the web and the server; what's shared in core reaches the phone app. D605, D606 and
+D609 are the builder's calls.
+
+**No schema change.** The lake's reports carry one more field, the post's title. The server ships before the web. For
+lakes to be found by their towns, §8.23's `bodyLibrary:backfillAll` has to have been run on dev once.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"Mirror Lake Woodstock"** | the Mirror Lakes of other towns, by size | the ones in Woodstock (D605) |
+| **1 AM after a report from 10:30 that morning** | "2 nights below freezing" | 1 (D606) |
+| **Glass reported last evening, read after midnight** | "Someone said glass earlier today" | "Someone said glass yesterday evening" |
+| **Answers, on a report and in the sheet** | "didnt matter", "Dont go", "Shore", "On ice" | "didn't matter", "Don't go", "From shore", "On the ice" |
+| **Your own report, deleted** | "Report not available" | "Your report is deleted.", on the lake's page or the list you came from |
+| **"Walk in" at a launch** | an amber warning, "Still blocked / It's open" | a plain note, "Still true / Not any more" (D609) |
+| ***Reset* beside the end of a skate** | put the day back too | puts back the end, and says what it is |
+| **A photo dropped beside the sheet's photo box** | the browser opened it | it's added, wherever on the sheet it lands |
+| **A file that isn't a photo** | dropped without a word | "That file isn't a photo, so it wasn't added." |
+| **A number left behind *No number*** | in *Change lake*'s list of what goes | not in it |
+| **The depth key in metric** | 0, 1.5, 3, 6.1, 9.1 | 0, 1.5, 3, 6, 9 |
+| **Two reports' tabs at a desk** | broke onto a second line | one line, a long name cut short |
+| **"Your 5 photos were taken on two lakes"** once one is taken off | still 5 | the ones still there |
+| **A thickness with no number** | "Where did you measure?" | "Where was that?" |
+| **A report's card on a lake's page** | no title | what its author called it (D607) |
+| **An email to someone on centimeters** | inches | centimeters (D608) |
+
+**When.**
+- *Reset* beside End leaves the day alone, and the one beside Started leaves the end alone. Each says what it did.
+- **A length somebody gave goes along with the end**, by a drag or by a press. A start they gave by the clock stays.
+- The day's times are one line of chips at every width. On the narrowest phones the third steps out. Just past midnight
+  there are none of last night's under *Today*: they are yesterday's.
+- The ruler's sunrise and sunset have a line of their own. The weather's cards are a row to scroll once an hour is
+  narrower than a card.
+
+**Which photos.** The cards, the + and the drop are one way in. The Garmin box beside them wasn't touched: a track
+dropped on the photos is told where tracks go.
+
+**Which lakes a town finds.** A lake's towns are written with its library row: when a moderator changes it, by the queue
+that runs each minute, and by the nightly repair, which takes about a week to get round. To see from the search whether
+a lake's row has them, type its name and the town its row shows. If lakes of that name elsewhere come under it, it's
+one of those that haven't theirs.
+
+**What the build found.**
+- `searchByName` read the towns of a hit only through the active lakes' lane. Most of the lakes on file are dormant, so
+  most hits had their towns marked unknown and were ranked as if nobody had typed one. The county search built beside
+  this doesn't change that: with its files in place the same tests still failed.
+- The search's own row for a lake already said its towns (§8.24). Only the ranking didn't know them.
+- "Report not available" came from the lake's page being faster than the delete's own answer.
+- "Earlier today" was the last 24 hours, in words.
+- "didnt matter" was a stored key with its underscore taken out. A test now names every vocabulary that may still be
+  said that way.
+- Of the emails to one person, two print a measure at all, and it's the same one: the thin ice figure in the evening's
+  digest and in a bounty's answer.
+
+**Where the first skate's rule isn't used** (D611). The console's counts of how reports were seen, on a body's page, in a
+season's reach and around an inbox item, still count a report that didn't say as one that didn't say. `timeOnIce`
+already says "on the ice 2h" of an unanswered report with both times, by the same reasoning.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app, on a deployment or on a phone. The layouts were run in a real browser in
+Storybook, and the rest has its tests. On a real phone, look at the time chips at 360 to 412 px, the help under End, the
+photo box with pictures from the camera, and a long title on a lake's card.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
