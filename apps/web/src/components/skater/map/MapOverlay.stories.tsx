@@ -988,24 +988,35 @@ export const TheCreditsBesideTheButtons: Story = {
   },
 };
 
-/** However it's dragged or wheeled, the lake stays on the report's map, and a button brings it all back. */
-export const TheReportsLakeStays: Story = {
+/** The report's map as it opens, on a desk's pane: its lake whole and still. */
+async function theReportsMapOpens(canvasElement: HTMLElement) {
+  await phoneScreen(1050, 700);
+  await waitFor(() => expect(must(live).getContainer().clientWidth).toBe(1050), {
+    timeout: 10_000,
+  });
+  const map = must(live);
+  await within(canvasElement).findByRole('button', { name: 'Show the whole lake' });
+  const button = (name: string) => within(canvasElement).getByRole('button', { name });
+  const settled = () => waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });
+  button('Show the whole lake').click();
+  await settled();
+  return { map, canvas: map.getCanvas(), button, settled, framed: map.getZoom() };
+}
+
+/** Wheeled out as far as it goes, from off the lake's side, the lake is still a third of the pane. */
+export const TheReportsLakeStaysInReach: Story = {
   render: () => <RealMap over={(map) => <TheReportsMap map={map} asking={false} />} />,
   play: async ({ canvasElement }) => {
-    await phoneScreen(1050, 700);
-    await waitFor(() => expect(must(live).getContainer().clientWidth).toBe(1050), {
-      timeout: 10_000,
-    });
-    const map = must(live);
-    await within(canvasElement).findByRole('button', { name: 'Show the whole lake' });
-    const button = (name: string) => within(canvasElement).getByRole('button', { name });
-    const settled = () => waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });
-    button('Show the whole lake').click();
-    await settled();
-    const framed = map.getZoom();
+    const { map, canvas, button, settled } = await theReportsMapOpens(canvasElement);
 
-    // Out as far as a wheel takes it, from off the lake's side.
-    const canvas = map.getCanvas();
+    // Its name is over the map, clear of the lake as it opens, and the map's own to drag.
+    const head = must(canvasElement.querySelector('[data-slot="instrument-head"]'));
+    const { x, y } = middle(must(head.querySelector('h2')));
+    await expect(document.elementFromPoint(x, y)).toBe(canvas);
+    await expect(head.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      map.project([LAKE.bbox.minLng, LAKE.bbox.maxLat]).y,
+    );
+
     for (let i = 0; i < 25; i++) {
       const at = { deltaY: 400, clientX: 40, clientY: 400 };
       canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ...at }));
@@ -1017,11 +1028,23 @@ export const TheReportsLakeStays: Story = {
     await expect(Math.max(out.wide, out.tall)).toBeCloseTo(1 / 3, 2);
     await expect(Math.min(out.across, out.down)).toBeGreaterThan(0.7);
     await expect(button('Zoom out')).toHaveAttribute('data-disabled');
+  },
+};
 
-    // Dragged the same way over and over, at both ends of the zoom and past the lake's own size.
-    for (const zoom of [map.getMinZoom(), framed, framed + 3]) {
+/** Dragged one way until it stops, the lake is still on the report's map, and a button brings it all back. */
+export const TheReportsLakeStaysUnderADrag: Story = {
+  render: () => <RealMap over={(map) => <TheReportsMap map={map} asking={false} />} />,
+  play: async ({ canvasElement }) => {
+    const { map, canvas, button, settled, framed } = await theReportsMapOpens(canvasElement);
+
+    // At both ends of the zoom, and past the lake's own size.
+    for (const zoom of [map.getMinZoom(), framed, framed + 2]) {
       map.jumpTo({ center: [LAKE.origin.lng, LAKE.origin.lat], zoom });
-      for (let i = 0; i < 12; i++) await mouseDrag(canvas, 500);
+      // Until one more drag moves nothing: that's as far as it goes.
+      for (let i = 0, from = Number.NaN; i < 12 && map.getCenter().lng !== from; i++) {
+        from = map.getCenter().lng;
+        await mouseDrag(canvas, 500);
+      }
       await settled();
       const { wide, across, down } = lakeInPane(map);
       // A quarter of the pane still has the lake in it, and no more: it was dragged as far as it goes.
@@ -1034,14 +1057,6 @@ export const TheReportsLakeStays: Story = {
     await expect(map.getZoom()).toBeCloseTo(framed, 3);
     const back = lakeInPane(map);
     await expect(Math.min(back.across, back.down)).toBeCloseTo(1, 3);
-
-    // Its name is over the map, clear of the lake as it opens, and the map's own to drag.
-    const head = must(canvasElement.querySelector('[data-slot="instrument-head"]'));
-    const { x, y } = middle(must(head.querySelector('h2')));
-    await expect(document.elementFromPoint(x, y)).toBe(canvas);
-    await expect(head.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      map.project([LAKE.bbox.minLng, LAKE.bbox.maxLat]).y,
-    );
   },
 };
 
