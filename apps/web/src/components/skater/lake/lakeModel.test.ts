@@ -21,6 +21,7 @@ import {
   lakeKicker,
   lakesCountLine,
   openBountiesLine,
+  reportDay,
   reportWhen,
   shapeRows,
 } from './lakeModel';
@@ -315,5 +316,11 @@ describe('reportWhen', () => {
     expect(reportWhen(NOW - 2 * 86_400_000, NOW, TZ)).toMatch(/^Thu · /);
     expect(reportWhen(NOW - 10 * 86_400_000, NOW, TZ)).toBe('Jan 6');
     expect(reportWhen(NOW - 365 * 86_400_000, NOW, TZ)).toBe('Jan 16, 2026');
+  });
+
+  it('reads the day alone where only the day may be told', () => {
+    expect(reportDay(NOW - 12 * 60_000, NOW, TZ)).toBe('today');
+    expect(reportDay(NOW - 2 * 86_400_000, NOW, TZ)).toBe('Thu');
+    expect(reportDay(NOW - 10 * 86_400_000, NOW, TZ)).toBe('Jan 6');
   });
 });

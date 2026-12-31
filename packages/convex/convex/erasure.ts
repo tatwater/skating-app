@@ -80,6 +80,7 @@ import {
   TX_CALLS,
   traced,
 } from './lib/readBudget';
+import { keepsPutInBack } from './lib/reportAccess';
 import { literals } from './lib/validators';
 import {
   dropWithdrawal,
@@ -1570,7 +1571,12 @@ async function eraseReport(
         .query('accessAlerts')
         .withIndex('by_report', (q) => q.eq('reportId', report._id))
         .take(n),
-    (alert) => ctx.db.patch(alert._id, { reportId: undefined }),
+    // One from before it said so itself (`accessAlerts.dayOnly`) has nobody left to ask after this.
+    (alert) =>
+      ctx.db.patch(alert._id, {
+        reportId: undefined,
+        dayOnly: alert.dayOnly ?? keepsPutInBack(report),
+      }),
   );
   if (!alerts) return false;
   // A landmark proposal the Report's `where` filed keeps its own life (it is a request, theirs to

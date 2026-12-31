@@ -9,6 +9,7 @@ import {
   putInsByDistance,
   roomLeft,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_NOTE,
   sectionSummary,
   selectedValues,
   showPutInExplainer,
@@ -375,6 +376,8 @@ export function AccessPanel({
           <SheetHint>{showPutInExplainer(editing)}</SheetHint>
         </div>
       )}
+      {/* Printed on a desk too: a tip is easy to miss, and this is what off doesn't do. */}
+      {sheet.scalars.showPutIn === false ? <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint> : null}
     </SheetPanel>
   );
 }

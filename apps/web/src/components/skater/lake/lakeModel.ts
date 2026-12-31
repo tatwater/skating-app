@@ -315,6 +315,17 @@ export function reportWhen(ms: number, now: number, timeZone?: string): string {
   });
 }
 
+/** The day alone, for what is told by its day: "today", "Thu", "Dec 20". */
+export function reportDay(ms: number, now: number, timeZone?: string): string {
+  if (dayKey(ms, timeZone) === dayKey(now, timeZone)) return 'today';
+  return now - ms < 6 * DAY_MS
+    ? new Date(ms).toLocaleDateString('en-US', {
+        weekday: 'short',
+        ...(timeZone ? { timeZone } : {}),
+      })
+    : reportWhen(ms, now, timeZone);
+}
+
 // ── About ───────────────────────────────────────────────────────────────────────────────────
 
 const COMPASS_8 = [

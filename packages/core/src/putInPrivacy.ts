@@ -34,6 +34,13 @@ export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';
 export const showPutInExplainer = (editing: boolean): string =>
   editing ? SHOW_PUT_IN_EXPLAINER : `${SHOW_PUT_IN_EXPLAINER} ${SHOW_PUT_IN_REMEMBERED}`;
 
+/**
+ * Under the switch while it's off: what they found at the launch is still filed under that launch, for the
+ * next skater, with its day and without their name or the hour.
+ */
+export const SHOW_PUT_IN_OFF_NOTE =
+  'If you say what you found at the launch, that part still goes on the lake’s page, under that launch. It says the day, not the time or your name.';
+
 /** The settings-page framing of the same default. */
 export const SHOW_PUT_IN_SETTING_EXPLAINER =
   'The starting position of the switch on your next report. Each report keeps its own setting; changing this never touches reports you have already posted.';

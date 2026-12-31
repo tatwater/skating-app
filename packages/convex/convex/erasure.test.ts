@@ -1094,6 +1094,8 @@ describe('nothing of an item outlives its erasure, however much it carries', () 
     const { reportIds } = await seedPost(t, author.id, waterBodyId, 2);
     const [reportId] = reportIds as [Id<'reports'>];
     const hazardId = await seedHazard(t, author.id, waterBodyId);
+    // It keeps its put-in to itself, and what it found there goes on saying so without it.
+    await t.run((ctx) => ctx.db.patch(reportId, { showPutIn: false }));
     const linked = await t.run(async (ctx) => {
       const putInId = await ctx.db.insert('putIns', {
         waterBodyId,
@@ -1197,6 +1199,7 @@ describe('nothing of an item outlives its erasure, however much it carries', () 
       expect(row).not.toBeNull();
       expect(row?.reportId).toBeUndefined();
     }
+    for (const id of linked.alerts) expect(await get(t, id)).toMatchObject({ dayOnly: true });
     for (const id of linked.putIns) {
       const row = await get(t, id);
       expect(row).not.toBeNull();

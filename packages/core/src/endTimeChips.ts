@@ -254,6 +254,10 @@ export function dayStartOf(ms: number, timeZone: string): number {
   return zonedInstantOnDayOf(ms, 0, timeZone);
 }
 
+/** The middle of the day `ms` falls on: a day to be told as a day, whichever hour of it was meant. */
+export const noonOf = (ms: number, timeZone: string): number =>
+  zonedInstantOnDayOf(ms, 12 * 60, timeZone);
+
 /**
  * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
  * along: the same clock reading, last night's for a skate that ran past midnight. Where the end didn't

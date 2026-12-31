@@ -50,6 +50,7 @@ import {
   IDEMPOTENCY_KEY_MAX_CHARS,
   isAccessCondition,
   isMinor,
+  noonOf,
   RETRACT_REFUSALS,
   resolvePutInName,
   seasonEndMs,
@@ -82,11 +83,12 @@ import {
   ACCESS_REASONS,
 } from './lib/enums';
 import { authorRetracted, refreshClockOf, refreshEraseClock } from './lib/eraseClock';
+import { lakeClock } from './lib/lakeTimeZone';
 import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
-import { accessNoteOf, alertsOfReport } from './lib/reportAccess';
+import { accessNoteOf, alertsOfReport, keepsPutInBack } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -258,7 +260,7 @@ export const create = mutation({
       kind: accessAlertKindOf(args.reason),
       note,
       createdByUserId: profile._id,
-      ...(report ? { reportId: report._id } : {}),
+      ...(report ? { reportId: report._id, dayOnly: keepsPutInBack(report) } : {}),
       ...(args.idempotencyKey !== undefined ? { idempotencyKey: args.idempotencyKey } : {}),
       createdAt: at,
       season,
@@ -283,7 +285,7 @@ export const vote = mutation({
     verdict: literals(ACCESS_ALERT_VERDICTS),
     observedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { accessAlertId, verdict, observedAt }) => {
+  handler: async (ctx, { accessAlertId, verdict, observedAt }): Promise<AccessAlertView> => {
     const profile = await requireContributor(ctx);
     const now = Date.now();
     if (isMinor(profile.dateOfBirth, now)) {
@@ -339,9 +341,9 @@ export const vote = mutation({
         },
         createdAt: now,
       });
-      return (await ctx.db.get(accessAlertId)) as Doc<'accessAlerts'>;
+      return viewOf(ctx, (await ctx.db.get(accessAlertId)) as Doc<'accessAlerts'>);
     }
-    return next;
+    return viewOf(ctx, next);
   },
 });
 
@@ -755,12 +757,53 @@ export interface AccessAlertView {
   note?: string;
   status: string;
   official: boolean;
+  /** When it was seen. With `dayOnly`, noon of that day where the lake is, and no hour to be told. */
   createdAt: number;
+  /** The report it came from keeps its put-in to itself: say the day, never an hour. */
+  dayOnly?: true;
   lastConfirmedAt?: number;
   expiresAt?: number;
   confirmCount: number;
   denyCount: number;
 }
+
+/**
+ * Whether a reader is told only the day of this one: the report it was filed from keeps its put-in to
+ * itself. **The one place that's decided**, for every read that hands an alert to a skater.
+ */
+async function dayOnlyOf(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
+  if (alert.dayOnly !== undefined || alert.reportId === undefined) return alert.dayOnly === true;
+  const report = await ctx.db.get(alert.reportId);
+  return report !== null && keepsPutInBack(report);
+}
+
+/**
+ * Alerts as anyone may be handed them. One that is told by its day has every time in it moved to noon of
+ * that day by the lake's own clock, so the hour never leaves the server, and says nothing of when it runs
+ * out, which counts from that hour.
+ */
+async function viewsOf(
+  ctx: QueryCtx,
+  alerts: readonly Doc<'accessAlerts'>[],
+  waterBodyId: Id<'waterBodies'>,
+): Promise<AccessAlertView[]> {
+  const dayOnly = await Promise.all(alerts.map((alert) => dayOnlyOf(ctx, alert)));
+  if (!dayOnly.includes(true)) return alerts.map(toView);
+  const zone = await lakeClock(ctx, await ctx.db.get(waterBodyId));
+  return alerts.map((alert, i) => {
+    if (dayOnly[i] !== true) return toView(alert);
+    const { expiresAt: _hour, lastConfirmedAt, createdAt, ...view } = toView(alert);
+    return {
+      ...view,
+      createdAt: noonOf(createdAt, zone),
+      dayOnly: true,
+      ...(lastConfirmedAt !== undefined ? { lastConfirmedAt: noonOf(lastConfirmedAt, zone) } : {}),
+    };
+  });
+}
+
+const viewOf = async (ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<AccessAlertView> =>
+  (await viewsOf(ctx, [alert], alert.waterBodyId))[0] as AccessAlertView;
 
 function toView(alert: Doc<'accessAlerts'>): AccessAlertView {
   return {
@@ -971,12 +1014,12 @@ export async function loadLiveAlertsForBody(
   );
   for (const page of lotPages) for (const alert of page) byId.set(alert._id, alert);
 
-  return [...byId.values()]
+  const live = [...byId.values()]
     .filter((r) => accessAlertIsLive(r, now))
     .sort((a, b) =>
       a.status === b.status ? b.createdAt - a.createdAt : a.status === 'official' ? -1 : 1,
-    )
-    .map(toView);
+    );
+  return viewsOf(ctx, live, waterBodyId);
 }
 
 /** Public: live access alerts for a body. Returns `[]` for an unknown body. */

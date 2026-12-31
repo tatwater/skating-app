@@ -2,6 +2,7 @@ import {
   ACCESS_LINE_MAX_CHARS,
   emptySheet,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
   sheetReducer,
@@ -370,6 +371,18 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
     act(() => screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }).focus());
     expect(await screen.findByText(showPutInExplainer(false))).toBeInTheDocument();
   });
+});
+
+describe('a put-in kept off the report', () => {
+  it.each([true, false])(
+    'says what still goes on the lake’s page (map beside it: %s)',
+    (instrument) => {
+      renderPanel({ instrument });
+      expect(screen.queryByText(SHOW_PUT_IN_OFF_NOTE)).toBeNull();
+      fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+      expect(screen.getByText(SHOW_PUT_IN_OFF_NOTE)).toBeInTheDocument();
+    },
+  );
 });
 
 describe('two of one name beside the map', () => {

@@ -1512,6 +1512,79 @@ describe('what a report found at its lot (D197)', () => {
       return { ...base, edit, rows, seeded };
     }
 
+    describe('a report that keeps its put-in back', () => {
+      const NOON = Date.UTC(2026, 0, 15, 17); // of that day, Eastern
+      const seen = async (
+        { reader, waterBodyId }: Awaited<ReturnType<typeof editable>>,
+        query: 'lake page' | 'list' = 'lake page',
+      ) =>
+        query === 'list'
+          ? reader.as.query(api.accessAlerts.listForBody, { waterBodyId })
+          : (await reader.as.query(api.accessPoints.accessForBody, { waterBodyId })).alerts;
+
+      test('tells the day of what it found and never the hour, in either read or a vote’s answer', async () => {
+        const s = await editable({ showPutIn: false });
+        const plank = await s.file('plank_needed', s.putInId);
+        await s.t.run((ctx) => ctx.db.patch(plank, { createdAt: NOW - 3 * 3_600_000 + 1234 }));
+        for (const read of ['lake page', 'list'] as const) {
+          const [alert] = await seen(s, read);
+          expect(alert).toMatchObject({ dayOnly: true, createdAt: NOON, note: 'Park by the hall' });
+          expect(JSON.stringify(alert)).not.toContain(String(s.author.id));
+          expect(alert).not.toHaveProperty('expiresAt'); // counts from the hour
+        }
+        const answer = await s.reader.as.mutation(api.accessAlerts.vote, {
+          accessAlertId: plank,
+          verdict: 'still_blocked',
+        });
+        expect(answer).toMatchObject({ dayOnly: true, createdAt: NOON, confirmCount: 1 });
+        for (const field of ['createdByUserId', 'reportId', '_creationTime', 'expiresAt'])
+          expect(answer).not.toHaveProperty(field);
+      });
+
+      test('and one that shows it says the hour', async () => {
+        const s = await editable();
+        const plank = await s.file('plank_needed', s.putInId);
+        const at = NOW - 3 * 3_600_000;
+        await s.t.run((ctx) => ctx.db.patch(plank, { createdAt: at }));
+        const [alert] = await seen(s);
+        expect(alert).toMatchObject({ createdAt: at });
+        expect(alert).not.toHaveProperty('dayOnly');
+      });
+
+      test('follows the switch when it’s changed in an edit, both ways', async () => {
+        const s = await editable();
+        await s.file('plank_needed', s.putInId);
+        await s.edit({ showPutIn: false });
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true });
+        await s.edit();
+        expect((await seen(s))[0]).not.toHaveProperty('dayOnly');
+        // One the edit itself files says so too.
+        await s.edit({
+          showPutIn: false,
+          access: { conditions: ['plank_needed', 'mud_at_launch'] },
+        });
+        const both = await seen(s);
+        expect(both).toHaveLength(2);
+        expect(both.every((alert) => alert.dayOnly)).toBe(true);
+      });
+
+      test('one filed before this was kept asks its report', async () => {
+        const s = await editable({ showPutIn: false });
+        const plank = await s.file('plank_needed', s.putInId);
+        await s.t.run((ctx) => ctx.db.patch(plank, { dayOnly: undefined }));
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true });
+        await s.t.run((ctx) => ctx.db.patch(s.reportId, { showPutIn: undefined }));
+        expect((await seen(s))[0]).not.toHaveProperty('dayOnly');
+      });
+
+      test('still says only the day once its report is deleted', async () => {
+        const s = await editable({ showPutIn: false });
+        await s.file('plank_needed', s.putInId);
+        await s.author.as.mutation(api.reports.remove, { reportId: s.reportId });
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true, createdAt: NOON });
+      });
+    });
+
     test('a corrected day moves what they found with it, clock and all', async () => {
       const { t, putInId, file, edit } = await editable();
       const plank = await file('plank_needed', putInId);

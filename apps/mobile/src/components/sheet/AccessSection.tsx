@@ -9,6 +9,7 @@ import {
   putInsByDistance,
   roomLeft,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_NOTE,
   sectionSummary,
   selectedValues,
   showPutInExplainer,
@@ -295,6 +296,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
           />
         </XStack>
         <SheetHint>{showPutInExplainer(editing)}</SheetHint>
+        {sheet.scalars.showPutIn === false ? <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint> : null}
       </YStack>
     </SheetSection>
   );
