@@ -3877,13 +3877,14 @@ export default defineSchema({
     }),
 
   /**
-   * **What a Post or Report said before its author changed it** (A10-3, founder call 2026-09-21).
+   * **What a Post or Report said, or where a hazard was drawn, before its author changed it** (A10-3,
+   * founder call 2026-09-21; hazards, D545).
    *
    * Authors can edit and delete what they shared; a moderator can still see what changed. One row
    * per author edit, holding the content block **as it stood before** the edit — the words of a
    * Post, the whole content block of a Report — so the row that is live is always the latest and
-   * the history is the rows. Written only by `posts.update` and `reports.update`, before their
-   * patch; never by moderation (a moderator's action is a `moderationActions` row, and it changes
+   * the history is the rows. Written only by `posts.update`, `reports.update` and
+   * `hazardReshape.reshape`, before their patch; never by moderation (a moderator's action is a `moderationActions` row, and it changes
    * status, not content). The card shows an *Edited* chip off `editedAt`; the diff is for
    * moderators (the web console, A10-5).
    *
@@ -3896,7 +3897,7 @@ export default defineSchema({
    * the words it was an audit of.
    */
   contentRevisions: defineTable({
-    targetType: literals(['post', 'report']),
+    targetType: literals(['post', 'report', 'hazard']),
     targetId: v.string(),
     authorId: v.id('profiles'),
     snapshot: v.any(),
@@ -4070,6 +4071,17 @@ export default defineSchema({
      * the report takes the pin with it. Absent on one a person drew. Compared, never looked up by.
      */
     fromSighting: v.optional(v.string()),
+    /**
+     * The ridge, heave or crack this crossing was marked on (D546): it's on the map only while that is
+     * (`lib/crossingTies`). Absent on a crossing marked by itself, and on anything that isn't one.
+     */
+    crossesHazardId: v.optional(v.id('hazards')),
+    /**
+     * When its author last moved or redrew it, or put it on another ridge (D543), and the stamp a second screen's save is checked
+     * against. Never read by anything that says how recently it was seen, and never served to a skater:
+     * what it was before is in `contentRevisions`.
+     */
+    reshapedAt: v.optional(v.number()),
     // When someone went through the ice here (D503). The pin warns in full from the start; the story is
     // the report's, read through `originReportId`.
     wentThroughAt: v.optional(v.number()),
@@ -4205,6 +4217,9 @@ export default defineSchema({
     // row leaves unset, so it costs nothing to carry and turns "what was merged into this?" from a
     // scan of the body's hazards into a lookup.
     .index('by_merged_into', ['mergedIntoHazardId'])
+    // The crossings marked on one ridge, its author's own among them. `eq()` only: the field is optional
+    // and the index not sparse.
+    .index('by_crosses', ['crossesHazardId', 'createdByUserId'])
     // The hazards drawn in one Report, so erasing the Report unlinks them a page at a time (D248).
     // `eq()` only: the field is optional and the index not sparse.
     .index('by_origin_report', ['originReportId'])

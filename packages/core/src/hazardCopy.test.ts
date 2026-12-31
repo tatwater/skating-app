@@ -8,6 +8,9 @@ import {
   confirmerSummary,
   confirmRequestPrompt,
   consensusSummary,
+  crossingOffMapBadge,
+  crossingOffMapNote,
+  disputedNote,
   duplicateNudge,
   evidenceClause,
   expiredCrossingNote,
@@ -154,9 +157,27 @@ describe('staleness caveats say what the hazard probably became', () => {
 
 describe('ridge_crossing relabeling (research §4)', () => {
   it('relabels all three verdicts as passage language', () => {
-    expect(verdictLabel('still_there', 'ridge_crossing')).toBe('Still crossable');
+    expect(verdictLabel('still_there', 'ridge_crossing')).toBe('I got across here');
     expect(verdictLabel('healing_unsafe', 'ridge_crossing')).toBe('Crossing looks dicey now');
     expect(verdictLabel('fully_healed', 'ridge_crossing')).toBe('Ridge closed / healed');
+  });
+
+  it('never says anyone can cross: only what somebody did, and when (D3)', () => {
+    const said = [
+      ...VERDICTS.flatMap((v) => [
+        verdictLabel(v, 'ridge_crossing'),
+        verdictHelp(v, 'ridge_crossing'),
+      ]),
+      verdictLabel('never_existed', 'ridge_crossing'),
+      stalenessCaveat('ridge_crossing'),
+      disputedNote(),
+      expiredCrossingNote(),
+      crossingOffMapNote({ ridgeGone: true }),
+    ];
+    for (const words of said)
+      expect(words).not.toMatch(
+        /passable|crossable|(?<!(that|says) anyone )\bcan (still )?(cross|get across)/i,
+      );
   });
 
   it('leaves danger types on the danger labels', () => {
@@ -542,6 +563,21 @@ describe('hazardDayRefusal', () => {
       expect(words).not.toMatch(/§|D\d|safe/);
     }
     expect(hazardDayRefusal('Report not found')).toBeNull();
+  });
+});
+
+describe('a crossing off the map', () => {
+  it('with what it was on says so, and claims nothing of the ice', () => {
+    const note = crossingOffMapNote({ ridgeGone: true });
+    expect(note).toMatch(/come off the map/);
+    expect(note).toMatch(/doesn’t mean there’s nothing there/);
+    expect(note).not.toMatch(/comes back|say so/);
+    expect(crossingOffMapBadge({ ridgeGone: true })).toBe('Off the map');
+  });
+
+  it('past its time says that nobody has looked', () => {
+    expect(crossingOffMapNote({})).toBe(expiredCrossingNote());
+    expect(crossingOffMapBadge({})).toBe('Aged off the map');
   });
 });
 

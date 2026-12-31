@@ -22,10 +22,10 @@ import {
   type ConsensusVote,
   CROSSING_REPORT_TOO_OLD_MESSAGE,
   CROSSING_TOO_OLD_MESSAGE,
-  clipFootprintToBody,
   clusterConsensus,
   clusterDuplicates,
   confirmThresholdFor,
+  crossedName,
   type deriveHazardFreshness,
   FUTURE_HAZARD_MESSAGE,
   FUTURE_SIGHTING_MESSAGE,
@@ -37,9 +37,8 @@ import {
   type HazardConsensus,
   type HazardShape,
   hazardBbox,
-  hazardFootprint,
-  hazardOnWater,
   hazardPlaceLine,
+  heldByLake,
   initialLifecycleState,
   isInSeason,
   isMinor,
@@ -81,6 +80,8 @@ import {
 } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
+import { foldedAmong, ridgeAmong } from './lib/crossingShown';
+import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
 import {
@@ -168,6 +169,8 @@ export const hazardCreateArgs = {
    * Stored so auto-merge can't overrule them a second later — see the schema comment.
    */
   dismissedDuplicateOf: v.optional(v.id('hazards')),
+  /** For a crossing: the ridge or crack it was marked on (D546), as the map had it then. */
+  crossesHazardId: v.optional(v.id('hazards')),
   ...inReportHazardArgs,
 };
 
@@ -226,6 +229,50 @@ function assertSeenAt(
     throw new ConvexError(CROSSING_TOO_OLD_MESSAGE);
 }
 
+/** What a drawing comes to on its lake: the fields of a hazard's row that say where it is. */
+export type PlacedDrawing = Pick<
+  Doc<'hazards'>,
+  'geometryKind' | 'geometry' | 'bbox' | 'radiusMeters' | 'bufferMeters' | 'clippedFootprint'
+>;
+
+/**
+ * A drawing held to every rule there is for one, and as its lake holds it. The one way in, for a hazard
+ * being posted and for one being redrawn (`hazardReshape`), so nothing can be moved to where it couldn't
+ * have been put. Throws in the words the skater reads.
+ */
+export function placeDrawing(drawn: HazardShape, body: Doc<'waterBodies'>): PlacedDrawing {
+  if (!isValidHazardShape(drawn)) throw new ConvexError('Invalid hazard geometry');
+  // On its lake, or not at all (D508): a circle that only reaches the water from the bank has its
+  // middle brought to the shore, and one that reaches none is refused, in words that say so.
+  const held = heldByLake(drawn, body.polygon as Polygon | MultiPolygon);
+  if (held === null) throw new ConvexError(HAZARD_OFF_WATER_WORDS);
+  // The footprint is clipped to the body once, as it's drawn (Phase 09b): `null` when it's already inside
+  // the body or the clip can't be done safely, so the common case stores nothing and reads fall back to
+  // the live footprint. The bbox is derived from the *same* polygon that
+  // gets stored, so the prefilter box, the drawn halo and the measured distance are one shape.
+  const { shape, clippedFootprint } = held;
+  return {
+    geometryKind: shape.geometryKind,
+    geometry: shape.geometry as Doc<'hazards'>['geometry'],
+    ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
+    ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
+    bbox: hazardBbox(shape, clippedFootprint),
+    ...(clippedFootprint ? { clippedFootprint } : {}),
+  };
+}
+
+/**
+ * The named sub-area the footprint sits in (A02/D60), measured at the footprint's bbox center — the same
+ * representative point `hazardCenter` gives the weather sampler, so "which bay is this hazard in" and
+ * "which weather cell is it in" can't disagree about where the hazard is.
+ */
+function bayUnder(ctx: QueryCtx, bodyId: Id<'waterBodies'>, { bbox }: PlacedDrawing) {
+  return resolveSubAreaForPoint(ctx, bodyId, {
+    lat: (bbox.minLat + bbox.maxLat) / 2,
+    lng: (bbox.minLng + bbox.maxLng) / 2,
+  });
+}
+
 /**
  * Insert a hazard. Shared by the public `create` mutation and `reports.create`'s in-report path, so
  * both produce byte-identical rows — an in-report hazard is not a second-class hazard.
@@ -249,6 +296,7 @@ export async function insertHazard(
     drawnInReport?: string;
     fromSighting?: string;
     dismissedDuplicateOf?: Id<'hazards'>;
+    crossesHazardId?: Id<'hazards'>;
   },
   authorId: Id<'profiles'>,
   now: number,
@@ -263,12 +311,7 @@ export async function insertHazard(
   const body = lake ?? (await resolveSurvivor(ctx, args.waterBodyId));
   if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 
-  const drawn = toShape(args);
-  if (!isValidHazardShape(drawn)) throw new ConvexError('Invalid hazard geometry');
-  // On its lake, or not at all (D508): a circle that only reaches the water from the bank has its
-  // middle brought to the shore, and one that reaches none is refused, in words that say so.
-  const shape = hazardOnWater(drawn, body.polygon as Polygon | MultiPolygon);
-  if (shape === null) throw new ConvexError(HAZARD_OFF_WATER_WORDS);
+  const placed = placeDrawing(toShape(args), body);
 
   if (args.description !== undefined && args.description.length > HAZARD_MAX_DESCRIPTION_LEN) {
     throw new ConvexError('Hazard description is too long');
@@ -276,13 +319,6 @@ export async function insertHazard(
 
   const photoIds = args.photoIds ?? [];
   await assertOwnedPhotos(ctx, photoIds, authorId, undefined, true);
-
-  // Clip the footprint to the body once, at create (Phase 09b). `clipFootprintToBody` returns null when
-  // the footprint is already inside the body or the clip can't be done safely, so the common case stores
-  // nothing and reads fall back to the live footprint. The bbox is derived from the *same* polygon that
-  // gets stored, so the prefilter box, the drawn halo and the measured distance are one shape.
-  const footprint = hazardFootprint(shape);
-  const clippedFootprint = clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon);
 
   // When it was seen: the report's day, or the capture time of one that waited for a signal, else now.
   // Clamped to the server clock (mirrors the `observedAt` handling for confirmations), so it is stamped
@@ -297,23 +333,21 @@ export async function insertHazard(
   const wentThroughAt = isPassageMarker(args.type)
     ? undefined
     : pinMarkAt(args.wentThroughAt, seenAt, now);
-  const bbox = hazardBbox(shape, clippedFootprint);
-  // The named sub-area the footprint sits in (A02/D60), measured at the footprint's bbox center — the
-  // same representative point `hazardCenter` gives the weather sampler, so "which bay is this hazard
-  // in" and "which weather cell is it in" can't disagree about where the hazard is.
-  const subArea = await resolveSubAreaForPoint(ctx, body._id, {
-    lat: (bbox.minLat + bbox.maxLat) / 2,
-    lng: (bbox.minLng + bbox.maxLng) / 2,
-  });
+  const subArea = await bayUnder(ctx, body._id, placed);
+  const crossesHazardId = await tieFor(
+    ctx,
+    {
+      type: args.type,
+      waterBodyId: body._id,
+      firstReportedAt: seenAt,
+      ...(args.crossesHazardId !== undefined ? { crossesHazardId: args.crossesHazardId } : {}),
+    },
+    drawnShapeOf(placed),
+  );
   const hazardId = await ctx.db.insert('hazards', {
     waterBodyId: body._id, // the resolved survivor, not the (possibly merged) requested id
     type: args.type,
-    geometryKind: shape.geometryKind,
-    geometry: shape.geometry as Doc<'hazards'>['geometry'],
-    ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
-    ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
-    bbox,
-    ...(clippedFootprint ? { clippedFootprint } : {}),
+    ...placed,
     ...(subArea !== null ? subArea : {}),
     createdByUserId: authorId,
     ...(args.idempotencyKey !== undefined ? { idempotencyKey: args.idempotencyKey } : {}),
@@ -323,6 +357,7 @@ export async function insertHazard(
     ...(originReportId !== undefined ? { originReportId } : {}),
     ...(drawnInReport !== undefined ? { drawnInReport } : {}),
     ...(args.fromSighting !== undefined ? { fromSighting: args.fromSighting } : {}),
+    ...(crossesHazardId !== undefined ? { crossesHazardId } : {}),
     ...(wentThroughAt !== undefined ? { wentThroughAt } : {}),
     ...(args.description !== undefined ? { description: args.description } : {}),
     photoIds,
@@ -469,7 +504,7 @@ async function listedFor(ctx: QueryCtx, views: HazardView[]): Promise<HazardList
 }
 
 /** A hazard as the map and drawers consume it — with freshness/provisional derived server-side. */
-export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport'> {
+export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'reshapedAt'> {
   freshness: ReturnType<typeof deriveHazardFreshness>;
   provisional: boolean;
   /**
@@ -486,8 +521,20 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport'> {
    * A **suggested crossing** past its own window (D64) — expired, and so dropped from `listForBody`.
    * Always `false` for a hazard: absence of evidence keeps a danger alive, and only a passage marker
    * inverts that. Kept on the view so a permalink can say the marker aged out rather than 404.
+   *
+   * `true` as well for a crossing whose ridge is off the map ({@link ridgeGone}), which takes it off with it.
    */
   expired: boolean;
+  /**
+   * A crossing off the map because the ridge it was marked on is (D546). Single-hazard path only: the
+   * lists drop it.
+   */
+  ridgeGone?: true;
+  /**
+   * On a ridge others were folded into, what each of them drew: with its own drawing, all that a crossing
+   * can be on. The lists only.
+   */
+  foldedDrawings?: ReturnType<typeof drawnShapeOf>[];
   /**
    * The reporter's display name, for the drawer's "reported by <name>" line. Only the single-hazard
    * `get` resolves it (an extra profile read per hazard — not worth paying on the map's `listForBody`,
@@ -541,7 +588,13 @@ function toView(
   /** The mark that someone went through here (`shownPinMarks`); absent shows none, whatever is stored. */
   mark?: PinMark,
 ): HazardView {
-  const { wentThroughAt: _stored, drawnInReport: _madeIn, fromSighting: _said, ...row } = hazard;
+  const {
+    wentThroughAt: _stored,
+    drawnInReport: _madeIn,
+    fromSighting: _said,
+    reshapedAt: _redrawn,
+    ...row
+  } = hazard;
   // The gates read the **cluster**, not the row (D80). Absent consensus ⇒ the row's own values, which
   // is also exactly what a singleton cluster returns — so there is one code path and no special case.
   const confirmCount = consensus?.confirmCount ?? hazard.confirmCount;
@@ -651,34 +704,37 @@ export async function clusterScopeFor(
   );
 }
 
+/** A stored row as the clustering reads it. */
+export function clusterRowOf(h: Doc<'hazards'>) {
+  return {
+    id: h._id,
+    type: h.type,
+    geometryKind: h.geometryKind,
+    geometry: h.geometry as HazardShape['geometry'],
+    ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
+    ...(h.bufferMeters !== undefined ? { bufferMeters: h.bufferMeters } : {}),
+    ...(h.clippedFootprint !== undefined
+      ? { clippedFootprint: h.clippedFootprint as HazardShape['geometry'] }
+      : {}),
+    bbox: h.bbox,
+    firstReportedAt: h.firstReportedAt,
+    createdAt: h.createdAt,
+    createdByUserId: h.createdByUserId,
+    ...(h.dismissedDuplicateOf !== undefined
+      ? { dismissedDuplicateOf: h.dismissedDuplicateOf }
+      : {}),
+    ...(h.noMergeWith !== undefined ? { noMergeWith: h.noMergeWith } : {}),
+    ...(h.mergedIntoHazardId !== undefined ? { mergedIntoHazardId: h.mergedIntoHazardId } : {}),
+    confirmCount: h.confirmCount,
+    lastConfirmedAt: h.lastConfirmedAt,
+  };
+}
+
 export async function poolConsensus(
   ctx: QueryCtx,
   hazards: readonly Doc<'hazards'>[],
 ): Promise<Map<string, HazardConsensus>> {
-  const clusters = clusterDuplicates(
-    hazards.map((h) => ({
-      id: h._id,
-      type: h.type,
-      geometryKind: h.geometryKind,
-      geometry: h.geometry as HazardShape['geometry'],
-      ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
-      ...(h.bufferMeters !== undefined ? { bufferMeters: h.bufferMeters } : {}),
-      ...(h.clippedFootprint !== undefined
-        ? { clippedFootprint: h.clippedFootprint as HazardShape['geometry'] }
-        : {}),
-      bbox: h.bbox,
-      firstReportedAt: h.firstReportedAt,
-      createdAt: h.createdAt,
-      createdByUserId: h.createdByUserId,
-      ...(h.dismissedDuplicateOf !== undefined
-        ? { dismissedDuplicateOf: h.dismissedDuplicateOf }
-        : {}),
-      ...(h.noMergeWith !== undefined ? { noMergeWith: h.noMergeWith } : {}),
-      ...(h.mergedIntoHazardId !== undefined ? { mergedIntoHazardId: h.mergedIntoHazardId } : {}),
-      confirmCount: h.confirmCount,
-      lastConfirmedAt: h.lastConfirmedAt,
-    })),
-  );
+  const clusters = clusterDuplicates(hazards.map(clusterRowOf));
 
   const pooled = new Map<string, HazardConsensus>();
   for (const cluster of clusters) {
@@ -799,7 +855,14 @@ async function renderInScope(
 ): Promise<HazardView[]> {
   // Tombstones are pooled but not rendered: the survivor carries the warning, with the union of the
   // chain's footprints, so drawing the loser too would put a second outline over the same ice.
-  const rendered = inScope.filter((h) => h.mergedIntoHazardId === undefined);
+  // Nor is a crossing whose ridge isn't up beside it (D546), over the whole lake's: a ridge can cross from
+  // one bay into the next.
+  const ridge = ridgeAmong(season);
+  const rendered = inScope
+    .filter((h) => h.mergedIntoHazardId === undefined)
+    .filter((h) => h.crossesHazardId === undefined || ridge(h) !== null)
+    // Named as it's drawn now, so a crossing and its ridge are still a pair once the ridge is folded in.
+    .map((h) => ({ ...h, crossesHazardId: ridge(h)?._id }));
   // Pooled *before* the expiry drop and after the season filter, so a cluster is what one winter's
   // skaters actually reported on this lake — a pin from last February is not corroboration for one
   // drawn this January, and the season axis is what says so. Over the whole lake's, and only what's
@@ -812,19 +875,25 @@ async function renderInScope(
   const visibleIds = new Set(rendered.map((h) => h._id as string));
   const marks = await shownPinMarks(ctx, season);
   // A hidden or removed photo is no skater's to learn of, its id included (B01-5e).
+  const folded = foldedAmong(season);
+  const foldedDrawings = (h: Doc<'hazards'>) => {
+    const pins = crossedName(h.type) === null ? [] : folded(h);
+    return pins.length === 0 ? {} : { foldedDrawings: pins.map(drawnShapeOf) };
+  };
   const shown = new Map<string, Id<'photos'>[]>();
   for (const h of rendered) shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
   return (
     rendered
-      .map((h) =>
-        toView(
+      .map((h) => ({
+        ...toView(
           { ...h, photoIds: shown.get(h._id) ?? [] },
           now,
           pooled.get(h._id),
           visibleIds,
           marks.get(h._id),
         ),
-      )
+        ...foldedDrawings(h),
+      }))
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
       // never disappears, because assuming a danger is still there is the recoverable mistake. A
       // suggested crossing is the opposite: "reported crossable" with nobody having looked in three
@@ -1055,6 +1124,11 @@ export const get = query({
       marks.get(hazard._id),
     );
 
+    if (await ridgeGone(ctx, hazard)) {
+      view.expired = true;
+      view.ridgeGone = true;
+    }
+
     // The drawer's one-line reconciliation (D53 amendment): a pin the operator has already promoted
     // renders beside a permanent feature of the same shape, and without this the two read as a
     // duplicate warning rather than as one story. Resolved only on the single-hazard path — the map's
@@ -1096,6 +1170,8 @@ export interface ReportHazard {
   /** Skaters agreed it's gone, or it's a crossing past its window: off the map either way. */
   retired: boolean;
   expired: boolean;
+  /** Off the map because what it crosses is (D546). */
+  ridgeGone?: true;
   /**
    * The viewer posted it, so a take-back can be asked for. Whether one is allowed is still `withdraw`'s to
    * say. Never the spot where someone went through: that goes with the report's section.
@@ -1155,6 +1231,7 @@ async function reportHazards(
       createdAt: pin.createdAt,
       retired: live.status === 'archived',
       expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
+      ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
       mayTakeBack:
         viewerId !== undefined &&
         live.createdByUserId === viewerId &&
@@ -1452,9 +1529,13 @@ export const listBundleCandidates = query({
         q.eq('createdByUserId', profile._id).eq('waterBodyId', body._id),
       )
       .collect();
+    const alone = new Set<string>();
+    for (const h of rows) if (await ridgeGone(ctx, h)) alone.add(h._id);
     return (
       rows
         .filter((h) => h.originReportId === undefined)
+        // A crossing off the map with its ridge isn't one to put in a report (D546).
+        .filter((h) => !alone.has(h._id))
         .filter((h) => h.moderationStatus === 'visible')
         // No supersession filter (D53 amendment): a promoted pin is still a sighting this author made on
         // this skate, and attaching it to the report they are writing about that skate is exactly right.

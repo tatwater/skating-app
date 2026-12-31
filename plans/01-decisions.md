@@ -991,6 +991,10 @@ to be played with once real confirmation history exists (register: *Trust-weight
 Hazard creation still awards no points, so D55's no-double-count rule holds by construction.
 
 ## D51 — Hazard authoring: geometry-per-type, dual paths, both platforms
+> **Amended by [D534](#d534--a-hazards-drawing-is-one-editor-tap-to-add-drag-to-move-step-back-one-change-b03-amends-d51-a05b)
+> and [D543](#d543--whoever-posted-a-hazard-can-move-or-redraw-it-until-anyone-else-has-had-a-say-or-a-day-has-gone-by-b03-amends-d51) (2026-12-30).** The whole shape can be moved: while it's being drawn, and by its author after it's
+> posted, until anyone else has had a say or a day has gone by.
+
 **Decided (2026-07-18; built in Phase 09a).** The hazard-drawing UX is designed around the fact that
 most people **cannot** hand-draw an accurately shaped/sized blob on a phone map from what they see on
 the ice. So we never make freeform polygons the default — we **match the drawing primitive to each
@@ -15012,7 +15016,7 @@ What the page did offer them, *Nothing here — never was*, changed nothing, sin
 
 - **The button is the author's alone**, on the hazard's page on the web, where that verdict was. It asks once.
 - **The rules are the server's, unchanged.** No time limit. Refused once another skater currently says it's still
-  there or healing but unsafe; when it has been merged or is part of a pattern across seasons; when a moderator
+  there or healing but unsafe *(or, since 2026-12-30, has marked a crossing on it, D546)*; when it has been merged or is part of a pattern across seasons; when a moderator
   made it permanent; and when the lake's history of patterns is too long to check. A refusal is a toast in the
   server's words.
 - **It goes as if it had never been posted**: off the map and the lists, its link says it isn't available, nobody
@@ -15420,8 +15424,9 @@ refused and a long one overran. A crossing was placed by guessing, on a map that
 - **Nothing between the ends is ever left out** (D3): the shore there keeps its full width, and an end that can't be
   cut cleanly stays round, which marks more.
 - **The maps a hazard is placed on draw what each hazard covers**, as the lake's page does.
-- **A crossing tapped beside a ridge, a heave or a wet crack goes onto it**, and the form says which. One that's
-  dragged stays where it's put, and so does one out of reach.
+- **A crossing tapped or let go beside a ridge, a heave or a wet crack goes onto it**, and the form says which. The
+  reach is the width the ridge is drawn, or 36 px where that's more (`CROSSING_SNAP_PX`): one setting for a mouse and
+  a finger. One further off stays where it's put. *(Dragged ones were left where they were until 2026-12-30.)*
 - **Posting one of those asks *Did you get across it?*** It says where someone crossed and when, never that anyone
   still can (D3). It isn't asked where the crossing would be off the map already (D64), and the crossing starts
   from when the ridge was seen, so one from yesterday doesn't go up as crossed just now (D531).
@@ -15570,6 +15575,103 @@ said which one, and gear was only asked under 2 inches, so someone who went thro
 **Why:** what they carried and where they were is what the next person can use.
 
 **Related:** D3, D502, D503, D530, [`phase-B03`](./phases/B03-skater-web.md) §8.17.
+
+## D543 — Whoever posted a hazard can move or redraw it, until anyone else has had a say or a day has gone by (B03; amends D51)
+
+**Decided 2026-12-30 (founder):** "Yes, if it hasn't already been confirmed by someone else. But there aught to be a
+point after which modifying isn't allowed anymore." The day, and what counts as a say, are the builder's.
+
+It closes at the first of these, and for good:
+
+- **Another skater has answered on it**, whatever they said, or marked where they got across it.
+- **It's one mark with somebody else's**: folded together, or drawn and counted as one. Theirs is as sure as it is
+  partly by this one, and one person can't dim another's warning (D3).
+- **A moderator has ruled on it**: hidden it, put it back, taken it out of a merge, answered a flag on it, or made it
+  a feature of the lake. A flag nobody has answered closes nothing, and isn't given away.
+- **Twenty-four hours since it was posted**, one setting (`HAZARD_RESHAPE_WINDOW_H`, by the other hazard settings).
+
+It isn't offered on the spot where someone went through (D503), which goes by its report. The rule is core's
+(`reshapeClosed`), asked by the page to decide what to show and by the save in its own transaction, so an answer that
+lands while a corner is being dragged wins. When it's closed the page says why in a line. Taking it back and marking
+it again is as it was (D516), but it isn't offered where the server would refuse it: once another skater has confirmed
+the hazard or marked a crossing on it (D546), or it's one with others or a feature of the lake, the page and the report's
+list say in a line why it stays.
+
+**Why:** until somebody else has relied on it, a mark in the wrong place is only its author's mistake. After that it
+is partly theirs.
+
+**Cost:** an honest fix on the second day means taking it down and marking it again, with a new day on it.
+
+**Related:** D3, D51, D80, D516, D534, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
+
+## D544 — Moving a hazard changes where it is and nothing else (B03)
+
+**Decided 2026-12-30 (builder).** When it was seen, when it was last seen, when it was posted, the weather it has
+faded by and its photos all stay. A hazard three days old is three days old where it stands now, and is never counted
+as new (D3).
+
+- **The kind can't change.** A kind fades at its own rate, so another kind is another hazard: take it back and mark it.
+- **It joins nothing.** Posting folds a drawing into one it lands on; a correction isn't absorbed into someone else's.
+- **It tells nobody.** Posting a hazard tells nobody either; what does is another skater's answer, which closes this.
+- **A save over a drawing it never showed is refused**: two windows can't undo each other. So is one that would
+  move or take off a crossing its author marked since and wasn't told about.
+- **Words made from a report's answer lose their place** (D210) once it has moved. What a person wrote stays.
+
+**Related:** D3, D52, D80, D210, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
+
+## D545 — What a hazard was before it moved is kept for moderators (B03; amends D205)
+
+**Decided 2026-12-30 (builder).** Each change keeps the drawing it replaced in `contentRevisions`, where an edited
+report's words go. A moderator reads it from the hazard's page: when, from where to where, and how far, in the units
+they picked (D558). It is erased with the hazard. Skaters aren't told that one was moved.
+
+**Why:** "never there" about a hazard that has since moved is a different thing to rule on.
+
+**Related:** D37, D205, D248, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
+
+## D546 — A crossing is on the map only while what it crosses is (B03; amends D64)
+
+**Decided 2026-12-30 (founder):** a crossing is tied to its ridge, "let's add it"; taking the ridge down deals with
+both. The rest is the builder's, but where it says otherwise.
+
+- **`crossesHazardId` names it**, for a crossing posted on a ridge, a heave or a wet crack, or from *Did you get across
+  it?* Further than 100 m from the line it is a crossing of its own, tied to nothing.
+- **A ridge folded together from several people's is all of their lines** (D80), since that is how the map draws it. A
+  crossing goes on whichever is nearest, and `crossesHazardId` names that one. They come and go as one ridge, and if a
+  moderator parts them the crossing stays with the line it is on. A pin hidden after it was folded in takes the
+  crossings on its line with it.
+- **Asked at every read, never written.** Whether its author took the ridge back, a moderator hid it, skaters said it
+  has gone or its account was erased, the crossing leaves the map in that moment, whoever marked it. If the ridge
+  comes back, so does the crossing, while it's within its own 72 hours.
+- **Another skater's crossing keeps the ridge up** (founder, 2026-12-30: "Agreed"). "Their crossing says the ridge was
+  there, and taking the ridge back would remove another person's mark." So its author can't take it back (D516), by hand
+  or by taking off the answer that made it (D529), just as when another skater has confirmed it. The page says why where
+  the button was. One marked while they were being asked counts. So does one past its 72 hours, since the ridge was
+  there either way; one its author took back, or a moderator removed, doesn't. A moderator can still take the ridge
+  down, and what's marked on it leaves the map with it.
+- **A ridge that only fades is still drawn**, and so is its crossing. The lake's list keeps the ridge in sight for as
+  long as it lists the crossing.
+- **A crossing can't be posted on a ridge that has gone** since they looked.
+- **Its page says why it's off**, and that this is no word on what's there now. It takes no answers,
+  one a phone kept until it had a signal included.
+- **What's said on one is what the person did.** *Still crossable* was the app's word for the ice. It is *I got across
+  here*, and the line under it says that it never says anyone still can. The notes and notices follow it.
+- **One with no tie stands by itself**, as before: from the phone, or from before this. Nothing guesses at a tie for
+  one already up: it leaves within 72 hours of the last person who said they got across.
+
+**Why:** left standing alone, a crossing reads as a way across with nothing to cross (D3).
+
+**Related:** D3, D64, D536, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
+
+## D547 — A crossing goes where its ridge goes (B03)
+
+**Decided 2026-12-30 (builder).** When its author moves a ridge, the crossings they marked on it go to the nearest
+place on the new line. One the line has left more than 100 m behind comes off the map: it was crossed somewhere this
+ridge isn't. So does one whose nearest place is up on land. The form says which before *Save*, by the one rule the save
+goes by (`crossingAfter`). What closes a crossing (D543) closes its ridge too, since moving the
+ridge would carry that answer somewhere it was never given.
+
+**Related:** D3, D543, D546, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
 
 ## D553 — One report is one skate, less than a day long, and times that can't stand are kept and said (B03; extends D192)
 

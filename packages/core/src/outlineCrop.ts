@@ -12,7 +12,8 @@
  * cropped outline exactly when they are inside the real one.
  *
  * Whenever a ring cannot be cropped so — a run that winds round the box more than once, or a
- * detour that would cross a kept edge — the whole outline is returned, and the clip is today's.
+ * detour that would cross a kept edge — it is tried again with more room round the box, and then the
+ * whole outline is returned, and the clip is today's.
  * `outlineCrop.test.ts` holds the clip's answer equal to the whole outline's, byte for byte.
  */
 
@@ -212,6 +213,30 @@ function closedRing(ring: Position[]): Position[] {
  * (`paddedBoxOf`).
  */
 export function shoreNear(outline: Polygon | MultiPolygon, box: Box): ShoreNear {
+  const longest = Math.max(box.maxX - box.minX, box.maxY - box.minY);
+  let near: ShoreNear = { kind: 'whole' };
+  for (const share of ROOM) {
+    const room = longest * share;
+    near = cropTo(outline, {
+      minX: box.minX - room,
+      minY: box.minY - room,
+      maxX: box.maxX + room,
+      maxY: box.maxY + room,
+    });
+    if (near.kind !== 'whole') break;
+  }
+  return near;
+}
+
+/**
+ * How much room round the box the crop is given, as a share of its longer side: none, then more each time
+ * it can't be made. A ragged shore along a long thin shape goes in and out of the shape's own box at every
+ * tooth, and no detour gets round that. A little farther out it's crossed once at each end. The crop agrees
+ * with the outline everywhere in the larger box, so it does in the one asked about.
+ */
+const ROOM = [0, 0.1, 0.3] as const;
+
+function cropTo(outline: Polygon | MultiPolygon, box: Box): ShoreNear {
   // Every ring taken as closed, as the clipper takes it: the walk below reads edge i as ring[i] to
   // ring[i + 1] and wraps at the last, which a ring whose last point doesn't repeat its first would
   // otherwise lose — its closing edge never asked about, and a wrong edge drawn in its place.

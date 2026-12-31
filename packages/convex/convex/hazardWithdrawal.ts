@@ -13,7 +13,8 @@
  * **When it is allowed.** While no other skater has said it is there: another skater's `still_there`
  * or `healing_unsafe` blocks it — the warning is theirs now as much as the author's. No votes, or only
  * others' `fully_healed` / `never_existed`, leave it withdrawable; the author's own votes never count
- * either way. A moderator having acted on it does not block it (their verdict stays on the record,
+ * either way. **Another skater's crossing marked on it blocks it too** (founder, 2026-12-30): it says the ridge was
+ * there, and it would leave the map with it. A moderator having acted on it does not block it (their verdict stays on the record,
  * as on any withdrawn content), except a promotion to a permanent feature, which made it the lake's.
  *
  * **Never: a pin joined to others' records** (founder ruling, 2026-11-13). Once a pin is folded
@@ -27,12 +28,13 @@
 
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { type MutationCtx, mutation, type QueryCtx } from './_generated/server';
+import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
 import { writeAudit } from './lib/audit';
-import { requireProfile } from './lib/auth';
+import { currentContributor, requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncPassTasks } from './lib/corpusPass';
+import { crossingsShownOn, othersCross, ownCrossings } from './lib/crossingTies';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -43,6 +45,8 @@ export const HAZARD_WITHDRAW_REFUSALS = {
   notYours: 'Only the person who posted this hazard can withdraw it.',
   confirmed:
     'Another skater has reported this hazard is there, so it stays up. You can still say what you see now.',
+  crossed:
+    'Another skater has marked where they got across this, so it stays up. You can still say what you see now.',
   feature:
     'A moderator made this hazard a permanent feature of the lake, so it is a shared record now and stays up.',
   joined:
@@ -73,23 +77,34 @@ async function othersSayItIsThere(ctx: QueryCtx, hazard: Doc<'hazards'>): Promis
   return false;
 }
 
+type LakePatterns = readonly Doc<'hazardRecurrence'>[];
+
+/** A lake's cross-season patterns, one past the cap so that a read that reaches it says so. */
+const lakePatterns = (ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<LakePatterns> =>
+  ctx.db
+    .query('hazardRecurrence')
+    .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .take(MAX_BODY_CLUSTERS + 1);
+
 /**
  * Whether merge or recurrence machinery has joined this pin to others — `'unknown'` when the lake's
  * patterns run past what is read. Every pattern on the lake is read (one more than the cap, so a read
  * that reaches it says so): a cap that silently dropped the pattern this pin is in would let a shared
  * record be withdrawn, and an unknown is never "not joined".
  */
-async function isJoined(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean | 'unknown'> {
+export async function isJoined(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  /** Its lake's patterns, where the caller asks about several pins on the one lake. */
+  known?: LakePatterns,
+): Promise<boolean | 'unknown'> {
   if (hazard.mergedIntoHazardId !== undefined) return true;
   const folded = await ctx.db
     .query('hazards')
     .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazard._id))
     .first();
   if (folded) return true;
-  const patterns = await ctx.db
-    .query('hazardRecurrence')
-    .withIndex('by_water_body', (q) => q.eq('waterBodyId', hazard.waterBodyId))
-    .take(MAX_BODY_CLUSTERS + 1);
+  const patterns = known ?? (await lakePatterns(ctx, hazard.waterBodyId));
   const joined = patterns.some(
     (p) => p.memberHazardIds.includes(hazard._id) || p.representativeHazardId === hazard._id,
   );
@@ -97,31 +112,50 @@ async function isJoined(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean 
   return patterns.length > MAX_BODY_CLUSTERS ? 'unknown' : false;
 }
 
-/** Why this author can't withdraw this hazard now, or `null` when they can. */
+/** Why this author can't withdraw this hazard now, in words, or `null` when they can. */
 export async function hazardWithdrawRefusal(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
   authorId: Id<'profiles'>,
 ): Promise<string | null> {
   if (hazard.createdByUserId !== authorId) return HAZARD_WITHDRAW_REFUSALS.notYours;
+  const why = await staysUp(ctx, hazard);
+  return why === null ? null : HAZARD_WITHDRAW_REFUSALS[why];
+}
+
+/** What keeps a hazard up when its own author would take it back. */
+export type StaysUp = Exclude<keyof typeof HAZARD_WITHDRAW_REFUSALS, 'notYours'>;
+
+/** Which of them holds this one, or `null` when it can go: the one rule, for its page and the mutation. */
+async function staysUp(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  patterns?: LakePatterns,
+): Promise<StaysUp | null> {
   // A feature on the map, asked, never the backlink alone: a demote's job clears its pins' backlinks
   // in steps (B01-7d, `featureMembers.ts`), so for moments a pin can point at a feature off the map.
   if (
     hazard.promotedToFeatureId !== undefined &&
     (await ctx.db.get(hazard.promotedToFeatureId))?.active === true
   ) {
-    return HAZARD_WITHDRAW_REFUSALS.feature;
+    return 'feature';
   }
-  const joined = await isJoined(ctx, hazard);
-  if (joined === 'unknown') return HAZARD_WITHDRAW_REFUSALS.unknown;
-  if (joined) return HAZARD_WITHDRAW_REFUSALS.joined;
-  if (await othersSayItIsThere(ctx, hazard)) return HAZARD_WITHDRAW_REFUSALS.confirmed;
+  const joined = await isJoined(ctx, hazard, patterns);
+  if (joined === 'unknown') return 'unknown';
+  if (joined) return 'joined';
+  if (await othersSayItIsThere(ctx, hazard)) return 'confirmed';
+  if (await othersCross(ctx, hazard)) return 'crossed';
   return null;
 }
 
 /**
  * Take the author's own pin off the map. The caller has asked `hazardWithdrawRefusal`, and refreshes the
  * lake's card once, however many went.
+ *
+ * **A ridge takes the crossings its author marked on it along** (D546), each held to the same rule as if
+ * they'd taken it back themselves. One that has to stay on record isn't touched, and isn't on the map either:
+ * a crossing is only ever drawn while its ridge is (`lib/crossingTies`). There's never one of anybody
+ * else's to leave behind: it would have kept the ridge up.
  */
 export async function withdrawHazard(
   ctx: MutationCtx,
@@ -154,7 +188,43 @@ export async function withdrawHazard(
   await refreshClockOf(ctx, new ReadBudget(), 'hazard', withdrawn, now);
   // On their record's Deleted list, unless a decision holds it (`lib/withdrawals`).
   await syncWithdrawal(ctx, 'hazard', hazard._id, withdrawn);
+  const crossings = (await ownCrossings(ctx, hazard)).crossings.filter(
+    (crossing) => crossing.moderationStatus === 'visible',
+  );
+  if (crossings.length === 0) return;
+  // Read once for all of them: a lake's patterns can be a thousand rows.
+  const patterns = await lakePatterns(ctx, hazard.waterBodyId);
+  for (const crossing of crossings) {
+    if ((await staysUp(ctx, crossing, patterns)) === null) await withdrawHazard(ctx, crossing, now);
+  }
 }
+
+/** What a hazard's author is told of taking it back: that they can, or what keeps it up. */
+export type TakeBackOffer =
+  | {
+      open: true;
+      /** How many crossings its author marked on it come off the map with it. */
+      crossings: number;
+    }
+  | { open: false; why: StaysUp };
+
+/**
+ * Can the reader take this hazard back, and if not, why? `null` for anyone who didn't post it. `withdraw`
+ * asks the same rule again, so what changes after this answer still counts. It never says who confirmed
+ * it, only that someone did.
+ */
+export const offer = query({
+  args: { hazardId: v.id('hazards') },
+  handler: async (ctx, { hazardId }): Promise<TakeBackOffer | null> => {
+    const profile = await currentContributor(ctx);
+    const hazard = profile === null ? null : await ctx.db.get(hazardId);
+    if (!profile || !hazard || hazard.createdByUserId !== profile._id) return null;
+    const why = await staysUp(ctx, hazard);
+    if (why !== null) return { open: false, why };
+    const shown = hazard.moderationStatus === 'visible' && hazard.status === 'active';
+    return { open: true, crossings: shown ? await crossingsShownOn(ctx, hazard, Date.now()) : 0 };
+  },
+});
 
 /** The author withdraws their own hazard: gone from the map as if never posted. Idempotent. */
 export const withdraw = mutation({

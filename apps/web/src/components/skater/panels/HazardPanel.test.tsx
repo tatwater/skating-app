@@ -505,6 +505,7 @@ describe('HazardPanel', () => {
 describe('taking back your own hazard', () => {
   const mine = (over: Record<string, unknown> = {}) => {
     seed(over);
+    fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 0 });
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
   };
   const ask = async () => {
@@ -533,6 +534,42 @@ describe('taking back your own hazard', () => {
     renderPanel();
     await screen.findByRole('button', { name: /Nothing here — never was/ });
     expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
+  });
+
+  it('once somebody has confirmed it there’s no button to be refused by, and it says why', async () => {
+    mine();
+    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    const view = renderPanel();
+    expect(
+      await screen.findByText('Another skater has said it’s there, so it stays on the map.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
+    // Nor is the verdict that does nothing for them back in its place.
+    expect(screen.queryByRole('button', { name: /Nothing here — never was/ })).toBeNull();
+    // Nothing at all until the server has said which.
+    fakes.queries.delete('hazardWithdrawal:offer');
+    view.rerender(panel());
+    expect(screen.queryByText(/so it stays on the map/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
+  });
+
+  it('confirmed while they’re being asked, the question stays, and the no is a toast', async () => {
+    mine();
+    const refused = vi.fn().mockRejectedValue(new ConvexError('Another skater has reported it.'));
+    fakes.mutations.set('hazardWithdrawal:withdraw', refused);
+    const view = renderPanel();
+    await ask();
+    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    view.rerender(panel());
+    await remove();
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'Another skater has reported it.',
+        tone: 'bad',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByText(/so it stays on the map/)).toBeInTheDocument();
   });
 
   it('asks first, then removes it, closes its page, and says nothing about the ice (D3)', async () => {
@@ -603,6 +640,88 @@ describe('taking back your own hazard', () => {
       }),
     );
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+});
+
+describe('a hazard its author can change (D543)', () => {
+  const mine = (over: Record<string, unknown> = {}) => {
+    seed(over);
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    fakes.queries.set('hazardReshape:offer', { open: false, why: 'answered' });
+  };
+  const LINE = 'Someone else has answered on this one, so its shape stays put.';
+
+  it('says on its page how that stands, to its author and nobody else', async () => {
+    mine();
+    const { unmount } = renderPanel();
+    expect(await screen.findByText(LINE)).toBeInTheDocument();
+    unmount();
+    fakes.calls = [];
+    fakes.queries.set('profiles:current', { _id: 'u9', status: 'active', displayName: 'Kate' });
+    renderPanel();
+    await screen.findByRole('button', { name: /Nothing here — never was/ });
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(fakes.calls.map((c) => c.name)).not.toContain('hazardReshape:offer');
+  });
+
+  it('isn’t offered to an account on its way out', async () => {
+    mine();
+    fakes.queries.set('profiles:current', {
+      _id: 'u1',
+      status: 'active',
+      deletionRequestedAt: now,
+      displayName: 'Sarah',
+    });
+    renderPanel();
+    await screen.findByRole('dialog');
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it('a ridge with crossings marked on it says they go with it', async () => {
+    mine({ type: 'pressure_ridge' });
+    fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 1 });
+    const { unmount } = renderPanel();
+    const press = async () =>
+      userEvent.click(await screen.findByRole('button', { name: 'Take this hazard back' }));
+    await press();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Use this if you marked it by mistake. The crossing you marked on it comes off the map with it.',
+    );
+    unmount();
+    fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 3 });
+    renderPanel();
+    await press();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'The crossings you marked on it come off the map with it.',
+    );
+  });
+});
+
+describe('a ridge another skater marked a crossing on', () => {
+  it('says why it stays, where the button would be', async () => {
+    seed({ type: 'pressure_ridge' });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'crossed' });
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Another skater marked where they got across it, so it stays on the map.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
+  });
+});
+
+describe('a crossing whose ridge is off the map (D546)', () => {
+  it('says so, says it’s no word on the ice, and takes no answers', async () => {
+    seed({ type: 'ridge_crossing', expired: true, ridgeGone: true });
+    renderPanel();
+    expect(await screen.findByText('Off the map')).toBeInTheDocument();
+    expect(screen.queryByText('Aged off the map')).toBeNull();
+    expect(
+      screen.getByText(/That doesn’t mean there’s nothing there now, or that anyone can still/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Been through here?' })).toBeNull();
   });
 });
 

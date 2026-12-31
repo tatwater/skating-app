@@ -68,7 +68,7 @@ export function stalenessCaveat(type: HazardType): string {
     case 'thawed_rotten':
       return 'Cold since then does not fix this. A thawed sheet grows a hard skin overnight and gives way as it warms.';
     case 'ridge_crossing':
-      return 'Crossings change hour to hour — this may no longer be passable.';
+      return 'Crossings change hour to hour. Someone got across when this was seen, which says nothing about now.';
     case 'wet_crack':
       return 'Working cracks reopen and close daily; may be wider or refrozen.';
     case 'drilled_hole':
@@ -87,12 +87,15 @@ export function stalenessCaveat(type: HazardType): string {
   }
 }
 
-/** The three-tier confirm control's button labels, relabeled for the passage marker (research §4). */
+/**
+ * The three-tier confirm control's button labels, relabeled for the passage marker (research §4). Its first
+ * is what the person did, never what the ridge lets anyone do (D3).
+ */
 export function verdictLabel(verdict: HazardVerdict, type: HazardType): string {
   if (isPassageMarker(type)) {
     switch (verdict) {
       case 'still_there':
-        return 'Still crossable';
+        return 'I got across here';
       case 'healing_unsafe':
         return 'Crossing looks dicey now';
       case 'fully_healed':
@@ -129,7 +132,7 @@ export function verdictHelp(verdict: HazardVerdict, type: HazardType): string {
   if (isPassageMarker(type)) {
     switch (verdict) {
       case 'still_there':
-        return 'You got across here. Ridges change hour to hour — check it yourself before you rely on it.';
+        return 'Only if you crossed at this spot yourself. It says that you did and when. Ridges change hour to hour, so it never says anyone still can.';
       case 'healing_unsafe':
         return 'The crossing has gotten worse. The marker stays up, now flagged as dicey.';
       case 'fully_healed':
@@ -281,6 +284,20 @@ export function evidenceClause(
 export function expiredCrossingNote(): string {
   return 'Nobody has reported getting across here in over three days, so this suggested crossing has aged off the map. It is not a report that the ridge has closed — just that nobody has looked. If you cross here, say so and it comes back.';
 }
+
+/**
+ * A crossing off the map: past its time, or because what it was marked on has come off (D546), which says
+ * nothing of the ice either way.
+ */
+export function crossingOffMapNote({ ridgeGone }: { ridgeGone?: boolean }): string {
+  return ridgeGone
+    ? 'What this crossing was marked on has come off the map, so the crossing has too. That doesn’t mean there’s nothing there now, or that anyone can still get across.'
+    : expiredCrossingNote();
+}
+
+/** The same, as the mark beside its name. */
+export const crossingOffMapBadge = ({ ridgeGone }: { ridgeGone?: boolean }): string =>
+  ridgeGone ? 'Off the map' : 'Aged off the map';
 
 /** The on-ice soft prompt for an unconfirmed hazard. Its answer *is* the confirmation (D54). */
 export function confirmRequestPrompt(type: HazardType): string {

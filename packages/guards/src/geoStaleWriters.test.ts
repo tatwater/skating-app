@@ -37,7 +37,7 @@ const CONVEX = resolve(__dirname, '../../convex/convex');
 const NOT_INPUTS: Record<string, string> = {
   'subAreas.ts:insertSubArea': 'a bay outline (`waterBodySubAreas`)',
   'subAreas.ts:rederiveSubArea': 'a bay outline (`waterBodySubAreas`)',
-  'hazards.ts:insertHazard': 'a hazard footprint',
+  'hazardReshape.ts:redraw': 'a hazard footprint, redrawn (D543)',
   'lib/hazardMerge.ts:refreshMergedFootprint': 'a merged hazard’s footprint',
   'bodyFeatures.ts:insertBodyFeature': 'a known feature on a body',
   'bodyFeatures.ts:updateShapeImpl': 'a known feature redrawn (B01-3d)',

@@ -1,0 +1,211 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { type CrossableHazard, onCrossable } from './crossings';
+import { haversineMeters, type LatLng } from './geometry';
+import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
+import type { HazardShape } from './hazardGeometry';
+import {
+  CROSSING_REACH_M,
+  CROSSING_RIDGE_GONE_WORDS,
+  crossingAfter,
+  crossingOnto,
+  RESHAPE_CLOSED,
+  RESHAPE_CLOSED_WORDS,
+  RESHAPE_OVERTAKEN_WORDS,
+  type ReshapeFacts,
+  reshapeClosed,
+  reshapeEnded,
+  reshapeUntil,
+  sameDrawing,
+} from './hazardReshape';
+import { hazardOnWater } from './pinPlacement';
+
+const POSTED = Date.UTC(2027, 0, 16, 17);
+const OPEN: ReshapeFacts = {
+  postedAt: POSTED,
+  offMap: false,
+  accident: false,
+  answered: false,
+  joined: false,
+  moderated: false,
+  crowded: false,
+};
+const FLAGS = ['offMap', 'accident', 'moderated', 'joined', 'answered', 'crowded'] as const;
+const flags = fc.record(
+  Object.fromEntries(FLAGS.map((flag) => [flag, fc.boolean()])) as Record<
+    (typeof FLAGS)[number],
+    fc.Arbitrary<boolean>
+  >,
+);
+
+describe('how long a hazard’s drawing can change', () => {
+  it('a day, and not a moment past it', () => {
+    expect(HAZARD_RESHAPE_WINDOW_H).toBe(24);
+    expect(reshapeUntil(POSTED)).toBe(POSTED + hoursToMs(24));
+    expect(reshapeClosed(OPEN, POSTED)).toBeNull();
+    expect(reshapeClosed(OPEN, reshapeUntil(POSTED) - 1)).toBeNull();
+    expect(reshapeClosed(OPEN, reshapeUntil(POSTED))).toBe('time');
+  });
+
+  it('any one reason is enough, whatever else is so', () => {
+    fc.assert(
+      fc.property(flags, fc.integer({ min: 0, max: 72 * 3_600_000 }), (facts, after) => {
+        const why = reshapeClosed({ ...OPEN, ...facts }, POSTED + after);
+        const anything = FLAGS.some((flag) => facts[flag]) || after >= hoursToMs(24);
+        expect(why !== null).toBe(anything);
+      }),
+    );
+  });
+
+  it('once closed, waiting never opens it', () => {
+    fc.assert(
+      fc.property(flags, fc.nat(1e9), fc.nat(1e9), (facts, after, later) => {
+        const all = { ...OPEN, ...facts };
+        if (reshapeClosed(all, POSTED + after) === null) return;
+        expect(reshapeClosed(all, POSTED + after + later)).not.toBeNull();
+      }),
+    );
+  });
+
+  it('a clock that can’t be read is no time left', () => {
+    expect(reshapeClosed(OPEN, Number.NaN)).toBe('time');
+    expect(reshapeClosed({ ...OPEN, postedAt: Number.NaN }, POSTED)).toBe('time');
+  });
+
+  it('every reason has one line, which says nothing of the ice or of who', () => {
+    expect(Object.keys(RESHAPE_CLOSED_WORDS).sort()).toEqual([...RESHAPE_CLOSED].sort());
+    expect(RESHAPE_CLOSED_WORDS.time).toContain('more than a day');
+    for (const words of [
+      ...Object.values(RESHAPE_CLOSED_WORDS),
+      RESHAPE_OVERTAKEN_WORDS,
+      CROSSING_RIDGE_GONE_WORDS,
+    ])
+      expect(words).not.toMatch(/safe|skateable|good to go|all clear|D\d|§/i);
+  });
+
+  it('knows a no about the hazard from any other', () => {
+    expect(reshapeEnded({ data: { code: 'reshape_closed', message: 'No' } })).toBe(true);
+    expect(reshapeEnded({ data: { code: 'reshape_overtaken', message: 'No' } })).toBe(true);
+    for (const other of [
+      { data: { code: 'rate_limited' } },
+      { data: 'That’s off the lake' },
+      new Error('offline'),
+      null,
+      undefined,
+    ])
+      expect(reshapeEnded(other)).toBe(false);
+  });
+});
+
+const ORIGIN: LatLng = { lat: 43.6, lng: -72.1 };
+const at = (east: number, north: number): LatLng => ({
+  lat: ORIGIN.lat + north / 111_195,
+  lng: ORIGIN.lng + east / (111_195 * Math.cos((ORIGIN.lat * Math.PI) / 180)),
+});
+const pos = (east: number, north: number) => [at(east, north).lng, at(east, north).lat];
+const line = (...points: [number, number][]): HazardShape => ({
+  geometryKind: 'line',
+  geometry: { type: 'LineString', coordinates: points.map(([e, n]) => pos(e, n)) },
+});
+const ridge = (shape: HazardShape, id = 'r'): CrossableHazard => ({
+  id,
+  type: 'pressure_ridge',
+  shape: shape as CrossableHazard['shape'],
+});
+
+describe('a crossing whose ridge was redrawn', () => {
+  it('goes to the nearest place on it, and nowhere if it went too far off', () => {
+    const moved = ridge(line([0, 60], [400, 60]));
+    const on = crossingOnto(at(200, 0), [moved])?.at as LatLng;
+    expect(haversineMeters(on, at(200, 60))).toBeLessThan(0.5);
+    expect(crossingOnto(at(200, 0), [ridge(line([0, 101], [400, 101]))])).toBeNull();
+  });
+
+  it('of a ridge drawn as several, is on whichever it stands nearest, and the first where they’re one', () => {
+    const drawn = [ridge(line([0, 0], [1000, 0]), 'first'), ridge(line([0, 3], [1200, 3]), 'next')];
+    expect(crossingOnto(at(1190, 0), drawn)?.id).toBe('next');
+    expect(crossingOnto(at(500, 0), drawn)?.id).toBe('first');
+    expect(crossingOnto(at(500, 0), [drawn[0], { ...drawn[0], id: 'twin' }] as never)?.id).toBe(
+      'first',
+    );
+    expect(crossingOnto(at(1190, 0), drawn.slice(0, 1))).toBeNull();
+  });
+
+  it('never goes on something nobody crosses', () => {
+    const shape = line([0, 0], [400, 0]) as never;
+    expect(crossingOnto(at(200, 0), [{ id: 'w', type: 'open_water', shape }])).toBeNull();
+  });
+
+  it('is never put further off than reach, and always on the line', () => {
+    const meters = fc.double({ min: -300, max: 300, noNaN: true });
+    fc.assert(
+      fc.property(fc.array(fc.tuple(meters, meters), { minLength: 2, maxLength: 6 }), (points) => {
+        const drawn = ridge(line(...points));
+        const mark = at(0, 0);
+        const on = crossingOnto(mark, [drawn])?.at;
+        if (on === undefined) return;
+        expect(haversineMeters(mark, on)).toBeLessThanOrEqual(CROSSING_REACH_M);
+        expect(onCrossable(on, [drawn], 0.5)).not.toBeNull();
+      }),
+    );
+  });
+});
+
+describe('what a crossing does when its ridge is redrawn', () => {
+  const type = 'pressure_ridge' as const;
+  const mark = { ...at(200, 0), radiusMeters: 8 };
+  /** Open water 1 km around, south of a shore this many meters up. */
+  const waterBelow = (north: number) => ({
+    type: 'Polygon' as const,
+    coordinates: [
+      [pos(-1000, -1000), pos(1000, -1000), pos(1000, north), pos(-1000, north), pos(-1000, -1000)],
+    ],
+  });
+
+  it('stays, goes along, or comes off with the reason why', () => {
+    const goes = (north: number, shore: number) =>
+      crossingAfter(mark, { type, shape: line([0, north], [400, north]) }, waterBelow(shore));
+    expect(goes(0, 500)).toEqual({ how: 'stays' });
+    expect(goes(60, 500)).toMatchObject({ how: 'along', shape: { radiusMeters: 8 } });
+    expect(goes(150, 500)).toEqual({ how: 'off', why: 'far' });
+    expect(goes(60, 40)).toEqual({ how: 'off', why: 'ashore' });
+    // A few steps up the bank it's still the water's: its middle comes to the shore, as any mark's does.
+    const held = goes(60, 55);
+    if (held.how !== 'along') throw new Error(held.how);
+    const [lng, lat] = held.shape.geometry.coordinates as [number, number];
+    expect(haversineMeters({ lat, lng }, at(200, 55))).toBeLessThan(1);
+  });
+
+  it('is never said to be on land before the lake’s outline is here', () => {
+    const shape = line([0, 60], [400, 60]);
+    expect(crossingAfter(mark, { type, shape }, null).how).toBe('along');
+  });
+
+  it('never ends up off its lake, or further than reach', () => {
+    const meters = fc.double({ min: -200, max: 200, noNaN: true });
+    fc.assert(
+      fc.property(meters, meters, meters, (a, b, shore) => {
+        const outline = waterBelow(shore);
+        const goes = crossingAfter(mark, { type, shape: line([0, a], [400, b]) }, outline);
+        if (goes.how !== 'along') return;
+        expect(hazardOnWater(goes.shape, outline)).not.toBeNull();
+      }),
+    );
+  });
+});
+
+describe('two drawings', () => {
+  const spot = (east: number, radiusMeters: number): HazardShape => ({
+    geometryKind: 'point_radius',
+    geometry: { type: 'Point', coordinates: pos(east, 0) },
+    radiusMeters,
+  });
+  it('are one only when every position and size is', () => {
+    expect(sameDrawing(spot(0, 10), spot(0, 10))).toBe(true);
+    expect(sameDrawing(spot(0, 10), spot(1, 10))).toBe(false);
+    expect(sameDrawing(spot(0, 10), spot(0, 11))).toBe(false);
+    const drawn = line([0, 0], [9, 9]);
+    expect(sameDrawing(drawn, { ...drawn, bufferMeters: 4 })).toBe(false);
+    expect(sameDrawing(drawn, spot(0, 10))).toBe(false);
+  });
+});

@@ -19,7 +19,7 @@ describe('a hazard’s votes, as cast', () => {
   test('a ridge crossing is relabeled by core', () => {
     const rows = verdictRows({ type: 'ridge_crossing', votes: DISTINCT_VOTES, votesCapped: false });
     expect(rows?.map((r) => r.label)).toEqual([
-      'Still crossable',
+      'I got across here',
       'Crossing looks dicey now',
       'Ridge closed / healed',
       'No crossing here',

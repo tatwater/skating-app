@@ -20,12 +20,10 @@ import {
 } from '@skating/core';
 import {
   type ComponentProps,
-  type MouseEvent,
   type ReactNode,
   type Ref,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -56,13 +54,7 @@ import {
   stepOf,
   whereLine,
 } from './hazardFlowModel';
-
-/**
- * How long after Post takes Done's place on a phone, or the nudge's answers take Post's, a finger has to
- * land to press one: past the second half of a double tap, short of a person reading it and pressing on
- * purpose.
- */
-export const POST_SETTLE_MS = 600;
+import { useMeantPress } from './useMeantPress';
 
 /** A row or a chip a finger can land on; a mouse keeps the board's own height. */
 const TOUCH_ROW = 'pointer-coarse:min-h-11';
@@ -163,24 +155,10 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   // the top of it, and the drawing's own buttons take the foot from two that can't be pressed yet.
   const drawing =
     phone && placing && (draft.drawKind === 'line' || draft.drawKind === 'area') && nudge === null;
-  // Post comes up right where Done was, already lit, and the nudge's answers right where Post was: the
-  // second half of a double tap on the one is no answer to the other. The press is ignored rather than
-  // the button disabled, so it can still be reached. What counts is when the finger landed, not when a busy page got around to the press, and when it
-  // could be seen, not when it was asked for: until it's drawn, no finger was meant for it.
+  // Post comes up right where Done was, already lit, and the nudge's answers right where Post was.
   const asking = nudge !== null;
   const inFoot = drawing ? 'drawing' : asking ? 'asking' : 'post';
-  const footShownAt = useRef(Number.NEGATIVE_INFINITY);
-  const landedAt = useRef<number | null>(null);
-  const wasInFoot = useRef(inFoot);
-  useLayoutEffect(() => {
-    const swapped = wasInFoot.current !== inFoot && inFoot !== 'drawing';
-    wasInFoot.current = inFoot;
-    if (!swapped) return;
-    footShownAt.current = Number.POSITIVE_INFINITY;
-    requestAnimationFrame(() => {
-      footShownAt.current = performance.now();
-    });
-  }, [inFoot]);
+  const meant = useMeantPress(inFoot, inFoot !== 'drawing');
   // The question takes the focus as it's asked, so it's heard and its answers are the next Tab; gone
   // back from, Post has it again.
   const question = useRef<HTMLFieldSetElement>(null);
@@ -192,27 +170,6 @@ export function HazardFlowView(props: HazardFlowViewProps) {
       foot.current?.querySelector<HTMLElement>('[data-attr="hazard-post"]')?.focus();
     goingBack.current = false;
   }, [asking]);
-  useEffect(() => {
-    // Anywhere on the page: the finger may have come down on Done, before Post was there.
-    const land = (event: PointerEvent) => {
-      landedAt.current = event.timeStamp;
-    };
-    // Each press answers for itself: after its click, the next with no finger seen goes by its own time.
-    const lift = () => {
-      landedAt.current = null;
-    };
-    window.addEventListener('pointerdown', land, true);
-    window.addEventListener('click', lift);
-    return () => {
-      window.removeEventListener('pointerdown', land, true);
-      window.removeEventListener('click', lift);
-    };
-  }, []);
-  const meant = (act: () => void) => (event: MouseEvent) => {
-    // A key or a screen reader's press has no finger behind it, and is always meant.
-    const pressed = event.detail === 0 ? null : (landedAt.current ?? event.timeStamp);
-    if (pressed === null || pressed >= footShownAt.current + POST_SETTLE_MS) act();
-  };
   const where = useRef<HTMLElement>(null);
   useEffect(() => {
     if (phone && placing) where.current?.scrollIntoView?.({ block: 'start' });
@@ -551,7 +508,7 @@ function TypePicker({ onChoose }: { onChoose: (type: HazardType) => void }) {
             onClick={() => onChoose(type)}
           >
             {HAZARD_TYPE_LABELS[type]}
-            <small className="text-assist text-fg3">A place you got across — not a danger</small>
+            <small className="text-assist text-fg3">Where you got across, not a warning</small>
           </button>
         ))}
       </div>
@@ -559,8 +516,14 @@ function TypePicker({ onChoose }: { onChoose: (type: HazardType) => void }) {
   );
 }
 
+/** The drawing's own buttons, and what they're drawn from. */
+export type DrawingButtonsProps = Pick<
+  HazardFlowViewProps,
+  'draft' | 'undoable' | 'redoable' | 'onUndo' | 'onRedo' | 'onStopPlacing'
+>;
+
 /** Where is it (3.2–3.6): the draw chips, what's placed, and the controls of the current mode. */
-function WhereBody({
+export function WhereBody({
   draft,
   offLake,
   bay,
@@ -570,10 +533,14 @@ function WhereBody({
   onFlipShore,
   drawingInFoot,
   ...rest
-}: HazardFlowViewProps & {
-  /** The foot has Undo and Done (a phone, drawing). */
-  drawingInFoot: boolean;
-}) {
+}: DrawingButtonsProps &
+  Pick<
+    HazardFlowViewProps,
+    'offLake' | 'bay' | 'crossed' | 'container' | 'onChooseDrawKind' | 'onFlipShore'
+  > & {
+    /** The foot has Undo and Done (a phone, drawing). */
+    drawingInFoot: boolean;
+  }) {
   const kinds = drawKindsFor(draft.hazardType);
   const replace = replaceLabel(draft);
   const adjust = adjustLine(draft);
@@ -661,17 +628,14 @@ function WhereBody({
  * What anything is drawn with: a step back, a step forward, and *Done* while a line or an area is still
  * taking points. The steps stay once it's drawn, for as long as there's one to take.
  */
-function DrawingButtons({
+export function DrawingButtons({
   draft,
   undoable,
   redoable,
   onUndo,
   onRedo,
   onStopPlacing,
-}: Pick<
-  HazardFlowViewProps,
-  'draft' | 'undoable' | 'redoable' | 'onUndo' | 'onRedo' | 'onStopPlacing'
->) {
+}: DrawingButtonsProps) {
   const drawing = draft.placing && (draft.drawKind === 'line' || draft.drawKind === 'area');
   if (!drawing && !undoable && !redoable) return null;
   return (
@@ -741,7 +705,8 @@ export function AnswerChip({
   );
 }
 
-function SizeQuestion({
+/** How big (3.7): a step down, what it comes to, a step up. */
+export function SizeQuestion({
   draft,
   placed,
   dim,

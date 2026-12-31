@@ -11,6 +11,7 @@ import { FlagDialogView } from './FlagDialog';
 import { CardHead, InsetCard, PanelColumn } from './InsetCard';
 import { OwnActions } from './OwnActions';
 import { StoryRouter } from './storyRouter';
+import { TakeBackHazardView } from './TakeBackHazard';
 
 /**
  * Every question a card asks — flag, delete, cancel, "Why it matters" — with the map beside it. The
@@ -74,6 +75,10 @@ const QUESTIONS = {
   deleteReport: { press: 'Delete', foot: <OwnActions reportId="r1" /> },
   cancelBounty: { press: 'Cancel bounty', foot: <CancelBounty bountyId="b1" /> },
   deleteComment: { press: 'Delete', body: <DeleteComment onDelete={async () => {}} /> },
+  takeBack: {
+    press: 'Take this hazard back',
+    body: <TakeBackHazardView crossings={1} onTakeBack={async () => 'answered'} />,
+  },
   thinIce: {
     press: 'Why it matters',
     body: <ThinIceBanner thin={{ underTwo: true, throughout: true, found: '1.5″' }} />,
@@ -145,9 +150,11 @@ export const FlagReport: Story = question('flag');
 export const DeleteReport: Story = question('deleteReport');
 export const CancelABounty: Story = question('cancelBounty');
 export const DeleteAComment: Story = question('deleteComment');
+export const TakeBackARidge: Story = question('takeBack');
 export const ThinIceWhy: Story = question('thinIce');
 export const FlagOnASmallPhone: Story = question('flag', [320, 568]);
 export const DeleteOnAPhone: Story = question('deleteReport', [390, 844]);
 export const CancelOnAPhone: Story = question('cancelBounty', [390, 844]);
 export const DeleteCommentOnAPhone: Story = question('deleteComment', [390, 844]);
 export const ThinIceOnAPhone: Story = question('thinIce', [390, 844]);
+export const TakeBackARidgeOnAPhone: Story = question('takeBack', [390, 844]);

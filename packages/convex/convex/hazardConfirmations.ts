@@ -19,6 +19,7 @@
  */
 
 import {
+  CROSSING_NO_ANSWER_WORDS,
   DEFAULT_REMOVAL_THRESHOLD,
   deriveHazardLifecycle,
   HAZARD_CORROBORATION_MIN_CONFIRMS,
@@ -35,6 +36,7 @@ import { clusterScopeFor, loadVisibleHazard, poolConsensus } from './hazards';
 import { requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
+import { ridgeGone } from './lib/crossingTies';
 import { HAZARD_CONFIRM_VERDICTS, HAZARD_CONFIRM_VIA } from './lib/enums';
 import { answerKeys, hazardVotes, lastSawIt, redateVote } from './lib/hazardVotes';
 import { assertKeyLength } from './lib/idempotencyKeys';
@@ -88,6 +90,10 @@ export const confirm = mutation({
 
     let hazard = await loadVisibleHazard(ctx, hazardId);
     if (!hazard) throw new ConvexError('Hazard not found');
+    // Off the map with its ridge (D546), it takes no answers, one that waited for a signal included: its
+    // clock would move on, and its author hear of it, for a place nobody is shown. One only past its own
+    // time still does: somebody getting across is what brings it back.
+    if (await ridgeGone(ctx, hazard)) throw new ConvexError(CROSSING_NO_ANSWER_WORDS);
     // **Everything below uses the resolved id, not the argument.** `loadVisibleHazard` follows the
     // merge chain (D80), so a vote arriving from a stale deep link — an on-ice notification sent
     // before the merge, a drawer left open — has to land on the pin that is actually carrying the

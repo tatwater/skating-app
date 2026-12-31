@@ -50,6 +50,23 @@ describe('a mark for where somebody got across', () => {
     expect(onCrossable(at(200, 16), [], 15)).toBeNull();
   });
 
+  it('anywhere on one drawn wide goes on its line, however near the press has to be', () => {
+    const wide = { ...ridge, id: 'wide', shape: { ...ridge.shape, bufferMeters: 30 } };
+    near(onCrossable(at(200, 29), [wide], 5)?.at, at(200, 0));
+    expect(onCrossable(at(200, 31), [wide], 5)).toBeNull();
+    // The nearer of two is still the one, though the other is wider.
+    const thin = {
+      ...ridge,
+      id: 'thin',
+      shape: {
+        ...ridge.shape,
+        geometry: { type: 'LineString' as const, coordinates: [pos(0, 25), pos(400, 25)] },
+      },
+    };
+    expect(onCrossable(at(200, 21), [wide, thin], 5)?.id).toBe('thin');
+    expect(onCrossable(at(200, 21), [thin, wide], 5)?.id).toBe('thin');
+  });
+
   it('on one drawn as an area or a spot stays there, and beside it goes to its edge', () => {
     expect(onCrossable(at(50, 50), [square], 0)).toMatchObject({ at: at(50, 50), id: 'heave' });
     near(onCrossable(at(110, 50), [square], 15)?.at, at(100, 50));
