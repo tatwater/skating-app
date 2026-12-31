@@ -220,6 +220,7 @@ export function FilterColumn({
         step={units === 'metric' ? 1 : 0.5}
         placeholder="—"
         value={thickness}
+        decimalComma
         data-attr="latest-filter-thickness"
         // On commit (blur, Enter, a step key), not per keystroke: every change is a saved write.
         onValueCommitted={(typed) => set('thicknessFloorCm', thicknessFloorCmOf(typed, units))}

@@ -20,9 +20,9 @@ import { cmToInches, inchesToCm, roundTo, type Units } from './units';
  *
  * It reads only what can be meant one way. Anything else is `unread` rather than guessed at, since a
  * thickness that came out different from the one typed is worse than none (D3): `11/2` is as likely a
- * dropped space as five and a half, `4-3` is a slip in one end or the other, `3,5` could be either,
- * and an exponent or a sign is a slip. More than three figures before the point isn't lake ice in
- * inches or in centimeters.
+ * dropped space as five and a half, `4-3` is a slip in one end or the other, and an exponent or a sign
+ * is a slip. `3,5` is 3.5, and said back; `3, 5` is a list, and `3,125` is either of two numbers a thousand
+ * times apart. More than three figures before the point isn't lake ice in inches or in centimeters.
  */
 export type ThicknessEntry =
   | { kind: 'empty' }

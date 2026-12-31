@@ -523,14 +523,14 @@ export const promiseNudge = (phrase: string): string =>
   `“${phrase}” can sound like a promise. If you can, say what you measured and where. You can post it either way.`;
 
 /**
- * A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`. Never the
- * end of one with a decimal comma: `12,5 cm` is not 5.
+ * A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`,
+ * and `1,5"` with a decimal comma. Never the end of a longer one: `12,5 cm` is not 5, nor is `3,4,5 cm`.
  */
 const INCHES =
-  /(?<![\d.,/-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?|(\d{0,2}(?:\.\d+)?))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
-/** The same in centimeters, which nobody writes in fractions: `4 cm`, `3.5-5 centimeters`. */
+  /(?<![\d.,/-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:[.,]\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:[.,]\d+)?|(\d{1,2}(?:[.,]\d+)?|\.\d+))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
+/** The same in centimeters, which nobody writes in fractions: `4 cm`, `3.5-5 centimeters`, `3,5 cm`. */
 const CENTIMETERS =
-  /(?<![\d.,/-])(\d{1,2}(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?)?\s*-?\s*(?:cms?|centimet(?:er|re)s?)\b/gi;
+  /(?<![\d.,/-])(\d{1,2}(?:[.,]\d+)?)(?:\s*(?:-|–|to)\s*\d{1,2}(?:[.,]\d+)?)?\s*-?\s*(?:cms?|centimet(?:er|re)s?)\b/gi;
 /** Snow, on either side of the figure: `an inch of snow`, `snow about 1"`. Snow ice is ice. */
 const SNOW_AFTER =
   /^\s*(?:or so\s+)?(?:of\s+)?(?:\w+\s+){0,2}(?:snow|slush|powder|water|crust)\b(?!\s+ice\b)/i;

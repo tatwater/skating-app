@@ -10,7 +10,7 @@
  * ({@link ShownFigure.nudge}).
  */
 
-import { cmToInches, inchesToCm, roundTo, type Units } from './units';
+import { cmToInches, decimalPoint, inchesToCm, roundTo, type Units } from './units';
 
 /** The figure at or under which a report carries the thin-ice warning, in inches. */
 export const THIN_ICE_INCHES = 2;
@@ -163,8 +163,9 @@ const GLYPH = /^(?:(\d{1,3})(?:\s+and\s+|\s*\+\s*|\s*|-))?([¼½¾⅓⅔⅛⅜�
 /** A bare number as it was typed. */
 export interface Figure {
   n: number;
-  /** The same number in its own notation, with nothing in it but the number: `3-1/2` is `3 1/2`. */
+  /** The same number in its own notation, with nothing in it but the number: `3-1/2` is `3 1/2`, `3,5` is `3.5`. */
   text: string;
+  /** A plain number, that no one could take for another. */
   decimal: boolean;
 }
 
@@ -173,12 +174,13 @@ const wholeText = (whole: string | undefined) => (Number(whole ?? 0) || '').toSt
 
 /** The bare number in the text, or `null` when it isn't one. */
 export function readFigure(text: string): Figure | null {
-  if (DECIMAL.test(text)) {
-    const [whole = '', part = ''] = text.split('.');
+  const pointed = decimalPoint(text);
+  if (pointed !== null && DECIMAL.test(pointed)) {
+    const [whole = '', part = ''] = pointed.split('.');
     return {
-      n: Number(text),
+      n: Number(pointed),
       text: `${Number(whole)}${part === '' ? '' : `.${part}`}`,
-      decimal: true,
+      decimal: part === '' || pointed === text,
     };
   }
   // Nobody writes a half as zero and a half: `0-1/2` is nothing to a half.

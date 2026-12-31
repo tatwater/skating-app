@@ -4,6 +4,7 @@ import {
   aboutLength,
   cmToInches,
   cToF,
+  decimalPoint,
   formatArea,
   formatAreaAcres,
   formatDepth,
@@ -298,6 +299,26 @@ describe('a number typed in a box', () => {
     ]);
     for (const none of ['', ' ', '-', ',', '.', 'x', '1,2,3', '3-4', '1e999'])
       expect(numberTyped(none)).toBeNull();
+  });
+
+  it('doesn’t guess whether 1,000 is a thousand or one', () => {
+    for (const none of ['1,000', '-1,000', '12,125', '1,000,000', '1,000.5', '1.000,5', '3, 5'])
+      expect(numberTyped(none)).toBeNull();
+    expect(numberTyped('0,125')).toBe(0.125);
+    expect(numberTyped(',125')).toBe(0.125);
+    expect(decimalPoint('1,000')).toBeNull();
+    expect(decimalPoint('3, 5')).toBe('3, 5');
+  });
+
+  it('reads any number the same with a comma as with a point, or not at all', () => {
+    const digits = fc.stringMatching(/^\d{0,5}$/);
+    fc.assert(
+      fc.property(fc.constantFrom('', '-'), digits, digits, (sign, whole, part) => {
+        const comma = numberTyped(`${sign}${whole},${part}`);
+        if (part.length === 3 && Number(whole) !== 0) expect(comma).toBeNull();
+        else expect(comma).toBe(numberTyped(`${sign}${whole}.${part}`));
+      }),
+    );
   });
 });
 

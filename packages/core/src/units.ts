@@ -221,15 +221,23 @@ export const shownArea = (
 ): number => roundTo(units === 'metric' ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm), decimals);
 
 /**
- * A plain number typed in a box, or `null`. A decimal comma is a point here: a phone set to a region that
- * writes one may offer no other. (A thickness box is stricter, since `3,5` there could be a range.)
+ * A number written with a comma, with a point in it instead: a phone set to a region that writes `3,5` may
+ * offer nothing else. `null` for `1,000`, with three figures after the comma and a number before it: that is
+ * a thousand to one person and one to another, so nobody guesses. `0,125` can only be the one. Text that
+ * isn't a number with one comma comes back as it is, a list (`3, 5`) and `1,2,3` included.
  */
+export function decimalPoint(text: string): string | null {
+  const [, sign, whole, part] = /^(-?)(\d*),(\d*)$/.exec(text) ?? [];
+  if (whole === undefined || part === undefined) return text;
+  return part.length === 3 && Number(whole) !== 0 ? null : `${sign}${whole}.${part}`;
+}
+
+/** A plain number typed in a box, or `null`. A decimal comma is a point here ({@link decimalPoint}). */
 export function numberTyped(text: string): number | null {
-  const typed = text
-    .trim()
-    .replace(/^[−–]/, '-')
-    .replace(/^(-?\d*),(\d*)$/, '$1.$2');
-  return /\d/.test(typed) && Number.isFinite(Number(typed)) ? Number(typed) : null;
+  const typed = decimalPoint(text.trim().replace(/^[−–]/, '-'));
+  return typed !== null && /\d/.test(typed) && Number.isFinite(Number(typed))
+    ? Number(typed)
+    : null;
 }
 
 export const TEMPERATURE_UNIT: Record<Units, string> = { us: '°F', metric: '°C' };
