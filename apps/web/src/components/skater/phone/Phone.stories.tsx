@@ -524,6 +524,11 @@ export const Search: Story = {
     await expect(getComputedStyle(input).fontSize).toBe('16px');
     const rows = panel.querySelectorAll<HTMLElement>('[data-slot="global-search-row"]');
     await expect(must(rows[0]).getBoundingClientRect().height).toBe(56);
+    // A lake says where it is and how big; what it is waits for a plate with room.
+    await expect(s.getByText(/^Enfield and Lebanon, NH · 1,143 acres/)).toBeVisible();
+    await expect(
+      must(panel.querySelector<HTMLElement>('[data-slot="global-search-sub-wide"]')),
+    ).not.toBeVisible();
     await userEvent.keyboard('{ArrowDown}');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(picked).toHaveBeenCalled());

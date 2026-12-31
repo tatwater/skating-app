@@ -303,6 +303,10 @@ export function ResultRow({
           )}
         >
           {row.sub}
+          {row.subWide !== undefined && (
+            // What the lake is, for the plate with room: the phone's list hides it.
+            <span data-slot="global-search-sub-wide"> · {row.subWide}</span>
+          )}
         </span>
       </span>
       {row.meta !== undefined && (

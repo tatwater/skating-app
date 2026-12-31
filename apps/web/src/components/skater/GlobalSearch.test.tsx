@@ -107,9 +107,11 @@ describe('GlobalSearch', () => {
     render(<GlobalSearch />);
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ma' } });
     await screen.findByText('Bays');
+    // Asked for each lake's towns and counties, which its row says.
     expect(fakes.calls.find((c) => c.name === 'waterBodies:searchByName')?.args).toEqual({
       query: 'ma',
       limit: 6,
+      towns: true,
     });
     expect(fakes.calls.find((c) => c.name === 'reports:recentCardsForBodies')?.args).toEqual({
       waterBodyIds: ['w1'],
@@ -355,6 +357,9 @@ describe('GlobalSearch', () => {
         name: 'Mascoma Lake',
         type: 'reservoir',
         states: ['NH'],
+        towns: ['Enfield', 'Lebanon'],
+        counties: ['Grafton County'],
+        surfaceAreaSqM: 1143 * 4046.8564224,
       },
       {
         kind: 'sub_area',
@@ -376,6 +381,11 @@ describe('GlobalSearch', () => {
     await screen.findByText('Recent');
     expect(screen.getByText('Mascoma North')).toBeInTheDocument();
     expect(screen.getByText('@placasse')).toBeInTheDocument();
+    // A recent lake reads as its search hit did: where it is, how big, and what it is apart.
+    const sub = screen.getByText(/^Enfield and Lebanon, NH · 1,143 acres/);
+    expect(sub.querySelector('[data-slot="global-search-sub-wide"]')).toHaveTextContent(
+      '· Reservoir',
+    );
     // One call for every pick; a bay goes by its own sub-area id.
     expect(fakes.calls.filter((c) => c.name === 'search:resolveRecents')[0]?.args).toEqual({
       picks: [
@@ -537,6 +547,9 @@ describe('recentArgs and resolvePicks', () => {
         name: 'Mascoma Lake',
         type: 'reservoir',
         states: [],
+        towns: ['Enfield'],
+        counties: ['Grafton County'],
+        surfaceAreaSqM: 40_000,
         inactive: true,
         outline,
       },
@@ -570,6 +583,9 @@ describe('recentArgs and resolvePicks', () => {
       name: 'Mascoma Lake',
       type: 'reservoir',
       states: [],
+      towns: ['Enfield'],
+      counties: ['Grafton County'],
+      surfaceAreaSqM: 40_000,
       inactive: true,
       outline,
     });

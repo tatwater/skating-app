@@ -2,6 +2,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { PLACES_RULE } from './lib/bodyGeo';
 import schema from './schema';
 import { RECENTS_MAX } from './search';
 
@@ -130,8 +131,12 @@ describe('search.resolveRecents (B03 §11)', () => {
       name: 'Mascoma Lake',
       type: 'lakePond',
       states: ['NH'],
+      // Its places aren't worked out, and its area was never measured.
+      towns: [],
+      counties: [],
       outline: { bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 } },
     });
+    expect(rows[1]).not.toHaveProperty('surfaceAreaSqM');
     expect(rows[1] && 'outline' in rows[1] && rows[1].outline?.rings[0]?.length).toBeGreaterThan(3);
     expect(rows[2]).toMatchObject({
       kind: 'sub_area',
@@ -154,6 +159,28 @@ describe('search.resolveRecents (B03 §11)', () => {
     });
     expect(rows[0]).toMatchObject({ waterBodyId: survivor, name: 'Survivor' });
     expect(rows[1]).toMatchObject({ name: 'Sleepy', inactive: true });
+  });
+
+  test('a lake says where it is and how big, as its search hit does', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedBody(t, 'Long Pond', { surfaceAreaSqM: 2_893_000 });
+    await t.run((ctx) =>
+      ctx.db.insert('bodyGeoFacts', {
+        waterBodyId: lake,
+        computedAt: NOW,
+        placesRule: PLACES_RULE,
+        towns: ['Lincoln'],
+        counties: ['Penobscot County'],
+      }),
+    );
+    const rows = await t.withIdentity(READER).query(api.search.resolveRecents, {
+      picks: [{ kind: 'water_body', id: lake }],
+    });
+    expect(rows[0]).toMatchObject({
+      towns: ['Lincoln'],
+      counties: ['Penobscot County'],
+      surfaceAreaSqM: 2_893_000,
+    });
   });
 
   test('anything that no longer resolves is null in its place', async () => {

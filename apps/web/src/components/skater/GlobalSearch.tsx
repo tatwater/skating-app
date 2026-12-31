@@ -114,6 +114,9 @@ export function resolvePicks(
         name: row.name,
         type: row.type,
         states: row.states,
+        towns: row.towns,
+        counties: row.counties,
+        ...(row.surfaceAreaSqM !== undefined ? { surfaceAreaSqM: row.surfaceAreaSqM } : {}),
         ...(row.inactive ? { inactive: true } : {}),
         ...(row.outline ? { outline: row.outline } : {}),
       });
@@ -158,7 +161,8 @@ export function GlobalSearch({
 
   const water = useQuery(
     api.waterBodies.searchByName,
-    term ? { query: term, limit: MAX_SEARCH_ROWS } : 'skip',
+    // With each lake's towns and counties: they are what tells two of one name apart (D573).
+    term ? { query: term, limit: MAX_SEARCH_ROWS, towns: true } : 'skip',
   );
   const skaters = useQuery(
     api.profiles.searchProfiles,
@@ -182,7 +186,7 @@ export function GlobalSearch({
   const now = Date.now();
   const settled = term !== null && water !== undefined && skaters !== undefined;
   const fresh: SearchGroup[] | null = showRecents
-    ? buildRecentGroup(sent, resolvePicks(sent, recentRows), cards ?? [], now)
+    ? buildRecentGroup(sent, resolvePicks(sent, recentRows), cards ?? [], now, undefined, units)
     : settled
       ? buildResultGroups(term, water ?? [], skaters ?? [], cards ?? [], now, undefined, units)
       : null;

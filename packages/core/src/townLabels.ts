@@ -87,34 +87,56 @@ export function townLabel(town: TownLabelInput): string {
   return town.state ? `${townName(town)}, ${town.state}` : townName(town);
 }
 
-/** Where a lake is, in the two halves a line needs: the towns may be cut short, the states never. */
+/** Where a lake is, in the two halves a line needs: the place may be cut short, the states never. */
 export interface LakePlace {
-  /** "Fairlee", "Fairlee and West Fairlee", "Alton and 5 more towns"; `null` when none are known. */
-  towns: string | null;
+  /**
+   * "Fairlee", "Fairlee and West Fairlee", "Kennebec County", "Belknap and Carroll counties"; `null`
+   * when no town or county is known, or the lake is in more counties than a line names.
+   */
+  where: string | null;
   /** "VT", or "NH, VT" on a border; '' when none are known. */
   states: string;
 }
 
 /**
- * Where a lake is, for telling two of one name apart. A lake whose towns aren't on file still has its
- * states.
+ * Where a lake is, for telling two of one name apart: **at most two of anything**. One town or two by
+ * name, the one holding the most shore first; past two, the county or the two counties they are in;
+ * past two counties, the states alone — Lake Champlain is "NY, VT", not fifty towns. A lake whose
+ * towns aren't on file says its county the same way, and one with neither still has its states.
+ *
+ * Three or more towns with no county on file keep the first and count the rest ("Alton and 3 more
+ * towns"): a county is never guessed.
  */
-export function lakePlace(towns: readonly string[], states: readonly string[]): LakePlace {
+export function lakePlace(
+  towns: readonly string[],
+  states: readonly string[],
+  counties: readonly string[] = [],
+): LakePlace {
+  return { where: placeWords(towns, counties), states: states.join(', ') };
+}
+
+function placeWords(towns: readonly string[], counties: readonly string[]): string | null {
   const [first, second] = towns;
-  return {
-    towns:
-      first === undefined
-        ? null
-        : second === undefined
-          ? first
-          : towns.length === 2
-            ? `${first} and ${second}`
-            : `${first} and ${towns.length - 1} more towns`,
-    states: states.join(', '),
-  };
+  if (first !== undefined && towns.length <= 2) {
+    return second === undefined ? first : `${first} and ${second}`;
+  }
+  if (counties.length === 0) {
+    return first === undefined ? null : `${first} and ${towns.length - 1} more towns`;
+  }
+  return counties.length <= 2 ? countyWords(counties) : null;
+}
+
+/** "Kennebec County"; "Belknap and Carroll counties" — or both in full where one isn't a "County". */
+function countyWords(counties: readonly string[]): string {
+  const [first, second] = counties as [string, string | undefined];
+  if (second === undefined) return first;
+  const bare = [first, second].map((name) => /^(.+) County$/.exec(name)?.[1]);
+  return bare[0] !== undefined && bare[1] !== undefined
+    ? `${bare[0]} and ${bare[1]} counties`
+    : `${first} and ${second}`;
 }
 
 /** The place as one line, "Fairlee and West Fairlee, VT"; '' when nothing is known. */
-export function lakePlaceLine({ towns, states }: LakePlace): string {
-  return [towns, states].filter((part) => part !== null && part !== '').join(', ');
+export function lakePlaceLine({ where, states }: LakePlace): string {
+  return [where, states].filter((part) => part !== null && part !== '').join(', ');
 }

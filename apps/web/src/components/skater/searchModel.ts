@@ -1,11 +1,5 @@
 import type { SilhouetteData } from '@skating/core';
-import {
-  INACTIVE_BADGE,
-  lakeAreaWords,
-  type Units,
-  waterBodyClassLabel,
-  waterBodyDisplayName,
-} from '@skating/core';
+import { lakeHitWords, type Units, waterBodyDisplayName } from '@skating/core';
 
 import type { SearchResultKind } from '@/lib/analytics';
 import type { RecentPick } from '@/stores/searchStore';
@@ -32,6 +26,9 @@ export interface WaterHit {
   aliases?: string[];
   type: string;
   states: string[];
+  /** The lake's towns and counties: there when the search was asked for them (`towns: true`). */
+  towns?: string[];
+  counties?: string[];
   inactive?: boolean;
   surfaceAreaSqM?: number;
 }
@@ -60,8 +57,10 @@ export interface SearchRow {
   key: string;
   kind: SearchResultKind;
   name: string;
-  /** What it is: "Reservoir · NH", "In Mascoma Lake", "@mochs". */
+  /** Where or who it is: "Enfield and Lebanon, NH · 1,143 acres", "In Mascoma Lake", "@mochs". */
   sub: string;
+  /** What a lake is ("Reservoir"), said after `sub` by a plate with room: never the phone's. */
+  subWide?: string;
   /** The recent-report line at the row's end ("3 reports today"), when there is one. */
   meta?: string;
   /** Where picking it goes. */
@@ -84,29 +83,11 @@ export interface SearchGroup {
 
 // ── Labels ───────────────────────────────────────────────────────────────────────────────────
 
-/** "Reservoir · NH", or "Inactive · Pond · VT" for a dormant body (the old search box's rule). */
-export function waterSubLine(type: string, states: readonly string[], inactive = false): string {
-  const kind = waterBodyClassLabel(type);
-  const line = states.length > 0 ? `${kind} · ${states.join(', ')}` : kind;
-  return inactive ? `${INACTIVE_BADGE} · ${line}` : line;
-}
-
 function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 }
 
-/** "1,143 acres", or "463 hectares", rounded as the lake header rounds it. */
-export function areaLabel(
-  surfaceAreaSqM: number | undefined,
-  units: Units = 'us',
-): string | undefined {
-  if (surfaceAreaSqM === undefined || !Number.isFinite(surfaceAreaSqM) || surfaceAreaSqM <= 0) {
-    return undefined;
-  }
-  return lakeAreaWords(surfaceAreaSqM, units);
-}
-
-/** A sub-line with an extra fact on the end: "Reservoir · NH · 1,143 acres". */
+/** A sub-line with an extra fact on the end: "@mochs · 14 reports". */
 function withFact(line: string, fact: string | undefined): string {
   return fact ? `${line} · ${fact}` : line;
 }
@@ -188,6 +169,15 @@ export function hrefForPick(pick: RecentPick): string | null {
 
 // ── Rows ─────────────────────────────────────────────────────────────────────────────────────
 
+/** A lake's sub-line, and what it is for the plate with room (`lakeHitWords`, D573). */
+function lakeSubLines(
+  lake: Parameters<typeof lakeHitWords>[0],
+  units: Units,
+): Pick<SearchRow, 'sub' | 'subWide'> {
+  const { sub, kind } = lakeHitWords(lake, units);
+  return { sub, ...(kind !== undefined ? { subWide: kind } : {}) };
+}
+
 export function rowFromWaterHit(
   hit: WaterHit,
   cards: readonly RecentCard[],
@@ -217,10 +207,7 @@ export function rowFromWaterHit(
     key: `water_body:${hit._id}`,
     kind: 'water_body',
     name,
-    sub: withFact(
-      waterSubLine(hit.type, hit.states, hit.inactive),
-      areaLabel(hit.surfaceAreaSqM, units),
-    ),
+    ...lakeSubLines(hit, units),
     ...(meta ? { meta } : {}),
     ...(silhouette ? { silhouette } : {}),
     href: hrefForPick(pick) as string,
@@ -313,6 +300,10 @@ export type ResolvedPick =
       name: string;
       type: string;
       states: string[];
+      /** Where it is and how big, so its row reads as its search hit did. */
+      towns?: string[];
+      counties?: string[];
+      surfaceAreaSqM?: number;
       inactive?: boolean;
       /** The lake's outline at card scale, for a row no recent report brought one to. */
       outline?: Pick<SilhouetteData, 'rings' | 'bbox'>;
@@ -336,6 +327,7 @@ export function buildRecentGroup(
   cards: readonly RecentCard[],
   now: number,
   timeZone?: string,
+  units: Units = 'us',
 ): SearchGroup[] {
   const items: SearchRow[] = [];
   for (const pick of picks.slice(0, MAX_SEARCH_ROWS)) {
@@ -350,7 +342,7 @@ export function buildRecentGroup(
         key: pickKey(pick),
         kind: 'water_body',
         name: waterBodyDisplayName(r.name),
-        sub: waterSubLine(r.type, r.states, r.inactive),
+        ...lakeSubLines(r, units),
         ...(meta ? { meta } : {}),
         ...(silhouette ? { silhouette } : {}),
         href,

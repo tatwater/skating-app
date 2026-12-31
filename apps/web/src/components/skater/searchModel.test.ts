@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  areaLabel,
   bayPickId,
   buildRecentGroup,
   buildResultGroups,
@@ -19,7 +18,6 @@ import {
   rowFromWaterHit,
   splitMatch,
   type WaterHit,
-  waterSubLine,
 } from './searchModel';
 
 const NOW = new Date('2027-01-16T17:00:00Z').getTime(); // Saturday, noon in New York
@@ -50,14 +48,6 @@ const skater = (n: number) => ({
 });
 
 describe('labels', () => {
-  it('writes the kind and the states, and badges a dormant body', () => {
-    expect(waterSubLine('reservoir', ['NH'])).toBe('Reservoir · NH');
-    expect(waterSubLine('lakePond', [])).toBe('Lake or pond');
-    expect(waterSubLine('lakePond', ['VT', 'NH'], true)).toMatch(
-      /^Inactive · Lake or pond · VT, NH$/,
-    );
-  });
-
   it('counts today’s reports, or the latest day’s by weekday, and says nothing for none', () => {
     expect(recentReportsLabel([], NOW, ZONE)).toBeUndefined();
     const today = [
@@ -153,7 +143,9 @@ describe('rows', () => {
     const row = rowFromWaterHit(lake('w1'), cards, NOW, ZONE);
     expect(row).toMatchObject({
       kind: 'water_body',
-      sub: 'Reservoir · NH',
+      // Asked for no places: its state, and what it is for the plate with room.
+      sub: 'NH',
+      subWide: 'Reservoir',
       meta: '2 reports today',
       href: '/water/w1',
     });
@@ -203,15 +195,29 @@ describe('rows', () => {
     expect(rowFromSkater({ ...skater(5), reportCount: 1212 }).sub).toBe('@skater5 · 1,212 reports');
   });
 
-  it('says how big a lake is, in acres', () => {
-    const big = rowFromWaterHit({ ...lake('w2'), surfaceAreaSqM: 1143 * 4046.8564224 }, [], NOW);
-    expect(big.sub).toMatch(/ · 1,143 acres$/);
-    expect(areaLabel(100)).toBe('1 acre');
-    expect(areaLabel(4_625_557, 'metric')).toBe('463 hectares');
-    expect(areaLabel(12_000, 'metric')).toBe('1.2 hectares');
-    expect(areaLabel(undefined)).toBeUndefined();
-    expect(areaLabel(0)).toBeUndefined();
-    expect(areaLabel(Number.NaN)).toBeUndefined();
+  it('says where a lake is and how big, in the units picked, and what it is apart', () => {
+    const hit = {
+      ...lake('w2'),
+      towns: ['Enfield', 'Lebanon'],
+      counties: ['Grafton County'],
+      surfaceAreaSqM: 1143 * 4046.8564224,
+    };
+    expect(rowFromWaterHit(hit, [], NOW)).toMatchObject({
+      sub: 'Enfield and Lebanon, NH · 1,143 acres',
+      subWide: 'Reservoir',
+    });
+    expect(rowFromWaterHit(hit, [], NOW, ZONE, 'metric').sub).toBe(
+      'Enfield and Lebanon, NH · 463 hectares',
+    );
+    expect(rowFromWaterHit({ ...hit, inactive: true }, [], NOW).sub).toBe(
+      'Inactive · Enfield and Lebanon, NH · 1,143 acres',
+    );
+  });
+
+  it('says what a lake is in its one line when nothing else is known', () => {
+    const row = rowFromWaterHit({ ...lake('w3'), states: [] }, [], NOW);
+    expect(row.sub).toBe('Reservoir');
+    expect(row).not.toHaveProperty('subWide');
   });
 });
 
@@ -314,9 +320,35 @@ describe('buildRecentGroup', () => {
       'Mascoma North',
       'Pat Lacasse',
     ]);
+    expect(group?.items[0]).toMatchObject({ sub: 'NH', subWide: 'Reservoir' });
     expect(group?.items[0]?.meta).toBe('1 report today');
     expect(group?.items[1]).toMatchObject({ sub: 'In Mascoma Lake', meta: '1 report today' });
     expect(group?.items[2]).toMatchObject({ sub: '@pl', imageUrl: 'https://x/p.png' });
+  });
+
+  it('says where a recent lake is and how big, as its search hit did', () => {
+    const placed = new Map<string, ResolvedPick>([
+      [
+        'water_body:w1',
+        {
+          kind: 'water_body',
+          name: 'Long Pond',
+          type: 'lakePond',
+          states: ['ME'],
+          towns: ['Belgrade', 'Rome', 'Mount Vernon'],
+          counties: ['Kennebec County'],
+          surfaceAreaSqM: 2552 * 4046.8564224,
+        },
+      ],
+    ]);
+    const pick = [{ kind: 'water_body', id: 'w1' }] as const;
+    expect(buildRecentGroup(pick, placed, [], NOW)[0]?.items[0]).toMatchObject({
+      sub: 'Kennebec County, ME · 2,552 acres',
+      subWide: 'Lake or pond',
+    });
+    expect(buildRecentGroup(pick, placed, [], NOW, ZONE, 'metric')[0]?.items[0]?.sub).toBe(
+      'Kennebec County, ME · 1,033 hectares',
+    );
   });
 
   it('draws a recent lake with the outline its read brought, when no report did', () => {

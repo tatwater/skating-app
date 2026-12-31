@@ -1,10 +1,5 @@
 import { api } from '@skating/convex/api';
-import {
-  INACTIVE_BADGE,
-  searchQueryArg,
-  waterBodyClassLabel,
-  waterBodyDisplayName,
-} from '@skating/core';
+import { lakeHitWords, searchQueryArg, type Units, waterBodyDisplayName } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -17,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { Input } from './ThemedInputs';
 
 /** A search result row from `waterBodies.searchByName` — a lake, or a named bay inside one (D60). */
@@ -33,21 +29,24 @@ export type LakeHit = {
   centroid: { lat: number; lng: number };
   bbox: { minLat: number; minLng: number; maxLat: number; maxLng: number };
   states: string[];
+  /** The lake's towns and counties: the search is asked for them (`searchQueryArg`'s `places`). */
+  towns?: string[];
+  counties?: string[];
+  surfaceAreaSqM?: number;
   /** The body is dormant (A07b): the row wears the "Inactive" badge. Removed bodies never appear. */
   inactive?: boolean;
 };
 
 /**
- * The meta line on a result row: "Lake · NY" for a body, "in Lake Champlain" for a bay.
+ * The meta line on a result row: "Lincoln, ME · 715 acres" for a lake, "in Lake Champlain" for a bay.
  *
- * A bay's own type would be its parent's, which tells you nothing you didn't just read — where it
- * *is* does, and it's the disambiguation people need when three lakes have a South Bay.
+ * Where it *is* is the disambiguation people need — when five lakes are Long Pond, and when three
+ * have a South Bay. The lake's words are the web plate's own (`lakeHitWords`, D573), without the
+ * class: a phone's row has no room for it.
  */
-function hitMeta(hit: LakeHit): string {
+function hitMeta(hit: LakeHit, units: Units): string {
   if (hit.kind === 'subArea' && hit.parentName) return `in ${hit.parentName}`;
-  const type = waterBodyClassLabel(hit.type);
-  const meta = hit.states.length ? `${type} · ${hit.states.join(', ')}` : type;
-  return hit.inactive ? `${INACTIVE_BADGE} · ${meta}` : meta;
+  return lakeHitWords(hit, units).sub;
 }
 
 /** How long the bar takes to leave/return. Long enough to read as one object moving, short enough
@@ -101,6 +100,7 @@ export function LakeSearchBox({
   topInset?: number;
   hidden?: boolean;
 }) {
+  const units = useUnits();
   const [inputHeight, setInputHeight] = useState(FALLBACK_INPUT_HEIGHT);
   // Seeded from `hidden`, not 0. A deep link (or the on-ice auto-select) can land the app directly on
   // a detail route, where starting at 0 would paint the bar for one frame and *then* slide it out —
@@ -170,7 +170,7 @@ export function LakeSearchBox({
               >
                 <Text color="foreground">{waterBodyDisplayName(hit.name)}</Text>
                 <Text color="foregroundMuted" fontSize="1">
-                  {hitMeta(hit)}
+                  {hitMeta(hit, units)}
                 </Text>
               </YStack>
             ))}
@@ -216,7 +216,7 @@ export function LakeSearch({ hidden = false }: { hidden?: boolean }) {
     Keyboard.dismiss();
   }, [hidden]);
 
-  const arg = searchQueryArg(debounced);
+  const arg = searchQueryArg(debounced, 8, true);
   const results = useQuery(api.waterBodies.searchByName, arg);
   const loaded = arg !== 'skip' && results !== undefined;
 

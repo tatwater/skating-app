@@ -127,7 +127,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   *Not yet planned.*
 - **2026-11-14 · found by** the B01 Bodies preview (#112) — no read stored a body's town for skater
   search: the console's Bodies preview now serves towns, but the skater side still cannot name the town
-  a lake is in when searching. *Not yet planned.*
+  a lake is in when searching. *Built 2026-12-30 (D573, B03 §8.24).*
 - **2026-11-14 · found by** the B01 Bodies console build (#112: imagery frame labels) — core's
   `frameDateLabel` documents "22 Dec 2025" but writes "Dec 22, 2025"; whichever the skater side shows,
   the doc and the output should agree. *Not yet planned.*
@@ -566,6 +566,9 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a town most of whose letters are everywhere**, like *York*, may still
   find nothing, because the search reads a fixed number of rows before it ranks them. Not tried. *Not yet planned.*
+- **2026-12-30 · found by** the search rows' places (B03 §8.24, D573) — **Maine's unorganized territories** have no
+  towns, so a pond there says its census unit ("Northeast Piscataquis"), and two of one name in one unit are told apart
+  by their acres alone. The township names skaters know (T3 R11 WELS) are in no boundary loaded. *Not yet planned.*
 
 ---
 

@@ -87,6 +87,12 @@ export const Results: Story = {
         Math.abs(box.left + box.width / 2 - (field.left + field.width / 2)),
       ).toBeLessThanOrEqual(1);
       await expect(within(p).getAllByText('Ma', { selector: 'b' }).length).toBeGreaterThan(0);
+      // A lake says where it is and how big, and this plate has room for what it is.
+      const sub = within(p).getByText(/^Enfield and Lebanon, NH · 1,143 acres/);
+      await expect(
+        must(sub.querySelector<HTMLElement>('[data-slot="global-search-sub-wide"]')),
+      ).toBeVisible();
+      await expect(sub).toHaveTextContent('Enfield and Lebanon, NH · 1,143 acres · Reservoir');
       // The last row of the list has no rule under it; the foot is ruled above.
       await expect(within(p).getByText('Move')).toBeInTheDocument();
     }

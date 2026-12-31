@@ -364,6 +364,23 @@ export async function geoFactsOf(
   return row !== null && row.computedAt !== undefined ? row : null;
 }
 
+/** The towns and counties a lake lies in, as a line about where it is reads them (`lakePlace`). */
+export type LakePlaceNames = { towns: string[]; counties: string[] };
+
+/**
+ * **Where a lake is, from its stored geometry facts** — its towns, each name once, the one holding
+ * the most shore first, and its counties in the order its towns reach them. No boundary is read:
+ * one document. Both empty where the places were never computed.
+ */
+export async function placeNamesFor(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<LakePlaceNames> {
+  const places = placesOf(await geoFactsOf(ctx, waterBodyId));
+  const towns = (townRowsOf(places) ?? []).map((town) => town.name);
+  return { towns: [...new Set(towns)], counties: [...(places?.counties ?? [])] };
+}
+
 /**
  * A body's towns with each one's state (B01-3c) — `state: null` on a row computed before towns
  * carried their states (the drift repair recomputes those); `null` when nothing was computed. One
