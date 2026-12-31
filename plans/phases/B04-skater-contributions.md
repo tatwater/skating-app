@@ -574,7 +574,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   a town. *Built 2026-12-31 (D574, B03 §8.24)*: typed beside a name, with a text and an index of its own on the
   library rows, and a town of the name first.
 - **2026-12-30 · found by** the same review — **the report sheet's search says no size**, so two lakes of one name in
-  one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Not yet planned.*
+  one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Built 2026-12-31
+  (D573's amendment, B03 §8.24).*
 - **2026-12-31 · the founder's idea** — **on the phone, a hazard could start with a photo** rather than with its kind:
   take a picture on the ice, send it, and fill in the rest later, somewhere warm. The web keeps starting with the kind. To
   settle when it's planned: what shows on the map before anyone has said what it is. The photo's place and time are known,
@@ -588,6 +589,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   since no launch stores one. *Not yet planned.*
 - **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
   together near the map's edge. *Not yet planned.*
+- **2026-12-31 · found by** the founder, reading the search rows' places — **the town a row leads with is the one
+  holding the most shore**, which is the lake's belonging and not always how it is looked for: the town people think
+  of first may be a bigger one that touches a corner. Typing any town the lake touches finds it either way; this is
+  about which name the row shows. Ordering by how well known a town is needs a population for each town, and none is
+  loaded (the Census publishes one with the boundaries already used). The founder is fine with shore order for now.
+  *Not yet planned.*
 
 ---
 

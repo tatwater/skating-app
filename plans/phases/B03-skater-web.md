@@ -1935,10 +1935,11 @@ Five Long Ponds in Maine read alike but for their acres. A lake's row now says w
 2026-12-30 for the web, the server and the phone app.
 
 **The words** are core's: `lakePlace` (towns, then counties, then states, at most two of any) and `lakeHitWords` (the
-place, the size, and the class apart). The search plate, its recents and the phone app's box read `lakeHitWords`; the
-report sheet reads `lakePlace` alone, so its rows and its chosen lake say the place and no size. The class shows on the
-desk's plate and is hidden in the phone's list. Beside a report count a phone's row can't hold two towns, a state and
-a size: the towns are cut short there, and the state and the size are kept whole. The phone app's row wraps.
+place, the size, and the class apart). The search plate, its recents, the phone app's box and, since 2026-12-31, the
+report sheet's search read `lakeHitWords`; the sheet's chosen lake reads `lakePlace` alone, the place and no size. The
+class shows on the desk's plate and is hidden in the phone's list. Beside a report count a phone's row can't hold two
+towns, a state and a size: the towns are cut short there, and the state and the size are kept whole. The phone app's
+row wraps.
 
 **The server** says each hit's counties beside its towns when `searchByName` is asked for `towns`, and
 `search.resolveRecents` carries a lake's towns, counties and area. `waterBodies.placeOf` replaces `townsOf` for the
@@ -1990,10 +1991,29 @@ County. Core and the server only: no screen changes, and both apps get it.
 - *Built the next day, above.* A county a row shows can't be typed. The search reads a lake's towns and states, not its
   counties, so "long pond kennebec" narrows nothing, and "long pond oxford" shows a pond in the town of Oxford and
   leaves out one whose row reads "Oxford County, ME".
-- The report sheet's search says no size, so two lakes of one name in one town read alike there.
+- The report sheet's search says no size, so two lakes of one name in one town read alike there. *Built the next
+  day, below.*
 
 **Not tried:** in a signed-in app or on a device. The plate and the phone's list were run in a real browser in
 Storybook, and the rest has its tests.
+
+**The sheet's search, 2026-12-31** (the founder's ruling, D573's amendment). A lake's row in *From a search* says the
+plate's words: "Long Pond  Lincoln, ME · 715 acres · Reservoir". Web only; the server already sent the size.
+- The row is one line, as the card's height is counted in rows. Its parts give way in turn: what the lake is first
+  (and it is never drawn on a phone), then the towns, and only then the name. The state and the size are never cut.
+  Before this the name and the place shortened together.
+- A phone's row is 316 px of a 390 px screen. Measured there, "Mascoma Lake" with ", NH · 1,143 acres" leaves about
+  114 px for the towns, so "Enfield and Lebanon" is cut by a few letters, and one town fits whole.
+- An inactive lake now says so in the sheet, as on the plate. It was listed there before with nothing to say it.
+- A name past about 20 letters leaves a phone's row no room for the towns: "Mooselookmeguntic Lake" has 16 px for
+  them, and the row reads its name, state and size. A name that long is rarely shared, so the name was kept whole.
+  An inactive lake's badge sits with the towns and goes with them, as it does on the plate's phone row. A floor
+  under the towns would cut the name sooner; not done.
+- A lake with no name on file reads "Unnamed water" in its row, as on the plate. Its row had no name at all before;
+  what picking it stores is unchanged.
+- A bay's row is as it was: its lake, then where the lake is. The size a bay's hit carries is the bay's own.
+- **Not tried:** in a signed-in app or on a device. The rows were run in a real browser in Storybook, at a desk's
+  width and a phone's.
 
 ### 8.25 The report's map and the hazard form's, edge to edge
 
