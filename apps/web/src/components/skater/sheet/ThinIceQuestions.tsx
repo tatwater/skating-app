@@ -18,8 +18,8 @@ import { patchThinIceContext, togglePick } from './accidentModel';
 import { SheetHint } from './SheetPanel';
 
 /**
- * The questions asked under 2″ (D502): how far they went, with what, and with whom. Every one can be
- * skipped, and none is ever a gap that holds a Post. The answers stay in the sheet if the reading is
+ * The questions asked wherever the report will carry the thin-ice warning (D502), by the one rule that
+ * puts it there: how far they went, with what, and with whom. Every one can be skipped, and none is ever a gap that holds a Post. The answers stay in the sheet if the reading is
  * corrected upward, and are sent only with a thin one (core `toReportInput`).
  */
 export function ThinIceQuestions({
@@ -30,7 +30,7 @@ export function ThinIceQuestions({
   dispatch: (action: SheetAction) => void;
 }) {
   const titleId = useId();
-  if (!sheetThinIce(sheet)?.underTwo) return null;
+  if (sheetThinIce(sheet) === null) return null;
   const context = sheet.scalars.thinIceContext ?? {};
   // Their own audience, further up the sheet, that these readings don't allow: said here, where the
   // reading that changed it was given.

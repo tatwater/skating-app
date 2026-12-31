@@ -9,10 +9,12 @@ import {
   thinFigureNudge,
   thinIceOf,
   toReportInput,
+  type Units,
 } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UnitsProvider } from '@/lib/units';
 import {
   NOTED_READING_KEY,
   NUDGE_ADD,
@@ -36,16 +38,18 @@ const suits = (value: 'beginner_friendly' | 'dont_go'): SheetAction => ({
   value,
 });
 
-function open(start: SheetAction[] = [], id = 'r1') {
+function open(start: SheetAction[] = [], id = 'r1', units: Units = 'us') {
   let latest: SheetReport | undefined;
   const view = render(
-    <ThinIceSheet
-      id={id}
-      start={start}
-      onReport={(r) => {
-        latest = r;
-      }}
-    />,
+    <UnitsProvider units={units}>
+      <ThinIceSheet
+        id={id}
+        start={start}
+        onReport={(r) => {
+          latest = r;
+        }}
+      />
+    </UnitsProvider>,
   );
   const report = () => {
     if (latest === undefined) throw new Error('not rendered');
@@ -179,8 +183,34 @@ describe('who it is for, with nothing over 2″', () => {
 describe('the optional questions', () => {
   const questions = () => screen.queryByRole('region', { name: THIN_ICE_QUESTIONS.title });
 
-  it('come only under 2″, and say when the author’s own audience was changed', () => {
-    open([reading(2)]);
+  it.each([
+    ['2', 'inches', true],
+    ['2.01', 'inches', false],
+    ['5', 'centimeters', true],
+    ['5.08', 'centimeters', true],
+    ['5.1', 'centimeters', false],
+  ] as const)('come with the warning, never without it: %s %s', (typed, word, thin) => {
+    const s = open([reading(6)], 'r1', word === 'centimeters' ? 'metric' : 'us');
+    fireEvent.change(screen.getByLabelText(`Thickness in ${word}`), { target: { value: typed } });
+    expect(questions() !== null).toBe(thin);
+    expect(thinIceOf(toReportInput(s.sheet()).iceThickness) !== null).toBe(thin);
+  });
+
+  it('come for a spot that didn’t hold, which the report warns of too', () => {
+    const s = open([
+      {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'measured', valueCm: inchesToCm(5), supportable: false },
+      },
+    ]);
+    expect(questions()).toBeInTheDocument();
+    expect(thinIceOf(toReportInput(s.sheet()).iceThickness)).not.toBeNull();
+  });
+
+  it('come at 2″ or less, and say when the author’s own audience was changed', () => {
+    open([reading(2.1)]);
     expect(questions()).toBeNull();
     fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '1.96' } });
     expect(questions()).toBeInTheDocument();
@@ -276,7 +306,7 @@ describe('the nudges under the note', () => {
     expect(screen.getByText(/can sound like a promise/)).toBeInTheDocument();
   });
 
-  it('offers a thin figure as an estimate, which brings the questions under 2″ with it', () => {
+  it('offers a thin figure as an estimate, which brings the thin ice questions with it', () => {
     const s = open();
     write('About 1.5" by the ramp');
     rest();

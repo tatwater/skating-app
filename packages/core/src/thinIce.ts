@@ -7,9 +7,9 @@
  *
  * - **the warning** shows when any reading's lowest figure is 2″ or less, when a pole went through in
  *   one or two pokes, or when the author says a spot didn't hold them. Only a figure over 2″ is
- *   without it;
- * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It asks the
- *   optional questions ({@link ThinIceContext}) and keeps the report from being recommended;
+ *   without it. Wherever it will show, the form asks the optional questions ({@link ThinIceContext});
+ * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It keeps the
+ *   report from being recommended;
  * - **thin throughout** is under two with nothing thicker beside it. It holds *Who is it for?* to
  *   *Experienced only* ({@link audienceFor}) and keeps the report out of the alerts of anyone who
  *   hasn't asked for thin ice. One thin spot on a thicker lake does neither: people would leave out
@@ -257,7 +257,7 @@ export function thinAudienceReason(
     : `${found}, so we’ve set this to Experienced only. You can make it Don’t go.`;
 }
 
-// ── The optional questions under two inches ─────────────────────────────────────────────────────
+// ── The optional questions of a thin report ─────────────────────────────────────────────────────
 
 /** How far the author went, least exposure first. */
 export const THIN_ICE_REACHES = ['from_shore', 'stepped_on', 'near_shore', 'skated_it'] as const;
