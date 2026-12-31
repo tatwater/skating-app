@@ -629,12 +629,12 @@ passed (the one a ruleset requires, and the one production's gate reads).
 | Job | Runners | What it runs |
 |---|---|---|
 | `lint · Convex codegen · typecheck` | 1 | `pnpm lint`, the throwaway-backend push, `pnpm check-types` |
-| `test · Convex i/4` | 4 | a quarter of `@skating/convex`'s files each, with coverage, as a blob report |
-| `coverage · Convex` | 1 | merges the four blobs, checks every file ran once, checks the coverage thresholds |
-| `test · web units i/2` | 2 | half of the web `unit` and `unit-node` files each, with coverage |
-| `test · web stories i/2` | 2 | half of the story files each, in headless Chromium |
-| `test · everything else` | 1 | every other package's tests, `packages/guards` among them |
-| `web units in <zone> · i/2` | 6 | the web unit files again in three time zones, half each |
+| `test · Convex i/5` | 5 | a fifth of `@skating/convex`'s files each, with coverage, as a blob report |
+| `coverage · Convex` | 1 | merges the five blobs, checks every file ran once, checks the coverage thresholds |
+| `web units in <zone> · i/3` | 9 | the web `unit` and `unit-node` files in three time zones, a third each; off a pull request in UTC too (12), with coverage |
+| `test · web stories i/2` | 2 | half of the story files each, in headless Chromium; with coverage off a pull request |
+| `test · core and guards` | 1 | `@skating/core`, with coverage, and `packages/guards` |
+| `test · everything else` | 1 | every other package's tests, with coverage |
 | `docs only?` | 1 | on a pull request: whether it targets main and every file it changes is Markdown; a `docs` label on one that doesn't fails here |
 | `test · guards (docs only)` | 1 | `packages/guards` alone, in place of every job above, for a docs-only pull request |
 
@@ -642,10 +642,21 @@ A pull request into main that changes only Markdown (`plans/README.md`, *The doc
 last two and `CI` alone; every other run skips the guards-only job. Its merge gets a full run on
 main: a push skips only on a green full run of the same tree, never a docs-only one.
 
-The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of its
-path, so a new test file needs no list. To change a suite's N, change its matrix and its `/N`
-together (and the blob count in `coverage · Convex`); `packages/guards`' `ciWorkflow.test.ts` fails
-if they disagree. The Convex coverage thresholds hold over the whole package, never one shard: a
+**A pull request's run is 19 jobs side by side, and can't pass 20** (D619): GitHub's free plan runs
+20 of an account's jobs at once, so past that a job waits for a runner, and two pull requests pushed
+together already share the 20. A suite gets another shard only where another job gives one up;
+`ciWorkflow.test.ts` counts them.
+
+**Coverage that can fail a pull request is collected on it.** Convex and core collect it with
+Istanbul: V8's counts every line the process runs, `convex-test`'s table scans and the geometry's loops
+among them, and took two to three times as long for the same numbers. The other packages stay on V8,
+where the swap gained nothing. The web package has no thresholds, so its coverage can't fail anything;
+the nightly and a manual run collect it.
+
+The shards are Vitest's `--shard=i/N`: each file lands in exactly one shard, by a hash of its path, or
+for the web dealt out in turn (`apps/web/src/test/dealtShards.ts`), so a new test file needs no list.
+To change a suite's N, change its matrix and its `/N` together (and the blob count in
+`coverage · Convex`); `packages/guards`' `ciWorkflow.test.ts` fails if they disagree. The Convex coverage thresholds hold over the whole package, never one shard: a
 `--shard` run skips them, the merge checks them. The shards' blob reports are kept for 7 days, so
 re-running only the failed jobs of a run older than that has no reports to merge: use "Re-run all
 jobs" instead.
@@ -653,26 +664,26 @@ jobs" instead.
 Every job has a time limit (`timeout-minutes`, 5 to 20), and one that reaches it is canceled, which
 `CI` counts as a failure. Vitest's own `testTimeout` can't stop a test that never awaits: its timer
 is in the thread the test holds. So a log that just stops is read this way (2026-12-31, when six runs
-of `test · everything else` went 20–76 minutes and looked hung):
+of `test · everything else`, where core ran then, went 20–76 minutes and looked hung):
 
 - `@skating/core` names every file still running each two minutes (*Still running after …*,
   `packages/core/test/stillRunning.ts`), and the last test it heard of, which may be the one before the
-  one it's stuck on. Another package's in that job is the file missing from its log.
+  one it's stuck on. In `test · everything else` it's the file missing from its package's log.
 - The Convex and web jobs have no log to read: on GitHub, Turbo prints a package's only once its tests
-  end. `test · everything else` streams its own (`TURBO_LOG_ORDER`), and the same line on the job in
-  question shows it on the next run.
+  end. `test · core and guards` and `test · everything else` stream theirs (`TURBO_LOG_ORDER`), and the
+  same line on the job in question shows it on the next run.
 - It may not be stuck at all. fast-check says nothing about a failed property until it's done looking
-  for a smaller input, which at ten seconds a try was over an hour. Core stops looking 30 seconds
-  after the failure (`packages/core/test/shrinkLimit.ts`) and prints the seed and path to go on from.
+  for a smaller input, which at ten seconds a try was over an hour. Core, Convex and the web stop
+  looking 30 seconds after the failure (`packages/core/test/shrinkLimit.ts`) and print the seed and
+  path to go on from.
 - To read a job's log, `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<id>/logs`:
   without the flag it prints one line saying why it won't.
 
-The Convex suite's floor is one test: the review's density in `geoNearDenseBox.test.ts` takes 6–7
-minutes on the runner with coverage, whichever shard draws it, so the run's longest path is that
-shard and then `coverage · Convex`. Its partner, a track's 24 lookups, is `geoNearDenseTrack.test.ts`:
-they were one file, split so two shards can run them side by side.
-`packages/convex/test/slowestFirst.json` starts the slowest files first; refresh it from a CI log's
-per-file times when the slowest files change (a stale list costs time, never a file).
+A run's longest path is the slowest Convex shard and then `coverage · Convex`. GitHub's runners differ
+by half again or more on the same work, so which shard that is changes from run to run: compare a shard
+with itself over a few runs before calling the split uneven. `packages/convex/test/slowestFirst.json`
+starts the slowest files first; refresh it from a CI log's per-file times when they change (a stale list
+costs time, never a file).
 
 ---
 
