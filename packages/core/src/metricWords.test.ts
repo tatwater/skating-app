@@ -47,6 +47,8 @@ describe('a report, in metric', () => {
     said(formatThicknessReading(reading, 'metric'), '8 cm (measured)');
     said(thicknessReadingLine(reading, undefined, 'metric'), '8 cm (measured)');
     said(describeSnow({ coverage: 'everywhere', depthCm: 7.6 }, 'metric'), 'Everywhere · 8 cm');
+    // A foot of it, which somebody in inches called about 12″.
+    said(describeSnow({ depthCm: 30.5 }, 'metric'), '30 cm');
     const conditions = {
       airTempC: -5.4,
       windSpeedKph: 14.6,

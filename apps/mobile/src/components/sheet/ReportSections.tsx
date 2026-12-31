@@ -502,7 +502,7 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
                 <SheetChip
                   key={inches}
                   compact
-                  label={units === 'metric' ? `~${formatSnow(cm, units)}` : `~${inches}"`}
+                  label={units === 'metric' ? `~${formatSnow(cm, units, 'eyed')}` : `~${inches}"`}
                   tier={depth === cm ? 'solid' : undefined}
                   onPress={() =>
                     dispatch({

@@ -99,7 +99,7 @@ export function describeSnow(snow: Snow, units: Units = 'us'): string | null {
     snow.depthCm !== undefined &&
       (snow.depthCm > 0 && snow.depthCm <= SNOW_DUSTING_CM
         ? 'a dusting'
-        : formatSnow(snow.depthCm, units)),
+        : formatSnow(snow.depthCm, units, 'eyed')),
     snow.plowedPath && 'plowed path',
   ].filter((x): x is string => typeof x === 'string' && x.length > 0);
   return parts.length > 0 ? parts.join(' · ') : null;

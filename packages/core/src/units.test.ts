@@ -33,6 +33,7 @@ import {
   mphToKph,
   numberTyped,
   roundTo,
+  shownSnow,
   sqMetersToAcres,
   sqMetersToSqFeet,
   temperatureRange,
@@ -144,6 +145,48 @@ describe('the rounding table (D560)', () => {
   ])('%s', (_what, us, wantUs, metric, wantMetric) => {
     expect(us).toBe(wantUs);
     expect(metric).toBe(wantMetric);
+  });
+
+  it('says a snow depth somebody eyed in steps they could have eyed it in', () => {
+    const chips = [1, 2, 4, 6, 8, 12].map(inchesToCm);
+    expect(chips.map((cm) => formatSnow(cm, 'metric', 'eyed'))).toEqual([
+      '3 cm',
+      '5 cm',
+      '10 cm',
+      '15 cm',
+      '20 cm',
+      '30 cm',
+    ]);
+    // To the inch it was picked at, for whoever reads in those.
+    expect(chips.map((cm) => formatSnow(cm, 'us', 'eyed'))).toEqual([
+      '1″',
+      '2″',
+      '4″',
+      '6″',
+      '8″',
+      '12″',
+    ]);
+    expect([0.6, 1.2, 12.7, 19.6, 22.4, 45.7].map((cm) => shownSnow(cm, 'metric', 'eyed'))).toEqual(
+      [0.6, 1, 13, 20, 20, 45],
+    );
+    // What a storm left is a measurement, and stays one.
+    expect(formatSnow(30.5, 'metric')).toBe('31 cm');
+  });
+
+  it('never says a snow depth is none, or less than another it’s deeper than', () => {
+    const depth = fc.double({ min: 0.05, max: 300, noNaN: true });
+    fc.assert(
+      fc.property(depth, depth, (a, b) => {
+        const [low, high] = [Math.min(a, b), Math.max(a, b)].map((cm) =>
+          shownSnow(cm, 'metric', 'eyed'),
+        ) as [number, number];
+        expect(low).toBeGreaterThan(0);
+        expect(low).toBeLessThanOrEqual(high);
+        expect(Math.abs(shownSnow(a, 'metric', 'eyed') - a)).toBeLessThanOrEqual(
+          a < 1 ? 0.051 : a < 19.5 ? 0.501 : 2.501,
+        );
+      }),
+    );
   });
 
   it('says something eyed on the ice as a person would', () => {

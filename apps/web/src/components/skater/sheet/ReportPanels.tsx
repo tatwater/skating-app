@@ -592,7 +592,7 @@ const DRIFT_LABELS: Record<SnowDrift, string> = {
 };
 const DEPTH_INCHES = [1, 2, 4, 6, 8, 12] as const;
 
-function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
+export function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
   const units = useUnits();
   const [coverage] = selectedValues(sheet, 'snowCoverage');
@@ -659,7 +659,7 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
                 <SheetChip
                   key={inches}
                   compact
-                  label={units === 'metric' ? `~${formatSnow(cm, units)}` : `~${inches}"`}
+                  label={units === 'metric' ? `~${formatSnow(cm, units, 'eyed')}` : `~${inches}"`}
                   {...(depth === cm ? { tier: 'solid' as const } : {})}
                   onClick={() =>
                     dispatch({

@@ -37,6 +37,12 @@ export const UNIT_RULES = {
   wind: { us: 0, metric: 0 },
   /** Snow, fallen or lying: a tenth of an inch, a whole centimeter, and a tenth of one under that. */
   snow: { us: 1, metric: 0, metricUnderOne: 1 },
+  /**
+   * How deep somebody said the snow was. They eyed it, and mostly picked it in round inches, so from this
+   * many centimeters it's in fives: 12″ is 30 cm, not 31. Under that a whole one is still the truth: 1″ is
+   * 3 cm. Inches are as `snow` has them. Snow a forecast or the archive has stays exact.
+   */
+  snowEyed: { metricFivesFrom: 20 },
   /** Rain: a hundredth of an inch, a whole millimeter, and a tenth of one under that. */
   rain: { us: 2, metric: 0, metricUnderOne: 1 },
   /** Miles and kilometers. */
@@ -172,10 +178,14 @@ export const shownWind = (kph: number, units: Units = 'us'): number =>
 const wholeOrTenths = (n: number, rule: { metric: number; metricUnderOne: number }) =>
   roundTo(n, n < 1 ? rule.metricUnderOne : rule.metric);
 
-export const shownSnow = (cm: number, units: Units = 'us'): number =>
-  units === 'metric'
-    ? wholeOrTenths(cm, UNIT_RULES.snow)
-    : roundTo(cmToInches(cm), UNIT_RULES.snow.us);
+/** Snow a weather model has, or a depth a person on the ice put on it. */
+export type SnowFrom = 'weather' | 'eyed';
+
+export function shownSnow(cm: number, units: Units = 'us', from: SnowFrom = 'weather'): number {
+  if (units === 'us') return roundTo(cmToInches(cm), UNIT_RULES.snow.us);
+  const n = wholeOrTenths(cm, UNIT_RULES.snow);
+  return from === 'eyed' && n >= UNIT_RULES.snowEyed.metricFivesFrom ? Math.round(cm / 5) * 5 : n;
+}
 
 export const shownRain = (mm: number, units: Units = 'us'): number =>
   units === 'metric'
@@ -247,8 +257,8 @@ export const temperatureRange = (low: number, high: number, unit: string): strin
 export const formatWind = (kph: number, units: Units = 'us'): string =>
   `${shownWind(kph, units)} ${WIND_UNIT[units]}`;
 
-export const formatSnow = (cm: number, units: Units = 'us'): string =>
-  units === 'metric' ? `${shownSnow(cm, units)} cm` : `${shownSnow(cm, units)}″`;
+export const formatSnow = (cm: number, units: Units = 'us', from?: SnowFrom): string =>
+  `${shownSnow(cm, units, from)}${units === 'metric' ? ' cm' : '″'}`;
 
 export const formatRain = (mm: number, units: Units = 'us'): string =>
   units === 'metric' ? `${shownRain(mm, units)} mm` : `${shownRain(mm, units)}″`;
