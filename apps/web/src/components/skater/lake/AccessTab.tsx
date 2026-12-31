@@ -261,6 +261,7 @@ function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderat
         mayTakeBack === true ? (
           <TakeBackAccess
             reason={alert.reason}
+            over={alert.answers.over}
             onTakeBack={async () => {
               try {
                 await retract({ accessAlertId: id });

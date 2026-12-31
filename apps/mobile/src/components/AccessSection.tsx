@@ -4,6 +4,7 @@ import {
   ACCESS_ALERT_REASONS,
   ACCESS_REASON_LABELS,
   type AccessReason,
+  accessAlertAnswers,
   accessAlertVoteControls,
   chooseAccessTarget,
   describeApproach,
@@ -176,6 +177,7 @@ export function AccessSection({
           official: alert.official,
           isOwn: (mine ?? []).includes(alert.id),
         });
+        const answers = accessAlertAnswers(alert.reason);
         return (
           <YStack
             key={alert.id}
@@ -209,7 +211,7 @@ export function AccessSection({
                       }
                     }}
                   >
-                    <Text>Still blocked</Text>
+                    <Text>{answers.holds}</Text>
                   </Button>
                 ) : null}
                 {votes.open ? (
@@ -228,7 +230,7 @@ export function AccessSection({
                       }
                     }}
                   >
-                    <Text>It's open</Text>
+                    <Text>{answers.over}</Text>
                   </Button>
                 ) : null}
               </XStack>

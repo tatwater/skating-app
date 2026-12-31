@@ -124,6 +124,47 @@ export const ACCESS_REASON_LABELS: Record<AccessReason, string> = {
 };
 
 /**
+ * How a finding stands on a lake's page (D609). `blocked` keeps you off the lake, or as good as:
+ * a warning. `caution` gets you there and is worth slowing down for: a warning that never says
+ * "blocked". `note` is how you get there, and nobody's bad news.
+ */
+export const ACCESS_FINDING_CLASSES = ['blocked', 'caution', 'note'] as const;
+export type AccessFindingClass = (typeof ACCESS_FINDING_CLASSES)[number];
+
+/** Every finding has a class. A `Record`, so a new reason doesn't compile until it's given one. */
+const ACCESS_FINDING_CLASS: Record<AccessReason, AccessFindingClass> = {
+  road_closed: 'blocked',
+  gate_locked: 'blocked',
+  not_plowed: 'blocked',
+  lot_full: 'blocked',
+  private_no_access: 'blocked',
+  other: 'blocked',
+  mud_at_launch: 'blocked',
+  snowed_in: 'blocked',
+  icy_lot: 'caution',
+  plank_needed: 'caution',
+  walk_in: 'note',
+  plowed_trail: 'note',
+};
+
+/** The class a stored reason is; one this version doesn't know is a problem until it says otherwise. */
+export function accessFindingClass(reason: string): AccessFindingClass {
+  return Object.hasOwn(ACCESS_FINDING_CLASS, reason)
+    ? ACCESS_FINDING_CLASS[reason as AccessReason]
+    : 'blocked';
+}
+
+/**
+ * The two answers a finding offers the next skater, for web and phone alike: that it holds, and that
+ * it doesn't any more. The verdicts underneath are the same two whatever the finding.
+ */
+export function accessAlertAnswers(reason: string): { holds: string; over: string } {
+  return accessFindingClass(reason) === 'blocked'
+    ? { holds: 'Still blocked', over: 'It’s open' }
+    : { holds: 'Still true', over: 'Not any more' };
+}
+
+/**
  * The lifecycle states, and the reason `official` is one of them rather than a boolean.
  *
  * A pinned alert never expires (founder call), so the expiry sweep must never see it. Convex indexes

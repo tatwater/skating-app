@@ -6,12 +6,16 @@ import {
   ACCESS_ALERT_STATUSES,
   ACCESS_ALERT_TTL_MS,
   ACCESS_CONDITION_REASONS,
+  ACCESS_FINDING_CLASSES,
+  ACCESS_REASONS,
   type AccessAlertRecord,
   type AccessAlertVote,
+  accessAlertAnswers,
   accessAlertExpiryFor,
   accessAlertIsLive,
   accessAlertKindOf,
   accessAlertVoteControls,
+  accessFindingClass,
   deriveAccessAlertLifecycle,
   isAccessCondition,
 } from './accessAlert';
@@ -303,6 +307,34 @@ describe('ACCESS_CONDITION_REASONS (D197)', () => {
     for (const reason of ACCESS_CONDITION_REASONS)
       expect(accessAlertKindOf(reason)).toBe('condition');
     for (const reason of ACCESS_ALERT_REASONS) expect(accessAlertKindOf(reason)).toBe('blocker');
+  });
+});
+
+describe('accessFindingClass (D609)', () => {
+  test('gives every finding a class, and answers that say "blocked" only of one that is', () => {
+    for (const reason of ACCESS_REASONS) {
+      const kind = accessFindingClass(reason);
+      expect(ACCESS_FINDING_CLASSES).toContain(kind);
+      const { holds, over } = accessAlertAnswers(reason);
+      expect(/blocked|open/.test(`${holds} ${over}`)).toBe(kind === 'blocked');
+      expect(holds).not.toBe(over);
+    }
+    // What stops somebody is never less than a warning.
+    for (const reason of ACCESS_ALERT_REASONS) expect(accessFindingClass(reason)).toBe('blocked');
+  });
+
+  test('reads how you get there as a note, and what to slow down for as a caution', () => {
+    const of = (kind: string) => ACCESS_REASONS.filter((r) => accessFindingClass(r) === kind);
+    expect(of('note')).toEqual(['walk_in', 'plowed_trail']);
+    expect(of('caution')).toEqual(['icy_lot', 'plank_needed']);
+    expect(ACCESS_REASONS.filter((r) => ACCESS_CONDITION_REASONS.includes(r as never))).toEqual(
+      expect.arrayContaining([...of('note'), ...of('caution')]),
+    );
+  });
+
+  test('keeps the warning for a reason it does not know', () => {
+    expect(accessFindingClass('who_knows')).toBe('blocked');
+    expect(accessFindingClass('toString')).toBe('blocked');
   });
 });
 
