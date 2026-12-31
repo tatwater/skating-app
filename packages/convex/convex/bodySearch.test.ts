@@ -207,9 +207,15 @@ describe('a moderator’s alias in skater search', () => {
   });
 });
 
-describe('the towns a lake is in, for telling two of one name apart', () => {
-  /** The lake's towns as its geometry facts hold them, whatever its import queued. */
-  const inTowns = (t: T, id: Id<'waterBodies'>, names: string[], placesRule = PLACES_RULE) =>
+describe('the towns and counties a lake is in, for telling two of one name apart', () => {
+  /** The lake's towns and counties as its geometry facts hold them, whatever its import queued. */
+  const inTowns = (
+    t: T,
+    id: Id<'waterBodies'>,
+    names: string[],
+    placesRule = PLACES_RULE,
+    counties: string[] = [],
+  ) =>
     t.run(async (ctx) => {
       const townEntries = await Promise.all(
         names.map(async (name, i) => ({
@@ -232,6 +238,7 @@ describe('the towns a lake is in, for telling two of one name apart', () => {
         placesRule,
         towns: [...new Set(names)],
         townEntries,
+        counties,
       };
       const row = await ctx.db
         .query('bodyGeoFacts')
@@ -246,38 +253,54 @@ describe('the towns a lake is in, for telling two of one name apart', () => {
     const one = await imported(t, 'way/1', 'Long Pond', -72);
     const two = await imported(t, 'way/2', 'Long Pond', -71);
     const three = await imported(t, 'way/3', 'Long Pond', -70);
-    await inTowns(t, one, ['Greensboro']);
+    await inTowns(t, one, ['Greensboro'], PLACES_RULE, ['Orleans County']);
     // A name two of its towns share is said once.
-    await inTowns(t, two, ['Clinton', 'Clinton', 'Westmore']);
+    await inTowns(t, two, ['Clinton', 'Clinton', 'Westmore'], PLACES_RULE, [
+      'Orleans County',
+      'Essex County',
+    ]);
     const hits = await t.query(api.waterBodies.searchByName, { query: 'Long Pond', towns: true });
-    expect(new Map(hits.map((h) => [h.waterBodyId, h.towns]))).toEqual(
+    expect(new Map(hits.map((h) => [h.waterBodyId, [h.towns, h.counties]]))).toEqual(
       new Map([
-        [one, ['Greensboro']],
-        [two, ['Clinton', 'Westmore']],
+        [one, [['Greensboro'], ['Orleans County']]],
+        [
+          two,
+          [
+            ['Clinton', 'Westmore'],
+            ['Orleans County', 'Essex County'],
+          ],
+        ],
         // Not worked out yet: none, and it is found all the same.
-        [three, []],
+        [three, [[], []]],
       ]),
     );
-    for (const hit of await search(t, 'Long Pond')) expect(hit).not.toHaveProperty('towns');
+    for (const hit of await search(t, 'Long Pond')) {
+      expect(hit).not.toHaveProperty('towns');
+      expect(hit).not.toHaveProperty('counties');
+    }
   });
 
   test('one lake’s, following a merge; none for an unlisted one or for towns by the old rule', async () => {
     const t = harness();
     const mod = await moderator(t);
     const of = (waterBodyId: Id<'waterBodies'>) =>
-      t.query(api.waterBodies.townsOf, { waterBodyId });
+      t.query(api.waterBodies.placeOf, { waterBodyId });
+    const none = { towns: [], counties: [] };
     const kept = await imported(t, 'way/1', 'Cedar Pond', -72);
     const gone = await imported(t, 'way/2', 'Cedar Pond', -71);
-    await inTowns(t, kept, ['Greensboro', 'Westmore']);
-    expect(await of(kept)).toEqual(['Greensboro', 'Westmore']);
-    expect(await of(gone)).toEqual([]);
+    await inTowns(t, kept, ['Greensboro', 'Westmore'], PLACES_RULE, ['Orleans County']);
+    const place = { towns: ['Greensboro', 'Westmore'], counties: ['Orleans County'] };
+    expect(await of(kept)).toEqual(place);
+    expect(await of(gone)).toEqual(none);
     await mod.as.mutation(api.waterBodies.merge, { survivorId: kept, loserId: gone });
-    expect(await of(gone)).toEqual(['Greensboro', 'Westmore']);
-    await inTowns(t, kept, ['Greensboro'], 1);
-    expect(await of(kept)).toEqual([]);
+    expect(await of(gone)).toEqual(place);
+    // A tab open since before the counties still asks for the towns alone.
+    expect(await t.query(api.waterBodies.townsOf, { waterBodyId: gone })).toEqual(place.towns);
+    await inTowns(t, kept, ['Greensboro'], 1, ['Orleans County']);
+    expect(await of(kept)).toEqual(none);
     await inTowns(t, kept, ['Greensboro']);
     await t.run((ctx) => patchBody(ctx, kept, { reviewStatus: 'rejected' }));
-    expect(await of(kept)).toEqual([]);
+    expect(await of(kept)).toEqual(none);
   });
 });
 

@@ -124,7 +124,7 @@ export function PhoneSearchView({
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <Autocomplete.List
                 data-slot="phone-search-list"
-                className="outline-none [&_[data-slot=global-search-row]]:h-14 [&_[data-slot=global-search-row]]:rounded-none"
+                className="outline-none [&_[data-slot=global-search-row]]:h-14 [&_[data-slot=global-search-row]]:rounded-none [&_[data-slot=global-search-sub-wide]]:hidden"
               >
                 {(group: SearchGroup) => (
                   <Autocomplete.Group key={group.id} items={group.items}>

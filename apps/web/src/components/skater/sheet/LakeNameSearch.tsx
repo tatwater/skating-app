@@ -181,7 +181,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                     <ResultWords
                       name={hit.name}
                       lake={hit.kind === 'subArea' ? hit.parentName : undefined}
-                      place={lakePlace(hit.towns ?? [], hit.states)}
+                      place={lakePlace(hit.towns ?? [], hit.states, hit.counties ?? [])}
                     />
                   </button>
                 </li>
@@ -257,7 +257,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
 }
 
 /**
- * A result's words, on one line however long its names: the lake's, a bay's and the towns' shorten
+ * A result's words, on one line however long its names: the lake's, a bay's and the place's shorten
  * together, and the state never does. The place is what tells two lakes of one name apart.
  */
 function ResultWords({
@@ -270,14 +270,14 @@ function ResultWords({
   lake: string | undefined;
   place: LakePlace;
 }) {
-  const { towns, states } = place;
+  const { where, states } = place;
   return (
     <>
       <span className="min-w-0 truncate font-medium">{name}</span>
       {lake !== undefined ? (
         <span className="min-w-0 truncate text-assist text-fg3">{lake}</span>
       ) : null}
-      {towns !== null ? (
+      {where !== null ? (
         <span
           className={cn(
             'min-w-0 truncate text-assist text-fg3',
@@ -285,18 +285,18 @@ function ResultWords({
           )}
         >
           {lake !== undefined ? '· ' : ''}
-          {towns}
+          {where}
         </span>
       ) : null}
       {states !== '' ? (
         <span
           className={cn(
             'flex-none text-assist whitespace-pre text-fg3',
-            // Right behind the town, or after the bay's lake.
-            towns !== null ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
+            // Right behind the place, or after the bay's lake.
+            where !== null ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
           )}
         >
-          {towns !== null ? ', ' : lake !== undefined ? '· ' : ''}
+          {where !== null ? ', ' : lake !== undefined ? '· ' : ''}
           {states}
         </span>
       ) : null}

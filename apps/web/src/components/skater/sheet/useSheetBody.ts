@@ -48,7 +48,7 @@ export interface SheetHazard extends PassableHazard {
 export interface SheetBody {
   waterBodyId: string;
   name: string;
-  /** Its towns and states, to tell it from another of its name; absent until known. */
+  /** Where it is (`lakePlace`), to tell it from another of its name; absent until known. */
   place?: LakePlace;
   polygon: Polygon | MultiPolygon | null;
   /** The outline for the map, with the wedge apex — `null` until the polygon is known. */
@@ -99,9 +99,9 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     api.waterBodies.timeZone,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
-  // Its towns, the same way.
-  const towns = useQuery(
-    api.waterBodies.townsOf,
+  // Its towns and counties, the same way.
+  const where = useQuery(
+    api.waterBodies.placeOf,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
   const bays = useQuery(
@@ -198,8 +198,8 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     return {
       waterBodyId,
       name: body?.name ?? '',
-      ...(body !== null && towns !== undefined
-        ? { place: lakePlace(towns, body.states ?? []) }
+      ...(body !== null && where !== undefined
+        ? { place: lakePlace(where.towns, body.states ?? [], where.counties) }
         : {}),
       polygon,
       silhouette,
@@ -233,7 +233,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     polygon,
     frame,
     silhouette,
-    towns,
+    where,
     bays,
     landmarkRows,
     access,

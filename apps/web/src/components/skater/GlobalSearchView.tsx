@@ -298,11 +298,28 @@ export function ResultRow({
         <span
           data-slot="global-search-sub"
           className={cn(
-            'truncate text-assist leading-(--lead-snug) text-fg2',
+            'flex min-w-0 overflow-hidden text-assist leading-(--lead-snug) text-fg2',
             row.kind === 'skater' && 'font-(family-name:--family-mono) text-mono-sm',
           )}
         >
-          {row.sub}
+          {/* A lake's towns are cut short before its state and size, which never are (D573). */}
+          {row.sub !== '' && <span className="min-w-0 truncate">{row.sub}</span>}
+          {row.subKeep !== undefined && (
+            <span data-slot="global-search-sub-keep" className="flex-none whitespace-pre">
+              {row.subKeep}
+            </span>
+          )}
+          {row.subWide !== undefined && (
+            // What the lake is, for the plate with room, and the first to give way there: the
+            // phone's list hides it.
+            <span
+              data-slot="global-search-sub-wide"
+              className="min-w-0 shrink-[999] overflow-hidden text-ellipsis whitespace-pre"
+            >
+              {' · '}
+              {row.subWide}
+            </span>
+          )}
         </span>
       </span>
       {row.meta !== undefined && (

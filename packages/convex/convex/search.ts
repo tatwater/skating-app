@@ -3,7 +3,8 @@
  *
  * `resolveRecents` turns the search plate's Recent picks — stored on the device as `{ kind, id }` —
  * back into display rows in one round trip, replacing a full `waterBodies.get`, `subAreas.listForBody`
- * or `profiles.getPublicProfile` per pick. Each row carries only what the Recent group draws, and a
+ * or `profiles.getPublicProfile` per pick. Each row carries only what the Recent group draws (a lake's
+ * places are one more document, its stored geometry facts), and a
  * pick that no longer resolves (a removed lake, a deleted bay, a person you can no longer see) comes
  * back `null` in its place, so the client drops it rather than drawing it half-known.
  */
@@ -15,6 +16,7 @@ import { query } from './_generated/server';
 import { getCurrentProfile } from './lib/auth';
 import { publicAuthor } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
+import { placeNamesFor } from './lib/bodyGeo';
 import { isListed } from './lib/listing';
 import { profileAccess } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
@@ -40,6 +42,10 @@ type RecentRow =
       name: string;
       type: Doc<'waterBodies'>['type'];
       states: string[];
+      /** Where it is and how big, as a search hit says them (D573): a Recent row reads as its hit did. */
+      towns: string[];
+      counties: string[];
+      surfaceAreaSqM?: number;
       inactive?: true;
       outline?: Outline;
     }
@@ -107,6 +113,8 @@ export const resolveRecents = query({
           name: body.name,
           type: body.type,
           states: body.states ?? [],
+          ...(await placeNamesFor(ctx, body._id)),
+          ...(body.surfaceAreaSqM !== undefined ? { surfaceAreaSqM: body.surfaceAreaSqM } : {}),
           ...(standing !== 'active' ? { inactive: true as const } : {}),
           ...outlineOf(body.polygon),
         });

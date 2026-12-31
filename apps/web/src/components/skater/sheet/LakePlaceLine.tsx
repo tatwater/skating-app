@@ -10,7 +10,7 @@ export const LAKE_IS_FILE_TRACKS =
   'Your GPS track is on this lake. To change the lake, remove the track.';
 
 /**
- * Under the chosen lake's name: the towns and the state it's in, so the wrong one of two lakes by one
+ * Under the chosen lake's name: where it is (`lakePlace`), so the wrong one of two lakes by one
  * name is seen here and not on the report; and, for a lake that came with a track, why it stays.
  */
 export function LakePlaceLine({

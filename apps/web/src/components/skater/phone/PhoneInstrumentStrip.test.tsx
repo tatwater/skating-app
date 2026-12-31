@@ -128,7 +128,7 @@ describe('PhoneInstrumentStrip', () => {
       <PhoneInstrumentStrip report={report()} body={body} inert={false} />,
     );
     expect(document.querySelector('[data-slot="lake-place"]')).toBeEmptyDOMElement();
-    const place = { towns: 'Enfield and Lebanon', states: 'NH' };
+    const place = { where: 'Enfield and Lebanon', states: 'NH' };
     rerender(<PhoneInstrumentStrip report={report()} body={{ ...body, place }} inert={false} />);
     expect(screen.getByText('Enfield and Lebanon, NH')).toBeInTheDocument();
   });
