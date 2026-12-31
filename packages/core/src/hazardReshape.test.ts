@@ -29,11 +29,12 @@ const OPEN: ReshapeFacts = {
   postedAt: POSTED,
   offMap: false,
   answered: false,
+  crossed: false,
   joined: false,
   moderated: false,
   crowded: false,
 };
-const FLAGS = ['offMap', 'moderated', 'joined', 'answered', 'crowded'] as const;
+const FLAGS = ['offMap', 'moderated', 'joined', 'answered', 'crossed', 'crowded'] as const;
 const flags = fc.record(
   Object.fromEntries(FLAGS.map((flag) => [flag, fc.boolean()])) as Record<
     (typeof FLAGS)[number],
@@ -67,6 +68,14 @@ describe('how long a hazard’s drawing can change', () => {
         if (reshapeClosed(all, POSTED + after) === null) return;
         expect(reshapeClosed(all, POSTED + after + later)).not.toBeNull();
       }),
+    );
+  });
+
+  it('says it was a crossing somebody marked only where that’s all anybody said', () => {
+    expect(reshapeClosed({ ...OPEN, crossed: true }, POSTED)).toBe('crossed');
+    expect(reshapeClosed({ ...OPEN, crossed: true, answered: true }, POSTED)).toBe('answered');
+    expect(RESHAPE_CLOSED_WORDS.crossed).toBe(
+      'Someone else has marked a crossing on this one, so its shape stays put.',
     );
   });
 

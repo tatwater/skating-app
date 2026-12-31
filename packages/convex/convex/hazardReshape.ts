@@ -168,7 +168,8 @@ async function reshapeFacts(
       hazard.status !== 'active' ||
       isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
       (await ridgeGone(ctx, hazard)),
-    answered: answered || (await othersCross(ctx, hazard)),
+    answered,
+    crossed: await othersCross(ctx, hazard),
     joined: await joinedWithAnother(ctx, hazard),
     moderated,
     crowded: more,

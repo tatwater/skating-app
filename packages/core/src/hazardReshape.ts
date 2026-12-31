@@ -25,8 +25,10 @@ export interface ReshapeFacts {
   postedAt: number;
   /** Off the map: taken back, cleared, hidden, or a crossing past its time or without its ridge. */
   offMap: boolean;
-  /** Another skater answered on it, or marked a crossing on it. */
+  /** Another skater answered on it, or on a crossing its author marked on it. */
   answered: boolean;
+  /** Another skater marked a crossing on it: they got across there, so it was there. */
+  crossed: boolean;
   /** Joined with another mark, or counted as one with somebody else's. */
   joined: boolean;
   /** A moderator has ruled on it. */
@@ -41,6 +43,7 @@ export const RESHAPE_CLOSED = [
   'moderated',
   'joined',
   'answered',
+  'crossed',
   'crowded',
   'time',
 ] as const;
@@ -59,6 +62,7 @@ export function reshapeClosed(facts: ReshapeFacts, now: number): ReshapeClosed |
   if (facts.moderated) return 'moderated';
   if (facts.joined) return 'joined';
   if (facts.answered) return 'answered';
+  if (facts.crossed) return 'crossed';
   if (facts.crowded) return 'crowded';
   return now < reshapeUntil(facts.postedAt) ? null : 'time';
 }
@@ -72,6 +76,7 @@ export const RESHAPE_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
   moderated: 'A moderator has looked at this one, so its shape stays put.',
   joined: 'This one has been joined with another mark here, so its shape stays put.',
   answered: 'Someone else has answered on this one, so its shape stays put.',
+  crossed: 'Someone else has marked a crossing on this one, so its shape stays put.',
   crowded: 'There are a lot of crossings marked on this one, so its shape stays put.',
   time: `It’s been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so its shape stays put.`,
 };
@@ -85,6 +90,7 @@ export const SPOT_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
   moderated: 'A moderator has made a decision on this spot, so it stays where it is.',
   joined: 'This spot has been joined with another mark here, so it stays where it is.',
   answered: 'Someone else has answered on this spot, so it stays where it is.',
+  crossed: 'Someone else has marked a crossing on this spot, so it stays where it is.',
   crowded: 'A lot has been marked on this spot, so it stays where it is.',
   time: `This spot has been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so it stays where it is.`,
 };

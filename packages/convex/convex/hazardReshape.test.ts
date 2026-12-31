@@ -495,7 +495,7 @@ describe('when a hazard can’t be changed anymore', () => {
     const w = await world();
     const ridge = await w.draw(w.author, ridgeArgs());
     const theirs = await w.draw(w.other, crossingArgs(ridge));
-    await expectClosed(w, ridge, 'answered', line(20) as never);
+    await expectClosed(w, ridge, 'crossed', line(20) as never);
     // It never says who.
     expect(JSON.stringify(await w.offer(ridge))).not.toContain(w.other.id);
     await w.other.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: theirs });
