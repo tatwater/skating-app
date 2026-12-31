@@ -971,11 +971,10 @@ export function SheetTop({
   const { anotherReport } = useSheetSlots();
   const many = ordered.length > 1;
   const row = useRef<HTMLDivElement>(null);
-  // More lakes than a phone's row holds: the open one is brought into it, and again as its tab grows
-  // (a time set, its lake picked).
+  // More lakes than the row holds: the open one is brought into it, and again as its tab grows (a time
+  // set, its lake picked).
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ordered` is what the tabs draw.
   useEffect(() => {
-    if (!phone) return;
     const bringIn = () =>
       row.current
         ?.querySelector(`[data-report="${CSS.escape(activeId)}"]`)
@@ -984,7 +983,7 @@ export function SheetTop({
     // Turned on its side and back, the row is as wide as before and scrolled somewhere else.
     window.addEventListener('resize', bringIn);
     return () => window.removeEventListener('resize', bringIn);
-  }, [phone, activeId, ordered]);
+  }, [activeId, ordered]);
   // Two reports on two days say which: the hours alone read as one day's.
   const ends = ordered.flatMap((report) => reportEndMs(report) ?? []);
   const now = Date.now();
@@ -996,8 +995,8 @@ export function SheetTop({
       aria-label="The lakes in this post"
       inert={inert}
       className={cn(
-        // Narrower than a laptop, the tabs give way before Close does.
-        'flex items-stretch max-lg:min-w-0 max-lg:overflow-x-auto in-data-phone:min-w-0 in-data-phone:flex-1 in-data-phone:overflow-x-auto',
+        // The tabs give way before Close does.
+        'flex min-w-0 items-stretch overflow-x-auto in-data-phone:flex-1',
         inert && 'opacity-50',
       )}
     >
@@ -1010,6 +1009,7 @@ export function SheetTop({
           dayAt={days ? now : null}
           // A phone's foot draws the open lake's cells; the tabs keep their names.
           meter={!phone}
+          crowded={many}
           selected={report.id === activeId}
           needed={gapsFor(refusals, report.id).size}
           alone={!many}
@@ -1039,7 +1039,7 @@ export function SheetTop({
         data-slot="sheet-top"
         className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)"
       >
-        <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase in-data-phone:mr-(--space-3) in-data-phone:shrink-0">
+        <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)">
           {/* A phone's row of tabs holds one lake and a corner of the next, so it's said how many there are. */}
           {editing ? 'Editing a post' : phone && many ? `${ordered.length} reports` : 'New report'}
         </span>
@@ -1049,7 +1049,7 @@ export function SheetTop({
             {another}
           </>
         )}
-        <div className="ml-auto flex items-center gap-(--space-4) max-lg:not-in-data-phone:shrink-0 in-data-phone:min-w-0 pr-(--space-3_5) in-data-phone:gap-(--space-3)">
+        <div className="ml-auto flex items-center gap-(--space-4) pl-(--space-4) not-in-data-phone:shrink-0 in-data-phone:min-w-0 in-data-phone:pl-0 pr-(--space-3_5) in-data-phone:gap-(--space-3)">
           <span
             data-slot="sheet-saved"
             className={cn(
@@ -1076,10 +1076,12 @@ export function SheetTop({
             ) : saved.short === null ? (
               saved.text
             ) : (
-              // On a tablet held up, the line in full pushed Close off the edge.
+              // On a tablet held up, or beside a second lake's tab, the line in full has no room.
               <>
-                <span className="max-lg:sr-only">{saved.text}</span>
-                <span aria-hidden="true" className="whitespace-nowrap lg:hidden">
+                <span className={cn('whitespace-nowrap max-lg:sr-only', many && 'sr-only')}>
+                  {saved.text}
+                </span>
+                <span aria-hidden="true" className={cn('whitespace-nowrap', !many && 'lg:hidden')}>
                   {saved.short}
                 </span>
               </>
@@ -1114,6 +1116,7 @@ function ReportTab({
   full,
   dayAt,
   meter,
+  crowded,
   selected,
   needed,
   alone,
@@ -1128,6 +1131,8 @@ function ReportTab({
   dayAt: number | null;
   /** Whether a full tab also draws its cells. */
   meter: boolean;
+  /** Beside another lake's: a long name is cut short, and a laptop's row has no room for the cells. */
+  crowded: boolean;
   selected: boolean;
   needed: number;
   /** The only Report: taking its lake off is changing it. */
@@ -1144,9 +1149,9 @@ function ReportTab({
     <div
       data-report={report.id}
       className={cn(
-        'relative flex items-center border-0 border-r border-solid border-line in-data-phone:shrink-0',
+        'relative flex shrink-0 items-center border-0 border-r border-solid border-line',
         selected &&
-          'bg-panel after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-fg',
+          'bg-panel after:absolute after:right-0 after:bottom-0 after:left-0 after:h-0.5 after:bg-fg',
       )}
     >
       <button
@@ -1155,18 +1160,25 @@ function ReportTab({
         aria-selected={selected}
         data-attr="sheet-tab"
         onClick={onSelect}
-        className="flex h-full cursor-pointer items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left outline-none focus-visible:shadow-focus in-data-phone:whitespace-nowrap in-data-phone:px-(--space-4)"
+        className="flex h-full cursor-pointer items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap outline-none focus-visible:shadow-focus in-data-phone:px-(--space-4)"
       >
         {n !== null ? (
           <span className="flex size-4.5 items-center justify-center bg-fg1 font-(family-name:--family-mono) text-[0.625rem] text-bg">
             {n}
           </span>
         ) : null}
-        <span className={cn('text-row', selected ? 'font-semibold text-fg' : 'text-fg1')}>
+        <span
+          title={crowded ? name : undefined}
+          className={cn(
+            'text-row',
+            crowded && 'not-in-data-phone:max-w-48 not-in-data-phone:truncate',
+            selected ? 'font-semibold text-fg' : 'text-fg1',
+          )}
+        >
           {name}
         </span>
         {(full || dayAt !== null) && end !== undefined && report.sheet.waterBodyId !== undefined ? (
-          <span className="font-(family-name:--family-mono) text-mono-sm text-fg2 max-lg:whitespace-nowrap">
+          <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
             {dayAt !== null ? cornerDay(end, dayAt) : null}
             {full && dayAt !== null ? ' ' : null}
             {/* A start that can't stand beside the end is no span, and is said under *When*. */}
@@ -1178,7 +1190,7 @@ function ReportTab({
         ) : null}
         {full && meter ? (
           // A tablet's row holds the times or the cells, and the cells are the questions' own squares.
-          <span className="max-lg:hidden">
+          <span className={cn('max-lg:hidden', crowded && 'max-xl:hidden')}>
             <SectionMeter answered={answered} needed={needed} />
           </span>
         ) : null}
