@@ -357,7 +357,12 @@ describe('two drawings', () => {
       [line([0, 0], [90, 0]), { ...line([0, 0], [90, 0]), bufferMeters: 40 }],
       // Carried on another 400 m past its end, and then with a corner put in it.
       [line([0, 0], [100, 0]), line([0, 0], [100, 0], [500, 0])],
-      [line([0, 0], [50, 0], [100, 0]), line([0, 0], [50, 30], [100, 0])],
+      [
+        { ...line([0, 0], [50, 0], [100, 0]), bufferMeters: 12 },
+        { ...line([0, 0], [50, 20], [100, 0]), bufferMeters: 12 },
+      ],
+      // Where the corners bunch counts for no more than the length they're on.
+      [line([0, 0], [300, 0]), line([0, 0], [300, 0], [300, 20], [310, 40], [320, 60])],
       [area([ring]), area([[pos(0, 0), pos(400, 0), pos(400, 300), pos(0, 0)]])],
     ];
     for (const [was, now] of resized) {
@@ -373,6 +378,12 @@ describe('two drawings', () => {
       [line([0, 0], [100, 0]), line([0, 300], [100, 310], [200, 320])],
       [line([0, 0], [100, 0]), area([[pos(900, 0), pos(950, 0), pos(950, 40), pos(900, 0)]])],
       [spot(0, 10), line([500, 0], [600, 0])],
+      // Swung round one end of it, and an area turned over one corner: half their corners are where they were.
+      [line([0, 0], [200, 0]), line([0, 0], [-200, 0])],
+      [
+        area([[pos(0, 0), pos(300, 0), pos(300, 300), pos(0, 0)]]),
+        area([[pos(0, 0), pos(-300, 0), pos(-300, -300), pos(0, 0)]]),
+      ],
     ];
     for (const [was, now] of elsewhere) {
       expect(movedPlace(was, now)).toBe(true);

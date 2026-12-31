@@ -136,6 +136,14 @@ describe('whichOfAlike', () => {
       '4 of 4',
     ]);
   });
+  it('calls the one among them the middle one, however far off the line it is', () => {
+    const row = [{ coord: at(0, 1100) }, { coord: at(8, 0) }, { coord: at(0, -1100) }];
+    expect(row.map((one) => whichOfAlike(one, row))).toEqual([
+      'the north one',
+      'the middle one',
+      'the south one',
+    ]);
+  });
   it('knows its ways', () => {
     expect(wayFrom(at(0, 0), at(100, 100))).toBe('northeast');
     expect(wayFrom(at(0, 0), at(-100, 0))).toBe('west');

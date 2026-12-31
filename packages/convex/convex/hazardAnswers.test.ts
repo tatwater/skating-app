@@ -97,6 +97,18 @@ describe('inReport', () => {
     expect(own.map((h) => h.verdict).sort()).toEqual(['fully_healed', 'never_existed']);
   });
 
+  test('says nothing of a private profile’s answers to anyone but them', async () => {
+    const { t, lake, author, reader, draw } = await world();
+    const lead = await draw(0);
+    const reportId = await post(author, lake, PLAIN);
+    await say(author, lead, 'still_there', reportId);
+    await t.run((ctx) => ctx.db.patch(author.id, { profileVisibility: 'private' }));
+    // The hazard's page counts them and doesn't name them, so a report under their name can't either.
+    expect(await reader.as.query(api.hazardAnswers.inReport, { reportId })).toEqual([]);
+    const own = await author.as.query(api.hazardAnswers.inReport, { reportId });
+    expect(own.map((h) => h.id)).toEqual([lead]);
+  });
+
   test('is nobody else’s answer under this report’s name, and none to someone signed out', async () => {
     const { t, lake, author, reader, draw } = await world();
     const lead = await draw(0);

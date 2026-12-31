@@ -318,18 +318,53 @@ export function onlyCarried(was: HazardShape, now: HazardShape): boolean {
   );
 }
 
-/** How many of a drawing's positions are asked whether they're still on the other. */
+/** How many places along a drawing are asked whether they're on the other. */
 const KEPT_SAMPLES = 48;
 
-/** How much of one drawing is on the ground the other covers, by its own positions: 0 to 1. */
+/**
+ * Places evenly along a drawing: a spot's own, or along a line or an outline. Never its corners, which
+ * bunch where it bends: a line of two corners turned round the first of them would still be half where it was.
+ */
+function placesAlong({ geometry }: HazardShape): LatLng[] {
+  const lines: LatLng[][] = [];
+  const gather = (value: unknown): void => {
+    if (Array.isArray(value) && isPosition(value[0])) lines.push(positionsOf(value));
+    else if (Array.isArray(value) && !isPosition(value)) value.forEach(gather);
+  };
+  gather(geometry.coordinates);
+  const legs = lines
+    .flatMap((line) =>
+      line.slice(1).map((to, i) => {
+        const from = line[i] as LatLng;
+        return { from, to, long: haversineMeters(from, to) };
+      }),
+    )
+    .filter((leg) => leg.long > 0);
+  const whole = legs.reduce((sum, leg) => sum + leg.long, 0);
+  if (whole === 0) return positionsOf(geometry.coordinates).slice(0, 1);
+  const places: LatLng[] = [];
+  let passed = 0;
+  for (const { from, to, long } of legs) {
+    // The middle of each of as many equal stretches.
+    while (places.length < KEPT_SAMPLES) {
+      const share = (((places.length + 0.5) * whole) / KEPT_SAMPLES - passed) / long;
+      if (share > 1) break;
+      places.push({
+        lat: from.lat + (to.lat - from.lat) * share,
+        lng: from.lng + (to.lng - from.lng) * share,
+      });
+    }
+    passed += long;
+  }
+  return places;
+}
+
+/** How much of one drawing is on the ground the other covers, 0 to 1. */
 function shareOn(drawn: HazardShape, other: HazardShape): number {
   const ground = hazardFootprint(other);
-  const all = positionsOf(drawn.geometry.coordinates);
-  const every = Math.max(1, Math.ceil(all.length / KEPT_SAMPLES));
-  const some = all.filter((_, i) => i % every === 0);
-  if (some.length === 0) return 0;
+  const places = placesAlong(drawn);
   return (
-    some.filter((at) => distanceToPolygonMeters(at, ground) < SAME_PLACE_M).length / some.length
+    places.filter((at) => distanceToPolygonMeters(at, ground) < SAME_PLACE_M).length / places.length
   );
 }
 

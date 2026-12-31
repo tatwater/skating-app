@@ -71,7 +71,7 @@ import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
 import { takeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
-import { hazardSnapshotOf, recordRevision } from './lib/revisions';
+import { type HazardSnapshot, hazardSnapshotOf, recordRevision } from './lib/revisions';
 import { hazardCenter } from './lib/sampling';
 import { geoJson, latLng, literals } from './lib/validators';
 import { stampCandidates } from './subAreas';
@@ -260,6 +260,21 @@ function bayStampAt(at: LatLng, bays: Bays) {
   return { subAreaId: bay?._id, subAreaName: bay?.name };
 }
 
+/**
+ * The drawing as it stood after the last move, or as it was posted: what a new one is told *moved* or
+ * *redrawn* by, beside the one it replaces. Edits that each keep half of the last could otherwise walk a
+ * crack onto ice it never covered and still say it was redrawn where it was.
+ */
+async function drawnAtLastMove(ctx: MutationCtx, hazard: Doc<'hazards'>): Promise<HazardShape> {
+  // At most a day's edits (`takeLimit`), and the first after the move ends it. None yet, and it's as it is.
+  const kept = await ctx.db
+    .query('contentRevisions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', hazard._id))
+    .filter((q) => q.gt(q.field('replacedAt'), hazard.movedAt ?? 0))
+    .first();
+  return drawnShapeOf(kept === null ? hazard : (kept.snapshot as HazardSnapshot));
+}
+
 /** Put a hazard's new drawing on its lake, keeping what it was. The one write an edit makes to a hazard. */
 async function redraw(
   ctx: MutationCtx,
@@ -269,6 +284,10 @@ async function redraw(
   bays: Bays,
   now: number,
 ): Promise<void> {
+  const drawing = drawnShapeOf(placed);
+  const moved =
+    movedPlace(drawnShapeOf(hazard), drawing) ||
+    movedPlace(await drawnAtLastMove(ctx, hazard), drawing);
   await recordRevision(
     ctx,
     { targetType: 'hazard', targetId: hazard._id, snapshot: hazardSnapshotOf(hazard) },
@@ -276,8 +295,6 @@ async function redraw(
     now,
   );
   const stamp = stampAfter(hazard, now);
-  const drawing = drawnShapeOf(placed);
-  const moved = movedPlace(drawnShapeOf(hazard), drawing);
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,

@@ -47,6 +47,9 @@ async function answersIn(
  * The hazards on the map a report answered about, each with its answer. **Anyone else is given only the
  * ones it said are there**: a hazard's page keeps one person's "it's gone" to that person, and a report's
  * page saying it would read as an all-clear (D3).
+ *
+ * **And none of a private profile's.** An answer says a person stood at a point, where a report says they
+ * were on a lake, so they are named with one only where a hazard's own page names them (`listForHazard`, D65).
  */
 export const inReport = query({
   args: { reportId: v.string() },
@@ -56,6 +59,7 @@ export const inReport = query({
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return [];
     const own = (await getCurrentProfile(ctx))?._id === report.authorId;
+    if (!own && (await ctx.db.get(report.authorId))?.profileVisibility !== 'public') return [];
     const now = Date.now();
     const landmarks = new Map<
       Id<'waterBodies'>,

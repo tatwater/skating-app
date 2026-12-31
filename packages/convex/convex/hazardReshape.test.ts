@@ -249,6 +249,36 @@ describe('moving a hazard you posted', () => {
     expect([seen?.movedAt, seen?.redrawnAt]).toEqual([undefined, NOW + HOUR]);
   });
 
+  test('one walked onto other ice a half at a time has moved by the time none of it is where it was', async () => {
+    const w = await world();
+    // Never quite the same length: carried whole, any of these would be a move by itself.
+    const crack = (from: number) => ({
+      geometryKind: 'line' as const,
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [0.5 + from * M, 0.5],
+          [0.5 + (from + 200 + from / 9) * M, 0.5],
+        ],
+      },
+    });
+    const id = await w.draw(w.author, {
+      ...pinArgs({ type: 'pressure_ridge' }),
+      radiusMeters: undefined,
+      ...crack(0),
+    });
+    const moved = async (hours: number, from: number) => {
+      vi.setSystemTime(NOW + hours * HOUR);
+      await w.reshape(id, crack(from));
+      return (await w.other.as.query(api.hazards.get, { hazardId: id }))?.movedAt;
+    };
+    expect(await moved(1, 90)).toBeUndefined();
+    expect(await moved(2, 180)).toBe(NOW + 2 * HOUR);
+    // From there it's judged by where that move left it.
+    expect(await moved(3, 270)).toBe(NOW + 2 * HOUR);
+    expect(await moved(4, 360)).toBe(NOW + 4 * HOUR);
+  });
+
   test('every map and list has it at the new place, and nobody has seen it there but its author', async () => {
     const w = await world();
     const id = await w.draw(w.author, pinArgs());

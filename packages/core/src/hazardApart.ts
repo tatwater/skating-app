@@ -75,14 +75,20 @@ export function wayFrom(from: LatLng, to: LatLng): (typeof EIGHT_WAYS)[number] {
   return EIGHT_WAYS[(Math.round(turn) + 8) % 8] as (typeof EIGHT_WAYS)[number];
 }
 
+/** Nearer the middle of several than this share of the way out to the furthest is no way from it at all. */
+const MIDDLE_ONE_SHARE = 0.25;
+
 /**
- * Which of several that are said alike: "the north one" while each lies its own way from their middle, else
- * its place among them, north to south ("2 of 4"). `one` is one of `alike`, itself and not a copy.
+ * Which of several that are said alike: "the north one" while each lies its own way from their middle, one
+ * among them being "the middle one", else its place among them, north to south ("2 of 4"). `one` is one of
+ * `alike`, itself and not a copy.
  */
 export function whichOfAlike<T extends { coord: LatLng }>(one: T, alike: readonly T[]): string {
   const mean = (of: (p: T) => number) => alike.reduce((sum, p) => sum + of(p), 0) / alike.length;
   const middle = { lat: mean((p) => p.coord.lat), lng: mean((p) => p.coord.lng) };
-  const way = (p: T) => wayFrom(middle, p.coord);
+  const out = Math.max(...alike.map((p) => haversineMeters(middle, p.coord)));
+  const way = (p: T) =>
+    haversineMeters(middle, p.coord) < out * MIDDLE_ONE_SHARE ? 'middle' : wayFrom(middle, p.coord);
   if (new Set(alike.map(way)).size === alike.length) return `the ${way(one)} one`;
   const order = [...alike].sort((a, b) => b.coord.lat - a.coord.lat || a.coord.lng - b.coord.lng);
   return `${order.indexOf(one) + 1} of ${alike.length}`;
