@@ -11,6 +11,8 @@ import {
   hazardTypeLabel,
   type LatLng,
   NO_KNOWN_HAZARDS,
+  type OfferedFrom,
+  offeredOrderWords,
   optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
@@ -20,40 +22,48 @@ import {
   passedVerdictLabel,
   sectionSummary,
   selectedValues,
+  theRestWords,
   toggleBundleOptOut,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useCallback, useMemo, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
 import { Badge } from '@/components/kit/badge';
+import { Button } from '@/components/kit/button';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
-import { useHeldRead } from '@/lib/useHeldRead';
 import { cn } from '@/lib/utils';
 import { dayInSentence, hazardSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
-import { SheetHazards } from './SheetHazards';
+import { SheetHazards, useReportHazards } from './SheetHazards';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
 import { tellSheetHazards } from './tellSheetHazards';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import { useAimedElsewhere } from './useAimedElsewhere';
+import { useEarlierAnswers } from './useEarlierAnswers';
+import { STAYS_PUT } from './useHoldStill';
 import { useOfferedHazards } from './useOfferedHazards';
+import { UNNAMED_LAUNCH } from './useSheetBody';
 
 /**
  * *Hazards* (A10 §6), the console's half. Top to bottom: the ones this report has put on the map
- * (`SheetHazards`), *mark one here*, the author's own hazards to bundle (D55, pre-checked), and the tick-through — **you skated past
- * these** when the Report is linked to a track, else **did you see any of these?** over the body's
- * active hazards nearest the chosen put-in. Each answer is one of D52's three verdicts or *didn't
- * look*, and silence is never a vote: only an answer files a confirmation, at Post. One press gives one, and
- * the same press takes it back.
+ * (`SheetHazards`), *mark one here*, the tick-through — **you skated past these** when the Report is linked
+ * to a track, else **did you see any of these?** over the body's active hazards nearest the chosen put-in —
+ * and the author's own hazards to bundle (D55, pre-checked). Each answer is one of D52's three verdicts or
+ * *didn't look*, and silence is never a vote: only an answer files a confirmation, at Post. One press gives
+ * one, and the same press takes it back.
  *
  * **Its rows never change places under anybody** (D612, core's `offeredHazards`): one press on a row answers
- * for somebody else's hazard, and *Access* below it is where a launch is chosen.
+ * for somebody else's hazard, and *Access* below it is where a launch is chosen. **And nothing that comes in
+ * over them moves them** (D617). They wait for everything over them and in them to be known, and what comes in
+ * later comes in under them, as the author's own do when they give a time; or, being theirs to put up and
+ * take back, over them, with the rows held where they are on the screen (`useHoldStill`).
  *
  * **Marking one is a hand-off, as it is on the phone.** Drawing a hazard needs the real map — the
  * drag, the shore snap, the duplicate nudge — and the console is a full-screen route beside it,
@@ -104,10 +114,16 @@ export function HazardsPanel({
     () => (track.length > 0 ? passedHazards(track, others) : []),
     [track, others],
   );
-  const anchor: LatLng | undefined =
-    sheet.scalars.point ??
-    body?.putIns.find((p) => p.id === sheet.scalars.putInId)?.coord ??
-    body?.frame?.origin;
+  const putIn = body?.putIns.find((p) => p.id === sheet.scalars.putInId);
+  const spot = sheet.scalars.point;
+  const anchor: LatLng | undefined = spot ?? putIn?.coord ?? body?.frame?.origin;
+  // A launch that's chosen puts the spot where it is.
+  const atLaunch =
+    putIn !== undefined &&
+    (spot === undefined || (spot.lat === putIn.coord.lat && spot.lng === putIn.coord.lng));
+  const from: OfferedFrom = atLaunch
+    ? { is: 'launch', ...(putIn.name !== UNNAMED_LAUNCH ? { name: putIn.name } : {}) }
+    : { is: spot !== undefined ? 'spot' : 'middle' };
   // One they said a sighting of theirs is, too: it goes with the report as *still there*.
   const answers = useMemo(() => hazardAnswers(sheet), [sheet]);
   // An edit sets out from what the report said when it was posted, until it's answered again here.
@@ -128,19 +144,33 @@ export function HazardsPanel({
     (): Record<string, PassedVerdict | HazardVerdict> => ({ ...given, ...answers }),
     [given, answers],
   );
-  // Their track says which of these they went past, so the list waits for one that's on its way.
-  const waiting = report.activityId !== undefined && mine === undefined;
-  const rows = useOfferedHazards(`${report.id}:${report.idempotencyKey}:${body?.waterBodyId}`, {
+  const up = (body?.hazards ?? []).map((h) => h.id);
+  // What they've said of these before, given anywhere: an answer here is instead of that one.
+  const earlier = useEarlierAnswers(up);
+  const own = useReportHazards(report, editing);
+  const waiting =
+    me === undefined ||
+    body?.loading === true ||
+    own.loading ||
+    // Their track says which of these they went past.
+    (report.activityId !== undefined && mine === undefined) ||
+    // And what the report says already isn't an earlier answer, nor one to take back.
+    (editing && mode?.kind === 'edit' && posted === undefined) ||
+    others.some((h) => !earlier.has(h.id));
+  const listed = useOfferedHazards(`${report.id}:${report.idempotencyKey}:${body?.waterBodyId}`, {
+    ready: !waiting,
     open: !sheet.collapsed.hazards,
-    up: (body?.hazards ?? []).map((h) => h.id),
-    hazards: waiting ? [] : others,
+    up,
+    // One that goes up from now on comes in with what they've said of it, once that's known.
+    hazards: others.filter((h) => earlier.has(h.id)),
     passed: passed.map((p) => p.hazardId),
     // One answered for from its own question (*Confirm that one*) is shown with its answer, however far off
     // it is, and theirs or not: an answer that goes with the report is never out of sight.
     answered: Object.keys(verdicts),
     near: anchor,
+    from,
   });
-  const offered = rows.flatMap((id) => {
+  const offered = listed.rows.flatMap((id) => {
     const hazard = body?.hazards.find((h) => h.id === id);
     return hazard ? [{ hazard, passed: passed.find((p) => p.hazardId === id) }] : [];
   });
@@ -150,17 +180,6 @@ export function HazardsPanel({
   const units = useUnits();
   const told = useMemo(() => tellSheetHazards(body, units), [body, units]);
   const now = Date.now();
-
-  // What they've said of these before, given anywhere: an answer here is instead of that one.
-  // Held while a row that has come in is asked about, or every line of it would blink out and back.
-  const saidBefore = useHeldRead(
-    useQuery(
-      api.hazardAnswers.mine,
-      useSignedInArgs(offered.length > 0 ? { hazardIds: rows } : 'skip'),
-    ),
-    offered.length === 0,
-  );
-  const earlier = new Map((saidBefore ?? []).map((m) => [m.hazardId as string, m]));
 
   const bundle = bundledIds(report);
   const onCandidates = useCallback(
@@ -188,7 +207,13 @@ export function HazardsPanel({
 
   const unfinished = useUnfinishedHazard(body?.waterBodyId);
   const list = useRef<HTMLDivElement>(null);
-  const aimedElsewhere = useAimedElsewhere(list);
+  const aimedElsewhere = useAimedElsewhere(list, { rows: true });
+  const showTheRest = () => {
+    const had = list.current?.querySelectorAll('fieldset').length ?? 0;
+    flushSync(listed.showTheRest);
+    // The button has gone, so the keyboard goes on from the first of what it brought.
+    list.current?.querySelectorAll<HTMLElement>('fieldset')[had]?.focus({ preventScroll: true });
+  };
 
   const said = {
     ...sheet,
@@ -213,7 +238,7 @@ export function HazardsPanel({
       gap={gaps.has('hazards')}
       unfinished={unfinished !== null ? 'One not posted yet' : undefined}
     >
-      <SheetHazards report={report} body={body} editing={editing} setReport={setReport} />
+      <SheetHazards own={own} body={body} editing={editing} setReport={setReport} />
       {body ? (
         // One element with the note or without it: the form opened from the button is the button's,
         // and the note comes up behind it with the first thing they fill in.
@@ -239,26 +264,6 @@ export function HazardsPanel({
           />
         </div>
       ) : null}
-      {body && !editing && end !== undefined ? (
-        <HazardBundlePrompt
-          waterBodyId={body.waterBodyId}
-          skateEndTime={end.ms}
-          {...(sheet.scalars.skateStartTime !== undefined
-            ? { skateStartTime: sheet.scalars.skateStartTime }
-            : {})}
-          selectedIds={bundle}
-          onToggle={(hazardId, checked) =>
-            setReport((r) => ({
-              ...r,
-              unbundledHazardIds: toggleBundleOptOut(r.unbundledHazardIds, hazardId, checked),
-            }))
-          }
-          onCandidates={onCandidates}
-          place={body}
-          told={told}
-          onLook={look}
-        />
-      ) : null}
       {offered.length > 0 ? (
         <div
           ref={list}
@@ -269,22 +274,24 @@ export function HazardsPanel({
           <SubLabel tip="Only what you answer is sent. Not answering is not a vote.">
             {offered.every((o) => o.passed) ? 'You skated past these' : 'Did you see any of these?'}
           </SubLabel>
+          {listed.order !== undefined ? (
+            <p data-slot="offered-order" className="m-0 text-assist text-fg2 [text-wrap:pretty]">
+              {offeredOrderWords(listed.order, anchor)}
+            </p>
+          ) : null}
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
             const one = told.get(hazard.id);
             const called = one?.called ?? hazardTypeLabel(hazard.type);
-            const before =
-              given[hazard.id] === undefined &&
-              // This report's own answer isn't an earlier one, and it isn't known yet which it is.
-              !(editing && posted === undefined)
-                ? earlier.get(hazard.id)
-                : undefined;
+            // This report's own answer isn't an earlier one.
+            const before = given[hazard.id] === undefined ? earlier.get(hazard.id) : undefined;
             return (
               <fieldset
                 key={hazard.id}
                 data-hazard={hazard.id}
                 aria-label={called}
-                className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0"
+                tabIndex={-1}
+                className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0 outline-none focus-visible:shadow-focus"
               >
                 <div className="flex items-start justify-between gap-(--space-3)">
                   <p className="font-semibold text-foreground text-sm">
@@ -321,18 +328,15 @@ export function HazardsPanel({
                     See on map
                   </MapButton>
                 </div>
-                {before !== undefined ? (
+                {before ? (
                   <p data-slot="earlier-answer" className="m-0 text-assist text-fg2">
                     {earlierAnswerLine(before.verdict, hazard.type, dayInSentence(before.at, now))}
                   </p>
                 ) : null}
-                <div className="flex flex-wrap gap-1.5">
-                  {/* One the posted report gave can be changed, but saying they didn't look wouldn't undo it.
-                      Until what it gave is in, that isn't known of any of them. */}
+                <div {...{ [STAYS_PUT]: '' }} className="flex flex-wrap gap-1.5">
+                  {/* One the posted report gave can be changed, but saying they didn't look wouldn't undo it. */}
                   {PASSED_VERDICTS.filter(
-                    (v) =>
-                      v !== 'didnt_look' ||
-                      (given[hazard.id] === undefined && !(editing && posted === undefined)),
+                    (v) => v !== 'didnt_look' || given[hazard.id] === undefined,
                   ).map((v) => (
                     <SheetChip
                       key={v}
@@ -361,10 +365,42 @@ export function HazardsPanel({
             );
           })}
         </div>
-      ) : body && body.hazards.length === 0 ? (
+      ) : body && body.hazards.length === 0 && body.loading !== true ? (
         // An empty list is where silence would read as an all-clear (D3): the shared sentence says
         // what it means — nobody has reported one — and what it doesn't.
         <SheetHint>{NO_KNOWN_HAZARDS}</SheetHint>
+      ) : null}
+      {/* Outside the list, so a second press on it lands on none of the rows it brings in. */}
+      {offered.length > 0 && listed.more > 0 ? (
+        <Button
+          size="sm"
+          data-attr="show-other-hazards"
+          className="self-start"
+          onClick={showTheRest}
+        >
+          {theRestWords(listed.more)}
+        </Button>
+      ) : null}
+      {/* Under them: it comes and goes with the time they give, and each time it's changed. */}
+      {body && !editing && end !== undefined ? (
+        <HazardBundlePrompt
+          waterBodyId={body.waterBodyId}
+          skateEndTime={end.ms}
+          {...(sheet.scalars.skateStartTime !== undefined
+            ? { skateStartTime: sheet.scalars.skateStartTime }
+            : {})}
+          selectedIds={bundle}
+          onToggle={(hazardId, checked) =>
+            setReport((r) => ({
+              ...r,
+              unbundledHazardIds: toggleBundleOptOut(r.unbundledHazardIds, hazardId, checked),
+            }))
+          }
+          onCandidates={onCandidates}
+          place={body}
+          told={told}
+          onLook={look}
+        />
       ) : null}
     </SheetPanel>
   );

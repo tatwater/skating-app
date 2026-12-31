@@ -89,6 +89,7 @@ function renderPanel(
     passedVerdicts?: SheetReport['sheet']['scalars']['passedVerdicts'];
     pre?: SheetAction[];
     activityId?: string;
+    putInId?: string;
     units?: Units;
   } = {},
 ) {
@@ -110,7 +111,7 @@ function renderPanel(
           ...sheet,
           scalars: {
             ...sheet.scalars,
-            putInId: 'put-1',
+            putInId: opts.putInId ?? 'put-1',
             hazardIds: opts.hazardIds ?? [],
             passedVerdicts: opts.passedVerdicts ?? {},
           },
@@ -167,6 +168,8 @@ beforeEach(() => {
   forgetOfferedHazards();
   toasts.toast.mockClear();
   fakes.queries.set('profiles:current', { _id: 'me' });
+  fakes.queries.set('hazardAnswers:mine', []);
+  fakes.queries.set('hazards:listForReport', []);
   fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 0 });
   useHazardDraftStore.setState({ draft: null, aside: {} });
 });
@@ -336,6 +339,15 @@ describe('the hazards it has put on the map', () => {
     expect(rows()).toHaveLength(1);
     // Not done here, so nothing leaving this would have to say.
     expect(p.report()?.hazardsChanged).toBeUndefined();
+  });
+
+  it('keeps the ones it lists while it asks about one more with them', () => {
+    fakes.queries.set('hazards:listOwn', (args: unknown) =>
+      (args as { hazardIds: string[] }).hazardIds.length > 1 ? undefined : ownList([row('h7')]),
+    );
+    const p = renderPanel(bodyWith([]), { hazardIds: ['h7'] });
+    act(() => p.dispatch({ type: 'setScalar', key: 'hazardIds', value: ['h7', 'h8'] }));
+    expect(rows()).toHaveLength(1);
   });
 
   it('one somebody else has confirmed says why it stays, where the button would be', () => {
@@ -526,22 +538,45 @@ describe('HazardsPanel', () => {
     expect(screen.getByText('You answered “Healing, not safe” yesterday.')).toBeVisible();
   });
 
-  it('an edit offers no way to unsay an answer while what it said isn’t known yet', () => {
+  // Whatever came in after them would push them down from under a finger, or change what one says.
+  it.each([
+    ['whose hazards are whose', 'profiles:current', { _id: 'me' }, {}],
+    ['what they’ve answered before', 'hazardAnswers:mine', [], {}],
+    [
+      'what this report has put up',
+      'hazards:listOwn',
+      { hazards: [], takenBack: [] },
+      {
+        hazardIds: ['h7'],
+      },
+    ],
+    ['what the report being edited says', 'hazardAnswers:inReport', [], { editing: true }],
+    ['and what that one put up', 'hazards:listForReport', [], { editing: true }],
+    ['where their track went', 'gpsActivities:listMine', [], { activityId: 'a1' }],
+  ])('asks about none until it knows %s', (_, name, answer, opts) => {
     const post = openPostSheet('page', {}, NOW, () => 'id');
     setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
-    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
-    expect(screen.getByRole('button', { name: 'Still there' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: "Didn't look" })).toBeNull();
+    fakes.queries.set('hazardAnswers:inReport', []);
+    fakes.queries.delete(name);
+    const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), opts);
+    expect(screen.queryByRole('group')).toBeNull();
+    // Nor does it say there are none.
+    expect(screen.queryByText(NO_KNOWN_HAZARDS)).toBeNull();
+    fakes.queries.set(name, answer);
+    act(() => p.dispatch({ type: 'setHeld', key: 'a' }));
+    expect(screen.getByRole('group')).toBeVisible();
+    // Asked again, the ones that are up stay.
+    fakes.queries.delete(name);
+    act(() => p.dispatch({ type: 'setHeld', key: 'b' }));
+    expect(screen.getByRole('group')).toBeVisible();
   });
 
-  it('an edit calls no answer an earlier one until it knows which are its own', () => {
-    const post = openPostSheet('page', {}, NOW, () => 'id');
-    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
-    fakes.queries.set('hazardAnswers:mine', [
-      { hazardId: 'h1', verdict: 'still_there', at: Date.now() - 86_400_000 },
-    ]);
-    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
-    expect(screen.queryByText(/^You answered/)).toBeNull();
+  it('while the lake is still coming in, neither asks about any nor says there are none', () => {
+    renderPanel({ ...bodyWith([hazard('h1', 'thin_ice', 43.901)]), loading: true });
+    expect(screen.queryByRole('group')).toBeNull();
+    cleanup();
+    renderPanel({ ...bodyWith([]), loading: true });
+    expect(screen.queryByText(NO_KNOWN_HAZARDS)).toBeNull();
   });
 
   // Two words for one answer read as two answers, and one of them isn't on any button here.
@@ -624,6 +659,8 @@ describe('HazardsPanel', () => {
     act(() => p.dispatch({ type: 'setScalar', key: 'putInId', value: undefined }));
     act(() => p.dispatch({ type: 'setScalar', key: 'point', value: { lat: 44.37, lng: -72.15 } }));
     expect(order()).toEqual(before);
+    // Long enough on the screen to have been aimed at.
+    const later = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 1000);
     const at = { clientX: 100, clientY: 400, detail: 1 };
     fireEvent.click(document.body, at);
     fireEvent.click(screen.getAllByRole('button', { name: 'Still there' })[0] as HTMLElement, at);
@@ -633,6 +670,7 @@ describe('HazardsPanel', () => {
       clientY: 500,
     });
     expect(p.verdicts()).toEqual({ south: 'still_there' });
+    later.mockRestore();
   });
 
   it.each([
@@ -662,6 +700,85 @@ describe('HazardsPanel', () => {
     });
     expect(screen.getByText('You skated past these')).toBeVisible();
     expect(screen.getByRole('group')).toHaveTextContent(off);
+  });
+
+  const lake = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
+    hazard(`h${i}`, i % 2 ? 'thin_ice' : 'overflow', 43.9 + i / 100),
+  );
+  const ids = () =>
+    [...document.querySelectorAll('[data-slot="offered-hazards"] [data-hazard]')].map((row) =>
+      row.getAttribute('data-hazard'),
+    );
+  const order = () => document.querySelector('[data-slot="offered-order"]')?.textContent;
+
+  it('says which come first, and still says it of that launch once another is chosen', () => {
+    const body = bodyWith(lake);
+    body.putIns = [
+      { ...body.putIns[0], name: 'Fox Landing' } as (typeof body.putIns)[number],
+      { id: 'put-2', coord: { lat: 43.99, lng: -72.15 }, name: 'Launch', kind: 'putIn' },
+    ];
+    const p = renderPanel(body);
+    expect(order()).toBe('Starts with the ones nearest Fox Landing');
+    act(() => p.dispatch({ type: 'setScalar', key: 'putInId', value: 'put-2' }));
+    act(() => p.dispatch({ type: 'setScalar', key: 'point', value: { lat: 43.99, lng: -72.15 } }));
+    expect(order()).toBe('Starts with the ones nearest Fox Landing');
+    // A report opened with that one, which nobody has named, doesn't call it "Launch".
+    cleanup();
+    forgetOfferedHazards();
+    renderPanel(body, {
+      pre: [{ type: 'setScalar', key: 'point', value: { lat: 43.99, lng: -72.15 } }],
+      putInId: 'put-2',
+    });
+    expect(order()).toBe('Starts with the ones nearest your launch');
+    // And a spot of their own is one, whatever launch they got on by.
+    cleanup();
+    forgetOfferedHazards();
+    renderPanel(body, {
+      pre: [{ type: 'setScalar', key: 'point', value: { lat: 43.95, lng: -72.15 } }],
+    });
+    expect(order()).toBe('Starts with the ones nearest the spot you marked');
+  });
+
+  it('brings in the rest of the lake’s at the end, and puts the keyboard on the first of them', () => {
+    const p = renderPanel(bodyWith(lake));
+    const before = ids();
+    expect(before).toHaveLength(8);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the other 2' }));
+    expect(ids()).toEqual([...before, 'h8', 'h9']);
+    expect(document.activeElement).toHaveAttribute('data-hazard', 'h8');
+    expect(screen.queryByRole('button', { name: /^Show the other/ })).toBeNull();
+    // They're there already when the launch by them is chosen.
+    act(() => p.dispatch({ type: 'setScalar', key: 'point', value: { lat: 43.99, lng: -72.15 } }));
+    expect(ids()).toEqual([...before, 'h8', 'h9']);
+  });
+
+  it('a second press where that button was answers for none of the rows it brought', () => {
+    const p = renderPanel(bodyWith(lake));
+    const later = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 5000);
+    const at = { clientX: 100, clientY: 400, detail: 1 };
+    fireEvent.click(screen.getByRole('button', { name: 'Show the other 2' }), at);
+    const last = screen.getAllByRole('button', { name: 'Still there' }).at(-1) as HTMLElement;
+    fireEvent.click(last, { ...at, detail: 2 });
+    // Nor one a moment after, a little way off: it wasn't there to aim at.
+    fireEvent.click(last, { ...at, clientY: 500 });
+    expect(p.verdicts()).toEqual({});
+    later.mockReturnValue(performance.now() + 500);
+    fireEvent.click(last, { ...at, clientY: 500 });
+    expect(p.verdicts()).toEqual({ h9: 'still_there' });
+    later.mockRestore();
+  });
+
+  it('offers their own to go with the report under the rows, where it comes and goes with the time', () => {
+    const p = renderPanel(bodyWith(lake));
+    expect(screen.queryByText('bundle prompt')).toBeNull();
+    act(() =>
+      p.dispatch({ type: 'select', field: 'endTime', key: 'at', value: { ms: NOW } } as never),
+    );
+    const list = document.querySelector('[data-slot="offered-hazards"]') as HTMLElement;
+    expect(
+      list.compareDocumentPosition(screen.getByText('bundle prompt')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('lights the answer a sighting in this report gave, and theirs over it', () => {
