@@ -334,12 +334,14 @@ describe('a lake typed with where it is', () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
-  test('a town alone finds its lakes, after any lake named for it; a state alone finds none', async () => {
+  test('a town alone finds its lakes, before one only named for it; a state alone finds none', async () => {
     const t = harness();
     const morey = await lake(t, '1', 'Lake Morey', ['VT'], ['Fairlee'], { areaSqM: 9e6 });
-    const fairlee = await lake(t, '2', 'Lake Fairlee', ['VT'], ['Thetford']);
+    const fairlee = await lake(t, '2', 'Lake Fairlee', ['VT'], ['Thetford'], { areaSqM: 9e7 });
     await lake(t, '3', 'Halls Pond', ['VT'], ['Newbury']);
-    expect(await ids(t, 'Fairlee')).toEqual([fairlee, morey]);
+    expect(await ids(t, 'Fairlee')).toEqual([morey, fairlee]);
+    // Half typed, the name leads.
+    expect(await ids(t, 'Fairl')).toEqual([fairlee, morey]);
     expect(await ids(t, 'Thetford VT')).toEqual([fairlee]);
     expect(await ids(t, 'Vermont')).toEqual([]);
   });
@@ -394,6 +396,104 @@ describe('a lake typed with where it is', () => {
     expect(await ids(t, 'Long Pond Plymouth')).toEqual([nh, vt]);
     // Its state it does have.
     expect(await ids(t, 'Long Pond NH')).toEqual([nh]);
+  });
+
+  describe('one of many of its name', () => {
+    const MIRRORS: [string, string][] = [
+      ['NY', 'Elba'],
+      ['MA', 'Harvard'],
+      ['NH', 'Whitefield'],
+      ['VT', 'Calais'],
+      ['VT', 'Woodstock'],
+      ['NH', 'Woodstock'],
+      ['NH', 'New London'],
+    ];
+    /** Mirror Lakes in several towns and states, the wanted ones among the smallest, and strangers. */
+    async function mirrors(t: T) {
+      const at = new Map<string, Id<'waterBodies'>>();
+      for (const [i, [state, town]] of MIRRORS.entries()) {
+        const areaSqM = 900_000 - i * 100_000;
+        at.set(
+          `${town} ${state}`,
+          await lake(t, `${i}`, 'Mirror Lake', [state], [town], { areaSqM }),
+        );
+      }
+      const strangers = [
+        await lake(t, '20', 'Broad Lake', ['NY'], ['Webb'], { areaSqM: 9e7 }),
+        await lake(t, '21', 'Woodstock Pond', ['ME'], ['Rumford'], { areaSqM: 9e7 }),
+      ];
+      const inTown = await lake(t, '22', 'Shadow Pond', ['VT'], ['Calais'], { areaSqM: 5_000 });
+      return { at: (key: string) => at.get(key) as Id<'waterBodies'>, strangers, inTown };
+    }
+    const forget = (t: T, waterBodyId: Id<'waterBodies'>, towns?: string[]) =>
+      t.run(async (ctx) => {
+        for (const row of await ctx.db.query('bodyLibraryRows').collect())
+          if (row.waterBodyId === waterBodyId)
+            await ctx.db.patch(
+              row._id,
+              towns === undefined ? { towns, placeText: undefined } : { towns },
+            );
+      });
+
+    test('its town picks it out, whichever is typed first and however many words the town has', async () => {
+      const t = harness();
+      const { at, inTown } = await mirrors(t);
+      for (const typed of ['Mirror Lake Calais', 'Calais Mirror Lake', 'mirror lake, calais vt'])
+        expect(await ids(t, typed, 6)).toEqual([at('Calais VT')]);
+      expect(await ids(t, 'Mirror Lake Woodstock', 6)).toEqual([
+        at('Woodstock VT'),
+        at('Woodstock NH'),
+      ]);
+      expect(await ids(t, 'Mirror Lake Woodstock NH', 6)).toEqual([at('Woodstock NH')]);
+      for (const typed of ['Mirror Lake New London', 'New London Mirror Lake'])
+        expect(await ids(t, typed, 6)).toEqual([at('New London NH')]);
+      // The town alone: every lake in it, the larger first.
+      expect(await ids(t, 'Calais', 6)).toEqual([at('Calais VT'), inTown]);
+      expect(await ids(t, 'Mirror Lake NH', 6)).toEqual(
+        ['Whitefield NH', 'Woodstock NH', 'New London NH'].map(at),
+      );
+    });
+
+    test('one whose towns aren’t known yet comes under a proven match, and before the ones elsewhere', async () => {
+      const t = harness();
+      const { at, strangers } = await mirrors(t);
+      await forget(t, at('Woodstock NH'));
+      expect(await ids(t, 'Mirror Lake Woodstock', 6)).toEqual([
+        at('Woodstock VT'),
+        at('Woodstock NH'),
+      ]);
+      // A row written before its lake's towns were worked out holds an empty list: not known either.
+      await forget(t, at('Woodstock VT'), []);
+      const hits = await ids(t, 'Mirror Lake Woodstock', 20);
+      expect(hits.slice(0, 2)).toEqual([at('Woodstock VT'), at('Woodstock NH')]);
+      expect(hits).toHaveLength(MIRRORS.length);
+      for (const stranger of strangers) expect(hits).not.toContain(stranger);
+    });
+
+    test('is reached past more lakes of its name than a read holds, in as many reads as it says', async () => {
+      const t = harness();
+      const wilmington = await lake(t, '9', 'Silver Lake', ['MA'], ['Wilmington']);
+      await t.run(async (ctx) => {
+        // Its rows alone, ninety times: they are what a read counts, and as many bodies would be slow.
+        const rows = await ctx.db.query('bodyLibraryRows').collect();
+        const row = rows.find((r) => r.waterBodyId === wilmington && r.scope === '*');
+        if (!row) throw new Error('no row');
+        const { _id, _creationTime, ...fields } = row;
+        for (let i = 0; i < 90; i++) await ctx.db.insert('bodyLibraryRows', fields);
+      });
+      const wanted = await lake(t, '1', 'Silver Lake', ['VT'], ['Barnard'], { areaSqM: 1_000 });
+      const other = await lake(t, '2', 'Lake Ninevah', ['VT'], ['Mount Holly'], { areaSqM: 1_000 });
+      for (const typed of ['Silver Lake Barnard', 'Barnard Silver Lake', 'Silver Lake Barnard VT'])
+        expect((await ids(t, typed, 6))[0]).toBe(wanted);
+      expect((await ids(t, 'Lake Ninevah Mount Holly', 6))[0]).toBe(other);
+      const read = await t.run(async (ctx) => {
+        const before = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+        await searchByNameImpl(ctx, { query: 'Silver Lake Barnard', limit: 7 });
+        return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
+      });
+      // Bodies, library rows by name and by place, the bodies they name, survivors, bays and parents.
+      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 3 * 32 + 7 + 8 + 2 * 4 * 7);
+    });
   });
 });
 

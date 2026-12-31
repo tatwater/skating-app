@@ -128,6 +128,7 @@ export * from './lakeGeometry';
 export * from './lakeLookup';
 export * from './lakeParts';
 export * from './lakeProfile';
+export * from './lakeRank';
 export * from './lakeSearch';
 export * from './landmarks';
 export * from './landmarkWhere';
