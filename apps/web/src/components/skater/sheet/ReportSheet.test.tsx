@@ -154,11 +154,16 @@ vi.mock('convex/react', () => ({
     return h.queries.get(getFunctionName(ref as never));
   },
   // The lakes' own reads: every lake is one, unless a test says what the server answers.
-  useQueries: (spec: Record<string, unknown>) =>
+  // And what they've answered before, which is nothing.
+  useQueries: (spec: Record<string, { query: unknown }>) =>
     Object.fromEntries(
-      Object.keys(spec).map((id) => [
+      Object.entries(spec).map(([id, { query }]) => [
         id,
-        h.lakes.has(id) ? h.lakes.get(id) : { available: true, body: { _id: id } },
+        getFunctionName(query as never) === 'hazardAnswers:mine'
+          ? []
+          : h.lakes.has(id)
+            ? h.lakes.get(id)
+            : { available: true, body: { _id: id } },
       ]),
     ),
 }));

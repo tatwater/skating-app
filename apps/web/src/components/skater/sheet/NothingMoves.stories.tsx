@@ -10,10 +10,13 @@ import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
-import { must, phoneScreen, realPair } from '@/components/kit/storyKit';
+import { must, phoneScreen, realFinger, realPair } from '@/components/kit/storyKit';
+import { cn } from '@/lib/utils';
+import { EMPTY_HAZARD_DRAFT, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { AccessPanel } from './AccessPanel';
 import { ConsoleModeProvider } from './ConsoleMode';
 import { HazardsPanel } from './HazardsPanel';
+import { ObservedFromPanel } from './ReportPanels';
 import { SHEET_COLUMN } from './sheetFrame';
 import { useHoldStill } from './useHoldStill';
 import { forgetOfferedHazards } from './useOfferedHazards';
@@ -86,15 +89,27 @@ const BODY = {
   ),
 } as unknown as SheetBody;
 
-const ANSWERS: Record<string, unknown> = {
+const AT_FIRST: Record<string, unknown> = {
   'profiles:current': { _id: 'me' },
   'hazardAnswers:mine': [{ hazardId: 'h3', verdict: 'still_there', at: NOW }],
+  'hazards:listBundleCandidates': [],
+};
+let ANSWERS = AT_FIRST;
+const heard = new Set<() => void>();
+/** The server says something new, which is told as it comes. */
+const answer = (name: string, value: unknown) => {
+  ANSWERS = { ...ANSWERS, [name]: value };
+  for (const tell of heard) tell();
+  return drawn();
 };
 const CLIENT = {
   setAuth: (_: unknown, onChange: (signedIn: boolean) => void) => onChange(true),
   clearAuth: () => {},
   watchQuery: (query: Parameters<typeof getFunctionName>[0]) => ({
-    onUpdate: () => () => {},
+    onUpdate: (tell: () => void) => {
+      heard.add(tell);
+      return () => heard.delete(tell);
+    },
     journal: () => undefined,
     localQueryResult: () => ANSWERS[getFunctionName(query)],
   }),
@@ -106,19 +121,25 @@ const signedIn = () => ({
 });
 
 let latest: ReportSheetState | null = null;
+let change: Dispatch<SetStateAction<SheetReport>> = () => {};
+let lakeIs: Dispatch<SetStateAction<SheetBody>> = () => {};
+const say = (action: Parameters<typeof sheetReducer>[1]) =>
+  change((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }));
 
 function Sections({
   report,
+  body,
   setReport,
 }: {
   report: SheetReport;
+  body: SheetBody;
   setReport: Dispatch<SetStateAction<SheetReport>>;
 }) {
   const sections = useRef<HTMLDivElement>(null);
   useHoldStill(sections);
   const props = {
     report,
-    body: BODY,
+    body,
     dispatch: (action: Parameters<typeof sheetReducer>[1]) =>
       setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) })),
     setReport: (update: (r: SheetReport) => SheetReport) => setReport(update),
@@ -128,13 +149,35 @@ function Sections({
   };
   return (
     <div ref={sections} className="flex shrink-0 flex-col px-(--space-4)">
+      {/* Stands in for *When*, over them on a phone as beside them on a desk. */}
+      <TimeOfDay />
+      {report.sheet.collapsed.observedFrom ? null : <ObservedFromPanel {...props} />}
       <HazardsPanel {...props} />
       <AccessPanel {...props} />
     </div>
   );
 }
 
-function Sheet({ phone }: { phone: boolean }) {
+const TimeOfDay = () => (
+  <button
+    type="button"
+    className="my-(--space-4) h-btn w-full border border-line border-solid bg-transparent text-fg"
+    onClick={() =>
+      say({
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { kind: 'preset', label: '3 pm', ms: NOW } as never,
+      })
+    }
+  >
+    Got off at 3 pm
+  </button>
+);
+
+function Sheet({ phone, lake = BODY }: { phone: boolean; lake?: SheetBody }) {
+  const [body, setBody] = useState(lake);
+  lakeIs = setBody;
   const [report, setReport] = useState<SheetReport>(() => {
     const sheet = emptySheet(NOW, 'big');
     return {
@@ -148,17 +191,34 @@ function Sheet({ phone }: { phone: boolean }) {
     };
   });
   latest = report.sheet;
-  useEffect(() => forgetOfferedHazards, []);
+  change = setReport;
+  useEffect(
+    () => () => {
+      forgetOfferedHazards();
+      ANSWERS = AT_FIRST;
+      useHazardDraftStore.setState({ draft: null, aside: {} });
+    },
+    [],
+  );
   return (
     <ConvexProviderWithAuth client={CLIENT} useAuth={signedIn}>
       <ConsoleModeProvider instrument={!phone}>
         <div {...(phone ? { 'data-phone': '' } : {})} className="flex h-svh bg-bg">
           <div
             data-slot="sheet-column"
-            className={phone ? SHEET_COLUMN : 'relative w-[29.25rem] overflow-y-auto'}
+            className={cn(
+              phone ? SHEET_COLUMN : 'relative w-[29.25rem] overflow-y-auto',
+              // Safari keeps nothing where it was by itself, so nor does the browser these run in.
+              '[overflow-anchor:none]',
+            )}
           >
-            <Sections report={report} setReport={setReport} />
+            <Sections report={report} body={body} setReport={setReport} />
           </div>
+          {phone ? null : (
+            <div className="w-60 p-(--space-4)">
+              <TimeOfDay />
+            </div>
+          )}
         </div>
       </ConsoleModeProvider>
     </ConvexProviderWithAuth>
@@ -191,6 +251,10 @@ async function thumbOn(el: Element) {
   await drawn();
 }
 
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Longer than the page goes on putting what was pressed first. */
+const A_WHILE = 1100;
+
 /** Every press here is two in the same place, the second as quick as somebody who thinks the first was missed. */
 async function chooseALaunch(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const c = within(canvas);
@@ -204,6 +268,12 @@ async function chooseALaunch(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const done = await c.findByRole('button', { name: 'Done' });
   await expect(answers()).toEqual({});
 
+  // It has come into view by itself, as far as it had to, and takes a press once that's done.
+  await later(A_WHILE);
+  const block = done.getBoundingClientRect();
+  await expect(block.top).toBeGreaterThanOrEqual(0);
+  await expect(block.bottom).toBeLessThanOrEqual(window.innerHeight);
+  await expect(answers()).toEqual({});
   const more = c.getByRole('button', { name: /^More launches/ });
   await thumbOn(more);
   await twice(more);
@@ -288,5 +358,334 @@ export const AnswerAndTakeItBack: StoryObj = {
     await expect(answers()).toEqual({});
     await expect(chip.getBoundingClientRect().top).toBe(was);
     chip.click();
+  },
+};
+
+const boxes = () =>
+  [...document.querySelectorAll('[data-slot="offered-hazards"] fieldset')].map((row) => {
+    const { top, left, width, height } = row.getBoundingClientRect();
+    return [top, left, width, height];
+  });
+/** Where they were, to the part of a pixel a column can't be scrolled to. */
+const where = async (now: number[][], was: number[][]) => {
+  await expect(now).toHaveLength(was.length);
+  const off = now.flatMap((box, i) => box.map((at, j) => Math.abs(at - (was[i]?.[j] ?? 0))));
+  await expect(Math.max(...off)).toBeLessThan(1);
+};
+const ownHazard = (id: string) => ({
+  id,
+  type: 'thin_ice',
+  placeLine: 'By Fox Point',
+  coord: at(4, 12),
+  firstReportedAt: NOW,
+  createdAt: NOW,
+  retired: false,
+  expired: false,
+  mayTakeBack: false,
+});
+const candidate = (i: number) => ({
+  _id: `mine-${i}`,
+  type: 'pressure_ridge',
+  firstReportedAt: NOW,
+  createdAt: NOW,
+});
+
+/**
+ * Everything that can land over the rows or among them once they're up, each on its own and after the last
+ * press is long over, with the rows where they were after each. Then a press where one of their answers is,
+ * twice over: the one that's there, and no other.
+ */
+async function nothingPushesThem(canvas: HTMLElement, by: 'mouse' | 'finger') {
+  const c = within(canvas);
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  const row = must(canvas.querySelector('[data-hazard="h4"], [data-hazard="h5"]'));
+  const chip = within(row as HTMLElement).getByRole('button', {
+    name: /^(Still there|Crossed here)$/,
+  });
+  await thumbOn(chip);
+  const was = boxes();
+  const still = async () => {
+    await drawn();
+    await where(boxes(), was);
+    await expect(answers()).toEqual({});
+  };
+
+  // The time, given beside them at a desk and over them on a phone, and their own hazards from that day.
+  const time = must(c.getAllByRole('button', { name: 'Got off at 3 pm' }).at(-1));
+  if (by === 'mouse') await realPair()(middle(time), { by, apart: 120 });
+  else time.click();
+  await drawn();
+  await still();
+  await answer('hazards:listBundleCandidates', [candidate(0)]);
+  await expect(c.getByText('You flagged 1 hazard here')).toBeInTheDocument();
+  await still();
+  await answer('hazards:listBundleCandidates', [candidate(0), candidate(1)]);
+  await still();
+
+  // What they've put up from here, and one more of them, whenever that's known.
+  say({ type: 'setScalar', key: 'hazardIds', value: ['own-1'] });
+  await drawn();
+  await still();
+  await later(A_WHILE);
+  await answer('hazards:listOwn', { hazards: [ownHazard('own-1')], takenBack: [] });
+  await expect(c.getByText('On the map already')).toBeInTheDocument();
+  await still();
+  await answer('hazards:listOwn', {
+    hazards: [ownHazard('own-1'), ownHazard('own-2')],
+    takenBack: [],
+  });
+  await still();
+
+  // One begun and left, and finished somewhere else.
+  useHazardDraftStore.setState({
+    draft: { ...EMPTY_HAZARD_DRAFT, draftId: 'd', waterBodyId: 'big', note: 'By the point' },
+  });
+  await drawn();
+  await expect(canvas.querySelector('[data-slot="unfinished-hazard"]')).not.toBeNull();
+  await still();
+  useHazardDraftStore.setState({ draft: null });
+  await drawn();
+  await still();
+  // And taken off the map again, from its own page.
+  await answer('hazards:listOwn', { hazards: [ownHazard('own-1')], takenBack: [] });
+  await still();
+
+  // Two presses where they've been looking all along: the answer that was there, given and taken back.
+  await realPair()(middle(chip), { by, apart: 120 });
+  await still();
+  chip.click();
+  await drawn();
+  await drawn();
+  await expect(Object.keys(answers() ?? {})).toEqual([row.getAttribute('data-hazard')]);
+}
+
+export const NothingLandsOnThemOnAPhone: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await nothingPushesThem(canvasElement, 'finger');
+  },
+};
+
+export const NothingLandsOnThemAtADesk: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: ({ canvasElement }) => nothingPushesThem(canvasElement, 'mouse'),
+};
+
+/**
+ * What they've pressed over the rows stays where it is while the mouse is still on it, however late the change
+ * comes; once it has gone, the rows do. And so does *Done*, when the open question is answered on the map.
+ */
+export const WhatThePointerIsOnStays: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
+    say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+    say({ type: 'setScalar', key: 'hazardIds', value: ['own-1'] });
+    await answer('hazards:listOwn', { hazards: [], takenBack: [] });
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const chip = c.getByRole('button', { name: /^Still open/ });
+    const inSight = async () => {
+      column().scrollTop += chip.getBoundingClientRect().top - 8;
+      await drawn();
+      await expect(boxes().some(([top]) => (top ?? 0) < window.innerHeight)).toBe(true);
+    };
+    const lands = (...ids: string[]) =>
+      answer('hazards:listOwn', { hazards: ids.map(ownHazard), takenBack: [] });
+    const top = (el: Element) => el.getBoundingClientRect().top;
+
+    await inSight();
+    await realPair()(middle(chip), { by: 'mouse', apart: 120 });
+    chip.click();
+    await later(A_WHILE);
+    const chipWas = top(chip);
+    await lands('own-1');
+    await drawn();
+    await expect(Math.abs(top(chip) - chipWas)).toBeLessThan(1);
+
+    const { x, y } = middle(must(c.getAllByRole('button', { name: 'Got off at 3 pm' }).at(-1)));
+    document.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' }),
+    );
+    await drawn();
+    const was = boxes();
+    await lands('own-1', 'own-2');
+    await drawn();
+    await where(boxes(), was);
+
+    (await c.findByRole('button', { name: /to answer$/ })).click();
+    const done = await c.findByRole('button', { name: 'Done' });
+    await later(A_WHILE);
+    const doneWas = top(done);
+    // Beside the column, where the map is.
+    must(document.querySelector<HTMLElement>('.w-60')).click();
+    await lands('own-1', 'own-2', 'own-3');
+    await drawn();
+    await expect(Math.abs(top(done) - doneWas)).toBeLessThan(1);
+    await expect(answers()).toEqual({});
+  },
+};
+
+/** The rest of the lake's come in at the end, all at once, and the press that asked for them gives no answer. */
+async function theRest(canvas: HTMLElement, by: 'mouse' | 'finger') {
+  const c = within(canvas);
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  await expect(c.getByText('Starts with the ones nearest the middle of the lake')).toBeVisible();
+  const more = c.getByRole('button', { name: 'Show the other 4' });
+  await thumbOn(more);
+  const was = boxes();
+  await realPair()(middle(more), { by, apart: 120 });
+  await waitFor(() => expect(rows()).toHaveLength(12));
+  await drawn();
+  await where(boxes().slice(0, 8), was);
+  await expect(answers()).toEqual({});
+  await expect(c.queryByRole('button', { name: /^Show the other/ })).toBeNull();
+}
+
+export const TheRestOnAPhone: StoryObj = {
+  tags: ['dev'],
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await theRest(canvasElement, 'finger');
+  },
+};
+
+export const TheRestAtADesk: StoryObj = {
+  tags: ['dev'],
+  render: () => <Sheet phone={false} />,
+  play: ({ canvasElement }) => theRest(canvasElement, 'mouse'),
+};
+
+/** Launches that come in while the question is open come in after the ones that are there. */
+export const LaunchesThatComeInLate: StoryObj = {
+  render: () => <Sheet phone lake={{ ...BODY, putIns: BODY.putIns.slice(8, 12) }} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    c.getByRole('button', { name: /^Choose (a launch|on the lake)$/ }).click();
+    await drawn();
+    const launches = () => c.getAllByRole('button', { name: /^Launch \d+$/ });
+    await waitFor(() => expect(launches()).toHaveLength(4));
+    const first = must(launches()[0]);
+    await thumbOn(first);
+    const was = launches().map((b) => [b.textContent, Math.round(b.getBoundingClientRect().top)]);
+    lakeIs(BODY);
+    await drawn();
+    await drawn();
+    await expect(launches().length).toBeGreaterThan(4);
+    await expect(
+      launches()
+        .slice(0, 4)
+        .map((b) => [b.textContent, Math.round(b.getBoundingClientRect().top)]),
+    ).toEqual(was);
+    const name = first.textContent;
+    await realPair()(middle(first), { by: 'finger', apart: 120 });
+    // Chosen and taken back, or chosen: never the one that would have been in its place.
+    first.click();
+    await drawn();
+    await expect([undefined, `putIn-${name?.split(' ')[1]}`]).toContain(latest?.scalars.putInId);
+    await expect(rows().length).toBeGreaterThan(0);
+  },
+};
+
+/** Asked for at the foot of the column, the launches come up into view, and not by more than that takes. */
+async function theListComesUp(canvas: HTMLElement, by: 'mouse' | 'finger') {
+  const c = within(canvas);
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  const ask = c.getByRole('button', { name: /^Choose (a launch|on the lake)$/ });
+  // Room under it, as there is with the rest of the form there.
+  must(document.querySelector<HTMLElement>('[data-slot="sheet-column"] > div')).style.marginBottom =
+    '60rem';
+  column().scrollTop += ask.getBoundingClientRect().bottom - window.innerHeight + 4;
+  await drawn();
+  await realPair()(middle(ask), { by, apart: 120 });
+  const done = await c.findByRole('button', { name: 'Done' });
+  const box = must(done.closest<HTMLElement>('.border-acc'));
+  await waitFor(() => {
+    const { top, bottom, height } = box.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(-1);
+    // Whole, or as much as there's room for from its top.
+    expect(height > window.innerHeight ? Math.abs(top) : bottom - window.innerHeight).toBeLessThan(
+      1,
+    );
+  });
+  await expect(answers()).toEqual({});
+  await expect(latest?.scalars.putInId).toBeUndefined();
+}
+
+export const TheLaunchesComeUpOnAPhone: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await theListComesUp(canvasElement, 'finger');
+  },
+};
+
+export const TheLaunchesComeUpAtADesk: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: ({ canvasElement }) => theListComesUp(canvasElement, 'mouse'),
+};
+
+/** Something seen from the shore, chosen at the foot of the column: where it was is asked in sight. */
+export const WhereItWasComesUp: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
+    say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+    const open = await c.findByRole('button', { name: /^Still open/ });
+    const line = () => canvasElement.querySelector('[data-slot="where-line"]');
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    must(open.closest<HTMLElement>('[data-slot="sheet-section"]')).style.marginTop = '60rem';
+    column().scrollTop += open.getBoundingClientRect().bottom - window.innerHeight + 4;
+    await drawn();
+    const was = middle(open);
+    await realFinger()([middle(open)]);
+    await waitFor(() => expect(line()).not.toBeNull());
+    // Not while a finger could still be on its way down again.
+    await expect(Math.abs(middle(open).y - was.y)).toBeLessThan(1);
+    await waitFor(() =>
+      expect(must(line()).getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight),
+    );
+    await expect(answers()).toEqual({});
+    await expect(line()).toHaveTextContent('1 of 1 to answer');
+    // Another tap there, on whatever has slid under it, says nothing they didn't see.
+    await realFinger()([was]);
+    await drawn();
+    await expect(line()).toHaveTextContent('1 of 1 to answer');
+    await expect(open).toHaveAttribute('aria-pressed', 'true');
+  },
+};
+
+/** What the search is for is said whole in its box, on the narrowest phone too. */
+export const TheSearchSaysAllOfIt: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await phoneScreen(320, 640);
+    c.getByRole('button', { name: /^Choose (a launch|on the lake)$/ }).click();
+    const more = await c.findByRole('button', { name: /^More launches/ });
+    await later(A_WHILE);
+    more.click();
+    const field = await c.findByRole<HTMLInputElement>('searchbox', {
+      name: 'Find a launch by name, town, or a place near it',
+    });
+    for (const width of [320, 360, 390]) {
+      await phoneScreen(width, 640);
+      await document.fonts.ready;
+      const style = getComputedStyle(field);
+      const pen = must(document.createElement('canvas').getContext('2d'));
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room =
+        field.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      await expect(pen.measureText(field.placeholder).width, `${width} px`).toBeLessThanOrEqual(
+        room,
+      );
+    }
   },
 };

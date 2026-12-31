@@ -362,7 +362,7 @@ describe('AccessTab', () => {
     await user.click(await screen.findByRole('option', { name }));
   }
 
-  it('asks for the note with *Something else*, and picks no problem for them (D619)', async () => {
+  it('asks for the note with *Something else*, and picks no problem for them (D620)', async () => {
     tab();
     fireEvent.click(
       within(card('Shakoma Beach')).getByRole('button', {

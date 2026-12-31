@@ -34,6 +34,7 @@ import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
 import { pinWords } from './spotWords';
 import { useBayBehind } from './useBayBehind';
+import { useComesIntoView } from './useComesIntoView';
 
 /**
  * *Access* (A10 §7 / D197, D198): the put-in and the lot, then what the skater found there.
@@ -52,7 +53,7 @@ import { useBayBehind } from './useBayBehind';
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note, which is enough by itself when no chip fits (D619). Never blockers: what is said here
+ * one-line note, which is enough by itself when no chip fits (D620). Never blockers: what is said here
  * is what to bring or expect, not that the launch is closed.
  * The lot itself goes on the report either way: nobody has to say it was clear for it to be kept.
  *
@@ -156,6 +157,9 @@ export function AccessPanel({
     });
     return () => disarm('putIn');
   }, [asking, instrument, setMode, disarm]);
+  // Asked near the foot of the column, all there was to see of the launches was the question's name.
+  const question = useRef<HTMLDivElement>(null);
+  const notYet = useComesIntoView(question, asking ? 'open' : null);
   const elsewhereSet = putInId === undefined && point !== undefined;
 
   // An edit that couldn't read what was filed leaves it alone: it shows it, or the author would take
@@ -210,7 +214,12 @@ export function AccessPanel({
       gap={gaps.has('access')}
     >
       {asking ? (
-        <QuestionBlock title="Where did you get on?" onDone={() => setAsking(false)}>
+        <QuestionBlock
+          ref={question}
+          onClickCapture={notYet}
+          title="Where did you get on?"
+          onDone={() => setAsking(false)}
+        >
           {instrument ? null : (
             <MapButton data-attr="access-on-map" onClick={askOnMap}>
               Choose on the map

@@ -301,7 +301,7 @@ hazard additions of 2026-07-21.
   only with a bay). Kinds for display: `whole` · `subArea` · `sector` · `point`.
 - **Access conditions** (D197, `ACCESS_CONDITION_REASONS`): `icy_lot` · `mud_at_launch` ·
   `plank_needed` · `walk_in` · `plowed_trail` · `snowed_in` · `other_condition` (a written line with
-  nothing tapped, D619) — a **separate set** from the blocker
+  nothing tapped, D620) — a **separate set** from the blocker
   reasons (`road_closed` · `gate_locked` · `not_plowed` · `lot_full` · `private_no_access` ·
   `other`) on the same `accessAlerts` row; a condition never demotes a launch.
 - **Water body class** (stored): `lakePond` · `reservoir` · `bay` · `river` · `wetland` ·

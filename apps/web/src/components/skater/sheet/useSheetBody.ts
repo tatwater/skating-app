@@ -51,6 +51,8 @@ export interface SheetHazard extends PassableHazard {
 
 export interface SheetBody {
   waterBodyId: string;
+  /** Its launches, bays, landmarks or hazards are still on their way: an empty list of one says nothing yet. */
+  loading?: true;
   name: string;
   /** Where it is (`lakePlace`), to tell it from another of its name; absent until known. */
   place?: LakePlace;
@@ -75,6 +77,9 @@ export interface SheetBody {
   /** The viewer's zone. A desk is not the lake, but it is the zone the author reads times in. */
   timeZone: string;
 }
+
+/** What one nobody has named is called on its chip. */
+export const UNNAMED_LAUNCH = 'Launch';
 
 const NO_LAKE: string[] = [];
 
@@ -133,6 +138,9 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     useSignedInArgs(skip ? 'skip' : { waterBodyIds: [waterBodyId as Id<'waterBodies'>] }),
   );
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const loading =
+    bodyResult === undefined ||
+    (!skip && [bays, access, landmarkRows, hazardRows].some((read) => read === undefined));
 
   const places = useMemo(
     () =>
@@ -204,6 +212,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       }));
     return {
       waterBodyId,
+      ...(loading ? { loading } : {}),
       name: body?.name ?? '',
       ...(body !== null && where !== undefined
         ? { place: lakePlace(where.towns, body.states ?? [], where.counties) }
@@ -220,7 +229,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       putIns: orderAccessPutIns(access?.putIns ?? [], undefined, lots).map((p) => ({
         id: p.id,
         coord: p.coord,
-        name: p.name ?? 'Launch',
+        name: p.name ?? UNNAMED_LAUNCH,
         kind: 'putIn' as const,
       })),
       parking: (access?.parking ?? []).map((lot) => ({
@@ -237,6 +246,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     };
   }, [
     waterBodyId,
+    loading,
     body,
     polygon,
     frame,

@@ -25,7 +25,9 @@ export default defineConfig({
     // Vitest's own, and one that names the files still running every two minutes.
     reporters: [...configDefaults.reporters, './test/stillRunning.ts'],
     coverage: {
-      provider: 'v8',
+      // Istanbul, not V8 (D619): the same numbers, and the geometry's long loops run at about their
+      // own speed, where V8's counting made them three times slower.
+      provider: 'istanbul',
       reporter: ['text', 'html', 'lcov'],
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.test.ts', 'src/index.ts'],

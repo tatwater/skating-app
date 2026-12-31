@@ -196,7 +196,7 @@ describe('accessAlerts.create', () => {
     ).rejects.toThrow(/Not your report/);
   });
 
-  test('one that says nothing by itself is refused without its note (D619)', async () => {
+  test('one that says nothing by itself is refused without its note (D620)', async () => {
     const { t, waterBodyId, putInId, author } = await setup();
     const say = (reason: 'other' | 'other_condition' | 'gate_locked', note?: string) =>
       author.as.mutation(api.accessAlerts.create, {
@@ -1962,7 +1962,7 @@ describe('what a report found at its lot (D197)', () => {
       });
     });
 
-    test('a line by itself goes up, is reworded, and comes off with the line (D619)', async () => {
+    test('a line by itself goes up, is reworded, and comes off with the line (D620)', async () => {
       const { putInId, edit, rows, seeded } = await editable();
       const conditions = ['other_condition' as const];
       await expect(edit({ access: { conditions } })).rejects.toThrow(ACCESS_NOTE_NEEDED);
@@ -1977,7 +1977,7 @@ describe('what a report found at its lot (D197)', () => {
       expect(await seeded()).toEqual({ conditions: [] });
     });
 
-    test('one that’s been answered isn’t reworded: its new words go up as new (D619)', async () => {
+    test('one that’s been answered isn’t reworded: its new words go up as new (D620)', async () => {
       const { t, author, reader, edit, rows, seeded } = await editable();
       const mod = await seedUser(t, 'mod', 'moderator');
       const conditions = ['other_condition' as const];

@@ -2335,7 +2335,7 @@ Not worth it for a band boundary until something demonstrates that it is.
 
 ## D73 — An access blocker is a decaying community alert, not a note (A06d)
 
-> **Amended by [D619](#d619--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
+> **Amended by [D620](#d620--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
 > note.
 
 **Decided (2026-07-30; founder call.)** *"Road closed south of the gate until repairs are done"* is the most
@@ -6280,7 +6280,7 @@ Jev has no TypeScript SDK (one REST endpoint); the engine lives in `packages/ext
 
 ## D197 — Access conditions ride the access alerts, with the Report as provenance (A10)
 
-> **Amended by [D619](#d619--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
+> **Amended by [D620](#d620--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
 
 **Decided (2026-09-18; amended 2026-09-19).** Per-visit shoreline conditions — `icy_lot`,
 `mud_at_launch`, `plank_needed`, `walk_in`, `plowed_trail`, `snowed_in` — are filed from the sheet
@@ -16462,7 +16462,68 @@ its author moved it, with the words for that place.
 
 **Related:** D558, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
 
-## D619 — A skater can say what they found getting on in their own words (B03; amends D73, D197)
+---
+
+## D617 — Nothing that comes in over the hazards a report asks about moves them (B03; extends D612)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** D612 kept the rows in their order. They were
+still pushed down whole: setting the time brought in "You flagged 1 hazard here" over them, and a second press landed on
+another answer.
+
+- **The rows wait for what decides them**: who is asking, the lake, the skater's own hazards, and what they've answered
+  before. Nothing is asked until those are in, sooner than a row that changes under a finger. The section says it's
+  looking them up.
+- **The hazards you flagged come under the rows**, not over them, since which they are depends on the time and that is
+  often said last.
+- **Anything else that comes in or goes from above** (a new hazard of yours, one taken back, an unfinished one, a section
+  growing) leaves the rows where they are on the screen, and the sheet scrolls by that much.
+- **What a press opens still comes into view**, and a second press in the same place, right after, does nothing.
+
+**The other way:** keep the flagged hazards over the rows and hold the rows by scrolling alone. That holds only while the
+sheet has room to scroll.
+
+**Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
+
+**Related:** D3, D55, D548, D612, [`phase-B03`](./phases/B03-skater-web.md) §8.32.
+
+---
+
+## D618 — The rest of a lake's hazards are asked about too, for the asking, and the list says its order (B03; extends D612)
+
+**Decided (2026-12-31, the founder: "Yes please!"; the words are the builder's):** a report asks about eight hazards at
+most, and nothing said there were more, or why those.
+
+- **"Show the other 4"** is the last row. The others go on the end, nearest first, and nothing above them moves.
+- **One line over the rows says where the order starts**: "Starts with the ones nearest the middle of the lake", or a
+  launch by its name, or "the spot you marked". It's there from the first, or not at all.
+- **It stays true of the list, not of the sheet.** A launch chosen later doesn't sort the rows again (D612), so the line
+  doesn't take its name. A launch or a spot since swapped for another is "the launch you had before".
+- **With a track there's no line**: "You skated past these" says it already.
+
+**Related:** D3, D548, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.32.
+
+---
+
+## D619 — A pull request's CI fits in twenty jobs, and coverage still blocks it (B06)
+
+**Decided (the founder, 2026-12-31):** a coverage threshold goes on failing the pull request that breaks it, though
+checking coverage only after a merge would save about two minutes: "I don't want these issues getting to main if we can
+help it." And no GitHub Pro: if the free plan's runners aren't enough, CI moves to Blacksmith instead.
+
+- **At most 20 jobs side by side for one pull request**, which is all the free plan runs at once for the whole account.
+  A run is 19. Two pull requests pushed together share the 20, so the second waits.
+- **Convex and core collect coverage with Istanbul**, which counts only our own files. V8's counted everything the
+  process ran and took two to three times as long. The thresholds are the same numbers.
+- **The web's coverage is collected on main's own runs and at night, not on a pull request.** It has no thresholds, so it
+  never failed one.
+- **On a pull request the web's unit tests run in the three time zones and not again in UTC**, which main, the nightly
+  and a manual run add.
+
+**Related:** D40, D235, D236, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §12.4.
+
+---
+
+## D620 — A skater can say what they found getting on in their own words (B03; amends D73, D197)
 
 **Decided (2026-12-31; founder call, after a tester asked for it):** the line for the next skater was offered only once a
 chip was picked, so somebody whose finding was none of the six had nowhere to write it. "Access problem" in the list of

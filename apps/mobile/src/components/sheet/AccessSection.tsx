@@ -39,7 +39,7 @@ const NAMED_PUT_INS = 4;
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in
  * or lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note, which is enough by itself when no chip fits (D619). Never blockers: what is said here
+ * one-line note, which is enough by itself when no chip fits (D620). Never blockers: what is said here
  * is what to bring or expect, not that the launch is closed.
  */
 export function AccessSection({ report, body, dispatch, gaps, editing, timeZone }: SectionProps) {

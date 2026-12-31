@@ -6,6 +6,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // Both with their extension: Vite's native config loader is Node itself, which resolves no
 // extensionless import (`src/test/configImports.test.ts`).
 import { alias, storybookPlugins } from './.storybook/vite.config.ts';
+import { DealtShards } from './src/test/dealtShards.ts';
 import { finger, parkPointer, pressTwice, touchScreen } from './src/test/pointer.commands.ts';
 import { swipe } from './src/test/swipe.commands.ts';
 
@@ -40,6 +41,12 @@ const DOM_TS_TESTS: string[] = JSON.parse(
 const JSX_TESTS = '**/*.{test,spec}.{tsx,jsx}';
 const LOGIC_TESTS = '**/*.{test,spec}.{ts,mts,cts,js,mjs,cjs}';
 
+/** Asked to shuffle: Vitest's own sequencer, so an order-dependent test can still show. */
+const SHUFFLE = process.argv.some((arg) => arg.startsWith('--sequence.shuffle'));
+
+/** A failed property is reported 30 s after it failed, not when it's done shrinking: core's own limit. */
+const SHRINK_LIMIT = '../../packages/core/test/setup.ts';
+
 export default defineConfig({
   // Mirror the app's `@` → `src` alias (vite.config.ts) so shadcn/ui's `@/…` imports resolve
   // under Vitest too, letting component tests render the ui primitives.
@@ -50,6 +57,8 @@ export default defineConfig({
     // local, so whichever test loses the race times out while being fast in isolation. A hang is
     // unbounded and still fails; this only stops green code reporting red.
     testTimeout: 20_000,
+    // `--shard` deals each project's files out evenly, where Vitest's own split goes by a hash.
+    sequence: SHUFFLE ? {} : { sequencer: DealtShards },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
@@ -72,7 +81,7 @@ export default defineConfig({
           name: 'unit',
           environment: 'jsdom',
           include: [JSX_TESTS, ...DOM_TS_TESTS],
-          setupFiles: ['./src/test/setup.ts'],
+          setupFiles: ['./src/test/setup.ts', SHRINK_LIMIT],
         },
       },
       {
@@ -82,6 +91,7 @@ export default defineConfig({
           environment: 'node',
           include: [LOGIC_TESTS],
           exclude: [...configDefaults.exclude, ...DOM_TS_TESTS],
+          setupFiles: [SHRINK_LIMIT],
         },
       },
       {

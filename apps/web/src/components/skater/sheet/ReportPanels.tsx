@@ -63,7 +63,16 @@ import {
   whereMarkText,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  type MouseEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Textarea } from '@/components/kit/textarea';
 import { updateSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
@@ -78,6 +87,7 @@ import { ChipRow, SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
+import { useComesIntoView } from './useComesIntoView';
 import { useHoldStill } from './useHoldStill';
 import { useMovedSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
@@ -293,6 +303,10 @@ export function ObservedFromPanel({
   // where question at once, the one place a chip click does; from shore the where is optional.
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
+  // The last one chosen here: *Where?* comes into view for it.
+  const [chose, setChose] = useState<string | null>(null);
+  const line = useRef<HTMLDivElement>(null);
+  const notYet = useComesIntoView(line, chose, { stays: true });
   const seen = selectedChips(sheet, 'sightings');
   const moved = useMovedSightings();
   // The ones they've said are hazards already up go on the map as nothing new.
@@ -304,6 +318,7 @@ export function ObservedFromPanel({
   const openOn = (id: string) => {
     setActiveCard(id);
     setAsking(true);
+    setChose(null);
   };
   const activeKey = asking ? (activeCard ?? cards[0]?.id ?? null) : null;
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
@@ -360,10 +375,12 @@ export function ObservedFromPanel({
             emphasisKey={emphasisIn('sightings', activeKey)}
             onSelect={(v) => {
               dispatch({ type: 'select', field: 'sightings', key: v, value: { type: v } });
+              setChose(v);
               if (from === 'on_ice') openOn(`sightings:${v}`);
             }}
             onDeselect={(key) => {
               deselectEveryPlace(sheet, 'sightings', key, dispatch);
+              setChose(null);
               if (emphasisIn('sightings', activeCard) === key) setActiveCard(null);
               // The last one gone closes the question, or the next click — from shore, where
               // nothing asks — would open it again.
@@ -371,23 +388,13 @@ export function ObservedFromPanel({
             }}
           />
           {cards.length > 0 && !asking ? (
-            <div
-              {...(refused && !unsaid ? { 'data-to-fix': '' } : {})}
-              className="flex flex-wrap items-center gap-2"
-            >
-              <SubLabel>Where?</SubLabel>
-              <SheetChip
-                compact
-                label={
-                  cards.every((c) => c.where !== undefined)
-                    ? 'All placed. Change one'
-                    : `${cards.filter((c) => c.where === undefined).length} of ${cards.length} to answer`
-                }
-                onClick={() =>
-                  openOn(cards.find((c) => c.where === undefined)?.id ?? (cards[0] as WhereCard).id)
-                }
-              />
-            </div>
+            <WhereLine
+              ref={line}
+              onClickCapture={notYet}
+              cards={cards}
+              toFix={refused && !unsaid}
+              onOpen={openOn}
+            />
           ) : null}
           <WhereCards
             cards={cards}
@@ -470,6 +477,45 @@ function FoldChip({ open, onClick }: { open: boolean; onClick: () => void }) {
   );
 }
 
+/**
+ * *Where?*, with how many of what they've chosen haven't got one. Under the chips, so one chosen near the foot
+ * of the column brought it up out of sight: `ref` and `onClickCapture` are for bringing it into view.
+ */
+function WhereLine({
+  cards,
+  toFix = false,
+  onOpen,
+  ...box
+}: {
+  cards: readonly WhereCard[];
+  /** *Post* won't take the report without one. */
+  toFix?: boolean;
+  onOpen: (id: string) => void;
+  ref: RefObject<HTMLDivElement | null>;
+  onClickCapture: (e: MouseEvent) => void;
+}) {
+  const left = cards.filter((c) => c.where === undefined);
+  return (
+    <div
+      {...box}
+      data-slot="where-line"
+      {...(toFix ? { 'data-to-fix': '' } : {})}
+      className="flex flex-wrap items-center gap-2"
+    >
+      <SubLabel>Where?</SubLabel>
+      <SheetChip
+        compact
+        label={
+          left.length === 0
+            ? 'All placed. Change one'
+            : `${left.length} of ${cards.length} to answer`
+        }
+        onClick={() => onOpen((left[0] ?? (cards[0] as WhereCard)).id)}
+      />
+    </div>
+  );
+}
+
 function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
   // The where question: open or not, and which card is up. Never opened by a chip click alone — a
@@ -477,6 +523,10 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   // that chip (founder call 2026-09-23).
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
+  // The last one chosen here: *Where?* comes into view for it.
+  const [chose, setChose] = useState<string | null>(null);
+  const line = useRef<HTMLDivElement>(null);
+  const notYet = useComesIntoView(line, chose, { stays: true });
   // By the minute, and by the reader's clock: a sheet open past midnight says yesterday.
   const now = useMinuteNow();
   const peers = usePeers(body, now);
@@ -490,6 +540,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   const openOn = (id: string) => {
     setActiveCard(id);
     setAsking(true);
+    setChose(null);
   };
   const activeKey = asking ? (activeCard ?? cards[0]?.id ?? null) : null;
   const whereMark = (field: 'iceTypes' | 'surfaceTags') => (key: string) => (
@@ -503,10 +554,13 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
     label: humanizeEnum,
     trailing: whereMark('iceTypes'),
     emphasisKey: emphasisIn('iceTypes', activeKey),
-    onSelect: (t: IceType) =>
-      dispatch({ type: 'select', field: 'iceTypes', key: t, value: { type: t } }),
+    onSelect: (t: IceType) => {
+      dispatch({ type: 'select', field: 'iceTypes', key: t, value: { type: t } });
+      setChose(t);
+    },
     onDeselect: (key: string) => {
       deselectEveryPlace(sheet, 'iceTypes', key, dispatch);
+      setChose(null);
       if (emphasisIn('iceTypes', activeCard) === key) setActiveCard(null);
     },
   };
@@ -516,10 +570,13 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
     label: humanizeEnum,
     trailing: whereMark('surfaceTags'),
     emphasisKey: emphasisIn('surfaceTags', activeKey),
-    onSelect: (t: SurfaceTag) =>
-      dispatch({ type: 'select', field: 'surfaceTags', key: t, value: { type: t } }),
+    onSelect: (t: SurfaceTag) => {
+      dispatch({ type: 'select', field: 'surfaceTags', key: t, value: { type: t } });
+      setChose(t);
+    },
     onDeselect: (key: string) => {
       deselectEveryPlace(sheet, 'surfaceTags', key, dispatch);
+      setChose(null);
       if (emphasisIn('surfaceTags', activeCard) === key) setActiveCard(null);
     },
   };
@@ -576,20 +633,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
         </>
       )}
       {cards.length > 0 && !asking ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <SubLabel>Where?</SubLabel>
-          <SheetChip
-            compact
-            label={
-              cards.every((c) => c.where !== undefined)
-                ? 'All placed. Change one'
-                : `${cards.filter((c) => c.where === undefined).length} of ${cards.length} to answer`
-            }
-            onClick={() =>
-              openOn(cards.find((c) => c.where === undefined)?.id ?? (cards[0] as WhereCard).id)
-            }
-          />
-        </div>
+        <WhereLine ref={line} onClickCapture={notYet} cards={cards} onOpen={openOn} />
       ) : null}
       <WhereCards
         cards={cards}

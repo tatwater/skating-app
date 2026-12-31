@@ -1545,12 +1545,71 @@ describe('clicks', () => {
       expect(rows()).toHaveLength(0);
     });
 
+    it('a second press of the number puts its list away, by a mouse and by a key, and a third brings it back', async () => {
+      await twoLeads();
+      const mark = screen.getByRole('button', { name: /^2 hazards here/ });
+      const press = (at: number) => {
+        // Far enough apart in time that none is the double of another.
+        const event = (type: string) =>
+          Object.defineProperty(
+            new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, clientX: 9 }),
+            'timeStamp',
+            { value: at },
+          );
+        fireEvent(mark, event('pointerdown'));
+        fireEvent(mark, event('mousedown'));
+        fireEvent(mark, event('click'));
+      };
+      press(10_000);
+      expect(rows()).toHaveLength(2);
+      press(20_000);
+      expect(rows()).toHaveLength(0);
+      press(30_000);
+      expect(rows()).toHaveLength(2);
+      const byKey = () => {
+        fireEvent.keyDown(mark, { key: 'Enter' });
+        fireEvent.click(mark, { detail: 0 });
+      };
+      byKey();
+      expect(rows()).toHaveLength(0);
+      byKey();
+      expect(rows()).toHaveLength(2);
+      // And two areas under one press of the lake are the same list, the same way.
+      fireEvent.pointerDown(document.body);
+      click([area('h1'), area('h2')]);
+      expect(rows()).toHaveLength(0);
+    });
+
     it('takes the question away at Escape, with nothing opened', async () => {
       await twoLeads();
       click([area('h1'), area('h2')]);
       fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'Escape' });
       await waitFor(() => expect(rows()).toHaveLength(0));
       expect(navigate).not.toHaveBeenCalled();
+      // A screen reader's press of the number is a click with nothing before it, and a first one now.
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards here/ }), { detail: 0 });
+      expect(rows()).toHaveLength(2);
+      // Nor does a press elsewhere, long over, count as one of the number.
+      fireEvent.pointerDown(document.body);
+      fireEvent.click(document.body);
+      act(() => map().fire('movestart', {}));
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards here/ }), { detail: 0 });
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('opens another number’s list over one that shares a hazard with it', async () => {
+      results.set('hazards:listForBody', [
+        hazard('h1', -72.14, 43.61),
+        hazard('h2', -72.1399, 43.61, { geometryKind: 'polygon' }),
+        hazard('h3', -72.1398, 43.61, { geometryKind: 'polygon' }),
+      ]);
+      await mount();
+      const which = () => rows().map((row) => row.dataset.choice);
+      click([area('h1'), area('h2')]);
+      expect(which()).toEqual(['h1', 'h2']);
+      fireEvent.pointerDown(document.body);
+      click([area('h2'), area('h3')]);
+      expect(which()).toEqual(['h2', 'h3']);
     });
 
     it('goes in to where each has its own mark, when they’re only close from out here', async () => {
@@ -1952,6 +2011,19 @@ describe('the camera', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
     const at = map().getZoom();
     expect(map().zoomTo.mock.calls).toEqual([[at + 1], [at - 1]]);
+  });
+
+  it('steps about the middle of what a phone’s sheet leaves of the map', async () => {
+    // Tall enough that the buttons stay up over the sheet.
+    const tall = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(844);
+    await mount();
+    const owner = {};
+    act(() => useMapCover.getState().set(owner, 400));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    act(() => useMapCover.getState().set(owner, null));
+    tall.mockRestore();
+    // Between the 16 px kept at its top and the 440 at its foot, and clear of the buttons beside it.
+    expect(map().zoomTo.mock.calls).toEqual([[map().getZoom() - 1, { offset: [-24, -212] }]]);
   });
 });
 

@@ -16,6 +16,7 @@ import {
   selectedValues,
   sheetSightingKey,
   sightingsMakePins,
+  TAKE_BACK_WORDS,
   whichOfAlike,
 } from '@skating/core';
 import { type RequestForQueries, useQueries } from 'convex/react';
@@ -40,8 +41,8 @@ export const SAME_HAZARD_WORDS = {
   yes: 'Yes, that one',
   no: 'No, a different one',
   unanswered: 'If you’re not sure, skip this. Yours goes on the map as its own hazard.',
-  same: 'Your report will say it’s still there.',
-  different: 'Yours goes on the map as its own hazard.',
+  same: `Your report will say it’s still there. ${TAKE_BACK_WORDS}`,
+  different: `Yours goes on the map as its own hazard. ${TAKE_BACK_WORDS}`,
 } as const;
 
 /** A sighting on the sheet, and the hazard already on the map that it lies on. */
@@ -81,7 +82,13 @@ export function SameHazard({
       questions={questions}
       before={before}
       answers={report.sheet.scalars.sameAs ?? {}}
-      onAnswer={(sighting, hazardId) => dispatch({ type: 'answerSame', sighting, hazardId })}
+      onAnswer={(sighting, hazardId) =>
+        dispatch(
+          hazardId === undefined
+            ? { type: 'unanswerSame', sighting }
+            : { type: 'answerSame', sighting, hazardId },
+        )
+      }
       now={Date.now()}
       onLook={({ id, type }) => look(id, hazardTypeLabel(type))}
     />
@@ -197,7 +204,8 @@ export function SameHazardView({
   before?: ReadonlySet<string | null>;
   /** By the sighting: the hazard they meant, `null` for a different one, absent for no answer. */
   answers: Readonly<Record<string, string | null>>;
-  onAnswer: (sighting: string, hazardId: string | null) => void;
+  /** With no hazard and no `null`, the answer is taken back. */
+  onAnswer: (sighting: string, hazardId: string | null | undefined) => void;
   now: number;
   onLook: (hazard: SameHazardQuestion['hazard']) => void;
 }) {
@@ -256,7 +264,7 @@ function Question({
 }: {
   question: SameHazardQuestion;
   answer: string | null | undefined;
-  onAnswer: (sighting: string, hazardId: string | null) => void;
+  onAnswer: (sighting: string, hazardId: string | null | undefined) => void;
   now: number;
   onLook: (hazard: SameHazardQuestion['hazard']) => void;
   box?: RefObject<HTMLFieldSetElement | null>;
@@ -288,13 +296,13 @@ function Question({
           compact
           label={SAME_HAZARD_WORDS.yes}
           {...(same ? { tier: 'solid' as const } : {})}
-          onClick={() => onAnswer(sighting, hazard.id)}
+          onClick={() => onAnswer(sighting, same ? undefined : hazard.id)}
         />
         <SheetChip
           compact
           label={SAME_HAZARD_WORDS.no}
           {...(different ? { tier: 'solid' as const } : {})}
-          onClick={() => onAnswer(sighting, null)}
+          onClick={() => onAnswer(sighting, different ? undefined : null)}
         />
         <MapButton
           size="xs"

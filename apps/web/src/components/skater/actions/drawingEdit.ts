@@ -278,6 +278,44 @@ export function besidePointOver(
   return { ...chosen, over: sharedBy({ ...chosen, ...size }, yields) > 0 };
 }
 
+/** How far the handle for the whole drawing goes from under it to be clear of the rest, in handles. */
+const WHOLE_REACH = 5;
+
+/**
+ * Where the handle that moves the whole drawing stands: where it would like to (`at`), or the nearest place to
+ * that, on the map, where it's over none of the other handles. A finger on two of them at once had moved a
+ * point, or added one, that they meant to leave. Clear of the map's own buttons (`controls`) as well, where it
+ * can be: the points come first. With nowhere clear within reach, where it would like to.
+ */
+export function clearOfHandles(
+  at: readonly [number, number],
+  span: number,
+  handles: readonly (readonly [number, number])[],
+  room: { left: number; right: number; top: number; bottom: number },
+  controls: readonly Box[] = [],
+): [number, number] {
+  const clear = ([x, y]: readonly [number, number]) =>
+    // Put just so far from a point, it's a hair nearer as often as not, and would jump as the map moves.
+    handles.every(([hx, hy]) => Math.max(Math.abs(hx - x), Math.abs(hy - y)) >= span - 0.5) &&
+    controls.every(
+      (box) =>
+        sharedBy({ left: x - span / 2, top: y - span / 2, width: span, height: span }, box) === 0,
+    );
+  if (clear(at)) return [at[0], at[1]];
+  const far = WHOLE_REACH * span;
+  let best: { x: number; y: number; off: number } | null = null;
+  // Under the drawing before over it, as it's looked for: only a nearer one takes its place.
+  for (let dy = far; dy >= -far; dy -= LOOK_PX / 2)
+    for (let dx = -far; dx <= far; dx += LOOK_PX / 2) {
+      const [x, y, off] = [at[0] + dx, at[1] + dy, Math.hypot(dx, dy)];
+      if (off > far || (best !== null && off >= best.off)) continue;
+      if (x < room.left || x > room.right || y < room.top || y > room.bottom) continue;
+      if (clear([x, y])) best = { x, y, off };
+    }
+  if (best !== null) return [best.x, best.y];
+  return controls.length > 0 ? clearOfHandles(at, span, handles, room) : [at[0], at[1]];
+}
+
 // ── Steps back and forward ────────────────────────────────────────────────────────────────────
 
 /**

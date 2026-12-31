@@ -538,7 +538,7 @@ export function reportDraftEndTime(r: ReportDraft): number {
  * chosen; everything else goes to the put-in; with only one target chosen, everything goes there.
  * With neither, nothing files: a condition needs a thing to be a condition of.
  *
- * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D619).
+ * The line goes with every chip. Written with no chip picked it files alone, as `other_condition` (D620).
  */
 export interface AccessConditionFiling {
   targetType: AccessAlertTarget;

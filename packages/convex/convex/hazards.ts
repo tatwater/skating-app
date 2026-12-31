@@ -1543,7 +1543,7 @@ export async function unmergeImpl(
     throw overtaken(by === null ? UNMERGE_APART : `${UNMERGE_APART} ${by} unmerged them.`);
   }
   const actionId = await unmergeHazard(ctx, loser, { actorId: actor._id, reason });
-  /* v8 ignore next — `unmergeHazard` answers null only for a pin not merged, refused above */
+  /* istanbul ignore next -- @preserve: `unmergeHazard` answers null only for a pin not merged, refused above */
   if (actionId === null) throw overtaken(UNMERGE_APART);
   return actionId;
 }

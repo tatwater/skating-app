@@ -55,6 +55,13 @@ export function fitPaddingFor(cover: number): typeof FIT_PADDING {
   return cover > 0 ? { ...COVERED_PADDING, bottom: cover + COVERED_FOOT + 8 } : FIT_PADDING;
 }
 
+/** The middle of the part a fit frames over a covered foot, from the map's own middle, px. */
+export function middleOver(cover: number): [x: number, y: number] | undefined {
+  if (cover === 0) return undefined;
+  const { top, right, bottom, left } = fitPaddingFor(cover);
+  return [(left - right) / 2, (top - bottom) / 2];
+}
+
 /** The same, by the element that does the covering: its own height, as it's drawn. */
 export function useCoversMapFoot(): (el: HTMLElement | null) => void {
   const [el, setEl] = useState<HTMLElement | null>(null);

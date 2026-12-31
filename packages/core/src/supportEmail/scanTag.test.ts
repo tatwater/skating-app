@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createContext, Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { emailText, type ScannedTag, scanTag } from './emailText';
@@ -294,10 +295,10 @@ describe('scanTag: the review’s hang, and its neighbors', () => {
 
 describe('scanTag’s shape', () => {
   it('moves its index only in its one loop’s header, and has no other loop', () => {
-    const source = scanTag
-      .toString()
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\/\/.*$/gm, '');
+    // The file's own text: `scanTag.toString()` has the coverage's counters in it.
+    const file = readFileSync(new URL('./emailText.ts', import.meta.url), 'utf8');
+    const written = /^export function scanTag\([\s\S]*?^}$/m.exec(file)?.[0] ?? '';
+    const source = written.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const header = /for \(let j = from; j < lower\.length; j\+\+\)/g;
     expect(source.match(header)).toHaveLength(1);
     const body = source.replace(header, '');

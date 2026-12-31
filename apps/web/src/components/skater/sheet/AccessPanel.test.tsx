@@ -322,7 +322,7 @@ describe('the conditions (§7.2 / D197)', () => {
     expect(screen.getByRole('button', { name: 'Plank needed' })).toBeInTheDocument();
   });
 
-  it('the line is there with a place chosen and nothing else, and says so if the place goes (D619)', () => {
+  it('the line is there with a place chosen and nothing else, and says so if the place goes (D620)', () => {
     const { get } = renderPanel();
     expect(screen.queryByLabelText(/what you found at the launch/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));

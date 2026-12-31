@@ -146,7 +146,7 @@ const targetOf = (alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId' |
   `${alert.parkingAreaId ?? alert.putInId}:${alert.reason}`;
 
 /**
- * A line by itself is all its words (D619), so what people have said of the old ones is no answer to new
+ * A line by itself is all its words (D620), so what people have said of the old ones is no answer to new
  * ones: "Still true" would stand behind words nobody read, and one that is over would keep them down.
  */
 const answeredAsWorded = (
