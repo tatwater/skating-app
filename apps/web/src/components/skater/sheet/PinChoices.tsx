@@ -46,6 +46,7 @@ export function PinChoices({
   const [count, setCount] = useState(PIN_HANDFUL);
   const [search, setSearch] = useState('');
   const settledFor = `${resettle}|${pins.map((p) => p.id).join()}`;
+  // Not when `near` alone changes: choosing one is what moves it.
   const [settled, setSettled] = useState({ for: settledFor, near });
   if (settled.for !== settledFor) setSettled({ for: settledFor, near });
   const ordered = useMemo(() => pinsFrom(pins, settled.near), [pins, settled.near]);
@@ -59,6 +60,8 @@ export function PinChoices({
   const chosen = ordered.find((p) => p.id === chosenId);
   const shown = pinsShown(found, count, chosenId);
   if (chosen !== undefined && !found.includes(chosen)) shown.push(chosen);
+  // One further down that's here because it's chosen isn't among the rest.
+  const rest = found.filter((p) => !shown.includes(p)).length;
   const words = WORDS[what];
   return (
     <>
@@ -85,14 +88,14 @@ export function PinChoices({
           />
         ))}
         {children}
-        {found.length > count ? (
+        {rest > 0 ? (
           <Button
             size="xs"
             className="self-center"
             data-attr={`${what}-more`}
             onClick={() => setCount((n) => n + PINS_MORE)}
           >
-            {`${words.more} · ${found.length - count}`}
+            {`${words.more} · ${rest}`}
           </Button>
         ) : null}
       </div>

@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
-import { hazardTypeLabel, type SheetReport, sheetReducer } from '@skating/core';
+import { type HazardTold, hazardTypeLabel, type SheetReport, sheetReducer } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
@@ -17,6 +17,7 @@ import { MapButton } from './MapButton';
 import { SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
+import { tellSheetHazards } from './tellSheetHazards';
 import type { SheetBody } from './useSheetBody';
 
 /**
@@ -36,6 +37,8 @@ export function SheetHazards({
 }) {
   const mode = useSheet()?.mode;
   const { look } = useConsoleMode();
+  const units = useUnits();
+  const lake = useMemo(() => tellSheetHazards(body, units), [body, units]);
   const drawn = report.sheet.scalars.hazardIds;
   const filed = useQuery(
     api.hazards.listForReport,
@@ -57,6 +60,7 @@ export function SheetHazards({
       editing={editing}
       now={Date.now()}
       place={body}
+      lake={lake}
       onLook={({ id, type }) => look(id, hazardTypeLabel(type))}
       takeBack={({ id, type }, which, inSheet) => (
         <TakeBackHazard
@@ -99,6 +103,7 @@ export function SheetHazardsView({
   editing,
   now,
   place,
+  lake,
   onLook,
   takeBack,
 }: {
@@ -107,6 +112,8 @@ export function SheetHazardsView({
   now: number;
   /** The lake's named places, for one that isn't by any of them. */
   place?: Pick<SheetBody, 'landmarks' | 'frame'> | null;
+  /** What each is called among all of the lake's, as the rest of the sheet calls it. */
+  lake?: ReadonlyMap<string, HazardTold>;
   /** Show which one it is, on the map. */
   onLook: (hazard: ReportHazard) => void;
   /** The way to take one back, or why it stays up. */
@@ -115,7 +122,11 @@ export function SheetHazardsView({
   const container = useSheetContainer();
   const units = useUnits();
   if (hazards.length === 0) return null;
-  const lines = reportHazardLines(hazards, now, { place: place ?? undefined, units });
+  const lines = reportHazardLines(hazards, now, {
+    place: place ?? undefined,
+    units,
+    ...(lake !== undefined ? { lake } : {}),
+  });
   return (
     <div data-slot="sheet-hazards" className="flex flex-col gap-(--space-1)">
       <SubLabel>{editing ? 'In this report' : 'On the map already'}</SubLabel>

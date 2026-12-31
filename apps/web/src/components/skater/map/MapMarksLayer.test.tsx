@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
@@ -15,6 +15,9 @@ function fakeMap(width = 1000, height = 800) {
   const map: ProjectingMap & { pan(dx: number): void; zoom(to: number): void; rest(): void } = {
     project: ([lng, lat]) => ({ x: lng * scale + offset, y: lat * scale }),
     getContainer: () => container,
+    // As if this scale were the furthest out, and eight zooms in the closest.
+    getZoom: () => Math.log2(scale / 100),
+    getMaxZoom: () => 8,
     on: (event, handler) => {
       if (!handlers.has(event)) handlers.set(event, new Set());
       handlers.get(event)?.add(handler);
@@ -234,6 +237,31 @@ describe('MapMarksLayer', () => {
       };
     };
     const one = () => screen.getByRole('button', { name: /3 hazards here/ });
+
+    it('says a press goes in closer only where it can, and that it asks which where it can’t', () => {
+      // Not together, and on top of each other from here.
+      const apart = (east: number) => [hazard({ id: 'one' }), hazard({ id: 'two', lng: 5 + east })];
+      const mark = () =>
+        screen.getByRole('button', { name: /^2 hazards in this part of the lake/ });
+      crowded({ hazards: apart(0.05) });
+      expect(mark()).toHaveAccessibleName(/Press to look closer$/);
+      expect(mark()).not.toHaveAttribute('aria-haspopup');
+      cleanup();
+      const near = fakeMap().map;
+      near.getMaxZoom = () => 1;
+      render(
+        <MapMarksLayer
+          map={near}
+          labels={[]}
+          putIns={[]}
+          hazards={apart(0.05)}
+          onOpenHazard={() => {}}
+          onChooseHazard={() => {}}
+        />,
+      );
+      expect(mark()).not.toHaveAccessibleName(/look closer/);
+      expect(mark()).toHaveAttribute('aria-haspopup', 'dialog');
+    });
 
     it('one mark says how many, on the point of one, and asks which', () => {
       const { onOpenHazard, onChooseHazard } = crowded();

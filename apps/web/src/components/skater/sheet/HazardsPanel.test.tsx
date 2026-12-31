@@ -506,6 +506,16 @@ describe('HazardsPanel', () => {
     expect(screen.queryByRole('button', { name: "Didn't look" })).toBeNull();
   });
 
+  it('an edit calls no answer an earlier one until it knows which are its own', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazardAnswers:mine', [
+      { hazardId: 'h1', verdict: 'still_there', at: Date.now() - 86_400_000 },
+    ]);
+    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    expect(screen.queryByText(/^You answered/)).toBeNull();
+  });
+
   it('says what was last said of each, and what they said of it before', () => {
     const DAY = 86_400_000;
     const seen = {

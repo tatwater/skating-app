@@ -628,6 +628,8 @@ describe('ReportPanel', () => {
     fakes.queries.set('hazardAnswers:inReport', [
       { id: 'a1', type: 'open_water', verdict: 'still_there', firstReportedAt: Date.now() },
       { id: 'a2', type: 'thin_ice', verdict: 'still_there', retired: true },
+      // Folded into the one it put up: that one's said to stay, and it isn't another.
+      { id: 'h1', type: 'open_water', verdict: 'still_there', firstReportedAt: Date.now() },
     ]);
     fakes.queries.set('hazards:listForReport', [
       pin,

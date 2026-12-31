@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   type BBox,
   type HazardShape,
+  type HazardTold,
   type HazardType,
   hazardDetailLine,
   hazardTypeLabel,
@@ -44,6 +45,7 @@ export function HazardBundlePromptView({
   selectedIds,
   onToggle,
   place,
+  told: lake,
   onLook,
 }: {
   candidates: readonly BundleCandidate[];
@@ -51,13 +53,15 @@ export function HazardBundlePromptView({
   onToggle: (hazardId: string, checked: boolean) => void;
   /** The lake's named places, to say where each is by. */
   place?: PlaceNamesNear | null;
+  /** What each is called among all of the lake's hazards, as the rest of the sheet calls it. */
+  told?: ReadonlyMap<string, HazardTold>;
   /** Show which one it is, on the map. */
   onLook?: (hazardId: string, label: string) => void;
 }) {
   const units = useUnits();
   if (candidates.length === 0) return null;
   const now = Date.now();
-  const told = tellHazardsApart(
+  const among = tellHazardsApart(
     candidates.map((c) => ({
       ...c,
       id: c._id,
@@ -66,6 +70,8 @@ export function HazardBundlePromptView({
     place ?? undefined,
     units,
   );
+
+  const told = (id: string) => lake?.get(id) ?? among.get(id);
 
   return (
     <fieldset className="space-y-2 rounded-md border border-border p-3">
@@ -86,7 +92,7 @@ export function HazardBundlePromptView({
             <span className="flex min-w-0 flex-col">
               <span>{hazardTypeLabel(candidate.type)}</span>
               <span className="text-foreground-muted text-xs">
-                {hazardDetailLine(told.get(candidate._id), hazardWhen(candidate, now))}
+                {hazardDetailLine(told(candidate._id), hazardWhen(candidate, now))}
               </span>
             </span>
           </Label>
@@ -95,7 +101,7 @@ export function HazardBundlePromptView({
               size="xs"
               className="ml-auto shrink-0 self-auto"
               data-attr="own-hazard-on-map"
-              aria-label={`See on map: ${told.get(candidate._id)?.called}`}
+              aria-label={`See on map: ${told(candidate._id)?.called}`}
               onClick={() => onLook(candidate._id, hazardTypeLabel(candidate.type))}
             >
               See on map
@@ -116,6 +122,7 @@ export function HazardBundlePrompt({
   onToggle,
   onCandidates,
   place,
+  told,
   onLook,
 }: {
   waterBodyId: string;
@@ -126,6 +133,7 @@ export function HazardBundlePrompt({
   /** Reports the candidate set upward so the form can pre-check them (D55: pre-checked, opt-out). */
   onCandidates: (hazardIds: string[]) => void;
   place?: PlaceNamesNear | null;
+  told?: ReadonlyMap<string, HazardTold>;
   onLook?: (hazardId: string, label: string) => void;
 }) {
   const offered = useQuery(
@@ -157,6 +165,7 @@ export function HazardBundlePrompt({
       selectedIds={selectedIds}
       onToggle={onToggle}
       {...(place !== undefined ? { place } : {})}
+      {...(told !== undefined ? { told } : {})}
       {...(onLook !== undefined ? { onLook } : {})}
     />
   );

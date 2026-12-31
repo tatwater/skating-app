@@ -218,6 +218,8 @@ export function AccessPanel({
             pins={body?.putIns ?? []}
             body={body}
             near={inBay ?? point}
+            // The bay can come in after the launches do.
+            resettle={spotKey(inBay)}
             chosenId={putInId}
             onChoose={choosePutIn}
             pointable={pointable}
@@ -273,7 +275,7 @@ export function AccessPanel({
             body={body}
             near={point ?? inBay}
             // Where they got on says which lots are likely. Settled again by that, and by nothing here.
-            resettle={point === undefined ? '' : `${point.lat},${point.lng}`}
+            resettle={spotKey(point ?? inBay)}
             chosenId={parkingAreaId}
             onChoose={chooseLot}
             pointable={pointable}
@@ -360,6 +362,8 @@ export function AccessPanel({
     </SheetPanel>
   );
 }
+
+const spotKey = (at: LatLng | undefined) => (at === undefined ? '' : `${at.lat},${at.lng}`);
 
 /** The conditions they picked, in a sentence: "icy lot and plank needed". */
 const found = (conditions: readonly AccessConditionReason[]) =>

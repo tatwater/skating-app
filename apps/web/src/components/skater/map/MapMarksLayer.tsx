@@ -15,7 +15,14 @@ import { type LabelPlacement, layoutLakeLabels, type Rect } from '@/lib/lakeLabe
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { hazardCalled, hazardName, hazardsAround, hazardsHere, LOOK_CLOSER } from './HazardChooser';
-import { type PlacedMark, placeHazards, standsFor, TONE_RANK, worstTone } from './hazardCrowds';
+import {
+  type PlacedMark,
+  placeHazards,
+  standsFor,
+  TONE_RANK,
+  wayIn,
+  worstTone,
+} from './hazardCrowds';
 import { LakeLabel } from './LakeLabel';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
 import { forgetPress, isSecondPress, pressOpened } from './openedPress';
@@ -50,6 +57,8 @@ import { forgetPress, isSecondPress, pressOpened } from './openedPress';
 export interface ProjectingMap {
   project(lngLat: [number, number]): { x: number; y: number };
   getContainer(): HTMLElement;
+  getZoom(): number;
+  getMaxZoom(): number;
   on(event: string, handler: () => void): unknown;
   off(event: string, handler: () => void): unknown;
 }
@@ -294,7 +303,7 @@ export function MapMarksLayer({
       ? {
           title: 'Hazards',
           body: howMany(crowd),
-          caption: crowd.spread ? `${kindsOf(crowd.ids)}. ${LOOK_CLOSER}.` : kindsOf(crowd.ids),
+          caption: goesIn(crowd) ? `${kindsOf(crowd.ids)}. ${LOOK_CLOSER}.` : kindsOf(crowd.ids),
         }
       : { title: 'Hazard', body: hazardPlateBody(h) };
   };
@@ -303,6 +312,8 @@ export function MapMarksLayer({
   const kindsOf = (ids: readonly string[]) => [...new Set(those(ids).map(hazardCalled))].join(', ');
   const howMany = ({ ids, spread }: Crowd) =>
     spread ? hazardsAround(those(ids)) : hazardsHere(ids.length);
+  /** Whether a press on it goes in closer, as the press itself decides; else it asks which. */
+  const goesIn = ({ ids, spread }: Crowd) => wayIn(map, those(ids), spread) !== null;
 
   /**
    * The browser would focus the mark it hit, and that one's plate would name the neighbor: of the
@@ -542,10 +553,10 @@ export function MapMarksLayer({
             data-pin={h.id}
             aria-label={
               crowd
-                ? `${howMany(crowd)}: ${kindsOf(crowd.ids)}${crowd.spread ? `. ${LOOK_CLOSER}` : ''}`
+                ? `${howMany(crowd)}: ${kindsOf(crowd.ids)}${goesIn(crowd) ? `. ${LOOK_CLOSER}` : ''}`
                 : `Hazard: ${hazardPlateBody(h).split(' · ').join(', ').replace('Not yet', 'not yet')}`
             }
-            {...(crowd && !crowd.spread ? { 'aria-haspopup': 'dialog' as const } : {})}
+            {...(crowd && !goesIn(crowd) ? { 'aria-haspopup': 'dialog' as const } : {})}
             // Where one lies over another's edge, the open one is on top, then the more dangerous.
             style={{ zIndex: selected ? 4 : 3 - TONE_RANK[tone] }}
             hidden={within.has(h.id)}
@@ -603,7 +614,8 @@ export function MapMarksLayer({
         caption={plate?.caption}
         {...(reserved !== undefined ? { clearOf: reserved } : {})}
         // Never wider than the map beside its zoom buttons.
-        className="max-w-[min(20rem,calc(100%-5.5rem))]"
+        // Over the open hazard's mark, which is over the others.
+        className="z-5 max-w-[min(20rem,calc(100%-5.5rem))]"
       >
         {plate?.body}
       </MapHoverPlate>

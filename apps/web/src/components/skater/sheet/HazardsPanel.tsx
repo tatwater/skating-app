@@ -236,6 +236,7 @@ export function HazardsPanel({
           }
           onCandidates={onCandidates}
           place={body}
+          told={told}
           onLook={look}
         />
       ) : null}
@@ -249,7 +250,10 @@ export function HazardsPanel({
             const one = told.get(hazard.id);
             const called = one?.called ?? hazardTypeLabel(hazard.type);
             const before =
-              given[hazard.id] === undefined && verdict === undefined
+              given[hazard.id] === undefined &&
+              verdict === undefined &&
+              // This report's own answer isn't an earlier one, and it isn't known yet which it is.
+              !(editing && posted === undefined)
                 ? earlier.get(hazard.id)
                 : undefined;
             return (

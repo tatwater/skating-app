@@ -40,6 +40,24 @@ function renderPrompt(candidates: BundleCandidate[] = CANDIDATES) {
   return { getSelected: () => selected };
 }
 
+it('calls each by what the rest of the sheet calls it, and by its own where the lake hasn’t it yet', () => {
+  const told = new Map([
+    ['h2', { label: 'Pressure ridge', where: 'By Shaker Bridge, the middle one', called: 'x' }],
+  ]);
+  render(
+    <HazardBundlePromptView
+      candidates={CANDIDATES.map((c) => ({ ...c, subAreaName: 'North Cove' }))}
+      selectedIds={[]}
+      onToggle={() => {}}
+      told={told}
+    />,
+  );
+  expect(screen.getByRole('checkbox', { name: /Pressure ridge/ })).toHaveAccessibleName(
+    /the middle one/,
+  );
+  expect(screen.getByRole('checkbox', { name: /Open water/ })).toHaveAccessibleName(/North Cove/);
+});
+
 describe('HazardBundlePromptView', () => {
   // Attaching changes how an observation is attributed and how it presents in the feed, so every
   // hazard about to be bundled is named on screen — nothing is ever attached invisibly (D55).

@@ -1,5 +1,5 @@
 import { haversineMeters, type LatLng, whichOfAlike } from '@skating/core';
-import { spotWords } from './spotWords';
+import { type LakePlaces, type NamedPin, spotWords } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
 /** How many launches or lots are named before the rest are asked for. */
@@ -23,12 +23,12 @@ function by<T, K>(items: readonly T[], of: (item: T) => K): Map<K, T[]> {
 }
 
 /**
- * Every launch or lot on a lake by the name its chip has: its own, and where it is when another here is
+ * Every launch or lot on a lake by the name its chip has, and its card on the lake's page: its own, and where it is when another here is
  * named the same. Worked out for all of them at once, since each has to be read against the others.
  */
 export function pinNames(
-  pins: readonly SheetAccessPoint[],
-  body: SheetBody | null,
+  pins: readonly (NamedPin & { id: string })[],
+  body: LakePlaces | null,
 ): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   for (const [name, namesakes] of by(pins, (p) => p.name)) {

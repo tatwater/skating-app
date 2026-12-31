@@ -386,7 +386,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               : {
                   access: accessLeft ?? { count: 0, kept: 0 },
                   hazards: hazards.filter((hazard) => onTheMap(hazard, now)),
-                  answers: answers.filter((hazard) => onTheMap(hazard, now)),
+                  // Folded into one it put up itself, that's the one that's said to stay.
+                  answers: answers.filter(
+                    (hazard) =>
+                      onTheMap(hazard, now) && !hazards.some((filed) => filed.id === hazard.id),
+                  ),
                 }
           }
         />

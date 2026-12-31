@@ -1,6 +1,7 @@
 import type { api } from '@skating/convex/api';
 import {
   crossingOffMapBadge,
+  type HazardTold,
   hazardDetailLine,
   type LatLng,
   type PlaceNamesNear,
@@ -76,11 +77,20 @@ export function accidentSpotOf(
 export function reportHazardLines(
   hazards: readonly ListedHazard[],
   now: number,
-  { place, units }: { place?: PlaceNamesNear | undefined; units?: Units } = {},
+  {
+    place,
+    units,
+    lake,
+  }: {
+    place?: PlaceNamesNear | undefined;
+    units?: Units;
+    /** What each is called among all of the lake's, where they're listed beside others of them. */
+    lake?: ReadonlyMap<string, HazardTold>;
+  } = {},
 ): ReportHazardLine[] {
   const told = tellHazardsApart(hazards, place, units);
   return hazards.map((hazard) => {
-    const one = told.get(hazard.id);
+    const one = lake?.get(hazard.id) ?? told.get(hazard.id);
     const label = one?.label ?? '';
     const offMap = hazard.retired
       ? 'Retired'
