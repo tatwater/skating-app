@@ -10,12 +10,13 @@ import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
-import { must, phoneScreen, realPair } from '@/components/kit/storyKit';
+import { must, phoneScreen, realFinger, realPair } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
 import { EMPTY_HAZARD_DRAFT, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { AccessPanel } from './AccessPanel';
 import { ConsoleModeProvider } from './ConsoleMode';
 import { HazardsPanel } from './HazardsPanel';
+import { ObservedFromPanel } from './ReportPanels';
 import { SHEET_COLUMN } from './sheetFrame';
 import { useHoldStill } from './useHoldStill';
 import { forgetOfferedHazards } from './useOfferedHazards';
@@ -150,6 +151,7 @@ function Sections({
     <div ref={sections} className="flex shrink-0 flex-col px-(--space-4)">
       {/* Stands in for *When*, over them on a phone as beside them on a desk. */}
       <TimeOfDay />
+      {report.sheet.collapsed.observedFrom ? null : <ObservedFromPanel {...props} />}
       <HazardsPanel {...props} />
       <AccessPanel {...props} />
     </div>
@@ -249,6 +251,10 @@ async function thumbOn(el: Element) {
   await drawn();
 }
 
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Longer than the page goes on putting what was pressed first. */
+const A_WHILE = 1100;
+
 /** Every press here is two in the same place, the second as quick as somebody who thinks the first was missed. */
 async function chooseALaunch(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const c = within(canvas);
@@ -262,6 +268,12 @@ async function chooseALaunch(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const done = await c.findByRole('button', { name: 'Done' });
   await expect(answers()).toEqual({});
 
+  // It has come into view by itself, as far as it had to, and takes a press once that's done.
+  await later(A_WHILE);
+  const block = done.getBoundingClientRect();
+  await expect(block.top).toBeGreaterThanOrEqual(0);
+  await expect(block.bottom).toBeLessThanOrEqual(window.innerHeight);
+  await expect(answers()).toEqual({});
   const more = c.getByRole('button', { name: /^More launches/ });
   await thumbOn(more);
   await twice(more);
@@ -360,9 +372,6 @@ const where = async (now: number[][], was: number[][]) => {
   const off = now.flatMap((box, i) => box.map((at, j) => Math.abs(at - (was[i]?.[j] ?? 0))));
   await expect(Math.max(...off)).toBeLessThan(1);
 };
-const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
-/** Longer than the page goes on putting what was pressed first. */
-const A_WHILE = 1100;
 const ownHazard = (id: string) => ({
   id,
   type: 'thin_ice',
@@ -523,5 +532,75 @@ export const LaunchesThatComeInLate: StoryObj = {
     await drawn();
     await expect([undefined, `putIn-${name?.split(' ')[1]}`]).toContain(latest?.scalars.putInId);
     await expect(rows().length).toBeGreaterThan(0);
+  },
+};
+
+/** Asked for at the foot of the column, the launches come up into view, and not by more than that takes. */
+async function theListComesUp(canvas: HTMLElement, by: 'mouse' | 'finger') {
+  const c = within(canvas);
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  const ask = c.getByRole('button', { name: /^Choose (a launch|on the lake)$/ });
+  // Room under it, as there is with the rest of the form there.
+  must(document.querySelector<HTMLElement>('[data-slot="sheet-column"] > div')).style.marginBottom =
+    '60rem';
+  column().scrollTop += ask.getBoundingClientRect().bottom - window.innerHeight + 4;
+  await drawn();
+  await realPair()(middle(ask), { by, apart: 120 });
+  const done = await c.findByRole('button', { name: 'Done' });
+  const box = must(done.closest<HTMLElement>('.border-acc'));
+  await waitFor(() => {
+    const { top, bottom, height } = box.getBoundingClientRect();
+    expect(top).toBeGreaterThanOrEqual(-1);
+    // Whole, or as much as there's room for from its top.
+    expect(height > window.innerHeight ? Math.abs(top) : bottom - window.innerHeight).toBeLessThan(
+      1,
+    );
+  });
+  await expect(answers()).toEqual({});
+  await expect(latest?.scalars.putInId).toBeUndefined();
+}
+
+export const TheLaunchesComeUpOnAPhone: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await theListComesUp(canvasElement, 'finger');
+  },
+};
+
+export const TheLaunchesComeUpAtADesk: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: ({ canvasElement }) => theListComesUp(canvasElement, 'mouse'),
+};
+
+/** Something seen from the shore, chosen at the foot of the column: where it was is asked in sight. */
+export const WhereItWasComesUp: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
+    say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+    const open = await c.findByRole('button', { name: /^Still open/ });
+    const line = () => canvasElement.querySelector('[data-slot="where-line"]');
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    must(open.closest<HTMLElement>('[data-slot="sheet-section"]')).style.marginTop = '60rem';
+    column().scrollTop += open.getBoundingClientRect().bottom - window.innerHeight + 4;
+    await drawn();
+    const was = middle(open);
+    await realFinger()([middle(open)]);
+    await waitFor(() => expect(line()).not.toBeNull());
+    // Not while a finger could still be on its way down again.
+    await expect(Math.abs(middle(open).y - was.y)).toBeLessThan(1);
+    await waitFor(() =>
+      expect(must(line()).getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight),
+    );
+    await expect(answers()).toEqual({});
+    await expect(line()).toHaveTextContent('1 of 1 to answer');
+    // Another tap there, on whatever has slid under it, says nothing they didn't see.
+    await realFinger()([was]);
+    await drawn();
+    await expect(line()).toHaveTextContent('1 of 1 to answer');
+    await expect(open).toHaveAttribute('aria-pressed', 'true');
   },
 };

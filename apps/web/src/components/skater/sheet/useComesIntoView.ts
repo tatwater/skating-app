@@ -2,6 +2,8 @@ import { type MouseEvent, type RefObject, useEffect, useRef } from 'react';
 
 /** As long as somebody takes to press again in the same place: nothing moves under them, and nothing new takes it. */
 const SETTLE_MS = 500;
+/** As far as a finger strays between two presses in one place, px. */
+const SAME_PLACE_PX = 32;
 /** What they'd be typing in, which stays where it is. */
 const TYPING = 'input, textarea, select, [contenteditable="true"]';
 
@@ -11,20 +13,21 @@ const TYPING = 'input, textarea, select, [contenteditable="true"]';
  * alone while they're typing.
  *
  * What it gives back goes on the box that has come up (`onClickCapture`): a press in the first moment was
- * aimed at whatever was there before, so it isn't an answer. The keyboard's are its own.
+ * aimed at whatever was there before, so it isn't an answer. Nor is one in the same place as the last, for a
+ * moment after the column has moved: what's there now is something else. The keyboard's are its own.
  */
 export function useComesIntoView(
   box: RefObject<HTMLElement | null>,
   key: string | null,
 ): (e: MouseEvent) => void {
-  const pointer = useRef({ down: false, at: Number.NEGATIVE_INFINITY });
+  const pointer = useRef({ down: false, at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
   const settledAt = useRef(Number.NEGATIVE_INFINITY);
   useEffect(() => {
-    const down = () => {
-      pointer.current = { down: true, at: performance.now() };
+    const down = (e: PointerEvent) => {
+      pointer.current = { down: true, at: performance.now(), x: e.clientX, y: e.clientY };
     };
     const up = () => {
-      pointer.current = { down: false, at: performance.now() };
+      pointer.current = { ...pointer.current, down: false, at: performance.now() };
     };
     document.addEventListener('pointerdown', down, true);
     document.addEventListener('pointerup', up, true);
@@ -39,6 +42,17 @@ export function useComesIntoView(
     if (key === null) return;
     settledAt.current = performance.now() + SETTLE_MS;
     let timer: ReturnType<typeof setTimeout>;
+    let taken = () => {};
+    const slidUnder = ({ x, y }: { x: number; y: number }) => {
+      const swallow = (e: globalThis.MouseEvent) => {
+        if (e.detail === 0 || Math.hypot(e.clientX - x, e.clientY - y) > SAME_PLACE_PX) return;
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      document.addEventListener('click', swallow, true);
+      taken = () => document.removeEventListener('click', swallow, true);
+      timer = setTimeout(taken, SETTLE_MS);
+    };
     const show = () => {
       const { down, at } = pointer.current;
       const left = at + SETTLE_MS - performance.now();
@@ -49,11 +63,15 @@ export function useComesIntoView(
       if (document.activeElement?.matches(TYPING)) return;
       const was = box.current?.getBoundingClientRect().top;
       box.current?.scrollIntoView?.({ block: 'nearest' });
-      if (box.current?.getBoundingClientRect().top !== was)
-        settledAt.current = performance.now() + SETTLE_MS;
+      if (box.current?.getBoundingClientRect().top === was) return;
+      settledAt.current = performance.now() + SETTLE_MS;
+      slidUnder(pointer.current);
     };
     show();
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      taken();
+    };
   }, [box, key]);
   return (e) => {
     if (e.detail === 0 || performance.now() >= settledAt.current) return;
