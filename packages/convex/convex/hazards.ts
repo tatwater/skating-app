@@ -86,6 +86,7 @@ import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
 import {
+  drawAlone,
   foldedPins,
   holdsFoldedPins,
   refreshMergedFootprint,
@@ -1725,6 +1726,9 @@ const REFILE_MARGIN_M = 300;
 
 /** Every pin folded into the one that moves goes with it, far past what one outline is made of now. */
 const REFILE_FOLDED_MAX = 500;
+/** Read by whoever runs it: nothing has moved. */
+export const REFILE_TOO_MUCH =
+  'There’s too much folded into this one to draw it on the other lake. Unmerge some of it first.';
 
 /**
  * File a hazard under the body its footprint is actually on.
@@ -1803,11 +1807,15 @@ export const refileToFootprintBody = internalMutation({
     // tempting to move only their id — but `unmergeHazard` restores one as a standalone, visible
     // pin and draws it again on whatever lake it names, with the bay it was given. A folded pin left
     // half-moved would come back under the old lake's bay: the same disagreement between a pin and
-    // its lake that this repair exists to end, waiting for a moderator to trigger it.
+    // its lake that this repair exists to end, waiting for a moderator to trigger it. Each is drawn as it
+    // would be by itself, since only the one on the map wears the union, and an unmerge draws one again
+    // with whatever is in it.
     const refile = async (row: Doc<'hazards'>) => {
       await ctx.db.patch(row._id, { waterBodyId: matchId });
-      const moved = await ctx.db.get(row._id);
-      if (moved) await refreshMergedFootprint(ctx, moved);
+      const moved = { ...row, waterBodyId: matchId };
+      if (row._id !== hazardId) await drawAlone(ctx, moved);
+      // An outline that can't be made here would stay cut to the lake it left, which may be none of its ice.
+      else if (!(await refreshMergedFootprint(ctx, moved))) throw new ConvexError(REFILE_TOO_MUCH);
       const reclipped = (await ctx.db.get(row._id)) ?? row;
       const subArea = await resolveSubAreaForPoint(ctx, matchId, {
         lat: (reclipped.bbox.minLat + reclipped.bbox.maxLat) / 2,

@@ -4,6 +4,7 @@ import {
   type HazardShape,
   hazardFootprint,
   MERGE_GROUP_MAX,
+  middleOfDrawing,
   NOTIFICATION_PREF_DEFAULTS,
   onCrossable,
 } from '@skating/core';
@@ -13,7 +14,8 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { drawnShapeOf, markOf } from './lib/crossingTies';
+import { REFILE_TOO_MUCH } from './hazards';
+import { drawnShapeOf } from './lib/crossingTies';
 import { mergeHazards, REMERGE_HOLDS_OTHERS, REMERGE_TOO_MUCH } from './lib/hazardMerge';
 import schema from './schema';
 
@@ -384,16 +386,8 @@ describe('a crossing on a ridge folded in more than once (D546)', () => {
 });
 
 describe('the repairs that draw a group again', () => {
-  test('moved to the lake it’s on, every pin under it goes, each cut to that shore', async () => {
-    const w = await world();
-    const [a, b, c] = [
-      await w.draw(line(0, 1000)),
-      await w.draw(line(0, 1500)),
-      await w.draw(line(0, 800)),
-    ];
-    await w.fold(a, b);
-    await w.fold(c, a);
-    // The lake it was filed under is nowhere near, and the one it's on ends 1,200 m east.
+  /** The lake they were filed under is nowhere near, and the one they're on ends 1,200 m east. */
+  const onAnotherLake = async (w: Awaited<ReturnType<typeof world>>) => {
     await w.t.run((ctx) =>
       ctx.db.patch(w.lake, {
         polygon: {
@@ -428,8 +422,20 @@ describe('the repairs that draw a group again', () => {
         },
       ],
     });
-    const near = (await w.t.run((ctx) => ctx.db.query('waterBodies').order('desc').first()))
+    return (await w.t.run((ctx) => ctx.db.query('waterBodies').order('desc').first()))
       ?._id as Id<'waterBodies'>;
+  };
+
+  test('moved to the lake it’s on, every pin under it goes, each cut to that shore', async () => {
+    const w = await world();
+    const [a, b, c] = [
+      await w.draw(line(0, 1000)),
+      await w.draw(line(0, 1500)),
+      await w.draw(line(0, 800)),
+    ];
+    await w.fold(a, b);
+    await w.fold(c, a);
+    const near = await onAnotherLake(w);
     const moved = await w.t.mutation(internal.hazards.refileToFootprintBody, {
       hazardId: c,
       apply: true,
@@ -438,7 +444,29 @@ describe('the repairs that draw a group again', () => {
     for (const id of [a, b, c]) expect((await w.row(id)).waterBodyId).toBe(near);
     expect(eastOf(await w.drawn(c))).toBe(1200);
     expect(eastOf(await w.drawn(b))).toBe(1200);
+    // Each under it is its own drawing's, not a group's: it's drawn with what it holds when it comes out.
+    expect(eastOf(await w.drawn(a))).toBe(1015);
+    await w.unfold(a);
+    expect(eastOf(await w.drawn(a))).toBe(1200);
+    expect(eastOf(await w.drawn(c))).toBe(815);
   });
+
+  test('one that can’t be drawn on the other lake isn’t moved, and says so', async () => {
+    const w = await world();
+    const kept = await w.draw(spot(0));
+    for (let i = 1; i < MERGE_GROUP_MAX; i++) await w.fold(kept, await w.draw(spot(i * 20)));
+    const older = await w.draw(spot(700));
+    await w.t.run((ctx) => ctx.db.patch(older, { mergedIntoHazardId: kept }));
+    await onAnotherLake(w);
+    const all = () => w.t.run((ctx) => ctx.db.query('hazards').collect());
+    const before = await all();
+    const refile = () =>
+      w.t.mutation(internal.hazards.refileToFootprintBody, { hazardId: kept, apply: true });
+    await expect(refile()).rejects.toThrow(REFILE_TOO_MUCH);
+    expect(await all()).toEqual(before);
+    await w.unfold(older);
+    expect(await refile()).toMatchObject({ moved: true });
+  }, 60_000);
 
   test('hazards.redrawFolded puts back what an older merge left out, and leaves the rest', async () => {
     vi.useRealTimers();
@@ -580,7 +608,7 @@ async function holdsTogether(
     expect(shown).toBeDefined();
     if (shown)
       expect(
-        onCrossable(markOf(drawnShapeOf(shown)), ridges as never, CROSSING_REACH_M),
+        onCrossable(middleOfDrawing(drawnShapeOf(shown)), ridges as never, CROSSING_REACH_M),
       ).not.toBeNull();
   }
 }

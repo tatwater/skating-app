@@ -38,7 +38,7 @@ export const AUTOMERGE_MIN_FOOTPRINT_IOU = 0.5;
 /**
  * The most pins one hazard is drawn from: its own drawing and every one folded into it, at any depth. Past
  * it a merge isn't made, and the pins stay two, each with its own outline: it costs a second mark, never
- * any warned ice. It's also what the console's list of folded pins shows in full.
+ * any warned ice.
  */
 export const MERGE_GROUP_MAX = 20;
 
@@ -53,9 +53,9 @@ export const MERGE_CORNERS_MAX = 1_500;
  * How many tombstones a survivor lookup will follow before giving up.
  *
  * Mirrors the water-body `resolveSurvivor` cap and exists for the same reason: a cycle written by a
- * bug must degrade into "we couldn't resolve this" rather than into a query that never returns. A
- * report seen earlier that arrives late takes in the one that was there, so a chain grows by a link
- * each time that happens, and it can be as long as a group is big.
+ * bug must degrade into "we couldn't resolve this" rather than into a query that never returns. While the
+ * app folded pins by itself, a report seen earlier that arrived late took in the one that was there, so a
+ * chain grew by a link each time that happened, and it can be as long as a group is big.
  */
 export const MERGE_CHAIN_MAX_HOPS = MERGE_GROUP_MAX;
 

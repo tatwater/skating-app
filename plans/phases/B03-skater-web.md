@@ -1813,6 +1813,12 @@ came to read *Healing*:
   Being close to somebody else's mark no longer closes a move either.
 - A mark that stands for several hazards names each of them, so a crossing that looks dicey is one there too: "Ridge
   crossing (reported dicey)".
+- The phone's map can draw where someone went in as a line or an area. One like that is carried whole by the same one
+  tap, and the server takes nothing but the same drawing somewhere else.
+- Another kind of line keeps the line, and its width goes with the kind unless somebody set it. *Undo* brought back the
+  width of the kind it was.
+- A hazard with others folded into it that can't be drawn on the lake it should be on is refused, whole
+  (`hazards.refileToFootprintBody`). It would have moved with its outline still cut to the lake it left.
 - The accident spot had to close on a moderator's decision and not on staff reading the report, or it would have closed
   within minutes every time. What counts is what's done to the spot itself.
 - Moving the spot writes to four tables and none of them can send. A test compares every table and everything scheduled
@@ -1823,8 +1829,8 @@ came to read *Healing*:
   outline and the lake's. It's taken for a stretch only if drawing that stretch again gives the same outline. All 1,482
   made on ordinary shores were known. On shores made far more ragged than any lake's about 2 in 100 weren't, and those
   open as an area, as before.
-- One saved before §8.20 reached 10 m further than it said. It opens at the next depth that covers what's on the map, so
-  changing it can't bring the warned ice in.
+- One saved before §8.20 reached 10 m further than it said. It opens at the next depth that covers what's on the map, or
+  as deep as it is where that's past them all, so changing it can't bring the warned ice in.
 - The drawing was on a layer above its own handles, which is why *Remove point* was under it.
 - A press on the map gives it the keyboard, so Enter while tracing by mouse put a point in the middle of the map. It marks
   only a cross that's been seen now.

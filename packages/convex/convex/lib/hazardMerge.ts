@@ -53,8 +53,8 @@ export async function resolveHazardSurvivor(
 
 /**
  * Every pin folded into this one, and into those, however deep: with its own, the drawings its outline on the
- * map is made of. A report seen earlier that arrives late takes in the pin that was there, others and all, so
- * reading one link down would leave those others out. The nearest first, and no more than
+ * map is made of. While the app folded pins by itself, a report seen earlier that arrived late took in the pin
+ * that was there, others and all, so reading one link down would leave those others out. The nearest first, and no more than
  * {@link MERGE_GROUP_MAX}: with its own that's one too many to draw, so a full answer means more than fit.
  */
 export async function foldedPins(
@@ -134,27 +134,31 @@ export async function refreshMergedFootprint(
   survivor: Doc<'hazards'>,
 ): Promise<boolean> {
   const chain = await foldedPins(ctx, survivor._id);
-
-  const own = storedShapeOf(survivor);
   if (chain.length === 0) {
-    // Nothing folded in any more (an unmerge emptied the chain): back to the pin's own footprint,
-    // which is what `insertHazard` would have stored — a clip only when it actually removes area.
-    const body = await ctx.db.get(survivor.waterBodyId);
-    const footprint = drawnFootprintOf(survivor);
-    const clipped =
-      body && footprint
-        ? clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon)
-        : null;
-    await ctx.db.patch(survivor._id, {
-      clippedFootprint: clipped ?? undefined,
-      bbox: hazardBbox(own, clipped),
-    });
+    // Nothing folded in any more (an unmerge emptied the chain).
+    await drawAlone(ctx, survivor);
     return true;
   }
-
   const outline = await outlineOf(ctx, [survivor, ...chain]);
   if (outline !== null) await storeOutline(ctx, survivor, outline);
   return outline !== null;
+}
+
+/**
+ * A pin's own footprint, on the lake it names, whatever is folded into it: what `insertHazard` would have
+ * stored — a clip only when it actually removes area.
+ */
+export async function drawAlone(ctx: MutationCtx, pin: Doc<'hazards'>): Promise<void> {
+  const body = await ctx.db.get(pin.waterBodyId);
+  const footprint = drawnFootprintOf(pin);
+  const clipped =
+    body && footprint
+      ? clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon)
+      : null;
+  await ctx.db.patch(pin._id, {
+    clippedFootprint: clipped ?? undefined,
+    bbox: hazardBbox(storedShapeOf(pin), clipped),
+  });
 }
 
 const storeOutline = (
