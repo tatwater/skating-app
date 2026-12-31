@@ -45,32 +45,20 @@ const TIER = {
   inTown: 2,
   /** The name holds what was typed. */
   named: 3,
-  /** The whole name, and its town or state typed whole. */
+  /** The whole name, and where it is. */
   placedExact: 4,
-  /** Part of the name, and its town or state typed whole. */
+  /** Part of the name, and where it is. */
   placed: 5,
-  /**
-   * The same two, where the place only starts or holds what was typed: "Lincoln" of Lincolnville,
-   * "York" of New York. Under a lake that is in Lincoln, or in York.
-   */
-  nearlyPlacedExact: 6,
-  nearlyPlaced: 7,
   /** In a town that starts with what was typed. */
-  nearTown: 8,
+  nearTown: 6,
   /** The name, with a place that can't be checked, because its towns aren't known. */
-  unplacedExact: 9,
-  unplaced: 10,
+  unplacedExact: 7,
+  unplaced: 8,
   /** The name, with a place it isn't in. */
-  elsewhereExact: 11,
-  elsewhere: 12,
+  elsewhereExact: 9,
+  elsewhere: 10,
   /** The index's guess: a word in common. */
-  guess: 13,
-} as const;
-
-/** A match by a place that only starts with what was typed, beside the one by a place typed whole. */
-const NEARLY = {
-  [TIER.placedExact]: TIER.nearlyPlacedExact,
-  [TIER.placed]: TIER.nearlyPlaced,
+  guess: 11,
 } as const;
 
 /** What nearly every name ends or starts with, and so what says least about which lake is meant. */
@@ -187,15 +175,17 @@ type Where = Pick<LakeCandidate<unknown>, 'states' | 'towns' | 'townsKnown'>;
 const bareTown = (town: string) => wordsOf(town.replace(/[(,].*$/, '')).join(' ');
 
 /**
- * Whether the words read as a lake's place only start or hold one of its places' names: "Barn" of Barnard,
- * "Lincoln" of Lincolnville, "York" of New York. Not so once they hold one of its towns, or are its state.
+ * Whether a place typed beside a name is one of the lake's towns, or its state, whole. "Lincoln" is not
+ * Lincolnville, nor "York" New York: such a lake is only on the way to what was typed.
  */
-function onlyStarts(place: readonly string[], where: Where): boolean {
+function wholePlace(place: readonly string[], where: Where): boolean {
   const states = typedStateNames(where.states);
-  if (!startsEach(place, wordsOf([...where.towns, ...states].join(' ')))) return false;
   const text = place.join(' ');
-  if (states.some((state) => state.toLowerCase() === text)) return false;
-  return !where.towns.some((town) => ` ${text} `.includes(` ${bareTown(town)} `));
+  if (states.some((state) => state.toLowerCase() === text)) return true;
+  return (
+    startsEach(place, wordsOf([...where.towns, ...states].join(' '))) &&
+    where.towns.some((town) => ` ${text} `.includes(` ${bareTown(town)} `))
+  );
 }
 
 /** Whether the words are one of its towns, their state beside them or not: "York" is, "New York" isn't. */
@@ -217,8 +207,7 @@ function nameTier(name: string, typed: Typed, where: Where, places: readonly str
     if (!place.some((w) => w.length < 2) && startsEach(place, places)) {
       const match = nameMatch(ownText, named.join(' '), named);
       if (match !== null) {
-        const tier = match === 'exact' ? TIER.placedExact : TIER.placed;
-        best = Math.min(best, onlyStarts(place, where) ? NEARLY[tier] : tier);
+        best = Math.min(best, match === 'exact' ? TIER.placedExact : TIER.placed);
         continue;
       }
     }
@@ -260,6 +249,21 @@ function tierOf(candidate: LakeCandidate<unknown>, typed: Typed): number {
   const town = townMatch(typed, candidate);
   if (town === 'whole') return byName <= TIER.placed ? TIER.townNamed : TIER.inTown;
   return town === 'part' ? Math.min(byName, TIER.nearTown) : byName;
+}
+
+/**
+ * How near a candidate comes within its tier: a lake whose place was only half typed comes after both
+ * kinds of match by a place typed whole ({@link wholePlace}).
+ */
+function closenessOf(candidate: LakeCandidate<unknown>, typed: Typed, tier: number): number {
+  if (tier !== TIER.placedExact && tier !== TIER.placed) return tier;
+  const names = candidate.names.map((name) => wordsOf(name).join(' '));
+  const matches = typed.splits
+    .filter(({ place }) => wholePlace(place, candidate))
+    .flatMap(({ named }) => names.map((name) => nameMatch(name, named.join(' '), named)));
+  if (matches.includes('exact')) return TIER.placedExact;
+  if (matches.includes('named')) return TIER.placed;
+  return TIER.placed + (tier === TIER.placedExact ? 0.1 : 0.2);
 }
 
 /** Of two equal matches the larger lake leads, an unknown area last; a guess keeps the index's order. */
@@ -305,10 +309,14 @@ export function rankLakes<T>(
       areaSqM: c.areaSqM,
       placeOnly: c.placeOnly ?? false,
     }))
+    .map((f, i) => ({
+      ...f,
+      closeness: closenessOf(candidates[i] as LakeCandidate<T>, typed, f.tier),
+    }))
     .filter((f) => !(f.placeOnly && f.tier === TIER.guess))
     .sort(
       (a, b) =>
-        a.tier - b.tier ||
+        a.closeness - b.closeness ||
         Number(a.inactive) - Number(b.inactive) ||
         Number(a.bay) - Number(b.bay) ||
         (a.bay ? 0 : largerFirst(a.tier, a.areaSqM, b.areaSqM)),
@@ -335,8 +343,8 @@ export function rankLakes<T>(
   const lakes = proven.filter((f) => !f.bay);
   const active = lakes.filter((f) => !f.inactive);
   // A whole name typed with its place is as exact as a name can be, unless a name alone matched.
-  const closest = byNameAlone ? TIER.exact : Math.min(...proven.map((f) => f.tier));
-  const exact = (f: Found) => f.tier === closest;
+  const closest = byNameAlone ? TIER.exact : Math.min(...proven.map((f) => f.closeness));
+  const exact = (f: Found) => f.closeness === closest;
   keep(
     proven.filter((f) => f.bay),
     Math.floor(max / 2),
