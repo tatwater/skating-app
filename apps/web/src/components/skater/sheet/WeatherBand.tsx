@@ -4,6 +4,9 @@ import {
   hourAt,
   ownConditions,
   type SunTimes,
+  seenMoment,
+  selectedValues,
+  sheetSeenOffIce,
   TEMPERATURE_UNIT,
   WIND_UNIT,
   type WindowHour,
@@ -77,7 +80,9 @@ export function WeatherBand({
       <div className={cn('flex h-10 items-center px-4', dim && 'sheet-dim')}>
         <Eyebrow>Weather</Eyebrow>
         <span className="ml-3 text-foreground-muted text-xs">
-          Set when you got off and the hours you were out fill in here.
+          {sheetSeenOffIce(report.sheet)
+            ? `Set when ${seenMoment(selectedValues(report.sheet, 'observedFrom')[0])} and the weather then fills in here.`
+            : 'Set when you got off and the hours you were out fill in here.'}
         </span>
       </div>
     );
@@ -204,7 +209,11 @@ function WeatherOut({
         )}
       >
         <span className="text-foreground-muted uppercase tracking-[0.1em]">
-          {own === undefined ? 'While you were out' : 'What you gave'}
+          {own !== undefined
+            ? 'What you gave'
+            : sheetSeenOffIce(report.sheet)
+              ? 'The weather then'
+              : 'While you were out'}
         </span>
         {own !== undefined ? (
           conditionsWords({ ...own, source: 'user' }, units).map((words) => (

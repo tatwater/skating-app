@@ -5,6 +5,7 @@ import {
   buildFeedCardView,
   type FeedCardData,
   type FeedCardView,
+  seenOffIce,
   waterBodyDisplayName,
 } from '@skating/core';
 import { useUnits } from '@/lib/units';
@@ -316,7 +317,9 @@ function BlockBody({
       : report.observedFrom === 'shore'
         ? 'Watched from shore'
         : null;
-  const { skateStartTime: start, skateEndTime: end } = report;
+  // A look has the one time, whatever else an older report of one was given.
+  const start = seenOffIce(report.observedFrom) ? undefined : report.skateStartTime;
+  const { skateEndTime: end } = report;
   const when = skateWhen({ start, end }, now);
   // One that ran past midnight says its two days whatever the head says.
   const dayKnown = dayShown !== undefined && when.day === skateWhen({ end: dayShown }, now).day;

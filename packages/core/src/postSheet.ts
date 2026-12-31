@@ -39,7 +39,7 @@ import { placementInstant } from './photoTime';
 import {
   type CapsHeld,
   capsHeldBy,
-  FUTURE_REPORT_MESSAGE,
+  futureReportMessage,
   type MinimumSetTerm,
   minimumSetGaps,
   minimumSetMessage,
@@ -564,14 +564,20 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
     if (post.mode.kind !== 'edit') {
       const gaps = minimumSetGaps(input, hazardCount);
       if (gaps.length > 0) {
-        out.push({ reportId: r.id, bodyName, gaps, message: minimumSetMessage(gaps) });
+        out.push({
+          reportId: r.id,
+          bodyName,
+          gaps,
+          message: minimumSetMessage(gaps, input.observedFrom),
+        });
         continue;
       }
     }
     // Each of these is about when they came off the ice, so the sheet can go there.
     const [end] = selectedValues(r.sheet, 'endTime');
     if (endNotYet(end, now)) {
-      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE });
+      const message = futureReportMessage(input.observedFrom);
+      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message });
       continue;
     }
     // The times against each other: both are under *When*, so that is where it goes.
@@ -599,7 +605,7 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         bodyName,
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
         ...(sections.length > 0 ? { sections } : {}),
-        message: reportErrorWords(validation.errors),
+        message: reportErrorWords(validation.errors, input.observedFrom),
       });
       continue;
     }

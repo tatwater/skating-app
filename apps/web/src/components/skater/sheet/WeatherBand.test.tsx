@@ -2,6 +2,7 @@ import {
   emptySheet,
   type ReportConditionsInput,
   type SheetReport,
+  sheetReducer,
   type WindowHour,
 } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -53,6 +54,35 @@ describe('WeatherBand', () => {
     expect(screen.getByText('wind NW 8→12 mph')).toBeInTheDocument();
     expect(screen.getByText('clear')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Correct it/ })).toBeInTheDocument();
+  });
+
+  it('says nobody was out, for a look from shore', () => {
+    const shore = {
+      ...report,
+      sheet: sheetReducer(report.sheet, {
+        type: 'select',
+        field: 'observedFrom',
+        key: 'shore',
+        value: 'shore',
+      }),
+    };
+    const hours = [hour(15)];
+    const draw = (endMs?: number) =>
+      render(
+        <WeatherBand
+          hours={hours}
+          windowHours={hours}
+          endMs={endMs}
+          timeZone={TZ}
+          sun={sun}
+          fractionOf={() => 0}
+          report={shore}
+          dispatch={() => {}}
+        />,
+      );
+    draw(local(15));
+    expect(screen.getByText('The weather then')).toBeInTheDocument();
+    expect(screen.queryByText('While you were out')).toBeNull();
   });
 
   it('is a row to scroll once an hour of the ruler is narrower than a card', () => {

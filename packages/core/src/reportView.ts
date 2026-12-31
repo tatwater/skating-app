@@ -26,6 +26,7 @@ import type {
   ThicknessMethod,
 } from './types';
 import { formatSnow, formatTemperature, formatWind, type Units } from './units';
+import { seenOffIce } from './whenSeen';
 
 /** `snake_case` enum token → sentence-case label ("orange_peel" → "Orange peel"). */
 export function humanizeEnum(token: string): string {
@@ -295,7 +296,7 @@ export function timeOnIce(report: {
   skateStartTime?: number;
   observedFrom?: ObservedFrom;
 }): string | null {
-  if (report.observedFrom !== undefined && report.observedFrom !== 'on_ice') return null;
+  if (seenOffIce(report.observedFrom)) return null;
   return formatSkateWindow(report.skateEndTime, report.skateStartTime);
 }
 

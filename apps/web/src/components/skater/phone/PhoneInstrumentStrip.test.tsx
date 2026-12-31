@@ -1,4 +1,4 @@
-import type { SheetReport } from '@skating/core';
+import type { ObservedFrom, SheetReport } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_NOW_NH } from '@/test/boardNow';
@@ -11,12 +11,25 @@ const NOW = BOARD_NOW_NH;
 const at = (h: number, m: number) => Date.UTC(2027, 0, 16, h + 5, m);
 
 /** A Report with just what the strip reads: the end time's selected value and the start. */
-function report(end?: number, start?: number, bodyName?: string): SheetReport {
+function report(
+  end?: number,
+  start?: number,
+  bodyName?: string,
+  observedFrom?: ObservedFrom,
+): SheetReport {
   return {
     id: 'r1',
     ...(bodyName ? { bodyName } : {}),
     photos: [],
     sheet: {
+      fields: {
+        observedFrom: {
+          chips:
+            observedFrom === undefined
+              ? []
+              : [{ key: observedFrom, value: observedFrom, tier: 'solid' }],
+        },
+      },
       scalars: start !== undefined ? { skateStartTime: start } : {},
       selections:
         end !== undefined ? { endTime: { chosen: { ms: end, precision: 'minute' } } } : {},
@@ -60,6 +73,11 @@ describe('whenLine', () => {
   it('keeps both periods across noon, and a lone end on its own', () => {
     expect(whenLine(report(at(13, 0), at(11, 0)), NH, NOW)).toMatch(/11:00\sAM–1:00\sPM$/);
     expect(whenLine(report(at(11, 52)), NH, NOW)).toMatch(/^Today · 11:52\sAM$/);
+  });
+
+  it('says the one time for a look from shore', () => {
+    const look = report(at(11, 30), at(9, 30), undefined, 'shore');
+    expect(whenLine(look, NH, NOW)).toMatch(/^Today · 11:30\sAM$/);
   });
 
   it('names the day of a start that wasn’t on the end’s', () => {

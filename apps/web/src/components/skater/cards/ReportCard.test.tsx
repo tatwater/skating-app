@@ -230,6 +230,26 @@ describe('ReportCard', () => {
   });
 });
 
+it('a look has one time, whatever start an older report of one was given', () => {
+  const draw = (observedFrom: 'on_ice' | 'secondhand') =>
+    render(
+      <ReportCard
+        report={{
+          ...CARD_SARAH,
+          skateStartTime: CARD_SARAH.skateEndTime - 60 * 60_000,
+          observedFrom,
+        }}
+        now={now}
+        href="/report/r2"
+        onOpen={vi.fn()}
+        variant="block"
+      />,
+    );
+  draw('on_ice').unmount();
+  draw('secondhand');
+  expect(screen.getByText('3:15 PM')).toBeInTheDocument();
+});
+
 describe('the device credit', () => {
   // The report's own silhouette, or Pat's for one drawn without one, with the device's credit.
   const credited = <C extends { silhouette?: FeedCardData['silhouette'] }>(

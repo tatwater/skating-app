@@ -96,6 +96,7 @@ import type {
   ThicknessScope,
 } from './types';
 import { cmToInches, inchesToCm, type Units } from './units';
+import { seenOffIce } from './whenSeen';
 import { describeLocatedChip, describeSighting, type Where } from './where';
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────
@@ -1219,6 +1220,18 @@ function without<T>(
   return Object.fromEntries(Object.entries(record).filter(([key, value]) => !drop(value, key)));
 }
 
+/** Was this seen from off the ice: from shore, or by somebody who told them? */
+export const sheetSeenOffIce = (state: ReportSheetState): boolean =>
+  seenOffIce(selectedValues(state, 'observedFrom')[0]);
+
+/**
+ * When their skate started, as far as this report says one did. A look has no start: *Started* and *How
+ * long* aren't asked of it, and one given before they said so stays on the sheet, out of sight, for
+ * *On the ice* to bring back.
+ */
+export const sheetSkateStart = (state: ReportSheetState): number | undefined =>
+  sheetSeenOffIce(state) ? undefined : state.scalars.skateStartTime;
+
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
 export function toReportInput(state: ReportSheetState): ReportInput {
   const s = state.scalars;
@@ -1227,6 +1240,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const [observedFrom] = selectedValues(state, 'observedFrom');
   const sightings = selectedValues(state, 'sightings');
   const [endTime] = selectedValues(state, 'endTime');
+  const skateStart = sheetSkateStart(state);
   const [snowCoverage] = selectedValues(state, 'snowCoverage');
   const [snowImpediment] = selectedValues(state, 'snowImpediment');
   const [snowDrifts] = selectedValues(state, 'snowDrifts');
@@ -1249,7 +1263,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     // Someone who only says when they went in is asked for one time, not two (D503).
     skateEndTime: endTime?.ms ?? s.accident?.at ?? Number.NaN,
     ...(endTime !== undefined ? { skateEndPrecision: endTime.precision } : {}),
-    ...(s.skateStartTime !== undefined ? { skateStartTime: s.skateStartTime } : {}),
+    ...(skateStart !== undefined ? { skateStartTime: skateStart } : {}),
     ...(observedFrom !== undefined ? { observedFrom } : {}),
     ...(sightings.length > 0 ? { sightings } : {}),
     ...(sameAs.length > 0 ? { sameAs } : {}),

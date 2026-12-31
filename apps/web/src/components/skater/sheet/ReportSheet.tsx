@@ -19,6 +19,7 @@ import {
   reportsInTimeOrder,
   type SheetReport,
   sectionsFilled,
+  sheetSkateStart,
   sheetThinIce,
   skateWindowTrouble,
   unassignedPhotos,
@@ -995,7 +996,7 @@ export function SheetTop({
   // More lakes than the row holds: the open one is brought into it, and again as a tab grows (a time
   // set, its lake picked), but not as the rest of the sheet is answered.
   const drawn = ordered
-    .map((r) => [r.id, r.bodyName, reportEndMs(r), r.sheet.scalars.skateStartTime].join())
+    .map((r) => [r.id, r.bodyName, reportEndMs(r), sheetSkateStart(r.sheet)].join())
     .join(';');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what the tabs say.
   useEffect(() => {
@@ -1190,7 +1191,7 @@ function ReportTab({
   onRemove: () => void;
 }) {
   const end = reportEndMs(report);
-  const start = report.sheet.scalars.skateStartTime;
+  const start = sheetSkateStart(report.sheet);
   const answered = sectionsFilled(report.sheet);
   const name = report.bodyName ?? 'Which lake?';
   return (

@@ -76,6 +76,7 @@ export function Timeline({
   dim = false,
   endLocked = false,
   pair = false,
+  offIce = false,
 }: {
   model: TimelineModel;
   onSetEnd?: (ms: number) => void;
@@ -85,6 +86,8 @@ export function Timeline({
   endLocked?: boolean;
   /** They gave how long they were out: dragging END takes START along, by that much before it. */
   pair?: boolean;
+  /** From shore, or told: the one time is when it was seen, and is called that. */
+  offIce?: boolean;
 }) {
   const ref = useRef<HTMLFieldSetElement>(null);
   const width = useRulerWidth(ref);
@@ -165,7 +168,7 @@ export function Timeline({
     const { min, max } = timelineCaretBounds(model, kind, pair);
     return {
       role: 'slider' as const,
-      'aria-label': kind === 'end' ? 'End time' : 'Start time',
+      'aria-label': kind === 'start' ? 'Start time' : offIce ? 'Time it was seen' : 'End time',
       'aria-valuemin': min,
       'aria-valuemax': max,
       'aria-valuenow': ms,
@@ -195,7 +198,7 @@ export function Timeline({
           ...m,
           ms,
           fraction: timelineFraction(model, ms),
-          label: caretLabel(m.kind, ms, model.timeZone),
+          label: caretLabel(m.kind, ms, model.timeZone, offIce),
         };
   });
   const endBounds = timelineCaretBounds(model, 'end', pair);
@@ -293,7 +296,7 @@ export function Timeline({
           // but not offered.
           disabled={l.ms < endBounds.min || l.ms > endBounds.max}
           onClick={() => onSetEnd?.(l.ms)}
-          aria-label={`End about ${l.label}`}
+          aria-label={`${offIce ? 'Seen' : 'End'} about ${l.label}`}
           className="-translate-x-1/2 absolute top-[30px] h-5 w-3 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
           style={{ left: pct(l.fraction) }}
         >

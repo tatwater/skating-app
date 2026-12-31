@@ -1235,12 +1235,15 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
     expect(sectionFilled(s, 'observedFrom')).toBe(true);
     expect(sectionFilled(s, 'access')).toBe(true);
 
+    const skated = sheetFromReport({ ...stored, observedFrom: 'on_ice' }, OPENED);
+    expect(toReportInput(skated).skateStartTime).toBe(stored.skateStartTime);
+
     const out = toReportInput(s);
     expect(out).toEqual({
       waterBodyId: 'wb1',
       skateEndTime: stored.skateEndTime,
       skateEndPrecision: 'gps',
-      skateStartTime: stored.skateStartTime,
+      // From shore: a look has no start (`sheetSkateStart`).
       observedFrom: 'shore',
       sightings: [{ type: 'frozen' }],
       iceTypes: [
