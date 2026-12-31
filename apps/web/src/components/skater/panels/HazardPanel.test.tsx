@@ -189,6 +189,37 @@ describe('what the page says of who saw it, and when', () => {
   });
 });
 
+describe('a hazard its author has moved (D565)', () => {
+  const HOUR = 3_600_000;
+  const line = () => document.querySelector('[data-slot="hazard-moved"]')?.textContent;
+
+  it('says who and when, apart from who saw it and when', async () => {
+    seed();
+    const { unmount } = renderPanel();
+    const byline = (await screen.findByText(/ by Sarah Berman/)).textContent;
+    expect(line()).toBeUndefined();
+    unmount();
+    seed({ movedAt: now - 2 * HOUR, redrawnAt: now - HOUR });
+    renderPanel();
+    await screen.findByText('Moved by the person who reported it, 2 hours ago');
+    // What was said of who saw it hasn't changed by a word.
+    expect(screen.getByText(/ by Sarah Berman/)).toHaveTextContent(byline as string);
+    expect(byline).not.toMatch(/moved/i);
+  });
+
+  it('is the author’s own to them, and a spot where someone went in', async () => {
+    seed({ movedAt: now - 2 * HOUR });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    const { unmount } = renderPanel();
+    await screen.findByText('Moved by you, 2 hours ago');
+    unmount();
+    seed({ movedAt: now - 2 * HOUR, wentThroughAt: now - 5 * HOUR });
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    renderPanel();
+    await screen.findByText('Spot moved by the person who reported it, 2 hours ago');
+  });
+});
+
 describe('HazardPanel', () => {
   it('loads in the frame, then says not found without saying it’s gone (D3)', async () => {
     const { unmount } = renderPanel();

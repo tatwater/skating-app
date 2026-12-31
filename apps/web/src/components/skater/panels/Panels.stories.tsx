@@ -162,6 +162,34 @@ export const HazardYours: Story = {
   },
 };
 
+/** Moved since it was posted: said with how it's drawn, well below who saw it and when. */
+export const HazardMoved: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="80rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Hazard" foot={thumbs(0)}>
+          <HazardPanelView
+            data={{ ...HAZARD_LEAD, moved: 'Moved by the person who reported it, 2 hours ago' }}
+            onVerdict={() => {}}
+          />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      const moved = within(card).getByText('Moved by the person who reported it, 2 hours ago');
+      await expect(moved).toBeVisible();
+      const byline = within(card).getByText(HAZARD_LEAD.byline);
+      await expect(moved.getBoundingClientRect().top).toBeGreaterThan(
+        byline.getBoundingClientRect().bottom,
+      );
+    }
+  },
+};
+
 /** The same once somebody else has confirmed it: it stays up where it is, and both are said. */
 export const HazardYoursAnswered: Story = {
   args: {} as never,

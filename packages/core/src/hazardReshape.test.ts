@@ -9,6 +9,7 @@ import {
   CROSSING_RIDGE_GONE_WORDS,
   crossingAfter,
   crossingOnto,
+  movedLine,
   RESHAPE_CLOSED,
   RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
@@ -94,6 +95,37 @@ describe('how long a hazard’s drawing can change', () => {
       undefined,
     ])
       expect(reshapeEnded(other)).toBe(false);
+  });
+});
+
+describe('what other skaters are told of a move', () => {
+  const ago = (ms: number) => `at ${ms}`;
+  const other = { own: false, accident: false };
+
+  it('that it moved, by whom and when, and a redraw in place by its own name', () => {
+    expect(movedLine({}, other, ago)).toBeNull();
+    expect(movedLine({ movedAt: 5, redrawnAt: 5 }, other, ago)).toBe(
+      'Moved by the person who reported it, at 5',
+    );
+    expect(movedLine({ redrawnAt: 7 }, other, ago)).toBe(
+      'Redrawn by the person who reported it, at 7',
+    );
+    // A move is still the news after it was redrawn where it stands, at the time it was moved.
+    expect(movedLine({ movedAt: 5, redrawnAt: 7 }, { ...other, own: true }, ago)).toBe(
+      'Moved by you, at 5',
+    );
+    expect(movedLine({ movedAt: 5 }, { own: false, accident: true }, ago)).toBe(
+      'Spot moved by the person who reported it, at 5',
+    );
+  });
+
+  it('is never a word of seeing it, or of the ice', () => {
+    for (const own of [true, false])
+      for (const accident of [true, false])
+        for (const at of [{ movedAt: 1 }, { redrawnAt: 1 }])
+          expect(movedLine(at, { own, accident }, () => 'just now')).not.toMatch(
+            /seen|saw|confirm|check|fresh|recent|still|ice|safe|D\d|§/i,
+          );
   });
 });
 

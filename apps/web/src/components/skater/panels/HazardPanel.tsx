@@ -16,6 +16,7 @@ import {
   healingNote,
   isLeaving,
   isPassageMarker,
+  movedLine,
   ownAnswerLine,
   saysStillPresent,
   seasonOf,
@@ -38,7 +39,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayInSentence, dayLabel, hazardSeenParts } from './panelTime';
+import { agoInSentence, dayInSentence, dayLabel, hazardSeenParts } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { ReshapeHazard } from './ReshapeHazard';
 import { TakeBackHazard } from './TakeBackHazard';
@@ -276,6 +277,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
       .filter((part) => part !== null)
       .join(' · '),
     notes,
+    moved: movedLine(hazard, { own: isOwn, accident: wentThroughAt !== undefined }, (ms) =>
+      agoInSentence(ms, now),
+    ),
     ...(hazard.description !== undefined ? { description: hazard.description } : {}),
     photos: photos ?? [],
   };

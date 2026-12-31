@@ -518,6 +518,12 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
    */
   wentThroughReportId?: Id<'reports'>;
   /**
+   * When its author last put it somewhere else, and last changed its drawing (D565), while it's on the map:
+   * for the line that says so (core's `movedLine`). Never when it was seen, and nothing here reads it.
+   */
+  movedAt?: number;
+  redrawnAt?: number;
+  /**
    * A **suggested crossing** past its own window (D64) — expired, and so dropped from `listForBody`.
    * Always `false` for a hazard: absence of evidence keeps a danger alive, and only a passage marker
    * inverts that. Kept on the view so a permalink can say the marker aged out rather than 404.
@@ -592,9 +598,12 @@ function toView(
     wentThroughAt: _stored,
     drawnInReport: _madeIn,
     fromSighting: _said,
-    reshapedAt: _redrawn,
+    reshapedAt: _stamp,
+    movedAt,
+    redrawnAt,
     ...row
   } = hazard;
+  const up = hazard.status === 'active';
   // The gates read the **cluster**, not the row (D80). Absent consensus ⇒ the row's own values, which
   // is also exactly what a singleton cluster returns — so there is one code path and no special case.
   const confirmCount = consensus?.confirmCount ?? hazard.confirmCount;
@@ -603,6 +612,8 @@ function toView(
     ...row,
     ...(mark !== undefined ? { wentThroughAt: mark.at } : {}),
     ...(mark?.reportId !== undefined ? { wentThroughReportId: mark.reportId } : {}),
+    ...(up && movedAt !== undefined ? { movedAt } : {}),
+    ...(up && redrawnAt !== undefined ? { redrawnAt } : {}),
     // Weather-adjusted freshness (D56): the decay cron (§6) stores a time-independent `decayMultiplier`;
     // this query recomputes the live bucket from it + the always-current elapsed. Absent ⇒ 1 (fail-open =
     // plain base decay). Freshness itself is still never stored — only the weather *input* is.

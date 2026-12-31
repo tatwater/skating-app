@@ -224,12 +224,8 @@ export const offer = query({
  * What a hazard made from a report's answer says once it's been moved (D210): the answer named a place, and
  * it isn't standing there anymore. Anything a person wrote is left as they wrote it.
  */
-function wordsAfterMove(
-  hazard: Doc<'hazards'>,
-  placed: HazardShape,
-): Partial<Pick<Doc<'hazards'>, 'description'>> {
+function wordsAfterMove(hazard: Doc<'hazards'>): Partial<Pick<Doc<'hazards'>, 'description'>> {
   if (hazard.fromSighting === undefined || hazard.description === undefined) return {};
-  if (haversineMeters(markOf(drawnShapeOf(hazard)), markOf(placed)) < SAME_PLACE_M) return {};
   const sighting = (Object.keys(SIGHTING_HAZARD_TYPE) as Sighting[]).find(
     (type) => SIGHTING_HAZARD_TYPE[type] === hazard.type,
   );
@@ -266,6 +262,9 @@ async function redraw(
     hazard.createdByUserId,
     now,
   );
+  const stamp = stampAfter(hazard, now);
+  const drawing = drawnShapeOf(placed);
+  const moved = haversineMeters(markOf(drawnShapeOf(hazard)), markOf(drawing)) >= SAME_PLACE_M;
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,
@@ -276,8 +275,10 @@ async function redraw(
     clippedFootprint: placed.clippedFootprint,
     ...bayStampAt(hazardCenter(placed), bays),
     crossesHazardId,
-    ...wordsAfterMove(hazard, drawnShapeOf(placed)),
-    reshapedAt: stampAfter(hazard, now),
+    ...(moved ? wordsAfterMove(hazard) : {}),
+    ...(moved ? { movedAt: stamp } : {}),
+    redrawnAt: stamp,
+    reshapedAt: stamp,
   });
 }
 

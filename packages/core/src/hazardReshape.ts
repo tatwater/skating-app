@@ -81,6 +81,31 @@ export const RESHAPE_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
   time: `It’s been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so its shape stays put.`,
 };
 
+/** Who's reading the line about a move: the one who made it reads it as theirs. */
+export interface MovedLineFor {
+  /** It's the reader's own hazard. */
+  own: boolean;
+  /** It's where someone went through the ice (D503). */
+  accident: boolean;
+}
+
+/**
+ * *Moved by the person who reported it, 2 hours ago* (D565): that a hazard isn't where it was first put, or
+ * isn't drawn as it was; `null` for one nobody has touched. It says where the mark went and nothing about the
+ * ice: no word of seeing, confirming or checking, so it can't be read as a sighting (D3). A move is the news
+ * where there's been one, whatever was redrawn in place after it. `ago` is the reader's own clock words.
+ */
+export function movedLine(
+  at: { movedAt?: number | undefined; redrawnAt?: number | undefined },
+  { own, accident }: MovedLineFor,
+  ago: (ms: number) => string,
+): string | null {
+  const by = own ? 'you' : 'the person who reported it';
+  if (at.movedAt !== undefined)
+    return `${accident ? 'Spot moved' : 'Moved'} by ${by}, ${ago(at.movedAt)}`;
+  return at.redrawnAt === undefined ? null : `Redrawn by ${by}, ${ago(at.redrawnAt)}`;
+}
+
 /** Somebody saved another drawing of it since this one was opened: the author, on another screen. */
 export const RESHAPE_OVERTAKEN_WORDS =
   'You changed this one somewhere else since you opened it here. Open it again to see how it stands.';
