@@ -492,6 +492,9 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **an answer about somebody else's hazard given in a report** (*Still there*,
   or *Yes, that one*) is on neither the posted report nor its *Edit*, so it can't be checked or taken back there; the
   hazard's own page has it. The answer knows its report (`fromReport`), so it is a read and a row. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **an answer in *Did you see any of these?* about a hazard its author then
+  moves**, before the report is posted, still counts for it where it stands now. A *yes* to *Is that the one you mean?*
+  doesn't (D548). It takes a hazard under a day old that nobody has answered on. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **hazards near each other that nobody has said are one** count apart (D548),
   so two skaters' unanswered marks of one lead stay two soft alerts. Offering the pair to a moderator, or asking the
   second skater again on the hazard's page, would join them. *Not yet planned.*

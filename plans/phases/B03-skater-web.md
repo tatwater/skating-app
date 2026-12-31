@@ -1591,8 +1591,9 @@ page, a stretch of shore opened again, Back out of a half-made change, and a rid
 ### 8.19 Which hazard is which: what the first round left
 
 A check of §8.15 in a browser, on a laptop and at a phone's size, on 2026-12-30. No schema change. One new query
-(`sightingMatches.toAskAbout`), one new optional argument on posting and editing a report (`sameAs`), and one new
-field on what a hazard reads as (`seenAgainByReporter`), so the server goes out before the web.
+(`sightingMatches.toAskAbout`), a new optional argument on posting and editing a report (`sameAs`) and one on answering
+a hazard (`sightings`), and one new field on what a hazard reads as (`seenAgainByReporter`), so the server goes out
+before the web.
 
 | | Found | Now |
 | --- | --- | --- |
