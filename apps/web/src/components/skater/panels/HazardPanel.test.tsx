@@ -599,7 +599,11 @@ describe('taking back your own hazard', () => {
 
   it('once somebody has confirmed it there’s no button to be refused by, and it says why', async () => {
     mine();
-    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    fakes.queries.set('hazardWithdrawal:offer', {
+      open: false,
+      why: 'confirmed',
+      said: 'still_there',
+    });
     const view = renderPanel();
     expect(
       await screen.findByText('Another skater has said it’s there, so it stays on the map.'),
@@ -620,7 +624,11 @@ describe('taking back your own hazard', () => {
     fakes.mutations.set('hazardWithdrawal:withdraw', refused);
     const view = renderPanel();
     await ask();
-    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    fakes.queries.set('hazardWithdrawal:offer', {
+      open: false,
+      why: 'confirmed',
+      said: 'still_there',
+    });
     view.rerender(panel());
     await remove();
     await waitFor(() =>
@@ -770,6 +778,41 @@ describe('a ridge another skater marked a crossing on', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
+  });
+});
+
+describe('a crossing another skater called dicey', () => {
+  it('tells its author what was said, and never that somebody vouched for it', async () => {
+    seed({ type: 'ridge_crossing', healingState: 'healing_unsafe' });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    fakes.queries.set('hazardReshape:offer', { open: false, why: 'answered' });
+    fakes.queries.set('hazardWithdrawal:offer', {
+      open: false,
+      why: 'confirmed',
+      said: 'healing_unsafe',
+    });
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Another skater answered “Crossing looks dicey now” on this crossing, so it stays on the map.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Someone else has answered on this crossing, so it stays where it is.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/it’s there/)).toBeNull();
+  });
+
+  it('and the ridge it’s on says it was the crossing that was answered', async () => {
+    seed({ type: 'pressure_ridge' });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    fakes.queries.set('hazardReshape:offer', { open: false, why: 'answered', onCrossing: true });
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Someone else has answered on the crossing you marked on this one, so both stay put.',
+      ),
+    ).toBeInTheDocument();
   });
 });
 

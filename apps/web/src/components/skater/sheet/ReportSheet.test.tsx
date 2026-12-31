@@ -2041,7 +2041,9 @@ describe('the rest of the paths', () => {
 
   it('a hazard being shown on the map goes with its lake', () => {
     const bbox = { minLat: 43.64, maxLat: 43.65, minLng: -72.16, maxLng: -72.15 };
-    h.hazards = [{ id: 'hz', type: 'open_water', firstReportedAt: Date.now() - 86_400_000, bbox }];
+    h.hazards = [
+      { id: 'hz', type: 'open_water', seen: { firstReportedAt: Date.now() - 86_400_000 }, bbox },
+    ];
     h.queries.set('profiles:current', null);
     const one = withLake(openSheet());
     const first = one.reports[0] as PostSheet['reports'][number];

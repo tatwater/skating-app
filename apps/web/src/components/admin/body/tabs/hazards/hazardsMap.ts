@@ -112,7 +112,11 @@ export function hazardsMapScene(data: HazardsMapData, lit: string | null): BodyM
         id,
         layer: 'hazards',
         at: drawing.at,
-        mark: 'passage',
+        // Called dicey or closed since, it's the mark a skater's map has for that.
+        mark:
+          h.healingState === 'healing_unsafe' || h.healingState === 'disputed'
+            ? 'dicey'
+            : 'passage',
         name: CROSSING_WORDS.label,
       });
       continue;

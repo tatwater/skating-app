@@ -27,6 +27,7 @@ import {
   confirmThresholdFor,
   crossedName,
   type deriveHazardFreshness,
+  drawnExtent,
   FUTURE_HAZARD_MESSAGE,
   FUTURE_SIGHTING_MESSAGE,
   freshnessRefusal,
@@ -1195,6 +1196,10 @@ export interface ReportHazard {
   id: Id<'hazards'>;
   type: Doc<'hazards'>['type'];
   placeLine?: string;
+  /** Its middle, the kind of drawing it is and how big: what tells it from another of its kind there. */
+  coord: { lat: number; lng: number };
+  geometryKind: Doc<'hazards'>['geometryKind'];
+  extentMeters?: number;
   /** When this report's own author saw it, whatever pin draws it now, and when it was posted. */
   firstReportedAt: number;
   createdAt: number;
@@ -1213,6 +1218,34 @@ export interface ReportHazard {
    * point, wherever the pin that draws it now sits.
    */
   wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
+}
+
+/** What a hazard is, where, how it was drawn and whether the map still has it: one row of any list of them. */
+export type ListedHazard = Omit<ReportHazard, 'mayTakeBack' | 'wentThrough'>;
+
+export async function listedHazard(
+  ctx: QueryCtx,
+  live: Doc<'hazards'>,
+  near: Awaited<ReturnType<typeof liveLandmarksForBody>>,
+  now: number,
+  /** Whose sighting it's dated by, when that isn't the pin the map draws for it. */
+  seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt'> = live,
+): Promise<ListedHazard> {
+  const placeLine = placeLineOf(live, near);
+  const extentMeters = drawnExtent(drawnShapeOf(live));
+  return {
+    id: live._id,
+    type: live.type,
+    ...(placeLine !== undefined ? { placeLine } : {}),
+    coord: centerOf(live),
+    geometryKind: live.geometryKind,
+    ...(extentMeters !== undefined ? { extentMeters } : {}),
+    firstReportedAt: seen.firstReportedAt,
+    createdAt: seen.createdAt,
+    retired: live.status === 'archived',
+    expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
+    ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
+  };
 }
 
 /** `pins` as a list for a reader: what each is now, once each, and none a moderator or its author took down. */
@@ -1252,17 +1285,9 @@ async function reportHazards(
       if (wentThrough !== undefined) already.wentThrough = wentThrough;
       continue;
     }
-    const placeLine = placeLineOf(live, near);
     listed.set(live._id, {
+      ...(await listedHazard(ctx, live, near, now, pin)),
       ...(wentThrough !== undefined ? { wentThrough } : {}),
-      id: live._id,
-      type: live.type,
-      ...(placeLine !== undefined ? { placeLine } : {}),
-      firstReportedAt: pin.firstReportedAt,
-      createdAt: pin.createdAt,
-      retired: live.status === 'archived',
-      expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
-      ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
       mayTakeBack:
         viewerId !== undefined &&
         live.createdByUserId === viewerId &&

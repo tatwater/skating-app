@@ -74,7 +74,12 @@ const QUESTIONS = {
   },
   deleteReport: {
     press: 'Delete',
-    foot: <OwnActions reportId="r1" leaves={{ access: { count: 0, kept: 0 }, hazards: [] }} />,
+    foot: (
+      <OwnActions
+        reportId="r1"
+        leaves={{ access: { count: 0, kept: 0 }, hazards: [], answers: [] }}
+      />
+    ),
   },
   deleteThatLeavesThings: {
     press: 'Delete',
@@ -84,6 +89,7 @@ const QUESTIONS = {
         leaves={{
           access: { count: 2, kept: 1 },
           hazards: [{ mayTakeBack: true }, { mayTakeBack: true }],
+          answers: [{ type: 'open_water', verdict: 'still_there' }],
         }}
       />
     ),
@@ -92,7 +98,17 @@ const QUESTIONS = {
   deleteComment: { press: 'Delete', body: <DeleteComment onDelete={async () => {}} /> },
   takeBack: {
     press: 'Take this hazard back',
-    body: <TakeBackHazardView crossings={1} onTakeBack={async () => 'answered'} />,
+    body: (
+      <TakeBackHazardView
+        which={{
+          label: 'Pressure ridge',
+          detail: 'By Shaker Bridge, the north one · Reported today · A line about 1,200 ft long',
+          called: 'Pressure ridge · By Shaker Bridge, the north one',
+        }}
+        crossings={1}
+        onTakeBack={async () => 'answered'}
+      />
+    ),
   },
   thinIce: {
     press: 'Why it matters',

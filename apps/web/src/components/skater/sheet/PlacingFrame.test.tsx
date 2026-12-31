@@ -164,6 +164,34 @@ it('opens on what was picked before, when that isn’t in the bay', () => {
   expect(framed({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' })).toBeUndefined();
 });
 
+it('draws the hazards that are up whatever is being placed, open water among it', () => {
+  const up = {
+    ...body,
+    hazards: [
+      {
+        id: 'h1',
+        type: 'open_hole',
+        bbox: { minLat: 43.65, maxLat: 43.65, minLng: -72.15, maxLng: -72.15 },
+        healingState: 'none',
+      },
+    ],
+    hazardShapes: { type: 'FeatureCollection', features: [] },
+  } as unknown as SheetBody;
+  const where = {
+    kind: 'where',
+    label: 'Still open',
+    where: undefined,
+    onChange: vi.fn(),
+  } as const;
+  for (const mode of [where, photoMode().mode]) {
+    const { view } = open(mode, { body: up });
+    const { hazards, hazardShapes } = h.input as InstrumentInput;
+    expect(hazards.map((each) => [each.id, each.tone])).toEqual([['h1', 'danger']]);
+    expect(hazardShapes).toBeDefined();
+    view.unmount();
+  }
+});
+
 function photoMode(over: Partial<ConsoleMode> = {}) {
   const onPlace = vi.fn();
   const onClear = vi.fn();

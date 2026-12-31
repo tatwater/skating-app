@@ -17,6 +17,7 @@ import {
   type HazardDraft,
   useHazardDraftStore,
 } from '@/stores/hazardDraftStore';
+import { pinBoardClock } from '@/test/pinBoardClock';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { ConsoleMode } from './ConsoleMode';
 import { SHEET_HAZARD_WORDS } from './SheetHazards';
@@ -47,7 +48,10 @@ function hazard(id: string, type: string, lat: number, createdByUserId?: string)
   return {
     id,
     type: type as SheetHazard['type'],
-    shape: { geometryKind: 'point', geometry: { type: 'Point', coordinates: [-72.15, lat] } },
+    shape: {
+      geometryKind: 'point_radius',
+      geometry: { type: 'Point', coordinates: [-72.15, lat] },
+    },
     bbox: { minLat: lat, maxLat: lat, minLng: -72.15, maxLng: -72.15 },
     label: type,
     ...(createdByUserId !== undefined ? { createdByUserId } : {}),
@@ -83,6 +87,7 @@ function renderPanel(
   } = {},
 ) {
   let latest: SheetReport | undefined;
+  const said: boolean[] = [];
   let mode: ConsoleMode | null = null;
   function ModeProbe() {
     mode = useConsoleMode().mode;
@@ -115,7 +120,10 @@ function renderPanel(
         report={report}
         body={body}
         dispatch={(action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))}
-        setReport={(update) => setReport(update)}
+        setReport={(update, how) => {
+          said.push(how?.quiet === true);
+          setReport(update);
+        }}
         gaps={new Set()}
         editing={opts.editing ?? false}
         timeZone="America/New_York"
@@ -132,9 +140,14 @@ function renderPanel(
     verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {},
     hazardIds: () => latest?.sheet.scalars.hazardIds,
     report: () => latest,
+    /** Whether each change to the report was the sheet's own doing, and nothing of theirs to save. */
+    quiet: () => said,
     mode: () => mode,
   };
 }
+
+// The rows say days ("yesterday"), by a clock the panel reads itself.
+pinBoardClock();
 
 beforeEach(() => {
   resetFakes();
@@ -247,18 +260,54 @@ describe('the hazards it has put on the map', () => {
     expect(fakes.calls.some((call) => call.name === 'hazards:listOwn')).toBe(false);
     cleanup();
     renderPanel(bodyWith([]), { hazardIds: ['h7'] });
-    expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todayTake it back']);
+    expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todaySee on mapTake it back']);
     expect(screen.getByText('On the map already')).toBeInTheDocument();
     expect(screen.getByText(SHEET_HAZARD_WORDS.writing)).toBeInTheDocument();
+  });
+
+  it('two of a kind in one report are told apart, in their rows, their buttons and the question', async () => {
+    const ridge = (id: string, lat: number, extentMeters: number) =>
+      row(id, {
+        type: 'pressure_ridge',
+        coord: { lat, lng: -72.15 },
+        geometryKind: 'line',
+        extentMeters,
+      });
+    fakes.queries.set(
+      'hazards:listOwn',
+      ownList([ridge('h7', 43.91, 366), ridge('h8', 43.9, 122)]),
+    );
+    const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
+    expect(rows()).toEqual([
+      'Pressure ridgeNorth Cove, the north one · Reported today · A line about 1,200 ft longSee on mapTake it back',
+      'Pressure ridgeNorth Cove, the south one · Reported today · A line about 400 ft longSee on mapTake it back',
+    ]);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'See on map: Pressure ridge · North Cove, the south one',
+      }),
+    );
+    expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h8', label: 'Pressure ridge' });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Take it back: Pressure ridge · North Cove, the south one',
+      }),
+    );
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Pressure ridge · North Cove, the south one · Reported today · A line about 400 ft long',
+    );
   });
 
   it('takes one back, and the report lets go of it', async () => {
     fakes.queries.set('hazards:listOwn', ownList([row('h7'), row('h8', { type: 'thin_ice' })]));
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
-    fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Take it back: Open water / lead · North Cove' }),
+    );
     await removeIt();
     await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
     expect(p.report()?.hazardsChanged).toBe(true);
+    expect(p.quiet().at(-1)).toBe(false);
     expect(fakes.mutations.get('hazardWithdrawal:withdraw')).toHaveBeenCalledWith({
       hazardId: 'h7',
     });
@@ -276,7 +325,11 @@ describe('the hazards it has put on the map', () => {
 
   it('one somebody else has confirmed says why it stays, where the button would be', () => {
     fakes.queries.set('hazards:listOwn', ownList([row('h7')]));
-    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    fakes.queries.set('hazardWithdrawal:offer', {
+      open: false,
+      why: 'confirmed',
+      said: 'still_there',
+    });
     renderPanel(bodyWith([]), { hazardIds: ['h7'] });
     expect(rows()[0]).toMatch(/Another skater has said it’s there, so it stays on the map\.$/);
     expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
@@ -289,7 +342,9 @@ describe('the hazards it has put on the map', () => {
       vi.fn().mockRejectedValue(new ConvexError('Another skater has reported this.')),
     );
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7'] });
-    fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Take it back: Open water / lead · North Cove' }),
+    );
     await removeIt();
     await waitFor(() =>
       expect(toasts.toast).toHaveBeenCalledWith(
@@ -315,10 +370,23 @@ describe('the hazards it has put on the map', () => {
     expect(screen.getByText('In this report')).toBeInTheDocument();
     expect(screen.getByText(SHEET_HAZARD_WORDS.editing)).toBeInTheDocument();
     expect(rows()).toEqual([
-      'Open water / leadNorth Cove · Reported today',
+      'Open water / leadNorth Cove · Reported todaySee on map',
       'Thin iceNorth Cove · Reported today · RetiredTake it back',
       expect.stringMatching(/ · Aged off the mapTake it back$/),
     ]);
+  });
+
+  it('taken back from a report that’s up, there’s nothing left to save', async () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazards:listForReport', [row('h7')]);
+    const p = renderPanel(bodyWith([]), { editing: true, hazardIds: ['h7'] });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Take it back: Open water / lead · North Cove' }),
+    );
+    await removeIt();
+    await waitFor(() => expect(p.report()?.hazardsChanged).toBe(true));
+    expect(p.quiet().at(-1)).toBe(true);
   });
 
   it('an edit says one begun won’t go up with Save', () => {
@@ -383,7 +451,7 @@ describe('HazardsPanel', () => {
   it.each([
     ['on a phone, opening the lake over the sheet', false],
     ['on a laptop, on the map beside it', true],
-  ])('says where each one is, never how it is, and shows it: %s', (_, instrument) => {
+  ])('says where each one is and shows it: %s', (_, instrument) => {
     const p = renderPanel(
       {
         ...bodyWith([hazard('h1', 'pressure_ridge', 43.901)]),
@@ -401,12 +469,84 @@ describe('HazardsPanel', () => {
       { instrument },
     );
     expect(document.querySelector('p.font-semibold')?.textContent).toBe(
-      'Pressure ridge · near Shakoma Beach',
+      'Pressure ridgeBy Shakoma Beach · A spot',
     );
     fireEvent.click(
-      screen.getByRole('button', { name: 'See on map: Pressure ridge, near Shakoma Beach' }),
+      screen.getByRole('button', { name: 'See on map: Pressure ridge · By Shakoma Beach' }),
     );
     expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' });
+  });
+
+  it('an edit lights what the report said when it was posted, until it’s answered again', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazardAnswers:inReport', [{ id: 'h1', verdict: 'still_there' }]);
+    fakes.queries.set('hazardAnswers:mine', [
+      { hazardId: 'h1', verdict: 'still_there', at: Date.now() },
+    ]);
+    const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    const chip = (name: string) => screen.getByRole('button', { name });
+    expect(chip('Still there')).toHaveAttribute('aria-pressed', 'true');
+    // It's this report's, not one from before it.
+    expect(screen.queryByText(/^You answered/)).toBeNull();
+    // Not looking wouldn't take it back, so it isn't offered as if it did.
+    expect(screen.queryByRole('button', { name: "Didn't look" })).toBeNull();
+    // Nothing is sent for one left as it was.
+    expect(p.verdicts()).toEqual({});
+    fireEvent.click(chip('Healing, not safe'));
+    expect(chip('Still there')).toHaveAttribute('aria-pressed', 'false');
+    expect(p.verdicts()).toEqual({ h1: 'healing_unsafe' });
+  });
+
+  it('an edit offers no way to unsay an answer while what it said isn’t known yet', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    expect(screen.getByRole('button', { name: 'Still there' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: "Didn't look" })).toBeNull();
+  });
+
+  it('an edit calls no answer an earlier one until it knows which are its own', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazardAnswers:mine', [
+      { hazardId: 'h1', verdict: 'still_there', at: Date.now() - 86_400_000 },
+    ]);
+    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    expect(screen.queryByText(/^You answered/)).toBeNull();
+  });
+
+  it('says what was last said of each, and what they said of it before', () => {
+    const DAY = 86_400_000;
+    const seen = {
+      type: 'ridge_crossing' as const,
+      firstReportedAt: Date.now() - DAY,
+      createdAt: Date.now() - DAY,
+      lastConfirmedAt: Date.now() - DAY,
+      confirmCount: 1,
+    };
+    fakes.queries.set('hazardAnswers:mine', [
+      { hazardId: 'x1', verdict: 'healing_unsafe', at: Date.now() - DAY },
+    ]);
+    renderPanel(
+      bodyWith([
+        {
+          ...hazard('x1', 'ridge_crossing', 43.901),
+          seen,
+          healingState: 'healing_unsafe',
+          provisional: true,
+        },
+      ]),
+    );
+    const row = screen.getByRole('group', { name: /^Ridge crossing/ });
+    expect(row).toHaveTextContent(/Dicey/);
+    expect(row).toHaveTextContent(/Unconfirmed/);
+    expect(row).toHaveTextContent('1 other skater got across too, not yet confirmed by a second');
+    expect(row).toHaveTextContent('You answered “Crossing looks dicey now” yesterday.');
+    expect(row).not.toHaveTextContent(/heal/i);
+    // Answered here, what they say now is what stands.
+    fireEvent.click(screen.getByRole('button', { name: 'Crossed here' }));
+    expect(screen.queryByText(/^You answered/)).toBeNull();
   });
 
   it('lights the answer a sighting in this report gave, and theirs over it', () => {

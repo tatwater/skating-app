@@ -344,7 +344,10 @@ describe('the map, the row and the glyph give one answer', () => {
           provisional: h.provisional,
         };
         if (kindOf(h.type) === 'crossing') {
-          expect(item).toMatchObject({ kind: 'point', mark: 'passage' });
+          expect(item).toMatchObject({
+            kind: 'point',
+            mark: healing || h.healingState === 'disputed' ? 'dicey' : 'passage',
+          });
           expect(sub).not.toContain(SHAPE_WORDS.unknown);
           return;
         }

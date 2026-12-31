@@ -379,11 +379,19 @@ export function hazardFillOpacityExpression(): unknown[] {
  * The MapLibre color expression: passage markers and healing pins read distinctly from danger.
  *
  * Order matters — `passage` is checked first, so a `ridge_crossing` can never fall through to the
- * danger color. Painting a warning over the safest way across a ridge would be actively wrong.
+ * danger color. Painting a warning over the safest way across a ridge would be actively wrong. One
+ * somebody has since called dicey or closed takes the caution's color: left in a crossing's own, the last
+ * thing a skater said of it would be nowhere on the map (D3).
  */
 export function hazardColorExpression(palette: HazardPalette): unknown[] {
   return [
     'case',
+    [
+      'all',
+      ['==', ['get', 'passage'], true],
+      ['any', ['==', ['get', 'dicey'], true], ['==', ['get', 'disputed'], true]],
+    ],
+    palette.healing,
     ['get', 'passage'],
     palette.passage,
     ['get', 'healing'],

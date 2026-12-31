@@ -212,7 +212,7 @@ describe('is that the one you mean?', () => {
     landmarks: [],
     putIns: [],
     parking: [],
-    hazards: [{ id: 'h1', type: 'open_water', firstReportedAt: Date.now() - DAY }],
+    hazards: [{ id: 'h1', type: 'open_water', seen: { firstReportedAt: Date.now() - DAY } }],
     recentCards: [],
     sunAt: () => null,
     timeZone: 'America/New_York',
@@ -230,6 +230,33 @@ describe('is that the one you mean?', () => {
     );
     expect(question).toHaveTextContent(SAME_HAZARD_WORDS.unanswered);
     expect(toReportInput(get().sheet)).not.toHaveProperty('sameAs');
+  });
+
+  it('two places marked alike: each question says which of them, and which hazard, it’s about', () => {
+    const south = {
+      type: 'open' as const,
+      where: { point: { coord: { lat: 43.89, lng: -72.15 }, radiusMeters: 75 } },
+    };
+    const lead = (id: string, lat: number) => ({
+      id,
+      type: 'open_water',
+      seen: { firstReportedAt: Date.now() - DAY },
+      subAreaName: 'North Cove',
+      bbox: { minLat: lat, maxLat: lat, minLng: -72.15, maxLng: -72.15 },
+    });
+    asks(
+      { sighting: KEY, hazardId: 'h1' },
+      { sighting: sheetSightingKey(south) as string, hazardId: 'h2' },
+    );
+    renderPanel([seen(), seen(south, 'open:2')], {
+      body: { ...body, hazards: [lead('h1', 43.9), lead('h2', 43.89)] } as unknown as SheetBody,
+    });
+    const questions = screen.getAllByRole('group', { name: /Is that the one you mean/ });
+    expect(questions).toHaveLength(2);
+    expect(questions[0]).toHaveTextContent(/^Still open, part of the lake, the north one\./);
+    expect(questions[0]).toHaveTextContent('The one on the map: North Cove, the north one');
+    expect(questions[1]).toHaveTextContent(/^Still open, part of the lake, the south one\./);
+    expect(questions[1]).toHaveTextContent('The one on the map: North Cove, the south one');
   });
 
   it('takes either answer, says what it does, and never holds the post', () => {
@@ -255,7 +282,7 @@ describe('is that the one you mean?', () => {
   });
 
   it('goes on asking about the one they said it was, though a closer one has gone up since', () => {
-    const closer = { id: 'h2', type: 'open_water', firstReportedAt: Date.now() };
+    const closer = { id: 'h2', type: 'open_water', seen: { firstReportedAt: Date.now() } };
     asks({ sighting: KEY, hazardId: 'h1' });
     const get = renderPanel([seen()], {
       body: { ...body, hazards: [...body.hazards, closer] } as SheetBody,
@@ -301,6 +328,26 @@ describe('is that the one you mean?', () => {
     expect(screen.queryByText(SIGHTING_PIN_HINT)).toBeNull();
     fireEvent.click(chip(SAME_HAZARD_WORDS.no));
     expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+  });
+
+  it('read out when it comes up, and not again for a draft that’s opened with it', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    renderPanel([seen()], { body });
+    const said = () => document.querySelector('[data-slot="same-hazard-asked"]');
+    expect(said()).toHaveAttribute('role', 'status');
+    expect(said()).toBeEmptyDOMElement();
+    const skim = { type: 'skim' as const };
+    asks(
+      { sighting: KEY, hazardId: 'h1' },
+      { sighting: sheetSightingKey(skim) as string, hazardId: 'h1' },
+    );
+    fireEvent.click(chip('Skim ice'));
+    expect(said()).toHaveTextContent(/^Skim ice\. .*Is that the one you mean\?$/);
+    // Answered, there's nothing left to say.
+    fireEvent.click(
+      screen.getAllByRole('button', { name: SAME_HAZARD_WORDS.no }).at(-1) as Element,
+    );
+    expect(said()).toBeEmptyDOMElement();
   });
 
   it('two at once each say what was seen', () => {

@@ -1,10 +1,13 @@
+import { HAZARD_TYPES, hazardsToFeatureCollection, isPassageMarker } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   bayLabelAngle,
   bountyCountsByBody,
   buildLakeLabels,
+  HAZARD_KEY_KIND,
   hazardMarksFrom,
+  hazardRowTone,
   hitProperty,
   isUnlistedWater,
   type LabelableBody,
@@ -267,13 +270,49 @@ describe('hazardMarksFrom', () => {
     expect(of({ hazardId: 'h', hazardType: 'thin_ice', healing: true })).toBeUndefined();
   });
 
+  it('never gives a crossing somebody has warned about the face of one nobody has, on any map', () => {
+    for (const type of HAZARD_TYPES) {
+      const faces = ['none', 'healing_unsafe', 'disputed'].map((healingState) =>
+        hazardRowTone({ type, healingState }),
+      );
+      expect(faces, type).toEqual(
+        isPassageMarker(type) ? ['passage', 'dicey', 'dicey'] : ['danger', 'healing', 'danger'],
+      );
+      // And the lake's map draws the row as the sheet's maps do.
+      for (const [i, healingState] of (['none', 'healing_unsafe', 'disputed'] as const).entries()) {
+        const drawn = hazardMarksFrom(
+          hazardsToFeatureCollection([
+            {
+              _id: 'h',
+              type,
+              geometryKind: 'point_radius',
+              geometry: { type: 'Point', coordinates: [-72, 43] },
+              radiusMeters: 20,
+              freshness: 'fresh',
+              provisional: true,
+              healingState,
+            },
+          ]),
+        );
+        expect(drawn[0]?.tone, `${type} ${healingState}`).toBe(faces[i]);
+      }
+    }
+    expect(HAZARD_KEY_KIND.dicey).toBe('dicey');
+  });
+
   it('carries who a mark stands for, its lake, its shape and its days, from the row it was drawn from', () => {
     const at = (id: string, over: object = {}) => ({
       type: 'Feature' as const,
       geometry: square(-72, 43),
       properties: { hazardId: id, hazardType: 'open_water', ...over },
     });
-    const days = { firstReportedAt: 1, createdAt: 2, lastConfirmedAt: 3, confirmCount: 0 };
+    const days = {
+      type: 'open_water' as const,
+      firstReportedAt: 1,
+      createdAt: 2,
+      lastConfirmedAt: 3,
+      confirmCount: 0,
+    };
     const [first, second] = hazardMarksFrom(
       { type: 'FeatureCollection', features: [at('a', { memberIds: ['a', 'x'] }), at('b')] },
       [{ _id: 'a', waterBodyId: 'mascoma', geometryKind: 'line', ...days }],

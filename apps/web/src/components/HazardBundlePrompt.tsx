@@ -1,9 +1,21 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type HazardType, hazardTypeLabel } from '@skating/core';
+import {
+  type BBox,
+  type HazardShape,
+  type HazardTold,
+  type HazardType,
+  hazardDetailLine,
+  hazardTypeLabel,
+  type PlaceNamesNear,
+  tellHazardsApart,
+} from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect } from 'react';
 import { useSheet } from '@/lib/sheetStore';
+import { useUnits } from '@/lib/units';
+import { hazardWhen } from './skater/panels/panelTime';
+import { MapButton } from './skater/sheet/MapButton';
 import { Checkbox } from './ui/checkbox';
 import { Label } from './ui/label';
 
@@ -19,18 +31,47 @@ export interface BundleCandidate {
   _id: string;
   type: HazardType;
   firstReportedAt: number;
+  createdAt: number;
+  /** Where it is and what was drawn: what tells it from another of its kind. */
+  subAreaName?: string;
+  bbox?: BBox;
+  geometryKind?: HazardShape['geometryKind'];
+  geometry?: HazardShape['geometry'];
+  radiusMeters?: number;
 }
 
 export function HazardBundlePromptView({
   candidates,
   selectedIds,
   onToggle,
+  place,
+  told: lake,
+  onLook,
 }: {
   candidates: readonly BundleCandidate[];
   selectedIds: readonly string[];
   onToggle: (hazardId: string, checked: boolean) => void;
+  /** The lake's named places, to say where each is by. */
+  place?: PlaceNamesNear | null;
+  /** What each is called among all of the lake's hazards, as the rest of the sheet calls it. */
+  told?: ReadonlyMap<string, HazardTold>;
+  /** Show which one it is, on the map. */
+  onLook?: (hazardId: string, label: string) => void;
 }) {
+  const units = useUnits();
   if (candidates.length === 0) return null;
+  const now = Date.now();
+  const among = tellHazardsApart(
+    candidates.map((c) => ({
+      ...c,
+      id: c._id,
+      ...(c.geometry ? { shape: c as HazardShape } : {}),
+    })),
+    place ?? undefined,
+    units,
+  );
+
+  const told = (id: string) => lake?.get(id) ?? among.get(id);
 
   return (
     <fieldset className="space-y-2 rounded-md border border-border p-3">
@@ -41,15 +82,31 @@ export function HazardBundlePromptView({
         Include them in this report? They stay on the map either way.
       </p>
       {candidates.map((candidate) => (
-        <div key={candidate._id} className="flex items-center gap-2">
+        <div key={candidate._id} className="flex items-start gap-2">
           <Checkbox
             id={`bundle-${candidate._id}`}
             checked={selectedIds.includes(candidate._id)}
             onCheckedChange={(checked) => onToggle(candidate._id, checked === true)}
           />
           <Label htmlFor={`bundle-${candidate._id}`} className="font-normal text-sm">
-            {hazardTypeLabel(candidate.type)}
+            <span className="flex min-w-0 flex-col">
+              <span>{hazardTypeLabel(candidate.type)}</span>
+              <span className="text-foreground-muted text-xs">
+                {hazardDetailLine(told(candidate._id), hazardWhen(candidate, now))}
+              </span>
+            </span>
           </Label>
+          {onLook ? (
+            <MapButton
+              size="xs"
+              className="ml-auto shrink-0 self-auto"
+              data-attr="own-hazard-on-map"
+              aria-label={`See on map: ${told(candidate._id)?.called}`}
+              onClick={() => onLook(candidate._id, hazardTypeLabel(candidate.type))}
+            >
+              See on map
+            </MapButton>
+          ) : null}
         </div>
       ))}
     </fieldset>
@@ -64,6 +121,9 @@ export function HazardBundlePrompt({
   selectedIds,
   onToggle,
   onCandidates,
+  place,
+  told,
+  onLook,
 }: {
   waterBodyId: string;
   skateEndTime: number;
@@ -72,6 +132,9 @@ export function HazardBundlePrompt({
   onToggle: (hazardId: string, checked: boolean) => void;
   /** Reports the candidate set upward so the form can pre-check them (D55: pre-checked, opt-out). */
   onCandidates: (hazardIds: string[]) => void;
+  place?: PlaceNamesNear | null;
+  told?: ReadonlyMap<string, HazardTold>;
+  onLook?: (hazardId: string, label: string) => void;
 }) {
   const offered = useQuery(
     api.hazards.listBundleCandidates,
@@ -97,6 +160,13 @@ export function HazardBundlePrompt({
   }, [candidateKey, onCandidates]);
 
   return (
-    <HazardBundlePromptView candidates={candidates} selectedIds={selectedIds} onToggle={onToggle} />
+    <HazardBundlePromptView
+      candidates={candidates as readonly BundleCandidate[]}
+      selectedIds={selectedIds}
+      onToggle={onToggle}
+      {...(place !== undefined ? { place } : {})}
+      {...(told !== undefined ? { told } : {})}
+      {...(onLook !== undefined ? { onLook } : {})}
+    />
   );
 }

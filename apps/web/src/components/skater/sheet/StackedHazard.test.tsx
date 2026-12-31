@@ -77,7 +77,7 @@ vi.mock('./HazardSheetFrame', async () => {
 
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
 import { getSheet, setSheet } from '@/lib/sheetStore';
-import { StackedHazard } from './StackedHazard';
+import { carryHazard, StackedHazard } from './StackedHazard';
 import { closeTopSheetLayer } from './sheetLayers';
 
 const RING = [
@@ -216,6 +216,24 @@ describe('the one already marked there', () => {
     expect(create).not.toHaveBeenCalled();
     act(() => setSheet(null));
   });
+});
+
+it('a hazard added to a report that’s up is no unsaved change of it, and to a new one it is', () => {
+  let id = 0;
+  const post = openPostSheet('body', { waterBodyId: 'mascoma' }, Date.now(), () => `id${id++}`);
+  const reportId = post.reports[0]?.id ?? '';
+  for (const [mode, dirty] of [
+    [{ kind: 'edit', reportId: 'r1' }, false],
+    [{ kind: 'create' }, true],
+  ] as const) {
+    act(() => {
+      setSheet({ ...post, mode });
+      carryHazard(reportId, 'h1');
+    });
+    expect(getSheet()?.dirty).toBe(dirty);
+    expect(getSheet()?.reports[0]).toMatchObject({ hazardsChanged: true });
+  }
+  act(() => setSheet(null));
 });
 
 describe('Back out of a hazard half told', () => {

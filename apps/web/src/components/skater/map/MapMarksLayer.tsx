@@ -14,8 +14,15 @@ import { HazardMark, MARK_BOX, PutInMark } from '@/components/kit/map-marks';
 import { type LabelPlacement, layoutLakeLabels, type Rect } from '@/lib/lakeLabelLayout';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
-import { hazardCalled, hazardName, hazardsHere } from './HazardChooser';
-import { type PlacedMark, placeHazards, standsFor, worstTone } from './hazardCrowds';
+import { hazardCalled, hazardName, hazardsAround, hazardsHere, LOOK_CLOSER } from './HazardChooser';
+import {
+  type PlacedMark,
+  placeHazards,
+  standsFor,
+  TONE_RANK,
+  wayIn,
+  worstTone,
+} from './hazardCrowds';
 import { LakeLabel } from './LakeLabel';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
 import { forgetPress, isSecondPress, pressOpened } from './openedPress';
@@ -41,14 +48,17 @@ import { forgetPress, isSecondPress, pressOpened } from './openedPress';
  * neighbors', and the browser gives an overlap to whichever was drawn last: a skater tapping their own
  * hazard read somebody else's. So a tap is measured to every mark's center instead (`aimed`).
  *
- * **Where hazards crowd, one mark says how many** (`placeHazards`), and pressing it asks which. The marks
- * of the rest are still here, unseen: what's focused stays the same element as the map zooms.
+ * **Where hazards crowd, one mark says how many** (`placeHazards`), and pressing it asks which, or goes in
+ * closer where they aren't together (`spread`). The marks of the rest are still here, unseen: what's focused
+ * stays the same element as the map zooms.
  */
 
 /** What this layer needs of a map: projection, size and camera events. Faked in tests. */
 export interface ProjectingMap {
   project(lngLat: [number, number]): { x: number; y: number };
   getContainer(): HTMLElement;
+  getZoom(): number;
+  getMaxZoom(): number;
   on(event: string, handler: () => void): unknown;
   off(event: string, handler: () => void): unknown;
 }
@@ -67,8 +77,15 @@ export interface MapMarksLayerProps {
   hazards: readonly HazardMarkModel[];
   selectedHazardId?: string | null;
   onOpenHazard: (hazardId: string) => void;
-  /** One mark for several was pressed: which of them? `at` is its place in the window. */
-  onChooseHazard: (hazardIds: readonly string[], at: { x: number; y: number }) => void;
+  /**
+   * One mark for several was pressed: which of them? `at` is its place in the window, and `spread` that
+   * they're only together because the map is this far out.
+   */
+  onChooseHazard: (
+    hazardIds: readonly string[],
+    at: { x: number; y: number },
+    spread: boolean,
+  ) => void;
   /** Opens a put-in's own entry: its lake's Getting there. A finger's second tap on it. */
   onOpenPutIn?: (putIn: PutInMarkModel) => void;
   /** Screen boxes no label may cover beyond the marks (the dock), in map px. */
@@ -85,6 +102,9 @@ export interface MapMarksLayerProps {
 }
 
 const HALF = MARK_BOX / 2;
+
+/** One mark for several: the hazard it's drawn for, all it stands for, and whether they're together. */
+type Crowd = Pick<PlacedMark, 'id' | 'ids' | 'spread'>;
 
 /** A finger that taps can slide the map a little: less than this, and the name it put up stays. */
 const SLIP_PX = 10;
@@ -163,11 +183,11 @@ export function MapMarksLayer({
   /** The marks that stand for several, each by its own hazard's id with all of theirs, as one string: it changes seldom, the camera often. */
   const [crowdKey, setCrowdKey] = useState('[]');
   const crowds = useMemo(
-    () => new Map((JSON.parse(crowdKey) as string[][]).map((ids) => [ids[0] as string, ids])),
+    () => new Map((JSON.parse(crowdKey) as Crowd[]).map((crowd) => [crowd.id, crowd])),
     [crowdKey],
   );
   const within = useMemo(
-    () => new Map([...crowds].flatMap(([own, ids]) => ids.slice(1).map((id) => [id, own]))),
+    () => new Map([...crowds].flatMap(([own, { ids }]) => ids.slice(1).map((id) => [id, own]))),
     [crowds],
   );
   const [hover, setHover] = useState<Plate | null>(null);
@@ -278,14 +298,22 @@ export function MapMarksLayer({
   const hazardWords = (key: string): Pick<Plate, 'title' | 'body' | 'caption'> | null => {
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
     if (!h) return null;
-    const ids = crowds.get(h.id);
-    return ids
-      ? { title: 'Hazards', body: hazardsHere(ids.length), caption: kindsOf(ids) }
+    const crowd = crowds.get(h.id);
+    return crowd
+      ? {
+          title: 'Hazards',
+          body: howMany(crowd),
+          caption: goesIn(crowd) ? `${kindsOf(crowd.ids)}. ${LOOK_CLOSER}.` : kindsOf(crowd.ids),
+        }
       : { title: 'Hazard', body: hazardPlateBody(h) };
   };
   /** The hazards by these ids, and what they are: "Open water / lead, Ridge crossing (reported dicey)". */
   const those = (ids: readonly string[]) => hazards.filter((h) => ids.includes(h.id));
   const kindsOf = (ids: readonly string[]) => [...new Set(those(ids).map(hazardCalled))].join(', ');
+  const howMany = ({ ids, spread }: Crowd) =>
+    spread ? hazardsAround(those(ids)) : hazardsHere(ids.length);
+  /** Whether a press on it goes in closer, as the press itself decides; else it asks which. */
+  const goesIn = ({ ids, spread }: Crowd) => wayIn(map, those(ids), spread) !== null;
 
   /**
    * The browser would focus the mark it hit, and that one's plate would name the neighbor: of the
@@ -306,7 +334,7 @@ export function MapMarksLayer({
     if (key !== own) markNodes.current.get(key)?.focus({ preventScroll: true });
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
     if (h) {
-      const ids = crowds.get(h.id);
+      const crowd = crowds.get(h.id);
       // Where its mark stands, not the hazard: one beside others moves as the zoom changes, and as it opens.
       let openId = selectedHazardId;
       const where = () => {
@@ -317,8 +345,9 @@ export function MapMarksLayer({
       };
       if (byKey) forgetPress();
       else pressOpened(event, where);
-      if (ids) {
-        onChooseHazard(ids, where() ?? { x: event.clientX, y: event.clientY });
+      if (crowd) {
+        const at = where() ?? { x: event.clientX, y: event.clientY };
+        onChooseHazard(crowd.ids, at, crowd.spread);
         return;
       }
       openId = h.id;
@@ -364,7 +393,13 @@ export function MapMarksLayer({
       hazards,
       selectedHazardId,
     );
-    setCrowdKey(JSON.stringify(placedHazards.flatMap((m) => (m.ids.length > 1 ? [m.ids] : []))));
+    setCrowdKey(
+      JSON.stringify(
+        placedHazards.flatMap(({ id, ids, spread }) =>
+          ids.length > 1 ? [{ id, ids, spread } satisfies Crowd] : [],
+        ),
+      ),
+    );
     for (const p of placedHazards) {
       place(hazardKey(p.id), p);
       obstacles.push(markObstacle(p.x, p.y));
@@ -504,8 +539,9 @@ export function MapMarksLayer({
       })}
       {hazards.map((h) => {
         const key = hazardKey(h.id);
-        const ids = crowds.get(h.id);
-        const all = ids ? those(ids) : [h];
+        const crowd = crowds.get(h.id);
+        const all = crowd ? those(crowd.ids) : [h];
+        const tone = worstTone(all);
         const selected = all.some((one) => standsFor(one, selectedHazardId));
         const peeking = imagery && peekId === h.id;
         return (
@@ -516,11 +552,13 @@ export function MapMarksLayer({
             data-slot="hazard"
             data-pin={h.id}
             aria-label={
-              ids
-                ? `${hazardsHere(ids.length)}: ${kindsOf(ids)}`
+              crowd
+                ? `${howMany(crowd)}: ${kindsOf(crowd.ids)}${goesIn(crowd) ? `. ${LOOK_CLOSER}` : ''}`
                 : `Hazard: ${hazardPlateBody(h).split(' · ').join(', ').replace('Not yet', 'not yet')}`
             }
-            {...(ids ? { 'aria-haspopup': 'dialog' as const } : {})}
+            {...(crowd && !goesIn(crowd) ? { 'aria-haspopup': 'dialog' as const } : {})}
+            // Where one lies over another's edge, the open one is on top, then the more dangerous.
+            style={{ zIndex: selected ? 4 : 3 - TONE_RANK[tone] }}
             hidden={within.has(h.id)}
             aria-current={selected ? 'true' : undefined}
             data-peek={peeking ? '' : undefined}
@@ -547,8 +585,9 @@ export function MapMarksLayer({
             )}
           >
             <HazardMark
-              tone={worstTone(all)}
+              tone={tone}
               count={all.length}
+              spread={crowd?.spread === true}
               selected={selected}
               dim={selectedHazardId !== null && !selected}
             />
@@ -575,7 +614,8 @@ export function MapMarksLayer({
         caption={plate?.caption}
         {...(reserved !== undefined ? { clearOf: reserved } : {})}
         // Never wider than the map beside its zoom buttons.
-        className="max-w-[min(20rem,calc(100%-5.5rem))]"
+        // Over the open hazard's mark, which is over the others.
+        className="z-5 max-w-[min(20rem,calc(100%-5.5rem))]"
       >
         {plate?.body}
       </MapHoverPlate>

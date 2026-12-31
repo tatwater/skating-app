@@ -55,6 +55,7 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'reports.ts#listCardsByWaterBody': 'gated',
   'reports.ts#get': 'gated',
   'hazards.ts#listForReport': 'gated',
+  'hazardAnswers.ts#inReport': 'gated',
   'sightingMatches.ts#toAskAbout': 'gated',
   'reports.ts#recentCardsForBodies': 'gated',
   'reports.ts#recommended': 'gated',
@@ -202,10 +203,14 @@ describe('a gated read the clients default draws no claim (B07-2)', () => {
       'Read only once `settled`, which waits for this answer.',
     'apps/web/src/components/skater/panels/BountyPanel.tsx#open':
       'Whether the viewer already asked too: unknown offers the ask, which the server dedups.',
+    'apps/web/src/components/skater/panels/ReportPanel.tsx#answers':
+      'What it said of hazards already up is left out until the read answers; no "none" is said.',
     'apps/web/src/components/skater/panels/ReportPanel.tsx#hazards':
       'The hazards it filed are left out until the read answers; no "none" is said, then or after.',
     'apps/web/src/components/skater/panels/ReportPanel.tsx#photos':
       'The photo strip is left out until the read answers; nothing said.',
+    'apps/web/src/components/skater/sheet/HazardsPanel.tsx#posted':
+      'An edit’s chips light once the read answers, and *Didn’t look* isn’t offered before; nothing said.',
     'apps/web/src/components/skater/sheet/useSheetBody.ts#recent':
       'The sheet’s peer suggestions are left out until the read answers; nothing said.',
   };

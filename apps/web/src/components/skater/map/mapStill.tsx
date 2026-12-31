@@ -270,6 +270,8 @@ export function MapStill({
     setMap({
       project: ([lng, lat]) => project([lng, lat]),
       getContainer: () => el,
+      getZoom: () => 0,
+      getMaxZoom: () => 12,
       on: () => undefined,
       off: () => undefined,
     });

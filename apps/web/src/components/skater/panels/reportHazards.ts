@@ -1,5 +1,15 @@
 import type { api } from '@skating/convex/api';
-import { crossingOffMapBadge, hazardTypeLabel, type LatLng, seasonOf } from '@skating/core';
+import {
+  crossingOffMapBadge,
+  type HazardTold,
+  hazardDetailLine,
+  type LatLng,
+  type PlaceNamesNear,
+  reportAnswerWords,
+  seasonOf,
+  tellHazardsApart,
+  type Units,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import type { AccidentStorySpot } from '../accident/AccidentStory';
@@ -8,13 +18,23 @@ import { hazardWhen } from './panelTime';
 /** One of a report's hazards, as the server lists it. */
 export type ReportHazard = FunctionReturnType<typeof api.hazards.listForReport>[number];
 
+/** A hazard a report answered about, and what it said of it. */
+export type AnsweredHazard = FunctionReturnType<typeof api.hazardAnswers.inReport>[number];
+
+/** Either, as far as a list of them needs. */
+export type ListedHazard = Omit<AnsweredHazard, 'verdict'>;
+
 /** One of a report's hazards, in words: the same line on the report's page and in its sheet. */
 export interface ReportHazardLine {
   id: string;
   /** "Pressure ridge". */
   label: string;
-  /** "The Narrows, by Shaker Bridge · Seen yesterday, posted today". */
+  /** "The Narrows, by Shaker Bridge · Seen yesterday, posted today · A line about 1,200 ft long". */
   detail: string;
+  /** The kind and the place, for a button or a question about this one of them. */
+  called: string;
+  /** What the report said of one that was already on the map: "They said it was still there". */
+  said?: string;
 }
 
 /** Where someone went through, of a report's hazards (D542). */
@@ -28,7 +48,7 @@ export interface ReportSpot {
 }
 
 /** The lake's map draws it now. */
-export const onTheMap = (hazard: ReportHazard, now: number): boolean =>
+export const onTheMap = (hazard: ListedHazard, now: number): boolean =>
   !hazard.retired &&
   !hazard.expired &&
   hazard.ridgeGone === undefined &&
@@ -50,23 +70,59 @@ export function accidentSpotOf(
 }
 
 /**
- * What it is, where, and when this report's author saw it. One that's off the map says so in the words
- * its own page has, which are about the marker and never the ice (D3).
+ * Each hazard on a report's list: what it is, where, when this report's author saw it, and how it was drawn,
+ * in words that are its own among them. One that's off the map says so in the words its own page has, which
+ * are about the marker and never the ice (D3).
  */
-export function reportHazardLine(hazard: ReportHazard, now: number): ReportHazardLine {
-  return {
-    id: hazard.id,
-    label: hazardTypeLabel(hazard.type),
-    detail: [
-      hazard.placeLine,
-      hazardWhen(hazard, now),
-      hazard.retired
-        ? 'Retired'
-        : hazard.expired || hazard.ridgeGone
-          ? crossingOffMapBadge(hazard)
-          : undefined,
-    ]
-      .filter(Boolean)
-      .join(' · '),
-  };
+export function reportHazardLines(
+  hazards: readonly ListedHazard[],
+  now: number,
+  {
+    place,
+    units,
+    lake,
+  }: {
+    place?: PlaceNamesNear | undefined;
+    units?: Units;
+    /** What each is called among all of the lake's, where they're listed beside others of them. */
+    lake?: ReadonlyMap<string, HazardTold>;
+  } = {},
+): ReportHazardLine[] {
+  const told = tellHazardsApart(hazards, place, units);
+  return hazards.map((hazard) => {
+    const one = lake?.get(hazard.id) ?? told.get(hazard.id);
+    const label = one?.label ?? '';
+    const offMap = hazard.retired
+      ? 'Retired'
+      : hazard.expired || hazard.ridgeGone
+        ? crossingOffMapBadge(hazard)
+        : undefined;
+    return {
+      id: hazard.id,
+      label,
+      detail: hazardDetailLine(one, hazardWhen(hazard, now), offMap),
+      called: one?.called ?? label,
+    };
+  });
+}
+
+/**
+ * Everything a report says of hazards, for its page: the ones it put up, then the ones already there that it
+ * answered about, each with what it said. Told apart among all of them.
+ */
+export function reportPageHazards(
+  filed: readonly ReportHazard[],
+  answered: readonly AnsweredHazard[],
+  now: number,
+  { own, ...words }: { own: boolean } & NonNullable<Parameters<typeof reportHazardLines>[2]>,
+): ReportHazardLine[] {
+  // One it filed can be the one it answered about by now, folded together: the pin it put up speaks for it.
+  const its = new Set(filed.map((hazard) => hazard.id));
+  const others = new Map(answered.filter((h) => !its.has(h.id)).map((h) => [h.id as string, h]));
+  return reportHazardLines([...filed, ...others.values()], now, words).map((line) => {
+    const other = others.get(line.id);
+    return other === undefined
+      ? line
+      : { ...line, said: reportAnswerWords(other.verdict, other.type, { own }) };
+  });
 }

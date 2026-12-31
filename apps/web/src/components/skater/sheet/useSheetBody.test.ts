@@ -134,9 +134,9 @@ describe('useSheetBody', () => {
       shape: { radiusMeters: 30 },
     });
     expect(body.hazards[1]).toMatchObject({ label: 'pressure ridge', shape: { bufferMeters: 5 } });
-    // The healing tone rides on the hazard the map draws in it; only that one carries it.
-    expect(body.hazards[1]?.healing).toBe(true);
-    expect(body.hazards[0]).not.toHaveProperty('healing');
+    // What was last said of it rides along, for the face the map gives it; only that one carries it.
+    expect(body.hazards[1]?.healingState).toBe('healing_unsafe');
+    expect(body.hazards[0]).not.toHaveProperty('healingState');
     expect(body.hazards[1]?.clippedFootprint).toBeDefined();
     expect(body.recentCards).toEqual([{ reportId: 'r1' }]);
     expect(body.sunAt(Date.UTC(2027, 0, 16, 17))).not.toBeNull();

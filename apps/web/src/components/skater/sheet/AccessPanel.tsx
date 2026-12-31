@@ -6,7 +6,6 @@ import {
   ACCESS_REASON_LABELS,
   type AccessConditionReason,
   type LatLng,
-  putInsByDistance,
   roomLeft,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_NOTE,
@@ -15,15 +14,7 @@ import {
   showPutInExplainer,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import {
-  type ComponentProps,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CheckboxRow } from '@/components/kit/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { Textarea } from '@/components/ui/textarea';
@@ -32,16 +23,16 @@ import { cn } from '@/lib/utils';
 import { AccessFoundList } from '../AccessFoundList';
 import { accessFound } from '../accessFound';
 import { useConsoleMode } from './ConsoleMode';
+import { middleOf } from './instrumentFeatures';
 import { MapButton } from './MapButton';
+import { PinChip } from './PinChip';
+import { PinChoices } from './PinChoices';
 import { SheetChip } from './SheetChip';
 import { QuestionBlock, SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
 import { pinWords } from './spotWords';
-import type { SheetAccessPoint } from './useSheetBody';
-
-/** How many known launches the chip row names before the rest are "on the map" only. */
-const NAMED_PUT_INS = 4;
+import { useBayBehind } from './useBayBehind';
 
 /**
  * *Access* (A10 §7 / D197, D198): the put-in and the lot, then what the skater found there.
@@ -50,12 +41,13 @@ const NAMED_PUT_INS = 4;
  * while the question block here is open (A10-6 / D206): the known launches light up on the
  * silhouette, a click on a dot chooses it, and *Somewhere else* takes a click on the shore as a
  * coarse point (the report's `point`, with no `putInId`), which is also how a launch the corpus
- * lacks gets proposed: every such point is a candidate for the moderator. The nearest launches are
- * chips beside it, so a keyboard answers the same question.
+ * lacks gets proposed: every such point is a candidate for the moderator. A handful of launches are
+ * chips beside it, the likeliest first and the rest behind *More* (`PinChoices`), so a keyboard answers the
+ * same question.
  *
  * Every chip that names a pin — a launch, a lot, the shore spot — lights it on the instrument while
  * it is hovered or focused (`PinChip`): the pin bracketed and named, the rest stepped back. Lots are
- * often all just "Parking", so chips named alike say where each one is too (`pinWords`).
+ * often all just "Parking", so chips named alike say where each one is too (`pinNames`).
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
@@ -85,11 +77,9 @@ export function AccessPanel({
   // A folded section's chips stay mounted (its effects are the sheet's), but point at nothing.
   const pointable = instrument && !sheet.collapsed.access;
 
-  const from = point ?? body?.frame?.origin;
-  const nearest = useMemo(
-    () => (body && from ? putInsByDistance(body.putIns, from) : (body?.putIns ?? [])),
-    [body, from],
-  );
+  // Nearest first: to the bay the report was opened from, else to what they've said, else as the lake has them.
+  const bay = useBayBehind(body);
+  const inBay = bay && middleOf({ bbox: bay });
   const choosePutIn = (id: string | undefined) => {
     if (id === undefined) {
       // Un-choosing the launch un-places the pin with it: the point *was* the launch's coordinate,
@@ -164,8 +154,6 @@ export function AccessPanel({
     });
     return () => disarm('putIn');
   }, [asking, instrument, setMode, disarm]);
-  // Without the map in view, every launch is named: the one you want may be past the nearest few.
-  const named = instrument ? nearest.slice(0, NAMED_PUT_INS) : nearest;
   const elsewhereSet = putInId === undefined && point !== undefined;
 
   // An edit that couldn't read what was filed leaves it alone: it shows it, or the author would take
@@ -178,14 +166,10 @@ export function AccessPanel({
   const filedFound = filed ? accessFound(filed) : [];
   const conditions = selectedValues(sheet, 'accessConditions');
   const target = putInId !== undefined || parkingAreaId !== undefined;
-  // Two of the same name each say where they are, beside the map as well: three chips that all say
-  // "Parking" are one question asked three times until each is pointed at.
-  const pinLabel = (pin: SheetAccessPoint, among: readonly SheetAccessPoint[]) =>
-    pinWords(pin, among, body);
   const chosenPin = body?.putIns.find((p) => p.id === putInId);
   const chosenName =
     putInId !== undefined
-      ? chosenPin && pinLabel(chosenPin, body?.putIns ?? [])
+      ? chosenPin && pinWords(chosenPin, body?.putIns ?? [], body)
       : point !== undefined
         ? 'Somewhere else'
         : undefined;
@@ -224,18 +208,22 @@ export function AccessPanel({
     >
       {asking ? (
         <QuestionBlock title="Where did you get on?" onDone={() => setAsking(false)}>
-          <div className="flex flex-wrap gap-1.5">
-            {named.map((p) => (
-              <PinChip
-                key={p.id}
-                pinId={p.id}
-                pointable={pointable}
-                compact
-                label={pinLabel(p, nearest)}
-                {...(putInId === p.id ? { tier: 'solid' as const } : {})}
-                onClick={() => choosePutIn(putInId === p.id ? undefined : p.id)}
-              />
-            ))}
+          {instrument ? null : (
+            <MapButton data-attr="access-on-map" onClick={askOnMap}>
+              Choose on the map
+            </MapButton>
+          )}
+          <PinChoices
+            what="launch"
+            pins={body?.putIns ?? []}
+            body={body}
+            near={inBay ?? point}
+            // The bay can come in after the launches do.
+            resettle={spotKey(inBay)}
+            chosenId={putInId}
+            onChoose={choosePutIn}
+            pointable={pointable}
+          >
             {instrument ? (
               <PinChip
                 pinId={elsewhereSet ? 'point' : null}
@@ -260,12 +248,7 @@ export function AccessPanel({
               // On the map it can be seen, moved or cleared, so a stray tap here never drops it.
               <SheetChip compact label="Somewhere else · set" tier="solid" onClick={askOnMap} />
             ) : null}
-          </div>
-          {instrument ? null : (
-            <MapButton data-attr="access-on-map" onClick={askOnMap}>
-              Choose on the map
-            </MapButton>
-          )}
+          </PinChoices>
         </QuestionBlock>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -281,24 +264,22 @@ export function AccessPanel({
       {body && body.parking.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <SubLabel>Where did you park?</SubLabel>
-          <div className="flex flex-wrap gap-1.5">
-            {body.parking.map((lot) => (
-              <PinChip
-                key={lot.id}
-                pinId={lot.id}
-                pointable={pointable}
-                compact
-                label={pinLabel(lot, body.parking)}
-                {...(parkingAreaId === lot.id ? { tier: 'solid' as const } : {})}
-                onClick={() => chooseLot(parkingAreaId === lot.id ? undefined : lot.id)}
-              />
-            ))}
-          </div>
           {instrument || body.parking.length < 2 ? null : (
             <MapButton data-attr="parking-on-map" onClick={askLotOnMap}>
               Choose on the map
             </MapButton>
           )}
+          <PinChoices
+            what="lot"
+            pins={body.parking}
+            body={body}
+            near={point ?? inBay}
+            // Where they got on says which lots are likely. Settled again by that, and by nothing here.
+            resettle={spotKey(point ?? inBay)}
+            chosenId={parkingAreaId}
+            onChoose={chooseLot}
+            pointable={pointable}
+          />
         </div>
       ) : null}
 
@@ -382,6 +363,8 @@ export function AccessPanel({
   );
 }
 
+const spotKey = (at: LatLng | undefined) => (at === undefined ? '' : `${at.lat},${at.lng}`);
+
 /** The conditions they picked, in a sentence: "icy lot and plank needed". */
 const found = (conditions: readonly AccessConditionReason[]) =>
   new Intl.ListFormat('en-US').format(
@@ -422,38 +405,5 @@ function NextSkaterLine({ value, onChange }: { value: string; onChange: (value: 
             : room.words}
       </p>
     </div>
-  );
-}
-
-/**
- * A chip naming a pin on the instrument (`pinId`, or `null` when it names none yet). While it is
- * hovered or focused the instrument lights that pin; it lets go when the pointer or focus leaves,
- * when it stops being `pointable` (the section folds, the window narrows to a phone, which has no
- * instrument to light), and when it unmounts (its question closes) — and it only ever clears its
- * own pin, never one a neighbor has since taken.
- */
-function PinChip({
-  pinId,
-  pointable,
-  ...chip
-}: Omit<ComponentProps<typeof SheetChip>, 'onPoint'> & {
-  pinId: string | null;
-  pointable: boolean;
-}) {
-  const { setHighlightPinId } = useConsoleMode();
-  const release = useCallback(() => {
-    if (pinId !== null) setHighlightPinId((cur) => (cur === pinId ? null : cur));
-  }, [pinId, setHighlightPinId]);
-  useEffect(() => {
-    if (!pointable) release();
-    return release;
-  }, [pointable, release]);
-  return (
-    <SheetChip
-      {...chip}
-      {...(pointable && pinId !== null
-        ? { onPoint: (on: boolean) => (on ? setHighlightPinId(pinId) : release()) }
-        : {})}
-    />
   );
 }

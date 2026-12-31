@@ -1018,7 +1018,7 @@ describe('the other ways to draw', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
     // The steps didn't come back with it, so its last corner is the step to take.
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }));
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByText(/^Drawn with 1 corner/)).toBeInTheDocument();
@@ -1047,6 +1047,26 @@ describe('the other ways to draw', () => {
     expect(screen.getByRole('button', { name: 'Shortest distance' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Narrower' }));
     expect(screen.getByText(/out from the shoreline/)).toBeInTheDocument();
+  });
+
+  it('a drawing another way of drawing takes off the map is said to be, with the way back to it', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Along the shore' }));
+    // There was nothing drawn to lose.
+    expect(screen.queryByText(/Undo brings it back/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
+    for (const [lng, lat] of CORNERS) capture(lat, lng);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Along the shore' }));
+    expect(
+      screen.getByText('What you’d drawn is off the map. Undo brings it back.'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByText(/Undo brings it back/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 
   it('a shore click far out on the ice is refused, in amber, with the way out', async () => {

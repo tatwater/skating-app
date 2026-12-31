@@ -184,6 +184,64 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
     expect(get().sheet.scalars.putInId).toBe('put-5');
   });
 
+  it('names a handful of a big lake’s, with the map before them and the rest behind More', () => {
+    const big: SheetBody = {
+      ...body,
+      putIns: Array.from({ length: 40 }, (_, i) => ({
+        id: `put-${i}`,
+        coord: { lat: 43 + i / 100, lng: -72.15 },
+        name: `Launch ${i}`,
+        kind: 'putIn' as const,
+      })),
+    };
+    const { get } = renderPanel({ instrument: false, body: big });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
+    const launches = () => screen.getAllByRole('button', { name: /^Launch \d/ });
+    const names = () => launches().map((b) => b.textContent);
+    expect(launches()).toHaveLength(6);
+    const map = screen.getByRole('button', { name: 'Choose on the map' });
+    expect(map.compareDocumentPosition(launches()[0] as HTMLElement)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    // Choosing one leaves every one of them where it was.
+    const before = names();
+    fireEvent.click(screen.getByRole('button', { name: 'Launch 4' }));
+    expect(names()).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: /^More launches · 34/ }));
+    expect(launches()).toHaveLength(18);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'launch 37' } });
+    // What they've chosen is there whatever they look for.
+    expect(names()).toEqual(['Launch 37', 'Launch 4']);
+    fireEvent.click(screen.getByRole('button', { name: 'Launch 37' }));
+    expect(get().sheet.scalars.putInId).toBe('put-37');
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nowhere' } });
+    expect(names()).toEqual(['Launch 37']);
+    expect(screen.getByText(/^No launch here by that name/)).toBeInTheDocument();
+    // Asked again, it goes by what was chosen: that one and its neighbors.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Launch 37' }));
+    expect(names()[0]).toBe('Launch 37');
+    expect(launches()).toHaveLength(6);
+  });
+
+  it('lists the lots nearest where they got on, a handful at a time', () => {
+    renderPanel({
+      body: {
+        ...body,
+        parking: Array.from({ length: 73 }, (_, i) => ({
+          id: `lot-${i}`,
+          coord: { lat: LAUNCH.lat + (72 - i) / 100, lng: LAUNCH.lng },
+          name: `Lot ${i}`,
+          kind: 'parking' as const,
+        })),
+      },
+      point: LAUNCH,
+    });
+    const lots = screen.getAllByRole('button', { name: /^Lot \d/ }).map((b) => b.textContent);
+    expect(lots).toEqual(['Lot 72', 'Lot 71', 'Lot 70', 'Lot 69', 'Lot 68', 'Lot 67']);
+    expect(screen.getByRole('button', { name: /^More parking · 67/ })).toBeInTheDocument();
+  });
+
   it('asks on the map for a launch or a shore spot, showing what was said', () => {
     const { get } = renderPanel({ instrument: false, body: many });
     fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));

@@ -147,7 +147,7 @@ const SpotUp = ({ why, mode }: { why: 'answered' | null; mode: string }) => (
           hazardId: 'h-accident',
         },
       )}
-      movePin={() => <ReshapeHazardView why={why} spot onOpen={() => {}} />}
+      movePin={() => <ReshapeHazardView why={why} type="thin_ice" spot onOpen={() => {}} />}
     />
   </Sheet>
 );

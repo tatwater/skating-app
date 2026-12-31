@@ -373,7 +373,7 @@ export function ObservedFromPanel({
                 compact
                 label={
                   cards.every((c) => c.where !== undefined)
-                    ? 'Every sighting has a where'
+                    ? 'All placed. Change one'
                     : `${cards.filter((c) => c.where === undefined).length} of ${cards.length} to answer`
                 }
                 onClick={() =>
@@ -391,18 +391,18 @@ export function ObservedFromPanel({
             onActivate={setActiveCard}
           />
           {/* Under the cards, all of it: what an answer brings up or takes away moves nothing they
-              are about to press. */}
+              are about to press. The hint is last, as one of the answers takes it away. */}
           {refused && !unsaid ? (
             <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint>
           ) : null}
+          {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
+          <SameHazard report={report} body={body} dispatch={dispatch} editing={editing} />
           {sightingsMakePins(
             seen.map((c) => c.value).filter((s) => !upAlready.has(sheetSightingKey(s))),
             landmarkPointsOf(body),
           ) ? (
             <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
           ) : null}
-          {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
-          <SameHazard report={report} body={body} dispatch={dispatch} editing={editing} />
         </>
       ) : null}
     </SheetPanel>
@@ -569,7 +569,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
             compact
             label={
               cards.every((c) => c.where !== undefined)
-                ? 'Every chip has a where'
+                ? 'All placed. Change one'
                 : `${cards.filter((c) => c.where === undefined).length} of ${cards.length} to answer`
             }
             onClick={() =>

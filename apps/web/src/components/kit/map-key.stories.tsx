@@ -77,6 +77,7 @@ export const EveryKind: Story = {
       'Hazard',
       'Healing hazard',
       'Ridge crossing',
+      'Crossing in doubt',
       'Photo',
       'Recent tracks',
       'Track',

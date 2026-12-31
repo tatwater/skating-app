@@ -29,7 +29,7 @@ import { GpxImportView } from './GpxImport';
 import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentTitle } from './InstrumentHead';
 import { InstrumentOverlay, type OverlayMap } from './InstrumentOverlay';
-import type { InstrumentPin } from './instrumentFeatures';
+import type { InstrumentHazard, InstrumentPin } from './instrumentFeatures';
 import { MovedNote, TrackHomeWords } from './MovedNotes';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { SheetHazardsView } from './SheetHazards';
@@ -139,8 +139,10 @@ function LakeGround({ map }: { map: OverlayMap }) {
 function Instrument({
   chosenPinId,
   photos = [],
+  hazards = [],
 }: {
   chosenPinId?: string;
+  hazards?: readonly InstrumentHazard[];
   photos?: { id: string; coord: { lat: number; lng: number } }[];
 }) {
   const { mode } = useConsoleMode();
@@ -159,7 +161,7 @@ function Instrument({
         silhouette={SILHOUETTE}
         marks={{
           pins: PINS,
-          hazards: [],
+          hazards,
           photos,
           ...(chosenPinId !== undefined ? { chosenPinId } : {}),
         }}
@@ -187,13 +189,26 @@ const BODY: SheetBody = {
   timeZone: 'America/New_York',
 };
 
+const [upLng, upLat] = SILHOUETTE.rings[0]?.[0] ?? [0, 0];
+const upAt = (id: string, dLat: number, tone: InstrumentHazard['tone']): InstrumentHazard => ({
+  id,
+  tone,
+  bbox: { minLat: upLat + dLat, maxLat: upLat + dLat, minLng: upLng, maxLng: upLng },
+});
+/** One by itself, and two on the same ice. */
+const UP_ALREADY = [
+  upAt('ridge', 0.012, 'danger'),
+  upAt('crossing', 0, 'passage'),
+  upAt('lead', 0, 'danger'),
+];
+
 function WhereDemo() {
   const [where, setWhere] = useState<Where | undefined>({ extent: 'patches', sector: 'S' });
   const [open, setOpen] = useState(true);
   const cards: WhereCard[] = [{ id: 'ice:snow', label: 'Snow covered', where, onChange: setWhere }];
   return (
     <div className="flex gap-(--space-6) p-(--space-6)">
-      <Instrument />
+      <Instrument hazards={UP_ALREADY} />
       <div className="w-[25rem]">
         <WhereCards
           cards={cards}
@@ -208,7 +223,7 @@ function WhereDemo() {
   );
 }
 
-/** 5.13 / 5.14: the where mode — the ring around the lake, the chip's sector lit and washed. */
+/** The where mode: the ring around the lake, the chip's sector lit and washed, and the hazards already up. */
 export const WhereMode: Story = {
   render: () => (
     <SkaterPair height="30rem">
@@ -227,6 +242,10 @@ export const WhereMode: Story = {
       expect(quad.querySelectorAll('[data-slot="instrument-ring"] [data-sector]')).toHaveLength(8),
     );
     await expect(quad.querySelector('[data-slot="instrument-wash"]')).not.toBeNull();
+    // What's up already is at full strength, and two on the same ice say they're two.
+    const up = [...quad.querySelectorAll<HTMLElement>('[data-pin] [data-tone]')];
+    await expect(up.map((m) => m.dataset.count)).toEqual([undefined, '2']);
+    for (const mark of up) await expect(mark).not.toHaveAttribute('data-dim');
     // The keyboard's way is the chips: East side by Tab and Enter lights the E arc.
     const east = q.getByRole('button', { name: 'East side' });
     east.focus();
@@ -601,6 +620,7 @@ export const GpxDropZone: Story = {
   },
 };
 
+const lookAt = fn();
 /** The hazards a report has on the map: what each is, where, when it was seen, and the way to take it back. */
 export const HazardsOnTheMap: Story = {
   render: () => (
@@ -616,6 +636,9 @@ export const HazardsOnTheMap: Story = {
                   id: 'h1' as ReportHazard['id'],
                   type: 'pressure_ridge',
                   placeLine: 'The Narrows, by Shaker Bridge',
+                  coord: { lat: 43.61, lng: -72.15 },
+                  geometryKind: 'line',
+                  extentMeters: 366,
                   firstReportedAt: NOW - 86_400_000,
                   createdAt: NOW,
                   retired: false,
@@ -623,8 +646,13 @@ export const HazardsOnTheMap: Story = {
                   mayTakeBack: true,
                 },
                 {
+                  // The same kind in the same place: told apart by which way each lies.
                   id: 'h2' as ReportHazard['id'],
-                  type: 'open_water',
+                  type: 'pressure_ridge',
+                  placeLine: 'The Narrows, by Shaker Bridge',
+                  coord: { lat: 43.609, lng: -72.15 },
+                  geometryKind: 'line',
+                  extentMeters: 122,
                   firstReportedAt: NOW,
                   createdAt: NOW,
                   retired: false,
@@ -635,6 +663,9 @@ export const HazardsOnTheMap: Story = {
                   id: 'h3' as ReportHazard['id'],
                   type: 'thin_ice',
                   placeLine: 'North Cove',
+                  coord: { lat: 43.63, lng: -72.15 },
+                  geometryKind: 'point_radius',
+                  extentMeters: 12,
                   firstReportedAt: NOW,
                   createdAt: NOW,
                   retired: false,
@@ -642,10 +673,20 @@ export const HazardsOnTheMap: Story = {
                   mayTakeBack: true,
                 },
               ]}
-              takeBack={(id, inSheet) => (
+              onLook={lookAt}
+              takeBack={({ id, type }, which, inSheet) => (
                 <TakeBackHazardView
+                  which={which}
                   inSheet={inSheet}
-                  {...(id === 'h3' ? { staysUp: 'confirmed' as const } : {})}
+                  {...(id === 'h3'
+                    ? {
+                        staysUp: {
+                          why: 'confirmed' as const,
+                          type,
+                          said: 'still_there' as const,
+                        },
+                      }
+                    : {})}
                   onTakeBack={async () => 'answered'}
                 />
               )}
@@ -658,18 +699,25 @@ export const HazardsOnTheMap: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-mode]')) {
       const list = must(quad.querySelector<HTMLElement>('[data-slot="sheet-hazards"]'));
-      await expect(list).toHaveTextContent('by Shaker Bridge · Seen yesterday, posted today');
+      await expect(list).toHaveTextContent(
+        'The Narrows, by Shaker Bridge, the north one · Seen yesterday, posted today · A line about 1,200 ft long',
+      );
+      await expect(list).toHaveTextContent('by Shaker Bridge, the south one · Reported today');
       // The one that's somebody else's now has no way back.
       const back = within(list).getAllByRole('button', { name: /^Take it back/ });
       await expect(back).toHaveLength(1);
       // Nor has the one someone else has confirmed, and it says so.
       await expect(within(list).getByText(/so it stays on the map/)).toBeVisible();
+      await userEvent.click(
+        within(list).getByRole('button', { name: /^See on map: .*the south one$/ }),
+      );
+      await expect(lookAt).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'h2' }));
       // The button keeps to its row: nothing runs under it or off the side.
       const box = must(back[0]).getBoundingClientRect();
       const words = within(list)
-        .getByText(/by Shaker Bridge/)
+        .getByText(/the north one/)
         .getBoundingClientRect();
-      await expect(words.right).toBeLessThanOrEqual(box.left);
+      await expect(words.bottom).toBeLessThanOrEqual(box.top);
       await expect(box.right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
     }
   },

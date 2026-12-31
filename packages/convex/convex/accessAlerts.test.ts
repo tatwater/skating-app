@@ -6,7 +6,13 @@
  * sweep that structurally cannot see it.
  */
 
-import { ACCESS_ALERT_STATUSES, ACCESS_ALERT_TTL_MS, seasonEndMs, seasonOf } from '@skating/core';
+import {
+  ACCESS_ALERT_STATUSES,
+  ACCESS_ALERT_TTL_MS,
+  partOfDay,
+  seasonEndMs,
+  seasonOf,
+} from '@skating/core';
 import type { FunctionArgs } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -1579,6 +1585,7 @@ describe('what a report found at its lot (D197)', () => {
 
     describe('a report that keeps its put-in back', () => {
       const NOON = Date.UTC(2026, 0, 15, 17); // of that day, Eastern
+      const PART = partOfDay(NOW - 3 * 3_600_000, 'America/New_York');
       const seen = async (
         { reader, waterBodyId }: Awaited<ReturnType<typeof editable>>,
         query: 'lake page' | 'list' = 'lake page',
@@ -1587,13 +1594,17 @@ describe('what a report found at its lot (D197)', () => {
           ? reader.as.query(api.accessAlerts.listForBody, { waterBodyId })
           : (await reader.as.query(api.accessPoints.accessForBody, { waterBodyId })).alerts;
 
-      test('tells the day of what it found and never the hour, in either read or a vote’s answer', async () => {
+      test('tells the day of what it found and the part of it, never the hour, in either read or a vote’s answer', async () => {
         const s = await editable({ showPutIn: false });
         const plank = await s.file('plank_needed', s.putInId);
         await s.t.run((ctx) => ctx.db.patch(plank, { createdAt: NOW - 3 * 3_600_000 + 1234 }));
         for (const read of ['lake page', 'list'] as const) {
           const [alert] = await seen(s, read);
           expect(alert).toMatchObject({ dayOnly: true, createdAt: NOON, note: 'Park by the hall' });
+          expect(alert).toMatchObject({ partOfDay: PART, timeZone: 'America/New_York' });
+          // Nothing in it is the hour, or near enough to work it out from.
+          for (const [field, value] of Object.entries(alert ?? {}))
+            if (typeof value === 'number' && value > 1e12) expect(value, field).toBe(NOON);
           expect(JSON.stringify(alert)).not.toContain(String(s.author.id));
           expect(alert).not.toHaveProperty('expiresAt'); // counts from the hour
         }
@@ -1613,7 +1624,8 @@ describe('what a report found at its lot (D197)', () => {
         await s.t.run((ctx) => ctx.db.patch(plank, { createdAt: at }));
         const [alert] = await seen(s);
         expect(alert).toMatchObject({ createdAt: at });
-        expect(alert).not.toHaveProperty('dayOnly');
+        for (const field of ['dayOnly', 'partOfDay', 'timeZone'])
+          expect(alert).not.toHaveProperty(field);
       });
 
       test('follows the switch when it’s changed in an edit, both ways', async () => {

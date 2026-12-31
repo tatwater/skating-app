@@ -34,6 +34,7 @@ import {
   isPassageExpired,
   type LatLng,
   middleOfDrawing,
+  movedPlace,
   onlyCarried,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
@@ -60,9 +61,9 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import {
   crossingMarkOf,
   drawnShapeOf,
+  isOffMap,
   othersCross,
   ownCrossings,
-  ridgeGone,
   sameRidge,
   tieFor,
 } from './lib/crossingTies';
@@ -70,7 +71,7 @@ import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
 import { takeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
-import { hazardSnapshotOf, recordRevision } from './lib/revisions';
+import { type HazardSnapshot, hazardSnapshotOf, recordRevision } from './lib/revisions';
 import { hazardCenter } from './lib/sampling';
 import { geoJson, latLng, literals } from './lib/validators';
 import { stampCandidates } from './subAreas';
@@ -133,23 +134,22 @@ async function reshapeFacts(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
   now: number,
-): Promise<ReshapeFacts & { crossings: Doc<'hazards'>[] }> {
+): Promise<ReshapeFacts & { crossings: Doc<'hazards'>[]; heldByCrossing: ReshapeClosed[] }> {
   const { crossings, more } = await ownCrossings(ctx, hazard);
   // A crossing follows its ridge, so what holds one still holds the other: moved with the ridge, it would
   // carry somebody's answer to a place they never gave it.
-  let [answered, moderated] = [false, false];
-  for (const row of [hazard, ...crossings]) {
-    answered ||= await othersAnswered(ctx, row);
-    moderated ||= await moderatorRuled(ctx, row);
+  let [answered, moderated] = [
+    await othersAnswered(ctx, hazard),
+    await moderatorRuled(ctx, hazard),
+  ];
+  const itself = { answered, moderated };
+  for (const crossing of crossings) {
+    answered ||= await othersAnswered(ctx, crossing);
+    moderated ||= await moderatorRuled(ctx, crossing);
   }
   return {
     postedAt: hazard.createdAt,
-    offMap:
-      hazard.authorDeletedAt !== undefined ||
-      hazard.moderationStatus !== 'visible' ||
-      hazard.status !== 'active' ||
-      isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
-      (await ridgeGone(ctx, hazard)),
+    offMap: await isOffMap(ctx, hazard, now),
     answered,
     crossed: await othersCross(ctx, hazard),
     // Closed as well when it can't tell. Two that are only close are two hazards (D548).
@@ -157,6 +157,8 @@ async function reshapeFacts(
     moderated,
     crowded: more,
     crossings,
+    // Said of the crossing then, and never as an answer on the ridge, which nobody else has seen.
+    heldByCrossing: (['answered', 'moderated'] as const).filter((why) => !itself[why]),
   };
 }
 
@@ -172,7 +174,13 @@ const isAccidentSpot = (hazard: Doc<'hazards'>): boolean => hazard.wentThroughAt
 /** What a card says to a hazard's author about changing its drawing, and what the editor starts from. */
 export type ReshapeOffer =
   /** `spot`: it's where someone went through, so it's told and moved as one. */
-  | { open: false; why: ReshapeClosed; spot?: true }
+  | {
+      open: false;
+      why: ReshapeClosed;
+      spot?: true;
+      /** It was the crossing its author marked on it that was answered or ruled on, not this. */
+      onCrossing?: true;
+    }
   | {
       open: true;
       spot?: true;
@@ -203,7 +211,13 @@ export const offer = query({
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
     const spot = isAccidentSpot(hazard) ? { spot: true as const } : {};
-    if (why !== null) return { open: false, why, ...spot };
+    if (why !== null)
+      return {
+        open: false,
+        why,
+        ...spot,
+        ...(facts.heldByCrossing.includes(why) ? { onCrossing: true as const } : {}),
+      };
     // The one it's folded into, once it is: what the map shows for it.
     const ridge =
       hazard.crossesHazardId && (await resolveHazardSurvivor(ctx, hazard.crossesHazardId));
@@ -246,6 +260,21 @@ function bayStampAt(at: LatLng, bays: Bays) {
   return { subAreaId: bay?._id, subAreaName: bay?.name };
 }
 
+/**
+ * The drawing as it stood after the last move, or as it was posted: what a new one is told *moved* or
+ * *redrawn* by, beside the one it replaces. Edits that each keep half of the last could otherwise walk a
+ * crack onto ice it never covered and still say it was redrawn where it was.
+ */
+async function drawnAtLastMove(ctx: MutationCtx, hazard: Doc<'hazards'>): Promise<HazardShape> {
+  // At most a day's edits (`takeLimit`), and the first after the move ends it. None yet, and it's as it is.
+  const kept = await ctx.db
+    .query('contentRevisions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', hazard._id))
+    .filter((q) => q.gt(q.field('replacedAt'), hazard.movedAt ?? 0))
+    .first();
+  return drawnShapeOf(kept === null ? hazard : (kept.snapshot as HazardSnapshot));
+}
+
 /** Put a hazard's new drawing on its lake, keeping what it was. The one write an edit makes to a hazard. */
 async function redraw(
   ctx: MutationCtx,
@@ -255,6 +284,10 @@ async function redraw(
   bays: Bays,
   now: number,
 ): Promise<void> {
+  const drawing = drawnShapeOf(placed);
+  const moved =
+    movedPlace(drawnShapeOf(hazard), drawing) ||
+    movedPlace(await drawnAtLastMove(ctx, hazard), drawing);
   await recordRevision(
     ctx,
     { targetType: 'hazard', targetId: hazard._id, snapshot: hazardSnapshotOf(hazard) },
@@ -262,10 +295,6 @@ async function redraw(
     now,
   );
   const stamp = stampAfter(hazard, now);
-  const drawing = drawnShapeOf(placed);
-  const moved =
-    haversineMeters(middleOfDrawing(drawnShapeOf(hazard)), middleOfDrawing(drawing)) >=
-    SAME_PLACE_M;
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,
@@ -389,7 +418,15 @@ export const reshape = mutation({
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
     const spot = isAccidentSpot(hazard);
-    if (why !== null) throw refusal('reshape_closed', closedWords(why, spot));
+    if (why !== null)
+      throw refusal(
+        'reshape_closed',
+        closedWords(why, {
+          type: hazard.type,
+          spot,
+          onCrossing: facts.heldByCrossing.includes(why),
+        }),
+      );
     if (args.basedOn !== (hazard.reshapedAt ?? null))
       throw refusal('reshape_overtaken', RESHAPE_OVERTAKEN_WORDS);
     if (spot && !onlyCarried(drawnShapeOf(hazard), drawn))

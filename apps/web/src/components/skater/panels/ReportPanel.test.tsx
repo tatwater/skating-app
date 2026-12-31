@@ -124,6 +124,7 @@ function seed(over: Record<string, unknown> = {}) {
     clipped: true,
   });
   fakes.queries.set('comments:listByReport', []);
+  fakes.queries.set('hazardAnswers:inReport', []);
 }
 
 const renderPanel = ({ units = 'us' }: { units?: Units } = {}) =>
@@ -179,6 +180,29 @@ describe('ReportPanel', () => {
       'Pressure ridgeThe Narrows · Reported today',
       'Open water / leadThe Narrows · Reported today · Retired',
     ]);
+  });
+
+  it('lists a hazard it answered about, with what it said, linked to the hazard', async () => {
+    seed();
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('hazardAnswers:inReport', [
+      {
+        id: 'h5',
+        type: 'open_water',
+        placeLine: 'The Narrows',
+        firstReportedAt: Date.now(),
+        createdAt: Date.now(),
+        retired: false,
+        expired: false,
+        verdict: 'still_there',
+      },
+    ]);
+    renderPanel();
+    expect(await screen.findByText(/said it was still there/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open water / lead' })).toHaveAttribute(
+      'href',
+      '/hazard/h5',
+    );
   });
 
   it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
@@ -601,6 +625,12 @@ describe('ReportPanel', () => {
     };
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
     fakes.queries.set('accessAlerts:leftByReport', { count: 1, kept: 0 });
+    fakes.queries.set('hazardAnswers:inReport', [
+      { id: 'a1', type: 'open_water', verdict: 'still_there', firstReportedAt: Date.now() },
+      { id: 'a2', type: 'thin_ice', verdict: 'still_there', retired: true },
+      // Folded into the one it put up: that one's said to stay, and it isn't another.
+      { id: 'h1', type: 'open_water', verdict: 'still_there', firstReportedAt: Date.now() },
+    ]);
     fakes.queries.set('hazards:listForReport', [
       pin,
       { ...pin, id: 'h2', retired: true },
@@ -611,6 +641,10 @@ describe('ReportPanel', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    // The one that's off the map has no page to change an answer on.
+    expect(dialog).toHaveTextContent(
+      'You answered “Still here” about another hazard, and that answer stays. Change it on that hazard’s own page.',
+    );
     expect(dialog).toHaveTextContent('What you said about getting on stays on the lake’s page');
     // The three that are off the map already have nothing to stay on.
     expect(dialog).toHaveTextContent('The hazard from this report stays on the map');

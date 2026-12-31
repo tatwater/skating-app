@@ -65,6 +65,13 @@ describe('a report’s hazards', () => {
       { type: 'thin_ice', ...seen, mayTakeBack: false },
       { type: 'pressure_ridge', ...seen, mayTakeBack: false },
     ]);
+    // With what tells one from another of its kind: where its middle is, and how it was drawn.
+    for (const h of await listed(reader, reportId)) {
+      const row = await t.run((ctx) => ctx.db.get(h.id));
+      expect(h.geometryKind).toBe(row?.geometryKind);
+      expect(h.extentMeters).toBe(2 * (row?.radiusMeters ?? 0));
+      expect(h.coord.lat).toBeCloseTo(((row?.bbox.minLat ?? 0) + (row?.bbox.maxLat ?? 0)) / 2, 9);
+    }
     expect((await listed(author, reportId)).map((h) => h.mayTakeBack)).toEqual([true, true]);
   });
 

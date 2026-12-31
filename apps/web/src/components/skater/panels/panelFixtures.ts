@@ -95,7 +95,8 @@ export const REPORT_PAT: ReportPanelData = {
     {
       id: 'h1',
       label: 'Pressure ridge',
-      detail: 'The Narrows, by Shaker Bridge · Reported today',
+      detail: 'The Narrows, by Shaker Bridge · Reported today · A line about 1,200 ft long',
+      called: 'Pressure ridge · The Narrows, by Shaker Bridge',
     },
   ],
   iceTypes: ['Black ice', 'Snow ice'],

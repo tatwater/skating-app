@@ -7,14 +7,16 @@ import {
   BODY_FEATURE_TYPE_LABELS,
   type BodyFeatureType,
   isHazardVisibleByDefault,
+  type PlaceNamesNear,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { type MouseEvent as ReactMouseEvent, useState } from 'react';
+import { type MouseEvent as ReactMouseEvent, useMemo, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Skeleton } from '@/components/kit/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
+import { useUnits } from '@/lib/units';
 
 import { HazardRow } from './HazardRow';
 import {
@@ -22,6 +24,7 @@ import {
   hazardListCopy,
   hazardRowModel,
   ONLY_OLDER_MARKERS,
+  tellRowsApart,
 } from './lakeModel';
 
 export interface KnownFeature {
@@ -43,6 +46,7 @@ export interface KnownFeature {
 export function HazardListView({
   hazards,
   features,
+  landmarks,
   now,
   hrefFor,
   onOpen,
@@ -50,6 +54,8 @@ export function HazardListView({
 }: {
   hazards: readonly HazardRowInput[];
   features: readonly KnownFeature[];
+  /** The lake's named places, to say where each hazard is by. */
+  landmarks?: PlaceNamesNear['landmarks'];
   now: number;
   hrefFor: (id: string) => string;
   onOpen: (id: string, event: ReactMouseEvent<HTMLAnchorElement>) => void;
@@ -57,12 +63,18 @@ export function HazardListView({
   container?: HTMLElement | null;
 }) {
   const [showOlder, setShowOlder] = useState(false);
+  const units = useUnits();
+  // Every one of them, the older too: "the north one" is the same one with those showing or not.
+  const told = useMemo(
+    () => tellRowsApart(hazards, { landmarks }, units),
+    [hazards, landmarks, units],
+  );
   // A crossing in plain sight and its ridge behind a button would read as a way across nothing (D3).
   const crossed = new Set(
     hazards.filter((h) => isHazardVisibleByDefault(h.freshness)).map((h) => h.crossesHazardId),
   );
   const rows = hazards.map((h) => {
-    const row = hazardRowModel(h, now);
+    const row = hazardRowModel(h, now, told.get(h._id));
     return row.older && crossed.has(h._id) ? { ...row, older: false } : row;
   });
   const current = rows.filter((r) => !r.older);
@@ -186,11 +198,13 @@ export function HazardList({
   };
   const hazards = useQuery(api.hazards.listForBody, scope);
   const features = useQuery(api.bodyFeatures.listForBody, scope);
+  const landmarks = useQuery(api.landmarks.listForBody, { waterBodyId: scope.waterBodyId });
   if (hazards === undefined) return <HazardListSkeleton />;
   return (
     <HazardListView
       hazards={hazards as unknown as HazardRowInput[]}
       features={features ?? []}
+      landmarks={landmarks}
       now={Date.now()}
       hrefFor={hrefFor}
       onOpen={onOpen}

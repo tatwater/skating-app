@@ -413,6 +413,7 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     d = applyMapClick(d, LAKE[1] as LatLng, POLY);
     d = applyMapClick(d, LAKE[1] as LatLng, POLY);
     expect(d.shore?.refusal).toBe('degenerate_arc');
+    expect(whereLine(d)).toBe('Both ends are picked.');
     expect(shapeOf(d)).toBeNull();
     expect(sizeCopy(d)?.question).toBe('How far out from shore?');
     const narrowed = resize(d, -1, POLY);
@@ -499,6 +500,8 @@ describe('the screen’s order', () => {
     const placed = applyMapClick(d, at(43.627, -72.147), POLY);
     expect(stepOf(placed)).toBe('details');
     expect(stepOf({ ...placed, nearbyHazardId: 'h1' })).toBe('confirm');
+    // Another kind for the same spot: it's on the map already.
+    expect(postBlocker(clearType(placed))).toBe('Pick what you saw');
   });
 
   it('copy for nothing placed', () => {

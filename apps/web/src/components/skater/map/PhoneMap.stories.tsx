@@ -51,6 +51,8 @@ function PhoneMap({ at }: { at?: { x: number; y: number } }) {
         y: y * (pane.current?.clientHeight ?? 0),
       }),
       getContainer: () => must(pane.current),
+      getZoom: () => 0,
+      getMaxZoom: () => 12,
       // The screen's own resize is this map's.
       on: (event: string, heard: () => void) => {
         if (event === 'resize') window.addEventListener('resize', heard);
@@ -227,6 +229,8 @@ function CrowdedMap() {
     () => ({
       project: ([x, y]: [number, number]) => ({ x, y }),
       getContainer: () => must(pane),
+      getZoom: () => 0,
+      getMaxZoom: () => 12,
       on: () => undefined,
       off: () => undefined,
     }),

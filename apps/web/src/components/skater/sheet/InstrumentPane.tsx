@@ -1,7 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
   dayStartOf,
-  isPassageMarker,
   type LatLng,
   reportEndMs,
   type SheetReport,
@@ -29,7 +28,7 @@ import { INSTRUMENT_BOX } from './InstrumentDock';
 import { HEAD_ROOM_PX, InstrumentHead, questionRoomPx } from './InstrumentHead';
 import { InstrumentMap } from './InstrumentMap';
 import { frameRing, InstrumentOverlay } from './InstrumentOverlay';
-import { type InstrumentInput, middleOf } from './instrumentFeatures';
+import { type InstrumentInput, instrumentHazards, middleOf } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
@@ -178,23 +177,17 @@ export function InstrumentPane({
       ...(putInId !== undefined || parkingAreaId !== undefined
         ? { chosenPinId: putInId ?? parkingAreaId }
         : {}),
-      hazards: asking
-        ? []
-        : (body?.hazards ?? []).map((h) => ({
-            id: h.id,
-            bbox: h.bbox,
-            passage: isPassageMarker(h.type),
-            ...(h.healing ? { healing: true } : {}),
-          })),
+      // Whatever's being asked: they may be about to mark one that's up already.
+      hazards: instrumentHazards(body?.hazards),
       photos,
       ...(track !== undefined ? { track } : {}),
       ...(body?.places ? { places: body.places } : {}),
-      ...(body?.hazardShapes && !asking ? { hazardShapes: body.hazardShapes } : {}),
+      ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(point !== undefined ? { point } : {}),
       // While a question has the map, only its own answer is on it.
       ...(mode === null ? { spots } : {}),
     };
-  }, [body, bay, sheet, mode, asking, report.photos, track, units]);
+  }, [body, bay, sheet, mode, report.photos, track, units]);
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
   const onPick = (coord: LatLng) => {
@@ -217,7 +210,7 @@ export function InstrumentPane({
   const question =
     mode?.kind === 'where'
       ? {
-          t: `Where is the ${mode.label.toLowerCase()}?`,
+          t: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
           s: 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map',
         }
       : mode?.kind === 'place'

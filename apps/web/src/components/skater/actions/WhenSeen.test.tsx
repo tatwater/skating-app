@@ -122,7 +122,7 @@ describe('When did you see it?', () => {
     expect(seen.answer).toEqual({ at: on(16, 15, 15), exact: true });
     expect(time).toBeValid();
     expect(line()).toBe(
-      'That’s a few minutes from now, so it goes up as seen just now. Change it if you saw it sooner.',
+      'That’s a little ahead of the clock, so it goes up as seen just now. Change it if you saw it sooner.',
     );
     fireEvent.change(time, { target: { value: '15:16' } });
     expect(line()).toBe(NOT_SEEN_YET_WORDS);
