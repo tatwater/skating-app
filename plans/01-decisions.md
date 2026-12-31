@@ -16090,6 +16090,27 @@ them are told apart by their acres alone.
 
 **Related:** D3, D60, D266, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.24.
 
+## D574 — A county typed with a lake's name finds it, and a county alone finds nothing (B03; extends D573)
+
+**Decided 2026-12-31 (founder: fix it now; the rules are the builder's).** A lake in three or more towns says its
+county in a search row (D573), and typing that county found nothing: the search read towns and states only.
+
+- **A county is a place beside a name.** "Long Pond Kennebec", "Kennebec County Long Pond" and "long pond kennebec me"
+  each list the Long Ponds of Kennebec County and no other. The word "county" may be typed or left off.
+- **A county alone is no search**, as a state alone isn't. It holds hundreds of lakes, and a search reads a fixed
+  number of rows, so the few it showed would be no fair answer.
+- **A town comes first.** Among equal matches on the name, a lake in the town typed leads one that is only in the
+  county typed: "Long Pond Oxford" is the pond in the town of Oxford, then the ponds of Oxford County.
+- **The counties have a text and a search index of their own** on the library row, apart from the towns'. Many
+  counties share a name with towns elsewhere, and a town typed must go on finding its own lakes (B03 §8.23).
+- **A lake whose counties aren't on file is never hidden by a county typed.** It stays under the proven ones, as a lake
+  whose towns aren't known does under a town.
+
+**Cost:** one more read, of at most 32 library rows, on a search of more than one word. A third search index on
+`bodyLibraryRows`. The rows are rebuilt to carry their counties: one run on dev, the nightly repair on production.
+
+**Related:** D60, D266, D573, [`phase-B03`](./phases/B03-skater-web.md) §8.24.
+
 ## D600 — A report's map keeps hold of its lake (B03; amends D535)
 
 **Decided (2026-12-31, on the founder's look at the sheet; the numbers are the builder's):** the map a report, a hazard

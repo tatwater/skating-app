@@ -8663,8 +8663,9 @@ function otherNames(name: string, names: readonly string[]): string[] {
  *
  * What fills the page, and in what order, is `rankLakes`' call. Documents read at most, for a page of
  * `max`: `4 * max` bodies, `ACTIVE_NAME_ROWS` library rows found by name, and by place as many again or
- * three times `PLACE_PART_ROWS`, the `max` bodies they name, `SURVIVOR_READS`, and `4 * max` bays with a
- * parent each; with `towns`, one more a hit.
+ * three times `PLACE_PART_ROWS`, `PLACE_PART_ROWS` more by county where more than a word was typed, the
+ * `max` bodies they name, `SURVIVOR_READS`, and `4 * max` bays with a parent each; with `towns`, one
+ * more a hit.
  */
 export async function searchByNameImpl(
   ctx: QueryCtx,
@@ -8691,7 +8692,7 @@ export async function searchByNameImpl(
     // Collected apart and given a share of the page by `rankLakes`: appended after the bodies, a
     // bay was dropped whenever they filled it.
     const subAreaHits = bodiesOnly ? [] : await searchSubAreas(ctx, term, max);
-    const { bodies: active, townsOf: townsFound } = await activeBodiesNamed(ctx, term, max, raw);
+    const { bodies: active, places } = await activeBodiesNamed(ctx, term, max, raw);
 
     const results: SearchHit[] = [];
     const shown = new Map<string, SearchHit>();
@@ -8756,10 +8757,10 @@ export async function searchByNameImpl(
     }
 
     const page = rankLakes(
-      [...results, ...subAreaHits].map((hit) => candidateOf(hit, townsFound)),
+      [...results, ...subAreaHits].map((hit) => candidateOf(hit, places)),
       term,
       max,
-    ).map((hit) => withMatchedAlias(hit, term, townsFound));
+    ).map((hit) => withMatchedAlias(hit, term, places));
     if (!towns) return page;
     return Promise.all(
       page.map(async (hit) => ({ ...hit, ...(await placeNamesFor(ctx, hit.waterBodyId)) })),
@@ -8778,13 +8779,16 @@ export async function searchByNameImpl(
  * in New London, or the lakes of a town typed alone. Where a part of what's typed may be the town, that
  * part is asked for by itself too, so a lake is reached past dozens of its name (`placeAsks`). The towns
  * they carry go back, since they are what the ranking reads a typed place against.
+ *
+ * Past one word they are asked by name and county too ("Long Pond Kennebec"), from a text of their own:
+ * a county is a place beside a name, and never a search by itself. The counties go back with the towns.
  */
 async function activeBodiesNamed(
   ctx: QueryCtx,
   term: string,
   max: number,
   held: readonly Doc<'waterBodies'>[],
-): Promise<{ bodies: Doc<'waterBodies'>[]; townsOf: TownsFound }> {
+): Promise<{ bodies: Doc<'waterBodies'>[]; places: PlacesFound }> {
   const byPlace = (text: string, rows: number) =>
     ctx.db
       .query('bodyLibraryRows')
@@ -8792,6 +8796,14 @@ async function activeBodiesNamed(
         s.search('placeText', text).eq('scope', SCOPE_ALL).eq('lane', 'active'),
       )
       .take(rows);
+  const byCounty = /\S\s+\S/.test(term)
+    ? ctx.db
+        .query('bodyLibraryRows')
+        .withSearchIndex('search_county', (s) =>
+          s.search('countyText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+        )
+        .take(PLACE_PART_ROWS)
+    : [];
   const parts = placeAsks(term);
   const [named, ...placed] = await Promise.all([
     ctx.db
@@ -8802,6 +8814,7 @@ async function activeBodiesNamed(
       .take(ACTIVE_NAME_ROWS),
     byPlace(term, parts.length > 0 ? PLACE_PART_ROWS : ACTIVE_NAME_ROWS),
     ...parts.map((part) => byPlace(part, PLACE_PART_ROWS)),
+    byCounty,
   ]);
   const byName = new Set(named.map((row) => row._id));
   const rows = [...new Map([...named, ...placed.flat()].map((row) => [row._id, row])).values()];
@@ -8811,6 +8824,7 @@ async function activeBodiesNamed(
       names: [row.name, ...row.aliases],
       states: row.states,
       ...townsOn(row.towns),
+      ...countiesOn(row.counties),
       areaSqM: row.areaSqM,
       placeOnly: !byName.has(row._id),
     })),
@@ -8823,11 +8837,19 @@ async function activeBodiesNamed(
     const body = byId.get(row.waterBodyId) ?? (await ctx.db.get(row.waterBodyId));
     if (body) out.push(body);
   }
-  return { bodies: out, townsOf: new Map(rows.map((r) => [r.waterBodyId, r.towns] as const)) };
+  return {
+    bodies: out,
+    places: new Map(
+      rows.map((r) => [r.waterBodyId, { towns: r.towns, counties: r.counties }] as const),
+    ),
+  };
 }
 
-/** The towns on each library row a search read: a lake not here had no row read. */
-type TownsFound = ReadonlyMap<Id<'waterBodies'>, readonly string[] | undefined>;
+/** The towns and counties on each library row a search read: a lake not here had no row read. */
+type PlacesFound = ReadonlyMap<
+  Id<'waterBodies'>,
+  { towns: readonly string[] | undefined; counties: readonly string[] | undefined }
+>;
 
 /**
  * A row's towns, and whether they are the answer. A row from before it carried them has none, and one
@@ -8838,24 +8860,38 @@ function townsOn(towns: readonly string[] | undefined) {
 }
 
 /**
- * Where a hit is, as the ranking reads it. A bay's lake may lie in towns the bay doesn't touch, so its
- * lake's aren't read as its own; a dormant lake's aren't looked up here. An active lake whose row wasn't
- * among those read is taken to be somewhere else: the reads for the town didn't find it.
+ * A row's counties, and whether they are the answer. A row from before it carried them has none, and
+ * neither has a lake whose county isn't on file: neither says the lake is in no county that's typed.
  */
-function whereOf(hit: SearchHit, townsOf: TownsFound) {
-  if (hit.kind === 'subArea') return { states: hit.states, ...townsOn(undefined) };
-  const read = townsOf.has(hit.waterBodyId) || hit.inactive === true;
+function countiesOn(counties: readonly string[] | undefined) {
   return {
-    states: hit.states,
-    ...(read ? townsOn(townsOf.get(hit.waterBodyId)) : { towns: [], townsKnown: true }),
+    counties: counties ?? [],
+    countiesKnown: counties !== undefined && counties.length > 0,
   };
 }
 
-function candidateOf(hit: SearchHit, townsOf: TownsFound): LakeCandidate<SearchHit> {
+/**
+ * Where a hit is, as the ranking reads it. A bay's lake may lie in towns the bay doesn't touch, so its
+ * lake's aren't read as its own; a dormant lake's aren't looked up here. An active lake whose row wasn't
+ * among those read is taken to be somewhere else: the reads for the town and the county didn't find it.
+ */
+function whereOf(hit: SearchHit, places: PlacesFound) {
+  if (hit.kind === 'subArea') {
+    return { states: hit.states, ...townsOn(undefined), ...countiesOn(undefined) };
+  }
+  const read = places.has(hit.waterBodyId) || hit.inactive === true;
+  if (!read) {
+    return { states: hit.states, towns: [], townsKnown: true, counties: [], countiesKnown: true };
+  }
+  const found = places.get(hit.waterBodyId);
+  return { states: hit.states, ...townsOn(found?.towns), ...countiesOn(found?.counties) };
+}
+
+function candidateOf(hit: SearchHit, places: PlacesFound): LakeCandidate<SearchHit> {
   return {
     hit,
     names: [hit.name, ...(hit.aliases ?? [])],
-    ...whereOf(hit, townsOf),
+    ...whereOf(hit, places),
     areaSqM: hit.surfaceAreaSqM,
     inactive: hit.inactive ?? false,
     bay: hit.kind === 'subArea',
@@ -8863,8 +8899,8 @@ function candidateOf(hit: SearchHit, townsOf: TownsFound): LakeCandidate<SearchH
 }
 
 /** The hit, saying which of its other names matched when its shown one doesn't: additive. */
-function withMatchedAlias(hit: SearchHit, term: string, townsOf: TownsFound): SearchHit {
-  const alias = matchedAliasOf([hit.name, ...(hit.aliases ?? [])], whereOf(hit, townsOf), term);
+function withMatchedAlias(hit: SearchHit, term: string, places: PlacesFound): SearchHit {
+  const alias = matchedAliasOf([hit.name, ...(hit.aliases ?? [])], whereOf(hit, places), term);
   return alias === undefined ? hit : { ...hit, matchedAlias: alias };
 }
 

@@ -571,8 +571,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   three or more towns now reads "Oxford County, ME", but the search reads towns and states and not counties (the
   library row's `placeText`, `rankLakes`). "long pond kennebec" narrows nothing; "long pond oxford" shows a pond in the
   town of Oxford and leaves out one whose row reads "Oxford County, ME", and many of Maine's counties share a name with
-  a town. *Not yet planned*: the library rows would carry each lake's counties (a widen and a rebuild) and the ranking
-  would read them.
+  a town. *Built 2026-12-31 (D574, B03 §8.24)*: typed beside a name, with a text and an index of its own on the
+  library rows, and a town of the name first.
 - **2026-12-30 · found by** the same review — **the report sheet's search says no size**, so two lakes of one name in
   one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Not yet planned.*
 - **2026-12-31 · the founder's idea** — **on the phone, a hazard could start with a photo** rather than with its kind:
