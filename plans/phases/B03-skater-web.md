@@ -2348,6 +2348,24 @@ With the first alone, and 5%, about one shoreline in 2,000 was still missed, whi
 fail, and core's run names the files still going (`docs/deployment-and-release.md`, *What CI runs*). A second property,
 in `hazardReshape.test.ts`, passed in 15 to 19 of its 20 seconds and failed CI four times that day; #379 fixed it.
 
+### 8.31 What you found getting on, in your own words (2026-12-31)
+
+A tester wanted to say something about access that none of the choices said. On the sheet the line for the next skater
+came only with a chip, so with no chip that fit there was no line. D617 is what changed, and why.
+
+**How it's built.** A line with no chip is filed as `other_condition`, one more `ACCESS_CONDITION_REASONS` value, so it
+runs out, is answered, moves with the report's day and is taken off in *Edit* as the others are. It's never a chip: the
+sheet and the prose reader offer `ACCESS_CONDITION_CHOICES`, which leaves it out, and *Edit* opens on the line alone. A
+chip picked later takes the line over. A launch or lot un-picked says the line won't go up; picked again, it's back.
+
+**The phone's *Something else*** opens a line to write, since the server refuses one with none. A phone app from before
+this gets that refusal and shows nothing, so its *Access problem* button does nothing until it's updated.
+
+**The schema** has one new value in a union, and nothing stored is rewritten. The server ships before the web.
+
+**What it left.** Somewhere on the shore the lake's launches don't name (*Somewhere else*) still has no chips and no
+line: an alert needs a launch or a lot to be about.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

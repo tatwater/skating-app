@@ -38,12 +38,14 @@
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
   ACCESS_ALERT_TTL_MS,
+  ACCESS_NOTE_NEEDED,
   type AccessAlertKind,
   type AccessAlertVote,
   type AccessConditionReason,
   accessAlertExpiryFor,
   accessAlertIsLive,
   accessAlertKindOf,
+  accessReasonNeedsNote,
   alertRetractionByAuthor,
   currentSeason,
   deriveAccessAlertLifecycle,
@@ -246,6 +248,8 @@ export const create = mutation({
     }
 
     const note = args.note?.trim().slice(0, ACCESS_ALERT_NOTE_MAX_CHARS) || undefined;
+    if (note === undefined && accessReasonNeedsNote(args.reason))
+      throw new ConvexError(ACCESS_NOTE_NEEDED);
     // Clamped rather than trusted: a future timestamp is device skew, or a client trying to freeze an
     // alert as permanently fresh.
     const at = Math.min(args.observedAt ?? now, now);

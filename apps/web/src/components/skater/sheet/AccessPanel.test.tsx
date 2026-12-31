@@ -1,5 +1,7 @@
 import {
   ACCESS_LINE_MAX_CHARS,
+  ACCESS_LINE_NEEDS_PLACE,
+  accessConditionFilings,
   emptySheet,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_NOTE,
@@ -320,13 +322,33 @@ describe('the conditions (§7.2 / D197)', () => {
     expect(screen.getByRole('button', { name: 'Plank needed' })).toBeInTheDocument();
   });
 
-  it('the one-line note appears only once a condition is chosen', () => {
-    renderPanel();
-    openPutIn();
-    fireEvent.click(screen.getByRole('button', { name: 'State launch' }));
+  it('the line is there with a place chosen and nothing else, and says so if the place goes (D617)', () => {
+    const { get } = renderPanel();
     expect(screen.queryByLabelText(/what you found at the launch/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Plank needed' }));
-    expect(screen.getByLabelText(/what you found at the launch/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    // The line has no chip: it is one of the things to find there in no list.
+    expect(screen.queryByRole('button', { name: 'Worth knowing' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/what you found at the launch/i), {
+      target: { value: 'Park on the left.' },
+    });
+    expect(accessConditionFilings(get().sheet)).toMatchObject([
+      { parkingAreaId: 'lot-1', reason: 'other_condition', note: 'Park on the left.' },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.getByText(ACCESS_LINE_NEEDS_PLACE)).toBeInTheDocument();
+    // Picked again, it's as they left it.
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.getByLabelText(/what you found at the launch/i)).toHaveValue('Park on the left.');
+  });
+
+  it('a line by itself that a save would take off is said before the save', () => {
+    renderPanel({ editing: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    fireEvent.change(screen.getByLabelText(/what you found at the launch/i), {
+      target: { value: 'Park on the left.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.getByText(/saving takes the line you wrote off this report/)).toBeInTheDocument();
   });
 
   it('the line keeps every word, says what room is left, and says when it’s past it', () => {

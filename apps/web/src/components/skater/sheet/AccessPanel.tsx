@@ -1,10 +1,11 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
-  ACCESS_CONDITION_REASONS,
+  ACCESS_CONDITION_CHOICES,
   ACCESS_LINE_MAX_CHARS,
+  ACCESS_LINE_NEEDS_PLACE,
   ACCESS_REASON_LABELS,
-  type AccessConditionReason,
+  type AccessConditionChoice,
   type LatLng,
   roomLeft,
   SHOW_PUT_IN_LABEL,
@@ -51,7 +52,8 @@ import { useBayBehind } from './useBayBehind';
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note. Never blockers: the chips here say what to bring, not that the launch is closed.
+ * one-line note, which is enough by itself when no chip fits (D617). Never blockers: what is said here
+ * is what to bring or expect, not that the launch is closed.
  * The lot itself goes on the report either way: nobody has to say it was clear for it to be kept.
  *
  * **On a phone** there is no lake beside the questions: *Choose on the map* opens it over the sheet
@@ -165,6 +167,7 @@ export function AccessPanel({
   );
   const filedFound = filed ? accessFound(filed) : [];
   const conditions = selectedValues(sheet, 'accessConditions');
+  const line = Boolean(sheet.scalars.accessNote?.trim());
   const target = putInId !== undefined || parkingAreaId !== undefined;
   const chosenPin = body?.putIns.find((p) => p.id === putInId);
   const chosenName =
@@ -299,7 +302,7 @@ export function AccessPanel({
         ) : target ? (
           <>
             <div className="flex flex-wrap gap-1.5">
-              {ACCESS_CONDITION_REASONS.map((reason) => {
+              {ACCESS_CONDITION_CHOICES.map((reason) => {
                 const selected = conditions.includes(reason);
                 return (
                   <SheetChip
@@ -314,7 +317,7 @@ export function AccessPanel({
                               type: 'select',
                               field: 'accessConditions',
                               key: reason,
-                              value: reason as AccessConditionReason,
+                              value: reason as AccessConditionChoice,
                             },
                       )
                     }
@@ -322,21 +325,21 @@ export function AccessPanel({
                 );
               })}
             </div>
-            {conditions.length > 0 ? (
-              <NextSkaterLine
-                value={sheet.scalars.accessNote ?? ''}
-                onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
-              />
-            ) : null}
+            <NextSkaterLine
+              value={sheet.scalars.accessNote ?? ''}
+              onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
+            />
             {editing ? (
               <SheetHint>What you change here changes on the lake’s page too.</SheetHint>
             ) : null}
           </>
         ) : (
           <SheetHint>
-            {editing && conditions.length > 0
-              ? `Nothing says where you got on or parked, so saving takes ${found(conditions)} off this report. Pick your put-in or lot to keep it.`
-              : 'Pick your put-in or lot to say what you found there.'}
+            {editing && (conditions.length > 0 || line)
+              ? `Nothing says where you got on or parked, so saving takes ${conditions.length > 0 ? found(conditions) : 'the line you wrote'} off this report. Pick your put-in or lot to keep it.`
+              : line
+                ? ACCESS_LINE_NEEDS_PLACE
+                : 'Pick your put-in or lot to say what you found there.'}
           </SheetHint>
         )}
       </div>
@@ -366,13 +369,13 @@ export function AccessPanel({
 const spotKey = (at: LatLng | undefined) => (at === undefined ? '' : `${at.lat},${at.lng}`);
 
 /** The conditions they picked, in a sentence: "icy lot and plank needed". */
-const found = (conditions: readonly AccessConditionReason[]) =>
+const found = (conditions: readonly AccessConditionChoice[]) =>
   new Intl.ListFormat('en-US').format(
     conditions.map((reason) => ACCESS_REASON_LABELS[reason].toLowerCase()),
   );
 
 /**
- * The line that goes with what they found. Nothing typed or pasted is ever cut: the room left is said as
+ * The line that goes with what they found, or says all of it. Nothing typed or pasted is ever cut: the room left is said as
  * it runs out, and past it the line stays whole, says by how much, and holds the *Post*.
  */
 function NextSkaterLine({ value, onChange }: { value: string; onChange: (value: string) => void }) {

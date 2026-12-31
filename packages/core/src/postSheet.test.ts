@@ -1617,6 +1617,35 @@ describe('what was found getting on, in an edit (D538)', () => {
     ).toEqual({ conditions: [] });
   });
 
+  it('a line with no condition opens as the line alone, and is changed or taken off like one (D617)', () => {
+    const post = opened({ conditions: ['other_condition'], note: 'Park on the left.' });
+    const [report] = post.reports;
+    expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([]);
+    expect(report?.sheet.scalars.accessNote).toBe('Park on the left.');
+    expect(editedAccess(post)).toBeUndefined();
+    const say = (value: string) => ({
+      type: 'setScalar' as const,
+      key: 'accessNote' as const,
+      value,
+    });
+    expect(editedAccess(change(post, say('Park on the road.')))).toEqual({
+      conditions: ['other_condition'],
+      note: 'Park on the road.',
+    });
+    expect(editedAccess(change(post, say('')))).toEqual({ conditions: [] });
+    // A condition picked beside it takes the line over.
+    expect(
+      editedAccess(
+        change(post, {
+          type: 'select',
+          field: 'accessConditions',
+          key: 'walk_in',
+          value: 'walk_in',
+        }),
+      ),
+    ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.' });
+  });
+
   it('is never sent by an edit that couldn’t read it, or by a new report', () => {
     const plank = {
       type: 'select' as const,
@@ -1658,8 +1687,20 @@ describe('what was found getting on, in an edit (D538)', () => {
     expect(postRefusals({ ...edit, mode: { kind: 'create' } }, NOW)[0]?.sections).toEqual([
       'access',
     ]);
-    // It goes with a condition: with none picked it isn't sent, so it holds nothing.
-    expect(postRefusals(change(opened({ conditions: [] }), line), NOW)).toEqual([]);
+    // With no condition picked it goes up by itself, so it's held to the same.
+    const alone = change(opened({ conditions: [] }), line);
+    expect(postRefusals(alone, NOW)[0]?.message).toBe(ACCESS_LINE_TOO_LONG);
+    // About nowhere, it isn't sent, so it holds nothing.
+    expect(
+      postRefusals(
+        change(
+          alone,
+          { type: 'setScalar', key: 'putInId', value: undefined },
+          { type: 'setScalar', key: 'parkingAreaId', value: undefined },
+        ),
+        NOW,
+      ),
+    ).toEqual([]);
     expect(postRefusals(change(edit, { ...line, value: ` ${long.slice(1)} ` }), NOW)).toEqual([]);
   });
 });

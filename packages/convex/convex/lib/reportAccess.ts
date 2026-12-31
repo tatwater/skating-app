@@ -7,10 +7,12 @@
 
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
+  ACCESS_NOTE_NEEDED,
   type AccessAlertVote,
   type AccessConditionReason,
   accessAlertExpiryFor,
   accessConditionTarget,
+  accessReasonNeedsNote,
   deriveAccessAlertLifecycle,
   isAccessCondition,
   isMinor,
@@ -174,6 +176,8 @@ export async function followReportAccess(
   const note = access.note?.trim() || undefined;
   const tooLong = tooLongMessage('The line for the next skater', note, ACCESS_ALERT_NOTE_MAX_CHARS);
   if (tooLong !== null) throw new ConvexError(tooLong);
+  if (note === undefined && access.conditions.some(accessReasonNeedsNote))
+    throw new ConvexError(ACCESS_NOTE_NEEDED);
 
   const sameNote = note === accessNoteOf(standing);
   const wanted = new Map(

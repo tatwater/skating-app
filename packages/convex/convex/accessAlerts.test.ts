@@ -9,6 +9,7 @@
 import {
   ACCESS_ALERT_STATUSES,
   ACCESS_ALERT_TTL_MS,
+  ACCESS_NOTE_NEEDED,
   partOfDay,
   seasonEndMs,
   seasonOf,
@@ -193,6 +194,30 @@ describe('accessAlerts.create', () => {
         reportId,
       }),
     ).rejects.toThrow(/Not your report/);
+  });
+
+  test('one that says nothing by itself is refused without its note (D617)', async () => {
+    const { t, waterBodyId, putInId, author } = await setup();
+    const say = (reason: 'other' | 'other_condition' | 'gate_locked', note?: string) =>
+      author.as.mutation(api.accessAlerts.create, {
+        targetType: 'put_in',
+        putInId,
+        reason,
+        ...(note !== undefined ? { note } : {}),
+      });
+    await expect(say('other')).rejects.toThrow(ACCESS_NOTE_NEEDED);
+    await expect(say('other', '  ')).rejects.toThrow(ACCESS_NOTE_NEEDED);
+    await expect(say('other_condition')).rejects.toThrow(ACCESS_NOTE_NEEDED);
+    expect(await t.run((ctx) => ctx.db.query('accessAlerts').collect())).toEqual([]);
+
+    // Where to park is no reason to send anybody to another launch; a problem is.
+    await say('other_condition', ' Park on the left. ');
+    const noted = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(noted.alerts).toMatchObject([{ reason: 'other_condition', note: 'Park on the left.' }]);
+    expect(noted.blockedIds).toEqual([]);
+    await say('other', 'A tree is down across the ramp.');
+    const blocked = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(blocked.blockedIds).toEqual([putInId]);
   });
 
   test('minors are read-only here, as everywhere else that moves public content', async () => {
@@ -1935,6 +1960,21 @@ describe('what a report found at its lot (D197)', () => {
         status: 'active',
         createdAt: NOW - DAY_MS,
       });
+    });
+
+    test('a line by itself goes up, is reworded, and comes off with the line (D617)', async () => {
+      const { putInId, edit, rows, seeded } = await editable();
+      const conditions = ['other_condition' as const];
+      await expect(edit({ access: { conditions } })).rejects.toThrow(ACCESS_NOTE_NEEDED);
+      await edit({ access: { conditions, note: 'Park on the left.' } });
+      expect(await seeded()).toEqual({ conditions, note: 'Park on the left.' });
+      await edit({ access: { conditions, note: 'Park on the road.' } });
+      expect(await rows()).toMatchObject([
+        { putInId, kind: 'condition', note: 'Park on the road.', status: 'active' },
+      ]);
+      await edit({ access: { conditions: [] } });
+      expect(await rows()).toMatchObject([{ status: 'retracted' }]);
+      expect(await seeded()).toEqual({ conditions: [] });
     });
 
     test('refuses a line past the limit, a place since hidden, and someone under 18, whole', async () => {

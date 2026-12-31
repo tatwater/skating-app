@@ -5,8 +5,11 @@ import {
   ACCESS_ALERT_RESOLVE_VOTES,
   ACCESS_ALERT_STATUSES,
   ACCESS_ALERT_TTL_MS,
+  ACCESS_CONDITION_CHOICES,
   ACCESS_CONDITION_REASONS,
   ACCESS_FINDING_CLASSES,
+  ACCESS_PROBLEM_CHOICE_LABELS,
+  ACCESS_REASON_LABELS,
   ACCESS_REASONS,
   type AccessAlertRecord,
   type AccessAlertVote,
@@ -15,9 +18,12 @@ import {
   accessAlertIsLive,
   accessAlertKindOf,
   accessAlertVoteControls,
+  accessConditionTarget,
   accessFindingClass,
+  accessReasonNeedsNote,
   deriveAccessAlertLifecycle,
   isAccessCondition,
+  isAccessConditionChoice,
 } from './accessAlert';
 import { seasonEndMs, seasonOf } from './season';
 
@@ -294,6 +300,44 @@ describe('deriveAccessAlertLifecycle, under any votes', () => {
   });
 });
 
+describe('what somebody writes in their own words (D617)', () => {
+  test('has a reason of its own among the conditions, with no chip', () => {
+    expect(ACCESS_CONDITION_REASONS).toContain('other_condition');
+    expect(ACCESS_CONDITION_CHOICES).toEqual(
+      ACCESS_CONDITION_REASONS.filter((r) => r !== 'other_condition'),
+    );
+    expect(isAccessConditionChoice('other_condition')).toBe(false);
+    expect(isAccessConditionChoice('gate_locked')).toBe(false);
+    for (const reason of ACCESS_CONDITION_CHOICES)
+      expect(isAccessConditionChoice(reason)).toBe(true);
+  });
+
+  test('needs the note only where the reason says nothing by itself', () => {
+    expect(ACCESS_REASONS.filter(accessReasonNeedsNote)).toEqual(['other', 'other_condition']);
+  });
+
+  test('is a plain note that never says blocked, and is about the put-in when there is one', () => {
+    expect(accessFindingClass('other_condition')).toBe('note');
+    expect(accessAlertAnswers('other_condition').holds).toBe('Still true');
+    expect(accessConditionTarget('other_condition', { putInId: 'p', parkingAreaId: 'l' })).toEqual({
+      targetType: 'put_in',
+      putInId: 'p',
+    });
+    expect(accessConditionTarget('other_condition', { parkingAreaId: 'l' })).toEqual({
+      targetType: 'parking_area',
+      parkingAreaId: 'l',
+    });
+  });
+
+  test('is “Something else” where it’s picked and “Access problem” where it’s posted', () => {
+    for (const reason of ACCESS_ALERT_REASONS)
+      expect(ACCESS_PROBLEM_CHOICE_LABELS[reason]).toBe(
+        reason === 'other' ? 'Something else' : ACCESS_REASON_LABELS[reason],
+      );
+    expect(ACCESS_REASON_LABELS.other).toBe('Access problem');
+  });
+});
+
 describe('ACCESS_CONDITION_REASONS (D197)', () => {
   test('is disjoint from the blocker reasons — a condition never demotes a launch', () => {
     for (const reason of ACCESS_CONDITION_REASONS) {
@@ -325,7 +369,7 @@ describe('accessFindingClass (D609)', () => {
 
   test('reads how you get there as a note, and what to slow down for as a caution', () => {
     const of = (kind: string) => ACCESS_REASONS.filter((r) => accessFindingClass(r) === kind);
-    expect(of('note')).toEqual(['walk_in', 'plowed_trail']);
+    expect(of('note')).toEqual(['walk_in', 'plowed_trail', 'other_condition']);
     expect(of('caution')).toEqual(['icy_lot', 'plank_needed']);
     expect(ACCESS_REASONS.filter((r) => ACCESS_CONDITION_REASONS.includes(r as never))).toEqual(
       expect.arrayContaining([...of('note'), ...of('caution')]),

@@ -8,9 +8,10 @@ import {
 } from '@fortawesome/sharp-light-svg-icons';
 import {
   ACCESS_ALERT_REASONS,
-  ACCESS_REASON_LABELS,
+  ACCESS_PROBLEM_CHOICE_LABELS,
   type AccessAlertReason,
   accessAlertVoteControls,
+  accessReasonNeedsNote,
   describePostedAccess,
   describePostedAccessNow,
   MAX_ACCESS_PHOTOS,
@@ -468,7 +469,8 @@ export function DirectionsLink({
 
 /**
  * The quick path for an access problem: a popover from the card's corner button, to the right of
- * it (over the map). The reasons are the blocking kinds — core's `ACCESS_ALERT_REASONS`.
+ * it (over the map). The reasons are the blocking kinds — core's `ACCESS_ALERT_REASONS`. None is picked
+ * for them, so a note alone never posts "Not plowed", and *Something else* asks for the note (D617).
  */
 export function AccessProblemPopover({
   putInName,
@@ -481,20 +483,22 @@ export function AccessProblemPopover({
   defaultOpen?: boolean;
 } & Container) {
   const [open, setOpen] = useState(defaultOpen);
-  const [reason, setReason] = useState<AccessAlertReason>('not_plowed');
+  const [reason, setReason] = useState<AccessAlertReason | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const noteId = useId();
-  const items = Object.fromEntries(ACCESS_ALERT_REASONS.map((r) => [r, ACCESS_REASON_LABELS[r]]));
+  const items = ACCESS_PROBLEM_CHOICE_LABELS;
+  const noteNeeded = reason !== null && accessReasonNeedsNote(reason);
 
   const post = () => {
-    if (!onPost) return;
+    if (!onPost || reason === null) return;
     setBusy(true);
     setError(null);
     onPost(reason, note.trim() || undefined)
       .then(() => {
         setOpen(false);
+        setReason(null);
         setNote('');
       })
       .catch(() => setError('Could not send that. Try again.'))
@@ -548,12 +552,12 @@ export function AccessProblemPopover({
               onValueChange={(v) => v && setReason(v as AccessAlertReason)}
             >
               <SelectTrigger aria-label="What’s the problem?" data-attr="access-problem-reason">
-                <SelectValue />
+                <SelectValue placeholder="Pick one" />
               </SelectTrigger>
               <SelectContent {...portal(container)}>
                 {ACCESS_ALERT_REASONS.map((r) => (
                   <SelectItem key={r} value={r}>
-                    {ACCESS_REASON_LABELS[r]}
+                    {ACCESS_PROBLEM_CHOICE_LABELS[r]}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -570,7 +574,10 @@ export function AccessProblemPopover({
               id={noteId}
               rows={2}
               value={note}
-              placeholder="Anything else worth knowing (optional)"
+              required={noteNeeded}
+              placeholder={
+                noteNeeded ? 'Say what it is (required)' : 'Anything else worth knowing (optional)'
+              }
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
@@ -585,6 +592,7 @@ export function AccessProblemPopover({
               size="sm"
               variant="primary"
               loading={busy}
+              disabled={reason === null || (noteNeeded && note.trim() === '')}
               data-attr="access-problem-post"
               onClick={post}
             >

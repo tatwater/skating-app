@@ -8,11 +8,13 @@ describe('accessFound', () => {
         places: [
           { name: 'Church lot', reasons: ['icy_lot', 'snowed_in'] },
           { name: 'The launch', reasons: ['a_reason_from_a_newer_app'] },
+          { name: 'The beach', reasons: ['other_condition'] },
         ],
       }),
     ).toEqual([
       { place: 'Church lot', found: 'Icy lot · Snowed in' },
       { place: 'The launch', found: 'Access problem' },
+      { place: 'The beach', found: 'Worth knowing' },
     ]);
   });
 });

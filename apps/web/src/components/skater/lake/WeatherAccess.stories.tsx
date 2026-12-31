@@ -340,11 +340,16 @@ export const GettingThere: Story = {
     post.mockClear();
     const quad = darkQuad(canvasElement);
     const q = within(quad);
-    // The board's open popover: a square panel, Post sends the default reason.
+    // The board's open popover: a square panel, with no problem picked for them (D617).
     const dialog = await within(quad).findByRole('dialog');
     await expect(getComputedStyle(dialog).borderTopLeftRadius).toBe('0px');
+    await expect(within(dialog).getByRole('button', { name: 'Post' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What’s the problem?' }));
+    await userEvent.click(await within(quad).findByRole('option', { name: 'Something else' }));
+    await expect(within(dialog).getByRole('button', { name: 'Post' })).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole('textbox'), 'A tree is down across the ramp.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Post' }));
-    await expect(post).toHaveBeenCalledWith('not_plowed', undefined);
+    await expect(post).toHaveBeenCalledWith('other', 'A tree is down across the ramp.');
     await waitFor(() => expect(within(quad).queryByRole('dialog')).toBeNull());
     await expect(q.getByRole('tab', { name: 'Getting there' })).toHaveAttribute(
       'aria-selected',
@@ -386,29 +391,31 @@ export const GettingThere: Story = {
  */
 export const FindingsThatBlockNobody: Story = {
   render: () => (
-    <SkaterPair height="30rem">
+    <SkaterPair height="36rem">
       {() => (
         <Frame tab="access">
           <TabStack>
-            {(['snowed_in', 'icy_lot', 'walk_in', 'plowed_trail'] as const).map((reason) => (
-              <AccessAlertBox
-                key={reason}
-                alert={must(
-                  putInCards(
-                    {
-                      ...MASCOMA_ACCESS,
-                      alerts: MASCOMA_ACCESS.alerts.map((found) => ({ ...found, reason })),
-                    },
-                    'web',
-                    ACCESS_NOW,
-                  ).flatMap((card) => card.alerts)[0],
-                )}
-                busy={false}
-                error={null}
-                onVote={vote}
-                onRetract={null}
-              />
-            ))}
+            {(['snowed_in', 'icy_lot', 'walk_in', 'plowed_trail', 'other_condition'] as const).map(
+              (reason) => (
+                <AccessAlertBox
+                  key={reason}
+                  alert={must(
+                    putInCards(
+                      {
+                        ...MASCOMA_ACCESS,
+                        alerts: MASCOMA_ACCESS.alerts.map((found) => ({ ...found, reason })),
+                      },
+                      'web',
+                      ACCESS_NOW,
+                    ).flatMap((card) => card.alerts)[0],
+                  )}
+                  busy={false}
+                  error={null}
+                  onVote={vote}
+                  onRetract={null}
+                />
+              ),
+            )}
           </TabStack>
         </Frame>
       )}
@@ -423,7 +430,7 @@ export const FindingsThatBlockNobody: Story = {
     await expect(edge('Icy lot')).toBe(edge('Snowed in'));
     await expect(edge('Walk in')).not.toBe(edge('Snowed in'));
     await expect(edge('Plowed trail')).toBe(edge('Walk in'));
-    for (const words of ['Icy lot', 'Walk in', 'Plowed trail']) {
+    for (const words of ['Icy lot', 'Walk in', 'Plowed trail', 'Worth knowing']) {
       await expect(within(box(words)).getByRole('button', { name: 'Still true' })).toBeVisible();
       await expect(within(box(words)).getByRole('button', { name: 'Not any more' })).toBeVisible();
     }
