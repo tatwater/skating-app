@@ -266,6 +266,24 @@ describe('a name with its county', () => {
     expect(long('Long Pond Lincoln', rows)).toEqual(['Long Pond/Lincoln']);
   });
 
+  it('nor is it hidden when the only lake found is in a town of the county’s name', () => {
+    // The pond in the town of Oxford is found by its town. It is in Oxford County too, so what was
+    // typed may be the county, and the pond in Denmark, whose counties aren't on file yet, may be in it.
+    const oxford = LONGS.filter((row) => row.hit === 'Long Pond/Oxford');
+    const denmark = lake('Long Pond/Denmark', ['ME'], ['Denmark'], {
+      counties: [],
+      countiesKnown: false,
+      areaSqM: 8_000,
+    });
+    expect(long('Long Pond Oxford', [denmark, ...oxford])).toEqual([
+      'Long Pond/Oxford',
+      'Long Pond/Denmark',
+    ]);
+    // With the county's lakes all on file, the pond in another county is somewhere else.
+    const lincoln = LONGS.filter((row) => row.hit === 'Long Pond/Lincoln');
+    expect(long('Long Pond Oxford', [...lincoln, ...oxford])).toEqual(['Long Pond/Oxford']);
+  });
+
   it('part of a name with its county is found, under a whole name with it', () => {
     const rows = [...LONGS, inCounty('Little Long Pond', 'Augusta', 'Kennebec', 90_000)];
     expect(long('Long Pond Kennebec', rows)).toEqual([

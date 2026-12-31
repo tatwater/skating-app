@@ -1967,8 +1967,9 @@ County. Core and the server only: no screen changes, and both apps get it.
   Lincoln, Oxford, Franklin), and in one text a county's hundreds of lakes could crowd those towns' lakes out of the
   rows a search reads. Not measured: it is why the texts are apart.
 - One more read where more than a word was typed, of at most 32 rows.
-- A row not rebuilt yet has no counties. Once some lake is found by the county typed, such a lake stays, under the
-  proven ones, and isn't ruled out by its towns.
+- A row not rebuilt yet has no counties. Once some lake found is in a county of the name typed, such a lake stays,
+  under the proven ones, and isn't ruled out by its towns. That holds when the lake found is in a town of that name
+  too, as the pond in Oxford is: the review of the PR found the pond in Denmark hidden by it until its row was rebuilt.
 - **To run once on dev** after the merge: §8.23's command, `bodyLibrary:backfillAll`. One run fills the towns and the
   counties, if §8.23's hasn't been run yet. Production fills by itself through the drift repair, within a week of
   the production deploy that carries this.

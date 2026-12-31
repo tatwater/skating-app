@@ -476,6 +476,14 @@ describe('a lake typed with where it is', () => {
       expect(await ids(t, 'Long Pond Kennebec')).toEqual([at.belgrade, at.lincoln, at.windsor]);
       // Their towns are known, and neither is in Denmark.
       expect(await ids(t, 'Long Pond Denmark')).toEqual([at.denmark]);
+      // The pond in the town of Oxford is found by its town, and is in Oxford County too: the ones
+      // with no counties yet may be in that county, and stay under it and the pond known to be.
+      expect(await ids(t, 'Long Pond Oxford')).toEqual([
+        at.oxford,
+        at.denmark,
+        at.lincoln,
+        at.windsor,
+      ]);
     });
   });
 

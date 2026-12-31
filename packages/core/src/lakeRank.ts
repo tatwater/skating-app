@@ -223,12 +223,12 @@ const COUNTY_WORD = 'county';
  * "Lincoln Pond" is not the ponds of Lincoln County, and "Grand Lake" is not Lake Champlain for
  * lying in Grand Isle County. A town's few ponds are listed so; a county's hundreds are not.
  */
-function placedBy(where: Where): { town: Placed; any: Placed } {
+function placedBy(where: Where): { town: Placed; county: Placed | null; any: Placed } {
   const state = wordsOf(typedStateNames(where.states).join(' '));
   const sure = [...wordsOf(where.towns.join(' ')), ...state];
   const town: Placed = (place) => startsEach(place, sure);
   const names = wordsOf((where.counties ?? []).join(' ')).filter((w) => w !== COUNTY_WORD);
-  if (names.length === 0) return { town, any: town };
+  if (names.length === 0) return { town, county: null, any: town };
   const all = [...sure, ...names, COUNTY_WORD];
   const itself = [...names, COUNTY_WORD, ...state];
   const county: Placed = (place, named) =>
@@ -236,7 +236,7 @@ function placedBy(where: Where): { town: Placed; any: Placed } {
     startsEach(place, all) &&
     !startsEach(named, itself) &&
     !named.every(startsWaterWord);
-  return { town, any: (place, named) => town(place, named) || county(place, named) };
+  return { town, county, any: (place, named) => town(place, named) || county(place, named) };
 }
 
 /** How closely one name of a lake matches what was typed, alone or with where the lake is. */
@@ -289,28 +289,32 @@ function townMatch(typed: Typed, where: Where): 'whole' | 'part' | null {
 }
 
 /**
- * A candidate's tier, and whether it is placed by its county alone: the place typed is no town or
- * state of its own. Such a match comes under one placed by a town in the same tier, since "Long Pond
- * Oxford" is asked first by someone who means the town.
+ * A candidate's tier, with two things about its county.
+ *
+ * - `inCounty`: the place typed is a county of the lake's, whatever else it is. The pond in the town
+ *   of Oxford is in Oxford County too, and "Long Pond Oxford" may have meant either.
+ * - `byCounty`: it is placed by its county alone, the place typed being no town or state of its own.
+ *   Such a match comes under one placed by a town in the same tier, since "Long Pond Oxford" is
+ *   asked first by someone who means the town.
  */
 function tierOf(
   candidate: LakeCandidate<unknown>,
   typed: Typed,
-): { tier: number; byCounty: boolean } {
-  const { town: byTown, any } = placedBy(candidate);
+): { tier: number; byCounty: boolean; inCounty: boolean } {
+  const { town: byTown, county, any } = placedBy(candidate);
   const best = (placed: Placed) =>
     Math.min(...candidate.names.map((name) => nameTier(name, typed, candidate, placed)));
+  const placed = (tier: number) => tier === TIER.placedExact || tier === TIER.placed;
   const byName = best(any);
-  if (byName === TIER.exact) return { tier: byName, byCounty: false };
+  if (byName === TIER.exact) return { tier: byName, byCounty: false, inCounty: false };
   const town = townMatch(typed, candidate);
   if (town === 'whole') {
-    return { tier: byName <= TIER.placed ? TIER.townNamed : TIER.inTown, byCounty: false };
+    const tier = byName <= TIER.placed ? TIER.townNamed : TIER.inTown;
+    return { tier, byCounty: false, inCounty: false };
   }
-  const byCounty =
-    any !== byTown &&
-    (byName === TIER.placedExact || byName === TIER.placed) &&
-    best(byTown) > byName;
-  return { tier: town === 'part' ? Math.min(byName, TIER.nearTown) : byName, byCounty };
+  const inCounty = county !== null && placed(byName) && placed(best(county));
+  const byCounty = inCounty && best(byTown) > byName;
+  return { tier: town === 'part' ? Math.min(byName, TIER.nearTown) : byName, byCounty, inCounty };
 }
 
 /** Of two equal matches the larger lake leads, an unknown area last; a guess keeps the index's order. */
@@ -352,7 +356,8 @@ export function rankLakes<T>(
   const tiered = candidates.map((c) => ({ c, ...tierOf(c, typed) }));
   // Some lake's county was typed. One whose counties aren't on file is in none of its towns' names,
   // which no longer says it's somewhere else: it is read again as a lake whose towns aren't known.
-  const countyTyped = tiered.some((f) => f.byCounty);
+  // A lake in a town of the county's name counts: what was typed may be the county all the same.
+  const countyTyped = tiered.some((f) => f.inCounty);
   const unsure = (c: LakeCandidate<T>, tier: number) =>
     countyTyped &&
     c.townsKnown &&
