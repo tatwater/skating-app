@@ -64,7 +64,10 @@ export function SheetHazards({
           type={type}
           which={which}
           inSheet={inSheet}
-          onTakenBack={() => setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }))}
+          // Done, and so nothing an edit has left to save.
+          onTakenBack={() =>
+            setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }), { quiet: editing })
+          }
         />
       )}
     />

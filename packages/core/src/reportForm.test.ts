@@ -601,10 +601,10 @@ describe('formCreateRefusal — the create-only rules as the pre-sheet forms ask
   const base = { waterBodyId: 'wb', skateEndTime: now - 3_600_000 };
   it('says what to add, in the server’s words', () => {
     expect(formCreateRefusal({ ...base }, 0, now)).toBe(
-      'Before this can post, add how it was and one thing you saw — an ice or surface chip, a thickness, or a hazard.',
+      'Before this can post, add how it was and one thing you saw — an ice or surface chip, a thickness, or a hazard of your own.',
     );
     expect(formCreateRefusal({ ...base, skateQuality: 'good' }, 0, now)).toBe(
-      'Before this can post, add one thing you saw — an ice or surface chip, a thickness, or a hazard.',
+      'Before this can post, add one thing you saw — an ice or surface chip, a thickness, or a hazard of your own.',
     );
     expect(formCreateRefusal({ ...base, iceTypes: [{ type: 'black_ice' }] }, 0, now)).toBe(
       'Before this can post, add how it was.',

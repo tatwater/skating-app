@@ -86,6 +86,7 @@ function renderPanel(
   } = {},
 ) {
   let latest: SheetReport | undefined;
+  const said: boolean[] = [];
   let mode: ConsoleMode | null = null;
   function ModeProbe() {
     mode = useConsoleMode().mode;
@@ -118,7 +119,10 @@ function renderPanel(
         report={report}
         body={body}
         dispatch={(action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))}
-        setReport={(update) => setReport(update)}
+        setReport={(update, how) => {
+          said.push(how?.quiet === true);
+          setReport(update);
+        }}
         gaps={new Set()}
         editing={opts.editing ?? false}
         timeZone="America/New_York"
@@ -135,6 +139,8 @@ function renderPanel(
     verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {},
     hazardIds: () => latest?.sheet.scalars.hazardIds,
     report: () => latest,
+    /** Whether each change to the report was the sheet's own doing, and nothing of theirs to save. */
+    quiet: () => said,
     mode: () => mode,
   };
 }
@@ -297,6 +303,7 @@ describe('the hazards it has put on the map', () => {
     await removeIt();
     await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
     expect(p.report()?.hazardsChanged).toBe(true);
+    expect(p.quiet().at(-1)).toBe(false);
     expect(fakes.mutations.get('hazardWithdrawal:withdraw')).toHaveBeenCalledWith({
       hazardId: 'h7',
     });
@@ -363,6 +370,19 @@ describe('the hazards it has put on the map', () => {
       'Thin iceNorth Cove · Reported today · RetiredTake it back',
       expect.stringMatching(/ · Aged off the mapTake it back$/),
     ]);
+  });
+
+  it('taken back from a report that’s up, there’s nothing left to save', async () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazards:listForReport', [row('h7')]);
+    const p = renderPanel(bodyWith([]), { editing: true, hazardIds: ['h7'] });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Take it back: Open water / lead · North Cove' }),
+    );
+    await removeIt();
+    await waitFor(() => expect(p.report()?.hazardsChanged).toBe(true));
+    expect(p.quiet().at(-1)).toBe(true);
   });
 
   it('an edit says one begun won’t go up with Save', () => {

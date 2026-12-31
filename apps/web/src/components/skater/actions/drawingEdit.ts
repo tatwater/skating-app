@@ -233,9 +233,13 @@ export function besidePoint(
   const anywhere: { left: number; top: number }[] = [];
   for (let top = 0; top <= foot; top += LOOK_PX)
     for (let left = 0; left <= right; left += LOOK_PX) anywhere.push({ left, top });
+  // By its nearest edge: a wide button's middle is a long way off when it's right beside the point.
+  const past = (from: number, size: number, at: number) => Math.max(from - at, 0, at - from - size);
   const off = ({ left, top }: { left: number; top: number }) =>
+    Math.hypot(past(left, width, x), past(top, height, y));
+  const middle = ({ left, top }: { left: number; top: number }) =>
     Math.hypot(left + width / 2 - x, top + height / 2 - y);
-  anywhere.sort((a, b) => off(a) - off(b));
+  anywhere.sort((a, b) => off(a) - off(b) || middle(a) - middle(b));
   return (
     anywhere.find((at) => covers(at) === 0) ??
     [...beside, ...anywhere].reduce((best, at) => (covers(at) < covers(best) ? at : best))

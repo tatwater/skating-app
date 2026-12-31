@@ -483,6 +483,21 @@ describe('beside a point', () => {
     );
   });
 
+  it('near an edge with handles about, it’s as near its point as there’s room for', () => {
+    // A corner in the map's own corner, its two sides' handles by it and one of the map's buttons.
+    const taken = [handleAt([330, 250]), handleAt([375, 190])];
+    const at = besidePoint([370, 262], SIZE, 30, taken, MAP);
+    for (const box of taken) expect(apart(at, box)).toBe(true);
+    const past = (from: number, size: number, to: number) =>
+      Math.max(from - to, 0, to - from - size);
+    const off = (box: { left: number; top: number }) =>
+      Math.hypot(past(box.left, SIZE.width, 370), past(box.top, SIZE.height, 262));
+    for (let left = 0; left <= 240; left += 8)
+      for (let top = 0; top <= 245; top += 8)
+        if ([handleAt([370, 262]), ...taken].every((box) => apart({ left, top }, box)))
+          expect(off(at)).toBeLessThanOrEqual(off({ left, top }) + 0.001);
+  });
+
   it('with nowhere clear it’s still on the map', () => {
     const wall = [{ left: 0, top: 0, width: 390, height: 285 }];
     const at = besidePoint([380, 280], SIZE, 30, wall, MAP);

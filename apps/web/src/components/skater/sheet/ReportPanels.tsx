@@ -373,7 +373,7 @@ export function ObservedFromPanel({
                 compact
                 label={
                   cards.every((c) => c.where !== undefined)
-                    ? 'Every sighting has a where'
+                    ? 'All placed. Change one'
                     : `${cards.filter((c) => c.where === undefined).length} of ${cards.length} to answer`
                 }
                 onClick={() =>
@@ -569,7 +569,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
             compact
             label={
               cards.every((c) => c.where !== undefined)
-                ? 'Every chip has a where'
+                ? 'All placed. Change one'
                 : `${cards.filter((c) => c.where === undefined).length} of ${cards.length} to answer`
             }
             onClick={() =>
