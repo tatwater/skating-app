@@ -39,6 +39,7 @@ const MARKS = [
   { key: 'several', label: 'Three, or twelve, hazards' },
   { key: 'healing', label: 'Healing' },
   { key: 'passage', label: 'Crossing' },
+  { key: 'dicey', label: 'Crossing in doubt' },
 ] as const;
 type MarkKey = (typeof MARKS)[number]['key'];
 
@@ -67,6 +68,7 @@ function Mark({ mark, state }: { mark: MarkKey; state: StateKey }) {
     several: <HazardMark count={big ? 12 : 3} {...props} />,
     healing: <HazardMark tone="healing" selected={big} {...props} />,
     passage: <HazardMark tone="passage" selected={big} {...props} />,
+    dicey: <HazardMark tone="dicey" selected={big} {...props} />,
   };
   return (
     <span data-mark={mark} data-state={state} className="inline-grid place-items-center">
@@ -124,6 +126,11 @@ export const Matrix: Story = {
     await expect(face('hazard')).toEqual(sameColor(computedColor(canvasElement, 'var(--bad)')));
     await expect(face('healing')).toEqual(sameColor(computedColor(canvasElement, 'var(--warn)')));
     await expect(face('passage')).toEqual(sameColor(computedColor(canvasElement, 'var(--acc)')));
+    // One warned about since is the warning's color and another shape, so neither is all that says it.
+    await expect(face('dicey')).toEqual(sameColor(computedColor(canvasElement, 'var(--warn)')));
+    const drawn = (mark: MarkKey) =>
+      must(cell(canvasElement, mark, 'glyph').querySelector('path')).getAttribute('d');
+    await expect(new Set([drawn('passage'), drawn('dicey'), drawn('healing')]).size).toBe(3);
     await expect(face('putIn')).toEqual(sameColor(computedColor(canvasElement, 'var(--acc)')));
   },
 };

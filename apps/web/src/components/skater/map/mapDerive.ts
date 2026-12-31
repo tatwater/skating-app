@@ -10,6 +10,7 @@ import {
   type HazardToTell,
   type HazardType,
   healingBadge,
+  isPassageMarker,
   type MapRow,
   representativePoint,
   type Units,
@@ -232,6 +233,37 @@ export interface HazardMarkModel {
   tell?: Omit<HazardToTell, 'id' | 'type'>;
 }
 
+/**
+ * The face a hazard wears on every map: by its kind, and by what was last said of it. A crossing somebody
+ * has since called dicey or closed never looks like one nobody has.
+ */
+export function hazardTone({
+  passage,
+  healing,
+  dicey,
+  disputed,
+}: {
+  passage: boolean;
+  healing: boolean;
+  dicey: boolean;
+  disputed: boolean;
+}): HazardTone {
+  if (passage) return dicey || disputed ? 'dicey' : 'passage';
+  return healing ? 'healing' : 'danger';
+}
+
+/** The same, from a row. */
+export const hazardRowTone = (h: { type: HazardType; healingState?: string }): HazardTone => {
+  const unsafe = h.healingState === 'healing_unsafe';
+  const disputed = h.healingState === 'disputed';
+  return hazardTone({
+    passage: isPassageMarker(h.type),
+    healing: unsafe,
+    dicey: unsafe,
+    disputed,
+  });
+};
+
 /** What a mark takes from its hazard's row that the drawn shape doesn't carry. */
 export interface HazardMarkRow extends HazardStory {
   _id: string;
@@ -270,7 +302,12 @@ export function hazardMarksFrom(
       hazardType: String(props.hazardType ?? ''),
       lng: at.lng,
       lat: at.lat,
-      tone: props.passage ? 'passage' : props.healing ? 'healing' : 'danger',
+      tone: hazardTone({
+        passage: props.passage === true,
+        healing: props.healing === true,
+        dicey: props.dicey === true,
+        disputed: props.disputed === true,
+      }),
       provisional: props.provisional === true,
       ...(props.disputed || props.dicey
         ? { answered: props.disputed ? 'Disputed' : healingBadge(props.hazardType as HazardType) }
@@ -309,6 +346,7 @@ export const HAZARD_KEY_KIND: Readonly<Record<HazardTone, MapKeyKind>> = {
   danger: 'hazard',
   healing: 'healing',
   passage: 'passage',
+  dicey: 'dicey',
 };
 
 /**

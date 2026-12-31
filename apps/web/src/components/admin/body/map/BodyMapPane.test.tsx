@@ -575,6 +575,7 @@ describe('BodyMapKey', () => {
       'hazard',
       'healing',
       'passage',
+      'dicey',
       'feature',
       'photo',
       'proposal',

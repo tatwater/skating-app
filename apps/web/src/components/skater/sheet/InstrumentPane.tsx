@@ -1,7 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
   dayStartOf,
-  isPassageMarker,
   type LatLng,
   reportEndMs,
   type SheetReport,
@@ -27,7 +26,7 @@ import { useConsoleMode } from './ConsoleMode';
 import { guessedEndMs } from './endGuess';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
-import { type InstrumentInput, middleOf } from './instrumentFeatures';
+import { type InstrumentInput, instrumentHazards, middleOf } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
@@ -175,14 +174,7 @@ export function InstrumentPane({
       ...(putInId !== undefined || parkingAreaId !== undefined
         ? { chosenPinId: putInId ?? parkingAreaId }
         : {}),
-      hazards: asking
-        ? []
-        : (body?.hazards ?? []).map((h) => ({
-            id: h.id,
-            bbox: h.bbox,
-            passage: isPassageMarker(h.type),
-            ...(h.healing ? { healing: true } : {}),
-          })),
+      hazards: asking ? [] : instrumentHazards(body?.hazards),
       photos,
       ...(track !== undefined ? { track } : {}),
       ...(body?.places ? { places: body.places } : {}),

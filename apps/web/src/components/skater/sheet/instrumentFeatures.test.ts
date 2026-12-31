@@ -55,18 +55,17 @@ describe('the instrument’s drawing', () => {
       {
         id: 'h1',
         bbox: { minLat: 43.6, maxLat: 43.62, minLng: -72.2, maxLng: -72.18 },
-        passage: false,
+        tone: 'danger' as const,
       },
       {
         id: 'h2',
         bbox: { minLat: 43.6, maxLat: 43.6, minLng: -72.2, maxLng: -72.2 },
-        passage: true,
+        tone: 'passage' as const,
       },
       {
         id: 'h3',
         bbox: { minLat: 43.6, maxLat: 43.6, minLng: -72.2, maxLng: -72.2 },
-        passage: false,
-        healing: true,
+        tone: 'healing' as const,
       },
     ],
     photos: [{ id: 'ph', coord: { lat: 43.65, lng: -72.15 } }],

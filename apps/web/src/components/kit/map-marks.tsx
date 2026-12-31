@@ -11,8 +11,11 @@ import { cn } from '@/lib/utils';
  * key entry is the mark itself. Pure SVG: no map library, no data.
  */
 
-/** A hazard's face: a warning, one healing over, or a crossing somebody reported. */
-type HazardTone = 'danger' | 'healing' | 'passage';
+/**
+ * A hazard's face: a warning, one healing over, a crossing somebody reported, or a crossing somebody has
+ * since warned about (dicey, or closed).
+ */
+type HazardTone = 'danger' | 'healing' | 'passage' | 'dicey';
 
 /** The box every mark draws in, centered on its point: room for the selection brackets. */
 const MARK_BOX = 34;
@@ -170,17 +173,20 @@ const TONE_FILL: Record<HazardTone, string> = {
   danger: 'fill-bad',
   healing: 'fill-warn',
   passage: 'fill-acc',
+  dicey: 'fill-warn',
 };
 
 const TONE_STROKE: Record<HazardTone, string> = {
   danger: 'stroke-bad',
   healing: 'stroke-warn',
   passage: 'stroke-acc',
+  dicey: 'stroke-warn',
 };
 
 /**
  * A hazard: a 16 px square with a triangle (a suggested crossing gets two bars instead — it is a
- * route somebody reported, not a warning). `selected` — the hazard an inset card is open on — adds
+ * route somebody reported, not a warning — and one warned about since has them broken around an
+ * exclamation point, in the warning's color). `selected` — the hazard an inset card is open on — adds
  * the brackets, as `highlight` does; `dim` recedes it behind a hazard that is chosen. `count` — more
  * than one hazard stands here — is the same square with how many in it, over the edge of another. `spread` —
  * they're around here and not at this spot — swaps that edge for a dashed ring.
@@ -238,6 +244,11 @@ function HazardMark({
         </text>
       ) : tone === 'passage' ? (
         <path d="M-4.5 -2.5 H4.5 V-1 H-4.5 Z M-4.5 1 H4.5 V2.5 H-4.5 Z" className="fill-bg" />
+      ) : tone === 'dicey' ? (
+        <path
+          d="M-6 -2.5 H-2.6 V-1 H-6 Z M-6 1 H-2.6 V2.5 H-6 Z M2.6 -2.5 H6 V-1 H2.6 Z M2.6 1 H6 V2.5 H2.6 Z M-1.1 -5 H1.1 L0.8 1.4 H-0.8 Z M-1 2.7 H1 V4.7 H-1 Z"
+          className="fill-bg"
+        />
       ) : (
         <path d="M0 -4.5 L4.5 3.5 H-4.5 Z" className="fill-bg" />
       )}

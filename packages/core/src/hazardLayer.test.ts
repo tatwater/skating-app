@@ -284,11 +284,14 @@ describe('hazardColorExpression', () => {
   it('checks passage first so a crossing never reads as danger', () => {
     const expr = hazardColorExpression(palette);
     expect(expr[0]).toBe('case');
-    expect(expr[1]).toEqual(['get', 'passage']);
-    expect(expr[2]).toBe(palette.passage);
-    // healing is the second condition, danger is the final fallback.
-    expect(expr[3]).toEqual(['get', 'healing']);
-    expect(expr[4]).toBe(palette.healing);
+    // First a crossing somebody has since warned about, in the caution's color; then every other one.
+    expect(JSON.stringify(expr[1])).toMatch(/"passage".*"dicey".*"disputed"/);
+    expect(expr[2]).toBe(palette.healing);
+    expect(expr[3]).toEqual(['get', 'passage']);
+    expect(expr[4]).toBe(palette.passage);
+    // healing is the next condition, danger is the final fallback.
+    expect(expr[5]).toEqual(['get', 'healing']);
+    expect(expr[6]).toBe(palette.healing);
     expect(expr[expr.length - 1]).toBe(palette.danger);
   });
 });

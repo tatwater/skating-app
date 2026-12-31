@@ -1,4 +1,4 @@
-import { crossedName, isPassageExpired, isPassageMarker, type LatLng } from '@skating/core';
+import { crossedName, isPassageExpired, type LatLng } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
@@ -17,7 +17,7 @@ import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { useLatest } from '../map/useMapSpec';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
-import type { InstrumentInput } from './instrumentFeatures';
+import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { mapProjection } from './instrumentProjection';
 import { keepInSight } from './keepInSight';
@@ -262,12 +262,7 @@ export function HazardMapSheet({
       ...(frameOn !== undefined ? { frame: frameOn } : {}),
       chosen: drawnBefore ?? [],
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
-      hazards: (body?.hazards ?? []).map((h) => ({
-        id: h.id,
-        bbox: h.bbox,
-        passage: isPassageMarker(h.type),
-        ...(h.healing ? { healing: true } : {}),
-      })),
+      hazards: instrumentHazards(body?.hazards),
       photos: [],
       ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(body?.places ? { places: body.places } : {}),

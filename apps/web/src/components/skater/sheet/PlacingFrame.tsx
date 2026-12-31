@@ -1,7 +1,6 @@
 import {
   type BBox,
   describeWhere,
-  isPassageMarker,
   type LatLng,
   lakeAxis,
   type SheetReport,
@@ -20,7 +19,7 @@ import { cn } from '@/lib/utils';
 import type { ConsoleMode, Placed } from './ConsoleMode';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
-import type { InstrumentInput } from './instrumentFeatures';
+import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
@@ -127,15 +126,7 @@ function marksFor(
           : [...(body?.putIns ?? []), ...(body?.parking ?? [])],
     ...(placed !== null && 'pinId' in placed ? { chosenPinId: placed.pinId } : {}),
     // The where question's lake is quiet, as it is beside the sheet.
-    hazards:
-      mode.kind === 'where'
-        ? []
-        : (body?.hazards ?? []).map((h) => ({
-            id: h.id,
-            bbox: h.bbox,
-            passage: isPassageMarker(h.type),
-            ...(h.healing ? { healing: true } : {}),
-          })),
+    hazards: mode.kind === 'where' ? [] : instrumentHazards(body?.hazards),
     photos:
       mode.kind === 'place'
         ? [

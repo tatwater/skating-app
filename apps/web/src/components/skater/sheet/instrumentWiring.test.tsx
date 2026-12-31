@@ -285,8 +285,7 @@ describe('InstrumentOverlay', () => {
       {
         id: 'h1',
         bbox: { minLat: 43.79, maxLat: 43.79, minLng: -72.71, maxLng: -72.71 },
-        passage: false,
-        healing: true,
+        tone: 'healing' as const,
       },
     ],
     photos: [{ id: 'ph', coord: { lat: 43.78, lng: -72.69 } }],

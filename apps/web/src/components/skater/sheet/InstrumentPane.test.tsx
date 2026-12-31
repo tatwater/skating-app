@@ -40,7 +40,7 @@ vi.mock('./InstrumentMap', () => ({
     label: string;
     onPick: (c: { lat: number; lng: number }) => void;
     input: {
-      hazards: { healing?: boolean }[];
+      hazards: { tone: string }[];
       track?: unknown[];
       photos: unknown[];
       spots?: { said: string }[];
@@ -54,7 +54,7 @@ vi.mock('./InstrumentMap', () => ({
       <section
         aria-label={label}
         data-key-dim={keyDim ? '' : undefined}
-        data-healing={input.hazards.filter((x) => x.healing).length}
+        data-healing={input.hazards.filter((x) => x.tone === 'healing').length}
         data-hazards={input.hazards.length}
         data-track={input.track?.length ?? 0}
         data-photos={input.photos.length}
@@ -108,7 +108,7 @@ const body: SheetBody = {
       shape: { geometryKind: 'point', geometry: { type: 'Point', coordinates: [-72.15, 43.65] } },
       bbox: { minLat: 43.65, maxLat: 43.65, minLng: -72.15, maxLng: -72.15 },
       label: 'open water',
-      healing: true,
+      healingState: 'healing_unsafe',
     } as unknown as SheetBody['hazards'][number],
   ],
   recentCards: [],

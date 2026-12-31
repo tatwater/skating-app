@@ -57,7 +57,12 @@ export interface PlacedMark extends Point {
 type Project = (lngLat: [number, number]) => Point;
 
 /** The worst of them speaks for them all: a crossing never covers for the open water beside it. */
-export const TONE_RANK: Record<HazardTone, number> = { danger: 0, healing: 1, passage: 2 };
+export const TONE_RANK: Record<HazardTone, number> = {
+  danger: 0,
+  healing: 1,
+  dicey: 2,
+  passage: 3,
+};
 
 const within = (px: number) => (a: Point, b: Point) =>
   Math.abs(a.x - b.x) < px && Math.abs(a.y - b.y) < px;

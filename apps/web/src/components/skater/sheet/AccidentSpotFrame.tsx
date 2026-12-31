@@ -4,7 +4,6 @@ import {
   HAZARD_DEFAULT_RADIUS_M,
   HAZARD_OFF_WATER_WORDS,
   hazardDraftToFeatureCollection,
-  isPassageMarker,
   type LatLng,
   type SheetReport,
   spotOnWater,
@@ -22,7 +21,7 @@ import type { ConsoleMode } from './ConsoleMode';
 import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
-import type { InstrumentInput } from './instrumentFeatures';
+import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { PlacingFrame } from './PlacingFrame';
 import { SHEET_CLIP } from './sheetFrame';
@@ -127,12 +126,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
       ...(bay !== undefined ? { frame: bay } : {}),
       chosen: spot === undefined ? [] : [spot.coord],
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
-      hazards: (body?.hazards ?? []).map((h) => ({
-        id: h.id,
-        bbox: h.bbox,
-        passage: isPassageMarker(h.type),
-        ...(h.healing ? { healing: true } : {}),
-      })),
+      hazards: instrumentHazards(body?.hazards),
       photos: [],
       ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(body?.places ? { places: body.places } : {}),

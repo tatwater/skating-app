@@ -104,6 +104,8 @@ describe('placeHazards', () => {
     expect(worstTone([way, healing, water])).toBe('danger');
     expect(worstTone([way, healing])).toBe('healing');
     expect(worstTone([way])).toBe('passage');
+    // A number over two crossings is the color of the one somebody warned about.
+    expect(worstTone([way, spot('dicey', 0, 0, { tone: 'dicey' })])).toBe('dicey');
     // Twenty px from one to the next, down a lake: each has a mark, over its neighbor's edge.
     const line = Array.from({ length: 6 }, (_, i) => spot(`${i}`, i * 200));
     expect(placeHazards(at(10), line, null).map((m) => m.ids)).toEqual(line.map((h) => [h.id]));
@@ -154,7 +156,12 @@ describe('placeHazards', () => {
         id: fc.integer({ min: 0, max: 40 }).map(String),
         east: fc.integer({ min: -300, max: 300 }),
         north: fc.integer({ min: -300, max: 300 }),
-        tone: fc.constantFrom('danger' as const, 'healing' as const, 'passage' as const),
+        tone: fc.constantFrom(
+          'danger' as const,
+          'healing' as const,
+          'passage' as const,
+          'dicey' as const,
+        ),
       }),
       { selector: (h) => h.id, maxLength: 12 },
     );

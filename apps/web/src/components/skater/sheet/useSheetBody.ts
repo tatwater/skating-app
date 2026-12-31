@@ -40,8 +40,6 @@ export interface SheetAccessPoint {
 export interface SheetHazard extends PassableHazard {
   createdByUserId?: string;
   label: string;
-  /** Its latest verdict is "healing but unsafe" (D52): the map's healing tone. */
-  healing?: boolean;
   /** When it was seen and by how many, and what was last said of it: its own page's words for each. */
   seen?: HazardStory;
   healingState?: 'none' | 'healing_unsafe' | 'disputed';
@@ -196,7 +194,6 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
           : {}),
         bbox: h.bbox,
         ...(h.createdByUserId !== undefined ? { createdByUserId: h.createdByUserId } : {}),
-        ...(h.healingState === 'healing_unsafe' ? { healing: true } : {}),
         label: h.type.replace(/_/g, ' '),
         seen: h,
         ...(h.healingState !== undefined ? { healingState: h.healingState } : {}),

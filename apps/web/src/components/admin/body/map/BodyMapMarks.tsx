@@ -28,6 +28,7 @@ const KIT: Partial<Record<MapPointMark, (s: MarkState) => ReactNode>> = {
   hazard: (s) => <HazardMark {...s} />,
   healing: (s) => <HazardMark tone="healing" {...s} />,
   passage: (s) => <HazardMark tone="passage" {...s} />,
+  dicey: (s) => <HazardMark tone="dicey" {...s} />,
   // A known feature draws like any hazard (Review 14 #8).
   feature: (s) => <HazardMark {...s} />,
   photo: (s) => <PhotoMark {...s} />,
