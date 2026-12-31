@@ -2,8 +2,7 @@
  * **Dense water, for the lookups that must never throw** (Ma214, the review's finding): what
  * `geoNearDenseBox.test.ts` and `geoNearDenseTrack.test.ts` share — the clock, Convex's limits as the
  * harness enforces them, what a transaction has spent, and a big world written by the writers alone.
- * The two were one file; they are two so CI's shards can run them side by side (each takes minutes
- * on the runner).
+ * The two were one file; they are two so CI's shards can run them side by side.
  */
 
 import type { TestConvex } from 'convex-test';

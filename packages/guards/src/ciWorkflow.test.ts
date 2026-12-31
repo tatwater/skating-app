@@ -19,6 +19,9 @@
  * guards alone, so every heavy job also honors the lane's skip, the guards-only job runs only in the
  * lane, and `CI`'s rule is `docs-lane.mjs gather` (the lane's own checks are `docsLane.test.ts`).
  *
+ * And a pull request's jobs all fit on the runners GitHub gives at once, with every coverage
+ * threshold still checked there (D619).
+ *
  * And every job has a time limit (2026-12-31), since a test that never lets go of its thread can't be
  * stopped by Vitest's.
  *
@@ -109,8 +112,10 @@ test('every job has a time limit, so a stuck one can’t run for GitHub’s six 
 
 test('core’s log is streamed, so one stopped at the time limit says which file it was stuck on', () => {
   // Turbo's own choice on GitHub is to print a package's log once its task has ended.
-  const run = JOBS['test-rest']?.steps?.find((s) => s.run?.includes('turbo run test'));
-  expect(run?.env?.TURBO_LOG_ORDER).toBe('stream');
+  for (const id of ['test-core', 'test-rest']) {
+    const run = JOBS[id]?.steps?.find((s) => s.run?.includes('turbo run test'));
+    expect(run?.env?.TURBO_LOG_ORDER, id).toBe('stream');
+  }
 });
 
 /** Each job's block of text under `jobs:`, by its id. */
@@ -222,22 +227,31 @@ test('one final check passes only when every other job has, and depends on all o
   expect(steps[1]?.run).toBe('node .github/scripts/docs-lane.mjs gather');
 });
 
-/** Every `turbo run test` the workflow runs: its package filters and the args passed to vitest. */
+/**
+ * Every test run in the workflow, its package filters and the args passed to vitest: `turbo run test`,
+ * and the web units' own `vitest run` (Turbo would drop the `TZ` they run under).
+ */
 function testRuns(): { job: string; filters: string[]; args: string }[] {
   // The lane's guards-only run is the docs lane's alternative to the split, not a part of it.
   return [...jobs()]
     .filter(([job]) => job !== 'docs-guards')
-    .flatMap(([job, text]) =>
-      [...text.matchAll(/turbo run test((?: --filter=\S+)*)(?: -- (.+))?$/gm)].map((m) => ({
+    .flatMap(([job, text]) => [
+      ...[...text.matchAll(/turbo run test((?: --filter=\S+)*)(?: -- (.+))?$/gm)].map((m) => ({
         job,
         filters: [...(m[1] ?? '').matchAll(/--filter='?([^'\s]+)'?/g)].map((f) => f[1] as string),
         args: (m[2] ?? '').trim(),
       })),
-    );
+      ...[...text.matchAll(/pnpm --filter (\S+) exec vitest run (.+)$/gm)].map((m) => ({
+        job,
+        filters: [m[1] as string],
+        args: (m[2] as string).trim(),
+      })),
+    ]);
 }
 
 /** The `--project` a run's args name, or '' for none. */
-const projectOf = (args: string) => /(?:^|\s)--project='?([^'\s]+)'?(?=\s|$)/.exec(args)?.[1] ?? '';
+const projectOf = (args: string) =>
+  /(?:^|\s)--project[= ]'?([^'\s]+)'?(?=\s|$)/.exec(args)?.[1] ?? '';
 
 test('the test jobs together run every package’s tests — pnpm test, split, with nothing left out', () => {
   const runs = testRuns();
@@ -284,10 +298,12 @@ const shardLabels = (text: string) =>
 
 test('a sharded job runs every shard, 1 to the N its command divides by, and only there', () => {
   const sharded = [...jobs()].filter(([id]) => shardMatrix(id) !== null);
-  // A floor: the four sharded suites parsed (Convex, web units, web stories, the zones).
-  expect(sharded.map(([id]) => id).sort()).toEqual(
-    ['test-convex', 'test-web-stories', 'test-web-units', 'web-time-zones'].sort(),
-  );
+  // A floor: the three sharded suites parsed (Convex, the web units, the web stories).
+  expect(sharded.map(([id]) => id).sort()).toEqual([
+    'test-convex',
+    'test-web-stories',
+    'test-web-units',
+  ]);
   for (const [id, text] of sharded) {
     const matrix = shardMatrix(id) as number[];
     // Every combination runs: an `exclude:` (or an `include:`) would drop or add a leg silently —
@@ -355,8 +371,8 @@ const TESTING = [
   'coverage-convex',
   'test-web-units',
   'test-web-stories',
+  'test-core',
   'test-rest',
-  'web-time-zones',
 ];
 
 test('no job or step that tests anything can pass a failure: no continue-on-error, no || true', () => {
@@ -397,13 +413,58 @@ test('Chromium is installed only where the stories run', () => {
   expect(installs[0]?.[1]).toContain('--project=storybook');
 });
 
-test('the web unit projects run again in three zones: 1 AM local, and both ends of the date line', () => {
-  const zones = jobs().get('web-time-zones') ?? '';
-  expect(zones).toMatch(/^ {8}zone: \["1 AM local", Etc\/GMT-14, Etc\/GMT\+11\]$/m);
-  expect(zones).toContain('if [ "$ZONE" = "1 AM local" ]; then');
-  expect(zones).toContain(
-    `TZ="$ZONE" pnpm --filter @skating/web exec vitest run --project 'unit*' --shard="$SHARD/`,
+/** The zones the web units run in for an event, from the matrix's `fromJSON(a && b || c)`. */
+function zonesFor(event: string): string[] {
+  const zone = JOBS['test-web-units']?.strategy?.matrix?.zone;
+  const m =
+    /^\$\{\{ fromJSON\(github\.event_name == '(\w+)' && '(\[[^']+\])' \|\| '(\[[^']+\])'\) \}\}$/.exec(
+      String(zone),
+    );
+  if (m === null) throw new Error(`A zone matrix this lint can't read: ${String(zone)}`);
+  return JSON.parse((event === m[1] ? m[2] : m[3]) as string) as string[];
+}
+
+test('the web units run in three zones, 1 AM local and both ends of the date line, and off a pull request in UTC too', () => {
+  const three = ['1 AM local', 'Etc/GMT-14', 'Etc/GMT+11'];
+  expect(zonesFor('pull_request')).toEqual(three);
+  for (const event of ['push', 'schedule', 'workflow_dispatch']) {
+    expect(zonesFor(event), event).toEqual([...three, 'UTC']);
+  }
+  const script = scriptsOf('test-web-units');
+  expect(script).toContain('if [ "$ZONE" = "1 AM local" ]; then');
+  expect(script).toContain(
+    `TZ="$ZONE" pnpm --filter @skating/web exec vitest run --project '!storybook' --shard="$SHARD/`,
   );
+});
+
+/** How many runners a job takes on a pull request: one for each combination of its matrix, whatever its keys. */
+function legsOf(id: string): number {
+  return Object.entries(JOBS[id]?.strategy?.matrix ?? {}).reduce((legs, [key, written]) => {
+    const values = id === 'test-web-units' && key === 'zone' ? zonesFor('pull_request') : written;
+    if (!Array.isArray(values)) throw new Error(`${id}: a matrix this lint can't count: ${key}`);
+    return legs * values.length;
+  }, 1);
+}
+
+test('a pull request’s jobs fit under the 20 GitHub runs at once, so none waits for a runner', () => {
+  // The jobs that run side by side on a full pull request run, each matrix leg one: not those before
+  // them (`changes`), after them (the Convex merge, `CI`), or skipped (the lane's, a push's).
+  const apart = ['already-tested', ...LANE_JOBS, ...Object.keys(AFTER), FINAL];
+  const legs = Object.keys(JOBS)
+    .filter((id) => !apart.includes(id))
+    .map(legsOf);
+  expect(legs.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(20);
+});
+
+test('coverage that can fail a pull request is collected on one, and only the web’s, which can’t, is not', () => {
+  // The web package has no thresholds. Were it given some, a pull request would have to collect it.
+  const web = readFileSync(resolve(REPO, 'apps/web/vitest.config.ts'), 'utf8');
+  expect(web).toContain('coverage: {');
+  expect(web).not.toMatch(/\bthresholds\b/);
+  for (const [id, text] of jobs()) {
+    if (id.startsWith('test-web-')) expect(text, id).toContain('--coverage.enabled=');
+    else expect(text, id).not.toMatch(/--(?:no-)?coverage[.=]|--no-coverage/);
+  }
 });
 
 test('a push or a pull request still cancels its own superseded run', () => {

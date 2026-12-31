@@ -487,6 +487,60 @@ ${rangeKey}`,
 }
 
 /**
+ * **An index read passes over a row that can't be in it without the full check** (D619). `convex-test`
+ * has no indexes: each read tries every row of the table against each bound, taking the field's path
+ * apart and decoding the bound anew for every row, and reads each row's table out of its id again
+ * besides. That was most of the suite's time, and nearly all of a world of thousands of lakes. Here a
+ * row is passed over at once when a bound says a field equals a plain string, number or boolean and
+ * the row holds another of the same type, and an id's table is read once. Every other row goes through
+ * the full check as before, so what a read returns, and what it's charged, is the same
+ * (`harnessIndexReads.test.ts`).
+ */
+function quickIndexReads(): Plugin {
+  const SCAN = `                validateIndexRangeExpression(source, fields);
+                this._iterateDocs(tableName, (doc) => {
+                    if (source.range.every(`;
+  const TABLE = `function tableNameFromId(id) {
+    const match = `;
+  return {
+    name: 'convex-quick-index-reads',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/convex-test[\\/]dist[\\/]index\.js$/.test(id)) return null;
+      if (code.split(SCAN).length !== 2 || code.split(TABLE).length !== 2) {
+        throw new Error('convex-test changed: the quick index reads no longer apply; update them');
+      }
+      // Bounds as they're sent: a plain JSON value is itself, and anything else (an int64, a
+      // timestamp, `undefined`) is an object here, which is left to the full check.
+      return code
+        .replace(
+          SCAN,
+          `                validateIndexRangeExpression(source, fields);
+                const __plain = (v) => typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+                const __equals = source.range.filter((f) => f.type === "Eq" && !f.fieldPath.includes(".") && __plain(f.value));
+                this._iterateDocs(tableName, (doc) => {
+                    for (const { fieldPath, value } of __equals) {
+                        const held = doc[fieldPath];
+                        if (typeof held === typeof value && held !== value) return;
+                    }
+                    if (source.range.every(`,
+        )
+        .replace(
+          TABLE,
+          `const __TABLES = new Map();
+function tableNameFromId(id) {
+    let table = __TABLES.get(id);
+    if (table === undefined) __TABLES.set(id, (table = __tableNameFromId(id)));
+    return table;
+}
+function __tableNameFromId(id) {
+    const match = `,
+        );
+    },
+  };
+}
+
+/**
  * **CI runs this suite in shards** (`.github/workflows/ci.yml`: `test · Convex` is `vitest run
  * --shard=i/N --reporter=blob` on N runners, then `coverage · Convex` merges their blobs with
  * `vitest run --merge-reports --coverage`). Two things here exist for that.
@@ -514,10 +568,9 @@ const SLOWEST_FIRST: readonly string[] = JSON.parse(
 
 /**
  * **The slowest files start first.** With no timings cached from an earlier run — every CI run —
- * Vitest starts the largest files first, and a file that is small but slow (`geoNearDenseBox`,
- * minutes on the runner) can start last and finish alone, minutes after the rest. A file in
- * {@link SLOWEST_FIRST} starts in that order, ahead of everything else, which keeps Vitest's own
- * order. Only the order: which shard runs a file is still Vitest's own `--shard` split (this class
+ * Vitest starts the largest files first, and a file that is small but slow can start last and finish
+ * alone, long after the rest. A file in {@link SLOWEST_FIRST} starts in that order, ahead of
+ * everything else, which keeps Vitest's own order. Only the order: which shard runs a file is still Vitest's own `--shard` split (this class
  * inherits it), so a stale list costs time, never a file. A run asked to shuffle
  * (`--sequence.shuffle…`) gets Vitest's own sequencer, so an order-dependent test can still show.
  */
@@ -537,7 +590,7 @@ class SlowestFirst extends BaseSequencer {
 }
 
 export default defineConfig({
-  plugins: [singlePaginatePerMutation(), realBackendCounts()],
+  plugins: [singlePaginatePerMutation(), realBackendCounts(), quickIndexReads()],
   test: {
     sequence: SHUFFLE ? {} : { sequencer: SlowestFirst },
     /**
@@ -565,9 +618,12 @@ export default defineConfig({
     environment: 'edge-runtime',
     server: { deps: { inline: ['convex-test'] } },
     // A benign default `fetch` stub so scheduled weather actions never hit the real network in tests.
-    setupFiles: ['./test.setup.ts'],
+    setupFiles: ['./test.setup.ts', '../core/test/setup.ts'],
     coverage: {
-      provider: 'v8',
+      // Istanbul, not V8 (D619): V8's counts every line the process runs, and nearly all of a test here
+      // is `convex-test` scanning its tables, so the suite took about twice as long for the same
+      // numbers. Istanbul counts only the files below.
+      provider: 'istanbul',
       // A shard's report is a part of the package's: a one-line summary, no files (see SHARD_RUN).
       reporter: SHARD_RUN ? ['text-summary'] : ['text', 'html', 'lcov'],
       include: ['convex/**/*.ts', 'rulings/**/*.ts'],
@@ -583,7 +639,7 @@ export default defineConfig({
       // Matches @skating/core's baseline; functions are at 100% now. Ratchet upward
       // as more functions land (D40).
       //
-      // Branches re-baselined 85 → 81.8 at Vitest 5 (2026-09-28): v8 coverage now remaps through
+      // Branches re-baselined 85 → 81.8 at Vitest 5 (2026-09-28): coverage now counts from
       // the AST, which counts every `?.`, `??` and default parameter as a branch. The same code
       // and the same 1,792 tests measured 86.36% before and 81.88% after. Set at the measurement,
       // not below it — a ratchet (D40) leaves no slack for a real loss to hide in. The climb back
