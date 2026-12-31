@@ -222,7 +222,25 @@ export default function SkaterMapCanvas() {
     spread: boolean;
   } | null>(null);
   const marksRef = useLatest(data.hazardMarks);
+  // The list that was open as this press began: it puts the list away itself, before anything hears of a click.
+  const choiceRef = useLatest(choice);
+  const openAtPress = useRef<typeof choice>(null);
+  useEffect(() => {
+    const began = () => {
+      openAtPress.current = choiceRef.current;
+    };
+    for (const event of ['pointerdown', 'keydown'] as const)
+      document.addEventListener(event, began, true);
+    return () => {
+      for (const event of ['pointerdown', 'keydown'] as const)
+        document.removeEventListener(event, began, true);
+    };
+  }, [choiceRef]);
   function chooseHazard(ids: readonly string[], at: { x: number; y: number }, spread = false) {
+    // Pressed again, a number puts its own list away, as anything else that opens a list does.
+    const again = openAtPress.current?.ids.some((id) => ids.includes(id)) === true;
+    openAtPress.current = null;
+    if (again) return setChoice(null);
     const map = liveMap();
     const marks = marksRef.current.filter((mark) => ids.includes(mark.id));
     // Not together, or on several lakes, they're places to go to: closer in, each has its own mark.

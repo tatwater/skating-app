@@ -1528,6 +1528,41 @@ describe('clicks', () => {
       expect(rows()).toHaveLength(0);
     });
 
+    it('a second press of the number puts its list away, by a mouse and by a key, and a third brings it back', async () => {
+      await twoLeads();
+      const mark = screen.getByRole('button', { name: /^2 hazards here/ });
+      const press = (at: number) => {
+        // Far enough apart in time that none is the double of another.
+        const event = (type: string) =>
+          Object.defineProperty(
+            new MouseEvent(type, { bubbles: true, cancelable: true, detail: 1, clientX: 9 }),
+            'timeStamp',
+            { value: at },
+          );
+        fireEvent(mark, event('pointerdown'));
+        fireEvent(mark, event('mousedown'));
+        fireEvent(mark, event('click'));
+      };
+      press(10_000);
+      expect(rows()).toHaveLength(2);
+      press(20_000);
+      expect(rows()).toHaveLength(0);
+      press(30_000);
+      expect(rows()).toHaveLength(2);
+      const byKey = () => {
+        fireEvent.keyDown(mark, { key: 'Enter' });
+        fireEvent.click(mark, { detail: 0 });
+      };
+      byKey();
+      expect(rows()).toHaveLength(0);
+      byKey();
+      expect(rows()).toHaveLength(2);
+      // And two areas under one press of the lake are the same list, the same way.
+      fireEvent.pointerDown(document.body);
+      click([area('h1'), area('h2')]);
+      expect(rows()).toHaveLength(0);
+    });
+
     it('takes the question away at Escape, with nothing opened', async () => {
       await twoLeads();
       click([area('h1'), area('h2')]);
