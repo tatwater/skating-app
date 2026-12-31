@@ -11,7 +11,7 @@ import fc from 'fast-check';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { HAZARD_WITHDRAW_REFUSALS } from './hazardWithdrawal';
+import { HAZARD_WITHDRAW_REFUSALS, type StaysUp } from './hazardWithdrawal';
 import { AUTHOR_DELETED_RESTORE } from './lib/authorDeletion';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
 import schema from './schema';
@@ -117,7 +117,13 @@ async function setup() {
       }),
     );
   const withdraw = () => author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
-  return { t, author, other, mod, waterBodyId, hazardId, vote, withdraw };
+  const offer = (who = author) => who.as.query(api.hazardWithdrawal.offer, { hazardId });
+  /** Said on its page and refused at the server alike: the button is never there to be told no. */
+  const staysUp = async (why: StaysUp) => {
+    expect(await offer()).toEqual({ open: false, why });
+    await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS[why]));
+  };
+  return { t, author, other, mod, waterBodyId, hazardId, vote, withdraw, offer, staysUp };
 }
 
 const literally = (s: string) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -150,18 +156,19 @@ describe('withdrawing a hazard', () => {
   test.each(['still_there', 'healing_unsafe'] as const)(
     "another skater's %s blocks it",
     async (verdict) => {
-      const { t, other, hazardId, vote, withdraw } = await setup();
+      const { t, other, hazardId, vote, staysUp } = await setup();
       await vote(other.id, verdict);
-      await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.confirmed));
+      await staysUp('confirmed');
       expect((await t.run((ctx) => ctx.db.get(hazardId)))?.moderationStatus).toBe('visible');
     },
   );
 
   test("others' fully_healed or never_existed, and the author's own votes, do not", async () => {
-    const { t, author, other, mod, hazardId, vote, withdraw } = await setup();
+    const { t, author, other, mod, hazardId, vote, withdraw, offer } = await setup();
     await vote(other.id, 'fully_healed');
     await vote(mod.id, 'never_existed');
     await vote(author.id, 'still_there');
+    expect(await offer()).toEqual({ open: true, crossings: 0 });
     const withdrawnAt = T0 + 1_000;
     vi.setSystemTime(withdrawnAt);
     await withdraw();
@@ -169,10 +176,13 @@ describe('withdrawing a hazard', () => {
   });
 
   test('only by its author; and not once a moderator made it a feature, or merge joined it', async () => {
-    const { t, other, hazardId, waterBodyId, withdraw } = await setup();
+    const { t, other, hazardId, waterBodyId, offer, staysUp } = await setup();
     await expect(other.as.mutation(api.hazardWithdrawal.withdraw, { hazardId })).rejects.toThrow(
       literally(HAZARD_WITHDRAW_REFUSALS.notYours),
     );
+    // Nobody else is told a thing about it, signed in or out.
+    expect(await offer(other)).toBeNull();
+    expect(await t.query(api.hazardWithdrawal.offer, { hazardId })).toBeNull();
     const absorbed = await t.run((ctx) =>
       ctx.db.insert('hazards', {
         waterBodyId,
@@ -193,7 +203,7 @@ describe('withdrawing a hazard', () => {
         createdAt: T0,
       }),
     );
-    await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.joined));
+    await staysUp('joined');
     await t.run((ctx) => ctx.db.delete(absorbed));
     // Counted in a cross-season pattern: a shared record too.
     const pattern = await t.run((ctx) =>
@@ -217,7 +227,7 @@ describe('withdrawing a hazard', () => {
         computedForSeason: 2026,
       }),
     );
-    await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.joined));
+    await staysUp('joined');
     await t.run((ctx) => ctx.db.delete(pattern));
     const featureId = await t.run((ctx) =>
       ctx.db.insert('bodyFeatures', {
@@ -233,11 +243,11 @@ describe('withdrawing a hazard', () => {
       }),
     );
     await t.run((ctx) => ctx.db.patch(hazardId, { promotedToFeatureId: featureId }));
-    await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.feature));
+    await staysUp('feature');
   });
 
   test('on a lake with more patterns than are read, it stays: an unread pattern may hold it', async () => {
-    const { t, author, hazardId, waterBodyId, withdraw } = await setup();
+    const { t, author, hazardId, waterBodyId, staysUp } = await setup();
     const elsewhere = await t.run((ctx) =>
       ctx.db.insert('hazards', {
         waterBodyId,
@@ -283,7 +293,7 @@ describe('withdrawing a hazard', () => {
         });
       }
     });
-    await expect(withdraw()).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.unknown));
+    await staysUp('unknown');
     expect((await t.run((ctx) => ctx.db.get(hazardId)))?.authorDeletedAt).toBeUndefined();
   });
 

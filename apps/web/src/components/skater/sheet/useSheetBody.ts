@@ -87,8 +87,10 @@ function useSame<T>(value: T): T {
  * and lots, the live hazards, the recent cards. The web twin of mobile's `useSheetBody` — same shape, from the
  * same queries, minus the offline caches a browser has no equivalent of. A body-less sheet (a Post
  * whose lake has not been picked yet) gets `null`; an id that is no lake's, a lake with nothing on it.
+ *
+ * `without` is a hazard being drawn again, which is no mark on the lake while it is.
  */
-export function useSheetBody(waterBodyId: string | undefined): SheetBody | null {
+export function useSheetBody(waterBodyId: string | undefined, without?: string): SheetBody | null {
   const reads = useLakeReads(waterBodyId === undefined ? NO_LAKE : [waterBodyId]);
   const bodyResult: LakeRead = waterBodyId === undefined ? undefined : reads[waterBodyId];
   const skip = !isLake(bodyResult);
@@ -114,9 +116,13 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     api.landmarks.listForBody,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
-  const hazardRows = useQuery(
+  const everyHazard = useQuery(
     api.hazards.listForBody,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+  );
+  const hazardRows = useMemo(
+    () => (without === undefined ? everyHazard : everyHazard?.filter((h) => h._id !== without)),
+    [everyHazard, without],
   );
   const recent = useQuery(
     api.reports.recentCardsForBodies,

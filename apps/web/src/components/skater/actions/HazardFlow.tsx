@@ -1,7 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
-  type CrossableHazard,
   crossedName,
   duplicateNudge,
   findDuplicateCandidate,
@@ -9,8 +8,7 @@ import {
   type HazardShape,
   type HazardType,
   hazardTypeLabel,
-  type LatLng,
-  onCrossable,
+  isPassageMarker,
   photosLeftOutWords,
   runtimeTimeZone,
   SERVER_TROUBLE_WORDS,
@@ -19,36 +17,27 @@ import {
   seenRefusal,
   serverFailureIn,
 } from '@skating/core';
-import { useMutation, useQuery } from 'convex/react';
-import type { FunctionReturnType } from 'convex/server';
+import { useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import type { Geometry } from 'geojson';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
-import { useBackToClose } from '@/lib/useBackToClose';
 import { useMinuteNow } from '@/lib/useMinuteNow';
-import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { dayInSentence } from '../panels/panelTime';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
-import type { DrawingEdits } from './DrawingEditor';
 import { drewSomething } from './drawingEdit';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
-  type BodyPolygon,
-  bayOf,
   chooseDrawKind,
   chooseType,
   clearType,
-  drawnPoints,
   dropNudge,
   flipShore,
   hasWork,
   isCrossingTooOld,
-  isOffLake,
   resize,
   shapeOnLake,
   startDraft,
@@ -56,8 +45,8 @@ import {
   stopPlacing,
 } from './hazardFlowModel';
 import { photoIdOf, uploadHazardPhotos, usePhotoPreviews } from './hazardPhotos';
-import { useDrawing } from './useDrawing';
-import { type HazardInstrument, RegionFlowSpec, useHazardMap } from './useHazardMap';
+import { type HazardInstrument, RegionFlowSpec } from './useHazardMap';
+import { usePlacing } from './usePlacing';
 import { WhenSeen } from './WhenSeen';
 
 /** How a flow ended, for a host that carries on from it (the report sheet, 5.10.1). */
@@ -132,86 +121,6 @@ function refusedInToast(error: unknown): boolean {
   return !serverFailureIn(error) && toastServerRefusal(error);
 }
 
-/** The body's polygon, narrowed to the two shapes a lake is stored as. */
-function polygonOf(geometry: unknown): BodyPolygon | null {
-  const type = (geometry as { type?: string } | null)?.type;
-  return type === 'Polygon' || type === 'MultiPolygon' ? (geometry as BodyPolygon) : null;
-}
-
-/** A crossing this near a ridge's line is on it: the rounding of one put there, and no more. */
-const ON_IT_M = 2;
-
-/** The ridges and cracks that are up on this lake, as what a crossing can be on. */
-function crossables(
-  rows: FunctionReturnType<typeof api.hazards.listForBody> | undefined,
-): CrossableHazard[] {
-  return (rows ?? [])
-    .filter((h) => h.status === 'active')
-    .map((h) => ({
-      id: h._id,
-      type: h.type,
-      shape: {
-        geometryKind: h.geometryKind,
-        geometry: h.geometry as Geometry,
-        ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
-      },
-    }));
-}
-
-/** The bays there are to name, largest first, as they're listed. */
-function namedBays(rows: FunctionReturnType<typeof api.subAreas.listForBody> | undefined) {
-  return (rows ?? []).flatMap((row) => {
-    const polygon = row.removed ? null : polygonOf(row.polygon);
-    return polygon === null ? [] : [{ name: row.name, polygon }];
-  });
-}
-
-/**
- * Esc is Back's answer from the keyboard: the drawing goes down first and is kept, and the next Esc
- * is the form's. In the capture phase, or the page's Esc or the sheet's would take the hazard with
- * it. The top bar's own overlay still closes first, being over all of it.
- */
-function usePutDownOnEscape(drawing: boolean, putDown: () => void): void {
-  const latest = useRef(putDown);
-  latest.current = putDown;
-  useEffect(() => {
-    if (!drawing) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      if (useChromeStore.getState().overlay !== null) return;
-      event.preventDefault();
-      event.stopPropagation();
-      latest.current();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [drawing]);
-}
-
-/** Is the person typing? Then Ctrl+Z is about their words, and the field's own. */
-const isTyping = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('input, textarea, [contenteditable]') !== null;
-
-/** Ctrl+Z and Ctrl+Shift+Z (⌘ on a Mac, and Ctrl+Y): a step back and forward in the drawing. */
-function useUndoKeys(on: boolean, steps: { undo: () => void; redo: () => void }): void {
-  const latest = useRef(steps);
-  latest.current = steps;
-  useEffect(() => {
-    if (!on) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
-      const key = event.key.toLowerCase();
-      if ((key !== 'z' && key !== 'y') || isTyping(event.target)) return;
-      if (useChromeStore.getState().overlay !== null) return;
-      event.preventDefault();
-      if (key === 'y' || event.shiftKey) latest.current.redo();
-      else latest.current.undo();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [on]);
-}
-
 /**
  * Report a hazard (boards 3.1–3.8), connected: the draft store, the lake's outline for the shore
  * pick, the live hazards for the nearby nudge, `hazards.create`, and the map.
@@ -232,10 +141,6 @@ export function HazardFlow({
   const store = useHazardDraftStore();
   const { draft, bound, restored, photoFiles } = store;
   const bodyId = waterBodyId as Id<'waterBodies'>;
-  const body = useQuery(api.waterBodies.get, { waterBodyId: bodyId });
-  const polygon = body?.available ? polygonOf(body.body.polygon) : null;
-  const liveHazards = useQuery(api.hazards.listForBody, { waterBodyId: bodyId });
-  const subAreas = useQuery(api.subAreas.listForBody, { waterBodyId: bodyId });
   const createHazard = useMutation(api.hazards.create);
   const confirmHazard = useMutation(api.hazardConfirmations.confirm);
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
@@ -285,29 +190,6 @@ export function HazardFlow({
       );
   };
 
-  const drawing = useDrawing({ draft, apply, polygon, locked: submitting });
-  const { draw } = drawing;
-  // Neither is worked out again for every step of a drag: a big lake's outline is thousands of points.
-  const offLake = useMemo(() => draft !== null && isOffLake(draft, polygon), [draft, polygon]);
-  const named = useMemo(() => namedBays(subAreas), [subAreas]);
-  const bay = useMemo(
-    () => (draft === null ? null : bayOf(draft, named, polygon)),
-    [draft, named, polygon],
-  );
-  // A crossing is on the ridge or crack it crosses: pressed beside one, it goes on it.
-  const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
-  const crossedAt = (at: LatLng, reachMeters: number) =>
-    crossing ? onCrossable(at, crossables(liveHazards), reachMeters) : null;
-  const place = (coord: LatLng, reachMeters = 0) =>
-    drawing.place(crossedAt(coord, reachMeters)?.at ?? coord);
-  // A tap on a handle is a tap on the map under it, and goes on the ridge as one does.
-  const latestPlace = useRef(place);
-  latestPlace.current = place;
-  const edits = useMemo<DrawingEdits>(
-    () => ({ ...drawing.edits, tap: (...args) => latestPlace.current(...args) }),
-    [drawing.edits],
-  );
-
   // Every way out runs once, whichever got there first.
   const left = useRef(false);
   const leave = () => {
@@ -341,35 +223,19 @@ export function HazardFlow({
   useEffect(() => () => apply(stopPlacing), []);
 
   const ready = draft !== null && draft.waterBodyId === waterBodyId;
-  const map = useHazardMap({
-    bodyId: waterBodyId,
-    ...(subAreaId !== undefined ? { subAreaId } : {}),
-    draft: ready ? drawing.shown : null,
-    ...(instrument !== undefined ? { instrument } : {}),
-    // A handle still held is drawn untrimmed: cutting it to a large lake's shore takes longer than a
-    // pointer takes to move again.
-    outline: drawing.held ? null : polygon,
-    edits,
-    onCapture: place,
-    onExit: () => draw(stopPlacing),
-    onLeave: leave,
-  });
-
-  // Back puts the drawing down first, as Done does, at every width: a map that's listening is the thing
-  // on top, and the hazard under it isn't what the press was about. What's drawn stays.
-  useBackToClose({
-    open: ready && draft.placing,
-    onClose: () => draw(stopPlacing),
-    enabled: true,
-  });
-  // A point still held is what Esc puts back first (`DrawingEditor`).
-  usePutDownOnEscape(ready && draft.placing && !discarding && !drawing.held, () =>
-    draw(stopPlacing),
+  const { polygon, liveHazards, drawing, offLake, bay, crossed, crossesHazardId, map } = usePlacing(
+    {
+      waterBodyId,
+      ...(subAreaId !== undefined ? { subAreaId } : {}),
+      draft: ready ? draft : null,
+      apply,
+      locked: submitting,
+      asking: discarding,
+      ...(instrument !== undefined ? { instrument } : {}),
+      onLeave: leave,
+    },
   );
-  useUndoKeys(ready && !discarding, {
-    undo: () => drawing.undoable && drawing.undo(),
-    redo: () => drawing.redoable && drawing.redo(),
-  });
+  const { draw } = drawing;
 
   if (!ready) {
     return instrument === undefined ? (
@@ -390,6 +256,8 @@ export function HazardFlow({
   const file = async (current: HazardDraft, shape: HazardShape, dismissed: string | null) => {
     const type = current.hazardType as HazardType;
     const seenAt = seenAsOf(Date.now());
+    // The ridge it stands on, or the one it was offered for: the server ties it if it's near enough.
+    const ridge = isPassageMarker(type) ? (crossesHazardId ?? current.crossesHazardId) : undefined;
     setSubmitting(true);
     setError(null);
     try {
@@ -412,6 +280,7 @@ export function HazardFlow({
         ...(seenAt !== undefined ? { seenAt } : {}),
         ...(drawnInReport !== undefined ? { drawnInReport } : {}),
         ...(dismissed ? { dismissedDuplicateOf: dismissed as Id<'hazards'> } : {}),
+        ...(ridge !== undefined ? { crossesHazardId: ridge as Id<'hazards'> } : {}),
       });
       // The type, the primitive and how many photos — never the note, never the geometry (D240).
       capture('hazard_reported', {
@@ -548,9 +417,12 @@ export function HazardFlow({
     leave();
   };
 
-  const marked = drawing.shown === null ? undefined : drawnPoints(drawing.shown)[0];
-  const on = marked === undefined ? null : crossedAt(marked, ON_IT_M);
-  const crossed = on === null ? null : crossedName(on.type);
+  // Asked after its ridge went up, the question is about the crossing alone: the ridge isn't a draft.
+  const crossing = draft.hazardType !== null && isPassageMarker(draft.hazardType);
+  const crossedOne = crossing
+    ? liveHazards?.find((h) => h._id === draft.crossesHazardId && h.status === 'active')
+    : undefined;
+  const ridgeUp = crossedOne && crossedName(crossedOne.type);
   const lostPhotos = restored && photoFiles.length === 0 ? draft.photoCount : 0;
 
   return (
@@ -613,15 +485,17 @@ export function HazardFlow({
       />
       <LeaveQuestion
         open={discarding}
-        title="Discard this hazard?"
-        leave="Discard hazard"
+        title={crossing ? 'Discard this crossing?' : 'Discard this hazard?'}
+        leave={crossing ? 'Discard crossing' : 'Discard hazard'}
         keep="Keep going"
         container={container}
         onKeep={() => setDiscarding(false)}
         onLeave={discard}
       >
         <p className="m-0 text-row text-fg1">
-          What you marked and added here will be gone.
+          {ridgeUp != null
+            ? `Only the crossing will be gone. The ${ridgeUp} you posted is on the map already, and stays there.`
+            : 'What you marked and added here will be gone.'}
           {stacked ? ' Your report stays.' : ''}
         </p>
       </LeaveQuestion>

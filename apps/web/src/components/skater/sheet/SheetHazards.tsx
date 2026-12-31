@@ -1,11 +1,11 @@
 import { api } from '@skating/convex/api';
 import { type SheetReport, sheetReducer } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { type ReportHazard, reportHazardLine } from '../panels/reportHazards';
-import { TakeBackHazard } from '../panels/TakeBackHazard';
+import { type InSheet, TakeBackHazard } from '../panels/TakeBackHazard';
 import { SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
@@ -44,7 +44,13 @@ export function SheetHazards({
       hazards={(editing ? filed : own?.hazards) ?? []}
       editing={editing}
       now={Date.now()}
-      onTakenBack={(id) => setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }))}
+      takeBack={(id, inSheet) => (
+        <TakeBackHazard
+          hazardId={id}
+          inSheet={inSheet}
+          onTakenBack={() => setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }))}
+        />
+      )}
     />
   );
 }
@@ -73,12 +79,13 @@ export function SheetHazardsView({
   hazards,
   editing,
   now,
-  onTakenBack,
+  takeBack,
 }: {
   hazards: readonly ReportHazard[];
   editing: boolean;
   now: number;
-  onTakenBack: (id: string) => void;
+  /** The way to take one back, or why it stays up. */
+  takeBack: (id: ReportHazard['id'], inSheet: InSheet) => ReactNode;
 }) {
   const container = useSheetContainer();
   if (hazards.length === 0) return null;
@@ -101,13 +108,7 @@ export function SheetHazardsView({
                 <span className="font-medium text-fg text-row">{line.label}</span>
                 <span className="text-assist text-fg2 [text-wrap:pretty]">{line.detail}</span>
               </span>
-              {hazard.mayTakeBack ? (
-                <TakeBackHazard
-                  hazardId={hazard.id}
-                  inSheet={{ label: line.label, container }}
-                  onTakenBack={() => onTakenBack(line.id)}
-                />
-              ) : null}
+              {hazard.mayTakeBack ? takeBack(hazard.id, { label: line.label, container }) : null}
             </li>
           );
         })}

@@ -26,7 +26,9 @@ export function crossedName(type: HazardType): string | null {
 export interface CrossableHazard {
   id: string;
   type: HazardType;
-  shape: Pick<HazardShape, 'geometryKind' | 'radiusMeters'> & { geometry: Geometry };
+  shape: Pick<HazardShape, 'geometryKind' | 'radiusMeters' | 'bufferMeters'> & {
+    geometry: Geometry;
+  };
 }
 
 export interface OnCrossable {
@@ -60,7 +62,7 @@ function nearestAlong(from: LatLng, path: readonly Position[]): LatLng | null {
 }
 
 /** The nearest place on a hazard as it was drawn: along a line, or in an area, or at its nearest edge. */
-function nearestOn(from: LatLng, { shape }: CrossableHazard): LatLng | null {
+export function nearestOn(from: LatLng, { shape }: Pick<CrossableHazard, 'shape'>): LatLng | null {
   const { geometry, radiusMeters = 0 } = shape;
   switch (geometry.type) {
     case 'LineString':
@@ -102,8 +104,9 @@ function closest(from: LatLng, places: readonly (LatLng | null)[]): LatLng | nul
 
 /**
  * The ridge or crack a mark here is on, or is within `reachMeters` of, and the nearest place on it:
- * the nearest one, where there are several. `null` out of reach of any, where a mark stays where it was
- * put: somebody may have crossed one that nobody has drawn.
+ * the nearest one, where there are several. One drawn wider than that is reached from anywhere on what's
+ * drawn of it. `null` out of reach of any, where a mark stays where it was put: somebody may have crossed
+ * one that nobody has drawn.
  */
 export function onCrossable(
   mark: LatLng,
@@ -111,13 +114,13 @@ export function onCrossable(
   reachMeters: number,
 ): OnCrossable | null {
   let best: OnCrossable | null = null;
-  let least = reachMeters;
+  let least = Number.POSITIVE_INFINITY;
   for (const hazard of hazards) {
     if (crossedName(hazard.type) === null) continue;
     const at = nearestOn(mark, hazard);
     if (at === null) continue;
     const off = haversineMeters(mark, at);
-    if (off <= least) {
+    if (off <= Math.max(reachMeters, hazard.shape.bufferMeters ?? 0) && off < least) {
       least = off;
       best = { at, id: hazard.id, type: hazard.type };
     }

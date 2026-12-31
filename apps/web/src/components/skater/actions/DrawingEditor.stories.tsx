@@ -1,21 +1,34 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { LatLng } from '@skating/core';
+import { type CrossableHazard, type LatLng, onCrossable } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapModeBar, MapPane } from '@/components/kit/map-controls';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
-import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
+import {
+  fingerPath,
+  must,
+  phoneScreen,
+  pinch,
+  realFinger,
+  realKeyboard,
+  settled,
+} from '../../kit/storyKit';
 import { leaveControls, MapOverlay, onOpenMap } from '../map/MapOverlay';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
+import { InsetCard, PanelColumn } from '../panels/InsetCard';
+import { StoryRouter } from '../panels/storyRouter';
 import { InstrumentDock } from '../sheet/InstrumentDock';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
+import { mapProjection } from '../sheet/instrumentProjection';
 import { DrawingEditor } from './DrawingEditor';
+import { CROSSING_SNAP_PX } from './drawingEdit';
 import {
   applyMapClick,
   chooseDrawKind,
@@ -25,6 +38,7 @@ import {
 } from './hazardFlowModel';
 import { useDrawing } from './useDrawing';
 import { draftOverlay } from './useHazardMap';
+import { useOnRidge } from './usePlacing';
 
 /**
  * A hazard being drawn and changed, over a real MapLibre on plain ground: only the real thing says
@@ -65,11 +79,16 @@ const BLOCK = [
 let live: MapLibreMap | null = null;
 let draft: HazardDraft = fresh;
 
+const NONE: readonly CrossableHazard[] = [];
+
 function Drawing({
   initial,
   inForm = false,
+  up = NONE,
 }: {
   initial: HazardDraft;
+  /** The ridges already on the map, for a crossing to go on. */
+  up?: readonly CrossableHazard[];
   /** With all the form lays over its map, and the map's own double click and double tap on. */
   inForm?: boolean;
 }) {
@@ -84,8 +103,9 @@ function Drawing({
     },
     polygon: LAKE,
   });
-  const place = useRef(drawing.place);
-  place.current = drawing.place;
+  const onRidge = useOnRidge(now, drawing, () => up);
+  const place = useRef(onRidge.place);
+  place.current = onRidge.place;
   useEffect(() => {
     draft = initial;
     const made = new MapLibreMap({
@@ -95,17 +115,34 @@ function Drawing({
       doubleClickZoom: inForm,
       style: {
         version: 8,
-        sources: { lake: { type: 'geojson', data: LAKE } },
+        sources: {
+          lake: { type: 'geojson', data: LAKE },
+          up: {
+            type: 'geojson',
+            data: {
+              type: 'FeatureCollection',
+              features: up.map(({ shape }) => ({
+                type: 'Feature',
+                properties: {},
+                geometry: shape.geometry,
+              })),
+            },
+          },
+        },
         layers: [
           { id: 'ground', type: 'background', paint: { 'background-color': '#eceae4' } },
           { id: 'lake', type: 'fill', source: 'lake', paint: { 'fill-color': '#cfe3ef' } },
+          { id: 'up', type: 'line', source: 'up', paint: { 'line-color': '#b3412f' } },
         ],
       },
     });
     leaveControls(made, () => true);
     made.on('click', (e) => {
       if (onOpenMap(made, e.originalEvent) && e.originalEvent.detail <= 1)
-        place.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        place.current(
+          { lat: e.lngLat.lat, lng: e.lngLat.lng },
+          CROSSING_SNAP_PX / mapProjection(made).pxPerMeter,
+        );
     });
     made.on('load', () => {
       live = made;
@@ -115,7 +152,7 @@ function Drawing({
       live = null;
       made.remove();
     };
-  }, [initial, inForm]);
+  }, [initial, inForm, up]);
   const shown = drawing.shown ?? now;
   const overlay = draftOverlay(shown.shape, shown.hazardType, drawing.held ? null : LAKE);
   const features = overlay?.data.features.filter((f) => f.geometry.type !== 'Point') ?? [];
@@ -130,7 +167,7 @@ function Drawing({
           marks={{ pins: [], hazards: [], photos: [] }}
           draft={{ type: 'FeatureCollection', features }}
         />
-        <DrawingEditor map={map} draft={shown} edits={drawing.edits} />
+        <DrawingEditor map={map} draft={shown} edits={onRidge.edits} />
         {inForm ? (
           <>
             <MapModeBar mode="Changing a line">Drag a point to move it.</MapModeBar>
@@ -140,6 +177,12 @@ function Drawing({
         <div className="absolute top-2 left-2 z-(--z-map-control) flex gap-2">
           <button type="button" disabled={!drawing.undoable} onClick={drawing.undo}>
             Undo
+          </button>
+          <button
+            type="button"
+            onClick={() => drawing.draw((d) => ({ ...chooseDrawKind(d, 'spot'), placing: false }))}
+          >
+            Make it a spot
           </button>
         </div>
       </MapOverlay>
@@ -216,6 +259,29 @@ export const FingerDrags: Story = {
   },
 };
 
+/** A drag with the mouse, from whatever is on top there. It isn't the browser's, so there's none to capture. */
+async function mouseDrag(from: { x: number; y: number }, to: { x: number; y: number }) {
+  const el = must(document.elementFromPoint(from.x, from.y)?.closest('button'));
+  el.setPointerCapture = () => {};
+  const send = (on: EventTarget, type: string, { x, y }: { x: number; y: number }) =>
+    on.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 7,
+        pointerType: 'mouse',
+        isPrimary: true,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  send(el, 'pointerdown', from);
+  for (const point of fingerPath(from, to)) {
+    send(window, 'pointermove', point);
+    await new Promise(requestAnimationFrame);
+  }
+  send(window, 'pointerup', to);
+}
+
 /** Tapping corners in, one right beside another, and closing it on its first. */
 export const FingerCorners: Story = {
   tags: ['!dev'],
@@ -271,7 +337,7 @@ export const WheelAndClicks: Story = {
   tags: ['!dev'],
   render: () => <Drawing initial={drawnRidge} inForm />,
   play: async ({ canvasElement }) => {
-    const { map, at, button } = await ready(canvasElement);
+    const { map, at, xy, button } = await ready(canvasElement);
     const slot = (name: string) => must(canvasElement.querySelector(`[data-slot="${name}"]`));
     const back = async () => {
       map.stop();
@@ -305,16 +371,19 @@ export const WheelAndClicks: Story = {
         el.dispatchEvent(new MouseEvent(type, how));
       if (n === 2) el.dispatchEvent(new MouseEvent('dblclick', how));
     };
+    // The handles follow the map a frame after it's put back.
+    await waitFor(() => near(at('Point 2 of 3'), xy(must(drawnPoints(draft)[1])), 1));
     const handle = at('Point 2 of 3');
-    const beside = { x: handle.x, y: handle.y + 20 };
+    const beside = { x: handle.x, y: handle.y + 18 };
     await expect(document.elementFromPoint(beside.x, beside.y)).toBe(map.getCanvas());
-    // Twice on the handle; and once on it and once on the lake beside it, either way around.
+    // Twice on the handle, or on the lake right beside it; and once on each, either way around.
     const point = { el: button('Point 2 of 3'), at: handle };
     const water = { el: map.getCanvas(), at: beside };
     for (const [first, second] of [
       [point, point],
       [point, water],
       [water, point],
+      [water, water],
     ] as const) {
       press(first.el, first.at, 1);
       press(second.el, second.at, 2);
@@ -322,7 +391,10 @@ export const WheelAndClicks: Story = {
       await expect(map.getZoom()).toBe(VIEW.zoom);
     }
     await expect(drawnPoints(draft)).toEqual(RIDGE);
-    for (const n of [1, 2]) press(map.getCanvas(), beside, n);
+    // Clear of every handle, the lake zooms as it always does.
+    const open = { x: handle.x, y: handle.y + 80 };
+    await expect(document.elementFromPoint(open.x, open.y)).toBe(map.getCanvas());
+    for (const n of [1, 2]) press(map.getCanvas(), open, n);
     await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.5));
   },
 };
@@ -342,6 +414,7 @@ export const TapsAndPinches: Story = {
       [handle, handle],
       [handle, beside],
       [beside, handle],
+      [beside, beside],
     ]) {
       for (const point of pair) await realFinger()([point]);
       await wait(TAP_APART);
@@ -364,5 +437,188 @@ export const TapsAndPinches: Story = {
       await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.1));
     }
     await expect(drawnPoints(draft)).toEqual(RIDGE);
+  },
+};
+
+/**
+ * A hazard that's up, drawn again from its card on a phone: the card is a sheet a finger drags, and what
+ * opens from it is a map a finger drags too. Only the one on top is dragged.
+ */
+export const OverAPhonesCard: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <StoryRouter>
+      <div className="relative h-dvh">
+        <PanelColumn behind={null}>
+          <InsetCard backTo="Mascoma Lake" onClose={() => {}} returnKey="story" label="Hazard">
+            <p>Pressure ridge</p>
+            <Dialog open>
+              <DialogContent size="viewer" className="inset-0">
+                <DialogTitle className="sr-only">Move or redraw it</DialogTitle>
+                <Drawing initial={drawnRidge} />
+              </DialogContent>
+            </Dialog>
+          </InsetCard>
+        </PanelColumn>
+      </div>
+    </StoryRouter>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const page = canvasElement.ownerDocument.body;
+    const { map, xy, at } = await ready(page);
+    // The card is a phone's once the page has heard how wide the screen is.
+    const card = await waitFor(() =>
+      must(page.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]')),
+    );
+    // It comes up as the page does.
+    await settled(card);
+    const rest = card.getBoundingClientRect().top;
+    const still = map.getCenter();
+    /** The furthest the card has been from where it rests, while a finger was down. */
+    let strayed = 0;
+    let watching = true;
+    const watch = () => {
+      strayed = Math.max(strayed, Math.abs(card.getBoundingClientRect().top - rest));
+      if (watching) requestAnimationFrame(watch);
+    };
+    watch();
+    const from = at('Point 2 of 3');
+    const to = { x: from.x, y: from.y + 160 };
+    await realFinger()(fingerPath(from, to));
+    await waitFor(() => near(xy(must(drawnPoints(draft)[1])), to));
+    await expect(map.getCenter()).toEqual(still);
+    await realFinger()(fingerPath({ x: 60, y: 200 }, { x: 60, y: 420 }));
+    await waitFor(() => expect(map.getCenter().lat).toBeGreaterThan(still.lat + 0.0005));
+    await wait(400);
+    watching = false;
+    await expect(strayed).toBeLessThan(1);
+  },
+};
+
+const RIDGE_UP: CrossableHazard[] = [
+  {
+    id: 'ridge',
+    type: 'pressure_ridge',
+    shape: {
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: RIDGE.map((p) => [p.lng, p.lat]) },
+    },
+  },
+];
+const crossing = chooseType(fresh, 'ridge_crossing');
+const crossed: HazardDraft = {
+  ...applyMapClick(crossing, { lat: 43.6318, lng: -72.1497 }, LAKE),
+  placing: false,
+};
+/** How far off the ridge as it's drawn a crossing stands, px. */
+const offTheRidge = (map: MapLibreMap) => {
+  const at = must(drawnPoints(draft)[0]);
+  const on = must(onCrossable(at, RIDGE_UP, 5_000)).at;
+  const [a, b] = [map.project([at.lng, at.lat]), map.project([on.lng, on.lat])];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+};
+
+/** A crossing tapped near the ridge it's across goes on its line, and one tapped well off it stays there. */
+export const ACrossingTapped: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={crossing} up={RIDGE_UP} />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await waitFor(() => must(live), { timeout: 10_000 });
+    const map = must(live);
+    const middleOfIt = must(RIDGE[1]);
+    const { x, y } = map.project([middleOfIt.lng, middleOfIt.lat]);
+    await realFinger()([{ x, y: y - 30 }]);
+    await waitFor(() => expect(drawnPoints(draft)).toHaveLength(1));
+    await expect(offTheRidge(map)).toBeLessThan(1);
+  },
+};
+
+/** Dragged there and let go is the same as tapped there, for a finger and for a mouse; further off, it stays. */
+export const ACrossingDragged: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={crossed} up={RIDGE_UP} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, at, xy } = await ready(canvasElement);
+    const ridge = xy(must(RIDGE[1]));
+    await expect(offTheRidge(map)).toBeGreaterThan(CROSSING_SNAP_PX);
+    await realFinger()(fingerPath(at('The spot'), { x: ridge.x, y: ridge.y - 28 }));
+    await waitFor(() => expect(offTheRidge(map)).toBeLessThan(1));
+    await realFinger()(fingerPath(at('The spot'), { x: ridge.x, y: ridge.y + 90 }));
+    await waitFor(() => expect(offTheRidge(map)).toBeGreaterThan(CROSSING_SNAP_PX));
+    // The same with a mouse.
+    await mouseDrag(at('The spot'), { x: ridge.x, y: ridge.y + 30 });
+    await waitFor(() => expect(offTheRidge(map)).toBeLessThan(1));
+  },
+};
+
+/** A finger on the earlier of two points close together moves that one, though the other's handle is over it. */
+export const OneOfTwoClosePoints: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { at, xy, button } = await ready(canvasElement);
+    await waitFor(() => expect(button('Point 1 of 3').getBoundingClientRect().width).toBe(44));
+    const second = at('Point 2 of 3');
+    await realFinger()(fingerPath(at('Point 3 of 3'), { x: second.x + 18, y: second.y + 6 }));
+    await waitFor(() =>
+      near(xy(must(drawnPoints(draft)[2])), { x: second.x + 18, y: second.y + 6 }),
+    );
+    const third = must(drawnPoints(draft)[2]);
+    await expect(document.elementFromPoint(second.x, second.y)?.closest('button')).toBe(
+      button('Point 3 of 3'),
+    );
+    const to = { x: second.x - 10, y: second.y + 90 };
+    await realFinger()(fingerPath(second, to));
+    await waitFor(() => near(xy(must(drawnPoints(draft)[1])), to));
+    await expect(drawnPoints(draft)[2]).toEqual(third);
+  },
+};
+
+const smallSpot = along('thin_ice', RIDGE.slice(1, 2));
+const small: HazardDraft = {
+  ...smallSpot,
+  shape: { ...smallSpot.shape, radiusMeters: 20 } as HazardDraft['shape'],
+};
+const spotRadius = () => (draft.shape as { radiusMeters: number }).radiusMeters;
+
+/** A spot smaller on screen than the way out to its handle: in is smaller, by a finger and by a mouse. */
+export const ASmallSpotPulledIn: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={small} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await ready(canvasElement);
+    const size = () => middle(within(canvasElement).getByRole('slider', { name: 'How big it is' }));
+    const spot = () => middle(within(canvasElement).getByRole('button', { name: 'The spot' }));
+    await expect(size().x - spot().x).toBeGreaterThan(40);
+    const inward = { x: (size().x + spot().x) / 2, y: size().y };
+    await realFinger()(fingerPath(size(), inward));
+    await waitFor(() => expect(spotRadius()).toBeLessThan(13));
+    const smaller = spotRadius();
+    await mouseDrag(size(), { x: size().x + 40, y: size().y });
+    await waitFor(() => expect(spotRadius()).toBeGreaterThan(smaller * 2));
+    const bigger = spotRadius();
+    await mouseDrag(size(), { x: spot().x + 4, y: spot().y });
+    await waitFor(() => expect(spotRadius()).toBeLessThan(bigger / 2));
+  },
+};
+
+/** A line whose first point is off the screen, made a spot: the map goes to where the spot is. */
+export const ALineMadeASpot: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, xy, button } = await ready(canvasElement);
+    map.jumpTo({ center: [-72.1464, 43.6298], zoom: 16 });
+    const first = must(RIDGE[0]);
+    await expect(xy(first).x).toBeLessThan(0);
+    button('Make it a spot').click();
+    await waitFor(() => near(xy(first), { x: 195, y: 422 }, 12), { timeout: 5_000 });
+    await expect(button('The spot')).toBeVisible();
   },
 };

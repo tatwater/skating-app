@@ -15,7 +15,13 @@ import {
   meetsBody,
 } from './hazardGeometry';
 import { hazardDraftToFeatureCollection } from './hazardLayer';
-import { hazardOnWater, importedLaunchOnLake, putInOnShore, spotOnWater } from './pinPlacement';
+import {
+  hazardOnWater,
+  heldByLake,
+  importedLaunchOnLake,
+  putInOnShore,
+  spotOnWater,
+} from './pinPlacement';
 
 const LAT = 43.6;
 const LNG = -72.1;
@@ -78,6 +84,39 @@ describe('a hazard on its lake', () => {
       0.5,
     );
     expect(spotOnWater(at(-60, 500), 50, LAKE)).toBeNull();
+  });
+
+  it('is stored as it’s shown, whatever is drawn and wherever', () => {
+    // The two answers worked out at once are the two worked out apart.
+    const meters = fc.integer({ min: -300, max: 1300 });
+    const place = fc.tuple(meters, meters);
+    const size = fc.integer({ min: 5, max: 150 });
+    const drawn: fc.Arbitrary<HazardShape> = fc.oneof(
+      fc.tuple(place, size).map(([[e, n], r]) => spot(e, n, r)),
+      fc
+        .tuple(fc.uniqueArray(place, { minLength: 2, maxLength: 5, selector: String }), size)
+        .map(([points, bufferMeters]) => ({
+          geometryKind: 'line' as const,
+          geometry: { type: 'LineString' as const, coordinates: points.map(([e, n]) => pos(e, n)) },
+          bufferMeters,
+        })),
+      fc.tuple(place, size, size).map(([[e, n], w, h]) => ({
+        geometryKind: 'polygon' as const,
+        geometry: { type: 'Polygon' as const, coordinates: [box(e, n, e + w, n + h)] },
+        bufferMeters: 0,
+      })),
+    );
+    fc.assert(
+      fc.property(drawn, (shape) => {
+        const held = hazardOnWater(shape, LAKE);
+        expect(heldByLake(shape, LAKE)).toEqual(
+          held && {
+            shape: held,
+            clippedFootprint: clipFootprintToBody(hazardFootprint(held), LAKE),
+          },
+        );
+      }),
+    );
   });
 
   it('reads a lake in two parts', () => {

@@ -79,8 +79,36 @@ const isOnMark = (target: EventTarget | null) =>
 const isOnHandle = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[data-slot="drawing-editor"]') !== null;
 
-/** What two quick presses never zoom from: they're its own, a mark's or a handle's. */
-const keepsItsTaps = (target: EventTarget | null) => isOnMark(target) || isOnHandle(target);
+/**
+ * How far outside a handle's own box two quick presses are still about the handle, px. A press just off
+ * a small square was meant for it, and zooming the map in answer takes the drawing out from under the hand.
+ */
+const NEAR_HANDLE_PX = 14;
+
+const isNearHandle = (
+  map: Pick<maplibregl.Map, 'getCanvasContainer'>,
+  { clientX, clientY }: { clientX: number; clientY: number },
+) =>
+  Array.from(
+    map
+      .getCanvasContainer()
+      .querySelectorAll('[data-slot="drawing-editor"] [data-slot="map-handle"]'),
+  ).some((handle) => {
+    const { left, right, top, bottom } = handle.getBoundingClientRect();
+    return (
+      clientX >= left - NEAR_HANDLE_PX &&
+      clientX <= right + NEAR_HANDLE_PX &&
+      clientY >= top - NEAR_HANDLE_PX &&
+      clientY <= bottom + NEAR_HANDLE_PX
+    );
+  });
+
+/** Whether two quick presses here never zoom: they're a mark's or a handle's own, or right beside a handle. */
+const keepsItsTaps = (
+  map: Pick<maplibregl.Map, 'getCanvasContainer'>,
+  target: EventTarget | null,
+  at: { clientX: number; clientY: number } | undefined,
+) => isOnMark(target) || isOnHandle(target) || (at !== undefined && isNearHandle(map, at));
 
 /**
  * Whether a press was on one of the forms' marks (`InstrumentOverlay`). They take the pointer to be a
@@ -127,8 +155,8 @@ type OverlaidMap = Pick<
  *
  * - **A control's press** ({@link isControlsOwn}).
  * - **A mark's second press, or a handle's.** Two quick ones on a mark are the mark's (a put-in's
- *   second opens it), where on open water they zoom; so is one on a handle and one beside it. Refusing the press itself would take the drag and the pinch that
- *   begin with it, so only the zooms go.
+ *   second opens it), where on open water they zoom; so are two on a handle, or right beside one.
+ *   Refusing the press itself would take the drag and the pinch that begin with it, so only the zooms go.
  * - **A control's keys.** The map's arrows, + and − are for the map or a mark in focus, where the view
  *   gives the map any (`keysOn`).
  */
@@ -143,11 +171,13 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   let firstKept = false;
   map.on('mousedown', (e) => {
     leave(e);
-    if (e.originalEvent.detail <= 1) firstKept = keepsItsTaps(e.originalEvent.target);
+    if (e.originalEvent.detail <= 1) {
+      firstKept = keepsItsTaps(map, e.originalEvent.target, e.originalEvent);
+    }
   });
   map.on('dblclick', (e) => {
     leave(e);
-    if (firstKept || keepsItsTaps(e.originalEvent.target)) e.preventDefault();
+    if (firstKept || keepsItsTaps(map, e.originalEvent.target, e.originalEvent)) e.preventDefault();
   });
 
   // A wheel or a trackpad sideways along a key too long for the map scrolls it, as a finger does.
@@ -170,7 +200,8 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   };
   map.on('touchstart', (e) => {
     leave(e);
-    loneKept = e.originalEvent.touches.length === 1 && keepsItsTaps(e.originalEvent.target);
+    const { touches, target } = e.originalEvent;
+    loneKept = touches.length === 1 && keepsItsTaps(map, target, touches[0]);
     if (loneKept) forgetTaps();
   });
   map.on('touchend', () => {

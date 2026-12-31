@@ -238,6 +238,8 @@ export interface HazardRowInput extends HazardStory {
   provisional: boolean;
   healingState?: 'none' | 'healing_unsafe' | 'disputed';
   subAreaName?: string;
+  /** For a crossing: the ridge it's on. */
+  crossesHazardId?: string;
 }
 
 export interface HazardRowModel {

@@ -143,6 +143,16 @@ describe('useSheetBody', () => {
     expect(lakeZones()).toEqual({ mascoma: 'America/New_York' });
   });
 
+  it('leaves out the hazard that’s being drawn again, its mark and what it covers', () => {
+    answerAll();
+    const { result } = renderHook(() => useSheetBody('mascoma', 'h1'));
+    expect(result.current?.hazards.map((h) => h.id)).toEqual(['h2']);
+    const all = renderHook(() => useSheetBody('mascoma')).result.current;
+    expect(result.current?.hazardShapes?.features.length).toBeLessThan(
+      all?.hazardShapes?.features.length ?? 0,
+    );
+  });
+
   it('a hazard going up, or the lake read again, isn’t a new outline to frame', () => {
     answerAll();
     const { result, rerender } = renderHook(() => useSheetBody('mascoma'));

@@ -7,6 +7,8 @@ import {
   draftPlacementCount,
   draftToShape,
   HAZARD_BUFFER_STEPS_M,
+  HAZARD_DEFAULT_BUFFER_M,
+  HAZARD_DEFAULT_RADIUS_M,
   HAZARD_MAX_VERTICES,
   HAZARD_OFF_WATER_WORDS,
   type HazardAuthorableKind,
@@ -117,6 +119,70 @@ export function startDraft(
     waterBodyId,
     stackedInReport,
   };
+}
+
+/** A stored drawing as core's draft, or `null` for one no way of drawing makes: more than one ring. */
+function shapeDraftOf(type: HazardType, drawn: HazardShape): HazardShapeDraft | null {
+  const { geometry } = drawn;
+  const toLatLng = ([lng, lat]: readonly number[]): LatLng => ({
+    lat: lat as number,
+    lng: lng as number,
+  });
+  const bufferMeters = drawn.bufferMeters ?? HAZARD_DEFAULT_BUFFER_M[type];
+  if (geometry.type === 'Point')
+    return {
+      geometryKind: 'point_radius',
+      coord: toLatLng(geometry.coordinates),
+      radiusMeters: drawn.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[type],
+    };
+  if (geometry.type === 'LineString')
+    return {
+      geometryKind: 'line',
+      vertices: geometry.coordinates.map(toLatLng),
+      bufferMeters,
+    };
+  const [ring, ...others] =
+    geometry.type === 'Polygon' ? geometry.coordinates : geometry.coordinates.flat();
+  if (ring === undefined || others.length > 0) return null;
+  // Its first corner is there again to close it.
+  return {
+    geometryKind: 'polygon',
+    vertices: ring.slice(0, -1).map(toLatLng),
+    bufferMeters,
+  };
+}
+
+/**
+ * A hazard that's up already, opened to be changed: its drawing with its points in hand and the map not
+ * listening, so the first tap changes nothing. One that can't be taken up that way starts with nothing
+ * drawn; {@link couldLoad} says which it was.
+ */
+export function draftOfHazard(
+  waterBodyId: string,
+  type: HazardType,
+  drawn: HazardShape,
+): HazardDraft {
+  const blank = chooseType(startDraft(waterBodyId, false), type);
+  const shape = shapeDraftOf(type, drawn);
+  return shape === null
+    ? chooseDrawKind(blank, 'area')
+    : settle({ ...blank, shape, drawKind: drawKindOf(shape), placing: false });
+}
+
+/** Can this drawing be changed piece by piece, or only drawn again? */
+export const couldLoad = (type: HazardType, drawn: HazardShape): boolean =>
+  shapeDraftOf(type, drawn) !== null;
+
+/** More points than this and their handles are on top of each other: a stretch of shore, mostly. */
+export const HANDLED_POINTS = 60;
+
+/** A finished drawing with too many points to take hold of one by one. It can still be moved whole. */
+export function isDense(draft: HazardDraft): boolean {
+  return (
+    !draft.placing &&
+    (draft.drawKind === 'line' || draft.drawKind === 'area') &&
+    drawnPoints(draft).length > HANDLED_POINTS
+  );
 }
 
 /** The storable shape, or `null` while the draft can't post yet: core's definition, the server's too. */
@@ -248,7 +314,7 @@ export function clearType(draft: HazardDraft): HazardDraft {
  * on re-arms the map ("Move on map", "Keep tracing"); another chip switches primitive without losing
  * the work (core's `switchDraftKind`). Shore starts a fresh pick: two clicks near the shore. An area
  * already closed has nothing left to tap, so the map isn't re-armed for one: its corners are there to
- * move, except where they make no area, which is drawn again.
+ * move, except where they make no area, or there are too many to take hold of, and it's drawn again.
  */
 export function chooseDrawKind(draft: HazardDraft, kind: HazardDrawKind): HazardDraft {
   const type = draft.hazardType;
@@ -280,7 +346,9 @@ function listen(draft: HazardDraft): HazardDraft {
 }
 
 function redrawBroken(draft: HazardDraft): HazardDraft {
-  return isBrokenArea(draft) && draft.shape?.geometryKind === 'polygon'
+  // A line past sixty points still has an end to carry on from; a closed area has only starting over.
+  const again = isBrokenArea(draft) || (isDense(draft) && draft.drawKind === 'area');
+  return again && draft.shape !== null && draft.shape.geometryKind !== 'point_radius'
     ? { ...draft, shape: { ...draft.shape, vertices: [] } }
     : draft;
 }
@@ -521,6 +589,8 @@ export function whereLine(
 /** What the handles on the map are for, once there's something drawn to change; `null` before. */
 export function adjustLine(draft: HazardDraft): string | null {
   if (draft.placing || drawnPoints(draft).length === 0) return null;
+  if (isDense(draft))
+    return `It has too many points to move one by one. Drag it whole, or ${draft.drawKind === 'line' ? 'keep tracing from its end' : 'draw it again'}.`;
   switch (draft.drawKind) {
     case 'spot':
       return 'Drag it to move it, or its edge to change its size.';
@@ -540,7 +610,7 @@ export function replaceLabel(draft: HazardDraft): string | null {
   const n = draftPlacementCount(draft.shape);
   if (draft.drawKind === 'line') return n === 0 ? 'Trace on map' : 'Keep tracing';
   if (draft.drawKind === 'area') {
-    if (isBrokenArea(draft)) return 'Draw it again';
+    if (isBrokenArea(draft) || isDense(draft)) return 'Draw it again';
     if (isClosedArea(draft)) return null;
     return drawnPoints(draft).length === 0 ? 'Draw on map' : 'Keep drawing';
   }
@@ -582,9 +652,12 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
   return {
     question: 'Roughly how big?',
     value:
-      shape.geometryKind === 'polygon'
-        ? `about ${near(shape.bufferMeters)} of give around the edge`
-        : `about ${near(shape.radiusMeters * 2)} across`,
+      shape.geometryKind !== 'polygon'
+        ? `about ${near(shape.radiusMeters * 2)} across`
+        : shape.bufferMeters > 0
+          ? `about ${near(shape.bufferMeters)} of give around the edge`
+          : // A stretch of shore, opened again: its own width is all of it.
+            'just what’s drawn',
     tip: 'An estimate is fine — the marker is drawn as an approximate area, not an exact edge.',
     narrower: 'Smaller',
     wider: 'Bigger',

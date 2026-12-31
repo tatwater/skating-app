@@ -23,6 +23,7 @@ import {
 } from './panelFixtures';
 import { RatingsRowView } from './RatingsRow';
 import { ReportPanelView } from './ReportPanelView';
+import { ReshapeHazardView } from './ReshapeHazard';
 import { StoryRouter } from './storyRouter';
 import { TakeBackHazardView } from './TakeBackHazard';
 import { WeatherSinceView } from './WeatherSince';
@@ -140,6 +141,7 @@ export const HazardYours: Story = {
                 'Seen Thursday, posted today by Sarah Berman · nobody else has confirmed it yet',
             }}
             onVerdict={() => {}}
+            reshape={<ReshapeHazardView why={null} onOpen={() => {}} />}
             takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
           />
         </Frame>
@@ -155,6 +157,38 @@ export const HazardYours: Story = {
       await expect(
         within(card).getByRole('button', { name: 'Take this hazard back' }),
       ).toBeVisible();
+      await expect(within(card).getByRole('button', { name: 'Move or redraw it' })).toBeVisible();
+    }
+  },
+};
+
+/** The same once somebody else has confirmed it: it stays up where it is, and both are said. */
+export const HazardYoursAnswered: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="80rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Hazard" foot={thumbs(0)}>
+          <HazardPanelView
+            data={HAZARD_LEAD}
+            onVerdict={() => {}}
+            reshape={<ReshapeHazardView why="answered" onOpen={() => {}} />}
+            takeBack={
+              <TakeBackHazardView staysUp="confirmed" onTakeBack={async () => 'answered'} />
+            }
+          />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      await expect(within(card).getByText(/so its shape stays put/)).toBeVisible();
+      await expect(within(card).getByText(/so it stays on the map/)).toBeVisible();
+      await expect(
+        within(card).queryByRole('button', { name: /Take this hazard back/ }),
+      ).toBeNull();
     }
   },
 };

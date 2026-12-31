@@ -1,16 +1,16 @@
 import { crossedName, isPassageExpired, isPassageMarker, type LatLng } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { Kbd } from '@/components/kit/kbd';
 import { MapModeBar } from '@/components/kit/map-controls';
-import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { CrossingOffer } from '../actions/CrossingOffer';
 import { DrawingEditor } from '../actions/DrawingEditor';
+import { CROSSING_SNAP_PX } from '../actions/drawingEdit';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
 import { chooseType, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
@@ -19,12 +19,11 @@ import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
-import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { keepInSight } from './keepInSight';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
-import { useSheetBody } from './useSheetBody';
+import { type SheetBody, useSheetBody } from './useSheetBody';
 
 export interface HazardSheetFrameProps {
   waterBodyId: string;
@@ -91,31 +90,9 @@ export function HazardSheetFrame({
   onStillThere,
 }: HazardSheetFrameProps) {
   const body = useSheetBody(waterBodyId);
-  const phone = useSheetPhone();
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const [mapState, setMapState] = useState<HazardFlowMapState | null>(null);
   const instrument = useMemo(() => ({ onMapState: setMapState }), []);
-
-  // A second tap right after the first isn't another point, and it isn't a zoom either: the map would
-  // jump from under the drawing.
-  const capturing = mapState?.capturing === true;
-  useEffect(() => {
-    if (glMap === null || !capturing) return;
-    glMap.doubleClickZoom.disable();
-    return () => glMap.doubleClickZoom.enable();
-  }, [glMap, capturing]);
-
-  // The questions take room from the map as a phone's spot goes down, and what was drawn stays in it.
-  const drawn = useLatest(mapState?.draft?.data);
-  useEffect(() => {
-    if (glMap === null) return;
-    const onResize = () => {
-      if (drawn.current) keepInSight(glMap, drawn.current);
-    };
-    glMap.on('resize', onResize);
-    return () => void glMap.off('resize', onResize);
-  }, [glMap, drawn]);
 
   // Stacked, this sheet's map replaces the report's while it's open: two GL contexts, never three.
   useEffect(() => (stacked ? holdInstrument() : undefined), [stacked]);
@@ -138,32 +115,6 @@ export function HazardSheetFrame({
   const exitRef = useRef<() => void>(onClose);
   exitRef.current = mapState?.onLeave ?? onClose;
 
-  // From a bay's page, the map opens on that bay.
-  const frameOn = body?.bays.find((b) => b.id === subAreaId)?.bbox;
-  const input: InstrumentInput = useMemo(
-    () => ({
-      polygon: body?.polygon ?? null,
-      ...(frameOn !== undefined ? { frame: frameOn } : {}),
-      pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
-      hazards: (body?.hazards ?? []).map((h) => ({
-        id: h.id,
-        bbox: h.bbox,
-        passage: isPassageMarker(h.type),
-        ...(h.healing ? { healing: true } : {}),
-      })),
-      photos: [],
-      ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
-      ...(body?.places ? { places: body.places } : {}),
-    }),
-    [body, frameOn],
-  );
-  const coarse = useCoarsePointer();
-  const onPick = (coord: LatLng) => {
-    if (!mapState?.capturing || glMap === null) return;
-    const { pxPerMeter } = mapProjection(glMap);
-    mapState.onCapture(coord, (coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX) / pxPerMeter);
-  };
-
   // A ridge or a crack that has just gone up is asked about before this closes: did anyone cross it?
   const [crossable, setCrossable] = useState<HazardFlowResult | null>(null);
   const [round, setRound] = useState(0);
@@ -185,9 +136,10 @@ export function HazardSheetFrame({
   const markCrossing = () => {
     // Crossed when the ridge was seen, until they say otherwise: their answer about it carries over, and
     // so does the start of a draft left long enough to go by that.
-    const { seenAt: ridgeSeenAt, seen } = crossable ?? {};
+    const { seenAt: ridgeSeenAt, seen, hazardId } = crossable ?? {};
     useHazardDraftStore.getState().setDraft({
       ...chooseType(startDraft(waterBodyId, stacked), 'ridge_crossing'),
+      ...(hazardId !== undefined ? { crossesHazardId: hazardId } : {}),
       ...(seen !== undefined
         ? { seen }
         : ridgeSeenAt !== undefined
@@ -197,19 +149,135 @@ export function HazardSheetFrame({
     setCrossable(null);
     setRound((n) => n + 1);
   };
+
+  return (
+    <HazardMapSheet
+      ref={setFrame}
+      body={body}
+      {...(subAreaId !== undefined ? { subAreaId } : {})}
+      stacked={stacked}
+      {...(container !== undefined ? { container } : {})}
+      placing={placing}
+      mapState={mapState}
+      capturing={mapState?.capturing === true}
+      onExit={() => exitRef.current()}
+    >
+      {crossable?.type !== undefined ? (
+        <CrossingOffer type={crossable.type} onMark={markCrossing} onDone={onClose} />
+      ) : (
+        <HazardFlow
+          key={round}
+          waterBodyId={waterBodyId}
+          {...(subAreaId !== undefined ? { subAreaId } : {})}
+          stacked={stacked}
+          instrument={instrument}
+          container={frame}
+          onClose={onClose}
+          onDone={onFlowDone}
+          {...(seenAt !== undefined ? { seenAt } : {})}
+          {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+          {...(onStillThere !== undefined ? { onStillThere } : {})}
+        />
+      )}
+    </HazardMapSheet>
+  );
+}
+
+/**
+ * The sheet a hazard is drawn in, whoever's drawing it is: the dialog, the lake on a map of its own with
+ * the handles and the mode bar over it, and the questions beside it (`children`). What the drawing wants
+ * of the map comes in `mapState`.
+ */
+export function HazardMapSheet({
+  ref,
+  body,
+  subAreaId,
+  title = 'Report a hazard',
+  stacked = false,
+  container,
+  ownsAddress = !stacked,
+  placing,
+  mapState,
+  capturing,
+  onExit,
+  children,
+}: {
+  ref?: Ref<HTMLDivElement>;
+  body: SheetBody | null;
+  subAreaId?: string;
+  /** What the sheet is for: its name, and what's written at its top left. */
+  title?: string;
+  stacked?: boolean;
+  container?: HTMLElement | null;
+  /** The address opened it, or what's in it answers Back by itself: the kit leaves Back alone. */
+  ownsAddress?: boolean;
+  /** The map is being drawn on: a narrow frame gives it the larger share. */
+  placing: boolean;
+  mapState: HazardFlowMapState | null;
+  /** A second tap is part of the drawing, never a zoom. */
+  capturing: boolean;
+  /** Close, and Esc once nothing on the map wants it. */
+  onExit: () => void;
+  children: ReactNode;
+}) {
+  const phone = useSheetPhone();
+  const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
+  // A second tap right after the first isn't another point, and it isn't a zoom either: the map would
+  // jump from under the drawing.
+  useEffect(() => {
+    if (glMap === null || !capturing) return;
+    glMap.doubleClickZoom.disable();
+    return () => glMap.doubleClickZoom.enable();
+  }, [glMap, capturing]);
+
+  // The questions take room from the map as a phone's spot goes down, and what was drawn stays in it.
+  const drawn = useLatest(mapState?.draft?.data);
+  useEffect(() => {
+    if (glMap === null) return;
+    const onResize = () => {
+      if (drawn.current) keepInSight(glMap, drawn.current);
+    };
+    glMap.on('resize', onResize);
+    return () => void glMap.off('resize', onResize);
+  }, [glMap, drawn]);
+
+  // From a bay's page, the map opens on that bay.
+  const frameOn = body?.bays.find((b) => b.id === subAreaId)?.bbox;
+  const input: InstrumentInput = useMemo(
+    () => ({
+      polygon: body?.polygon ?? null,
+      ...(frameOn !== undefined ? { frame: frameOn } : {}),
+      pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
+      hazards: (body?.hazards ?? []).map((h) => ({
+        id: h.id,
+        bbox: h.bbox,
+        passage: isPassageMarker(h.type),
+        ...(h.healing ? { healing: true } : {}),
+      })),
+      photos: [],
+      ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
+      ...(body?.places ? { places: body.places } : {}),
+    }),
+    [body, frameOn],
+  );
+  const onPick = (coord: LatLng) => {
+    if (!mapState?.capturing || glMap === null) return;
+    const { pxPerMeter } = mapProjection(glMap);
+    mapState.onCapture(coord, CROSSING_SNAP_PX / pxPerMeter);
+  };
   const name = body?.name ?? '';
 
   return (
     <Dialog
       open
-      ownsAddress={!stacked}
+      ownsAddress={ownsAddress}
       disablePointerDismissal
       onOpenChange={(next, details) => {
-        if (!next && details.reason === 'escape-key') exitRef.current();
+        if (!next && details.reason === 'escape-key') onExit();
       }}
     >
       <DialogContent
-        ref={setFrame}
+        ref={ref}
         size="viewer"
         {...(stacked && container ? { container } : {})}
         data-slot="hazard-sheet"
@@ -223,11 +291,12 @@ export function HazardSheetFrame({
           'pointer-coarse:[@media(height<31.25rem)]:inset-0',
         )}
       >
-        <DialogTitle className="sr-only">Report a hazard</DialogTitle>
+        <DialogTitle className="sr-only">{title}</DialogTitle>
         <HazardSheetChrome
           name={name}
+          title={title}
           placing={placing}
-          onClose={() => exitRef.current()}
+          onClose={onExit}
           map={
             body?.polygon ? (
               <InstrumentMap
@@ -269,23 +338,7 @@ export function HazardSheetFrame({
             )
           }
         >
-          {crossable?.type !== undefined ? (
-            <CrossingOffer type={crossable.type} onMark={markCrossing} onDone={onClose} />
-          ) : (
-            <HazardFlow
-              key={round}
-              waterBodyId={waterBodyId}
-              {...(subAreaId !== undefined ? { subAreaId } : {})}
-              stacked={stacked}
-              instrument={instrument}
-              container={frame}
-              onClose={onClose}
-              onDone={onFlowDone}
-              {...(seenAt !== undefined ? { seenAt } : {})}
-              {...(drawnInReport !== undefined ? { drawnInReport } : {})}
-              {...(onStillThere !== undefined ? { onStillThere } : {})}
-            />
-          )}
+          {children}
         </HazardSheetChrome>
       </DialogContent>
     </Dialog>

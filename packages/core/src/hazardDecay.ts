@@ -143,6 +143,12 @@ export function isHazardVisibleByDefault(freshness: HazardFreshness): boolean {
 export const PASSAGE_EXPIRY_H = 72;
 
 /**
+ * How long after posting a hazard its author can still move or redraw it. Hours. The one knob for it:
+ * the rule it's part of (nobody else has answered on it, no moderator has ruled on it) is `hazardReshape`.
+ */
+export const HAZARD_RESHAPE_WINDOW_H = 24;
+
+/**
  * **The one place a pin leaves the map on time alone** (D64), and it needs to be conspicuous precisely
  * because it contradicts the rule beside it.
  *

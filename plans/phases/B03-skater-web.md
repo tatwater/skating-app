@@ -1511,6 +1511,83 @@ now shows, in its own words.
 and on a report, and *Use the lake I'm at* were looked at in Storybook; the rest has only its tests. On a real phone,
 look at the row of end times in the evening, and press *Use the lake I'm at* at a lake.
 
+### 8.18 A posted hazard can be moved, and a crossing goes with its ridge
+
+§8.16 left two things: a drawing couldn't be changed once it was posted, and a crossing was left standing when its
+ridge came down. One PR, backend and web. Two optional fields on `hazards` (`crossesHazardId`, `reshapedAt`) and an
+index of its own (`by_crosses`, only ever read by exact values); `contentRevisions` takes a third kind of row. **The
+backend goes first:** the web asks queries it doesn't have yet.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard in the wrong place** | take it back, mark it again | *Move or redraw it* on its page, for a day, until anyone else has had a say (D543) |
+| **Its age** | starts again with the new mark | stays (D544) |
+| **What a moderator sees** | one mark withdrawn, another posted | *Edit history*: when, from where to where, how far (D545) |
+| **A ridge taken back, hidden or healed** | its crossing stays up | its crossing leaves the map with it (D546) |
+| **A ridge moved** | — | its author's crossings go along, or come off where it left them (D547) |
+| **A crossing put near a ridge** | on it when tapped close; wherever it was dropped when dragged | on it either way, from a finger's width off (D536) |
+| **An answer on a crossing** | *Still crossable* | *I got across here* (D546) |
+| **Taking back what others confirmed** | offered, then refused | not offered, and the page says why (D543) |
+| **Taking back a ridge another skater crossed** | it came down | it stays up, and the page says why (D546) |
+
+**One editor.** What *Report a hazard* knew about drawing on a lake came out of it (`usePlacing`, `HazardMapSheet`), and
+both forms use it. Changing one that's up keeps its own draft, so it can't take the place of a hazard half drawn.
+
+**What the build found.**
+- A stretch of shore is stored as an area of up to hundreds of points. Past sixty, their handles are on top of each
+  other, so one like that is moved whole or drawn again; and an area in two pieces, or with a hole, is only drawn again,
+  with its old mark left on the map to go by.
+- A hazard drawn as one with a neighbor's, though never folded into it, counted as joined: moving it would have lowered
+  how many people that mark says saw it. §8.19 ended that kind of drawing as one, and this went with it.
+- A crossing past its time comes back when somebody says they got across, so one goes along with its ridge even then.
+- The lake's list puts old marks behind a button, and would have hidden a ridge while showing its crossing.
+- Of two handles closer together than a finger, the one drawn last took every press. The nearest middle takes it now.
+- A small spot's size handle stands outside its edge, and pulled inward it made the spot bigger.
+- A line made a spot is its first point, which can be off the map in view: the map goes to it.
+- Two quick clicks a few pixels off a handle zoomed the map. Right beside one they don't; clear of them all they do.
+- Backing out of the crossing asked to discard "this hazard" just after the ridge had gone up. It asks about the
+  crossing, and says the ridge is on the map.
+- The form counted the crossings that would come off by distance alone, and the save also takes off one that would end
+  up on land. Both now ask the same function.
+- Two people's marks of one ridge are drawn as one, and the longer can be the one folded in. A crossing out on its end was
+  measured against the other's line alone, found too far off, and left tied to nothing, so it stayed up when a moderator
+  took the ridge down. The editor and the server now measure against every line the ridge is drawn from.
+
+**The biggest save, on a throwaway backend (2026-12-30).** A local, anonymous Convex with the real limits, never dev. The
+lake was made to be the hardest one a save can meet: an outline of 10,755 corners with 27 islands, 14 bays, 300 other
+hazards up, and the full 1,000 patterns of past hazards. The ridge was 4.8 km long and at the 500-point cap, with 25 of
+its author's crossings, the most one save moves.
+
+| | Limit | Save the moved ridge | Take the ridge back |
+| --- | --- | --- | --- |
+| **Documents read** | 32,000 | 1,622 | 2,387 |
+| **Index ranges** | 4,096 | 114 | 243 |
+| **Documents written** | 16,000 | 55 | 158 |
+| **Read** | 16.8 MB | 3.7 MB | 5.1 MB |
+| **Written** | 16.8 MB | 0.3 MB | 0.35 MB |
+| **Time** | 1 s | 0.24 to 0.58 s | 0.08 to 0.19 s |
+
+The times are the backend's own, on a laptop busy with other work. The save's are 27 saves in a row under the real 1 s
+limit, on three shores (a corner every 5, 15 and 30 m) and from 60 m off the shore to 15 m. All 27 went through.
+
+- **It didn't start there.** The save read the lake's bays once for the ridge and again for each crossing, and with 14
+  detailed bays it read past 16.8 MB and failed. It reads them once now, and a test holds that lake.
+- **Near a detailed shore it took up to a second**, and twice went over. Cutting the ridge at the shore was tried against
+  the whole outline when a cut-down piece of it would do, and the overlap was worked out twice. Posting a hazard cuts it
+  the same way, so posting gets the same help; it wasn't timed again after the change.
+- **One past each edge is refused in our words, with nothing changed:** a 26th crossing (the ridge can't be moved, and
+  can still be taken back), another skater's crossing (one, and 200), and a 1,001st pattern (neither).
+- With 26 crossings, taking the ridge back takes 25 with it. The last stays on record, and is off the map with the ridge.
+- No limit of ours was lowered.
+- **Neither column changed with folded ridges.** A crossing is measured against every line its ridge is drawn from, which
+  reads those marks once more when it's posted or moved: 25 of them at the 500-point cap are 25 documents and 0.26 MB. A
+  ridge others are folded into can't be moved or taken back at all.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at dragging a posted ridge from its
+page, a stretch of shore opened again, Back out of a half-made change, and a ridge moved with a crossing on it.
+
 ### 8.19 Which hazard is which: what the first round left
 
 A check of §8.15 in a browser, on a laptop and at a phone's size, on 2026-12-30. No schema change. One new query
@@ -1549,6 +1626,9 @@ shrinks; and an edit draws a put-in only where its author placed one.
   to ask about. All three are gone. One question now compares at most 30 times (`COMPARED_MAX`), and what it doesn't
   reach is a hazard of its own.
 - A question that failed would have taken the report down with it. Now it is one that wasn't asked.
+- With §8.18, a hazard may have moved between the question and the answer. *Yes* is held to where it stands now: about
+  one no longer there, the sighting still gets a hazard of its own. A moved hazard's mark is on its new shape at every
+  zoom, and a crossing and its ridge under one mark wear the ridge's.
 
 **Tried at the edge of its refusal**, on that backend, which was then deleted. The shoreline is the 596-point one we
 test with. A report holds 30 answers and makes at most 25 hazards; 31 answers are refused, and nothing is written.

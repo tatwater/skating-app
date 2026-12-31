@@ -92,6 +92,7 @@ import {
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { refreshBodyLibrary } from './bodyLibrary';
+import { ridgeGoneAmong } from './crossingShown';
 import { clearFailure } from './recurringWork';
 
 /**
@@ -166,8 +167,13 @@ export async function recomputeBodySummary(
   //
   // It is worse than a wrong count: `topHazardTypes` is capped at three, so a duplicated type can
   // push a genuinely different one off the card entirely.
+  // Nor is a crossing off the map with its ridge anything the lake's map draws (D546).
+  const ridgeGone = ridgeGoneAmong(hazards);
   const visibleHazards = hazards.filter(
-    (hazard) => hazard.moderationStatus === 'visible' && hazard.mergedIntoHazardId === undefined,
+    (hazard) =>
+      hazard.moderationStatus === 'visible' &&
+      hazard.mergedIntoHazardId === undefined &&
+      !ridgeGone(hazard),
   );
 
   const qualities: (SkateQuality | undefined)[] = visible.map((report) => report.skateQuality);

@@ -7,9 +7,10 @@ import {
   classifyFlushError,
   consensusSummary,
   createQueuedConfirmation,
+  crossingOffMapBadge,
+  crossingOffMapNote,
   disputedNote,
   evidenceClause,
-  expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
   flushErrorMessage,
   formatSeason,
@@ -56,7 +57,7 @@ import { WeatherStrip } from './WeatherStrip';
  *
  * Every word describing hazard *state* comes from `@skating/core`'s copy helpers rather than being
  * written here, so the "never assert ice is safe" rule is enforced by one tested module — including
- * the per-type relabeling that turns the three verdicts into *still crossable / dicey now / ridge
+ * the per-type relabeling that turns the three verdicts into *I got across here / dicey now / ridge
  * closed* for a `ridge_crossing`.
  */
 
@@ -242,7 +243,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         {hazard.healingState === 'disputed' ? <Badge>Disputed</Badge> : null}
         {hazard.healingState === 'healing_unsafe' ? <Badge>Reported healing</Badge> : null}
         {passage ? <Badge>Crossing point</Badge> : null}
-        {hazard.expired ? <Badge>Aged off the map</Badge> : null}
+        {hazard.expired ? <Badge>{crossingOffMapBadge(hazard)}</Badge> : null}
         {archived ? <Badge>Retired</Badge> : null}
       </XStack>
 
@@ -295,7 +296,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
           stronger statement: this pin is not merely faded, it has left the map. */}
       {hazard.expired ? (
         <Paragraph color="foregroundMuted" fontSize={13}>
-          {expiredCrossingNote()}
+          {crossingOffMapNote(hazard)}
         </Paragraph>
       ) : null}
 
@@ -386,7 +387,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         <Paragraph color="foreground">
           {queuedWords ?? `Thanks — recorded as “${verdictLabel(done, hazard.type)}”.`}
         </Paragraph>
-      ) : archived || isLeaving(me) ? null : (
+      ) : archived || hazard.ridgeGone || isLeaving(me) ? null : (
         <View
           onLayout={(e) => {
             if (action === 'confirm' && confirmScrolledForRef.current !== hazardId) {
@@ -397,7 +398,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
             }
           }}
         >
-          <Section label={passage ? 'Is it still crossable?' : 'Is it still there?'}>
+          <Section label={passage ? 'Been through here?' : 'Is it still there?'}>
             <YStack gap="2">
               {VERDICTS.map((verdict) => {
                 const destructive = verdict === 'fully_healed';

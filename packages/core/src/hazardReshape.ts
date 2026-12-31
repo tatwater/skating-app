@@ -1,0 +1,180 @@
+/**
+ * **How long an author can move or redraw a hazard they posted**, and what a crossing does when the ridge
+ * under it moves or comes off the map.
+ *
+ * A drawing is the author's to correct while it's only theirs. It stops being that the first time anybody
+ * else relies on it: they answered on it, it was joined with another mark, or a moderator ruled on it. Past
+ * that, moving it would put their word somewhere they never gave it. The rule is here so the server that
+ * enforces it and its tests read one thing; the apps only ask whether to offer it.
+ *
+ * Nothing here touches when a hazard was seen or how far it has faded (D3): a corrected drawing is the same
+ * sighting, no newer than it was.
+ */
+
+import type { Geometry, MultiPolygon, Polygon } from 'geojson';
+import { type CrossableHazard, type OnCrossable, onCrossable } from './crossings';
+import { haversineMeters, type LatLng } from './geometry';
+import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
+import { type HazardShape, pointRadiusShape, storableShape } from './hazardGeometry';
+import { hazardOnWater } from './pinPlacement';
+import type { HazardType } from './types';
+
+/** What the server knows of a hazard that decides whether its drawing can still change. */
+export interface ReshapeFacts {
+  /** When it was posted, by the server's clock: never when it was seen, which its author can say. */
+  postedAt: number;
+  /** Off the map: taken back, cleared, hidden, or a crossing past its time or without its ridge. */
+  offMap: boolean;
+  /** The spot where someone went through, which its report tells. */
+  accident: boolean;
+  /** Another skater answered on it, or marked a crossing on it. */
+  answered: boolean;
+  /** Joined with another mark. */
+  joined: boolean;
+  /** A moderator has ruled on it. */
+  moderated: boolean;
+  /** More crossings are marked on it than can follow it at once. */
+  crowded: boolean;
+}
+
+/** Why a hazard's drawing can't change anymore. */
+export const RESHAPE_CLOSED = [
+  'off_map',
+  'accident',
+  'moderated',
+  'joined',
+  'answered',
+  'crowded',
+  'time',
+] as const;
+export type ReshapeClosed = (typeof RESHAPE_CLOSED)[number];
+
+/** When the time to change it runs out, epoch ms. */
+export const reshapeUntil = (postedAt: number): number =>
+  postedAt + hoursToMs(HAZARD_RESHAPE_WINDOW_H);
+
+/**
+ * Why this hazard's drawing can't change now, or `null` while it can. Any one reason is enough. A clock
+ * that can't be read is no time left.
+ */
+export function reshapeClosed(facts: ReshapeFacts, now: number): ReshapeClosed | null {
+  if (facts.offMap) return 'off_map';
+  if (facts.accident) return 'accident';
+  if (facts.moderated) return 'moderated';
+  if (facts.joined) return 'joined';
+  if (facts.answered) return 'answered';
+  if (facts.crowded) return 'crowded';
+  return now < reshapeUntil(facts.postedAt) ? null : 'time';
+}
+
+const windowWords = (hours: number): string =>
+  hours === 24 ? 'a day' : hours % 24 === 0 ? `${hours / 24} days` : `${hours} hours`;
+
+/** Said on the card in place of the button, and in a toast when it closed while they were drawing. */
+export const RESHAPE_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
+  off_map: 'This one isn’t on the map anymore, so there’s nothing to move.',
+  accident: 'This is where someone went through, so it stays where it was marked.',
+  moderated: 'A moderator has looked at this one, so its shape stays put.',
+  joined: 'This one has been joined with another mark here, so its shape stays put.',
+  answered: 'Someone else has answered on this one, so its shape stays put.',
+  crowded: 'There are a lot of crossings marked on this one, so its shape stays put.',
+  time: `It’s been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so its shape stays put.`,
+};
+
+/** Somebody saved another drawing of it since this one was opened: the author, on another screen. */
+export const RESHAPE_OVERTAKEN_WORDS =
+  'You changed this one somewhere else since you opened it here. Open it again to see how it stands.';
+
+/** What a refusal to change a drawing carries: `closed` won't open again, `overtaken` can be reopened. */
+export const RESHAPE_REFUSAL_CODES = ['reshape_closed', 'reshape_overtaken'] as const;
+export type ReshapeRefusalCode = (typeof RESHAPE_REFUSAL_CODES)[number];
+
+/** Was the server's no about the hazard itself, so that no other drawing would be taken either? */
+export function reshapeEnded(error: unknown): boolean {
+  const code = (error as { data?: { code?: unknown } } | null | undefined)?.data?.code;
+  return (RESHAPE_REFUSAL_CODES as readonly unknown[]).includes(code);
+}
+
+/**
+ * How far from a ridge a crossing can stand and still be that ridge's, meters: about what a ridge drawn
+ * by eye is out by. Further off, it's across something else.
+ */
+export const CROSSING_REACH_M = 100;
+
+/** Said to someone marking a crossing on a ridge that has come off the map under them. */
+export const CROSSING_RIDGE_GONE_WORDS =
+  'What you’re marking a crossing on has come off the map. If it’s still there, mark it again first, then the crossing.';
+
+/** Said to someone answering on a crossing that's off the map with its ridge. */
+export const CROSSING_NO_ANSWER_WORDS =
+  'What this crossing was marked on has come off the map, so the crossing has too. There’s nothing to answer on here now.';
+
+/** A crossing was marked on this, or moved, since the editor said what would become of them. */
+export const CROSSINGS_CHANGED_WORDS =
+  'A crossing you marked on this has changed since you opened it here. Have a look at what happens to it, then save again.';
+
+/** Nearer than this is the same place, meters: what's left of working a place out twice, and no more. */
+export const SAME_PLACE_M = 0.5;
+
+/** How many of an author's own crossings can follow their ridge in one save. */
+export const CROSSINGS_FOLLOWED = 25;
+
+/**
+ * Which of these drawings a crossing marked here is a crossing of, and the nearest place on it; `null` where
+ * it's too far off to be on any. The one rule for it: the editor asks it of a lake's ridges, and the server of
+ * the one a crossing was marked on. A ridge others have been folded into is drawn as all of them, so it's
+ * asked with a drawing for each.
+ */
+export const crossingOnto = (
+  mark: LatLng,
+  drawings: readonly CrossableHazard[],
+): OnCrossable | null => onCrossable(mark, drawings, CROSSING_REACH_M);
+
+/** Where a crossing stands, and how far out it's marked. */
+export interface CrossingMark extends LatLng {
+  radiusMeters: number;
+}
+
+/** What a crossing does when its ridge is redrawn. */
+export type CrossingGoes =
+  /** Still on it: only the ridge's width changed, or a far end of it. */
+  | { how: 'stays' }
+  /** To the nearest place on the new line, as big as it was. */
+  | { how: 'along'; shape: HazardShape }
+  /** Off the map: the line went too far off, or the nearest place on it is on land. */
+  | { how: 'off'; why: 'far' | 'ashore' };
+
+/**
+ * What becomes of a crossing its author marked on this ridge, once the ridge is drawn like this. The form
+ * says it before the save and the save does it, both by this one rule: nothing comes off the map that they
+ * were told would go along. Until the lake's outline is here (`null`) nothing is said to be ashore.
+ */
+export function crossingAfter(
+  mark: CrossingMark,
+  ridge: { type: HazardType; shape: HazardShape },
+  outline: Polygon | MultiPolygon | null,
+): CrossingGoes {
+  const shape = storableShape(ridge.shape) ?? ridge.shape;
+  const drawing = {
+    id: '',
+    type: ridge.type,
+    shape: { ...shape, geometry: shape.geometry as Geometry },
+  };
+  const at = crossingOnto(mark, [drawing])?.at;
+  if (at === undefined) return { how: 'off', why: 'far' };
+  if (haversineMeters(mark, at) < SAME_PLACE_M) return { how: 'stays' };
+  const spot = pointRadiusShape(at, mark.radiusMeters);
+  const held = outline === null ? spot : hazardOnWater(spot, outline);
+  return held === null ? { how: 'off', why: 'ashore' } : { how: 'along', shape: held };
+}
+
+/** Two drawings of a hazard: the same one, position for position? */
+export function sameDrawing(a: HazardShape, b: HazardShape): boolean {
+  return (
+    a.geometryKind === b.geometryKind &&
+    a.radiusMeters === b.radiusMeters &&
+    a.bufferMeters === b.bufferMeters &&
+    a.geometry.type === b.geometry.type &&
+    JSON.stringify(a.geometry.coordinates) === JSON.stringify(b.geometry.coordinates)
+  );
+}

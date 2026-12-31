@@ -312,7 +312,7 @@ export const CROSSING_CLAIM =
   /\b(safe|safely|passable|crossable|ok|okay|fine|good|recommended|go|clear|open)\b|(ok|okay|clear|safe|fine|good) to cross|way across/i;
 
 /**
- * **A reported crossing, in plain words** — never the skater app's "Still crossable" or its
+ * **A reported crossing, in plain words** — never the skater app's answers to one or its
  * positive green: the console says someone crossed there, how many said so again, and how long ago.
  */
 export const CROSSING_WORDS = {

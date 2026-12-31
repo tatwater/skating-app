@@ -136,7 +136,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-11-15 · found by** the B01 build — a reported ridge crossing reads "Still crossable", in green,
   in the skater apps: worded as the app's claim, not the reporter's. The founder proposes "Reported
   crossable", so the claim stays the reporter's (D3); the color and the final wording are still open
-  with him. *Not yet planned.*
+  with him. *Reworded 2026-12-30 to what the person did, "I got across here" (B03 §8.18). The color isn't.*
 - **2026-11-15 · found by** the B01 Bodies writes (B01-3d) — moderator aliases will be searchable by
   skaters (the server side is being built separately); how a result shows that it matched an alias
   rather than the lake's name is a skater-UI question. *Not yet planned.*
@@ -440,10 +440,10 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **sightings of a part of a lake stored before it** keep the old
   wedge on the map, beside new ones cut from the lake's shape. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a crossing isn't tied to its ridge**. It stands on it on the map, and
-  taking the ridge down leaves it. Tying them needs a field on the hazard. *Not yet planned.*
+  taking the ridge down leaves it. Tying them needs a field on the hazard. *Built 2026-12-30 on the web (D546).*
 - **2026-12-30 · found by** the same build — **a posted hazard can't be redrawn**. The editor changes a drawing until
   it's posted; after that its author can only take it back and mark it again. §3.1's *Move* could open the same
-  editor. *Not yet planned.*
+  editor. *Built 2026-12-30 on the web (D543, B03 §8.18): moving and reshaping, not changing the kind.*
 - **2026-12-30 · found by** the build of B03 §8.17 — **the phone's report sheet** can't say a thickness
   was *told by someone else*, though it shows one that was; *Edit* there leaves what was found at the launch as it
   is, moving only its day; and a lake changed there doesn't say what goes with it (D538–D540).
@@ -468,6 +468,19 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
     answers there stay."
   - Buttons: "Put it on report 1", "Go to report 2" and one to dismiss it.
   - A posted report from the watch can also show "Got on at State launch", and a thickness "told by someone else".
+- **2026-12-30 · found by** the build of B03 §8.18 — **the phone app** can't move or redraw a posted hazard, and a
+  crossing posted from it isn't tied to its ridge, so it stays up when the ridge comes down. *Not yet planned.*
+- **2026-12-30 · asked for by** the founder, on the build of B03 §8.18 — **the spot where someone went through can't be
+  moved**. Its author should be able to, the same day, from the accident report: "in case the author needs to make a
+  quick revision when emotions calm down". Today its page says it stays where it was marked. *Next PR.*
+- **2026-12-30 · asked for by** the founder, on the same build — **other skaters aren't told that a hazard was moved**.
+  "Let's do this": a line on its page such as *Moved by the person who reported it, 2 hours ago*, worded so it can't read
+  as a fresh sighting (D3). *Next PR.*
+- **2026-12-30 · found by** the same build, and older than it — **a hazard folded in twice drops out of the outline**. When
+  a report seen earlier arrives late and takes in a hazard others were already folded into, the map draws only those two:
+  a ridge drawn 1,500 m long went back to 1,000 m. A merge must never shrink the ice it warns about (D80).
+  `refreshMergedFootprint` reads one step down and has to read them all, and an unmerge has to put right every ridge
+  above it. *Not yet planned.*
 - **2026-12-30 · found by** the build of B03 §8.19 — **the phone's report sheet** doesn't ask *Is that the one you mean?*
   of an *Open water* or *Thin ice* answer that lies on somebody's hazard, so each goes up as a hazard of its own (D548).
   *Not yet planned.*
@@ -699,6 +712,10 @@ deletion section gains the same statement; the lawyer's read is the L3 row in th
 ## §3 — Server gaps
 
 ### §3.1 — Amend a hazard: move it, change its type
+
+> **2026-12-30:** moving and reshaping are built on the web, by a tighter rule than this one (`hazardReshape`, D543 to
+> D545): any answer closes it, and so does a day. Changing the type, §3.5's line for other skaters and the phone are
+> still this phase's.
 
 One mutation, `hazards.amend({ hazardId, type?, shape? })` (shape = `geometryKind`, `geometry`,
 `radiusMeters?`, `bufferMeters?`, the create's own validators), at least one of the two. Online only.

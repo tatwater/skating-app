@@ -1481,7 +1481,7 @@ export const parked = query({
 function eraseRevisions(
   ctx: MutationCtx,
   tick: Tick,
-  targetType: 'report' | 'post',
+  targetType: 'report' | 'post' | 'hazard',
   targetId: string,
   reserve: number,
 ): Promise<boolean> {
@@ -1778,6 +1778,8 @@ async function eraseHazard(
   hazard: Doc<'hazards'>,
   photos: PhotoWork[],
 ): Promise<boolean> {
+  // Where it was drawn before each time its author moved it (D545): theirs, and gone with it.
+  if (!(await eraseRevisions(ctx, tick, 'hazard', hazard._id, TAIL.hazard))) return false;
   // One row a person, but older rows can hold more than one: drained, never capped.
   const own = await drain(
     tick,

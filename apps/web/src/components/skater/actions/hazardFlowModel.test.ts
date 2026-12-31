@@ -1,9 +1,12 @@
 import {
   deriveShoreBand,
   HAZARD_TYPES,
+  type HazardShape,
+  type HazardType,
   haversineMeters,
   type LatLng,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  sameDrawing,
 } from '@skating/core';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
@@ -11,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
+import { moveHandle } from './drawingEdit';
 import {
   adjustLine,
   applyMapClick,
@@ -18,10 +22,15 @@ import {
   chooseDrawKind,
   chooseType,
   clearType,
+  couldLoad,
   deriveShore,
+  draftOfHazard,
   drawKindOf,
   drawKindsFor,
+  drawnPoints,
   flipShore,
+  HANDLED_POINTS,
+  isDense,
   isFull,
   isOffLake,
   mapModeFor,
@@ -621,6 +630,165 @@ describe('property: what can wake Post', () => {
         const line = chooseType(base, 'pressure_ridge');
         const d = stopPlacing(points.reduce((on, p) => applyMapClick(on, p, POLY), line));
         expect(postBlocker(d) === null).toBe(apart(points) >= 2);
+      }),
+    );
+  });
+});
+
+describe('a hazard that’s up, opened to be changed (D543)', () => {
+  const pt = (p: LatLng) => [p.lng, p.lat];
+  const stored: [HazardType, HazardShape, string][] = [
+    [
+      'thin_ice',
+      {
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: pt(CENTER) },
+        radiusMeters: 40,
+      },
+      'spot',
+    ],
+    [
+      'pressure_ridge',
+      {
+        geometryKind: 'line',
+        geometry: { type: 'LineString', coordinates: LAKE.slice(0, 4).map(pt) },
+        bufferMeters: 25,
+      },
+      'line',
+    ],
+    [
+      'open_water',
+      { geometryKind: 'polygon', geometry: polygonOf(LAKE.slice(0, 5)), bufferMeters: 0 },
+      'area',
+    ],
+  ];
+
+  it('comes in as it was drawn, points and size, and says it again unchanged', () => {
+    for (const [type, shape, kind] of stored) {
+      const draft = draftOfHazard('mascoma', type, shape);
+      expect(draft).toMatchObject({
+        waterBodyId: 'mascoma',
+        hazardType: type,
+        drawKind: kind,
+        placing: false,
+      });
+      expect(stepOf(draft)).toBe('details');
+      expect(sameDrawing(shapeOf(draft) as HazardShape, shape)).toBe(true);
+      expect(couldLoad(type, shape)).toBe(true);
+      expect(isDense(draft)).toBe(false);
+    }
+  });
+
+  it('one stored with no size of its own has its kind’s', () => {
+    const [, spot] = stored[0] as (typeof stored)[number];
+    const { radiusMeters: _, ...bare } = spot;
+    expect(shapeOf(draftOfHazard('mascoma', 'thin_ice', bare))?.radiusMeters).toBeGreaterThan(0);
+  });
+
+  it('one in pieces, or with a hole, has to be drawn again: nothing is quietly left out of it', () => {
+    const [outer, inner] = [polygonOf(LAKE), polygonOf(ring(6, 0.002))];
+    const hole: HazardShape = {
+      geometryKind: 'polygon',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [outer.coordinates[0], inner.coordinates[0]] as never,
+      },
+      bufferMeters: 0,
+    };
+    const pieces: HazardShape = {
+      geometryKind: 'polygon',
+      geometry: { type: 'MultiPolygon', coordinates: [outer.coordinates, inner.coordinates] },
+      bufferMeters: 0,
+    };
+    for (const shape of [hole, pieces]) {
+      expect(couldLoad('open_water', shape)).toBe(false);
+      const draft = draftOfHazard('mascoma', 'open_water', shape);
+      expect(drawnPoints(draft)).toEqual([]);
+      expect(postBlocker(draft)).not.toBeNull();
+    }
+    // One piece is one piece, whichever way it's written.
+    expect(
+      couldLoad('open_water', {
+        ...pieces,
+        geometry: { type: 'MultiPolygon', coordinates: [outer.coordinates] },
+      }),
+    ).toBe(true);
+  });
+
+  it('one with more points than a finger can tell apart moves whole, or is drawn again', () => {
+    const many: HazardShape = {
+      geometryKind: 'polygon',
+      geometry: polygonOf(ring(HANDLED_POINTS + 1)),
+      bufferMeters: 0,
+    };
+    const draft = draftOfHazard('mascoma', 'open_water', many);
+    expect(isDense(draft)).toBe(true);
+    expect(sameDrawing(shapeOf(draft) as HazardShape, many)).toBe(true);
+    expect(adjustLine(draft)).toBe(
+      'It has too many points to move one by one. Drag it whole, or draw it again.',
+    );
+    expect(replaceLabel(draft)).toBe('Draw it again');
+    const again = chooseDrawKind(draft, 'area');
+    expect(again.placing).toBe(true);
+    expect(drawnPoints(again)).toEqual([]);
+  });
+
+  it.each([
+    ['as they go up now, with no margin', undefined, 'just what’s drawn'],
+    ['posted before, with the one it had', 10, 'about 35 ft of give around the edge'],
+  ])('a stretch of shore is drawn as it’s stored: %s', (_, margin, size) => {
+    let picked = chooseDrawKind(chooseType(base, 'open_water'), 'shore');
+    for (const end of [LAKE[0], LAKE[3]]) picked = applyMapClick(picked, end as LatLng, POLY);
+    const posted = shapeOnLake(picked, POLY) as HazardShape;
+    expect(posted.bufferMeters).toBe(0);
+    const up = margin === undefined ? posted : { ...posted, bufferMeters: margin };
+    const opened = draftOfHazard('mascoma', 'open_water', up);
+    expect(sameDrawing(shapeOnLake(opened, POLY) as HazardShape, up)).toBe(true);
+    expect(sizeCopy(opened)?.value).toBe(size);
+    // Carried whole, every point goes the same way and its margin is what it was.
+    const [from, to] = [LAKE[0] as LatLng, LAKE[1] as LatLng];
+    const moved = moveHandle(opened, { role: 'whole' }, to, null, from) as HazardDraft;
+    expect(shapeOf(moved)?.bufferMeters).toBe(up.bufferMeters);
+  });
+
+  it('a line with that many points has an end to carry on from, and keeps what’s traced', () => {
+    const coordinates = ring(HANDLED_POINTS + 1).map((p) => [p.lng, p.lat]);
+    const many: HazardShape = {
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates },
+      bufferMeters: 10,
+    };
+    const draft = draftOfHazard('mascoma', 'pressure_ridge', many);
+    expect(isDense(draft)).toBe(true);
+    expect(adjustLine(draft)).toBe(
+      'It has too many points to move one by one. Drag it whole, or keep tracing from its end.',
+    );
+    expect(replaceLabel(draft)).toBe('Keep tracing');
+    const on = chooseDrawKind(draft, 'line');
+    expect(on.placing).toBe(true);
+    expect(drawnPoints(on)).toEqual(drawnPoints(draft));
+  });
+
+  it('property: opening a line or an area and saving it untouched never moves it', () => {
+    const arbPoints = fc.uniqueArray(fc.integer({ min: 0, max: 23 }), {
+      minLength: 3,
+      maxLength: 12,
+    });
+    fc.assert(
+      fc.property(arbPoints, fc.constantFrom('line', 'polygon'), (picks, geometryKind) => {
+        // In order round the lake, so an area of them never crosses itself.
+        const corners = picks.sort((a, b) => a - b).map((i) => LAKE[i] as LatLng);
+        const shape: HazardShape =
+          geometryKind === 'line'
+            ? {
+                geometryKind,
+                geometry: { type: 'LineString', coordinates: corners.map(pt) },
+                bufferMeters: 10,
+              }
+            : { geometryKind: 'polygon', geometry: polygonOf(corners), bufferMeters: 0 };
+        const type = geometryKind === 'line' ? 'pressure_ridge' : 'open_water';
+        const out = shapeOf(draftOfHazard('mascoma', type, shape));
+        expect(out !== null && sameDrawing(out, shape)).toBe(true);
       }),
     );
   });

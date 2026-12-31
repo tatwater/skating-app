@@ -70,6 +70,8 @@ export interface HazardDraft {
   waterBodyId: string | null;
   hazardType: HazardType | null;
   drawKind: HazardDrawKind | null;
+  /** For a crossing marked when a ridge was just posted: that ridge. */
+  crossesHazardId?: string;
   /** Core's draft geometry (`point_radius` · `line` · `polygon`), sizes included. */
   shape: HazardShapeDraft | null;
   /**

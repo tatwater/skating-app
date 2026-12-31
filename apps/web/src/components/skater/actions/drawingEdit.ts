@@ -7,6 +7,7 @@ import {
   deriveShore,
   drawnPoints,
   isClosedArea,
+  isDense,
   isFull,
   settle,
   shapeOf,
@@ -33,6 +34,13 @@ export type Handle =
   /** A spot's edge, which sets how far across it is. */
   | { role: 'size' };
 
+/**
+ * How near a ridge or a crack a crossing is put, or let go of, to go on its line, px on screen: well past
+ * what a finger covers, and the same for a mouse. The one setting for it. What's drawn of a wide one counts
+ * as well, however close in the map is (`onCrossable`), and zooming in is how to put one beside it.
+ */
+export const CROSSING_SNAP_PX = 36;
+
 /** The smallest and largest a spot can be pulled to, meters out from its middle: its own steps' ends. */
 export const SPOT_RADIUS_RANGE_M = { min: 5, max: 400 } as const;
 
@@ -44,7 +52,7 @@ const middleOf = (a: LatLng, b: LatLng): LatLng => ({
 /** The sides a point can be added to: `[index, where its handle stands]`. None on a spot or a shore. */
 export function sidesOf(draft: HazardDraft): { index: number; at: LatLng }[] {
   if (draft.drawKind !== 'line' && draft.drawKind !== 'area') return [];
-  if (isFull(draft)) return [];
+  if (isFull(draft) || isDense(draft)) return [];
   const points = drawnPoints(draft);
   return points.flatMap((from, index) => {
     const to = points[index + 1] ?? (isClosedArea(draft) ? points[0] : undefined);
@@ -135,6 +143,16 @@ export function previewHandle(
       ? carried(ends, from, to)
       : ends.map((p, i) => (handle.role === 'point' && i === handle.index ? to : p));
   return { ...draft, shore: { ...draft.shore, taps } };
+}
+
+/**
+ * How far from its middle a spot's edge is, pulled to `pulled` by a handle that stands at `stood`. Any unit,
+ * the same for all three. On a small spot the handle stands further out than the edge, so as to be told from
+ * the middle: pulled in from there the edge goes in with it, down to nothing at the middle, and pulled out
+ * it goes out as far as the handle does.
+ */
+export function pulledEdge(edge: number, stood: number, pulled: number): number {
+  return pulled < stood ? (edge * pulled) / stood : edge + (pulled - stood);
 }
 
 /** A spot pulled to a size, meters from its middle to its edge. */

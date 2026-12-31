@@ -1,8 +1,8 @@
 /**
  * What an author changed (D205, A10-5) — the moderator's comparison.
  *
- * `contentRevisions` holds what a Post or a Report *used to say*; the live row says what it says
- * now. Reading a stack of raw snapshots is not the question a moderator has, though. The question
+ * `contentRevisions` holds what a Post or a Report *used to say*, or where a hazard *used to be drawn*;
+ * the live row says what it says now. Reading a stack of raw snapshots is not the question a moderator has, though. The question
  * is narrow and almost always about one field: **did this edit change a claim?** A thickness that
  * went from 2 inches to 6, a *don't go* that became *good*, a hazard note that lost its warning —
  * those are the edits worth a second look. A reworded sentence is not.
@@ -13,9 +13,12 @@
  */
 
 import { type Accident, accidentRevisionLine } from './accident';
+import { haversineMeters, type LatLng } from './geometry';
+import { hazardCenterPoint } from './hazardGeometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { thicknessTypedUnit } from './thicknessShown';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
+import { aboutLength, formatHeight, type Units } from './units';
 import { describeWhere } from './where';
 
 /** A field on the content block, as a moderator reads it. */
@@ -64,7 +67,70 @@ const FIELDS: { key: string; label: string; claim: boolean }[] = [
   { key: 'parkingAreaId', label: 'Parking lot', claim: false },
   { key: 'showPutIn', label: 'Put-in shown', claim: false },
   { key: 'photoIds', label: 'Photos', claim: false },
+  // A hazard's drawing (D543): where a warning stands is a claim about the ice.
+  { key: 'geometry', label: 'Where it is', claim: true },
+  { key: 'geometryKind', label: 'Drawn as', claim: true },
+  { key: 'radiusMeters', label: 'Out from its middle', claim: true },
+  { key: 'bufferMeters', label: 'To each side', claim: true },
+  { key: 'description', label: 'What it says', claim: false },
 ];
+
+const DRAWN_AS: Readonly<Record<string, string>> = {
+  point_radius: 'a spot',
+  line: 'a line',
+  polygon: 'an area',
+};
+
+/** How many points a drawing has: an area's corners, its closing one not counted twice. */
+function pointsIn(geometry: { type?: unknown; coordinates?: unknown }): number {
+  const c = geometry.coordinates as unknown[];
+  if (geometry.type === 'LineString') return c.length;
+  const parts = (geometry.type === 'Polygon' ? [c] : c) as unknown[][][];
+  return parts.flat().reduce((n, ring) => n + ring.length - 1, 0);
+}
+
+/** Where a drawing is, by its middle, and how many points it has. */
+function describeDrawing(value: unknown): string | null {
+  const at = hazardCenterPoint(value);
+  if (at === null) return null;
+  const geometry = value as { type?: unknown; coordinates?: unknown };
+  const where = `${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`;
+  return geometry.type === 'Point' ? where : `${where}, through ${pointsIn(geometry)} points`;
+}
+
+/** Every point of a drawing, in the order it's drawn. */
+function pointsOf(value: unknown): LatLng[] {
+  const flat = (value as { coordinates: unknown[] }).coordinates.flat(3) as number[];
+  return flat.flatMap((lng, i) => (i % 2 === 0 ? [{ lat: flat[i + 1] as number, lng }] : []));
+}
+
+/** Is `after` the same drawing picked up whole and put down elsewhere: every point gone the same way? */
+function carriedWhole(before: unknown, after: unknown, off: number): boolean {
+  const [was, now] = [pointsOf(before), pointsOf(after)];
+  const [from, to] = [was[0], now[0]];
+  if (from === undefined || to === undefined || was.length !== now.length) return false;
+  // Degrees of longitude are shorter further north, and a drawing is carried by meters: a little slack.
+  const slack = Math.max(1, off * 0.02);
+  const lngShrink = Math.cos((from.lat * Math.PI) / 180) / Math.cos((to.lat * Math.PI) / 180);
+  return was.every((point, i) => {
+    const landed = {
+      lat: to.lat + (point.lat - from.lat),
+      lng: to.lng + (point.lng - from.lng) * lngShrink,
+    };
+    return haversineMeters(landed, now[i] as LatLng) <= slack;
+  });
+}
+
+/** What an edit did to a drawing, after where it is now: moved whole, or drawn differently. */
+function movedWords(before: unknown, after: unknown, units: Units | undefined): string {
+  const [from, to] = [hazardCenterPoint(before), hazardCenterPoint(after)];
+  const off = from === null || to === null ? 0 : haversineMeters(from, to);
+  if (off < 1) return 'redrawn in place';
+  const far = `about ${aboutLength(off, units)}`;
+  return carriedWhole(before, after, off)
+    ? `moved ${far}`
+    : `redrawn, its middle ${far} from before`;
+}
 
 type Block = Record<string, unknown>;
 
@@ -74,7 +140,7 @@ type Block = Record<string, unknown>;
  * get that treatment: it would show a moderator words the author never wrote, and an edit that
  * only changed `a_b` to `a b` would render identically at both ends and report as no change.
  */
-const FREE_TEXT = new Set(['title', 'body', 'notes']);
+const FREE_TEXT = new Set(['title', 'body', 'notes', 'description']);
 
 function isLocated(
   value: unknown,
@@ -82,11 +148,18 @@ function isLocated(
   return typeof value === 'object' && value !== null && 'type' in value;
 }
 
+/** How a history is read: the lake's clock, its bays' names, and the reader's units (US on the console, D562). */
+export interface RevisionReading {
+  timeZone?: string;
+  bayNames?: Record<string, string>;
+  units?: Units;
+}
+
 /** One value in the sheet's words. `null` when the field said nothing. */
 export function describeRevisionValue(
   field: string,
   value: unknown,
-  opts: { timeZone?: string; bayNames?: Record<string, string> } = {},
+  opts: RevisionReading = {},
 ): string | null {
   if (value === undefined || value === null) return null;
   if (field === 'skateEndTime' || field === 'skateStartTime') {
@@ -125,6 +198,14 @@ export function describeRevisionValue(
   if (field === 'photoIds') {
     const list = Array.isArray(value) ? value : [];
     return list.length === 0 ? null : `${list.length} photo${list.length === 1 ? '' : 's'}`;
+  }
+  if (field === 'geometry') return describeDrawing(value);
+  if (field === 'geometryKind') return DRAWN_AS[String(value)] ?? String(value);
+  if (field === 'radiusMeters' || field === 'bufferMeters') {
+    if (typeof value !== 'number')
+      // To the foot or the meter: rounded further, a small change of size would read as none.
+      return null;
+    return value > 0 ? `about ${formatHeight(value, opts.units)}` : 'none';
   }
   if (field === 'point') {
     const p = value as { lat?: number; lng?: number };
@@ -168,7 +249,7 @@ function currentShape(block: Block): Block {
 export function diffContentBlocks(
   beforeBlock: Block,
   afterBlock: Block,
-  opts: { timeZone?: string; bayNames?: Record<string, string> } = {},
+  opts: RevisionReading = {},
 ): RevisionChange[] {
   const before = currentShape(beforeBlock);
   const after = currentShape(afterBlock);
@@ -178,8 +259,13 @@ export function diffContentBlocks(
     const isSet = key in after;
     if (!wasSet && !isSet) continue;
     const was = describeRevisionValue(key, before[key], opts);
-    const now = describeRevisionValue(key, after[key], opts);
-    if (was === now) continue;
+    let now = describeRevisionValue(key, after[key], opts);
+    if (key === 'geometry') {
+      // Two drawings can have the same middle and as many points, and still not be the same one.
+      if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
+      if (was !== null && now !== null)
+        now = `${now} (${movedWords(before[key], after[key], opts.units)})`;
+    } else if (was === now) continue;
     out.push({ field: key, label, before: was, after: now, claim });
   }
   return out;
@@ -196,7 +282,7 @@ export function diffContentBlocks(
 export function revisionHistory(
   revisions: readonly { replacedAt: number; snapshot: Block }[],
   live: Block,
-  opts: { timeZone?: string; bayNames?: Record<string, string> } = {},
+  opts: RevisionReading = {},
 ): RevisionStep[] {
   const ordered = [...revisions].sort((a, b) => a.replacedAt - b.replacedAt);
   return ordered.map((revision, i) => ({

@@ -62,6 +62,7 @@ import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { ridgeGone } from './crossingTies';
 import { isProduction } from './deployment';
 import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
@@ -491,6 +492,8 @@ async function sectionFor(
     if (hazard.moderationStatus !== 'visible') continue;
     if (await hasOpenFlag(ctx, 'hazard', hazard._id)) return 'flagged';
     if (hazard.status !== 'active') continue;
+    // A crossing whose ridge has come off the map isn't drawn without it (D546).
+    if (await ridgeGone(ctx, hazard)) continue;
     const at = hazardPoint(hazard.geometry);
     if (at) hazards.push({ at, type: hazard.type });
   }

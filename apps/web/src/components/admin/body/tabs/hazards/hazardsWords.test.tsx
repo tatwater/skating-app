@@ -92,8 +92,8 @@ describe('the words the tab can say', () => {
     ]) {
       expect(claim).toMatch(CROSSING_CLAIM);
     }
-    // The skater app's own verdict wording reads as a recommendation: the console never copies it.
-    expect(verdictLabel('still_there', 'ridge_crossing')).toMatch(CROSSING_CLAIM);
+    // The skater app's own answer says what the person did, and is held to the same words.
+    expect(verdictLabel('still_there', 'ridge_crossing')).not.toMatch(CROSSING_CLAIM);
   });
 
   it('a reported crossing is worded plainly — never safe, passable or clear (fast-check)', () => {

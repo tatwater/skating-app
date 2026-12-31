@@ -33,6 +33,8 @@ export interface OverlayMap extends ProjectingMap {
   /** The camera, for the where mode's framing (absent on a map that can't move). */
   getZoom?(): number;
   jumpTo?(camera: { center: { lng: number; lat: number }; zoom: number }): unknown;
+  /** Slides there; at once for anyone who asks for less motion. */
+  easeTo?(camera: { center: { lng: number; lat: number } }): unknown;
 }
 
 /** Room between the frame's edge and the lake in the where mode: the ring, its letters, a gap. */

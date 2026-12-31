@@ -204,6 +204,29 @@ describe('a crossing', () => {
     expect(screen.getByText('Placed in Shaker Bay.')).toBeInTheDocument();
   });
 
+  it('dragged beside it goes on it as well, and a nudge from the keyboard doesn’t', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE]);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => state()?.onCapture({ lat: 43.635, lng: -72.15 }, 10));
+    const [from, to] = [
+      { lat: 43.635, lng: -72.15 },
+      { lat: 43.6302, lng: -72.151 },
+    ];
+    const point = { role: 'point', index: 0 } as const;
+    act(() => state()?.drawing?.edits.move(point, to, from));
+    expect(spot().coord).toEqual({
+      lat: expect.closeTo(43.6302, 6),
+      lng: expect.closeTo(-72.151, 6),
+    });
+    act(() => state()?.drawing?.edits.move(point, to, from, { reachMeters: 30 }));
+    expect(spot().coord).toEqual({
+      lat: expect.closeTo(43.63, 6),
+      lng: expect.closeTo(-72.151, 6),
+    });
+    expect(screen.getByText('Placed on the pressure ridge.')).toBeInTheDocument();
+  });
+
   it('goes on the ridge itself where another hazard is marked on the same spot', async () => {
     // The two marks stand side by side there, neither of them on the line.
     const lead = {
@@ -230,6 +253,74 @@ describe('a crossing', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
     act(() => state()?.drawing?.edits.tap({ lat: 43.6302, lng: -72.15 }, 30));
     expect(spot().coord).toEqual({ lat: expect.closeTo(43.63, 6), lng: expect.closeTo(-72.15, 6) });
+  });
+
+  it('goes up naming the ridge it’s on, and none when it’s on none (D546)', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE]);
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    for (const [lat, reach, tie] of [
+      [43.6302, 30, { crossesHazardId: 'h_ridge' }],
+      // Beside it, as one dragged a little off its line is: the ridge drawn by eye is out by as much.
+      [43.6305, 0, { crossesHazardId: 'h_ridge' }],
+      [43.635, 10, {}],
+    ] as const) {
+      const { state, unmount } = mountFramed();
+      fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+      act(() => state()?.onCapture({ lat, lng: -72.15 }, reach));
+      fireEvent.click(screen.getByRole('button', { name: /^Post / }));
+      await waitFor(() => expect(create).toHaveBeenCalledOnce());
+      const sent = create.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect('crossesHazardId' in sent ? { crossesHazardId: sent.crossesHazardId } : {}).toEqual(
+        tie,
+      );
+      create.mockClear();
+      unmount();
+    }
+  });
+
+  it('goes on the far end of a ridge that somebody else’s was folded into, and names that ridge', async () => {
+    const to = (lng: number) => ({
+      geometryKind: 'line',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [-72.158, 43.63],
+          [lng, 43.63],
+        ],
+      },
+    });
+    const ridge = { ...RIDGE, ...to(-72.15), foldedDrawings: [to(-72.144)] };
+    fakes.queries.set('hazards:listForBody', [ridge]);
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => state()?.onCapture({ lat: 43.6301, lng: -72.1445 }, 30));
+    expect(spot().coord).toEqual({
+      lat: expect.closeTo(43.63, 6),
+      lng: expect.closeTo(-72.1445, 6),
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Post / }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ crossesHazardId: 'h_ridge' });
+  });
+
+  it('marked on a ridge that has just gone up keeps to that one, wherever it’s put', async () => {
+    fakes.queries.set('hazards:listForBody', []);
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => {
+      const { draft, setDraft } = useHazardDraftStore.getState();
+      if (draft !== null) setDraft({ ...draft, crossesHazardId: 'h_just' });
+    });
+    act(() => state()?.onCapture({ lat: 43.63, lng: -72.15 }, 10));
+    fireEvent.click(screen.getByRole('button', { name: /^Post / }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    // How near it has to be is the server's to say.
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ crossesHazardId: 'h_just' });
   });
 
   it('is the only thing a ridge draws to it', async () => {
@@ -909,6 +1000,35 @@ describe('leaving', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Discard hazard' }));
     expect(onClose).toHaveBeenCalledOnce();
+    expect(useHazardDraftStore.getState().draft).toBeNull();
+  });
+
+  it('a crossing on a ridge that’s already up asks about the crossing alone', async () => {
+    fakes.queries.set('hazards:listForBody', [
+      { _id: 'h_ridge', status: 'active', type: 'pressure_ridge', geometryKind: 'line' },
+    ]);
+    mountFramed({ stacked: true });
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    const mark = (crossesHazardId?: string) =>
+      act(() =>
+        useHazardDraftStore.getState().updateDraft({
+          note: 'by the point',
+          ...(crossesHazardId !== undefined ? { crossesHazardId } : {}),
+        }),
+      );
+    const ask = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      return screen.findByRole('alertdialog', { name: 'Discard this crossing?' });
+    };
+    mark();
+    expect(await ask()).toHaveTextContent('What you marked and added here will be gone.');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep going' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    mark('h_ridge');
+    expect(await ask()).toHaveTextContent(
+      'Only the crossing will be gone. The pressure ridge you posted is on the map already, and stays there. Your report stays.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Discard crossing' }));
     expect(useHazardDraftStore.getState().draft).toBeNull();
   });
 

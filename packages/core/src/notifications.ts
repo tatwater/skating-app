@@ -586,7 +586,7 @@ export function describeNotification(
         provisional: `Your hazard${where} is back to a single sighting`,
         confirmed: `Another skater confirmed your hazard${where} is still there`,
         healing_unsafe: `Skaters say your hazard${where} is healing but not safe yet`,
-        disputed: `A skater says the crossing you marked${where} isn’t passable`,
+        disputed: `A skater says the ridge has closed at the crossing you marked${where}`,
         archived: `Skaters say your hazard${where} has healed — it’s off the map`,
       }[view.phase];
       return { title, target: contentTarget('hazard', view.target) };

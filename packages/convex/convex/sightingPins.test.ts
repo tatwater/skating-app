@@ -189,6 +189,21 @@ describe('an answer taken off in an edit', () => {
     expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([id]);
   });
 
+  test('stays up once somebody else has marked a crossing on it', async () => {
+    // No answer makes a thing people cross today, so one is made of it here: whatever an answer comes to
+    // make, it's held to the rule its author's own take-back is.
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake);
+    await t.run((ctx) => ctx.db.patch(id, { type: 'pressure_ridge' }));
+    const theirs = await reader.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...pinArgs({ type: 'ridge_crossing', radiusMeters: 8, crossesHazardId: id }),
+    } as never);
+    await edit(author, reportId, { ...PLAIN, sightings: [] });
+    expect(await onMap(reader, lake)).toEqual(expect.arrayContaining([id, theirs]));
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([id]);
+  });
+
   test('never touches one they drew, one a moderator hid, or anyone else’s it was folded into', async () => {
     const { t, lake, author, reader } = await world();
     const theirs = await reader.as.mutation(api.hazards.create, {

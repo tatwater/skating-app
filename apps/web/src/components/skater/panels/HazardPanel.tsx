@@ -4,10 +4,11 @@ import {
   ALSO_A_KNOWN_FEATURE,
   accidentPinLine,
   consensusSummary,
+  crossingOffMapBadge,
+  crossingOffMapNote,
   DEFAULT_REMOVAL_THRESHOLD,
   disputedNote,
   evidenceClause,
-  expiredCrossingNote,
   formatSeason,
   freshnessLabel,
   type HazardVerdict,
@@ -27,6 +28,7 @@ import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytic
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
+import { RevisionHistory } from '../../RevisionHistory';
 import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { useBayBehind } from './bayBehind';
@@ -37,6 +39,7 @@ import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './
 import { hazardCardFit } from './panelPhoneFit';
 import { dayInSentence, dayLabel, hazardSentence } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
+import { ReshapeHazard } from './ReshapeHazard';
 import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
 
@@ -206,7 +209,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
       `From the ${formatSeason(seasonOf(hazard.firstReportedAt))} season. It isn’t on the map this winter.`,
     );
   }
-  if (hazard.expired) notes.push(expiredCrossingNote());
+  if (hazard.expired) notes.push(crossingOffMapNote(hazard));
   if (cluster && cluster.length > 1) {
     notes.push(consensusSummary(hazard.clusterReporterCount ?? cluster.length, cluster.length));
   }
@@ -221,7 +224,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     disputed ? 'Disputed' : null,
     healing ? 'Reported healing' : null,
     passage ? 'Crossing point' : null,
-    hazard.expired ? 'Aged off the map' : null,
+    hazard.expired ? crossingOffMapBadge(hazard) : null,
     archived ? 'Retired' : null,
   ].filter((b): b is string => b !== null);
 
@@ -308,7 +311,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         {...(action !== undefined ? { action } : {})}
         // A retired marker takes no verdicts, and neither does a leaving account (D62): withholding
         // the handler removes the control rather than leaving it to be pressed and refused.
-        {...(archived || leaving || !me
+        // Nor a crossing whose ridge is off the map: an answer wouldn't bring it back.
+        {...(archived || leaving || !me || hazard.ridgeGone
           ? {}
           : { onVerdict: (v: HazardVerdict) => void onVerdict(v) })}
         weather={
@@ -324,6 +328,14 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         }
         {...(isOwn && !leaving
           ? {
+              reshape: (
+                <ReshapeHazard
+                  key={hazard._id}
+                  hazardId={hazard._id}
+                  waterBodyId={bodyId ?? hazard.waterBodyId}
+                  type={hazard.type}
+                />
+              ),
               takeBack: (
                 <TakeBackHazard
                   hazardId={hazard._id}
@@ -333,7 +345,14 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
               ),
             }
           : {})}
-        moderator={me ? <HazardModeratorControls hazardId={hazardId} /> : undefined}
+        moderator={
+          me ? (
+            <>
+              <RevisionHistory targetType="hazard" targetId={hazard._id} />
+              <HazardModeratorControls hazardId={hazardId} />
+            </>
+          ) : undefined
+        }
       />
     </InsetCard>
   );

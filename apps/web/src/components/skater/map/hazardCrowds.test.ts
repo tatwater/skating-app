@@ -1,3 +1,4 @@
+import { hazardsToFeatureCollection } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MARK_BOX } from '@/components/kit/map-marks';
@@ -9,7 +10,7 @@ import {
   worstTone,
   worthZoomingTo,
 } from './hazardCrowds';
-import type { HazardMarkModel } from './mapDerive';
+import { type HazardMarkModel, hazardMarksFrom } from './mapDerive';
 
 const M_PER_DEG = 111_320;
 
@@ -49,6 +50,35 @@ describe('placeHazards', () => {
     // With room, each on its own point.
     const own = placeHazards(at(0.2), three, null);
     for (const [i, m] of own.entries()) expect(m.x).toBeCloseTo(500 + (i * 6) / 0.2);
+  });
+
+  it('a hazard its author moved is marked where it stands now, at every zoom', () => {
+    const drawn = (id: string, east: number) => ({
+      _id: id,
+      type: 'open_water' as const,
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [east / M_PER_DEG, 0] },
+      radiusMeters: 20,
+      freshness: 'fresh' as const,
+      provisional: false,
+    });
+    const marksOf = (movedTo: number) =>
+      hazardMarksFrom(hazardsToFeatureCollection([drawn('a', 0), drawn('moved', movedTo)]));
+    for (const zoom of [50, 10, 2, 0.5, 0.2]) {
+      // It was with the other; now it's 3 km off, by itself.
+      expect(placeHazards(at(zoom), marksOf(4), null).flatMap((m) => m.ids)).toHaveLength(2);
+      const placed = placeHazards(at(zoom), marksOf(3000), null);
+      expect(placed.map((m) => m.ids)).toEqual([['a'], ['moved']]);
+      expect(placed[1]?.x).toBeCloseTo(at(zoom)([3000 / M_PER_DEG, 0]).x, 0);
+    }
+  });
+
+  it('a crossing in with its ridge never covers for it', () => {
+    const pair = [spot('crossing', 0, 0, { tone: 'passage' }), spot('ridge', 8)];
+    const [one, ...rest] = placeHazards(at(20), pair, null);
+    expect(rest).toEqual([]);
+    expect(one).toMatchObject({ id: 'ridge', ids: ['ridge', 'crossing'] });
+    expect(worstTone(pair)).toBe('danger');
   });
 
   it('the open one is on its own point, whatever crowds it', () => {

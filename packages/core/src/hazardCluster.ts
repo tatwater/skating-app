@@ -302,8 +302,22 @@ function clusterOneFamily<T extends ClusterableHazard>(
 ): T[][] {
   const sorted = [...bucket].sort(canonicalOrder);
   const n = sorted.length;
-  const footprints = sorted.map(hazardFootprintOf);
-  const boxes = footprints.map((fp, i) => fp && (sorted[i]?.bbox ?? polygonBBox(fp)));
+  // Each footprint is worked out the first time it's asked for. Growing one is most of what this costs, and
+  // on a lake with hundreds of hazards nearly all of them are told apart by the box on their row.
+  const grown = new Map<number, ReturnType<typeof hazardFootprintOf>>();
+  const footprintAt = (i: number) => {
+    let footprint = grown.get(i);
+    if (footprint === undefined) {
+      footprint = hazardFootprintOf(sorted[i] as T);
+      grown.set(i, footprint);
+    }
+    return footprint;
+  };
+  const boxes = sorted.map((member, i) => {
+    if (member.bbox !== undefined) return member.bbox;
+    const footprint = footprintAt(i);
+    return footprint && polygonBBox(footprint);
+  });
 
   const parent = sorted.map((_, i) => i);
   const find = (i: number): number => {
@@ -329,19 +343,18 @@ function clusterOneFamily<T extends ClusterableHazard>(
 
   for (let i = 0; i < n; i++) {
     const boxI = boxes[i];
-    const footI = footprints[i];
-    if (!boxI || !footI) continue;
+    if (!boxI) continue;
     for (let j = i + 1; j < n; j++) {
       const boxJ = boxes[j];
-      const footJ = footprints[j];
-      if (!boxJ || !footJ) continue;
+      if (!boxJ) continue;
       const rootI = find(i);
       const rootJ = find(j);
       if (rootI === rootJ) continue;
       // The prefilter: two footprints can only be within the tolerance if their boxes are, and this is
       // four comparisons on numbers already stored on the row where the exact test is an `O(n·m)` scan.
       if (!bboxIntersects(expandBBox(boxI, matchMeters), boxJ)) continue;
-      if (polygonDistanceMeters(footI, footJ) > matchMeters) continue;
+      const [footI, footJ] = [footprintAt(i), footprintAt(j)];
+      if (!footI || !footJ || polygonDistanceMeters(footI, footJ) > matchMeters) continue;
       const merged = unionBBox(clusterBox[rootI] as BBox, clusterBox[rootJ] as BBox);
       const widest = widerOf(anchor[rootI] as BBoxExtent, anchor[rootJ] as BBoxExtent);
       const mergedExtent = bboxExtentMeters(merged);

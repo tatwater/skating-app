@@ -182,12 +182,17 @@ export const PutInPlateStaysWhole: Story = {
         const pin = await waitFor(() =>
           must(spot.querySelector<HTMLElement>('button[data-slot="put-in"]')),
         );
+        const pane = spot.getBoundingClientRect();
+        // The marks hear of the new screen a moment after the page has it.
+        const down = Number(must(spot.dataset.spot).split(',')[1]);
+        await waitFor(() =>
+          expect(Math.abs(middle(pin).y - pane.top - down * pane.height)).toBeLessThan(24),
+        );
         pin.click();
         const plate = await waitFor(() =>
           must(spot.querySelector<HTMLElement>('[data-slot="map-hover-plate"]')),
         );
         const box = plate.getBoundingClientRect();
-        const pane = spot.getBoundingClientRect();
         await expect(box.left, where).toBeGreaterThanOrEqual(pane.left);
         await expect(box.right, where).toBeLessThanOrEqual(pane.right);
         await expect(box.top, where).toBeGreaterThanOrEqual(pane.top);

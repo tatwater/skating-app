@@ -141,6 +141,7 @@ beforeEach(() => {
   resetSheetStoreForTests();
   toasts.toast.mockClear();
   fakes.queries.set('profiles:current', { _id: 'me' });
+  fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 0 });
   useHazardDraftStore.setState({ draft: null, aside: {} });
 });
 
@@ -271,6 +272,14 @@ describe('the hazards it has put on the map', () => {
     expect(rows()).toHaveLength(1);
     // Not done here, so nothing leaving this would have to say.
     expect(p.report()?.hazardsChanged).toBeUndefined();
+  });
+
+  it('one somebody else has confirmed says why it stays, where the button would be', () => {
+    fakes.queries.set('hazards:listOwn', ownList([row('h7')]));
+    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'confirmed' });
+    renderPanel(bodyWith([]), { hazardIds: ['h7'] });
+    expect(rows()[0]).toMatch(/Another skater has said it’s there, so it stays on the map\.$/);
+    expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
   });
 
   it('refused, it stays on the report, and the reason is a toast', async () => {

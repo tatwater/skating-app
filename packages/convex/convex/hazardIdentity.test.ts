@@ -58,6 +58,19 @@ const HALF = {
 
 const create = (who: Person, lake: Id<'waterBodies'>, args: object) =>
   who.as.mutation(api.hazards.create, { waterBodyId: lake, ...args } as never);
+/** Its author draws it again, as the editor would: from the drawing that's up. */
+async function move(who: Person, hazardId: Id<'hazards'>, args: ReturnType<typeof lead>) {
+  const offer = await who.as.query(api.hazardReshape.offer, { hazardId });
+  if (!offer?.open) return;
+  const { geometryKind, geometry, radiusMeters } = args;
+  await who.as.mutation(api.hazardReshape.reshape, {
+    hazardId,
+    geometryKind,
+    geometry,
+    radiusMeters,
+    basedOn: offer.basedOn,
+  } as never);
+}
 const listed = (reader: Person, lake: Id<'waterBodies'>) =>
   reader.as.query(api.hazards.listForBody, { waterBodyId: lake });
 
@@ -226,6 +239,19 @@ describe('is that the one you mean?', () => {
     }
   });
 
+  test('goes by where a hazard stands now, once its author has moved it', async () => {
+    const { lake, owner, author, reader } = await world();
+    const theirs = await create(owner, lake, lead());
+    const sameAs = [{ sighting: sightingKey(sighting(0)), hazardId: theirs }];
+    expect(await ask(author, lake, [sighting(0)])).toHaveLength(1);
+    await move(owner, theirs, lead({}, 700));
+    expect(await ask(author, lake, [sighting(0)])).toEqual([]);
+    expect(await ask(author, lake, [sighting(700)])).toMatchObject([{ hazardId: theirs }]);
+    // Asked before it moved, and answered after: where they saw it still gets a warning.
+    await post(author, lake, { ...PLAIN, sightings: [sighting(0)], sameAs });
+    expect(await listed(reader, lake)).toHaveLength(2);
+  });
+
   test('holds for one added in an edit, and for a Post’s pins filed ahead of it', async () => {
     const { lake, owner, author, reader } = await world();
     const theirs = await create(owner, lake, lead());
@@ -260,6 +286,7 @@ type Act =
   | { do: 'edit'; east: number }
   | { do: 'file'; east: number }
   | { do: 'withdraw' }
+  | { do: 'move'; east: number }
   | { do: 'confirmOwn'; verdict: 'still_there' | 'healing_unsafe' };
 
 const east = fc.integer({ min: -60, max: 60 }).map((n) => n * 10);
@@ -284,6 +311,7 @@ const act: fc.Arbitrary<Act> = fc.oneof(
   fc.record({ do: fc.constant('edit' as const), east }),
   fc.record({ do: fc.constant('file' as const), east }),
   fc.record({ do: fc.constant('withdraw' as const) }),
+  fc.record({ do: fc.constant('move' as const), east }),
   fc.record({
     do: fc.constant('confirmOwn' as const),
     verdict: fc.constantFrom('still_there' as const, 'healing_unsafe' as const),
@@ -339,6 +367,10 @@ async function perform(
       // One already taken back is refused, which changes nothing either.
       if (id !== undefined)
         await who.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: id }).catch(() => {});
+    }
+    if (a.do === 'move') {
+      const id = mine.at(-1);
+      if (id !== undefined) await move(who, id, lead({}, a.east));
     }
     if (a.do === 'confirmOwn') {
       const id = mine.at(-1);

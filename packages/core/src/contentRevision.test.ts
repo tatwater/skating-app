@@ -167,6 +167,108 @@ describe('diffContentBlocks', () => {
   });
 });
 
+describe('a hazard that was moved or redrawn', () => {
+  const spot = (lat: number, over = {}) => ({
+    geometryKind: 'point_radius',
+    geometry: { type: 'Point', coordinates: [-72.1, lat] },
+    radiusMeters: 30.48,
+    ...over,
+  });
+  const lines = (before: object, after: object) =>
+    diffContentBlocks(before as never, after as never).map((c) => [c.label, c.before, c.after]);
+
+  it('says how far, and where from and to', () => {
+    expect(lines(spot(43.6), spot(43.601))).toEqual([
+      ['Where it is', '43.60000, -72.10000', '43.60100, -72.10000 (moved about 365 ft)'],
+    ]);
+    expect(lines(spot(43.6), spot(43.6, { radiusMeters: 15.24 }))).toEqual([
+      ['Out from its middle', 'about 100 ft', 'about 50 ft'],
+    ]);
+    expect(lines(spot(43.6), spot(43.6))).toEqual([]);
+  });
+
+  it('is read in the reader’s units, and a small change of size is never rounded away', () => {
+    const read = (before: object, after: object) =>
+      diffContentBlocks(before as never, after as never, { units: 'metric' }).map((c) => c.after);
+    expect(read(spot(43.6), spot(43.601))).toEqual(['43.60100, -72.10000 (moved about 110 m)']);
+    expect(read(spot(43.6), spot(43.63))).toEqual([
+      '43.63000, -72.10000 (moved about 3.3 kilometers)',
+    ]);
+    expect(read(spot(43.6, { radiusMeters: 50 }), spot(43.6, { radiusMeters: 51 }))).toEqual([
+      'about 51 m',
+    ]);
+  });
+
+  it('counts a drawing’s points, and says one bent about its own middle was redrawn', () => {
+    const area = (corners: number[][]) => ({
+      geometryKind: 'polygon',
+      geometry: { type: 'Polygon', coordinates: [[...corners, corners[0]]] },
+    });
+    const square = area([
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [1, 0],
+    ]);
+    const cut = area([
+      [0, 0],
+      [0, 1],
+      [0.5, 0.5],
+      [1, 1],
+      [1, 0],
+    ]);
+    const [was] = lines(square, spot(43.6));
+    expect(was?.[1]).toMatch(/, through 4 points$/);
+    const diff = diffContentBlocks(square as never, cut as never);
+    expect(diff).toHaveLength(1);
+    expect(diff[0]?.after).toMatch(/through 5 points/);
+    expect(diff[0]?.claim).toBe(true);
+
+    const drawn = (points: number[][]) => ({
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: points },
+      bufferMeters: 3.048,
+    });
+    const [bent] = lines(
+      drawn([
+        [0, 0],
+        [0.001, 0],
+      ]),
+      drawn([
+        [0.001, 0],
+        [0, 0],
+      ]),
+    );
+    expect(bent?.[2]).toMatch(/through 2 points \(redrawn in place\)$/);
+  });
+
+  it('says a line was moved only when all of it was', () => {
+    const drawn = (...points: number[][]) => ({
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: points },
+    });
+    const was = drawn([-72.1, 43.6], [-72.1, 43.603]);
+    const now = (after: object) => lines(was, after)[0]?.[2];
+    expect(now(drawn([-72.1, 43.601], [-72.1, 43.604]))).toMatch(/\(moved about 365 ft\)$/);
+    // One end pulled out, and one more point: its middle is elsewhere, and most of it isn't.
+    const redrawn = /\(redrawn, its middle about [\d,]+ ft from before\)$/;
+    expect(now(drawn([-72.1, 43.6], [-72.1, 43.609]))).toMatch(redrawn);
+    expect(now(drawn([-72.1, 43.601], [-72.1, 43.602], [-72.1, 43.604]))).toMatch(redrawn);
+  });
+
+  it('names what it was drawn as, and reads what can’t be read as nothing', () => {
+    expect(describeRevisionValue('geometryKind', 'line')).toBe('a line');
+    expect(describeRevisionValue('geometryKind', 'blob')).toBe('blob');
+    expect(describeRevisionValue('geometry', { type: 'Nothing' })).toBeNull();
+    expect(describeRevisionValue('radiusMeters', 'wide')).toBeNull();
+    expect(describeRevisionValue('bufferMeters', 3.048)).toBe('about 10 ft');
+    expect(describeRevisionValue('bufferMeters', 0)).toBe('none');
+    expect(describeRevisionValue('description', 'by the_point')).toBe('by the_point');
+    const [gone] = lines(spot(43.6), spot(43.6, { geometry: undefined }));
+    expect(gone?.[2]).toBeNull();
+  });
+});
+
 describe('revisionHistory', () => {
   const live = { skateQuality: 'good', notes: 'Third.' };
 
