@@ -589,6 +589,23 @@ describe('ThicknessPanel', () => {
     expect(screen.getByRole('button', { name: 'North end' })).toBeInTheDocument();
   });
 
+  it('asks where that was, not where they measured, once there was nothing they measured', () => {
+    renderPanel();
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    click('+ A measurement');
+    expect(screen.getByText('Where did you measure?')).toBeInTheDocument();
+    click(SPOT_MODE);
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+    click('A number');
+    expect(screen.getByText('Where did you measure?')).toBeInTheDocument();
+    click('told by someone else');
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+    // With a number typed and then left behind, still.
+    fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '2' } });
+    click(SPOT_MODE);
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+  });
+
   it('closes a blank editor on Didn’t check', () => {
     const p = renderPanel();
     click('+ A measurement');

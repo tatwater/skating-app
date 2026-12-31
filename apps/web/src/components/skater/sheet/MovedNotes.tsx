@@ -15,6 +15,7 @@ import {
   trackCanGoHome,
   trackHome,
   useMoved,
+  wordsNow,
 } from './movedAside';
 import { placesThatGo } from './offItsLake';
 
@@ -105,7 +106,8 @@ export function MovedNotes({
       {shown.map((aside) => (
         <MovedNote
           key={aside.id}
-          words={aside.words}
+          // `stillAside` has them.
+          words={wordsNow(post, aside) ?? aside.words}
           // A track's is a toast as well, which has already read it out.
           quiet={aside.kind === 'track'}
           onDismiss={() => dismissMoved(aside.id)}

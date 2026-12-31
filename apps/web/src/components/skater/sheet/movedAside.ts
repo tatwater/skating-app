@@ -43,8 +43,15 @@ interface Aside {
   id: string;
   draftId: string;
   words: string;
+  /** Where the photos the words count went, when they count them: said of the ones still there. */
+  sorted?: Sorted;
   /** The Report it was given to. */
   homeId: string;
+}
+interface Sorted {
+  tabs: readonly PhotoTab[];
+  /** By photo. */
+  on: ReadonlyMap<string, string | null>;
 }
 /** Several things went several ways, with no one place to put them back to. */
 export type WordsAside = Aside & { kind: 'words' };
@@ -122,11 +129,35 @@ function said(report: SheetReport): string {
   return JSON.stringify([sheet, answers, spotOf(report) ?? null, report.activityId ?? null]);
 }
 
+/** Sorted photos as they were laid onto the Post, for the line that counts them to stay true. */
+export const sortedOnto = (post: PostSheet, tabs: readonly PhotoTab[]): Sorted => ({
+  tabs,
+  on: new Map(
+    tabs.flatMap((t) =>
+      t.photoIds.map((id) => [id, findPhoto(post, id)?.reportId ?? null] as const),
+    ),
+  ),
+});
+
+/**
+ * What it says on the Post as it stands, or `null` when that's no longer so: photos taken off, or put
+ * on another Report, aren't counted, and photos on one Report didn't start two.
+ */
+export function wordsNow(post: PostSheet, { words, sorted }: MovedAside): string | null {
+  if (sorted === undefined) return words;
+  const there = (id: string) => {
+    const now = findPhoto(post, id);
+    return now !== null && now.reportId === sorted.on.get(id);
+  };
+  const tabs = sorted.tabs.map((t) => ({ ...t, photoIds: t.photoIds.filter(there) }));
+  return sortNote(tabs.filter((t) => t.photoIds.length > 0));
+}
+
 const at = (post: PostSheet, id: string) => post.reports.find((r) => r.id === id);
 
 /** Is it still so, on the Post as it stands? What's been moved or taken off since isn't news. */
 export function stillAside(post: PostSheet, aside: MovedAside): boolean {
-  if (post.draftId !== aside.draftId) return false;
+  if (post.draftId !== aside.draftId || wordsNow(post, aside) === null) return false;
   if (aside.kind === 'words') return true;
   if (at(post, aside.homeId) === undefined) return false;
   return aside.kind === 'track'
@@ -167,14 +198,16 @@ export function photosAside(
   }));
   const [only] = went;
   const tab = tabs.find((t) => t.photoIds.includes(moved[0]?.id as string)) as PhotoTab;
+  const counted = sortNote(tabs);
   return {
     kind: 'photos',
     draftId: after.draftId,
     homeId,
     photoIds: moved.map((m) => m.id),
     went,
+    ...(counted !== null ? { sorted: sortedOnto(after, tabs) } : {}),
     words:
-      sortNote(tabs) ??
+      counted ??
       ownReportPhotoWords({
         moved: moved.length,
         added,
