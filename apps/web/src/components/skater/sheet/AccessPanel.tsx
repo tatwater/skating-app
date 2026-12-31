@@ -375,8 +375,8 @@ const found = (conditions: readonly AccessConditionChoice[]) =>
   );
 
 /**
- * The line that goes with what they found, or says all of it. Nothing typed or pasted is ever cut: the room left is said as
- * it runs out, and past it the line stays whole, says by how much, and holds the *Post*.
+ * The line that goes with what they found, or says all of it. Nothing typed or pasted is ever cut: the room
+ * left is said as it runs out, and past it the line stays whole, says by how much, and holds the *Post*.
  */
 function NextSkaterLine({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const id = useId();

@@ -84,12 +84,12 @@ export function accessReasonNeedsNote(reason: string): boolean {
   return reason === 'other' || reason === 'other_condition';
 }
 
+/** What the server says to one that came without. */
+export const ACCESS_NOTE_NEEDED = 'Say what it is in the note.';
+
 /** Under Access while the launch or lot a new report's line was about is no longer picked. */
 export const ACCESS_LINE_NEEDS_PLACE =
   'Pick your put-in or lot, or the line you wrote about it won’t go up.';
-
-/** What the server says to one that came without. */
-export const ACCESS_NOTE_NEEDED = 'Say what it is in the note.';
 
 /** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
 const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set(['icy_lot', 'snowed_in', 'plowed_trail']);

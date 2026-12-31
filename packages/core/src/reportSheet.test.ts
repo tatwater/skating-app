@@ -756,6 +756,12 @@ describe('sections', () => {
       );
     expect(said('Park on the left.')).toBe('Put-in chosen · Plank needed · Note written');
     expect(said(' ')).toBe('Put-in chosen · Plank needed');
+    // Somewhere on the shore with no launch or lot: a line left from one isn't sent, so isn't said.
+    const elsewhere = run([
+      { type: 'setScalar', key: 'point', value: { lat: 44, lng: -72 } },
+      { type: 'setScalar', key: 'accessNote', value: 'Park on the left.' },
+    ]);
+    expect(sectionSummary(elsewhere, 'access', TZ)).toBe('');
     expect(sectionSummary(s, 'photos', TZ)).toBe('1 photo');
     expect(sectionSummary(s, 'writing', TZ)).toBe('one two three four five six seven eight');
     for (const section of SHEET_SECTIONS) expect(sectionFilled(s, section)).toBe(true);

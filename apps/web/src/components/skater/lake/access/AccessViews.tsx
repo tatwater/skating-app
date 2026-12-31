@@ -147,7 +147,8 @@ export function PostedLines({
 /**
  * What someone found at this launch or its lot, with the community's two answers. Confirming
  * resets its clock; two "It's open" resolve it — being wrong about a gate costs a drive either way.
- * "Walk in" and "Plowed trail" keep nobody out, so they are a plain note with answers that fit (D609).
+ * "Walk in", "Plowed trail" and "Worth knowing" keep nobody out, so they are a plain note with answers that
+ * fit (D609, D617).
  * A moderator's pinned alert takes no votes, except its own author's "It's open".
  */
 export function AccessAlertBox({

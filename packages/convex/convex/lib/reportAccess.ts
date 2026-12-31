@@ -146,13 +146,26 @@ const targetOf = (alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId' |
   `${alert.parkingAreaId ?? alert.putInId}:${alert.reason}`;
 
 /**
+ * A line by itself is all its words (D617), so what people have said of the old ones is no answer to new
+ * ones: "Still true" would stand behind words nobody read, and one that is over would keep them down.
+ */
+const answeredAsWorded = (
+  alert: Pick<Doc<'accessAlerts'>, 'reason' | 'status' | 'confirmCount' | 'denyCount'>,
+): boolean =>
+  accessReasonNeedsNote(alert.reason) &&
+  (alert.status === 'official' ||
+    alert.status === 'resolved' ||
+    alert.confirmCount + alert.denyCount > 0);
+
+/**
  * After a report is edited from `was`: what it found at the launch says what the report now says. `access`
  * is all of it as the author left it, or absent from a sheet that didn't ask, and then only the day moves.
  *
  * What is no longer said is taken off, what is newly said goes up dated by the report, and a line that was
- * changed is changed. One left as Edit opened on it changes nobody's words. Two lines are never rewritten: one a moderator pinned, since those are the words they
- * stood behind, and one someone has flagged, which is taken back whole and filed again, so what was flagged
- * is still there to be read. Nobody is told of any of it.
+ * changed is changed. One left as Edit opened on it changes nobody's words. Two lines are never rewritten: one
+ * a moderator pinned, since those are the words they stood behind, and one someone has flagged, which is taken
+ * back whole and filed again, so what was flagged is still there to be read. A line by itself is filed again
+ * too once anybody has answered it (`answeredAsWorded`). Nobody is told of any of it.
  */
 export async function followReportAccess(
   ctx: MutationCtx,
@@ -191,7 +204,11 @@ export async function followReportAccess(
     // A blocker is never the sheet's to file, so it's never the sheet's to take off.
     if (!isAccessCondition(alert.reason)) await followDay(ctx, alert, at, now);
     else if (!wanted.has(key)) await takeOff(ctx, alert, dayOnly, now);
-    else if (sameNote || alert.note === note || alert.status === 'official') {
+    else if (sameNote || alert.note === note) {
+      wanted.delete(key);
+      await followDay(ctx, alert, at, now);
+    } else if (answeredAsWorded(alert)) await takeOff(ctx, alert, dayOnly, now);
+    else if (alert.status === 'official') {
       wanted.delete(key);
       await followDay(ctx, alert, at, now);
     } else if (await hasOpenFlag(ctx, 'accessAlert', alert._id))

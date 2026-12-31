@@ -2357,9 +2357,12 @@ came only with a chip, so with no chip that fit there was no line. D617 is what 
 runs out, is answered, moves with the report's day and is taken off in *Edit* as the others are. It's never a chip: the
 sheet and the prose reader offer `ACCESS_CONDITION_CHOICES`, which leaves it out, and *Edit* opens on the line alone. A
 chip picked later takes the line over. A launch or lot un-picked says the line won't go up; picked again, it's back.
+The words are all it says, so in *Edit* one that somebody has answered, or a moderator has pinned, isn't reworded: it
+comes off the report and the new words go up as new.
 
 **The phone's *Something else*** opens a line to write, since the server refuses one with none. A phone app from before
-this gets that refusal and shows nothing, so its *Access problem* button does nothing until it's updated.
+this gets that refusal and shows nothing, so its *Access problem* button does nothing until it's updated. It doesn't
+know `other_condition` either, and heads one "Access problem".
 
 **The schema** has one new value in a union, and nothing stored is rewritten. The server ships before the web.
 

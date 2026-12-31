@@ -2335,6 +2335,9 @@ Not worth it for a band boundary until something demonstrates that it is.
 
 ## D73 — An access blocker is a decaying community alert, not a note (A06d)
 
+> **Amended by [D617](#d617--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
+> note.
+
 **Decided (2026-07-30; founder call.)** *"Road closed south of the gate until repairs are done"* is the most
 useful sentence on a water body page and the one most certain to be wrong. It is correct the day it's written and
 stale by spring, and **nothing in the system knows the difference**.
@@ -6276,6 +6279,8 @@ Jev has no TypeScript SDK (one REST endpoint); the engine lives in `packages/ext
 **Related:** D3, D19, D188, D189, Q9, L6.
 
 ## D197 — Access conditions ride the access alerts, with the Report as provenance (A10)
+
+> **Amended by [D617](#d617--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
 
 **Decided (2026-09-18; amended 2026-09-19).** Per-visit shoreline conditions — `icy_lot`,
 `mud_at_launch`, `plank_needed`, `walk_in`, `plowed_trail`, `snowed_in` — are filed from the sheet
