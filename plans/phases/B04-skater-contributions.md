@@ -546,7 +546,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · left by** the same build — **the phone app** still drops a stretch of shore, without saying so, when
   another kind is picked. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a bare "Error" in the browser's log** now and then when a map opens, with
-  nothing wrong to see. It has no message and no trace; what logs it wasn't found. *Not yet planned.*
+  nothing wrong to see. It comes from inside MapLibre's worker, and the log says its words since 2026-12-31 (B03 §8.25).
+  What raises it wasn't found. *Not yet planned*: read the words the next time one shows.
 - **2026-12-30 · found by** the build of B03 §8.23 — **the phone's delete question** doesn't say that what was said about
   getting on, or a hazard, stays (D568), and the phone has no *Take it back* for the first. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone puts a photo from another lake** on the report whose hours it
@@ -574,6 +575,14 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   would read them.
 - **2026-12-30 · found by** the same review — **the report sheet's search says no size**, so two lakes of one name in
   one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.25 — **the phone app** doesn't show what a report said of somebody else's
+  hazard, on the report or in its delete question, and lists two hazards of a kind alike (D601). Core has the words
+  (`tellHazardsApart`, `reportAnswerWords`). Its map marks a crossing in doubt in amber, with no mark of its own (D603).
+  *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a launch can't be searched by its town**, only by a named place near it,
+  since no launch stores one. *Not yet planned.*
+- **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
+  together near the map's edge. *Not yet planned.*
 
 ---
 

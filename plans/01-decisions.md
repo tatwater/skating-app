@@ -15642,6 +15642,9 @@ author, and when (D565). Not from where.
 
 ## D546 — A crossing is on the map only while what it crosses is (B03; amends D64)
 
+> **Amended by [D603](#d603--a-crossing-somebody-has-called-dicey-or-closed-has-a-mark-of-its-own-and-confirmed-is-only-said-once-it-is-b03-amends-d546) (2026-12-31).** A crossing called dicey or closed is drawn as one in doubt, and one that a
+> single other skater got across isn't said to be confirmed.
+
 **Decided 2026-12-30 (founder):** a crossing is tied to its ridge, "let's add it"; taking the ridge down deals with
 both. The rest is the builder's, but where it says otherwise.
 
@@ -15718,6 +15721,9 @@ on the ice until somebody answers one of them. D80 pooled them for that. The que
 [`hazard-decay-and-lifecycle`](../docs/hazard-decay-and-lifecycle.md), [`phase-B03`](./phases/B03-skater-web.md) §8.19.
 
 ## D549 — A hazard's mark is on its hazard at every zoom, and several in one place are one mark that asks which (B03; amends D527)
+
+> **Amended by [D600](#d600--a-number-on-the-map-says-hazards-are-here-only-of-ones-that-are-here-b03-amends-d549) (2026-12-31).** One number took in anything within 26 px, however far apart on the ice.
+> Now a number says *here* only of hazards within 50 m of it.
 
 **Decided (2026-12-30, the builder's call):** marks on one spot were moved 34 px apart whatever the zoom. With a whole
 lake in view that is hundreds of meters: the third of three hazards within 12 m stood on land.
@@ -15933,6 +15939,9 @@ and never sends one again. The form says so before it's saved.
 
 ## D565 — A hazard's page says when its author moved it (B03; amends D545)
 
+> **Amended by [D604](#d604--a-hazard-is-moved-when-its-on-other-ice-and-redrawn-when-it-isnt-b03-amends-d565) (2026-12-31).** *Moved* and *redrawn* went by the middle of the box round a drawing. They go
+> by whether it's on the same ice.
+
 **Decided 2026-12-30 (founder: "Let's do this").** "Moved by the person who reported it, 2 hours ago", for as long as the
 hazard is on the map. The words, where it goes and how long it stays are the builder's.
 
@@ -15996,6 +16005,9 @@ hazards do. The delete question had said nothing of either.
 **Related:** D248, D538, D569, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
 
 ## D569 — What was found at a launch its author keeps off the report says the day, not the time (B03; extends D538)
+
+> **Amended by [D602](#d602--a-launch-note-from-a-report-that-hides-its-put-in-says-the-part-of-the-day-b03-amends-d569) (2026-12-31, founder).** The note says the part of the day too: "reported Tue morning".
+> What it cost is no longer so. The switch, and staff seeing the time, stand.
 
 **Decided (2026-12-30, the builder's call, for the founder to look over):** someone who keeps their put-in off a report
 can still say the gate was locked, and the lake's page showed that beside the minute they came off the ice.
@@ -16077,3 +16089,84 @@ unorganized territories the "town" is a census unit ("Northeast Piscataquis"), a
 them are told apart by their acres alone.
 
 **Related:** D3, D60, D266, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.24.
+
+## D600 — A number on the map says hazards are here only of ones that are here (B03; amends D549)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** any hazards within 26 px of each other were
+one mark, with a number that said "hazards here". With a whole lake on a phone, one of them was three quarters of a mile off.
+
+- **"3 hazards here" is said only when every one is within 50 m of the mark** (`HAZARDS_HERE_MAX_M`).
+- **Further apart than that, each keeps its own mark** on its own ice, even where the marks overlap, for as long as
+  each can still be pressed.
+- **When they would be drawn on top of each other** (closer than 14 px) one mark stands for them. Its ring is dashed, it
+  says "3 hazards in this part of the lake" and never "here", and a press zooms in to where they come apart.
+- The worst one's color, and the open hazard on its own point, are as D549 has them. A phone and a desk have one rule,
+  and the maps the forms open go by it too.
+
+**Why:** a mark says *here*, and somebody reading "3 hazards here" counts the rest of the lake as having none (D3).
+
+**The other ways:** hide the number until zoomed in, which leaves a pile with no count. Or say how far apart they are,
+which is more to read than a mark has room for.
+
+**Related:** D3, D517, D549, [`phase-B03`](./phases/B03-skater-web.md) §8.25.
+
+## D601 — What a report said of a hazard that was up already is on the report (B03; extends D529, D548, D568)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** *Yes, that one* and the answers to *Did you
+see any of these?* went up as answers on other people's hazards, and the report showed nothing of them.
+
+- **The report lists them under *Hazards***, each with what was said, and a way to it on the map.
+- ***Edit* opens with each answer lit** and changes it.
+- **An answer that a hazard is gone is shown to its author alone.** Anyone else reads only the ones that say it's there,
+  as on the hazard's own page: one person's "gone" can't dim a warning (D3).
+- **Deleting the report leaves the answers**, as it leaves its hazards (D568). The question says so, and that each is
+  changed on that hazard's own page. It doesn't speak of an answer on a hazard that's off the map.
+- **An answer changed since on the hazard's own page is no longer this report's.**
+
+**Why:** somebody who said a lead was still there had no way to check they'd said it, or of which one.
+
+**Related:** D3, D248, D529, D548, D568, [`phase-B03`](./phases/B03-skater-web.md) §8.25.
+
+## D602 — A launch note from a report that hides its put-in says the part of the day (B03; amends D569)
+
+**Decided 2026-12-31 (founder: the part of the day, not the day alone).** "Reported Tue" couldn't tell a morning's gate
+from an evening's.
+
+- **"Reported Tue morning"**, "this morning", "Dec 20 in the evening". Morning is to noon, afternoon to 5, evening to 9,
+  then night. After midnight is that day's morning.
+- **By the lake's own clock**, wherever it's read.
+- **The server sends the day and the part, never the hour.** Staff see the time, as before.
+- **The line under the switch says so**, on the web and the phone app.
+
+**Cost:** on a quiet lake the part of the day is a little more about who it was.
+
+**Related:** D427, D538, D569, [`phase-B03`](./phases/B03-skater-web.md) §8.25.
+
+## D603 — A crossing somebody has called dicey or closed has a mark of its own, and “confirmed” is only said once it is (B03; amends D546)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** a crossing somebody had called dicey was drawn
+like one nobody had. And a crossing that one other skater got across wore *Unconfirmed* beside "confirmed by" their name.
+
+- **One mark for both kinds of doubt.** *Crossing looks dicey now* and *Ridge closed here* draw the same amber mark, its
+  two bars broken round an exclamation point, with "Crossing in doubt" in the map's key. The shape under it is amber too,
+  on the web and the phone app.
+- **It takes two others to confirm a crossing, as before.** With one, the page says "1 other skater got across too, not yet
+  confirmed by a second skater". Nothing is called confirmed while its page says it isn't.
+
+**The other way:** a mark for each kind of doubt. Two ambers a skater has to tell apart, for one thing to do: don't count
+on it.
+
+**Related:** D3, D64, D546, [`phase-B03`](./phases/B03-skater-web.md) §8.25.
+
+## D604 — A hazard is moved when it's on other ice, and redrawn when it isn't (B03; amends D565)
+
+**Decided (2026-12-31, the builder's call):** pressing + on a stretch of shore's depth, and nothing else, posted "Moved by
+the person who reported it", because the middle of the drawing had shifted.
+
+- **Moved**: a spot whose middle went somewhere else, a drawing carried whole, or one drawn on other ice.
+- **Redrawn**: its size, its width, how far it comes out from shore or its corners changed, and at least half of what was
+  drawn, or of what's drawn now, lies on the other.
+- **One rule in core** (`movedPlace`) for the line on its page and for the words an answer left on it.
+- What's stored on a hazard changed before this stays as it was worded.
+
+**Related:** D3, D544, D565, [`phase-B03`](./phases/B03-skater-web.md) §8.25.
