@@ -336,6 +336,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const weather =
     strip.kind === 'strip' ? (
       <WeatherSince
+        // Its window starts when they came off the ice: an edit that moves that asks again.
+        key={report.skateEndTime}
         reportId={reportId}
         label="Weather since this report"
         since={`Since ${sinceLabel(report.skateEndTime, now)}`}

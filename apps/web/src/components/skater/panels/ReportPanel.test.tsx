@@ -6,7 +6,7 @@ import {
   accidentLead,
   type Units,
 } from '@skating/core';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -717,6 +717,31 @@ describe('ReportPanel', () => {
     renderPanel();
     // A bare "9:06 AM" reads as this morning's.
     expect(await screen.findByText(/^Since \w+day, \d+:\d\d [AP]M$/)).toBeVisible();
+  });
+
+  it('asks for the weather since again when an edit moves the day, and shows none of the last', async () => {
+    const strip = (peakTempC: number) => ({ peakTempC, minTempC: null, snowfallCm: 0 });
+    let answer = (_: unknown) => {};
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(strip(-2))
+      .mockImplementationOnce(() => new Promise((ok) => (answer = ok)));
+    panelFakes.actions.set('weather:getWeatherSinceForBody', get);
+    seed({ skateEndTime: Date.now() - 3 * 24 * HOUR });
+    const { rerender } = renderPanel();
+    await screen.findByText(/peak 28°/);
+    seed({ skateEndTime: Date.now() - 5 * 24 * HOUR });
+    rerender(
+      <UnitsProvider units="us">
+        <PanelColumn>
+          <ReportPanel reportId="r1" />
+        </PanelColumn>
+      </UnitsProvider>,
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/peak 28°/)).toBeNull();
+    await act(async () => answer(strip(3)));
+    expect(screen.getByText(/peak 37°/)).toBeVisible();
   });
 
   it('frames the stored lake when the body hasn’t resolved, and shows the weather since', async () => {
