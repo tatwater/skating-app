@@ -2976,8 +2976,9 @@ describe('waterBodies.searchByName: dormant namesakes and stray bays never hide 
       return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
     });
     // Bodies, library rows and the bodies they name, survivors, bays and their parents; then the rows
-    // the words find as a town, the bodies those name, and a row for each dormant hit (D605).
-    expect(read).toBeLessThanOrEqual(4 * 20 + 64 + 20 + 8 + 2 * 4 * 20 + (3 * 32 + 2 * 20));
+    // the words find as a town, the bodies those name, and a row for each dormant hit (D605); and the
+    // rows of every standing the words find as a name and a county (D575).
+    expect(read).toBeLessThanOrEqual(4 * 20 + 64 + 20 + 8 + 2 * 4 * 20 + (3 * 32 + 2 * 20) + 32);
     expect(read).toBeGreaterThan(64);
   });
 });

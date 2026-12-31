@@ -1,8 +1,15 @@
 import { api } from '@skating/convex/api';
-import { lakeHitLine, searchQueryArg, type Units, waterBodyDisplayName } from '@skating/core';
+import {
+  INACTIVE_LAKES_LABEL,
+  lakeHitLine,
+  lakeHitsByStanding,
+  searchQueryArg,
+  type Units,
+  waterBodyDisplayName,
+} from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Keyboard, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
@@ -33,7 +40,10 @@ export type LakeHit = {
   towns?: string[];
   counties?: string[];
   surfaceAreaSqM?: number;
-  /** The body is dormant (A07b): the row wears the "Inactive" badge. Removed bodies never appear. */
+  /**
+   * The body is dormant (A07b): its row is under the list's line for those (D575). Removed bodies
+   * never appear.
+   */
   inactive?: boolean;
 };
 
@@ -46,7 +56,8 @@ export type LakeHit = {
  */
 function hitMeta(hit: LakeHit, units: Units): string {
   if (hit.kind === 'subArea' && hit.parentName) return `in ${hit.parentName}`;
-  return lakeHitLine(hit, units);
+  // Under the list's line for dormant lakes, which says the badge for it.
+  return lakeHitLine(hit, units, { underLabel: true });
 }
 
 /** How long the bar takes to leave/return. Long enough to read as one object moving, short enough
@@ -101,6 +112,8 @@ export function LakeSearchBox({
   hidden?: boolean;
 }) {
   const units = useUnits();
+  // The active lakes and the bays, then the dormant lakes under a line that says so (D575).
+  const { hits, inactiveFrom } = lakeHitsByStanding(items);
   const [inputHeight, setInputHeight] = useState(FALLBACK_INPUT_HEIGHT);
   // Seeded from `hidden`, not 0. A deep link (or the on-ice auto-select) can land the app directly on
   // a detail route, where starting at 0 would paint the bar for one frame and *then* slide it out —
@@ -158,21 +171,39 @@ export function LakeSearchBox({
             borderRadius="4"
             overflow="hidden"
           >
-            {items.map((hit) => (
-              <YStack
-                key={hit._id}
-                onPress={() => onSelect(hit)}
-                paddingHorizontal="3"
-                paddingVertical="2-5"
-                backgroundColor="press:surfaceMuted"
-                accessibilityRole="button"
-                testID={`lake-search-result-${hit._id}`}
-              >
-                <Text color="foreground">{waterBodyDisplayName(hit.name)}</Text>
-                <Text color="foregroundMuted" fontSize="1">
-                  {hitMeta(hit, units)}
-                </Text>
-              </YStack>
+            {hits.map((hit, i) => (
+              <Fragment key={hit._id}>
+                {i === inactiveFrom ? (
+                  <Text
+                    color="foregroundMuted"
+                    fontSize={11}
+                    letterSpacing={1.5}
+                    textTransform="uppercase"
+                    paddingHorizontal="3"
+                    paddingTop="2-5"
+                    paddingBottom="1"
+                    borderColor="border"
+                    borderTopWidth={i > 0 ? 1 : 0}
+                    accessibilityRole="header"
+                    testID="lake-search-inactive"
+                  >
+                    {INACTIVE_LAKES_LABEL}
+                  </Text>
+                ) : null}
+                <YStack
+                  onPress={() => onSelect(hit)}
+                  paddingHorizontal="3"
+                  paddingVertical="2-5"
+                  backgroundColor="press:surfaceMuted"
+                  accessibilityRole="button"
+                  testID={`lake-search-result-${hit._id}`}
+                >
+                  <Text color="foreground">{waterBodyDisplayName(hit.name)}</Text>
+                  <Text color="foregroundMuted" fontSize="1">
+                    {hitMeta(hit, units)}
+                  </Text>
+                </YStack>
+              </Fragment>
             ))}
             {emptyVisible ? (
               <Text color="foregroundMuted" paddingHorizontal="3" paddingVertical="3">

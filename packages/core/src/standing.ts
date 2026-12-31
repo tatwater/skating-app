@@ -288,6 +288,12 @@ export function retainsActive(input: RetentionInput, season: Season): boolean {
 export const INACTIVE_BADGE = 'Inactive';
 
 /**
+ * What a search list says over its dormant lakes, which it keeps apart under its active ones (D575).
+ * It says the row's badge for every row under it.
+ */
+export const INACTIVE_LAKES_LABEL = 'Inactive lakes';
+
+/**
  * The drawer's one-line explanation of why a body is not on the active map, or `null` when it is.
  *
  * Plain and specific, because the whole point of keeping a dormant body reachable is that a skater

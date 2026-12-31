@@ -33,6 +33,15 @@ export interface LakeHitFacts {
   inactive?: boolean;
 }
 
+/** How a row's words are said. */
+export interface LakeHitSaid {
+  /**
+   * The row is under its list's line for dormant lakes (`lakeHitsByStanding`), which says the badge
+   * for it: the words leave it out, and the place has the room.
+   */
+  underLabel?: boolean;
+}
+
 /** The words under a lake's name in a search row, in the parts a narrow row needs. */
 export interface LakeHitWords {
   /**
@@ -57,7 +66,12 @@ export interface LakeHitWords {
  * narrow row; the state and the size never are. The class is the weakest tell, so it is apart, for
  * the row that has room. A lake with neither place nor size on file says what it is.
  */
-export function lakeHitWords(hit: LakeHitFacts, units: Units = 'us'): LakeHitWords {
+export function lakeHitWords(
+  hit: LakeHitFacts,
+  units: Units = 'us',
+  { underLabel = false }: LakeHitSaid = {},
+): LakeHitWords {
+  if (underLabel && hit.inactive) return lakeHitWords({ ...hit, inactive: false }, units);
   const { where, states } = lakePlace(hit.towns ?? [], hit.states, hit.counties ?? []);
   const area = hit.surfaceAreaSqM;
   const size =
@@ -78,7 +92,26 @@ export function lakeHitWords(hit: LakeHitFacts, units: Units = 'us'): LakeHitWor
 }
 
 /** The row's words as one line, for a row that wraps and never cuts: "Lincoln, ME · 715 acres". */
-export function lakeHitLine(hit: LakeHitFacts, units: Units = 'us'): string {
-  const { where, rest } = lakeHitWords(hit, units);
+export function lakeHitLine(
+  hit: LakeHitFacts,
+  units: Units = 'us',
+  said: LakeHitSaid = {},
+): string {
+  const { where, rest } = lakeHitWords(hit, units, said);
   return `${where}${rest}`;
+}
+
+/**
+ * **A search's hits as a list shows them** (D575): the active lakes and the bays as found, then the
+ * dormant lakes as found, under a line that says so (`INACTIVE_LAKES_LABEL`). Most lakes are dormant
+ * (94 in 100 on dev, 2026-12-31), so mixed in they bury the few that are skated; apart, they are still
+ * all there to pick.
+ * `inactiveFrom` is where the line goes: the first dormant row's place in `hits`, or their count with
+ * none.
+ */
+export function lakeHitsByStanding<T extends { inactive?: boolean }>(
+  hits: readonly T[],
+): { hits: T[]; inactiveFrom: number } {
+  const active = hits.filter((hit) => !hit.inactive);
+  return { hits: [...active, ...hits.filter((hit) => hit.inactive)], inactiveFrom: active.length };
 }

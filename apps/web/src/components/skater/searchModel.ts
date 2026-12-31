@@ -1,5 +1,11 @@
 import type { SilhouetteData } from '@skating/core';
-import { lakeHitWords, type Units, waterBodyDisplayName } from '@skating/core';
+import {
+  INACTIVE_LAKES_LABEL,
+  type LakeHitSaid,
+  lakeHitWords,
+  type Units,
+  waterBodyDisplayName,
+} from '@skating/core';
 
 import type { SearchResultKind } from '@/lib/analytics';
 import type { RecentPick } from '@/stores/searchStore';
@@ -82,7 +88,7 @@ export interface SearchRow {
   imageUrl?: string;
 }
 
-export type SearchGroupId = 'recent' | 'lakes' | 'bays' | 'skaters';
+export type SearchGroupId = 'recent' | 'lakes' | 'inactive' | 'bays' | 'skaters';
 
 export interface SearchGroup {
   id: SearchGroupId;
@@ -182,8 +188,9 @@ export function hrefForPick(pick: RecentPick): string | null {
 function lakeSubLines(
   lake: Parameters<typeof lakeHitWords>[0],
   units: Units,
+  said: LakeHitSaid = {},
 ): Pick<SearchRow, 'sub' | 'subKeep' | 'subWide'> {
-  const { where, rest, kind } = lakeHitWords(lake, units);
+  const { where, rest, kind } = lakeHitWords(lake, units, said);
   return {
     sub: where,
     ...(rest !== '' ? { subKeep: rest } : {}),
@@ -197,6 +204,7 @@ export function rowFromWaterHit(
   now: number,
   timeZone?: string,
   units: Units = 'us',
+  said: LakeHitSaid = {},
 ): SearchRow {
   const name = waterBodyDisplayName(hit.name);
   if (hit.kind === 'subArea') {
@@ -220,7 +228,7 @@ export function rowFromWaterHit(
     key: `water_body:${hit._id}`,
     kind: 'water_body',
     name,
-    ...lakeSubLines(hit, units),
+    ...lakeSubLines(hit, units, said),
     ...(meta ? { meta } : {}),
     ...(silhouette ? { silhouette } : {}),
     href: hrefForPick(pick) as string,
@@ -269,6 +277,10 @@ const waterNames = (hit: WaterHit) => [
  * The plate's groups for a query: lakes, then bays, then skaters, at most {@link MAX_SEARCH_ROWS}
  * rows. Water fills first, but skaters keep {@link SKATER_SHARE} rows when there are any, so a
  * person's name never disappears under a page of fuzzy pond matches. Empty groups are dropped.
+ *
+ * The dormant lakes are a group of their own, right under the active ones (D575): its label says
+ * what each row's badge said, so the rows leave it out. The two go as one where the groups are put in
+ * order, by the best match in either.
  */
 export function buildResultGroups(
   query: string,
@@ -282,15 +294,24 @@ export function buildResultGroups(
   const skaterRoom = Math.min(skaters.length, SKATER_SHARE);
   const waterShown = water.slice(0, MAX_SEARCH_ROWS - skaterRoom);
   const skatersShown = skaters.slice(0, MAX_SEARCH_ROWS - waterShown.length);
-  const rows = waterShown.map((h) => rowFromWaterHit(h, cards, now, timeZone, units));
+  const rowsOf = (hits: readonly WaterHit[]) =>
+    hits.map((h) => rowFromWaterHit(h, cards, now, timeZone, units, { underLabel: true }));
+  const lakes = waterShown.filter((h) => h.kind === 'body');
   const groups: SearchGroup[] = [
-    { id: 'lakes', label: 'Lakes', items: rows.filter((r) => r.kind === 'water_body') },
-    { id: 'bays', label: 'Bays', items: rows.filter((r) => r.kind === 'sub_area') },
+    { id: 'lakes', label: 'Lakes', items: rowsOf(lakes.filter((h) => !h.inactive)) },
+    {
+      id: 'inactive',
+      label: INACTIVE_LAKES_LABEL,
+      items: rowsOf(lakes.filter((h) => h.inactive)),
+    },
+    { id: 'bays', label: 'Bays', items: rowsOf(waterShown.filter((h) => h.kind === 'subArea')) },
     { id: 'skaters', label: 'Skaters', items: skatersShown.map(rowFromSkater) },
   ];
   // The group with the best match leads, and where two are as good they keep the order above.
+  const ofLakes = bestMatch(query, lakes.map(waterNames));
   const best: Record<string, number> = {
-    lakes: bestMatch(query, waterShown.filter((h) => h.kind === 'body').map(waterNames)),
+    lakes: ofLakes,
+    inactive: ofLakes,
     bays: bestMatch(query, waterShown.filter((h) => h.kind === 'subArea').map(waterNames)),
     // A person never goes over a lake that matches: this is a search for water first.
     skaters: Math.max(

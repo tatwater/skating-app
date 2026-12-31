@@ -1223,7 +1223,7 @@ another without a word; a hazard begun inside a report and never posted left no 
 and photos taken at another lake joined the report that was open and set its end time, on a phone.
 
 The last tester's walk found three more, at every width: search filled its page with inactive namesakes
-before it ranked the active lakes (now read apart, from the library's rows, `activeBodiesNamed`); a report
+before it ranked the active lakes (now read apart, from the library's rows, `libraryBodiesNamed`); a report
 with no title or story said no day; and no date said its year, so last winter's *Dec 24* read as
 yesterday's (`yearIfOld`, past 183 days, on the phone app and in accident emails too).
 
@@ -1976,8 +1976,8 @@ County. Core and the server only: no screen changes, and both apps get it.
   the production deploy that carries this.
 - Every row gains its counties, so for its first lap after the production deploy the drift repair counts each lake
   as one it fixed. That is this, not drift.
-- **Not tried:** on a deployment. The ranking and the reads have their tests, and a throwaway local backend took the
-  schema with its third search index (`pnpm codegen:check`).
+- **Not tried** before it merged: on a deployment. The ranking and the reads have their tests, and a throwaway local
+  backend took the schema with its third search index (`pnpm codegen:check`). *Tried on dev the same day, below.*
 
 **What it found.**
 - Towns, counties and their order (most shore first) were already stored with each lake's geometry facts. Only the
@@ -2014,6 +2014,43 @@ plate's words: "Long Pond  Lincoln, ME · 715 acres · Reservoir". Web only; the
 - A bay's row is as it was: its lake, then where the lake is. The size a bay's hit carries is the bay's own.
 - **Not tried:** in a signed-in app or on a device. The rows were run in a real browser in Storybook, at a desk's
   width and a phone's.
+
+**Inactive lakes apart in a list, and by their county, 2026-12-31** (D575, on the founder's go-ahead).
+- **What the check of D574 on dev found.** The rows were rebuilt there (`bodyLibrary:backfillAll`, 27 minutes) and the
+  search was asked directly, not through an app. For active lakes it did what D574 says: "Long Pond Penobscot" was the
+  Lincoln pond alone, "Long Pond Barnstable" and "Barnstable County Long Pond" the three ponds of that county, "Kennebec"
+  alone only the lakes of that name, and "Long Pond MA" no pond of Maine's.
+- Under the active matches, every one of those lists was filled with dormant Long Ponds from anywhere, largest first.
+  "Long Pond Kennebec" had the Rome pond, then ponds of Somerset County, Massachusetts and New York, with the dormant
+  pond that is in Kennebec County (Somerville and Windsor, 505 acres) no higher than the rest. "Long Pond Rome" did
+  the same. The search looked up no dormant lake's towns or counties.
+- Dev holds 25,011 lakes and 1,448 of them are active (the About page's counts, 2026-12-31): 94 in 100 are dormant.
+- **§8.27 (D605) merged while this was being built**, from another build, and does the larger part of the narrowing:
+  every hit's towns and counties are read, and a town typed asks for its lakes whatever their standing. This build's
+  own version of that was dropped for it. What D605 left, on its own running-list item, is the county.
+- **A county typed reaches the dormant lakes there.** `lakesThere` now reads the counties' text for lakes of every
+  standing where more than a word was typed, as `activeBodiesNamed` does for the active ones. Before, a dormant lake
+  was told by its county only among the rows read by name and place, and a common name fills those: with ninety rows of
+  one Long Pond ahead of it, the dormant Long Pond of Kennebec County wasn't found, and now is (`bodySearch.test.ts`).
+  One more read, of at most 32 rows.
+- **A list keeps active and inactive apart** (`lakeHitsByStanding` in core): the active lakes and the bays, then the
+  dormant ones under *Inactive lakes*. The search's own order is unchanged; only the list draws them apart. The plate
+  has a group for them right under *Lakes*, and the two are put in order among the other groups as one. The report
+  sheet's search has a second list with that label over it, and the arrow keys walk from one into the other. The phone
+  app's map search has the label as a line.
+- A row under the label doesn't start "Inactive ·". That was the part of a phone's row that went with the towns when a
+  name was long (above). The plate's recents keep the badge.
+- When *Show more lakes* brings more active lakes in the report sheet, they go under the active ones already up, and
+  the inactive list moves down. The keyboard stays on the lake it was on, which it follows by the lake and not by its
+  place in the list: the check before the PR found Enter picking another lake after the rows moved. The card can also
+  stand one label taller than the six rows it holds room for.
+- The same check found a list that cuts its page (the plate, beside two skaters) showing a town's dormant ponds and
+  not an active lake only named for the town. That is D605's order, a town's own lakes first, and it was left as ruled.
+- The phone app's report has its own lake picker (`BodyPicker`), which says a lake's class and states and nothing
+  else, and no label. On the running list.
+- No schema change and nothing to run: the rows already carry their counties.
+- **Not tried:** in a signed-in app, on a device, or on a deployment. The plate's group and the sheet's two lists were
+  run in a real browser in Storybook; the phone app's line has no test, as none of its screens do.
 
 ### 8.25 The report's map and the hazard form's, edge to edge
 
