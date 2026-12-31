@@ -751,6 +751,31 @@ describe('a town typed where most lakes are dormant', () => {
       expect(await ids(t, typed), typed).toEqual([]);
   });
 
+  test('a county typed reaches a dormant lake there past more of its name than a read of the places holds', async () => {
+    const t = harness();
+    const at = (county: string) => ({ counties: [`${county} County`] });
+    // A read of the places for these words comes back full of this one pond's rows. It has no county
+    // on file, so the counties' text holds none of them.
+    const lempster = await lake(t, 'Long Pond', 'NH', ['Lempster'], { areaSqM: 9e5 });
+    await crowd(t, lempster, 90);
+    // And a page of the names' own index is full of these.
+    for (let i = 0; i < 12; i++)
+      await lake(t, 'Long Pond', 'NY', [`Elsewhere ${i}`], { areaSqM: 8e5, ...at('Essex') });
+    const windsor = await lake(t, 'Long Pond', 'ME', ['Windsor'], at('Kennebec'));
+    const belgrade = await lake(t, 'Long Pond', 'ME', ['Belgrade'], {
+      active: true,
+      ...at('Kennebec'),
+    });
+    for (const typed of [
+      'Long Pond Kennebec',
+      'Kennebec County Long Pond',
+      'long pond kennebec me',
+    ])
+      expect(await ids(t, typed, 2), typed).toEqual([belgrade, windsor]);
+    // A county alone is still no search, with a read of its own or not.
+    expect(await ids(t, 'Kennebec')).toEqual([]);
+  });
+
   test('a lake somebody took down isn’t found by its town', async () => {
     const t = harness();
     const gone = await lake(t, 'Hidden Pond', 'VT', ['Granby']);
@@ -781,8 +806,9 @@ describe('a town typed where most lakes are dormant', () => {
       for (const query of ['Long Pond York', 'York', 'Long Pond']) {
         const { docs, bytes } = await cost(query, limit);
         console.log(`search "${query}" for ${limit}: ${docs} documents, ${bytes} bytes`);
-        // Bodies, rows by name, rows by place, a state's word, bodies picked, survivors, the rest, bays.
-        const bound = 4 * limit + 64 + 6 * 32 + 4 * 32 + limit + 8 + 5 * limit + 8 * limit;
+        // Bodies, rows by name, rows by place, a state's word, every lake's by county, bodies picked,
+        // survivors, the rest, bays.
+        const bound = 4 * limit + 64 + 6 * 32 + 4 * 32 + 32 + limit + 8 + 5 * limit + 8 * limit;
         expect(docs).toBeLessThanOrEqual(bound);
       }
   });

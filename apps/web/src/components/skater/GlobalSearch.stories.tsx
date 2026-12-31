@@ -6,7 +6,7 @@ import { computedColor, sameColor } from '../kit/measure';
 import { must } from '../kit/storyKit';
 import { GlobalSearchView } from './GlobalSearchView';
 import type { SearchGroup } from './searchModel';
-import { fixtureSearch, RECENTS, RESULTS, SkaterPair } from './storySupport';
+import { fixtureSearch, RECENTS, RESULTS, SkaterPair, WITH_INACTIVE } from './storySupport';
 
 /** Global search (3.17–3.20): results, recents, nothing found — centered under the field. */
 const meta = {
@@ -97,6 +97,29 @@ export const Results: Story = {
       }
       // The last row of the list has no rule under it; the foot is ruled above.
       await expect(within(p).getByText('Move')).toBeInTheDocument();
+    }
+  },
+};
+
+/** A lake that isn't on the active map is listed under the ones that are, in a group that says so. */
+export const InactiveLakes: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="24rem">
+      {(_, c) => <Open groups={WITH_INACTIVE} query="long pond kennebec" container={c} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
+      const p = await waitFor(() => must(plate(q)));
+      const kickers = [...p.querySelectorAll('[data-slot="global-search-group-label"]')].map(
+        (e) => e.textContent,
+      );
+      await expect(kickers).toEqual(['Lakes', 'Inactive lakes']);
+      // The group says it, so the row's line starts with where the pond is.
+      const sub = must(within(p).getByText('Somerville and Windsor').parentElement);
+      await expect(sub).toHaveTextContent('Somerville and Windsor, ME · 505 acres · Lake or pond');
+      await expect(within(p).queryByText(/Inactive ·/)).toBeNull();
     }
   },
 };

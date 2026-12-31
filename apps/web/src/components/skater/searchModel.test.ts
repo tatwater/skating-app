@@ -235,6 +235,45 @@ describe('buildResultGroups', () => {
     expect(buildResultGroups(QUERY, [], [], [], NOW)).toEqual([]);
   });
 
+  it('lists the inactive lakes in a group of their own, right under the active ones', () => {
+    const dormant = (id: string, name?: string): WaterHit => ({
+      ...lake(id, name),
+      towns: ['Enfield'],
+      inactive: true,
+    });
+    const water = [dormant('w1'), lake('w2'), bay('s1', 'w2'), dormant('w3'), lake('w4')];
+    const groups = buildResultGroups(QUERY, water, [skater(1)], [], NOW);
+    expect(groups.map((g) => g.label)).toEqual(['Lakes', 'Inactive lakes', 'Bays', 'Skaters']);
+    expect(groups.map((g) => g.items.map((r) => r.key))).toEqual([
+      ['water_body:w2', 'water_body:w4'],
+      ['water_body:w1', 'water_body:w3'],
+      ['sub_area:s1'],
+      ['skater:u1'],
+    ]);
+    // The label says it, so the rows don't, and the place has the room.
+    expect(groups[1]?.items[0]).toMatchObject({ sub: 'Enfield', subKeep: ', NH' });
+    // With no active lake of the name, they lead as lakes do.
+    const only = buildResultGroups(QUERY, [dormant('w1'), bay('s1', 'w1')], [skater(1)], [], NOW);
+    expect(only.map((g) => g.id)).toEqual(['inactive', 'bays', 'skaters']);
+    // The two go together when a bay is the better match: neither is parted from the other.
+    const malletts = bay('s2', 'w9', 'Malletts Bay');
+    expect(
+      buildResultGroups('malletts bay', [lake('w2'), dormant('w1'), malletts], [], [], NOW).map(
+        (g) => g.id,
+      ),
+    ).toEqual(['bays', 'lakes', 'inactive']);
+    // An inactive pond of just that name brings both over a bay that only starts so.
+    expect(
+      buildResultGroups(
+        'malletts',
+        [lake('w2', 'Malletts Creek Pond'), dormant('w1', 'Malletts'), malletts],
+        [],
+        [],
+        NOW,
+      ).map((g) => g.id),
+    ).toEqual(['lakes', 'inactive', 'bays']);
+  });
+
   it('leads with the group whose name is what was typed', () => {
     const front = lake('w1', 'Front Bay');
     const malletts = { ...bay('s1', 'w2', 'Malletts Bay'), aliases: ['Mallett Bay'] };

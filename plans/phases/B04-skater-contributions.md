@@ -576,6 +576,16 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same review — **the report sheet's search says no size**, so two lakes of one name in
   one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Built 2026-12-31
   (D573's amendment, B03 §8.24).*
+- **2026-12-31 · the founder's question** — **should inactive lakes be easier to come across**, for the first season
+  or two? The corpus was split before any season's use, so some lakes people skate are surely among the 94 in 100 that
+  are inactive (dev, 2026-12-31). A search now finds one by its name, its town (D605) or its county, listed under the
+  active ones (D575), and its page offers *Ask for this lake back*; a report, a recorded skate, a hazard or a put-in brings
+  one back at once. What is still hard is coming across one without knowing its name: it draws on the map only at
+  zoom 16. To weigh: a lower zoom for them, a switch that shows them, or a line under *Inactive lakes* saying a
+  report brings one back. *Not yet planned.*
+- **2026-12-31 · left by** the build of D575 — **the phone app's report picks its lake from a list that says only its
+  class and states** (`BodyPicker`): no towns, no size and no label over the inactive ones, unlike the map search
+  beside it. *Not yet planned.*
 - **2026-12-31 · the founder's idea** — **on the phone, a hazard could start with a photo** rather than with its kind:
   take a picture on the ice, send it, and fill in the rest later, somewhere warm. The web keeps starting with the kind. To
   settle when it's planned: what shows on the map before anyone has said what it is. The photo's place and time are known,
@@ -594,7 +604,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   *Not yet planned.*
 - **2026-12-31 · left by** the same build — **a county typed reaches past a name's namesakes for active lakes only** (D574).
   A dormant lake is told by its county among the rows the search reads by name, and where more than those share its name
-  it may not be one of them. A town typed has no such limit (D605). *Not yet planned.*
+  it may not be one of them. A town typed has no such limit (D605). *Built 2026-12-31 (D575, B03 §8.24)*: the lakes of
+  every standing are asked for by name and county.
 - **2026-12-31 · found by** the founder, reading the search rows' places — **the town a row leads with is the one
   holding the most shore**, which is the lake's belonging and not always how it is looked for: the town people think
   of first may be a bigger one that touches a corner. Typing any town the lake touches finds it either way; this is

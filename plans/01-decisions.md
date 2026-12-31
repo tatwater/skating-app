@@ -16138,6 +16138,35 @@ county in a search row (D573), and typing that county found nothing: the search 
 
 **Related:** D60, D266, D573, [`phase-B03`](./phases/B03-skater-web.md) §8.24.
 
+## D575 — A search lists inactive lakes under the active ones, and a county typed reaches the inactive lakes there (B03; extends D573, D574, D605)
+
+**Decided 2026-12-31 (founder: keep active and inactive lakes apart in a list, "maybe just a dividing line", and make a
+county narrow the inactive ones; the rules are the builder's).** A check of D574 on dev found that 94 lakes in 100 there
+aren't on the active map (1,448 active of 25,011), and that a search listed them among the active ones, told apart only by
+a word at the start of each row's second line. D605, built the same day, made a town typed find the lakes in it whatever
+their standing. Two things were left.
+
+- **A list keeps the two apart.** The active lakes and the bays come first, then the dormant lakes under a label,
+  *Inactive lakes*, each in the order the search found them. On the web's search plate that is a group of its own,
+  right under *Lakes*; in the report sheet's search and the phone app's map search, a line with the label.
+- **The label says it for the rows under it.** A row there no longer starts "Inactive ·", so the towns have the room.
+  A recent pick, which is under no such label, keeps the badge.
+- **What the search ranks is unchanged**: the order (D605's), and how a page's room is shared. Only the list draws the
+  dormant lakes apart. On the plate, *Lakes* and *Inactive lakes* are put in order among the other groups as one.
+- **A county typed beside a name reaches the dormant lakes there**, as D574 made it reach the active ones: the lakes
+  of every standing are asked for by name and county. Before, a dormant lake was told by its county only among the
+  rows a search had already read by name and by town, and at a common name those are full of its namesakes. A county
+  alone is still no search.
+
+**Cost:** one more read, of at most 32 library rows, on a search of more than one word. No schema change and nothing
+to rebuild.
+
+**Not decided here:** whether inactive lakes should be easier to come across on the map, where one draws only at
+zoom 16. The founder asked on 2026-12-31, since the first split of the corpus was made before any season's use; it is
+on B04's running list.
+
+**Related:** D176–D179, D245, D573, D574, D605, [`phase-B03`](./phases/B03-skater-web.md) §8.24.
+
 ## D600 — A report's map keeps hold of its lake (B03; amends D535)
 
 **Decided (2026-12-31, on the founder's look at the sheet; the numbers are the builder's):** the map a report, a hazard
