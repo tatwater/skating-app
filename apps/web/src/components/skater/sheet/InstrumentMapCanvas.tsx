@@ -22,8 +22,10 @@ import {
   type InstrumentInput,
   lakeBounds,
   lakeFeatures,
+  reachOf,
   trackFeatures,
 } from './instrumentFeatures';
+import { fitRoom, useLakeLimits } from './useLakeLimits';
 
 export const INSTRUMENT_SOURCES = {
   lake: 'instrument-lake',
@@ -32,9 +34,6 @@ export const INSTRUMENT_SOURCES = {
   landmarks: 'instrument-landmarks',
   bays: 'instrument-bays',
 } as const;
-
-/** Room around the lake, px: the key runs along the foot (30 px of it). */
-const FIT_PADDING = { top: 24, right: 24, bottom: 54, left: 24 };
 
 /**
  * The instrument's map (B03 §1.8): **a second, short-lived MapLibre instance**, created when the
@@ -53,6 +52,8 @@ export default function InstrumentMapCanvas({
   onPick,
   onMap,
   aim = false,
+  headRoom = 0,
+  onWholeLake,
   children,
 }: {
   input: InstrumentInput;
@@ -61,6 +62,10 @@ export default function InstrumentMapCanvas({
   onMap?: (map: maplibregl.Map | null) => void;
   /** The map wants a spot, so Enter on it answers with its middle, which a cross marks. */
   aim?: boolean;
+  /** What lies over the map's top, px: the lake opens clear of it. */
+  headRoom?: number;
+  /** *Show the whole lake*, where that's more than fitting it: with the ring round it. Whether it could. */
+  onWholeLake?: () => boolean;
   /** Drawn inside the map (`MapOverlay`), so a drag, a wheel or a pinch that begins on it is the map's. */
   children?: ReactNode;
 }) {
@@ -152,6 +157,20 @@ export default function InstrumentMapCanvas({
     return () => onMapRef.current?.(null);
   }, [liveMap]);
 
+  const reach = useMemo(
+    () =>
+      reachOf(lakeBounds(input.polygon), {
+        pins: input.pins,
+        ...(input.track !== undefined ? { track: input.track } : {}),
+        ...(input.chosen !== undefined ? { chosen: input.chosen } : {}),
+        photos: input.photos,
+        ...(input.point !== undefined ? { point: input.point } : {}),
+      }),
+    [input.polygon, input.pins, input.track, input.chosen, input.photos, input.point],
+  );
+  // Before the framing below, so a new lake's hold is in place when it's framed.
+  const { setFloor, alsoReach } = useLakeLimits(liveMap, lakeBox, reach, headRoom);
+
   // A lake picked after the map loaded: frame it. Its bay, landing after it, only where nobody has
   // moved the map since. What was just chosen comes into view wherever the map was, and a choice
   // that's in view already (a click on the map itself) moves nothing.
@@ -174,8 +193,10 @@ export default function InstrumentMapCanvas({
     };
     const reframe = () => {
       moved.current = false;
-      map.fitBounds(bounds, { padding: FIT_PADDING, animate: false });
+      map.fitBounds(bounds, { padding: fitRoom(map, headRoom), animate: false });
+      setFloor(map);
     };
+    if (was !== null && was.lake !== lakeKey) alsoReach(null);
     if (was === null || was.lake !== lakeKey) return reframe();
     const fresh = chosen.filter((at) => !was.chosen.has(JSON.stringify(at)));
     if (was.frame !== frameKey && !moved.current) return reframe();
@@ -196,6 +217,16 @@ export default function InstrumentMapCanvas({
           polygon={input.polygon}
           onMoved={() => {
             moved.current = true;
+          }}
+          onGoTo={alsoReach}
+          onWholeLake={() => {
+            const map = liveMap();
+            // The lake, not the bay it was opened on, and what's been chosen off its water.
+            const whole = framedBounds(lakeBox, undefined, chosen);
+            if (map === null || whole === null) return;
+            moved.current = true;
+            // A pane too low for the ring still shows the lake.
+            if (!onWholeLake?.()) map.fitBounds(whole, { padding: fitRoom(map, headRoom) });
           }}
         />
         {children}

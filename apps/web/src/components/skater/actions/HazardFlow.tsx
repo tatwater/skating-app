@@ -21,12 +21,13 @@ import { useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
 
-import { useAnalytics } from '@/lib/analytics';
+import { type ReportPhotoSource, useAnalytics } from '@/lib/analytics';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { dayInSentence } from '../panels/panelTime';
+import { FOR_A_HAZARD, GooglePhotosView, useGooglePhotos } from '../sheet/GooglePhotos';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { drewSomething } from './drawingEdit';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
@@ -189,6 +190,15 @@ export function HazardFlow({
           : next,
       );
   };
+
+  // Read as they arrive: a pick at Google outlasts a photo added or taken off meanwhile.
+  const addPhotos = (files: readonly File[], source: ReportPhotoSource) => {
+    const { draft: open, photoFiles: held, setPhotoFiles } = useHazardDraftStore.getState();
+    if (open?.waterBodyId !== waterBodyId) return;
+    setPhotoFiles([...held, ...files]);
+    capture('hazard_photos_added', { source, count: files.length });
+  };
+  const google = useGooglePhotos<File>((files) => addPhotos(files, 'google_photos'), FOR_A_HAZARD);
 
   // Every way out runs once, whichever got there first.
   const left = useRef(false);
@@ -453,6 +463,21 @@ export function HazardFlow({
               ),
             })}
         photos={photos}
+        {...(google.available
+          ? {
+              googlePhotos: (
+                <GooglePhotosView
+                  phase={google.phase}
+                  error={google.error}
+                  disabled={submitting}
+                  {...(container !== undefined ? { container } : {})}
+                  onStart={() => void google.start()}
+                  onCancel={google.cancel}
+                />
+              ),
+            }
+          : {})}
+        picking={google.phase}
         lostPhotos={lostPhotos}
         // The nudge was asked about the draft's `nearbyHazardId`; whatever clears that (a new type,
         // no type) takes the prompt down with it, so a stale one never holds Post.
@@ -478,7 +503,7 @@ export function HazardFlow({
         onFlipShore={() => draw((d) => flipShore(d, polygon))}
         onResize={(direction) => draw((d) => resize(d, direction, polygon))}
         onNoteChange={(note) => apply((d) => ({ ...d, note }))}
-        onAddPhotos={(files) => store.setPhotoFiles([...photoFiles, ...files])}
+        onAddPhotos={(files) => addPhotos(files, 'device')}
         onRemovePhoto={(id) => store.setPhotoFiles(photoFiles.filter((f) => photoIdOf(f) !== id))}
         onConfirmNearby={() => void confirmNearby()}
         onFileDistinct={fileDistinct}

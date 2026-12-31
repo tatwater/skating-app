@@ -17,8 +17,9 @@ import { INK_PRIMARY } from '@/components/skater/styles';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { ConsoleMode, Placed } from './ConsoleMode';
+import { INSTRUMENT_BOX } from './InstrumentDock';
 import { InstrumentMap } from './InstrumentMap';
-import { InstrumentOverlay } from './InstrumentOverlay';
+import { frameRing, InstrumentOverlay } from './InstrumentOverlay';
 import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
@@ -257,6 +258,7 @@ export function PlacingFrameView({
   };
 
   const name = body?.name || (report.bodyName ?? 'The lake');
+  const silhouette = body?.silhouette ?? null;
   const look = mode.kind === 'look';
   const asks =
     words ??
@@ -299,7 +301,7 @@ export function PlacingFrameView({
             {look ? 'Close' : 'Cancel'}
           </Button>
         </div>
-        <div className="relative min-h-0 flex-1">
+        <div className={cn('relative min-h-0 flex-1', INSTRUMENT_BOX)}>
           {body?.polygon ? (
             <InstrumentMap
               input={input}
@@ -317,6 +319,9 @@ export function PlacingFrameView({
               }}
               onMap={setGlMap}
               aim={!look}
+              {...(local.kind === 'where' && glMap !== null && silhouette !== null
+                ? { onWholeLake: () => frameRing(glMap, silhouette) !== null }
+                : {})}
               label={`${name}: ${asks.question}`}
               className="absolute inset-0"
             >

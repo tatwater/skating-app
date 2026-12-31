@@ -546,7 +546,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · left by** the same build — **the phone app** still drops a stretch of shore, without saying so, when
   another kind is picked. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a bare "Error" in the browser's log** now and then when a map opens, with
-  nothing wrong to see. It comes from inside MapLibre's worker, and the log says its words since 2026-12-31 (B03 §8.25).
+  nothing wrong to see. It comes from inside MapLibre's worker, and the log says its words since 2026-12-31 (B03 §8.26).
   What raises it wasn't found. *Not yet planned*: read the words the next time one shows.
 - **2026-12-30 · found by** the build of B03 §8.23 — **the phone's delete question** doesn't say that what was said about
   getting on, or a hazard, stays (D568), and the phone has no *Take it back* for the first. *Not yet planned.*
@@ -575,7 +575,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   would read them.
 - **2026-12-30 · found by** the same review — **the report sheet's search says no size**, so two lakes of one name in
   one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Not yet planned.*
-- **2026-12-31 · left by** the build of B03 §8.25 — **the phone app** doesn't show what a report said of somebody else's
+- **2026-12-31 · the founder's idea** — **on the phone, a hazard could start with a photo** rather than with its kind:
+  take a picture on the ice, send it, and fill in the rest later, somewhere warm. The web keeps starting with the kind. To
+  settle when it's planned: what shows on the map before anyone has said what it is. The photo's place and time are known,
+  so it could go up at once as a hazard of no stated kind, fading as the shortest-lived ones do, with a reminder to its
+  author to finish it. That leans on a kind for *not sure*, which the hazard-kinds work is weighing. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.26 — **the phone app** doesn't show what a report said of somebody else's
   hazard, on the report or in its delete question, and lists two hazards of a kind alike (D601). Core has the words
   (`tellHazardsApart`, `reportAnswerWords`). Its map marks a crossing in doubt in amber, with no mark of its own (D603).
   *Not yet planned.*

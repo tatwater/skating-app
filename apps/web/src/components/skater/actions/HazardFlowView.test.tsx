@@ -44,6 +44,13 @@ function props(draft: Partial<HazardDraft> = {}): HazardFlowViewProps {
   };
 }
 
+const PLACED_SPOT = {
+  hazardType: 'thin_ice' as const,
+  drawKind: 'spot' as const,
+  step: 'details' as const,
+  shape: { geometryKind: 'point_radius' as const, coord: { lat: 1, lng: 2 }, radiusMeters: 20 },
+};
+
 describe('the type picker (3.1)', () => {
   it('every danger and the one crossing are pickable; Post sleeps with its reason', () => {
     const p = props();
@@ -69,17 +76,29 @@ describe('the type picker (3.1)', () => {
     expect(inFoot.getByRole('button', { name: 'Post hazard' })).toBeInTheDocument();
   });
 
-  it('the optional questions fold until opened', () => {
+  it('the optional questions are open from the start', () => {
     render(<HazardFlowView {...props()} />);
-    const folded = screen.getByRole('button', { name: /Photos/ });
-    expect(folded).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(folded);
     expect(screen.getByRole('heading', { name: /Photos/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Anything worth adding?' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { expanded: false })).toBeNull();
+  });
+
+  it('Post waits for a pick at Google, and says for what', () => {
+    const p = { ...props({ ...PLACED_SPOT }), googlePhotos: <button type="button">Google</button> };
+    const { rerender } = render(<HazardFlowView {...p} picking="idle" />);
+    const post = () => screen.getByRole('button', { name: 'Post thin ice' });
+    expect(screen.getByRole('button', { name: 'Google' })).toBeInTheDocument();
+    expect(post()).not.toHaveAttribute('aria-disabled');
+    rerender(<HazardFlowView {...p} picking="waiting" />);
+    expect(post()).toHaveAccessibleDescription(/still picking in Google Photos/);
+    rerender(<HazardFlowView {...p} picking="adding" />);
+    expect(post()).toHaveAccessibleDescription('Your photos are still coming over.');
+    fireEvent.click(post());
+    expect(p.onPost).not.toHaveBeenCalled();
   });
 
   it('Add opens the file picker', () => {
     render(<HazardFlowView {...props({ note: 'x' })} />);
-    fireEvent.click(screen.getByRole('button', { name: /Photos/ }));
     const input = screen.getByTestId('hazard-photo-input') as HTMLInputElement;
     const click = vi.spyOn(input, 'click');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
@@ -178,6 +197,21 @@ describe('on a phone (B10)', () => {
   });
   const foot = () =>
     within(document.querySelector('[data-slot="hazard-flow-foot"]') as HTMLElement);
+
+  it('the optional questions fold until opened, or until a pick at Google is on', () => {
+    phone();
+    const { rerender } = render(<HazardFlowView {...props()} />);
+    const folded = screen.getByRole('button', { name: /Anything worth adding/ });
+    expect(folded).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(folded);
+    expect(screen.getByRole('textbox', { name: 'Anything worth adding?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Photos/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    rerender(<HazardFlowView {...props()} picking="waiting" />);
+    expect(screen.getByRole('heading', { name: /Photos/ })).toBeInTheDocument();
+  });
   const LINE = {
     geometryKind: 'line' as const,
     vertices: [

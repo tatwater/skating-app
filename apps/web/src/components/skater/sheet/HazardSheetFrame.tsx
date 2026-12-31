@@ -1,4 +1,4 @@
-import { crossedName, isPassageExpired, type LatLng } from '@skating/core';
+import { crossedName, isPassageExpired, type LatLng, lakePlaceLine } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +15,8 @@ import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
 import { chooseType, drawnPoints, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { useLatest } from '../map/useMapSpec';
+import { CLEAR_OF_THE_DOCK, INSTRUMENT_BOX } from './InstrumentDock';
+import { HEAD_ROOM_PX, LakeOverMap } from './InstrumentHead';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
@@ -304,6 +306,8 @@ export function HazardMapSheet({
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <HazardSheetChrome
           name={name}
+          {...(body?.place !== undefined ? { place: lakePlaceLine(body.place) } : {})}
+          asking={mapState?.mode != null}
           title={title}
           {...(asideLabel !== undefined ? { asideLabel } : {})}
           placing={placing}
@@ -315,6 +319,7 @@ export function HazardMapSheet({
                 onPick={onPick}
                 onMap={setGlMap}
                 aim={mapState?.capturing === true}
+                headRoom={HEAD_ROOM_PX}
                 label={`${name}: ${mapLabel}`}
                 className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
               >
@@ -323,6 +328,7 @@ export function HazardMapSheet({
                   mode={null}
                   silhouette={null}
                   marks={input}
+                  headRoom={HEAD_ROOM_PX}
                   draft={
                     mapState?.draft
                       ? mapState.drawing === null
@@ -335,7 +341,7 @@ export function HazardMapSheet({
                 {mapState?.mode ? (
                   <MapModeBar
                     mode={mapState.mode.mode}
-                    {...(phone ? { className: PHONE_MODE_BAR } : {})}
+                    className={cn(CLEAR_OF_THE_DOCK, phone && PHONE_MODE_BAR)}
                     step={mapState.mode.step}
                     // On a phone the pane has its own Done and there's no Esc to press: a button
                     // here only squeezed the line that says what to do.
@@ -368,18 +374,20 @@ function footprintsOf(data: FeatureCollection): FeatureCollection {
 }
 
 /**
- * The frame's drawing, Convex-free (stories, render-compare): the top bar — *Report a hazard*, the
- * lake's tab, Close with its Esc — then the lake on the left under its name and the questions on
- * the right, the report sheet's two panes at the report sheet's widths.
+ * The frame's drawing, Convex-free (stories, render-compare): the top bar — *Report a hazard*, and
+ * Close with its Esc — then the lake on the left with its name over it and the questions on the right,
+ * the report sheet's two panes at the report sheet's widths. The lake is named once: there's one hazard
+ * on one lake here, so the name in the bar was a tab with nothing to switch to.
  *
  * **Narrow** (the frame under 48 rem — a phone, row 9): one column, measured on the frame itself
  * (a container query), so it holds stacked or standalone. The map on top — more of the column while
  * the flow is placing, the question pane still below it, since the line's Undo and Done live there —
- * and the questions full-width under it. The lake's name rides the top bar alone, under the title
- * rather than beside it: beside it, the name was cut to a few letters on a small phone.
+ * and the questions full-width under it.
  */
 export function HazardSheetChrome({
   name,
+  place = '',
+  asking = false,
   title = 'Report a hazard',
   asideLabel = 'The hazard',
   placing = false,
@@ -388,6 +396,10 @@ export function HazardSheetChrome({
   children,
 }: {
   name: string;
+  /** Its towns and state, under its name. */
+  place?: string;
+  /** The map has its mode bar up, saying what to do: the name gives it the map's top. */
+  asking?: boolean;
   /** What the sheet is, at its top left. */
   title?: string;
   /** What the pane beside the map is about. */
@@ -407,14 +419,9 @@ export function HazardSheetChrome({
         data-slot="hazard-sheet-top"
         className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) @max-3xl/hazard:pl-(--space-4)"
       >
-        <div className="flex min-w-0 @max-3xl/hazard:flex-col @max-3xl/hazard:justify-center @max-3xl/hazard:gap-(--space-1)">
-          <span className="mr-(--space-5_5) shrink-0 self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase @max-3xl/hazard:mr-0 @max-3xl/hazard:self-start">
-            {title}
-          </span>
-          <div className="relative flex min-w-0 items-center border-0 border-r border-solid border-line bg-panel px-(--space-4_5) after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-fg @max-3xl/hazard:border-r-0 @max-3xl/hazard:bg-transparent @max-3xl/hazard:px-0 @max-3xl/hazard:after:hidden">
-            <span className="truncate text-row font-semibold text-fg">{name}</span>
-          </div>
-        </div>
+        <span className="min-w-0 self-center text-kick leading-tight font-medium tracking-head text-fg2 uppercase">
+          {title}
+        </span>
         <div className="ml-auto flex shrink-0 items-center pr-(--space-3_5) pl-(--space-2)">
           <Button size="sm" data-attr="hazard-sheet-close" onClick={onClose}>
             Close
@@ -434,12 +441,19 @@ export function HazardSheetChrome({
             placing ? '@max-3xl/hazard:h-[58%]' : '@max-3xl/hazard:h-[40%]',
           )}
         >
-          <div className="flex h-14 shrink-0 items-center border-0 border-b border-solid border-line px-(--space-6) @max-3xl/hazard:hidden pointer-coarse:[@media(height<31.25rem)]:hidden">
-            <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
-              {name}
-            </h2>
+          <div className={cn('relative min-h-0 flex-1', INSTRUMENT_BOX)}>
+            {map}
+            {asking || name === '' ? null : (
+              <LakeOverMap
+                name={name}
+                {...(place !== ''
+                  ? {
+                      place: <span className="text-assist leading-tight text-fg2">{place}</span>,
+                    }
+                  : {})}
+              />
+            )}
           </div>
-          <div className="relative min-h-0 flex-1">{map}</div>
         </section>
         <aside
           aria-label={asideLabel}

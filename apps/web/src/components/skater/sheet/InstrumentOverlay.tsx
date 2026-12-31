@@ -35,6 +35,8 @@ export interface OverlayMap extends ProjectingMap {
   /** The camera, for the where mode's framing (absent on a map that can't move). */
   getZoom?(): number;
   jumpTo?(camera: { center: { lng: number; lat: number }; zoom: number }): unknown;
+  getMinZoom?(): number;
+  setMinZoom?(zoom: number): unknown;
   /** Slides there; at once for anyone who asks for less motion. */
   easeTo?(camera: { center: { lng: number; lat: number } }): unknown;
 }
@@ -49,63 +51,104 @@ const RING_LABEL_PX = RING_CLEAR_PX + RING_LABEL_OFFSET_PX;
 const ZOOM_COLUMN_PX = 56 + 11;
 
 /**
- * How far from its middle a frame this wide lets the lake reach: on a phone the southeast letters would
- * otherwise come out under the zoom buttons.
+ * How far from its middle a frame this wide lets the lake reach: on a phone the northeast letters would
+ * otherwise come out under the zoom buttons. `headRoom` is what lies over the frame's top, px.
  */
-export const ringReachPx = ({ width, height }: Pick<Projection, 'width' | 'height'>): number =>
+export const ringReachPx = (
+  { width, height }: Pick<Projection, 'width' | 'height'>,
+  headRoom = 0,
+): number =>
   Math.min(
-    Math.min(width, height) / 2 - RING_ROOM_PX,
+    Math.min(width, height - headRoom) / 2 - RING_ROOM_PX,
     (width / 2 - ZOOM_COLUMN_PX) * Math.SQRT2 - RING_LABEL_PX,
   );
 
 /**
  * The camera that puts the lake inside the ring (5.13): centered on its origin, zoomed so its
  * farthest shore sits `ringReachPx` from the middle — the board draws the lake
- * smaller in the where mode for exactly this. `null` when there is nothing to frame.
+ * smaller in the where mode for exactly this. Under something along the frame's top it's centered in
+ * what's left. `null` when there is nothing to frame.
  */
 export function ringCamera(
   projection: Projection,
   silhouette: SilhouetteData,
   zoom: number,
+  headRoom = 0,
 ): { center: { lng: number; lat: number }; zoom: number } | null {
   const far = lakeReachPx(projection, silhouette);
-  const target = ringReachPx(projection);
+  const target = ringReachPx(projection, headRoom);
   if (!(far > 0) || !(target > 0)) return null;
-  return { center: silhouette.origin, zoom: zoom + Math.log2(target / far) };
+  const closer = Math.log2(target / far);
+  if (headRoom === 0) return { center: silhouette.origin, zoom: zoom + closer };
+  // Half the room, as it measures on this camera: the one it's for is `target / far` closer in.
+  const [x, y] = projection.toXY([silhouette.origin.lng, silhouette.origin.lat]);
+  const [lng, lat] = projection.fromXY([x, y - (headRoom / 2) * (far / target)]);
+  return { center: { lng, lat }, zoom: zoom + closer };
+}
+
+/** Where a map was left by the last framing of its ring, whether as it was asked for or by the button. */
+const ringFramedAt = new WeakMap<OverlayMap, Camera>();
+
+/** What lies over a map's top, px, where that may depend on how wide the pane is. */
+type HeadRoom = number | ((paneWidth: number) => number);
+
+/**
+ * Puts the lake inside the ring, letting the map further out first where the ring needs more room than
+ * the map gives by itself (`furthestOut`): a long lake in a low, wide frame.
+ */
+export function frameRing(
+  map: OverlayMap,
+  silhouette: SilhouetteData,
+  headRoom: HeadRoom = 0,
+): { center: { lng: number; lat: number }; zoom: number } | null {
+  if (!map.getZoom || !map.jumpTo) return null;
+  const projection = mapProjection(map);
+  const head = typeof headRoom === 'number' ? headRoom : headRoom(projection.width);
+  const camera = ringCamera(projection, silhouette, map.getZoom(), head);
+  if (camera === null) return null;
+  if (map.getMinZoom && camera.zoom < map.getMinZoom()) map.setMinZoom?.(Math.max(0, camera.zoom));
+  map.jumpTo(camera);
+  ringFramedAt.set(map, { center: map.getCenter(), zoom: map.getZoom() });
+  return camera;
 }
 
 /**
  * While the where mode is open, the lake sits inside the ring; leaving, the camera comes back. The ring
  * goes round the lake, not the frame, so a frame that changes size (a phone turned on its side) is framed
- * again, unless the person has moved the map since.
+ * again, unless the person has moved the map since and not asked for the whole lake back.
  */
-function useRingFraming(map: OverlayMap | null, silhouette: SilhouetteData | null, on: boolean) {
+function useRingFraming(
+  map: OverlayMap | null,
+  silhouette: SilhouetteData | null,
+  on: boolean,
+  headRoom: HeadRoom,
+) {
   useEffect(() => {
     if (!on || map === null || silhouette === null || !map.getZoom || !map.jumpTo) return;
     const cameraNow = () => ({ center: map.getCenter(), zoom: map.getZoom?.() ?? 0 });
     const before = cameraNow();
-    let framed: typeof before | null = null;
+    const floor = map.getMinZoom?.();
+    ringFramedAt.delete(map);
     const frame = () => {
-      const now = cameraNow();
-      if (framed !== null && !sameCamera(framed, now)) return;
-      const camera = ringCamera(mapProjection(map), silhouette, now.zoom);
-      if (camera === null) return;
-      map.jumpTo?.(camera);
-      framed = cameraNow();
+      const framed = ringFramedAt.get(map);
+      if (framed !== undefined && !sameCamera(framed, cameraNow())) return;
+      frameRing(map, silhouette, headRoom);
     };
     frame();
     map.on('resize', frame);
     return () => {
       map.off('resize', frame);
-      if (framed === null) return;
+      if (!ringFramedAt.delete(map)) return;
       // The map may already be gone (the sheet closing, a stacked sheet taking the slot).
       try {
+        // The limit first: MapLibre says nothing of it, and *Zoom out* reads it as the map moves.
+        if (floor !== undefined) map.setMinZoom?.(Math.min(floor, before.zoom));
         map.jumpTo?.(before);
       } catch {
         // Nothing to put back on a removed map.
       }
     };
-  }, [map, silhouette, on]);
+  }, [map, silhouette, on, headRoom]);
 }
 
 type Camera = { center: { lng: number; lat: number }; zoom: number };
@@ -163,6 +206,7 @@ export function InstrumentOverlay({
   marks,
   draft,
   highlightPinId = null,
+  headRoom = 0,
 }: {
   map: OverlayMap | null;
   mode: ConsoleMode | null;
@@ -174,10 +218,12 @@ export function InstrumentOverlay({
   draft?: FeatureCollection | null;
   /** The pin a chip beside the map is pointing at (`ConsoleMode`'s `highlightPinId`). */
   highlightPinId?: string | null;
+  /** What lies over the map's top, px: the ring is framed clear of it. */
+  headRoom?: HeadRoom;
 }) {
   const projection = useMapProjection(map);
   const clipId = useId();
-  useRingFraming(map, silhouette, mode?.kind === 'where');
+  useRingFraming(map, silhouette, mode?.kind === 'where', headRoom);
   if (projection === null) return null;
   const where = mode?.kind === 'where' ? mode : null;
   const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';

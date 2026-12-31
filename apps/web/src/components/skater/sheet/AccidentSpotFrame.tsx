@@ -5,6 +5,7 @@ import {
   HAZARD_OFF_WATER_WORDS,
   hazardDraftToFeatureCollection,
   type LatLng,
+  lakePlaceLine,
   type SheetReport,
   spotOnWater,
 } from '@skating/core';
@@ -19,6 +20,7 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { cn } from '@/lib/utils';
 import type { ConsoleMode } from './ConsoleMode';
 import { HazardSheetChrome } from './HazardSheetFrame';
+import { HEAD_ROOM_PX } from './InstrumentHead';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
@@ -155,6 +157,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
         <DialogTitle className="sr-only">{ACCIDENT_QUESTIONS.where}</DialogTitle>
         <HazardSheetChrome
           name={name}
+          {...(body?.place !== undefined ? { place: lakePlaceLine(body.place) } : {})}
           title={ACCIDENT_QUESTIONS.where}
           asideLabel="The spot"
           placing
@@ -168,6 +171,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
               }}
               onMap={setGlMap}
               aim
+              headRoom={HEAD_ROOM_PX}
               label={`${name}: where someone went through`}
               className="absolute inset-0 cursor-crosshair"
             >
@@ -176,6 +180,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
                 mode={null}
                 silhouette={null}
                 marks={input}
+                headRoom={HEAD_ROOM_PX}
                 draft={draft}
               />
             </InstrumentMap>

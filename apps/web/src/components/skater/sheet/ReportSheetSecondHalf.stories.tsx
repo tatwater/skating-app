@@ -27,8 +27,8 @@ import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './Console
 import { GooglePhotosView } from './GooglePhotos';
 import { GpxImportView } from './GpxImport';
 import { HazardSheetChrome } from './HazardSheetFrame';
+import { InstrumentTitle } from './InstrumentHead';
 import { InstrumentOverlay, type OverlayMap } from './InstrumentOverlay';
-import { InstrumentTitle } from './InstrumentPane';
 import type { InstrumentHazard, InstrumentPin } from './instrumentFeatures';
 import { MovedNote, TrackHomeWords } from './MovedNotes';
 import { PhotoTileMenu } from './PhotoTileMenu';
@@ -785,6 +785,9 @@ export const HazardStacked: Story = {
               <HazardFlowView
                 draft={chooseType(startDraft('mascoma', true), 'thin_ice')}
                 photos={[]}
+                googlePhotos={
+                  <GooglePhotosView phase="idle" error={null} onStart={fn()} onCancel={fn()} />
+                }
                 lostPhotos={0}
                 nudge={null}
                 error={null}
@@ -817,6 +820,10 @@ export const HazardStacked: Story = {
     const quad = must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]'));
     const q = within(quad);
     await expect(q.getByText('Report a hazard')).toBeVisible();
+    // The lake is named once, over its map; the questions nobody has to answer are open beside it.
+    await expect(q.getAllByText('Mascoma Lake')).toHaveLength(1);
+    await expect(q.getByRole('button', { name: 'From Google Photos' })).toBeInTheDocument();
+    await expect(q.getByRole('textbox', { name: 'Anything worth adding?' })).toBeInTheDocument();
     // The stacked sheet covers the report's header (Review 4).
     const top = must(quad.querySelector<HTMLElement>('[data-slot="hazard-sheet"]'));
     await expect(top.getBoundingClientRect().top).toBeLessThan(

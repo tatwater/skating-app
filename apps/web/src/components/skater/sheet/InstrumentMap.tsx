@@ -24,6 +24,8 @@ export function InstrumentMap({
   aim = false,
   suspended = false,
   keyDim = false,
+  headRoom,
+  onWholeLake,
   label,
   className,
   children,
@@ -38,6 +40,10 @@ export function InstrumentMap({
   suspended?: boolean;
   /** A sub-mode has the map: the key steps back. */
   keyDim?: boolean;
+  /** What lies over the map's top, px: the lake opens clear of it. */
+  headRoom?: number;
+  /** *Show the whole lake*, for a question that draws round the lake and so frames it wider: whether it could. */
+  onWholeLake?: () => boolean;
   label: string;
   className?: string;
   /**
@@ -64,6 +70,8 @@ export function InstrumentMap({
             aim={aim}
             {...(onPick !== undefined ? { onPick } : {})}
             {...(onMap !== undefined ? { onMap } : {})}
+            {...(headRoom !== undefined ? { headRoom } : {})}
+            {...(onWholeLake !== undefined ? { onWholeLake } : {})}
           >
             {/* One finger slides it along itself where it's longer than the map (`leaveControls`). */}
             <MapKey kinds={instrumentKeyKinds(input)} dim={keyDim} className="touch-pan-x" />

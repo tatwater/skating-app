@@ -1,3 +1,4 @@
+import { api } from '@skating/convex/api';
 import { HAZARD_OFF_WATER_WORDS, STALE_SIGHTING_MESSAGE } from '@skating/core';
 import {
   createBrowserHistory,
@@ -45,6 +46,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
+import { FOR_A_HAZARD, FOR_A_REPORT } from '../sheet/GooglePhotos';
 import { HazardFlow } from './HazardFlow';
 import { CROSSING_TOO_OLD } from './hazardFlowModel';
 import { SHORE_TOO_FAR_WORDS } from './useDrawing';
@@ -481,6 +483,54 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
       'hazard_reported',
       expect.objectContaining({ photo_count: 1 }),
     );
+  });
+
+  it('takes photos from Google Photos as files, beside one added while they were picked', async () => {
+    fakes.queries.set('googlePhotos:available', true);
+    const win = { location: { href: '' }, closed: false, close: vi.fn() };
+    const open = vi.spyOn(window, 'open').mockReturnValue(win as never);
+    fakes.mutations.set(
+      'googlePhotos:begin',
+      vi.fn().mockResolvedValue({ state: 's1', consentUrl: 'https://accounts.example/consent' }),
+    );
+    const action = (ref: never) => convexReact.useAction(ref) as ReturnType<typeof vi.fn>;
+    let picked: (v: unknown) => void = () => {};
+    action(api.googlePhotos.status as never).mockImplementation(
+      () => new Promise((r) => (picked = r)),
+    );
+    action(api.googlePhotos.list as never).mockResolvedValue([{ id: 'g1', filename: 'lead.jpg' }]);
+    action(api.googlePhotos.photo as never).mockResolvedValue({
+      bytes: new ArrayBuffer(4),
+      mimeType: 'image/jpeg',
+    });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
+    await screen.findByText('Waiting for Google Photos…');
+    // Never the window of a pick the report under it still has on.
+    expect(open.mock.calls[0]?.[1]).toBe(FOR_A_HAZARD.window);
+    expect(FOR_A_HAZARD.window).not.toBe(FOR_A_REPORT.window);
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
+    const mine = new File(['x'], 'ridge.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByTestId('hazard-photo-input'), { target: { files: [mine] } });
+    await act(async () => picked({ phase: 'picked' }));
+    await screen.findByRole('button', { name: 'Remove lead.jpg' });
+    expect(screen.getByRole('button', { name: 'Remove ridge.jpg' })).toBeInTheDocument();
+    expect(useHazardDraftStore.getState().photoFiles[1]).toBeInstanceOf(File);
+    for (const source of ['device', 'google_photos'])
+      expect(fakes.capture).toHaveBeenCalledWith('hazard_photos_added', { source, count: 1 });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Post thin ice' })).not.toHaveAttribute(
+        'aria-disabled',
+      ),
+    );
+  });
+
+  it('offers no Google Photos where it isn’t set up', async () => {
+    mount();
+    await screen.findByRole('button', { name: 'Add' });
+    expect(screen.queryByRole('button', { name: 'From Google Photos' })).toBeNull();
   });
 
   it('a refused Post is a toast in the server’s words, and keeps the draft', async () => {

@@ -1,5 +1,5 @@
 import type { LatLng, SheetReport } from '@skating/core';
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -120,6 +120,31 @@ const sheet = (mapState: HazardFlowMapState | null, over: { subAreaId?: string }
 );
 
 beforeEach(() => behind('wb1', 'bay1'));
+
+describe('the lake’s name', () => {
+  it('is over the map with its towns, once, and gives way to what the map is asking', () => {
+    const placed = { ...body, place: { where: 'Enfield and Lebanon', states: 'NH' } };
+    const at = (mapState: HazardFlowMapState | null) => (
+      <HazardMapSheet
+        body={placed as unknown as SheetBody}
+        placing
+        mapState={mapState}
+        capturing
+        onExit={vi.fn()}
+      >
+        {null}
+      </HazardMapSheet>
+    );
+    const { rerender } = render(at(null));
+    expect(screen.getAllByText('Mascoma Lake')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Mascoma Lake' }).closest('section')).toBe(
+      screen.getByRole('region', { name: 'The lake' }),
+    );
+    expect(screen.getByText(/Enfield.*NH/)).toBeInTheDocument();
+    rerender(at({ ...drawn(null), mode: { mode: 'Placing a spot', line: 'Click where it is' } }));
+    expect(screen.queryByText('Mascoma Lake')).toBeNull();
+  });
+});
 
 describe('what a sheet’s map opened over a bay’s page shows', () => {
   it('the bay, a hazard’s form inside the report as well', () => {
