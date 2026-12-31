@@ -20,7 +20,7 @@ import { navLinkProps } from '../chrome';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { skateWhen, whenLabel } from '../panels/panelTime';
-import { Chips, ClaimBadges } from './ReportChips';
+import { Chips, ClaimBadges, warningsSaid } from './ReportChips';
 
 /**
  * One report, as a list shows it (boards 1.2, 4.1, 6.1): the shared row that Explore's Reports tab,
@@ -108,12 +108,9 @@ export function ReportCard({
   // The label stands in for everything inside the link, so the warning marks are said in it too.
   const label = [
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
-    card.accidentLabel,
-    card.thinIceLabel,
-    title ?? null,
-  ]
-    .filter((part) => part !== null)
-    .join('. ');
+    ...warningsSaid(card, report.suitability === 'beginner_friendly'),
+    ...(title !== undefined ? [title] : []),
+  ].join('. ');
   return (
     <a
       href={link.href}

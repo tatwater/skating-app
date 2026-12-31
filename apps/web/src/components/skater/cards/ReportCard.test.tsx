@@ -1,4 +1,9 @@
-import { type FeedCardData, type PostCardData, SUITABILITY_LABELS } from '@skating/core';
+import {
+  type FeedCardData,
+  type PostCardData,
+  SUITABILITY_LABELS,
+  type Suitability,
+} from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -51,7 +56,7 @@ describe('ReportCard', () => {
     const { rerender } = render(
       <ReportCard report={CARD_THIN} now={now} href="/report/r7" onOpen={vi.fn()} />,
     );
-    const card = screen.getByRole('link', { name: /10:05 AM\. Thin ice: 1\.25″$/ });
+    const card = screen.getByRole('link', { name: /10:05 AM\. Experienced only\. Thin ice: 1\.25″$/ });
     expect(within(card).getByText('Thin ice: 1.25″')).toBeInTheDocument();
     // How good it was stays the author's.
     expect(within(card).getByText('Great')).toBeInTheDocument();
@@ -62,13 +67,32 @@ describe('ReportCard', () => {
   it('says someone went through before anything else, Don’t go included (D503)', () => {
     render(<ReportCard report={CARD_ACCIDENT} now={now} href="/report/r9" onOpen={vi.fn()} />);
     const card = screen.getByRole('link', {
-      name: /\. Went through the ice\. Thin ice: 1\.5″$/,
+      name: /\. Went through the ice\. Don't go\. Thin ice: 1\.5″$/,
     });
     const text = card.textContent ?? '';
     const at = (words: string) => text.indexOf(words);
     expect(at('Went through the ice')).toBeGreaterThan(-1);
     expect(at('Went through the ice')).toBeLessThan(at(SUITABILITY_LABELS.dont_go));
     expect(at('Went through the ice')).toBeLessThan(at('Thin ice'));
+  });
+
+  it('says who it isn’t for in its name, before the title, and not that beginners are fine', () => {
+    const card = (suitability: Suitability) => (
+      <ReportCard
+        report={{ ...CARD_PAT, suitability }}
+        now={now}
+        href="/report/r1"
+        onOpen={vi.fn()}
+        title="Two bays, one good"
+      />
+    );
+    const { rerender } = render(card('dont_go'));
+    const said = () => screen.getByRole('link').getAttribute('aria-label');
+    expect(said()).toMatch(/M\. Don't go\. Two bays, one good$/);
+    rerender(card('experienced_only'));
+    expect(said()).toMatch(/M\. Experienced only\. Two bays, one good$/);
+    rerender(card('beginner_friendly'));
+    expect(said()).toMatch(/M\. Two bays, one good$/);
   });
 
   it('says whose and where, then its title, then the badges, and the note', () => {

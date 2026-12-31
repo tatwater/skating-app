@@ -64,10 +64,26 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
           {label}
         </Badge>
       ))}
-      {claims.conflicting === true && <Badge variant="outline">Conflicting reports</Badge>}
+      {claims.conflicting === true && <Badge variant="outline">{CONFLICTING}</Badge>}
     </div>
   );
 }
+
+/**
+ * The warnings among the claims, as they're drawn: what the name of a card's link says, since it stands in
+ * for every badge inside. That beginners are fine there, and how good it
+ * was, are no warnings.
+ */
+export function warningsSaid(claims: ReportClaims, beginnersToo: boolean): string[] {
+  return [
+    claims.accidentLabel,
+    beginnersToo ? null : claims.suitabilityLabel,
+    claims.thinIceLabel,
+    claims.conflicting === true ? CONFLICTING : null,
+  ].flatMap((said) => said ?? []);
+}
+
+const CONFLICTING = 'Conflicting reports';
 
 /**
  * The thin-ice mark on a compact row (D502): solid amber, second only to *Don't go*'s red. Its words
