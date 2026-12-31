@@ -676,26 +676,30 @@ describe('reports.create', () => {
     const { id } = await seedBody(t);
     const asUser = await seedUser(t, 'clerk_a');
     const next = async () => (await asUser.query(api.profiles.current, {}))?.showPutInDefault;
-    const post = (showPutIn?: boolean) =>
+    const post = (put: { showPutIn?: boolean; showPutInChosen?: boolean } = {}) =>
       asUser.mutation(api.reports.create, {
         ...OBSERVED,
         waterBodyId: id,
         skateEndTime: SKATE_TIME,
-        ...(showPutIn !== undefined ? { showPutIn } : {}),
+        ...put,
       });
     const shown = await post();
     expect(await next()).toBeUndefined();
 
-    await post(false);
+    await post({ showPutIn: false, showPutInChosen: true });
     expect(await next()).toBe(false);
 
-    // One that says nothing (a draft from before they turned it off) doesn't turn it on again.
+    // One whose switch nobody pressed (a draft from before they changed it) moves it neither way.
     await post();
     expect(await next()).toBe(false);
-    const said = await post(true);
+    await post({ showPutInChosen: true });
     expect(await next()).toBe(true);
-    // Shown is a report with nothing to say about it, as they all were.
-    expect(await t.run((ctx) => ctx.db.get(said))).not.toHaveProperty('showPutIn');
+    const kept = await post({ showPutIn: false });
+    expect(await next()).toBe(true);
+    // It still keeps its own launch back, and which way it was said isn't kept on it.
+    const row = await t.run((ctx) => ctx.db.get(kept));
+    expect(row?.showPutIn).toBe(false);
+    expect(row).not.toHaveProperty('showPutInChosen');
 
     // Kept off an old report: that report's own business.
     await asUser.mutation(api.reports.update, {
@@ -703,6 +707,7 @@ describe('reports.create', () => {
       skateEndTime: SKATE_TIME,
       notes: 'ok',
       showPutIn: false,
+      showPutInChosen: true,
     });
     expect(await next()).toBe(true);
   });

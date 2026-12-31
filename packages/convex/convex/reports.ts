@@ -814,7 +814,7 @@ export const update = mutation({
       // Last-write-wins like every other content field, not "keep unless sent": the form only ever
       // sends the opt-out (`buildReportInput` omits `showPutIn` when shown), so preserving the stored
       // value on absence would make hidden → shown an edit that silently never lands.
-      showPutIn: args.showPutIn === false ? false : undefined,
+      showPutIn: args.showPutIn,
       photoIds,
       // Distinct from `updatedAt` on purpose (A06f). `updatedAt` moves for reasons the author had
       // nothing to do with — the conditions autofill backfills the weather hours later — so a byline

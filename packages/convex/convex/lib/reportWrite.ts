@@ -165,9 +165,10 @@ export const reportContent = {
   parkingAreaId: v.optional(v.union(v.string(), v.null())),
   photoIds: v.optional(v.array(v.id('photos'))),
   // Private-property opt-out (Phase 04, decision #7): false suppresses this report's derived put-in
-  // marker (keeps the coarse `place` label). Default (undefined) shows it; `true` is the author having said
-  // so on this report, which a new one remembers for the next.
+  // marker (keeps the coarse `place` label). Default (undefined) shows it.
   showPutIn: v.optional(v.boolean()),
+  // The author pressed that switch on this report, which a new one remembers for the next.
+  showPutInChosen: v.optional(v.boolean()),
 };
 
 /** Build the `@skating/core` validation input from mutation args (all reports are public, D13). */
@@ -634,8 +635,7 @@ export async function createReportRow(
     ...(n.snow !== undefined ? { snow: n.snow } : {}),
     ...(n.conditions !== undefined ? { conditions: n.conditions } : {}),
     ...(n.notes !== undefined ? { notes: n.notes } : {}),
-    // Shown is said by its absence, as on every row before the sheet could send it.
-    ...(args.showPutIn === false ? { showPutIn: false } : {}),
+    ...(args.showPutIn !== undefined ? { showPutIn: args.showPutIn } : {}),
     ...(args.idempotencyKey !== undefined ? { idempotencyKey: args.idempotencyKey } : {}),
     moderationStatus: 'visible',
     photoIds,
@@ -759,7 +759,7 @@ export async function createReportRow(
   // without scanning their history (D13). Moderation transitions adjust it symmetrically.
   await bumpContributionCount(ctx, profile._id, 'reportCount', 1);
 
-  if (args.showPutIn !== undefined) await rememberPutInChoice(ctx, profile, args.showPutIn);
+  if (args.showPutInChosen) await rememberPutInChoice(ctx, profile, args.showPutIn !== false);
 
   // The lake's map card (A06c §5) is recomputed by `createPost`, once per lake after every member.
 
@@ -823,9 +823,9 @@ export async function createReportRow(
 
 /**
  * Whether this report shows where they got on, kept as where the switch starts on their next one: what its
- * words on the sheet promise. A sheet sends *on* only when its author pressed it, so one that says nothing
- * (an older app, a draft from before they turned it off in Settings) never shows a launch they've since asked
- * to keep back. Written without a look at what's there: of two reports in a post, the later has the word.
+ * words on the sheet promise. Only when its author pressed the switch (`showPutInChosen`): one left where it
+ * started, on a draft from before they changed it in Settings or beside a report they did press it on, says
+ * nothing. Written without a look at what's there: of two pressed in one post, the later has the word.
  * An edit changes nothing here: it's about that report alone.
  */
 async function rememberPutInChoice(

@@ -1247,12 +1247,16 @@ describe('the access and weather scalars serialize (A10-3)', () => {
       { type: 'setScalar', key: 'showPutIn', value: true },
       { type: 'setScalar', key: 'conditions', value: { windDir: '' } },
     ]);
-    // Pressed on, it's their word for the next one; on because it started there, it's nobody's.
-    expect(toReportInput(shown).showPutIn).toBe(true);
-    expect(toReportInput(emptySheet(OPENED, 'wb1', { showPutIn: true }))).not.toHaveProperty(
-      'showPutIn',
-    );
-    expect(toReportInput(emptySheet(OPENED, 'wb1', { showPutIn: false })).showPutIn).toBe(false);
+    expect(toReportInput(shown)).not.toHaveProperty('showPutIn');
+    // Pressed, whichever way it's left, is their word for the next one. Where it started is nobody's.
+    expect(toReportInput(s).showPutInChosen).toBe(true);
+    expect(toReportInput(shown).showPutInChosen).toBe(true);
+    const started = toReportInput(emptySheet(OPENED, 'wb1', { showPutIn: false }));
+    expect(started.showPutIn).toBe(false);
+    expect(started).not.toHaveProperty('showPutInChosen');
+    const reopened = sheetFromReport({ skateEndTime: OPENED, showPutIn: false }, OPENED);
+    expect(toReportInput(reopened).showPutIn).toBe(false);
+    expect(toReportInput(reopened)).not.toHaveProperty('showPutInChosen');
     expect(toReportInput(shown).conditions).toBeUndefined();
   });
 });
