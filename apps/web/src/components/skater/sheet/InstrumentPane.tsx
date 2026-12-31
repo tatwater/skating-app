@@ -25,7 +25,7 @@ import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
-import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
+import { AddTrack, INSTRUMENT_ADD_TRACK, INSTRUMENT_TRACK_ROOM } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
 import { guessedEndMs } from './endGuess';
 import { INSTRUMENT_BOX } from './InstrumentDock';
@@ -259,7 +259,7 @@ export function InstrumentPane({
         inert && 'opacity-50',
       )}
     >
-      <div className={cn('relative min-h-60 flex-1', INSTRUMENT_BOX)}>
+      <div className={cn('relative min-h-60 flex-1', INSTRUMENT_BOX, INSTRUMENT_TRACK_ROOM)}>
         {/* In the map once there is one, as a hazard's bar is: a wheel or a drag over it is the map's. */}
         {glMap !== null && !held ? <MapOverlay map={glMap}>{head}</MapOverlay> : head}
         {body?.polygon ? (

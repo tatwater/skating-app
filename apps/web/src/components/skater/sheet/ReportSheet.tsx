@@ -579,20 +579,18 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     active !== undefined && active.sheet.waterBodyId === undefined && active.coord === undefined;
   const photos = useAddPhotos(active, editing);
   const gpxOn = useFeatureFlag('gpx-import', false);
-  const drop = usePhotoDrop(
-    minor || posting || sent
-      ? null
-      : (files) =>
-          void photos.add(files, {
-            // A card of *Quick start*, then a button on the lake's map until there's a track.
-            trackGoesOn:
-              !gpxOn || editing || active?.activityId !== undefined
-                ? null
-                : waitingForLake
-                  ? WATCH_CARD_WORDS.title
-                  : 'Add your GPS track',
-          }),
-  );
+  // Dropped on the sheet, or on *Quick start*'s own photo box, or picked from it.
+  const addPhotos = (files: File[]) =>
+    void photos.add(files, {
+      // A card of *Quick start*, then a button on the lake's map until there's a track.
+      trackGoesOn:
+        !gpxOn || editing || active?.activityId !== undefined
+          ? null
+          : waitingForLake
+            ? WATCH_CARD_WORDS.title
+            : 'Add your GPS track',
+    });
+  const drop = usePhotoDrop(minor || posting || sent ? null : addPhotos);
 
   const dayZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const canPin = profile?.canPostHazards !== false;
@@ -684,7 +682,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               otherLakes={lakeIds}
               photosBusy={photos.busy}
               photosAdded={[...active.photos, ...unassignedPhotos(post)]}
-              onPhotos={(files) => void photos.add(files)}
+              onPhotos={addPhotos}
             />
           ) : phone ? (
             <PhoneInstrumentStrip

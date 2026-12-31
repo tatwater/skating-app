@@ -2308,6 +2308,29 @@ describe('PhotoSorter', () => {
       expect(getSheet()?.photos).toEqual([]);
     });
 
+    it('says it of the ones still there, once some are taken off', async () => {
+      lay('search', 'hand');
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'crystal', name: 'Crystal Lake' });
+      const away = { lat: 43.9, lng: -71.5 };
+      act(() => addSheetPhotos([shot('a', away), shot('b', away)], { mascoma: POLY }));
+      await screen.findByText(
+        'Those photos were taken at Crystal Lake, so they have their own report.',
+      );
+      const post = getSheet() as PostSheet;
+      act(() =>
+        setSheet({
+          ...post,
+          reports: post.reports.map((r) => ({
+            ...r,
+            photos: r.photos.filter((p) => p.id !== 'a'),
+          })),
+        }),
+      );
+      expect(
+        screen.getByText('That photo was taken at Crystal Lake, so it has its own report.'),
+      ).toBeInTheDocument();
+    });
+
     it.each(cases)('on its lake: that report, lake by $lake, time by $time', (c) => {
       const home = lay(c.lake, c.time);
       act(() => addSheetPhotos([shot('here', onMascoma)], { mascoma: POLY }));

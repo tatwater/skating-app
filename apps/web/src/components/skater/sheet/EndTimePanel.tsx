@@ -369,7 +369,11 @@ export function EndTimePanel({
               />
             ) : null}
             {/* Under the times, not over them: it goes with the first press, and they mustn't move. */}
-            {row.reason === 'after_dark' && chosen === undefined && sheet.endDayMs === undefined ? (
+            {/* Nor over *Reset*'s own line, which says the time is theirs to give again and the day isn't. */}
+            {row.reason === 'after_dark' &&
+            chosen === undefined &&
+            sheet.endDayMs === undefined &&
+            resetWords === null ? (
               <p className="m-0 text-assist text-warn">{words.afterDark}</p>
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
@@ -492,7 +496,12 @@ function SetTime({ label, onReset }: { label: string; onReset: () => void }) {
 
 /** A read-only row value, on the same line box as its key. */
 function ValueLine({ children }: { children: ReactNode }) {
-  return <p className="m-0 flex min-h-6.5 items-center text-row text-fg">{children}</p>;
+  // One item for the row to center: each a flex item of its own, the space between two was dropped.
+  return (
+    <p className="m-0 flex min-h-6.5 items-center text-row text-fg">
+      <span>{children}</span>
+    </p>
+  );
 }
 
 /** *Started* and *How long* — a start time or a duration; only the resolved start is stored. */
@@ -516,8 +525,8 @@ function StartWindow({
   /** Said of a length nobody could take, which comes to no start. */
   const [unread, setUnread] = useState<string | null>(null);
   const errorId = useId();
-  /** The report whose start *Reset* took off, until there's another. */
-  const [resetOn, setResetOn] = useState<string | null>(null);
+  /** What *Reset* took the start off: said until there's another, or the end it was beside changes. */
+  const [reset, setReset] = useState<{ on: string; end: number | undefined } | null>(null);
   const gpsStart = end?.precision === 'gps' && start !== undefined;
   // The end row's ladder, mirrored: the half hours just before the end.
   const chips =
@@ -530,7 +539,7 @@ function StartWindow({
     // A start that can't stand beside the end is kept as they gave it, and said to be so for as long as
     // the two are what they are (`trouble`). `9` on the way to `9x` set one: no length leaves none.
     setUnread(result.ok || result.skateStartTime !== undefined ? null : result.error);
-    setResetOn(null);
+    setReset(null);
     const { skateStartTime: startMs } = result;
     // A length stays what they gave when the end moves; a start stays where they put it.
     dispatch(
@@ -602,7 +611,7 @@ function StartWindow({
             label={clock(start, timeZone)}
             onReset={() => {
               clear();
-              setResetOn(report.id);
+              setReset({ on: report.id, end: end?.ms });
             }}
           />
         ) : (
@@ -638,7 +647,7 @@ function StartWindow({
         {startDay !== null && moved === null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
         <div role="status" className="empty:hidden">
           {moved !== null ? <SheetHint>{moved}</SheetHint> : null}
-          {start === undefined && resetOn === report.id ? (
+          {start === undefined && reset?.on === report.id && reset.end === end?.ms ? (
             <SheetHint>Your start time is off, and how long with it.</SheetHint>
           ) : null}
           {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}

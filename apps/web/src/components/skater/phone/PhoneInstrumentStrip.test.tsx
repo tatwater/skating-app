@@ -45,6 +45,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../sheet/AddTrack', () => ({ AddTrack: () => null }));
 vi.mock('@/lib/sheetStore', () => ({
   updateSheet: (change: (p: unknown) => unknown) => change({}),
+  useSheet: () => null,
 }));
 vi.mock('../sheet/useSkateWeather', () => ({
   useSkateWeather: () => h.hours,

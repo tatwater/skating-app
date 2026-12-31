@@ -743,8 +743,17 @@ describe('sections', () => {
       'Black ice, patches north end · Glass, middle',
     );
     expect(sectionSummary(s, 'snow', TZ)).toBe(
-      "Snow: lanes through it · didn't matter · drifts avoidable · plowed path",
+      "Lanes through it · didn't matter · drifts avoidable · plowed path",
     );
+    // The depth too, about as they said it, in their own units.
+    const deep = (value: number) =>
+      run([
+        { type: 'select', field: 'snowCoverage', key: 'patches', value: 'patches' },
+        { type: 'setScalar', key: 'snowDepthCm', value },
+      ]);
+    expect(sectionSummary(deep(10.2), 'snow', TZ)).toBe('Patches · ~4″');
+    expect(sectionSummary(deep(10.2), 'snow', TZ, 'metric')).toBe('Patches · ~10 cm');
+    expect(sectionSummary(deep(0.5), 'snow', TZ)).toBe('Patches · a dusting');
     expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
     expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 answered');
     expect(sectionSummary(s, 'access', TZ)).toBe('Put-in chosen · Plank needed');

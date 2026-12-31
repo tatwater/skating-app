@@ -174,7 +174,9 @@ describe('WeatherBand', () => {
         dispatch={() => {}}
       />,
     );
-    expect(screen.getByText(/No archived weather/)).toBeInTheDocument();
+    expect(
+      screen.getByText('No weather for these hours yet. We’ll look again when you post.'),
+    ).toBeInTheDocument();
   });
 
   describe('weather the author gave', () => {
@@ -247,7 +249,9 @@ describe('WeatherBand', () => {
       const { rerender, container } = render(phone(report, null, undefined));
       expect(container).toBeEmptyDOMElement();
       rerender(phone(report, [], local(15)));
-      expect(screen.getByText(/No archived weather/)).toBeInTheDocument();
+      expect(
+        screen.getByText('No weather for these hours yet. We’ll look again when you post.'),
+      ).toBeInTheDocument();
       rerender(phone(report, [hour(15)], local(15)));
       expect(screen.getByText('While you were out')).toBeInTheDocument();
       rerender(phone(mine, [], undefined));

@@ -2687,6 +2687,9 @@ describe('photos dropped on the sheet', () => {
       'That’s a GPS track, not a photo. Drop it on “From your devices” instead.',
     ]);
     expect(screen.getByRole('heading', { name: 'From your devices' })).toBeInTheDocument();
+    // On the photo box itself too, and the sheet under it says it only the once.
+    fireEvent.drop(screen.getByText('Drop photos from the day'), carrying(file('skate.gpx', '')));
+    expect(said()).toEqual(Array(2).fill(said()[0]));
   });
 
   it('keeps the browser on the page when a file is let go over a question, and takes nothing', () => {

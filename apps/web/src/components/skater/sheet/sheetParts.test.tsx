@@ -1646,6 +1646,9 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(start()).toBeUndefined();
     expect(ends()).toEqual([threeBack]);
     expect(screen.getByText('Your start time is off, and how long with it.')).toBeInTheDocument();
+    // Said of the end it was beside, and old news once there's another.
+    setTimes(threeBack - 30 * 60_000);
+    expect(screen.queryByText('Your start time is off, and how long with it.')).toBeNull();
   });
 
   it('a length they gave goes along with every end, and a start they gave stays', () => {
@@ -1713,6 +1716,17 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     const asked = screen.getByText(/It's after dark/);
     expect(chip.compareDocumentPosition(asked)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     fireEvent.click(chip);
+    expect(screen.queryByText(/It's after dark/)).toBeNull();
+  });
+
+  it('after dark, Reset doesn’t ask again which day it was, with the day chosen above it', () => {
+    render(<Panel sunset={NOW - 3 * 3_600_000} />);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
+    setTimes(NOW - 95 * 60_000);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[0] as HTMLElement);
+    expect(screen.getByText(/^Your end time is off/)).toBeInTheDocument();
     expect(screen.queryByText(/It's after dark/)).toBeNull();
   });
 

@@ -259,7 +259,8 @@ function saidBack(entry: ThicknessEntry, units: Units): string | null {
     // `3″+` in a sentence; *just over 2″ or more* is one already.
     return `That’s ${/\+/.test(shown) ? `at least ${shown.replace('+', '')}` : shown}.`;
   }
-  const n = (end: ThicknessEnd) => roundTo(units === 'metric' ? end.cm : end.inches, 2);
+  // As its readers will see it (`thicknessAsTyped`): 3/8 isn't 0.38 to anyone who drilled it.
+  const n = (end: ThicknessEnd) => end.text;
   const mark = units === 'metric' ? ' cm' : '″';
   if (entry.kind === 'read') return `That’s ${n(entry)}${mark}.`;
   return entry.max

@@ -232,7 +232,14 @@ export function photosAside(
           sorted: sortedOnto(after, tabs),
           alone: (left: PhotoTab) => one(left, left.photoIds.length, left.photoIds.length),
         }
-      : {}),
+      : tabs.length === 1
+        ? {
+            sorted: sortedOnto(after, tabs),
+            // Those that stayed where they were given are still beside the ones left.
+            alone: (left: PhotoTab) =>
+              one(left, left.photoIds.length, left.photoIds.length + added - moved.length),
+          }
+        : {}),
     words: counted ?? one(tab, moved.length, added),
   };
 }

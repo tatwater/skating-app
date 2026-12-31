@@ -15,6 +15,7 @@ import {
 } from '@skating/core';
 import { useRef, useState } from 'react';
 import { ConditionIcon } from '@/components/weatherGlyphs';
+import { useSheet } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { Eyebrow } from './SheetPanel';
@@ -60,6 +61,7 @@ export function WeatherBand({
   const cells = weatherCells(windowHours, timeZone, sun, units);
   const summary = weatherRunSummary(cells, units);
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
+  const noArchive = useNoArchive();
   const out = (
     <WeatherOut
       summary={summary}
@@ -92,7 +94,7 @@ export function WeatherBand({
       <div className={cn('flex h-10 items-center px-4', dim && 'sheet-dim')}>
         <Eyebrow>Weather</Eyebrow>
         <span className="ml-3 text-foreground-muted text-xs">
-          {hours === null ? READING_ARCHIVE : NO_ARCHIVE}
+          {hours === null ? READING_ARCHIVE : noArchive}
         </span>
       </div>
     );
@@ -289,13 +291,14 @@ export function PhoneWeather({
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
   const units = useUnits();
   const summary = weatherRunSummary(weatherCells(windowHours, timeZone, sun, units), units);
+  const noArchive = useNoArchive();
   // Until a time is set the line beside the lake already says so, and there is no hour to read.
   const own = ownConditions(report.sheet) !== undefined;
   if (endMs === undefined && !own) return null;
   if ((hours === null || summary === null) && !own) {
     return (
       <p data-slot="weather-out" className="m-0 text-assist text-fg3">
-        {hours === null ? READING_ARCHIVE : NO_ARCHIVE}
+        {hours === null ? READING_ARCHIVE : noArchive}
       </p>
     );
   }
@@ -310,4 +313,7 @@ export function PhoneWeather({
 }
 
 const READING_ARCHIVE = 'Reading the archive…';
-const NO_ARCHIVE = 'No archived weather for these hours yet.';
+const NO_ARCHIVE = 'No weather for these hours yet.';
+/** A new report's is asked for again as it posts, and is often in by then. */
+const useNoArchive = () =>
+  useSheet()?.mode.kind === 'edit' ? NO_ARCHIVE : `${NO_ARCHIVE} We’ll look again when you post.`;

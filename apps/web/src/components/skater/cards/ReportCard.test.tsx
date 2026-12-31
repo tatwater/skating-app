@@ -56,7 +56,9 @@ describe('ReportCard', () => {
     const { rerender } = render(
       <ReportCard report={CARD_THIN} now={now} href="/report/r7" onOpen={vi.fn()} />,
     );
-    const card = screen.getByRole('link', { name: /10:05 AM\. Experienced only\. Thin ice: 1\.25″$/ });
+    const card = screen.getByRole('link', {
+      name: /10:05 AM\. Experienced only\. Thin ice: 1\.25″$/,
+    });
     expect(within(card).getByText('Thin ice: 1.25″')).toBeInTheDocument();
     // How good it was stays the author's.
     expect(within(card).getByText('Great')).toBeInTheDocument();
