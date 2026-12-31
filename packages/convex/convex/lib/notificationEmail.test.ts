@@ -3,6 +3,8 @@ import {
   NOTIFICATION_PREF_LABELS,
   type NotificationView,
   REQUEST_KINDS,
+  type ThinIce,
+  thinIceOf,
 } from '@skating/core';
 import { ON_THE_MAP_CAUTION } from '@skating/email';
 import { describe, expect, test } from 'vitest';
@@ -27,6 +29,7 @@ const opts = {
   settingsUrl: notificationSettingsUrl(WEB),
   unsubscribeUrl: 'https://x.convex.site/unsubscribe?u=1&t=2',
   timeZone: ZONE,
+  units: 'us' as const,
   now: NOW,
 };
 const unknown: NotificationView = { ...base, type: 'unknown' };
@@ -142,6 +145,43 @@ describe('notificationEmailContent', () => {
       { who: 'Ana Ruiz', where: 'North End', time: '10:05 AM' },
     ]);
     expectNoVerdict(c);
+  });
+
+  test('a reader on metric gets the figure in centimeters, in the digest and a bounty’s answer', () => {
+    const at = Date.UTC(2026, 11, 17, 15, 5);
+    const thinIce = thinIceOf({ readings: [{ method: 'measured', valueCm: 3.81 }] }) as ThinIce;
+    const metric = { ...opts, units: 'metric' as const };
+    const report = { who: 'Joy Okafor', at, thinIce };
+    const digest = must(
+      notificationEmailContent(
+        { ...base, type: 'nearby_report_digest', bodies: [], totalCount: 1 },
+        {
+          type: 'nearby_report_digest',
+          lakes: [{ id: 'w1', name: 'Lake Fairlee', reports: [report], count: 1 }],
+          reportCount: 1,
+          lakeCount: 1,
+        },
+        metric,
+      ),
+    );
+    const answered = must(
+      notificationEmailContent(
+        {
+          ...base,
+          type: 'bounty_answered',
+          target: { id: 'b1', available: true },
+          body: lake,
+          count: 1,
+        },
+        { type: 'bounty_answered', report },
+        metric,
+      ),
+    );
+    for (const c of [digest, answered]) {
+      expect(words(c)).toContain('Thin ice: 4 cm');
+      expect(words(c)).not.toContain('1.5″');
+      expectNoVerdict(c);
+    }
   });
 
   test('a report of someone going through the ice says so first on its line, then its thin ice', () => {

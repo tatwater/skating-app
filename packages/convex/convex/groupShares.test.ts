@@ -778,8 +778,10 @@ describe('a report on thin ice (D502)', () => {
   async function mailed(
     iceThickness: (bay: string) => Doc<'reports'>['iceThickness'],
     thinIceContext?: Doc<'reports'>['thinIceContext'],
+    units?: 'metric',
   ) {
     const w = await world();
+    if (units) await w.pat.as.mutation(api.profiles.setUnits, { units });
     const { reportIds } = await post(w, {
       share: true,
       bodies: [w.crystal, w.mascoma],
@@ -826,6 +828,18 @@ describe('a report on thin ice (D502)', () => {
       expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
     }
     expect(mail.text.indexOf('Thin ice reported')).toBeLessThan(mail.text.indexOf('02 · MASCOMA'));
+  });
+
+  test('a group’s email is in US units whatever its author has their app in', async () => {
+    const mail = await mailed(
+      () => ({ readings: [{ method: 'measured', valueCm: 3.81 }] }),
+      undefined,
+      'metric',
+    );
+    for (const part of [mail.html, mail.text]) {
+      expect(part).toContain('Thin ice reported: 1.5″.');
+      expect(part).not.toMatch(/\d cm/);
+    }
   });
 
   test('it says how the author went about it, from what they answered', async () => {

@@ -25,6 +25,7 @@ import {
   skateDayWords,
   skateDoorPath,
   thinIceMark,
+  type Units,
 } from '@skating/core';
 import {
   bountyAnsweredEmail,
@@ -79,6 +80,9 @@ export interface NotificationEmailOptions {
   unsubscribeUrl: string;
   /** The reader's zone (`hudMail.recipientZone`): every time in the email reads in it. */
   timeZone: string;
+  /** And their units (D608): one person's email says every measure as their app does. A group's list
+   *  has many readers, so its email doesn't come through here and stays in US units (D562). */
+  units: Units;
   /** When it goes out: the meta line's stamp. */
   now: number;
 }
@@ -89,12 +93,12 @@ const ratingWord = (q: SkateQuality | undefined): string | undefined =>
 
 /**
  * A report's marks, as a feed card says them: that someone went through (D503), then the thin-ice mark
- * and its figure, "Thin ice: 1.5″" (D502).
+ * and its figure in the reader's units, "Thin ice: 1.5″" or "Thin ice: 4 cm" (D502, D608).
  */
-const markOf = (r: EmailReport): { mark?: string } => {
+const markOf = (r: EmailReport, units: Units): { mark?: string } => {
   const marks = [
     ...(r.wentThrough ? [ACCIDENT_MARK] : []),
-    ...(r.thinIce ? [thinIceMark(r.thinIce)] : []),
+    ...(r.thinIce ? [thinIceMark(r.thinIce, units)] : []),
   ];
   return marks.length > 0 ? { mark: marks.join(' · ') } : {};
 };
@@ -130,14 +134,14 @@ export function reportWhen(at: number, timeZone: string): string {
   return `${p.weekday} ${p.day} ${p.month} · ${hudClock(at, timeZone)}`.toUpperCase();
 }
 
-function previewOf(r: EmailReport, timeZone: string) {
+function previewOf(r: EmailReport, { timeZone, units }: NotificationEmailOptions) {
   const rating = ratingWord(r.quality);
   return {
     who: r.who,
     ...(r.where !== undefined ? { where: r.where } : {}),
     when: reportWhen(r.at, timeZone),
     ...(rating !== undefined ? { rating } : {}),
-    ...markOf(r),
+    ...markOf(r, units),
     ...(r.quote !== undefined ? { quote: r.quote } : {}),
   };
 }
@@ -345,7 +349,7 @@ export function notificationEmailContent(
               ...(r.where !== undefined ? { where: r.where } : {}),
               time: digestTime(r.at, view.createdAt, tz),
               ...(rating !== undefined ? { rating } : {}),
-              ...markOf(r),
+              ...markOf(r, opts.units),
             };
           }),
         })),
@@ -426,7 +430,7 @@ export function notificationEmailContent(
         stamp,
         ...(view.body ? { lake: view.body.name } : {}),
         count: view.count,
-        ...(detail.report ? { report: previewOf(detail.report, tz) } : {}),
+        ...(detail.report ? { report: previewOf(detail.report, opts) } : {}),
         url: `${base}/bounty/${view.target.id}`,
         label,
         links,
