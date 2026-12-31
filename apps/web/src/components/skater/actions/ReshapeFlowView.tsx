@@ -93,10 +93,8 @@ export function ReshapeFlowView({
           onResize={onResize}
         />
       )}
-      <div aria-live="polite" className="flex flex-col gap-(--space-2) empty:hidden">
+      <div aria-live="polite" className="empty:hidden">
         {said.along !== undefined && <Note>{said.along}</Note>}
-        {said.far !== undefined && <Note tone="warn">{said.far}</Note>}
-        {said.ashore !== undefined && <Note tone="warn">{said.ashore}</Note>}
       </div>
       <div
         data-slot="hazard-flow-foot"
@@ -105,6 +103,15 @@ export function ReshapeFlowView({
           draft.placing && !drawing && '*:opacity-50',
         )}
       >
+        {/* What Save takes off the map is said by Save, which is all of the form a phone may be showing. */}
+        <div
+          data-slot="hazard-comes-off"
+          aria-live="polite"
+          className="flex basis-full flex-col gap-(--space-2) empty:hidden"
+        >
+          {!drawing && said.far !== undefined && <Note tone="warn">{said.far}</Note>}
+          {!drawing && said.ashore !== undefined && <Note tone="warn">{said.ashore}</Note>}
+        </div>
         {drawing ? (
           <DrawingButtons {...where} />
         ) : (

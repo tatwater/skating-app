@@ -370,7 +370,9 @@ describe('the crossings its author marked on it', () => {
     move(1, 43.6302, -72.15);
     expect(screen.getByText(/The crossing you marked on it goes along/)).toBeInTheDocument();
     move(2, 43.638, -72.15);
-    expect(screen.getByText(/is too far from it now, and comes off the map/)).toBeInTheDocument();
+    const off = screen.getByText(/is too far from it now, and comes off the map/);
+    // Beside Save, which is all of the form a phone may be showing.
+    expect(off.closest('[data-slot="hazard-flow-foot"]')).toContainElement(button('Save'));
     save();
     await waitFor(() =>
       expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
