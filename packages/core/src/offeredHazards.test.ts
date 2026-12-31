@@ -7,7 +7,11 @@ import {
   nearestHazards,
   OFFERED_HAZARDS_MAX,
   type OfferedFacts,
+  type OfferedOrder,
   offeredHazards,
+  offeredOrderWords,
+  theRestWords,
+  withTheRest,
 } from './offeredHazards';
 
 const at = (id: string, lat: number) => ({
@@ -57,8 +61,76 @@ describe('offeredHazards', () => {
 
   it('waits for the lake: what it’s settled from is where they were when there was a list to see', () => {
     const none = offeredHazards(NOTHING_OFFERED, facts({ hazards: [], up: [], near: undefined }));
-    expect(none).toEqual({ rows: [], list: { shown: [] } });
+    expect(none).toEqual({ rows: [], more: 0, list: { shown: [] } });
     expect(offeredHazards(none.list, facts({ near: NORTH })).rows[0]).toBe('h11');
+  });
+
+  it('has no rows until everything over them and in them is known, and has the same ones when it is', () => {
+    const waiting = offeredHazards(NOTHING_OFFERED, facts({ ready: false, answered: ['h9'] }));
+    expect(waiting).toEqual({ rows: [], more: 0, list: { shown: [] } });
+    const { rows, list } = offeredHazards(waiting.list, facts({ near: NORTH }));
+    expect(rows[0]).toBe('h11');
+    // The panel gone and back, asking again: nothing it had is forgotten.
+    const back = offeredHazards(list, facts({ ready: false, near: SOUTH }));
+    expect(back.list).toBe(list);
+    expect(offeredHazards(back.list, facts({ near: SOUTH })).rows).toEqual(rows);
+  });
+
+  it('says how many more the lake has, and brings the rest in after, by the order it was settled in', () => {
+    const opened = offeredHazards(NOTHING_OFFERED, facts({ from: { is: 'middle' } }));
+    expect(opened.more).toBe(4);
+    // One launch since, then another: the rest are still nearest the middle first, as the line says.
+    const all = offeredHazards(withTheRest(opened.list), facts({ near: NORTH }));
+    expect(all.rows).toEqual([...opened.rows, 'h8', 'h9', 'h10', 'h11']);
+    expect(all.more).toBe(0);
+    // So choosing a launch later has nothing left to bring in, folded and opened again or not.
+    const folded = offeredHazards(all.list, facts({ near: NORTH, open: false }));
+    expect(offeredHazards(folded.list, facts({ near: NORTH })).rows).toEqual(all.rows);
+    // One that goes up later comes in last.
+    const grown = facts({ hazards: [at('new', 44), ...LAKE], up: ['new', ...facts().up] });
+    expect(offeredHazards(folded.list, grown).rows).toEqual([...all.rows, 'new']);
+    // With a track, it's the ones they didn't go past.
+    const tracked = offeredHazards(NOTHING_OFFERED, facts({ passed: ['h5', 'h4'] }));
+    expect(tracked.more).toBe(10);
+    expect(offeredHazards(withTheRest(tracked.list), facts({ passed: ['h5', 'h4'] })).rows).toEqual(
+      ['h5', 'h4', 'h0', 'h1', 'h2', 'h3', 'h6', 'h7', 'h8', 'h9', 'h10', 'h11'],
+    );
+    expect([1, 4].map(theRestWords)).toEqual(['Show the other one', 'Show the other 4']);
+  });
+
+  it('says what it’s in order of, and never of a launch chosen since', () => {
+    const from = { is: 'launch', name: 'Fox Landing' } as const;
+    const { list } = offeredHazards(NOTHING_OFFERED, facts({ from }));
+    expect(list.order).toEqual({ near: SOUTH, from });
+    const later = offeredHazards(list, facts({ near: NORTH, from: { is: 'launch', name: 'Elm' } }));
+    expect(later.list.order).toEqual(list.order);
+    const say = (order: OfferedOrder['from'], now: LatLng = SOUTH) =>
+      offeredOrderWords({ near: SOUTH, from: order }, now);
+    expect(say(from, NORTH)).toBe('Starts with the ones nearest Fox Landing');
+    expect(say({ is: 'middle' }, NORTH)).toBe(
+      'Starts with the ones nearest the middle of the lake',
+    );
+    expect(say({ is: 'launch' })).toBe('Starts with the ones nearest your launch');
+    expect(say({ is: 'launch' }, NORTH)).toBe(
+      'Starts with the ones nearest the launch you had before',
+    );
+    expect(say({ is: 'spot' })).toBe('Starts with the ones nearest the spot you marked');
+    expect(say({ is: 'spot' }, NORTH)).toBe('Starts with the ones nearest the spot you had before');
+  });
+
+  it('has nothing to say of the order where there’s none: one row, a track, or nowhere to go by', () => {
+    const from = { is: 'middle' } as const;
+    for (const none of [
+      { hazards: LAKE.slice(0, 1) },
+      { passed: ['h3', 'h2'] },
+      { near: undefined },
+      { from: undefined },
+    ]) {
+      const { list } = offeredHazards(NOTHING_OFFERED, facts({ from, ...none }));
+      expect(list.order).toBeUndefined();
+      // And it has nothing later either: a line that came in would push the rows down.
+      expect(offeredHazards(list, facts({ from })).list.order).toBeUndefined();
+    }
   });
 
   it('a new one, a passed one and an answered one come in last, and one that’s off the map leaves', () => {
@@ -88,6 +160,9 @@ describe('offeredHazards', () => {
     const ids = fc.uniqueArray(fc.constantFrom(...LAKE.map((h) => h.id)), { maxLength: 12 });
     const change = fc.record({
       open: fc.boolean(),
+      ready: fc.boolean(),
+      all: fc.boolean(),
+      from: fc.constantFrom({ is: 'middle' } as const, { is: 'spot' } as const, undefined),
       up: ids,
       passed: ids,
       answered: ids,
@@ -102,7 +177,9 @@ describe('offeredHazards', () => {
       fc.property(fc.array(change, { maxLength: 15 }), (changes) => {
         let list = NOTHING_OFFERED;
         const seen: string[] = [];
-        for (const each of changes) {
+        let said: { order: OfferedOrder | undefined } | undefined;
+        for (const { all, ...each } of changes) {
+          if (all) list = withTheRest(list);
           const now = offeredHazards(list, {
             ...each,
             hazards: LAKE.filter((h) => each.up.includes(h.id)),
@@ -116,6 +193,13 @@ describe('offeredHazards', () => {
           expect(now.rows.slice(0, seen.filter((id) => now.rows.includes(id)).length)).toEqual(
             seen.filter((id) => now.rows.includes(id)),
           );
+          // The line over them is there from the first and never another one.
+          if (each.open && now.rows.length > 0) said ??= { order: list.order };
+          if (said !== undefined) expect(list.order).toEqual(said.order);
+          // Asked for, they are all there; and what isn't is counted.
+          if (each.ready)
+            expect(now.rows.length + now.more).toBeGreaterThanOrEqual(new Set(each.up).size);
+          if (each.ready && list.all) expect(now.more).toBe(0);
           if (each.open) for (const id of now.rows) if (!seen.includes(id)) seen.push(id);
         }
       }),

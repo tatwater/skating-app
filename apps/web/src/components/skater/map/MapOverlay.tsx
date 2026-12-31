@@ -227,8 +227,11 @@ type StepMap = Pick<
   'getZoom' | 'getMinZoom' | 'getMaxZoom' | 'zoomTo' | 'isMoving' | 'once'
 >;
 
+/** Where from the map's middle a step keeps the map still, px: the middle of what a sheet leaves of it. */
+type StepAbout = [x: number, y: number];
+
 /** Where each map's zoom button is taking it, while it's on its way. */
-const headedFor = new WeakMap<object, number>();
+const headedFor = new WeakMap<object, { to: number; about: StepAbout | undefined }>();
 
 /** The maps a control is being pressed over just now, in whose name MapLibre is about to stop them. */
 const pressedOver = new WeakSet<object>();
@@ -237,18 +240,22 @@ const pressedOver = new WeakSet<object>();
  * One press of a zoom button: a whole step from where the last press was going. MapLibre's own
  * `zoomIn` steps from where the map has got to, so a second press right after the first took back
  * most of it.
+ *
+ * It goes about the map's middle, or `about` that where a sheet lies over part of it: a lake framed in
+ * what shows was drawn toward the middle of the whole, under the sheet.
  */
-export function stepZoom(map: StepMap, by: 1 | -1): void {
-  const from = headedFor.get(map) ?? map.getZoom();
-  headFor(map, Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + by)));
+export function stepZoom(map: StepMap, by: 1 | -1, about?: StepAbout): void {
+  const from = headedFor.get(map)?.to ?? map.getZoom();
+  headFor(map, Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + by)), about);
 }
 
-function headFor(map: StepMap, to: number): void {
+function headFor(map: StepMap, to: number, about: StepAbout | undefined): void {
   // Ends the last step's own move, and its `moveend` with it, before this one is under way.
-  map.zoomTo(to);
+  if (about === undefined) map.zoomTo(to);
+  else map.zoomTo(to, { offset: about });
   // With reduced motion it's there already.
   if (!map.isMoving()) return;
-  headedFor.set(map, to);
+  headedFor.set(map, { to, about });
   // However it ends: there, or taken over by a wheel or a finger.
   map.once('moveend', () => {
     if (!pressedOver.has(map)) headedFor.delete(map);
@@ -261,12 +268,12 @@ function headFor(map: StepMap, to: number): void {
  * the next one starting from there. Asked while MapLibre is telling us of the press, before it stops.
  */
 function keepStepping(map: StepMap): void {
-  const to = headedFor.get(map);
-  if (to === undefined) return;
+  const step = headedFor.get(map);
+  if (step === undefined) return;
   pressedOver.add(map);
   queueMicrotask(() => {
     pressedOver.delete(map);
     // The press may have been a step of its own by now, and be on its way.
-    if (headedFor.get(map) === to && !map.isMoving()) headFor(map, to);
+    if (headedFor.get(map) === step && !map.isMoving()) headFor(map, step.to, step.about);
   });
 }

@@ -458,6 +458,8 @@ export type SheetAction =
   | { type: 'unanswerPassed'; hazardId: string }
   /** *Is that the one you mean?*, of a sighting: that hazard, or `null` for a different one. */
   | { type: 'answerSame'; sighting: string; hazardId: string | null }
+  /** That answer taken back: the question is as it was, and nothing is said of the hazard by it. */
+  | { type: 'unanswerSame'; sighting: string }
   /**
    * The quick thickness row (D195): one band at most, and `null` takes it off. `didntCheck` with it is the
    * author saying so; a band taken off says nothing in its place. Precise readings are untouched.
@@ -785,6 +787,13 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
           sameAs: { ...sameAs, [action.sighting]: action.hazardId },
         },
       };
+    }
+
+    case 'unanswerSame': {
+      const { sameAs } = state.scalars;
+      if (sameAs === undefined) return state;
+      const left = without(sameAs, (_hazardId, sighting) => sighting === action.sighting);
+      return { ...state, scalars: { ...state.scalars, sameAs: left } };
     }
 
     case 'selectThicknessBand':

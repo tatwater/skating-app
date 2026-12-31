@@ -316,9 +316,21 @@ describe('MapMarksLayer', () => {
       act(() => map.rest());
       expect(plate()).toHaveTextContent('Pressure ridge');
       expect(plate()).not.toHaveTextContent('hazards here');
+      // Its small print, too: that was of the three.
+      expect(plate()).not.toHaveTextContent('Ridge crossing');
       act(() => map.zoom(100));
       act(() => map.rest());
       expect(plate()).toHaveTextContent('3 hazards here');
+      expect(plate()).toHaveTextContent('Pressure ridge, Open water / lead, Ridge crossing');
+    });
+
+    it('its plate goes when what it’s of comes off the map', () => {
+      const { redraw } = crowded();
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
+      expect(plate()).toBeInTheDocument();
+      redraw({ hazards: [hazard({ id: 'far', lng: 8 })] });
+      expect(plate()).toBeNull();
     });
 
     it('its plate goes with the press that takes the map in, and isn’t put back where it stops', () => {

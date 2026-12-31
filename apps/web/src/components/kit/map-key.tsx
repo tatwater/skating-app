@@ -42,6 +42,9 @@ type MapKeyKind =
  */
 const MAP_FOOT_ROOM = 'has-[[data-slot=map-key]]:[--map-foot-room:1.875rem]';
 
+/** The same height as a number (`h-7.5`), for what is drawn on the map and has to keep off its foot. */
+const MAP_KEY_PX = 30;
+
 /** A line's glyph, as the GL layer draws it: the track's ice, solid or dashed. */
 function LineGlyph({ dashed }: { dashed: boolean }) {
   return (
@@ -171,4 +174,4 @@ function MapKey({ kinds, className }: { kinds: readonly MapKeyKind[]; className?
   );
 }
 
-export { MAP_FOOT_ROOM, MAP_KEY_ORDER, MapKey, type MapKeyKind };
+export { MAP_FOOT_ROOM, MAP_KEY_ORDER, MAP_KEY_PX, MapKey, type MapKeyKind };

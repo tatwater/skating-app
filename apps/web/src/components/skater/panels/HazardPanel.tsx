@@ -246,6 +246,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         placeLine: place,
         bbox: hazard.bbox,
         ...(hazard.geometry ? { shape: hazard as unknown as HazardShape } : {}),
+        clippedFootprint: hazard.clippedFootprint,
       },
     ],
     {},

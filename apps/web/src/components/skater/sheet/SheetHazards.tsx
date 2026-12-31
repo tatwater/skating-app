@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useMemo } from 'react';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
+import { useHeldRead } from '@/lib/useHeldRead';
 import {
   onTheMap,
   type ReportHazard,
@@ -21,42 +22,55 @@ import { tellSheetHazards } from './tellSheetHazards';
 import type { SheetBody } from './useSheetBody';
 
 /**
+ * The hazards this report has put on the map, and whether that's known yet: they're listed over the rows that
+ * answer in one press, so those wait for them. Kept while one more is asked about with them.
+ */
+export function useReportHazards(report: SheetReport, editing: boolean) {
+  const mode = useSheet()?.mode;
+  const drawn = report.sheet.scalars.hazardIds;
+  const filing = editing && mode?.kind === 'edit';
+  const filed = useQuery(
+    api.hazards.listForReport,
+    useSignedInArgs(filing ? { reportId: mode.reportId } : 'skip'),
+  );
+  const none = editing || drawn.length === 0;
+  const own = useHeldRead(
+    useQuery(api.hazards.listOwn, none ? 'skip' : { hazardIds: drawn }),
+    none,
+  );
+  return {
+    hazards: (editing ? filed : own?.hazards) ?? [],
+    takenBack: own?.takenBack,
+    loading: editing ? filing && filed === undefined : !none && own === undefined,
+  };
+}
+
+/**
  * The hazards this report has put on the map: each went up when it was posted from the form, so each is
  * listed here with the way to take it back, before the report is posted and while it's being edited.
  */
 export function SheetHazards({
-  report,
+  own: { hazards, takenBack },
   body,
   editing,
   setReport,
 }: {
-  report: SheetReport;
+  own: ReturnType<typeof useReportHazards>;
   body: SheetBody | null;
   editing: boolean;
   setReport: SectionProps['setReport'];
 }) {
-  const mode = useSheet()?.mode;
   const { look } = useConsoleMode();
   const units = useUnits();
   const lake = useMemo(() => tellSheetHazards(body, units), [body, units]);
-  const drawn = report.sheet.scalars.hazardIds;
-  const filed = useQuery(
-    api.hazards.listForReport,
-    useSignedInArgs(editing && mode?.kind === 'edit' ? { reportId: mode.reportId } : 'skip'),
-  );
-  const own = useQuery(
-    api.hazards.listOwn,
-    editing || drawn.length === 0 ? 'skip' : { hazardIds: drawn },
-  );
   // One taken back from its own page, or another device: the draft let go of nothing then.
-  const takenBack = own?.takenBack;
   useEffect(() => {
     if (takenBack !== undefined && takenBack.length > 0)
       setReport((r) => letGoOf(r, takenBack), { quiet: true });
   }, [takenBack, setReport]);
   return (
     <SheetHazardsView
-      hazards={(editing ? filed : own?.hazards) ?? []}
+      hazards={hazards}
       editing={editing}
       now={Date.now()}
       place={body}

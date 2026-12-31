@@ -48,7 +48,11 @@ function Asked({ questions }: { questions: SameHazardQuestion[] }) {
         questions={questions}
         before={new Set(questions.map((q) => q.sighting))}
         answers={answers}
-        onAnswer={(sighting, id) => setAnswers((was) => ({ ...was, [sighting]: id }))}
+        onAnswer={(sighting, id) =>
+          setAnswers(({ [sighting]: _, ...was }) =>
+            id === undefined ? was : { ...was, [sighting]: id },
+          )
+        }
         now={NOW}
         onLook={onLook}
       />
@@ -75,6 +79,11 @@ export const One: Story = {
     const { height } = (first as HTMLElement).getBoundingClientRect();
     await userEvent.click(q.getByRole('button', { name: SAME_HAZARD_WORDS.yes }));
     await expect(q.getByText(SAME_HAZARD_WORDS.same)).toBeVisible();
+    await expect(no.getBoundingClientRect().top).toBe(top);
+    await expect((first as HTMLElement).getBoundingClientRect().height).toBe(height);
+    // And taken back by the same press, with nothing moved again.
+    await userEvent.click(q.getByRole('button', { name: SAME_HAZARD_WORDS.yes }));
+    await expect(q.getByText(SAME_HAZARD_WORDS.unanswered)).toBeVisible();
     await expect(no.getBoundingClientRect().top).toBe(top);
     await expect((first as HTMLElement).getBoundingClientRect().height).toBe(height);
     await userEvent.click(q.getByRole('button', { name: /See on map/ }));

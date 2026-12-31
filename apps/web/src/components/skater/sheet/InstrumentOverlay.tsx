@@ -12,15 +12,18 @@ import {
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import { useEffect, useId, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { MAP_KEY_PX } from '../../kit/map-key';
 import { HazardMark, LotMark, MARK_BOX, PhotoMark, PutInMark } from '../../kit/map-marks';
 import { placeHazards, worstTone } from '../map/hazardCrowds';
 import { FINGER_ROOM } from '../map/MapMarksLayer';
 import type { ConsoleMode } from './ConsoleMode';
 import {
+  type InstrumentInput,
   type InstrumentMark,
   type InstrumentMarksInput,
   type InstrumentPin,
   type InstrumentSpot,
+  instrumentKeyKinds,
   instrumentMarks,
   pointedPinId,
 } from './instrumentFeatures';
@@ -52,22 +55,22 @@ const ZOOM_COLUMN_PX = 56 + 11;
 
 /**
  * How far from its middle a frame this wide lets the lake reach: on a phone the northeast letters would
- * otherwise come out under the zoom buttons. `headRoom` is what lies over the frame's top, px.
+ * otherwise come out under the zoom buttons. `headRoom` is what lies over the frame's top, px; the map's
+ * key lies along its foot, and the south letter would print on it.
  */
 export const ringReachPx = (
   { width, height }: Pick<Projection, 'width' | 'height'>,
   headRoom = 0,
 ): number =>
   Math.min(
-    Math.min(width, height - headRoom) / 2 - RING_ROOM_PX,
+    Math.min(width, height - headRoom - MAP_KEY_PX) / 2 - RING_ROOM_PX,
     (width / 2 - ZOOM_COLUMN_PX) * Math.SQRT2 - RING_LABEL_PX,
   );
 
 /**
  * The camera that puts the lake inside the ring (5.13): centered on its origin, zoomed so its
  * farthest shore sits `ringReachPx` from the middle — the board draws the lake
- * smaller in the where mode for exactly this. Under something along the frame's top it's centered in
- * what's left. `null` when there is nothing to frame.
+ * smaller in the where mode for exactly this. It's centered in what the frame's top and the key leave. `null` when there is nothing to frame.
  */
 export function ringCamera(
   projection: Projection,
@@ -79,10 +82,10 @@ export function ringCamera(
   const target = ringReachPx(projection, headRoom);
   if (!(far > 0) || !(target > 0)) return null;
   const closer = Math.log2(target / far);
-  if (headRoom === 0) return { center: silhouette.origin, zoom: zoom + closer };
-  // Half the room, as it measures on this camera: the one it's for is `target / far` closer in.
+  // Half of what one end takes more than the other, as it measures on this camera: the one it's for is
+  // `target / far` closer in.
   const [x, y] = projection.toXY([silhouette.origin.lng, silhouette.origin.lat]);
-  const [lng, lat] = projection.fromXY([x, y - (headRoom / 2) * (far / target)]);
+  const [lng, lat] = projection.fromXY([x, y - ((headRoom - MAP_KEY_PX) / 2) * (far / target)]);
   return { center: { lng, lat }, zoom: zoom + closer };
 }
 
@@ -214,7 +217,7 @@ export function InstrumentOverlay({
   /** How far out *near shore* goes on this lake (`SectorFrame`). */
   nearShoreM?: number;
   /** The launches and lots (and the chosen one), the hazards, the placed photos, the hand-set point. */
-  marks: InstrumentMarksInput;
+  marks: InstrumentMarksInput & Pick<InstrumentInput, 'track'>;
   draft?: FeatureCollection | null;
   /** The pin a chip beside the map is pointing at (`ConsoleMode`'s `highlightPinId`). */
   highlightPinId?: string | null;
@@ -272,6 +275,7 @@ export function InstrumentOverlay({
               nearShoreM={nearShoreM}
               where={where.where}
               clipId={clipId}
+              keyed={instrumentKeyKinds(marks).length > 0}
               onSector={(sector) =>
                 where.onChange(
                   patchPart(where.where, where.where?.sector === sector ? undefined : sector),
@@ -434,6 +438,7 @@ function WhereLayer({
   nearShoreM = 0,
   where,
   clipId,
+  keyed,
   onSector,
 }: {
   projection: Projection;
@@ -441,6 +446,8 @@ function WhereLayer({
   nearShoreM: number | undefined;
   where: Where | undefined;
   clipId: string;
+  /** The map has its key along its foot. */
+  keyed: boolean;
   onSector: (sector: NonNullable<Where['sector']>) => void;
 }) {
   const ring = instrumentRing(projection, silhouette);
@@ -452,8 +459,15 @@ function WhereLayer({
   const wash = sector && !inBay ? sectorHighlightPath(silhouette, sector, projection) : null;
   const axis = inBay ? undefined : lakeAxis(silhouette);
   return (
-    <g data-slot="instrument-where">
+    // Never over the map's key, wherever the map has been moved to: not to be read there, nor pressed.
+    <g data-slot="instrument-where" clipPath={`url(#${clipId}-key)`}>
       <defs>
+        <clipPath id={`${clipId}-key`}>
+          <rect
+            width={projection.width}
+            height={Math.max(0, projection.height - (keyed ? MAP_KEY_PX : 0))}
+          />
+        </clipPath>
         <clipPath id={clipId}>
           <path d={outline} clipRule="evenodd" />
         </clipPath>

@@ -712,7 +712,7 @@ describe('InstrumentOverlay', () => {
 });
 
 describe('the where mode frames the lake inside the ring', () => {
-  it('centers on the origin and zooms the farthest shore inside the ring, then puts the camera back', () => {
+  it('centers over the key and zooms the farthest shore inside the ring, then puts the camera back', () => {
     const jumpTo = vi.fn();
     const map = { ...overlayMap(), getZoom: () => 12, jumpTo };
     const { unmount } = render(
@@ -723,9 +723,16 @@ describe('the where mode frames the lake inside the ring', () => {
         marks={NO_MARKS}
       />,
     );
-    const camera = jumpTo.mock.calls[0]?.[0] as { center: unknown; zoom: number };
-    expect(camera.center).toEqual(SILHOUETTE.origin);
-    // The farthest corner sits ~70 px out; the ring's room is 200 − 48 px: zoom in a little.
+    const camera = jumpTo.mock.calls[0]?.[0] as {
+      center: { lng: number; lat: number };
+      zoom: number;
+    };
+    // On its origin, and up by half of the key's 30 px, which lies along the foot.
+    expect(camera.center.lng).toBeCloseTo(SILHOUETTE.origin.lng, 9);
+    expect(
+      (camera.center.lat - SILHOUETTE.origin.lat) * 1000 * 2 ** (camera.zoom - 12),
+    ).toBeCloseTo(-15, 6);
+    // The farthest corner sits ~70 px out; the ring's room is 200 − 15 − 48 px: zoom in a little.
     expect(camera.zoom).toBeGreaterThan(12);
     unmount();
     expect(jumpTo).toHaveBeenLastCalledWith({ center: { lng: -72.7, lat: 43.8 }, zoom: 12 });
@@ -801,11 +808,12 @@ describe('the where mode frames the lake inside the ring', () => {
         headRoom={200}
       />,
     );
-    // 400 px less the 200 leaves the ring 52, for a lake that reaches 71.
-    expect(camera.zoom).toBeCloseTo(12 + Math.log2(52 / Math.hypot(50, 50)), 6);
+    // 400 px less the 200 and the key's 30 leaves the ring 37, for a lake that reaches 71.
+    expect(camera.zoom).toBeCloseTo(12 + Math.log2(37 / Math.hypot(50, 50)), 6);
     expect(floor).toBe(camera.zoom);
-    // The middle of the pane is up the lake, so the lake is 100 px down it once it's that size.
-    expect((camera.center.lat - 43.8) * 1000 * 2 ** (camera.zoom - 12)).toBeCloseTo(100, 6);
+    // The middle of the pane is up the lake, so the lake is 85 px down it once it's that size: 100 for
+    // what lies over the top, 15 back for the key.
+    expect((camera.center.lat - 43.8) * 1000 * 2 ** (camera.zoom - 12)).toBeCloseTo(85, 6);
     unmount();
     expect(camera).toEqual({ center: { lng: -72.7, lat: 43.8 }, zoom: 12 });
     expect(floor).toBe(11.9);
@@ -834,11 +842,32 @@ describe('the where mode frames the lake inside the ring', () => {
     expect(frameRing(overlayMap(), SILHOUETTE)).toBeNull();
   });
 
+  it('leaves the map’s key its place along the foot, where there is a key', () => {
+    const ringOver = (marks: typeof NO_MARKS) => {
+      const { container, unmount } = render(
+        <InstrumentOverlay
+          map={{ ...overlayMap(), getZoom: () => 12, jumpTo: vi.fn() }}
+          mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+          silhouette={SILHOUETTE}
+          marks={marks}
+        />,
+      );
+      const height = container.querySelector('clipPath rect')?.getAttribute('height');
+      unmount();
+      return Number(height);
+    };
+    const { height } = mapProjection(overlayMap());
+    expect(ringOver(NO_MARKS)).toBe(height);
+    const pin = { id: 'a', coord: { lat: 43.8, lng: -72.7 }, name: 'A', kind: 'putIn' as const };
+    expect(ringOver({ ...NO_MARKS, pins: [pin] } as typeof NO_MARKS)).toBe(height - 30);
+  });
+
   it('stops short of the frame’s edge by the ring, and on a phone by the zoom buttons too', () => {
-    expect(ringReachPx({ width: 900, height: 700 })).toBe(302);
-    expect(ringReachPx({ width: 844, height: 390 })).toBe(147);
+    // Half of what the key's 30 px leave, less the ring's own 48.
+    expect(ringReachPx({ width: 900, height: 700 })).toBe(287);
+    expect(ringReachPx({ width: 844, height: 390 })).toBe(132);
     // What lies over its top is no room for the ring.
-    expect(ringReachPx({ width: 844, height: 390 }, 60)).toBe(117);
+    expect(ringReachPx({ width: 844, height: 390 }, 60)).toBe(102);
     for (const width of [320, 360, 390]) {
       const lettersOut = ringReachPx({ width, height: 520 }) + 38;
       // The northeast pair's outer edge, against the column's inner one.

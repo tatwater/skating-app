@@ -49,7 +49,7 @@ import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
-import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
+import { COVERED_FOOT, fitPaddingFor, middleOver, useMapCover } from './mapCover';
 import {
   hitProperty,
   isUnlistedWater,
@@ -222,7 +222,35 @@ export default function SkaterMapCanvas() {
     spread: boolean;
   } | null>(null);
   const marksRef = useLatest(data.hazardMarks);
+  // The list that was open as this press began: it puts the list away itself, before anything hears of a click.
+  const choiceRef = useLatest(choice);
+  const openAtPress = useRef<typeof choice>(null);
+  useEffect(() => {
+    const began = (e: Event) => {
+      // A key that presses nothing has no press to remember it for: Escape has put the list away for good.
+      const presses = !(e instanceof KeyboardEvent) || e.key === 'Enter' || e.key === ' ';
+      openAtPress.current = presses ? choiceRef.current : null;
+    };
+    // Over once everything has heard of it: a screen reader's press has nothing before its click to begin it.
+    const over = () => {
+      openAtPress.current = null;
+    };
+    for (const event of ['pointerdown', 'keydown'] as const)
+      document.addEventListener(event, began, true);
+    document.addEventListener('click', over);
+    return () => {
+      for (const event of ['pointerdown', 'keydown'] as const)
+        document.removeEventListener(event, began, true);
+      document.removeEventListener('click', over);
+    };
+  }, [choiceRef]);
   function chooseHazard(ids: readonly string[], at: { x: number; y: number }, spread = false) {
+    // Pressed again, a number puts its own list away, as anything else that opens a list does.
+    const was = openAtPress.current?.ids;
+    openAtPress.current = null;
+    // Another number may share a hazard with it, where three lie over each other in pairs.
+    if (was !== undefined && was.length === ids.length && was.every((id) => ids.includes(id)))
+      return setChoice(null);
     const map = liveMap();
     const marks = marksRef.current.filter((mark) => ids.includes(mark.id));
     // Not together, or on several lakes, they're places to go to: closer in, each has its own mark.
@@ -848,8 +876,8 @@ export default function SkaterMapCanvas() {
         <div ref={dockRef}>
           <MapDockControls
             controls={dock}
-            onZoomIn={() => mapRef.current && stepZoom(mapRef.current, 1)}
-            onZoomOut={() => mapRef.current && stepZoom(mapRef.current, -1)}
+            onZoomIn={() => mapRef.current && stepZoom(mapRef.current, 1, middleOver(cover))}
+            onZoomOut={() => mapRef.current && stepZoom(mapRef.current, -1, middleOver(cover))}
             atMaxZoom={zoomBounds.atMax}
             atMinZoom={zoomBounds.atMin}
             onLocate={locate}

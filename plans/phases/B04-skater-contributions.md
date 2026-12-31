@@ -623,10 +623,16 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   (D614). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **zooming out with −** on the full-screen map of a phone's sheet can leave the
   lake under the map's key or the sheet's edge, and **the hour's weather** takes its height from the map beside it at a
-  desk. *Not yet planned.*
+  desk. *Fixed 2026-12-31 (B03 §8.32).*
 - **2026-12-31 · left by** the same build — **a bent stretch of shore** can't always be read back from its outline (1 in 4 of
   those 60 m deep), and one that can't still says "An area about 900 ft across" (D616). Storing the shore's two ends when
   one is drawn would settle it, for new ones. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.32 — **the phone app's report** says how far off a hazard was in meters
+  whatever the skater picked ("18 m off"), doesn't offer the rest of a lake's hazards or say its list's order (D618), and
+  hasn't been read for what can push those rows as something comes in (D617). Core has the list and its words
+  (`offeredHazards`, `theRestWords`, `offeredOrderWords`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a hazard moved and then taken back** leaves its report saying only "part of the
+  lake" (D615). *Waits on what it should say.*
 
 ---
 

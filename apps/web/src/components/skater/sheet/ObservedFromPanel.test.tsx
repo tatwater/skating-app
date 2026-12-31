@@ -219,7 +219,7 @@ describe('is that the one you mean?', () => {
   } as unknown as SheetBody;
   const asks = (...rows: { sighting: string; hazardId: string }[]) =>
     fakes.queries.set('sightingMatches:toAskAbout', rows);
-  const chip = (name: string) => screen.getByRole('button', { name });
+  const chip = (name: string | RegExp) => screen.getByRole('button', { name });
 
   it('says which one it is and when it was reported, and what no answer does', () => {
     asks({ sighting: KEY, hazardId: 'h1' });
@@ -289,13 +289,31 @@ describe('is that the one you mean?', () => {
     });
     fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
     asks({ sighting: KEY, hazardId: 'h2' });
-    fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
+    fireEvent.click(chip(/Skim ice/));
     expect(chip(SAME_HAZARD_WORDS.yes)).toHaveAttribute('aria-pressed', 'true');
     expect(toReportInput(get().sheet).sameAs).toEqual([{ sighting: KEY, hazardId: 'h1' }]);
     // A different one, then, and the closer is the one to ask about.
     fireEvent.click(chip(SAME_HAZARD_WORDS.no));
     fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
     expect(toReportInput(get().sheet).sameAs).toEqual([{ sighting: KEY, hazardId: 'h2' }]);
+  });
+
+  it('either answer is taken back by the press that gave it, and says so', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    const get = renderPanel([seen()], { body });
+    for (const [answer, says] of [
+      [SAME_HAZARD_WORDS.yes, SAME_HAZARD_WORDS.same],
+      [SAME_HAZARD_WORDS.no, SAME_HAZARD_WORDS.different],
+    ] as const) {
+      fireEvent.click(chip(answer));
+      expect(chip(answer)).toHaveAttribute('aria-pressed', 'true');
+      expect(says).toContain('Press it again to take it back.');
+      const shown = [...document.querySelectorAll('[aria-hidden="false"]')];
+      expect(shown.some((node) => node.textContent === says)).toBe(true);
+      fireEvent.click(chip(answer));
+      expect(chip(answer)).toHaveAttribute('aria-pressed', 'false');
+      expect(toReportInput(get().sheet)).not.toHaveProperty('sameAs');
+    }
   });
 
   it('waits for the lake’s own list to have the hazard, to say what it is', () => {

@@ -98,6 +98,28 @@ beforeEach(() => {
 });
 
 describe('useSheetBody', () => {
+  it('is loading until its bays, launches, landmarks and hazards are all in, and no longer than that', () => {
+    const loading = () => renderHook(() => useSheetBody('b1')).result.current?.loading;
+    answerAll();
+    fakes.queries.set('reports:recentCardsForBodies', undefined);
+    expect(loading()).toBeUndefined();
+    for (const name of [
+      'waterBodies:get',
+      'subAreas:listForBody',
+      'accessPoints:accessForBody',
+      'landmarks:listForBody',
+      'hazards:listForBody',
+    ]) {
+      const had = fakes.queries.get(name);
+      fakes.queries.set(name, undefined);
+      expect(loading()).toBe(true);
+      fakes.queries.set(name, had);
+    }
+    // No such lake: there is nothing on its way.
+    fakes.queries.set('waterBodies:get', null);
+    expect(loading()).toBeUndefined();
+  });
+
   it('is null for a sheet with no lake yet, and asks nothing', () => {
     const { result } = renderHook(() => useSheetBody(undefined));
     expect(result.current).toBeNull();
