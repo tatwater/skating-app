@@ -148,6 +148,7 @@ const {
   pmtilesProtocol,
   replacePmtilesArchive,
   useMapCanvas,
+  mapErrorLine,
 } = await import('./mapCanvas');
 const { FoldedAttributionControl } = await import('./mapAttribution');
 const { buildMapStyle } = await import('./waterMap');
@@ -375,8 +376,8 @@ describe('useMapCanvas', () => {
     const error = new Error('Failed to fetch');
     map.handlers.get('error')?.({ type: 'error', error });
     expect(map.repaints).toBe(1);
-    // Listening takes MapLibre's own logging away, so the shell logs it as MapLibre would.
-    expect(logged).toHaveBeenCalledWith(error);
+    // Listening takes MapLibre's own logging away, so the shell logs it, with its words pulled out.
+    expect(logged).toHaveBeenCalledWith('Map error: Failed to fetch', error);
     // Once loaded the frames are MapLibre's own business again.
     map.load();
     map.handlers.get('error')?.({ type: 'error', error });
@@ -790,5 +791,20 @@ describe('the shared pmtiles protocol', () => {
     await tileAt(contourSource);
     expect(served.headerReads(BASEMAP)).toBe(1);
     expect(served.headerReads(BATHYMETRY)).toBe(1);
+  });
+});
+
+describe('mapErrorLine', () => {
+  it('says what a worker’s error says, which the console writes as a bare "Error"', () => {
+    // How MapLibre rebuilds an error that came out of its worker: no class of its own, and no trace.
+    const fromWorker = Object.assign(Object.create(Error.prototype), { message: 'Bad tile' });
+    expect(mapErrorLine({ error: fromWorker, sourceId: 'region' })).toBe(
+      'Map error (region): Bad tile',
+    );
+  });
+
+  it('names the kind when there are no words, and says so when there is neither', () => {
+    expect(mapErrorLine({ error: new RangeError() })).toBe('Map error: RangeError');
+    expect(mapErrorLine({ error: undefined })).toBe('Map error: no reason given');
   });
 });
