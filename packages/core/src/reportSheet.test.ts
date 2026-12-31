@@ -368,7 +368,7 @@ describe('applyExtraction (D188, D196)', () => {
     ]);
     // The section is filled by the extraction, untouched though it is.
     expect(sectionFilled(s, 'observedFrom')).toBe(true);
-    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('Shore');
+    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore');
     expect(sectionFilled(emptySheet(OPENED, 'wb1'), 'observedFrom')).toBe(false);
   });
 
@@ -735,13 +735,13 @@ describe('sections', () => {
     ]);
     expect(sectionSummary(s, 'howWasIt', TZ)).toBe('Great · Not for beginners');
     // A sighting says what the card and the detail say (`describeSighting`), not the raw key.
-    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('Shore · Still open');
+    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore · Still open');
     expect(sectionSummary(s, 'endTime', TZ)).toBe('about 4:12 PM');
     expect(sectionSummary(s, 'iceAndSurface', TZ)).toBe(
       'Black ice, patches north end · Glass, middle',
     );
     expect(sectionSummary(s, 'snow', TZ)).toBe(
-      'Snow: lanes · didnt matter · drifts avoidable · plowed path',
+      "Snow: lanes through it · didn't matter · drifts avoidable · plowed path",
     );
     expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
     expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 answered');

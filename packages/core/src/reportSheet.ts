@@ -37,7 +37,7 @@
  * only asks it.
  */
 
-import { type AccessConditionReason, isAccessCondition } from './accessAlert';
+import { ACCESS_REASON_LABELS, type AccessConditionReason, isAccessCondition } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import { type HazardVerdict, saysStillPresent } from './hazardLifecycle';
@@ -61,7 +61,14 @@ import {
   sightingsOf,
   toLocatedChip,
 } from './reportFields';
-import { humanizeEnum } from './reportView';
+import {
+  OBSERVED_FROM_LABELS,
+  SKATE_QUALITY_LABELS,
+  SNOW_COVERAGE_LABELS,
+  SUITABILITY_LABELS,
+  snowDriftWords,
+  snowImpedimentWords,
+} from './reportView';
 import { sightingKey } from './sightingHazards';
 import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
@@ -1331,14 +1338,16 @@ export function sectionSummary(
     case 'howWasIt': {
       const [q] = selectedValues(state, 'quality');
       const suit = sheetAudience(state);
-      return [q && humanizeEnum(q), suit && humanizeEnum(suit)].filter(Boolean).join(' · ');
+      return [q && SKATE_QUALITY_LABELS[q], suit && SUITABILITY_LABELS[suit]]
+        .filter(Boolean)
+        .join(' · ');
     }
     case 'observedFrom': {
       const [from] = selectedValues(state, 'observedFrom');
       const seen = selectedValues(state, 'sightings').map((chip) =>
         describeSighting(chip, undefined, axisDeg),
       );
-      return [from && humanizeEnum(from), ...seen].filter(Boolean).join(' · ');
+      return [from && OBSERVED_FROM_LABELS[from], ...seen].filter(Boolean).join(' · ');
     }
     case 'endTime': {
       const [t] = selectedValues(state, 'endTime');
@@ -1353,9 +1362,9 @@ export function sectionSummary(
       const [i] = selectedValues(state, 'snowImpediment');
       const [d] = selectedValues(state, 'snowDrifts');
       return [
-        c && `Snow: ${humanizeEnum(c).toLowerCase()}`,
-        i && humanizeEnum(i).toLowerCase(),
-        d && d !== 'none' && `drifts ${humanizeEnum(d).toLowerCase()}`,
+        c && `Snow: ${SNOW_COVERAGE_LABELS[c].toLowerCase()}`,
+        i && snowImpedimentWords(i),
+        d && snowDriftWords(d),
         s.plowedPath && 'plowed path',
       ]
         .filter(Boolean)
@@ -1378,7 +1387,7 @@ export function sectionSummary(
       return [
         s.putInId !== undefined && 'Put-in chosen',
         s.parkingAreaId !== undefined && 'Parking chosen',
-        ...selectedValues(state, 'accessConditions').map(humanizeEnum),
+        ...selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c]),
       ]
         .filter(Boolean)
         .join(' · ');

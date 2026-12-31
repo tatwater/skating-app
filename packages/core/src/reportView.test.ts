@@ -221,7 +221,7 @@ describe('describeSnow (D194, one line for the sheet and the detail)', () => {
         depthCm: 2.54,
         plowedPath: true,
       }),
-    ).toBe('Lanes · slowed me · drifts avoidable · 1″ · plowed path');
+    ).toBe('Lanes through it · slowed me · drifts avoidable · ~1″ · plowed path');
   });
   it('a dusting is a dusting, "no drifts" is not news, and nothing is null', () => {
     expect(describeSnow({ depthCm: 0.5 })).toBe('a dusting');

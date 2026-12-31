@@ -6,7 +6,8 @@
  *
  * The community ice/surface vocabulary (D23) is coded as `snake_case` enums in `./types`;
  * `humanizeEnum` renders them ("black_ice" → "Black ice") so a vocab change never desyncs a label
- * map.
+ * map. Everything else a report holds has its words in a table: "didnt_matter" and "dont_go" come out
+ * of it misspelled (`reportWords.test.ts` holds the two apart).
  */
 
 import { SNOW_DUSTING_CM, type Snow } from './reportFields';
@@ -18,6 +19,9 @@ import type {
   Sighting,
   SkateQuality,
   SkyCondition,
+  SnowCoverage,
+  SnowDrift,
+  SnowImpediment,
   Suitability,
   ThicknessMethod,
 } from './types';
@@ -83,23 +87,48 @@ export function formatThicknessReading(
   return `${parts.join(', ')}${method}${held}`;
 }
 
+/** What the snow answers say, on their chips and on the report (D194). */
+export const SNOW_COVERAGE_LABELS: Record<SnowCoverage, string> = {
+  none: 'None',
+  patches: 'Patches',
+  lanes: 'Lanes through it',
+  mostly: 'Mostly',
+  everywhere: 'Everywhere',
+};
+export const SNOW_IMPEDIMENT_LABELS: Record<SnowImpediment, string> = {
+  didnt_matter: "Didn't matter",
+  slowed_me: 'Slowed me',
+  avoided_areas: 'Avoided areas',
+};
+export const SNOW_DRIFT_LABELS: Record<SnowDrift, string> = {
+  none: 'No drifts',
+  avoidable: 'Avoidable',
+  everywhere: 'Everywhere',
+};
+
+/** "didn't matter", "drifts everywhere": how much it got in the way and its drifts, inside a line. */
+export const snowImpedimentWords = (impediment: SnowImpediment): string =>
+  SNOW_IMPEDIMENT_LABELS[impediment].toLowerCase();
+export const snowDriftWords = (drifts: SnowDrift): string | null =>
+  drifts === 'none' ? null : `drifts ${SNOW_DRIFT_LABELS[drifts].toLowerCase()}`;
+
 /**
  * Snow in a line (D194): the coverage, how much it got in the way, the drifts when there were any,
- * a depth when one was given, a plowed path when there is one. The sheet's own summary and the
+ * a depth when one was given, about as it was eyed, a plowed path when there is one. The sheet's own summary and the
  * detail's snow row both read from this so they cannot say it two ways. `null` when the object
  * carries nothing a reader can use.
  */
 export function describeSnow(snow: Snow, units: Units = 'us'): string | null {
   const parts = [
-    snow.coverage && humanizeEnum(snow.coverage),
-    snow.impediment && humanizeEnum(snow.impediment).toLowerCase(),
-    snow.drifts && snow.drifts !== 'none' && `drifts ${humanizeEnum(snow.drifts).toLowerCase()}`,
+    snow.coverage && SNOW_COVERAGE_LABELS[snow.coverage],
+    snow.impediment && snowImpedimentWords(snow.impediment),
+    snow.drifts && snowDriftWords(snow.drifts),
     // Zero is "no snow" (a pre-A10 report whose author typed 0), not a dusting — only a depth
     // under the dusting mark that is actually *some* snow reads as one.
     snow.depthCm !== undefined &&
       (snow.depthCm > 0 && snow.depthCm <= SNOW_DUSTING_CM
         ? 'a dusting'
-        : formatSnow(snow.depthCm, units, 'eyed')),
+        : `${snow.depthCm > 0 ? '~' : ''}${formatSnow(snow.depthCm, units, 'eyed')}`),
     snow.plowedPath && 'plowed path',
   ].filter((x): x is string => typeof x === 'string' && x.length > 0);
   return parts.length > 0 ? parts.join(' · ') : null;
