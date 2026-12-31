@@ -571,10 +571,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   three or more towns now reads "Oxford County, ME", but the search reads towns and states and not counties (the
   library row's `placeText`, `rankLakes`). "long pond kennebec" narrows nothing; "long pond oxford" shows a pond in the
   town of Oxford and leaves out one whose row reads "Oxford County, ME", and many of Maine's counties share a name with
-  a town. *Not yet planned*: the library rows would carry each lake's counties (a widen and a rebuild) and the ranking
-  would read them.
+  a town. *Built 2026-12-31 (D574, B03 §8.24)*: typed beside a name, with a text and an index of its own on the
+  library rows, and a town of the name first.
 - **2026-12-30 · found by** the same review — **the report sheet's search says no size**, so two lakes of one name in
-  one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Not yet planned.*
+  one town, or in one census unit, read alike in the box where picking the wrong one matters most. *Built 2026-12-31
+  (D573's amendment, B03 §8.24).*
 - **2026-12-31 · the founder's idea** — **on the phone, a hazard could start with a photo** rather than with its kind:
   take a picture on the ice, send it, and fill in the rest later, somewhere warm. The web keeps starting with the kind. To
   settle when it's planned: what shows on the map before anyone has said what it is. The photo's place and time are known,
@@ -590,6 +591,15 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   together near the map's edge. *Not yet planned.*
 - **2026-12-31 · left by** the build of B03 §8.27 — **the phone app's lake page** doesn't show a report's title on its card
   (D607). The server sends it (`postTitle`). Deleting a report there goes to the lake's page without saying it's deleted.
+  *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a county typed reaches past a name's namesakes for active lakes only** (D574).
+  A dormant lake is told by its county among the rows the search reads by name, and where more than those share its name
+  it may not be one of them. A town typed has no such limit (D605). *Not yet planned.*
+- **2026-12-31 · found by** the founder, reading the search rows' places — **the town a row leads with is the one
+  holding the most shore**, which is the lake's belonging and not always how it is looked for: the town people think
+  of first may be a bigger one that touches a corner. Typing any town the lake touches finds it either way; this is
+  about which name the row shows. Ordering by how well known a town is needs a population for each town, and none is
+  loaded (the Census publishes one with the boundaries already used). The founder is fine with shore order for now.
   *Not yet planned.*
 
 ---

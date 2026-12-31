@@ -303,6 +303,20 @@ export function bodyPlaceText(
   return [name, ...aliases, ...towns, ...typedStateNames(states)].join(' ');
 }
 
+/**
+ * What a lake is found by when its county was typed with its name ("Long Pond Kennebec"): its names
+ * and its counties' own names. "County" is left off, since every one of them ends in it.
+ */
+export function bodyCountyText(
+  name: string,
+  aliases: readonly string[],
+  counties: readonly string[],
+): string {
+  return [name, ...aliases, ...counties.map((county) => county.replace(/\s+County$/i, ''))].join(
+    ' ',
+  );
+}
+
 /** Awaiting enrichment: activated, and an enrichment pass hasn't given it elevation, wind or depth. */
 export function awaitingEnrichment(body: Doc<'waterBodies'>): boolean {
   if (body.activatedAt === undefined) return false;
@@ -350,7 +364,9 @@ export async function libraryFieldsFor(
   const areaKeys = unknownLastKeys(area);
   const size = sizeOption(area);
   const depthSource = storedDepthSource(body);
-  const towns = townNamesOf(placesOf(await geoFactsOf(ctx, body._id))) ?? [];
+  const places = placesOf(await geoFactsOf(ctx, body._id));
+  const towns = townNamesOf(places) ?? [];
+  const counties = [...(places?.counties ?? [])];
   return {
     waterBodyId: body._id,
     lane: laneOf(standing),
@@ -361,6 +377,8 @@ export async function libraryFieldsFor(
     searchText: bodyLibrarySearchText(body),
     towns,
     placeText: bodyPlaceText(body.name, aliases, towns, states),
+    counties,
+    ...(counties.length > 0 ? { countyText: bodyCountyText(body.name, aliases, counties) } : {}),
     bodyClass: body.type,
     classKey: waterBodyClassLabel(body.type).toLocaleLowerCase('en-US'),
     states,

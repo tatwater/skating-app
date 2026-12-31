@@ -4,8 +4,9 @@
  * shares with what was typed, and {@link rankLakes} says which of them were meant.
  *
  * What's typed is a name ("Silver Lake"), a name with where it is, either way round ("Silver Lake
- * Barnard", "NH Pleasant Lake"), or a town ("Barnard"). Nobody marks which part is which, so every
- * split of the words is tried against each lake's names, towns and states.
+ * Barnard", "NH Pleasant Lake", "Long Pond Kennebec County"), or a town ("Barnard"). Nobody marks
+ * which part is which, so every split of the words is tried against each lake's names, towns,
+ * counties and states.
  */
 
 import { STATE_NAMES, typedStateNames } from './lakeCaption';
@@ -20,6 +21,16 @@ export interface LakeCandidate<T> {
   readonly towns: readonly string[];
   /** Whether `towns` is the answer. When it isn't, a town that was typed is neither proven nor ruled out. */
   readonly townsKnown: boolean;
+  /**
+   * The counties it's in, as they're stored ("Kennebec County"). A county is a place beside a name
+   * ("Long Pond Kennebec") and never a search of its own: it holds hundreds of lakes.
+   */
+  readonly counties?: readonly string[];
+  /**
+   * False where `counties` isn't the answer, because they aren't on file. Once some lake is found by
+   * a county that was typed, such a lake isn't ruled out by its towns: it may be in that county.
+   */
+  readonly countiesKnown?: boolean;
   readonly areaSqM?: number | undefined;
   /** A dormant lake. */
   readonly inactive?: boolean;
@@ -82,6 +93,8 @@ const WATER_WORDS: ReadonlySet<string> = new Set([
   'bog',
 ]);
 const isWaterWord = (word: string) => WATER_WORDS.has(word);
+/** A water word, whole or still being typed: "po" on its way to "pond". */
+const startsWaterWord = (word: string) => [...WATER_WORDS].some((water) => water.startsWith(word));
 
 const wordsOf = (text: string): string[] =>
   text
@@ -107,6 +120,11 @@ interface Typed {
   readonly text: string;
   readonly words: readonly string[];
   readonly splits: readonly Split[];
+  /**
+   * The states it starts or ends with, typed whole beside something else ({@link statesIn}). None
+   * when a state is all of it: "Maine" alone may as well be the town of that name.
+   */
+  readonly states: readonly string[];
 }
 
 function readTyped(term: string): Typed {
@@ -118,7 +136,22 @@ function readTyped(term: string): Typed {
     splits.push({ named: front, place: back, nameLast: false });
     splits.push({ named: back, place: front, nameLast: true });
   }
-  return { text: term.trim().toLowerCase(), words, splits };
+  const all = words.join(' ');
+  const states = statesIn(words).filter((code) =>
+    typedStateNames([code]).every((state) => state.toLowerCase() !== all),
+  );
+  return { text: term.trim().toLowerCase(), words, splits, states };
+}
+
+/**
+ * Whether a state typed whole is one the lake isn't in. It is that state, and the start of nothing
+ * else: "MA" is not Maine, whose name it starts, nor a town, a county or a name that starts so in
+ * another state.
+ */
+function inAnotherState(states: readonly string[], where: Pick<Where, 'states'>): boolean {
+  return (
+    states.length > 0 && where.states.length > 0 && !states.some((s) => where.states.includes(s))
+  );
 }
 
 /** The states a run of words starts or ends with, typed whole: "NH", "New Hampshire". */
@@ -169,7 +202,45 @@ function partMatch(own: readonly string[], split: Split): 'exact' | 'named' | nu
 }
 
 /** Where a candidate is. */
-type Where = Pick<LakeCandidate<unknown>, 'states' | 'towns' | 'townsKnown'>;
+type Where = Pick<
+  LakeCandidate<unknown>,
+  'states' | 'towns' | 'townsKnown' | 'counties' | 'countiesKnown'
+>;
+
+/** Whether the words typed beside a name (`place`) are where a lake is, and `named` is a name at all. */
+type Placed = (place: readonly string[], named: readonly string[]) => boolean;
+
+/** What every county's name ends in: typed or not, it says nothing about which. */
+const COUNTY_WORD = 'county';
+
+/**
+ * How a lake's place is typed: by its towns and states, and by those or its counties.
+ *
+ * A county is typed by its name, with "county" or its state beside it or not: "Kennebec", "Kennebec
+ * County", "Kennebec ME". At least one word has to start the county's own name, so "Long Pond Co",
+ * on its way to Colchester, isn't every Long Pond that has a county.
+ *
+ * What's beside the county has to be a name. More of the county's own words, "county" or its state
+ * are the county again, and a county alone is no search: "Kennebec ME" would be every lake there
+ * with "me" in its name, and "St Lawrence" every one with "st". Nor is a word for water a name:
+ * "Lincoln Pond" is not the ponds of Lincoln County, and "Grand Lake" is not Lake Champlain for
+ * lying in Grand Isle County. A town's few ponds are listed so; a county's hundreds are not.
+ */
+function placedBy(where: Where): { town: Placed; county: Placed | null; any: Placed } {
+  const state = wordsOf(typedStateNames(where.states).join(' '));
+  const sure = [...wordsOf(where.towns.join(' ')), ...state];
+  const town: Placed = (place) => startsEach(place, sure);
+  const names = wordsOf((where.counties ?? []).join(' ')).filter((w) => w !== COUNTY_WORD);
+  if (names.length === 0) return { town, county: null, any: town };
+  const all = [...sure, ...names, COUNTY_WORD];
+  const itself = [...names, COUNTY_WORD, ...state];
+  const county: Placed = (place, named) =>
+    place.some((t) => names.some((w) => w.startsWith(t))) &&
+    startsEach(place, all) &&
+    !startsEach(named, itself) &&
+    !named.every(startsWaterWord);
+  return { town, county, any: (place, named) => town(place, named) || county(place, named) };
+}
 
 /** A town's words without what tells it from a namesake: "Plattsburgh (city)" is typed "Plattsburgh". */
 const bareTown = (town: string) => wordsOf(town.replace(/[(,].*$/, '')).join(' ');
@@ -188,6 +259,18 @@ function wholePlace(place: readonly string[], where: Where): boolean {
   );
 }
 
+/** Whether a county typed beside a name is one of the lake's, whole: "Oxford", "Oxford County ME". */
+function wholeCounty({ place, named }: Split, where: Where): boolean {
+  const text = ` ${place.join(' ')} `;
+  return (
+    placedBy(where).county?.(place, named) === true &&
+    (where.counties ?? []).some((county) => {
+      const name = wordsOf(county).filter((w) => w !== COUNTY_WORD);
+      return name.length > 0 && text.includes(` ${name.join(' ')} `);
+    })
+  );
+}
+
 /** Whether the words are one of its towns, their state beside them or not: "York" is, "New York" isn't. */
 function isItsTown(words: readonly string[], where: Where): boolean {
   const text = withoutState(words).words.join(' ');
@@ -195,16 +278,20 @@ function isItsTown(words: readonly string[], where: Where): boolean {
 }
 
 /** How closely one name of a lake matches what was typed, alone or with where the lake is. */
-function nameTier(name: string, typed: Typed, where: Where, places: readonly string[]): number {
+function nameTier(name: string, typed: Typed, where: Where, placed: Placed): number {
   const alone = nameMatch(name, typed.text, typed.words);
   if (alone !== null) return TIER[alone];
   const own = wordsOf(name);
   const ownText = own.join(' ');
   let best: number = TIER.guess;
+  // In "Long Pond MA" the state is not Maine's, nor Madison County's; in "Franklin MA" it is not the
+  // start of a name in some Franklin County.
+  const away = inAnotherState(typed.states, where);
   for (const split of typed.splits) {
     const { named, place } = split;
+    const otherState = away || inAnotherState(statesIn(place), where);
     // A single letter is no place yet: "Long P" is a name half typed.
-    if (!place.some((w) => w.length < 2) && startsEach(place, places)) {
+    if (!otherState && !place.some((w) => w.length < 2) && placed(place, named)) {
       const match = nameMatch(ownText, named.join(' '), named);
       if (match !== null) {
         best = Math.min(best, match === 'exact' ? TIER.placedExact : TIER.placed);
@@ -213,9 +300,6 @@ function nameTier(name: string, typed: Typed, where: Where, places: readonly str
     }
     const part = partMatch(own, split);
     if (part === null) continue;
-    const states = statesIn(place);
-    const otherState =
-      states.length > 0 && where.states.length > 0 && !states.some((s) => where.states.includes(s));
     const ruledOut = where.townsKnown || otherState;
     const [whole, some] = ruledOut
       ? [TIER.elsewhereExact, TIER.elsewhere]
@@ -227,6 +311,8 @@ function nameTier(name: string, typed: Typed, where: Where, places: readonly str
 
 /** Whether what was typed is a town of the lake's, its state beside it or not, and typed whole. */
 function townMatch(typed: Typed, where: Where): 'whole' | 'part' | null {
+  // "Winthrop MA" is not Winthrop, Maine, though "ma" starts its state's name.
+  if (inAnotherState(typed.states, where)) return null;
   const state = wordsOf(typedStateNames(where.states).join(' '));
   // A state alone is most of the corpus, and says nothing about which lake.
   if (startsEach(typed.words, state) && !isItsTown(typed.words, where)) return null;
@@ -240,26 +326,44 @@ function townMatch(typed: Typed, where: Where): 'whole' | 'part' | null {
   return whole ? 'whole' : 'part';
 }
 
-function tierOf(candidate: LakeCandidate<unknown>, typed: Typed): number {
-  const places = wordsOf([...candidate.towns, ...typedStateNames(candidate.states)].join(' '));
-  const byName = Math.min(
-    ...candidate.names.map((name) => nameTier(name, typed, candidate, places)),
-  );
-  if (byName === TIER.exact) return byName;
+/**
+ * A candidate's tier, with two things about its county.
+ *
+ * - `inCounty`: the place typed is a county of the lake's, whatever else it is. The pond in the town
+ *   of Oxford is in Oxford County too, and "Long Pond Oxford" may have meant either.
+ * - `byCounty`: it is placed by its county alone, the place typed being no town or state of its own.
+ *   Such a match comes under one placed by a town in the same tier, since "Long Pond Oxford" is
+ *   asked first by someone who means the town.
+ */
+function tierOf(
+  candidate: LakeCandidate<unknown>,
+  typed: Typed,
+): { tier: number; byCounty: boolean; inCounty: boolean } {
+  const { town: byTown, county, any } = placedBy(candidate);
+  const best = (placed: Placed) =>
+    Math.min(...candidate.names.map((name) => nameTier(name, typed, candidate, placed)));
+  const placed = (tier: number) => tier === TIER.placedExact || tier === TIER.placed;
+  const byName = best(any);
+  if (byName === TIER.exact) return { tier: byName, byCounty: false, inCounty: false };
   const town = townMatch(typed, candidate);
-  if (town === 'whole') return byName <= TIER.placed ? TIER.townNamed : TIER.inTown;
-  return town === 'part' ? Math.min(byName, TIER.nearTown) : byName;
+  if (town === 'whole') {
+    const tier = byName <= TIER.placed ? TIER.townNamed : TIER.inTown;
+    return { tier, byCounty: false, inCounty: false };
+  }
+  const inCounty = county !== null && placed(byName) && placed(best(county));
+  const byCounty = inCounty && best(byTown) > byName;
+  return { tier: town === 'part' ? Math.min(byName, TIER.nearTown) : byName, byCounty, inCounty };
 }
 
 /**
  * How near a candidate comes within its tier: a lake whose place was only half typed comes after both
- * kinds of match by a place typed whole ({@link wholePlace}).
+ * kinds of match by a place typed whole ({@link wholePlace}, {@link wholeCounty}).
  */
 function closenessOf(candidate: LakeCandidate<unknown>, typed: Typed, tier: number): number {
   if (tier !== TIER.placedExact && tier !== TIER.placed) return tier;
   const names = candidate.names.map((name) => wordsOf(name).join(' '));
   const matches = typed.splits
-    .filter(({ place }) => wholePlace(place, candidate))
+    .filter((split) => wholePlace(split.place, candidate) || wholeCounty(split, candidate))
     .flatMap(({ named }) => names.map((name) => nameMatch(name, named.join(' '), named)));
   if (matches.includes('exact')) return TIER.placedExact;
   if (matches.includes('named')) return TIER.placed;
@@ -277,11 +381,14 @@ function largerFirst(tier: number, a: number | undefined, b: number | undefined)
  * *Order*: the closer match first ({@link TIER}), whichever table holds it. Convex scores each index
  * on its own, so ordering by table once put *Inland Sea*, the arm of Lake Champlain, eighth under Dead
  * Sea and Billington Sea. Among equal matches: active lakes, then bays, then dormant lakes; larger
- * lakes first. So an exact match on a dormant pond still beats a guess at a live lake.
+ * lakes first. So an exact match on a dormant pond still beats a guess at a live lake. Of the active
+ * lakes of a tier, one placed by its county comes under those placed by a town: "Long Pond Oxford"
+ * lists the pond in the town of Oxford, then the ponds of Oxford County, and a dormant one after both.
  *
  * *What's left out*:
  * - Once a lake is found in the town or state typed, a lake of the name somewhere else, and every guess.
- *   One whose towns we can't say stays, under what's proven: it may be the one meant.
+ *   One whose towns we can't say stays, under what's proven: it may be the one meant. So does one
+ *   whose counties we can't say, when it was a county that was typed.
  * - Guesses, once some lake goes by the name part of what was typed. A Broad Lake is no answer to
  *   "Silver Lake Barnard" while there are Silver Lakes to show.
  *
@@ -300,10 +407,21 @@ export function rankLakes<T>(
   max: number,
 ): T[] {
   const typed = readTyped(term);
-  const found = candidates
-    .map((c) => ({
+  const tiered = candidates.map((c) => ({ c, ...tierOf(c, typed) }));
+  // Some lake's county was typed. One whose counties aren't on file is in none of its towns' names,
+  // which no longer says it's somewhere else: it is read again as a lake whose towns aren't known.
+  // A lake in a town of the county's name counts: what was typed may be the county all the same.
+  const countyTyped = tiered.some((f) => f.inCounty);
+  const unsure = (c: LakeCandidate<T>, tier: number) =>
+    countyTyped &&
+    c.townsKnown &&
+    c.countiesKnown === false &&
+    (tier === TIER.elsewhereExact || tier === TIER.elsewhere);
+  const found = tiered
+    .map(({ c, tier, byCounty }) => ({
       hit: c.hit,
-      tier: tierOf(c, typed),
+      tier: unsure(c, tier) ? tierOf({ ...c, townsKnown: false }, typed).tier : tier,
+      byCounty,
       bay: c.bay ?? false,
       inactive: c.inactive ?? false,
       areaSqM: c.areaSqM,
@@ -319,6 +437,7 @@ export function rankLakes<T>(
         a.closeness - b.closeness ||
         Number(a.inactive) - Number(b.inactive) ||
         Number(a.bay) - Number(b.bay) ||
+        Number(a.byCounty) - Number(b.byCounty) ||
         (a.bay ? 0 : largerFirst(a.tier, a.areaSqM, b.areaSqM)),
     );
   type Found = (typeof found)[number];
@@ -390,8 +509,8 @@ export function matchedAliasOf(
   term: string,
 ): string | undefined {
   const typed = readTyped(term);
-  const places = wordsOf([...where.towns, ...typedStateNames(where.states)].join(' '));
-  const tiers = names.map((name) => ({ name, tier: nameTier(name, typed, where, places) }));
+  const { any } = placedBy(where);
+  const tiers = names.map((name) => ({ name, tier: nameTier(name, typed, where, any) }));
   const [shown, ...others] = tiers;
   if (shown === undefined || shown.tier <= TIER.nearTown) return undefined;
   return others.filter((o) => o.tier < shown.tier).sort((a, b) => a.tier - b.tier)[0]?.name;

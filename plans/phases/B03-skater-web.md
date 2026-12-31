@@ -1935,15 +1935,49 @@ Five Long Ponds in Maine read alike but for their acres. A lake's row now says w
 2026-12-30 for the web, the server and the phone app.
 
 **The words** are core's: `lakePlace` (towns, then counties, then states, at most two of any) and `lakeHitWords` (the
-place, the size, and the class apart). The search plate, its recents and the phone app's box read `lakeHitWords`; the
-report sheet reads `lakePlace` alone, so its rows and its chosen lake say the place and no size. The class shows on the
-desk's plate and is hidden in the phone's list. Beside a report count a phone's row can't hold two towns, a state and
-a size: the towns are cut short there, and the state and the size are kept whole. The phone app's row wraps.
+place, the size, and the class apart). The search plate, its recents, the phone app's box and, since 2026-12-31, the
+report sheet's search read `lakeHitWords`; the sheet's chosen lake reads `lakePlace` alone, the place and no size. The
+class shows on the desk's plate and is hidden in the phone's list. Beside a report count a phone's row can't hold two
+towns, a state and a size: the towns are cut short there, and the state and the size are kept whole. The phone app's
+row wraps.
 
 **The server** says each hit's counties beside its towns when `searchByName` is asked for `towns`, and
 `search.resolveRecents` carries a lake's towns, counties and area. `waterBodies.placeOf` replaces `townsOf` for the
 sheet; `townsOf` stays for a tab still open on the build before, and can go once this has been out a while. No schema
 change. The server ships before the web: the web reads fields the older server doesn't send as empty.
+
+**A county typed, 2026-12-31** (D574, on the founder's go-ahead). "Long Pond Kennebec" lists the Long Ponds of Kennebec
+County. Core and the server only: no screen changes, and both apps get it.
+- A county is a place beside a name and never a search by itself. "Kennebec" alone finds nothing by place, as a state
+  alone doesn't: a county holds hundreds of lakes. Nor does "Kennebec ME", or a county of two words ("St Lawrence").
+  The check before the PR found each read as a county and a name: every lake there with "me" or "st" in its name.
+- A lake placed by its county comes under one placed by a town. "Long Pond Oxford" lists the pond in the town of
+  Oxford, then the ponds of Oxford County. With "county" typed too, both are in it and the larger leads. A dormant
+  lake comes after the active ones however it was placed.
+- A state typed whole is that state and the start of nothing else. The same check found "Long Pond MA" listing
+  Maine's Long Ponds and "Winthrop MA" the lakes of Winthrop, Maine, as each did before this ("ma" starts "Maine"),
+  and the first now Madison County's too; and "Franklin MA", a town with its state, listing lakes of the Franklin
+  Counties of New York and Vermont with "ma" in their names.
+- A word for water beside a county is no name. The same check found "Lincoln Pond" padded with the ponds of Lincoln
+  County, and "Grand Lake" listing Lake Champlain (Grand Isle County).
+- Two things it left. "Long Pond York" listed New York State's Long Ponds before York County's, since "york" is a word
+  of the state's name; since §8.27 the county typed whole comes first. And one letter typed after a county ("Long Pond
+  Kennebec C") places nothing for that keystroke, as after a town.
+- `bodyLibraryRows` has two new optional fields, `counties` and `countyText`, and a third search index,
+  `search_county`. The counties are kept out of `placeText`. Many counties share a name with towns elsewhere (Warren,
+  Lincoln, Oxford, Franklin), and in one text a county's hundreds of lakes could crowd those towns' lakes out of the
+  rows a search reads. Not measured: it is why the texts are apart.
+- One more read where more than a word was typed, of at most 32 rows.
+- A row not rebuilt yet has no counties. Once some lake found is in a county of the name typed, such a lake stays,
+  under the proven ones, and isn't ruled out by its towns. That holds when the lake found is in a town of that name
+  too, as the pond in Oxford is: the review of the PR found the pond in Denmark hidden by it until its row was rebuilt.
+- **To run once on dev** after the merge: §8.23's command, `bodyLibrary:backfillAll`. One run fills the towns and the
+  counties, if §8.23's hasn't been run yet. Production fills by itself through the drift repair, within a week of
+  the production deploy that carries this.
+- Every row gains its counties, so for its first lap after the production deploy the drift repair counts each lake
+  as one it fixed. That is this, not drift.
+- **Not tried:** on a deployment. The ranking and the reads have their tests, and a throwaway local backend took the
+  schema with its third search index (`pnpm codegen:check`).
 
 **What it found.**
 - Towns, counties and their order (most shore first) were already stored with each lake's geometry facts. Only the
@@ -1954,13 +1988,32 @@ change. The server ships before the web: the web reads fields the older server d
 
 **What it left**, each on [the running list](./B04-skater-contributions.md#the-running-list):
 - Maine's unorganized territories have township names (T3 R11 WELS) that no loaded boundary carries.
-- A county a row shows can't be typed to find the lake. The search reads a lake's towns and states and not its
+- *Built the next day, above.* A county a row shows can't be typed. The search reads a lake's towns and states, not its
   counties, so "long pond kennebec" narrows nothing, and "long pond oxford" shows a pond in the town of Oxford and
   leaves out one whose row reads "Oxford County, ME".
-- The report sheet's search says no size, so two lakes of one name in one town read alike there.
+- The report sheet's search says no size, so two lakes of one name in one town read alike there. *Built the next
+  day, below.*
 
 **Not tried:** in a signed-in app or on a device. The plate and the phone's list were run in a real browser in
 Storybook, and the rest has its tests.
+
+**The sheet's search, 2026-12-31** (the founder's ruling, D573's amendment). A lake's row in *From a search* says the
+plate's words: "Long Pond  Lincoln, ME · 715 acres · Reservoir". Web only; the server already sent the size.
+- The row is one line, as the card's height is counted in rows. Its parts give way in turn: what the lake is first
+  (and it is never drawn on a phone), then the towns, and only then the name. The state and the size are never cut.
+  Before this the name and the place shortened together.
+- A phone's row is 316 px of a 390 px screen. Measured there, "Mascoma Lake" with ", NH · 1,143 acres" leaves about
+  114 px for the towns, so "Enfield and Lebanon" is cut by a few letters, and one town fits whole.
+- An inactive lake now says so in the sheet, as on the plate. It was listed there before with nothing to say it.
+- A name past about 20 letters leaves a phone's row no room for the towns: "Mooselookmeguntic Lake" has 16 px for
+  them, and the row reads its name, state and size. A name that long is rarely shared, so the name was kept whole.
+  An inactive lake's badge sits with the towns and goes with them, as it does on the plate's phone row. A floor
+  under the towns would cut the name sooner; not done.
+- A lake with no name on file reads "Unnamed water" in its row, as on the plate. Its row had no name at all before;
+  what picking it stores is unchanged.
+- A bay's row is as it was: its lake, then where the lake is. The size a bay's hit carries is the bay's own.
+- **Not tried:** in a signed-in app or on a device. The rows were run in a real browser in Storybook, at a desk's
+  width and a phone's.
 
 ### 8.25 The report's map and the hazard form's, edge to edge
 
@@ -2051,7 +2104,8 @@ the keyboard up, and two overlapping marks each taking their own press.
 
 What people trying the sheet and a lake's page in a browser still ran into, and three rulings of the founder's (D607,
 D608, D611). Built 2026-12-31 for the web and the server; what's shared in core reaches the phone app. D605, D606 and
-D609 are the builder's calls.
+D609 are the builder's calls; the founder has since kept D606's night (6 PM to 6 AM) and D609's amber for an icy lot and
+a plank needed.
 
 **No schema change.** The lake's reports carry one more field, the post's title. The server ships before the web. For
 lakes to be found by their towns, §8.23's `bodyLibrary:backfillAll` has to have been run on dev once.
@@ -2096,8 +2150,12 @@ one of those that haven't theirs.
 
 **What the build found.**
 - `searchByName` read the towns of a hit only through the active lakes' lane. Most of the lakes on file are dormant, so
-  most hits had their towns marked unknown and were ranked as if nobody had typed one. The county search built beside
-  this doesn't change that: with its files in place the same tests still failed.
+  most hits had their towns marked unknown and were ranked as if nobody had typed one. The county search
+  (§8.24) didn't change that: with it in place the same tests still failed.
+- **Where the two searches meet** (found joining them). A dormant lake in a town typed whole came before a live one in
+  the county of that name, which D574 has the other way round: a county typed whole counts as a place typed whole now.
+  And a page of a name's dormant lakes elsewhere could be picked over the one in the county typed, so that pick reads
+  the counties too.
 - The search's own row for a lake already said its towns (§8.24). Only the ranking didn't know them.
 - "Report not available" came from the lake's page being faster than the delete's own answer.
 - "Earlier today" was the last 24 hours, in words.

@@ -90,6 +90,211 @@ describe('a name with its town', () => {
   });
 });
 
+describe('a name with its county', () => {
+  const inCounty = (hit: string, town: string, county: string, areaSqM: number) =>
+    lake(hit, ['ME'], [town], { counties: [`${county} County`], areaSqM });
+  const LONGS = [
+    lake('Long Pond/Belgrade', ['ME'], ['Belgrade', 'Rome', 'Mount Vernon'], {
+      counties: ['Kennebec County'],
+      areaSqM: 9_000,
+    }),
+    inCounty('Long Pond/Windsor', 'Windsor', 'Kennebec', 500),
+    inCounty('Long Pond/Denmark', 'Denmark', 'Oxford', 8_000),
+    inCounty('Long Pond/Oxford', 'Oxford', 'Oxford', 300),
+    inCounty('Long Pond/Lincoln', 'Lincoln', 'Penobscot', 7_000),
+    inCounty('Great Pond/Belgrade', 'Belgrade', 'Kennebec', 90_000),
+  ];
+  const long = (term: string, rows: readonly Row[] = LONGS) => rank(term, rows, 8);
+
+  it.each([
+    'Long Pond Kennebec',
+    'long pond kennebec county',
+    'Kennebec County Long Pond',
+    'long pond, kennebec me',
+    'Long Pond Kennebec Co',
+    'long pond kenne',
+  ])('%s is the ones in that county, and no other', (term) => {
+    expect(long(term)).toEqual(['Long Pond/Belgrade', 'Long Pond/Windsor']);
+  });
+
+  it('the one in the town of that name comes before the ones in the county of it', () => {
+    // The smaller, and first: it is in the town typed.
+    expect(long('Long Pond Oxford')).toEqual(['Long Pond/Oxford', 'Long Pond/Denmark']);
+    // "County" says which was meant: both are in it, so the larger leads.
+    expect(long('Oxford County Long Pond')).toEqual(['Long Pond/Denmark', 'Long Pond/Oxford']);
+  });
+
+  it('the word "county", whole or half typed, places no lake by itself', () => {
+    const rows = [
+      ...LONGS,
+      lake('Long Pond/Colchester', ['VT'], ['Colchester'], { counties: ['Chittenden County'] }),
+      lake('Long Pond/Errol', ['NH'], ['Errol'], { counties: ['Coos County'], areaSqM: 90_000 }),
+    ];
+    // On the way to Colchester: the town, then the county that starts so, and no pond for having one.
+    expect(long('Long Pond Co', rows)).toEqual(['Long Pond/Colchester', 'Long Pond/Errol']);
+    // Every Long Pond, as with any place none of them is in.
+    expect(long('Long Pond County')).toEqual(long('Long Pond Rochester'));
+    expect(long('Long Pond County')).toHaveLength(5);
+  });
+
+  it('a county alone finds nothing by place, as a state alone', () => {
+    const offered = LONGS.map((row) => ({ ...row, placeOnly: true }));
+    for (const term of ['Kennebec', 'Kennebec County', 'kennebec me']) {
+      expect(long(term, offered)).toEqual([]);
+    }
+  });
+
+  it('nor with its state, or as two words: neither is a name', () => {
+    // Each has the letters of its state or its county in its name, and is no answer to them.
+    const offered = [
+      inCounty('Summer Pond', 'Augusta', 'Kennebec', 100),
+      lake('Lost Pond', ['NY'], ['Fine'], { counties: ['St. Lawrence County'] }),
+      lake('Star Lake', ['NY'], ['Fine'], { counties: ['St. Lawrence County'] }),
+    ].map((row) => ({ ...row, placeOnly: true }));
+    for (const term of [
+      'Kennebec ME',
+      'kennebec county me',
+      'St Lawrence',
+      'St. Lawrence County',
+      'st lawrence ny',
+    ]) {
+      expect(long(term, offered)).toEqual([]);
+    }
+    // A name beside the county finds it, half typed or whole.
+    expect(long('Kennebec Sum', offered)).toEqual(['Summer Pond']);
+    expect(long('St Lawrence Star Lake', offered)).toEqual(['Star Lake']);
+  });
+
+  it('a word for water beside a county is no name, whole or half typed', () => {
+    const rows = [
+      inCounty('Lincoln Pond', 'Lincoln', 'Penobscot', 100),
+      inCounty('Biscay Pond', 'Bremen', 'Lincoln', 90_000),
+      inCounty('Pemaquid Pond', 'Waldoboro', 'Lincoln', 80_000),
+      lake('Lake Champlain', ['NY', 'VT'], ['Burlington'], {
+        counties: ['Grand Isle County'],
+        areaSqM: 9e9,
+      }),
+      lake('Grand Lake', ['ME'], ['Danforth'], { counties: ['Washington County'] }),
+    ];
+    /** As the reads offer them: the one of that name by its name, the rest by their places only. */
+    const offered = (named: string) =>
+      rows.map((row) => ({ ...row, placeOnly: row.hit !== named }));
+    // The pond of that name, and not the ponds of Lincoln County for being ponds.
+    for (const term of ['Lincoln Pond', 'Lincoln Po', 'lincoln county pond', 'Pond Lincoln'])
+      expect(long(term, offered('Lincoln Pond'))).toEqual(['Lincoln Pond']);
+    expect(long('Grand Lake', offered('Grand Lake'))).toEqual(['Grand Lake']);
+    // A name beside the county, with its word for water or without.
+    expect(long('Lincoln Biscay', offered(''))).toEqual(['Biscay Pond']);
+    expect(long('Pemaquid Pond Lincoln County', offered(''))).toEqual(['Pemaquid Pond']);
+  });
+
+  it('a state typed whole is that state, and the start of no other place', () => {
+    const rows = [
+      ...LONGS,
+      lake('Long Pond/Plymouth', ['MA'], ['Plymouth'], { counties: ['Plymouth County'] }),
+      lake('Long Pond/Henniker', ['NH'], ['Henniker'], { counties: ['Merrimack County'] }),
+      lake('Long Pond/Eaton', ['NY'], ['Eaton'], { counties: ['Madison County'] }),
+      lake('Long Pond/Madison', ['NH'], ['Madison'], { counties: ['Carroll County'] }),
+    ];
+    // Not Maine's, whose name "ma" starts, nor the ones in Madison, or in Madison County.
+    expect(long('Long Pond MA', rows)).toEqual(['Long Pond/Plymouth']);
+    // Not the one in Merrimack County.
+    expect(long('Long Pond ME', rows)).toEqual([
+      'Long Pond/Belgrade',
+      'Long Pond/Denmark',
+      'Long Pond/Lincoln',
+      'Long Pond/Windsor',
+      'Long Pond/Oxford',
+    ]);
+    // A letter more is a place half typed again: the town, then the county.
+    expect(long('Long Pond Mad', rows)).toEqual(['Long Pond/Madison', 'Long Pond/Eaton']);
+    expect(long('Long Pond Mer', rows)).toEqual(['Long Pond/Henniker']);
+  });
+
+  it('a town with its state finds no lake of a county of that name in another state', () => {
+    // Each has "ma" in its name, and is in a Franklin County: neither is in Franklin, Massachusetts.
+    const rows = [
+      lake('Beaver Pond', ['MA'], ['Franklin'], { counties: ['Norfolk County'] }),
+      lake('Mallard Pond', ['NY'], ['Santa Clara'], { counties: ['Franklin County'] }),
+      lake('Thomas Lake', ['VT'], ['Sheldon'], { counties: ['Franklin County'] }),
+    ].map((row, i) => ({ ...row, placeOnly: i > 0 }));
+    expect(long('Franklin MA', rows)).toEqual(['Beaver Pond']);
+    expect(long('Franklin, Massachusetts', rows)).toEqual(['Beaver Pond']);
+    // A letter more is a name half typed, beside its county.
+    expect(long('Franklin Mal', rows)).toEqual(['Mallard Pond']);
+  });
+
+  it('an active lake in the county typed comes before a dormant one placed by its state', () => {
+    const rows = [
+      lake('Long Pond/dormant', ['NY'], undefined, { inactive: true, areaSqM: 90_000 }),
+      lake('Long Pond/Malone', ['NY'], ['Malone'], { areaSqM: 10 }),
+      lake('Long Pond/Acton', ['ME'], ['Acton'], { counties: ['York County'] }),
+    ];
+    // The live one in York County, whose name is typed whole; then New York's, which "York" is only a
+    // word of, the live one first.
+    expect(long('Long Pond York', rows)).toEqual([
+      'Long Pond/Acton',
+      'Long Pond/Malone',
+      'Long Pond/dormant',
+    ]);
+  });
+
+  it('one whose counties aren’t on file stays when a county was typed, and only then', () => {
+    const before = lake('Long Pond/Sidney', ['ME'], ['Sidney'], {
+      counties: [],
+      countiesKnown: false,
+      areaSqM: 90_000,
+    });
+    const away = lake('Long Pond/Lempster', ['NH'], ['Lempster'], {
+      counties: [],
+      countiesKnown: false,
+    });
+    const rows = [before, away, ...LONGS];
+    // Under the proven ones, though it is the largest; its towns rule it out of no county.
+    expect(long('Long Pond Kennebec', rows)).toEqual([
+      'Long Pond/Belgrade',
+      'Long Pond/Windsor',
+      'Long Pond/Sidney',
+      'Long Pond/Lempster',
+    ]);
+    // Its state is known, and still rules it out.
+    expect(long('Long Pond Kennebec ME', rows)).toEqual([
+      'Long Pond/Belgrade',
+      'Long Pond/Windsor',
+      'Long Pond/Sidney',
+    ]);
+    // A town was typed: its towns are known, and it isn't in that one.
+    expect(long('Long Pond Lincoln', rows)).toEqual(['Long Pond/Lincoln']);
+  });
+
+  it('nor is it hidden when the only lake found is in a town of the county’s name', () => {
+    // The pond in the town of Oxford is found by its town. It is in Oxford County too, so what was
+    // typed may be the county, and the pond in Denmark, whose counties aren't on file yet, may be in it.
+    const oxford = LONGS.filter((row) => row.hit === 'Long Pond/Oxford');
+    const denmark = lake('Long Pond/Denmark', ['ME'], ['Denmark'], {
+      counties: [],
+      countiesKnown: false,
+      areaSqM: 8_000,
+    });
+    expect(long('Long Pond Oxford', [denmark, ...oxford])).toEqual([
+      'Long Pond/Oxford',
+      'Long Pond/Denmark',
+    ]);
+    // With the county's lakes all on file, the pond in another county is somewhere else.
+    const lincoln = LONGS.filter((row) => row.hit === 'Long Pond/Lincoln');
+    expect(long('Long Pond Oxford', [...lincoln, ...oxford])).toEqual(['Long Pond/Oxford']);
+  });
+
+  it('part of a name with its county is found, under a whole name with it', () => {
+    const rows = [...LONGS, inCounty('Little Long Pond', 'Augusta', 'Kennebec', 90_000)];
+    expect(long('Long Pond Kennebec', rows)).toEqual([
+      'Long Pond/Belgrade',
+      'Long Pond/Windsor',
+      'Little Long Pond',
+    ]);
+  });
+});
+
 describe('a town alone', () => {
   it('its lakes come before one only named for it, larger first', () => {
     expect(rank('Leicester')).toEqual(['Fern Lake', 'Silver Lake/Leicester']);
@@ -142,6 +347,25 @@ describe('a town alone', () => {
     const rows = ALL.map((r) => ({ ...r, placeOnly: true }));
     expect(rank('Vermont', rows)).toEqual([]);
   });
+
+  it('with its state typed whole, it is the town in that state and no other', () => {
+    const rows = [
+      lake('Maranacook Lake', ['ME'], ['Winthrop'], { areaSqM: 9_000 }),
+      lake('Lewis Lake', ['MA'], ['Winthrop'], { areaSqM: 10 }),
+      lake('Dorrs Pond', ['NH'], ['Manchester'], { areaSqM: 9_000 }),
+      lake('Dexter Pond', ['MA'], ['Manchester'], { areaSqM: 10 }),
+    ];
+    // "ma" starts Maine's name, and Manchester's: neither is Massachusetts.
+    expect(rank('Winthrop MA', rows)).toEqual(['Lewis Lake']);
+    expect(rank('Winthrop, Massachusetts', rows)).toEqual(['Lewis Lake']);
+    expect(rank('Winthrop ME', rows)).toEqual(['Maranacook Lake']);
+    expect(rank('Manchester MA', rows)).toEqual(['Dexter Pond']);
+    // With no state, each of them.
+    expect(rank('Winthrop', rows)).toEqual(['Maranacook Lake', 'Lewis Lake']);
+    // A state typed alone may be the town named for it: Maine, New York.
+    const maine = [...rows, lake('Finch Pond', ['NY'], ['Maine'])];
+    expect(rank('Maine', maine)).toEqual(['Finch Pond']);
+  });
 });
 
 describe('bays and dormant lakes', () => {
@@ -168,6 +392,8 @@ describe('the page', () => {
       states: fc.subarray(['VT', 'NH', 'NY']),
       towns: fc.array(phrase, { maxLength: 3 }),
       townsKnown: fc.boolean(),
+      counties: fc.array(phrase, { maxLength: 2 }),
+      countiesKnown: fc.boolean(),
       bay: fc.boolean(),
       inactive: fc.boolean(),
     });
@@ -205,6 +431,21 @@ describe('matchedAliasOf', () => {
   });
 });
 
+describe('matchedAliasOf, by a county', () => {
+  it('the other name, typed with the county the lake is in', () => {
+    const where = {
+      states: ['NH'],
+      towns: ['Tuftonboro'],
+      townsKnown: true,
+      counties: ['Carroll County'],
+    };
+    const names = ['Mirror Lake', 'Glass Pond'];
+    expect(matchedAliasOf(names, where, 'Glass Pond Carroll')).toBe('Glass Pond');
+    expect(matchedAliasOf(names, where, 'Glass Pond Carroll County')).toBe('Glass Pond');
+    expect(matchedAliasOf(names, where, 'Mirror Lake Carroll')).toBeUndefined();
+  });
+});
+
 describe('placeAsks', () => {
   it.each([
     ['Silver Lake Barnard', ['barnard', 'silver']],
@@ -228,6 +469,35 @@ describe('placeAsks', () => {
 
 describe('which town was meant', () => {
   const dormant = { inactive: true };
+
+  it('a county typed whole is a place typed whole, under a town of its name', () => {
+    const oxford = { counties: ['Oxford County'], countiesKnown: true };
+    const rows = [
+      lake('Long Pond/Oxford', ['ME'], ['Oxford'], { areaSqM: 10, ...oxford }),
+      lake('Long Pond/Oxford, dormant', ['ME'], ['Oxford'], { ...oxford, ...dormant }),
+      lake('Long Pond/Denmark', ['ME'], ['Denmark'], oxford),
+      lake('Upper Long Pond/Oxford', ['ME'], ['Oxford'], oxford),
+      lake('Long Pond/Oxfordshire', ['ME'], ['Oxfordshire'], { counties: ['Kennebec County'] }),
+    ];
+    // The whole name leads, by its town and then by its county; a dormant one comes after both, and a
+    // town that only starts so after every one of them.
+    const page = [
+      'Long Pond/Oxford',
+      'Long Pond/Denmark',
+      'Long Pond/Oxford, dormant',
+      'Upper Long Pond/Oxford',
+      'Long Pond/Oxfordshire',
+    ];
+    expect(rank('Long Pond Oxford', rows)).toEqual(page);
+    expect(rank('Oxford ME Long Pond', rows)).toEqual(page);
+    // Alone it is the town, and no lake for being in the county.
+    expect(rank('Oxford', rows)).toEqual([
+      'Upper Long Pond/Oxford',
+      'Long Pond/Oxford',
+      'Long Pond/Oxford, dormant',
+      'Long Pond/Oxfordshire',
+    ]);
+  });
 
   it('one that only starts with what was typed comes after the lakes that are there', () => {
     const rows = [
