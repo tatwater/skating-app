@@ -144,15 +144,24 @@ export const backfillAll = internalAction({
     const started = Date.now();
     let next = cursor;
     let refreshed = 0;
+    let left = 0;
     for (let i = 0; i < PAGES_PER_RUN && Date.now() - started < RUN_MS; i++) {
       const page = await ctx.runMutation(internal.bodyLibrary.backfill, {
         ...(next !== undefined ? { cursor: next } : {}),
       });
       refreshed += page.refreshed;
-      if (page.isDone) return { refreshed, done: true };
+      left += page.failed + page.deferred;
+      if (page.isDone) {
+        console.log(
+          `bodyLibrary.backfillAll: done, the last body reached; this run ${refreshed} refreshed, ${left} left to the minute queue`,
+        );
+        return { refreshed, done: true };
+      }
       next = page.continueCursor;
     }
-    console.log(`bodyLibrary.backfillAll: ${refreshed} refreshed; resuming from ${next}`);
+    console.log(
+      `bodyLibrary.backfillAll: ${refreshed} refreshed, ${left} left to the minute queue; resuming from ${next}`,
+    );
     await ctx.scheduler.runAfter(0, internal.bodyLibrary.backfillAll, { cursor: next });
     return { refreshed, done: false };
   },

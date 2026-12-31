@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type LakeCandidate, matchedAliasOf, placeAsks, rankLakes } from './lakeRank';
+import { type LakeCandidate, matchedAliasOf, placeAsks, placeReads, rankLakes } from './lakeRank';
 
 type Row = LakeCandidate<string>;
 /** A lake called what its key says before the slash ("Silver Lake/Barnard"), in the towns given. */
@@ -87,6 +87,93 @@ describe('a name with its town', () => {
     const rows = [lake('Newfound Lake', ['NH'], ['Bristol']), lake('New Pond', ['ME'], ['Lyman'])];
     expect(rank('New Pond Dover', rows)).toEqual(['New Pond']);
     expect(rank('Dover Newf', rows)).toEqual(['Newfound Lake']);
+  });
+});
+
+describe('which town was meant', () => {
+  const dormant = { inactive: true };
+
+  it('one that only starts with what was typed comes after the lakes that are there', () => {
+    const rows = [
+      lake('Long Pond/Lincolnville', ['ME'], ['Lincolnville'], { areaSqM: 90_000 }),
+      lake('Long Pond/Lincoln', ['ME'], ['Lincoln'], { areaSqM: 10, ...dormant }),
+      lake('Little Long Pond/Lincoln', ['ME'], ['Lincoln'], dormant),
+    ];
+    expect(rank('Long Pond Lincoln', rows)).toEqual([
+      'Long Pond/Lincoln',
+      'Little Long Pond/Lincoln',
+      'Long Pond/Lincolnville',
+    ]);
+  });
+
+  it('a town whose name is in a state’s isn’t buried under that state’s lakes', () => {
+    const newYork = Array.from({ length: 12 }, (_, i) =>
+      lake(`Long Pond/${i}`, ['NY'], ['Webb'], { areaSqM: 90_000 }),
+    );
+    const there = lake('Long Pond/York', ['ME'], ['York'], { areaSqM: 10, ...dormant });
+    const page = rank('Long Pond York', [...newYork, there]);
+    expect(page[0]).toBe('Long Pond/York');
+    expect(page).toHaveLength(6);
+    // The state typed whole is the state.
+    expect(rank('Long Pond New York', [...newYork, there])).not.toContain('Long Pond/York');
+  });
+
+  it('a town’s dormant lakes come before a live one only named like it, which keeps some room', () => {
+    const rows = [
+      ...Array.from({ length: 8 }, (_, i) =>
+        lake(`York Lake/${i}`, ['MA'], ['New Marlborough'], { areaSqM: 90_000 }),
+      ),
+      ...Array.from({ length: 8 }, (_, i) => lake(`Pond ${i}`, ['ME'], ['York'], dormant)),
+    ];
+    const page = rank('York', rows, 8);
+    expect(page.slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5].map((i) => `Pond ${i}`));
+    expect(page.slice(6)).toEqual(['York Lake/0', 'York Lake/1']);
+  });
+
+  it('whatever else was found, a lake of the name in the town leads (property)', () => {
+    const NAMES = ['Mirror Lake', 'Long Pond', 'York Pond', 'Silver Lake', 'Lake Morey'];
+    const TOWNS = [
+      'Woodstock',
+      'York',
+      'Yorktown',
+      'New London',
+      'Lincoln',
+      'Lincolnville',
+      'Webb',
+    ];
+    const one = fc.record({
+      name: fc.constantFrom(...NAMES),
+      states: fc.subarray(['VT', 'NH', 'ME', 'MA', 'NY'], { minLength: 1, maxLength: 2 }),
+      towns: fc.subarray(TOWNS, { minLength: 1, maxLength: 3 }),
+      townsKnown: fc.boolean(),
+      inactive: fc.boolean(),
+      areaSqM: fc.nat(1e6),
+    });
+    fc.assert(
+      fc.property(
+        fc.array(one, { maxLength: 60 }),
+        one,
+        fc.nat(),
+        fc.boolean(),
+        fc.integer({ min: 2, max: 20 }),
+        (others, meant, pick, townFirst, max) => {
+          const town = meant.towns[pick % meant.towns.length] as string;
+          const rows = [...others, { ...meant, townsKnown: true }].map((l) => ({
+            ...l,
+            towns: l.townsKnown ? l.towns : [],
+            names: [l.name],
+          }));
+          const term = townFirst ? `${town} ${meant.name}` : `${meant.name} ${town}`;
+          const [first] = rankLakes(
+            rows.map((l) => ({ ...l, hit: l })),
+            term,
+            max,
+          );
+          expect(first?.names[0]).toBe(meant.name);
+          expect(first?.towns).toContain(town);
+        },
+      ),
+    );
   });
 });
 
@@ -223,5 +310,36 @@ describe('placeAsks', () => {
     ['Silver Lake B', []],
   ])('%s', (term, asks) => {
     expect(placeAsks(term)).toEqual(asks);
+  });
+});
+
+describe('placeReads', () => {
+  const read = (term: string) =>
+    placeReads(term).map(({ text, state }) => (state === null ? text : `${text} in ${state}`));
+  it.each([
+    ['Woodstock', ['woodstock']],
+    ['Mirror Lake Woodstock', ['mirror lake woodstock', 'woodstock', 'mirror']],
+    // The state is where to look.
+    [
+      'Mirror Lake Woodstock NH',
+      ['mirror lake woodstock in NH', 'woodstock in NH', 'mirror in NH'],
+    ],
+    ['New Hampshire Pleasant Lake', ['pleasant lake in NH']],
+    ['York, ME', ['york in ME']],
+    // The word of a state's name, in the others too.
+    ['York', ['york', 'york in VT', 'york in NH', 'york in ME', 'york in MA']],
+    ['Hampshire', ['hampshire', ...['VT', 'ME', 'MA', 'NY'].map((s) => `hampshire in ${s}`)]],
+    [
+      'Lake Long York',
+      ['lake long york', 'york', 'york in VT', 'york in NH', 'york in ME', 'york in MA'],
+    ],
+    // A state alone is no place to look for.
+    ['New York', []],
+    ['ny', []],
+    ['Vermont', []],
+    ['', []],
+    ['—', []],
+  ])('%s', (term, reads) => {
+    expect(read(term)).toEqual(reads);
   });
 });

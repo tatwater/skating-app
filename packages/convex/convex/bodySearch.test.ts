@@ -388,11 +388,19 @@ describe('a lake typed with where it is', () => {
     expect((await ids(t, 'Long P'))[0]).toBe(pond);
   });
 
-  test('a dormant one is found by its state, and kept when its towns aren’t known', async () => {
+  test('a dormant one is found by its state and by its town, and kept when its towns aren’t known', async () => {
     const t = harness();
     const live = await lake(t, '1', 'Round Pond', ['NH'], ['Barrington']);
     const dormant = await lake(t, '2', 'Round Pond', ['NH'], ['Lyman'], { dormant: true });
     expect(await ids(t, 'Round Pond NH')).toEqual([live, dormant]);
+    expect(await ids(t, 'Round Pond Barrington')).toEqual([live]);
+    expect(await ids(t, 'Round Pond Lyman')).toEqual([dormant]);
+    expect(await ids(t, 'Lyman')).toEqual([dormant]);
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('bodyLibraryRows').collect())
+        if (row.waterBodyId === dormant)
+          await ctx.db.patch(row._id, { towns: undefined, placeText: undefined });
+    });
     expect(await ids(t, 'Round Pond Barrington')).toEqual([live, dormant]);
   });
 
@@ -514,9 +522,141 @@ describe('a lake typed with where it is', () => {
         await searchByNameImpl(ctx, { query: 'Silver Lake Barnard', limit: 7 });
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
       });
-      // Bodies, library rows by name and by place, the bodies they name, survivors, bays and parents.
-      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 3 * 32 + 7 + 8 + 2 * 4 * 7);
+      // Bodies, library rows by name and by place, the bodies they name, survivors, the rows of the
+      // bodies left, bays and parents.
+      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 6 * 32 + 7 + 8 + 5 * 7 + 2 * 4 * 7);
     });
+  });
+});
+
+describe('a town typed where most lakes are dormant', () => {
+  /** A lake with its library row, as a refresh would leave them; dormant unless told otherwise. */
+  async function lake(
+    t: T,
+    name: string,
+    state: string,
+    towns: string[],
+    { active = false, areaSqM = 40_000 }: { active?: boolean; areaSqM?: number } = {},
+  ) {
+    const n = seq++;
+    const id = await imported(t, `way/d${n}`, name, -72 + n * 0.03);
+    await t.run(async (ctx) => {
+      await patchBody(ctx, id, {
+        states: [state],
+        surfaceAreaSqM: areaSqM,
+        ...(active ? {} : { dormant: { since: NOW, reason: 'inactive' as const } }),
+      });
+      const facts = { computedAt: NOW, placesRule: PLACES_RULE, towns, townStates: [] };
+      const row = await ctx.db
+        .query('bodyGeoFacts')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+        .first();
+      if (row) await ctx.db.patch(row._id, facts);
+      else await ctx.db.insert('bodyGeoFacts', { waterBodyId: id, ...facts });
+    });
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: id, now: NOW });
+    return id;
+  }
+  /** A lake's rows over and over: what a read counts, without as many outlines. */
+  const crowd = (t: T, waterBodyId: Id<'waterBodies'>, times: number) =>
+    t.run(async (ctx) => {
+      const rows = (await ctx.db.query('bodyLibraryRows').collect()).filter(
+        (r) => r.waterBodyId === waterBodyId,
+      );
+      for (const { _id, _creationTime, ...fields } of rows)
+        for (let i = 0; i < times; i++) await ctx.db.insert('bodyLibraryRows', fields);
+    });
+  const ids = async (t: T, query: string, limit = 7) =>
+    (await search(t, query, limit)).map((h) => h.waterBodyId);
+
+  test('the lake of a name in a town comes first, past more of its name than any read holds', async () => {
+    const t = harness();
+    const rockport = await lake(t, 'Mirror Lake', 'ME', ['Rockport'], { areaSqM: 9e5 });
+    await crowd(t, rockport, 90);
+    const more = [
+      ['MA', 'Wrentham', 'Norfolk'],
+      ['NY', 'Esopus'],
+      ['ME', 'Newfield'],
+      ['NH', 'Canaan', 'Orange'],
+    ] as const;
+    for (const [state, ...towns] of more)
+      await lake(t, 'Mirror Lake', state, [...towns], { areaSqM: 8e5 });
+    // Twelve more, so a page of the names' own index can't be what finds it.
+    for (let i = 0; i < 12; i++) await lake(t, 'Mirror Lake', 'NY', [`Elsewhere ${i}`]);
+    const calais = await lake(t, 'Mirror Lake', 'VT', ['Calais'], { active: true });
+    const nh = await lake(t, 'Mirror Lake', 'NH', ['Woodstock'], { areaSqM: 1_000 });
+    const vt = await lake(t, 'Mirror Lake', 'VT', ['Bridgewater', 'Woodstock'], { areaSqM: 500 });
+    const woodbury = await lake(t, 'Mirror Lake', 'VT', ['Woodstockton'], { areaSqM: 9e6 });
+    const upper = await lake(t, 'Upper Mirror Lake', 'NH', ['Woodstock'], { areaSqM: 9e6 });
+    for (const typed of ['Mirror Lake Woodstock', 'Woodstock Mirror Lake', 'mirror woodstock'])
+      expect((await ids(t, typed)).slice(0, 2), typed).toEqual(
+        typed === 'mirror woodstock' ? [upper, nh] : [nh, vt],
+      );
+    // A town that only starts with it comes after every lake that is there.
+    expect(await ids(t, 'Mirror Lake Woodstock')).toEqual([nh, vt, upper, woodbury]);
+    expect(await ids(t, 'Mirror Lake Woodstock NH')).toEqual([nh, upper]);
+    expect(await ids(t, 'Mirror Lake Bridgewater')).toEqual([vt]);
+    expect(await ids(t, 'Mirror Lake Calais')).toEqual([calais]);
+    expect(await ids(t, 'Mirror Lake Orange')).toHaveLength(1);
+  });
+
+  test('a town alone: its lakes, whatever their standing, before lakes only named like it', async () => {
+    const t = harness();
+    // Every New York lake's text has the word, so a read of all the places is full of them.
+    const webb = await lake(t, 'Big Moose Lake', 'NY', ['Webb']);
+    await crowd(t, webb, 90);
+    const marlborough = await lake(t, 'York Lake', 'MA', ['New Marlborough'], {
+      active: true,
+      areaSqM: 1e5,
+    });
+    const homer = await lake(t, 'Upper Little York Lake', 'NY', ['Homer'], { areaSqM: 9e6 });
+    const berlin = await lake(t, 'York Pond', 'NH', ['Berlin']);
+    const yorkPond = await lake(t, 'York Pond', 'ME', ['Eliot', 'York'], { areaSqM: 9e4 });
+    const folly = await lake(t, 'Folly Pond', 'ME', ['York'], { areaSqM: 8e4 });
+    const boulter = await lake(t, 'Boulter Pond', 'ME', ['York'], { active: true });
+    expect(await ids(t, 'York')).toEqual([yorkPond, boulter, folly, marlborough, homer, berlin]);
+    expect(await ids(t, 'York ME')).toEqual([yorkPond, boulter, folly]);
+    expect((await ids(t, 'York', 3)).slice(0, 2)).toEqual([yorkPond, boulter]);
+    // The name again with its town, though the town's word is in the name.
+    expect((await ids(t, 'York Pond York'))[0]).toBe(yorkPond);
+    // The state's name is no town: what's left is lakes with the word in their own names.
+    for (const there of [folly, boulter]) expect(await ids(t, 'New York')).not.toContain(there);
+  });
+
+  test('a lake somebody took down isn’t found by its town', async () => {
+    const t = harness();
+    const gone = await lake(t, 'Hidden Pond', 'VT', ['Granby']);
+    await t.run((ctx) => patchBody(ctx, gone, { reviewStatus: 'rejected' }));
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: gone, now: NOW });
+    expect(await ids(t, 'Granby')).toEqual([]);
+    expect(await ids(t, 'Hidden Pond Granby')).toEqual([]);
+  });
+
+  test('its worst case reads no more than it says', async () => {
+    const t = harness();
+    const long = await lake(t, 'Long Pond', 'ME', ['York'], { areaSqM: 9e5 });
+    await crowd(t, long, 200);
+    const live = await lake(t, 'Long Pond', 'NH', ['Lempster'], { active: true });
+    await crowd(t, live, 200);
+    for (let i = 0; i < 40; i++) await lake(t, 'Long Pond', 'NY', ['York']);
+    const cost = (query: string, limit: number) =>
+      t.run(async (ctx) => {
+        const before = await ctx.meta.getTransactionMetrics();
+        await searchByNameImpl(ctx, { query, limit });
+        const after = await ctx.meta.getTransactionMetrics();
+        return {
+          docs: after.documentsRead.used - before.documentsRead.used,
+          bytes: after.bytesRead.used - before.bytesRead.used,
+        };
+      });
+    for (const limit of [7, 20])
+      for (const query of ['Long Pond York', 'York', 'Long Pond']) {
+        const { docs, bytes } = await cost(query, limit);
+        console.log(`search "${query}" for ${limit}: ${docs} documents, ${bytes} bytes`);
+        // Bodies, rows by name, rows by place, a state's word, bodies picked, survivors, the rest, bays.
+        const bound = 4 * limit + 64 + 6 * 32 + 4 * 32 + limit + 8 + 5 * limit + 8 * limit;
+        expect(docs).toBeLessThanOrEqual(bound);
+      }
   });
 });
 
