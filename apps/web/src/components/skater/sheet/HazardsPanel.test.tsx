@@ -505,6 +505,19 @@ describe('HazardsPanel', () => {
     expect(p.verdicts()).toEqual({ h1: 'healing_unsafe' });
   });
 
+  it('an edit sets out from no answer where they’ve answered about it again since', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    const at = Date.now() - 86_400_000;
+    fakes.queries.set('hazardAnswers:inReport', [
+      { id: 'h1', verdict: 'still_there', againAt: at },
+    ]);
+    fakes.queries.set('hazardAnswers:mine', [{ hazardId: 'h1', verdict: 'healing_unsafe', at }]);
+    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    expect(screen.queryByRole('button', { pressed: true })).toBeNull();
+    expect(screen.getByText('You answered “Healing — still unsafe” yesterday.')).toBeVisible();
+  });
+
   it('an edit offers no way to unsay an answer while what it said isn’t known yet', () => {
     const post = openPostSheet('page', {}, NOW, () => 'id');
     setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });

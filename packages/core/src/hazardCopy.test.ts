@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   ALSO_A_KNOWN_FEATURE,
+  answeredAgainWords,
   BODY_FEATURE_CAVEAT,
   CROSSING_PAST_MESSAGE,
   confirmerClause,
@@ -530,6 +531,17 @@ describe('reportAnswerWords', () => {
       expect(gone).toMatch(/Only you see that here\.$/);
       if (type === 'ridge_crossing') expect(gone).not.toMatch(/heal/i);
     }
+  });
+});
+
+describe('answeredAgainWords', () => {
+  it('says when, and never what either answer was', () => {
+    expect(answeredAgainWords('Thursday', { own: false })).toBe(
+      'They answered about this one again on Thursday',
+    );
+    expect(answeredAgainWords('yesterday', { own: true })).toBe(
+      'You answered about this one again yesterday, and that answer is the one that stands',
+    );
   });
 });
 

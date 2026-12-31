@@ -63,6 +63,14 @@ describe('reportPageHazards', () => {
     expect(words([lead], true)[1]).toEqual(['h9', 'You said it was still there']);
   });
 
+  it('says when they answered about one again, and nothing of what the report had said', () => {
+    const later = { ...lead, againAt: NOW - DAY };
+    expect(words([later])[1]).toEqual(['h9', 'They answered about this one again yesterday']);
+    expect(words([later], true)[1]?.[1]).toMatch(
+      /^You answered about this one again yesterday, and/,
+    );
+  });
+
   it('says one it filed and answered about once, as the one it filed', () => {
     expect(words([{ ...lead, id: 'h1' }])).toEqual([['h1', undefined]]);
   });

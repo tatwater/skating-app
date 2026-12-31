@@ -268,10 +268,22 @@ export function reportAnswerWords(
   }
 }
 
+/**
+ * In place of what a report said of a hazard, once the skater who wrote it has answered about that hazard
+ * again somewhere else: theirs is the one answer a hazard has, so the report's no longer stands and isn't
+ * told as if it did (D614). Nothing of what the later one was.
+ */
+export function answeredAgainWords(day: string, { own }: { own: boolean }): string {
+  return own
+    ? `You answered about this one again ${onDay(day)}, and that answer is the one that stands`
+    : `They answered about this one again ${onDay(day)}`;
+}
+
+const onDay = (day: string) => (day === 'today' || day === 'yesterday' ? day : `on ${day}`);
+
 /** The answer a skater gave about a hazard before this report, in the list that asks again. */
 export function earlierAnswerLine(verdict: HazardVerdict, type: HazardType, day: string): string {
-  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
-  return `You answered “${verdictLabel(verdict, type)}” ${on}.`;
+  return `You answered “${verdictLabel(verdict, type)}” ${onDay(day)}.`;
 }
 
 /**

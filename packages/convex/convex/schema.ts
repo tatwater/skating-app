@@ -3661,6 +3661,16 @@ export default defineSchema({
     // trust penalty, NOT shown to skaters (that's `conflicting`). Absent ⇒ not a settled contradiction.
     contradiction: v.optional(v.boolean()),
     hazardIdsCreated: v.array(v.id('hazards')),
+    /**
+     * Hazards this report answered about whose author has answered about them again since, somewhere else:
+     * a skater has one answer on a hazard, so the later one took this one's place (`hazardConfirmations`).
+     * Kept so the report's page says that, and never looks as if it had said nothing. `verdict` is what it
+     * said, for who may be told and never shown as if it still stood. The author's and staff's only
+     * (`servedReport`); a page asks `hazardAnswers.inReport`.
+     */
+    answeredAgain: v.optional(
+      v.array(v.object({ hazardId: v.id('hazards'), verdict: literals(HAZARD_CONFIRM_VERDICTS) })),
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
     /**

@@ -1,5 +1,6 @@
 import type { api } from '@skating/convex/api';
 import {
+  answeredAgainWords,
   crossingOffMapBadge,
   type HazardTold,
   hazardDetailLine,
@@ -13,7 +14,7 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import type { AccidentStorySpot } from '../accident/AccidentStory';
-import { hazardWhen } from './panelTime';
+import { dayInSentence, hazardWhen } from './panelTime';
 
 /** One of a report's hazards, as the server lists it. */
 export type ReportHazard = FunctionReturnType<typeof api.hazards.listForReport>[number];
@@ -22,7 +23,7 @@ export type ReportHazard = FunctionReturnType<typeof api.hazards.listForReport>[
 export type AnsweredHazard = FunctionReturnType<typeof api.hazardAnswers.inReport>[number];
 
 /** Either, as far as a list of them needs. */
-export type ListedHazard = Omit<AnsweredHazard, 'verdict'>;
+export type ListedHazard = Omit<AnsweredHazard, 'verdict' | 'againAt'>;
 
 /** One of a report's hazards, in words: the same line on the report's page and in its sheet. */
 export interface ReportHazardLine {
@@ -33,7 +34,10 @@ export interface ReportHazardLine {
   detail: string;
   /** The kind and the place, for a button or a question about this one of them. */
   called: string;
-  /** What the report said of one that was already on the map: "They said it was still there". */
+  /**
+   * What the report said of one that was already on the map: "They said it was still there". Of one its
+   * author has answered about again since, that, and never what it said.
+   */
   said?: string;
 }
 
@@ -123,6 +127,12 @@ export function reportPageHazards(
     const other = others.get(line.id);
     return other === undefined
       ? line
-      : { ...line, said: reportAnswerWords(other.verdict, other.type, { own }) };
+      : {
+          ...line,
+          said:
+            other.againAt === undefined
+              ? reportAnswerWords(other.verdict, other.type, { own })
+              : answeredAgainWords(dayInSentence(other.againAt, now), { own }),
+        };
   });
 }

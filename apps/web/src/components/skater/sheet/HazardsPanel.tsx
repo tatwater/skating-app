@@ -117,7 +117,10 @@ export function HazardsPanel({
   );
   const given = useMemo(
     (): Record<string, HazardVerdict> =>
-      Object.fromEntries((posted ?? []).map((h) => [h.id, h.verdict])),
+      // One answered about again elsewhere since is an earlier answer here, and not this report's.
+      Object.fromEntries(
+        (posted ?? []).filter((h) => h.againAt === undefined).map((h) => [h.id, h.verdict]),
+      ),
     [posted],
   );
   const verdicts = useMemo(
