@@ -71,6 +71,34 @@ describe('ReportCard', () => {
     expect(at('Went through the ice')).toBeLessThan(at('Thin ice'));
   });
 
+  it('says whose and where, then its title, then the badges, and the note', () => {
+    const card = (title?: string) => (
+      <ReportCard
+        report={CARD_ACCIDENT}
+        now={now}
+        href="/report/r9"
+        onOpen={vi.fn()}
+        hideBody
+        excerpt="Smooth along the east side."
+        {...(title !== undefined ? { title } : {})}
+      />
+    );
+    const { rerender } = render(card('Black ice on the broads'));
+    const row = screen.getByRole('link');
+    const title = within(row).getByText('Black ice on the broads');
+    const badges = row.querySelector('[data-slot="claim-badges"]');
+    expect(title.previousElementSibling).toHaveTextContent(/on the ice/);
+    expect(title.nextElementSibling).toBe(badges);
+    expect(badges).toHaveTextContent(/^Went through the ice/);
+    expect(badges?.nextElementSibling).toHaveTextContent('Smooth along the east side.');
+    // The link's own name has the warnings before the title.
+    expect(row).toHaveAccessibleName(/Went through the ice\..*Black ice on the broads$/);
+    // With no title the badges are right under where it was, and nothing's kept for one.
+    rerender(card());
+    expect(badges?.previousElementSibling).toHaveTextContent(/on the ice/);
+    expect(row.querySelector('[data-slot="report-title"]')).toBeNull();
+  });
+
   it('draws a row: the face and name, the day, where and how long, the claims, the chips, the counts', () => {
     render(
       <ReportCard

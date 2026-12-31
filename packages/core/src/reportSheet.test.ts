@@ -9,6 +9,7 @@ import {
   FIELD_SECTION,
   hasExtracted,
   hazardAnswers,
+  lengthGiven,
   nextPlaceKey,
   ownConditions,
   type PassedVerdict,
@@ -27,6 +28,7 @@ import {
   sheetSightingKey,
   sheetThinIce,
   sightingsSaidToBe,
+  startForEnd,
   toReportInput,
 } from './reportSheet';
 import { formatThickness } from './thicknessShown';
@@ -368,7 +370,7 @@ describe('applyExtraction (D188, D196)', () => {
     ]);
     // The section is filled by the extraction, untouched though it is.
     expect(sectionFilled(s, 'observedFrom')).toBe(true);
-    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('Shore');
+    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore');
     expect(sectionFilled(emptySheet(OPENED, 'wb1'), 'observedFrom')).toBe(false);
   });
 
@@ -735,13 +737,13 @@ describe('sections', () => {
     ]);
     expect(sectionSummary(s, 'howWasIt', TZ)).toBe('Great · Not for beginners');
     // A sighting says what the card and the detail say (`describeSighting`), not the raw key.
-    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('Shore · Still open');
+    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore · Still open');
     expect(sectionSummary(s, 'endTime', TZ)).toBe('about 4:12 PM');
     expect(sectionSummary(s, 'iceAndSurface', TZ)).toBe(
       'Black ice, patches north end · Glass, middle',
     );
     expect(sectionSummary(s, 'snow', TZ)).toBe(
-      'Snow: lanes · didnt matter · drifts avoidable · plowed path',
+      "Snow: lanes through it · didn't matter · drifts avoidable · plowed path",
     );
     expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
     expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 answered');
@@ -989,6 +991,51 @@ describe('the day, before the time (`endDayMs`)', () => {
     expect(said.endDayMs).toBeUndefined();
     const other = { type: 'select', field: 'quality', key: 'good', value: 'good' } as const;
     expect(sheetReducer(picked, other).endDayMs).toBe(5);
+  });
+});
+
+describe('how long they were out (`givenLength`)', () => {
+  const TZ = 'America/New_York';
+  const HOUR = 3_600_000;
+  const end = Date.UTC(2027, 0, 16, 21);
+  const ended = sheetReducer(emptySheet(0, 'wb1'), {
+    type: 'select',
+    field: 'endTime',
+    key: 'chosen',
+    value: { ms: end, precision: 'minute' },
+  });
+  const given = sheetReducer(ended, { type: 'giveLength', startMs: end - 2 * HOUR, ms: 2 * HOUR });
+
+  it('is a start like any other to the report, and goes along with the end', () => {
+    expect(toReportInput(given).skateStartTime).toBe(end - 2 * HOUR);
+    expect(lengthGiven(given)).toBe(2 * HOUR);
+    for (const to of [end - HOUR, end + HOUR, end - 30 * HOUR]) {
+      const change = startForEnd(given, to, TZ);
+      expect(change).toEqual({ type: 'giveLength', startMs: to - 2 * HOUR, ms: 2 * HOUR });
+    }
+    expect(startForEnd(given, end, TZ)).toBeNull();
+    // The end taken off, the length is what the next one is counted back by.
+    const off = sheetReducer(given, { type: 'deselect', field: 'endTime', key: 'chosen' });
+    expect(startForEnd(off, end + HOUR, TZ)).toMatchObject({ startMs: end - HOUR });
+  });
+
+  it('is over once the start is given some other way, whoever wrote it', () => {
+    const setScalar = { type: 'setScalar', key: 'skateStartTime' } as const;
+    const start = end - HOUR;
+    const dragged = sheetReducer(given, { ...setScalar, value: start });
+    expect(lengthGiven(dragged)).toBeUndefined();
+    expect(startForEnd(dragged, end - 10 * 60_000, TZ)).toBeNull();
+    expect(startForEnd(dragged, end - 24 * HOUR, TZ)).toEqual({
+      ...setScalar,
+      value: start - 24 * HOUR,
+    });
+    const track = { ...given, scalars: { ...given.scalars, skateStartTime: start } };
+    expect(lengthGiven(track)).toBeUndefined();
+    // Dragged off and back onto the minute the length came to, it's a start they gave all the same.
+    const back = sheetReducer(dragged, { ...setScalar, value: end - 2 * HOUR });
+    expect(startForEnd(back, end + 10 * 60_000, TZ)).toBeNull();
+    const none = sheetReducer(given, { ...setScalar, value: undefined });
+    expect(startForEnd(none, end + HOUR, TZ)).toBeNull();
   });
 });
 

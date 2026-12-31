@@ -86,8 +86,9 @@ export interface WeatherSinceSummary {
   hoursNearFreezing: number;
   hoursAboveFreezing: number;
   /**
-   * Distinct local nights whose minimum dropped below 0°C ("did it refreeze each night?" — the bimodal
-   * open_water/thin_ice driver). A "night" is noon→noon-shifted so it doesn't split at midnight.
+   * Distinct local nights (6 PM to 6 AM, D606), whole or in part inside the window, with an hour below
+   * 0°C ("did it refreeze each night?" — the bimodal open_water/thin_ice driver). Never one more: a
+   * count too high overstates how long the ice has had to grow.
    * **null** when timestamps are unavailable (any hour missing `startMs`) — can't bucket honestly.
    */
   nightsBelowFreezing: number | null;
@@ -128,13 +129,21 @@ export interface WeatherSinceOptions {
   sunnyCloudCoverMaxPct?: number;
 }
 
+/** A night is 6 PM to 6 AM on the lake's own clock (D606): how many hours from its start to its end. */
+const NIGHT_STARTS_HOUR = 18;
+const NIGHT_HOURS = 12;
+
 /**
- * The local-night bucket an hour belongs to (needs a local `startMs`). Shifted back 12h so a night
- * (evening of day D through the morning of D+1, when the pre-dawn minimum lands) maps to a single
- * bucket instead of splitting at midnight.
+ * The night an hour belongs to (needs a local `startMs`), or `null` for an hour of the day. Counted from
+ * the evening it starts, so a night is one night on both sides of midnight.
+ *
+ * Only an hour that is all night counts. A freezing morning is no night: a report from 10:30 AM used to
+ * have two by the middle of the first, since half a day either side of midnight was the night.
  */
-function nightIndex(startMs: number): number {
-  return Math.floor((startMs - 12 * HOUR_MS) / DAY_MS);
+function nightOf(startMs: number): number | null {
+  const sinceFirst = startMs - NIGHT_STARTS_HOUR * HOUR_MS;
+  const night = Math.floor(sinceFirst / DAY_MS);
+  return sinceFirst - night * DAY_MS <= (NIGHT_HOURS - 1) * HOUR_MS ? night : null;
 }
 
 export interface IceChangeThresholds {
@@ -243,9 +252,8 @@ export function summarizeWeatherSince(
     if (freezing !== null) prevFreezing = freezing;
 
     if (typeof h.startMs === 'number') {
-      const night = nightIndex(h.startMs);
-      const prev = nightMin.get(night);
-      nightMin.set(night, prev === undefined ? t : Math.min(prev, t));
+      const night = nightOf(h.startMs);
+      if (night !== null) nightMin.set(night, Math.min(nightMin.get(night) ?? t, t));
     } else {
       allTimed = false;
     }

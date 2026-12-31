@@ -1,4 +1,4 @@
-import { BAND_SOURCE_LAYER, CONTOUR_SOURCE_LAYER } from '@skating/core';
+import { BAND_SOURCE_LAYER, CONTOUR_SOURCE_LAYER, DEPTH_BAND_EDGES_FT } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { contourFilter } from './contourMap';
 import {
@@ -6,6 +6,7 @@ import {
   BANDS_SOURCE_LAYER,
   bandRangeLabel,
   bandsFilter,
+  edgeFigure,
   lakeBands,
   sameBands,
 } from './depthBands';
@@ -73,7 +74,21 @@ describe('bandRangeLabel', () => {
     expect(bandRangeLabel({ bandIndex: 4, minDepthFt: 30, maxDepthFt: 50 })).toBe('30–50 ft');
     expect(bandRangeLabel({ bandIndex: 6, minDepthFt: 70 })).toBe('70+ ft');
     expect(bandRangeLabel({ bandIndex: 4, minDepthFt: 30, maxDepthFt: 50 }, 'metric')).toBe(
-      '9.1–15 m',
+      '9–15 m',
     );
+  });
+  it('reads in round meters, each edge its own figure, and none but the shore as none', () => {
+    expect(DEPTH_BAND_EDGES_FT.map((ft) => edgeFigure(ft, 'metric'))).toEqual([
+      '0',
+      '1.5',
+      '3',
+      '6',
+      '9',
+      '14',
+      '21',
+    ]);
+    expect(edgeFigure(0.5, 'metric')).toBe('0.5');
+    expect(edgeFigure(32, 'metric')).toBe('10');
+    expect(edgeFigure(20, 'us')).toBe('20');
   });
 });

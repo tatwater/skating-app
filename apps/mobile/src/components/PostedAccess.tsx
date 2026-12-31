@@ -6,8 +6,8 @@ import {
   postedAccessStateAt,
   revealPlaceholder,
 } from '@skating/core';
-import { useEffect, useState } from 'react';
 import { Paragraph, Text, YStack } from 'tamagui';
+import { useMinuteTick } from '../lib/useMinuteTick';
 import { Section } from './detailUi';
 
 /**
@@ -102,20 +102,4 @@ function usePostedAccessLines(
     nowLine: describePostedAccessNow(state, POSTED_ACCESS_TIMEZONE),
     closed: !state.open,
   };
-}
-
-/**
- * Re-render once a minute so "Closed now · opens 6:42 AM" doesn't go stale in an open sheet.
- *
- * A minute rather than a second: every value it drives is rendered to the minute. The interval is
- * skipped entirely when there is no rule, which is the great majority of bodies.
- */
-function useMinuteTick(active: boolean): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const id = setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, [active]);
-  return nowMs;
 }

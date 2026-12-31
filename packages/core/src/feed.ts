@@ -237,6 +237,11 @@ export interface FeedCardData {
    */
   notesExcerpt?: string;
   /**
+   * Its post's title, on a lake's own list only (D607): a post's card says it once over its reports.
+   * The story never rides: it belongs to the post, and the note above is what's said of the lake.
+   */
+  postTitle?: string;
+  /**
    * "Helpful" thumbs and the comments the viewer can see (blocked authors' and moderated comments
    * aren't counted, matching the thread). Each is read up to `CARD_COUNT_CAP`; the `…Capped` flag
    * says there were more. Set on every server-built card; absent on a card cached before B03.

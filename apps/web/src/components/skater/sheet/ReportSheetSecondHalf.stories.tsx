@@ -25,6 +25,7 @@ import { TakeBackHazardView } from '../panels/TakeBackHazard';
 import { SkaterPair } from '../storySupport';
 import { AnotherReport } from './AnotherReport';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import { DropLight } from './DropLight';
 import { GooglePhotosView } from './GooglePhotos';
 import { GpxImportView } from './GpxImport';
 import { HazardSheetChrome } from './HazardSheetFrame';
@@ -55,6 +56,29 @@ const meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+/** A photo held over the sheet: all of it is lit, with what's under it still to be read. */
+export const APhotoOverTheSheet: Story = {
+  render: () => (
+    <SkaterPair height="20rem">
+      {() => (
+        <div className="relative size-full bg-bg p-(--space-6)">
+          <p className="m-0 text-row text-fg">The words and the map are under it.</p>
+          <DropLight />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const light = must(canvasElement.querySelector<HTMLElement>('[data-slot="sheet-drop"]'));
+    const sheet = must(light.parentElement);
+    await expect(light.getBoundingClientRect().width).toBe(sheet.getBoundingClientRect().width);
+    await expect(within(light).getByText('Drop to add to your photos')).toBeVisible();
+    // It takes no pointer: the drop is the sheet's.
+    const { left, top } = sheet.getBoundingClientRect();
+    await expect(document.elementFromPoint(left + 40, top + 40)).not.toBe(light);
+  },
+};
 
 // ── Fixtures: Mascoma, Saturday 16 January 2027 ───────────────────────────────────────────────
 

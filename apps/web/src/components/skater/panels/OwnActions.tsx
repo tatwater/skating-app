@@ -20,6 +20,7 @@ import {
   AlertDialogTrigger,
 } from '../../kit/alert-dialog';
 import { Button } from '../../kit/button';
+import { toast } from '../../kit/toast';
 import { DELETE_OWN_POST_WORDS, type LeftUp, staysUpWords } from './deleteWords';
 import { writeError } from './RatingsRow';
 
@@ -28,7 +29,19 @@ import { writeError } from './RatingsRow';
  * soft and audited (A10-3) — it takes the report off the lake and the feed, so it asks first, and
  * it's red only once armed. What the report put up elsewhere doesn't go with it, and the question says so.
  */
-export function OwnActions({ reportId, leaves }: { reportId: string; leaves: LeftUp | null }) {
+export function OwnActions({
+  reportId,
+  leaves,
+  onDeleting,
+  onDeleted,
+}: {
+  reportId: string;
+  leaves: LeftUp | null;
+  /** It's on its way to the server, or came back from it still up. */
+  onDeleting?: (deleting: boolean) => void;
+  /** It's gone: the page about it has nothing left to show. */
+  onDeleted?: () => void;
+}) {
   const navigate = useNavigate();
   const remove = useMutation(api.reports.remove);
   const [open, setOpen] = useState(false);
@@ -89,10 +102,14 @@ export function OwnActions({ reportId, leaves }: { reportId: string; leaves: Lef
               onClick={async () => {
                 setBusy(true);
                 setError(null);
+                onDeleting?.(true);
                 try {
                   await remove({ reportId: reportId as Id<'reports'> });
                   setOpen(false);
+                  toast({ title: 'Your report is deleted.' });
+                  onDeleted?.();
                 } catch (err) {
+                  onDeleting?.(false);
                   setError(writeError(err, 'Check your connection and try again.'));
                 } finally {
                   setBusy(false);

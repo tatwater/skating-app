@@ -395,7 +395,7 @@ describe('endChips — another day’s times are that day’s', () => {
   const yesterday = today - 24 * HOUR;
 
   it('has no time of this evening’s for yesterday, on a phone or off it', () => {
-    expect(hours(ask(today).chips)).toEqual([19 + 37 / 60, 16.5, 13.5, 10.5]);
+    expect(hours(ask(today).chips)).toEqual([19 + 37 / 60, 16.5, 10.5]);
     for (const coarsePointer of [true, false]) {
       const { chips } = ask(yesterday, { coarsePointer });
       expect(hours(chips)).toEqual([16.5, 13.5, 10.5]);
@@ -409,17 +409,16 @@ describe('endChips — another day’s times are that day’s', () => {
     expect(hours(chips)).toEqual([16.5, 13.5, 10.5]);
   });
 
-  it('just past midnight, picking one of last night’s half hours keeps the others', () => {
-    const late = today + 24 * HOUR + 20 * MINUTE;
-    const at = { arrivedAt: late, now: late, coarsePointer: false };
-    const offered = ask(dayStartOf(late, NH), at).chips;
-    const picked = offered.find((c) => dayStartOf(c.ms, NH) === today);
-    expect(picked).toBeDefined();
-    expect(ask(today, { ...at, chosenMs: picked?.ms }).chips).toEqual(offered);
-    // Any other time of that day has that day's own.
-    expect(hours(ask(today, { ...at, chosenMs: today + 14 * HOUR }).chips)).toEqual([
-      16.5, 13.5, 10.5,
-    ]);
+  it('just past midnight, has none of last night’s half hours under today', () => {
+    const late = today + 24 * HOUR + 58 * MINUTE;
+    for (const coarsePointer of [true, false]) {
+      const at = { arrivedAt: late, now: late, coarsePointer };
+      const { chips } = ask(dayStartOf(late, NH), at);
+      expect(hours(chips)).toEqual(coarsePointer ? [58 / 60, 0.5, 0] : [0.5, 0]);
+      // Yesterday has its own, whichever of its times was picked.
+      for (const chosenMs of [undefined, today + 14 * HOUR, today + 23.5 * HOUR])
+        expect(hours(ask(today, { ...at, chosenMs }).chips)).toEqual([16.5, 13.5, 10.5]);
+    }
   });
 
   it('offers no "now" on the day they opened it once it’s the next one, and one on that', () => {
@@ -429,6 +428,15 @@ describe('endChips — another day’s times are that day’s', () => {
       ms: past,
       pinned: true,
     });
+  });
+
+  it('has a report’s own day to press in Edit, however long ago it was', () => {
+    const longAgo = today - 90 * 24 * HOUR;
+    expect(ask(longAgo).chips).toEqual([]);
+    expect(ask(longAgo, { editing: true }).chips).toHaveLength(3);
+    // Nor is a day the week runs out on cut short.
+    const edge = today - 7 * 24 * HOUR;
+    expect(hours(ask(edge, { editing: true }).chips)).toEqual([16.5, 13.5, 10.5]);
   });
 
   it('keeps the oldest day’s times that can still post, and fills in for the rest', () => {
@@ -469,7 +477,7 @@ describe('offeredEndChips — the row the web draws (founder, 2026-11-07)', () =
     );
   });
 
-  it('in the evening: the day’s own times, and a finger’s "now" beside them, not in the place of one', () => {
+  it('in the evening: the day’s own times, and a finger’s "now" in the place of the middle one', () => {
     // 8 PM in January, on a lake where the sun set at 4:36.
     const openedAt = Date.UTC(2027, 0, 17, 1);
     const sun = {
@@ -480,7 +488,7 @@ describe('offeredEndChips — the row the web draws (founder, 2026-11-07)', () =
     const clocks = (coarse: boolean) =>
       offeredEndChips(evening, coarse).map((c) => zonedMinuteOfDay(c.ms, NH) / 60);
     expect(clocks(false)).toEqual([16.5, 13.5, 10.5]);
-    expect(clocks(true)).toEqual([20, 16.5, 13.5, 10.5]);
+    expect(clocks(true)).toEqual([20, 16.5, 10.5]);
     // The same three on another day they pick.
     const yesterday = dayStartOf(openedAt, NH) - 24 * HOUR;
     expect(

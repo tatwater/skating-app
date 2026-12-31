@@ -24,8 +24,9 @@ import {
   timeOnIce,
   waterBodyDisplayName,
 } from '@skating/core';
+import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
 import { toastServerRefusal } from '../../../lib/limitToast';
@@ -164,7 +165,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     return cardFit(`report:${reportId}`, box ?? bodyBbox);
   }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$, spot, awaitingSpot]);
   const loading = usePanelLoadingSpec();
-  const { behind } = usePanelDoor(loading.focus);
+  const { behind, source } = usePanelDoor(loading.focus);
   const { subAreaId, name: bayName } = useBayBehind(behind, bodyId);
   const spec = useMemo(
     () =>
@@ -216,6 +217,26 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
   const lakeClose = useClosePanel(lake, behind);
   const close = host?.onClose ?? lakeClose;
+  // Deleted here, it reads as gone before the page has been left. That's no news to its author.
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deleting = deletingId === reportId;
+  const navigate = useNavigate();
+  /** The report this card is showing, and none once it's closed. */
+  const showing = useRef<string | null>(null);
+  useEffect(() => {
+    showing.current = reportId;
+    return () => {
+      showing.current = null;
+    };
+  }, [reportId]);
+  // Back to their own list if that's where it was opened from, and else to where the card closes to.
+  // Somewhere else by the time the answer's in, they stay there.
+  const leaveDeleted = () => {
+    if (showing.current !== reportId) return;
+    if (source === 'profile' && host === undefined && me)
+      void navigate({ to: '/u/$username', params: { username: me.username }, replace: true });
+    else close();
+  };
   // Thousands of ponds have no name (it's stored empty): the card says so, never a blank title.
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
   const backTo = host?.backTo ?? (bayName === null ? lakeName : (bayName ?? null));
@@ -228,7 +249,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     label: 'Report',
   };
 
-  if (report === undefined) {
+  if (report === undefined || (report === null && deleting)) {
     return (
       <Card {...common} backTo={host?.backTo ?? null}>
         <PanelLoading />
@@ -377,6 +398,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       canChange ? (
         <OwnActions
           reportId={reportId}
+          onDeleting={(on) => setDeletingId(on ? reportId : null)}
+          onDeleted={leaveDeleted}
           leaves={
             accessLeft === undefined || hazards === undefined || answers === undefined
               ? null

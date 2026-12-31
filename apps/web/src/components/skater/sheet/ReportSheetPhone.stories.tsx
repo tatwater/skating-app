@@ -231,6 +231,33 @@ export const TopOnATablet: Story = {
   },
 };
 
+/**
+ * Two and three lakes at a desk: each tab on one line, a very long name cut short, and *Saved* clear of
+ * the line beside it, down to a small laptop.
+ */
+const topAtADesk = (lakes: number, size: [number, number]): Story => ({
+  render: () => <Frame lakes={lakes} phone={false} />,
+  play: async () => {
+    await phoneScreen(...size);
+    await reachable(attr('sheet-close'));
+    await reachable(attr('sheet-another-report'));
+    const top = slot('sheet-top');
+    const said = [...top.querySelectorAll<HTMLElement>('[role="tab"] > span:not(.sr-only)')];
+    await expect(said.length).toBeGreaterThan(lakes);
+    for (const words of said) await expect(words.getBoundingClientRect().height).toBeLessThan(30);
+    const [name] = within(top).getAllByText('Mascoma Lake');
+    await expect(must(name).scrollWidth).toBeLessThanOrEqual(must(name).clientWidth);
+    const saved = slot('sheet-saved').getBoundingClientRect();
+    const another = attr('sheet-another-report').getBoundingClientRect();
+    await expect(saved.left - another.right).toBeGreaterThanOrEqual(8);
+    await expect(saved.height).toBeLessThan(30);
+    await noSideways();
+  },
+});
+export const TwoLakesAtADesk = topAtADesk(2, [1440, 900]);
+export const TwoLakesOnALaptop = topAtADesk(2, [1024, 768]);
+export const ThreeLakesAtADesk = topAtADesk(3, [1280, 800]);
+
 const at = (h: number, m = 0) => Date.UTC(2027, 0, 16, h + 5, m);
 /** Skates at each end of the day and across it, and one with no start yet. */
 const SKATES: readonly (readonly [number | undefined, number | undefined])[] = [

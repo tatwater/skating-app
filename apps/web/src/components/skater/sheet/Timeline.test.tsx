@@ -46,6 +46,20 @@ describe('Timeline', () => {
     expect(screen.getByRole('slider', { name: 'Start time' })).toHaveTextContent('‹ START 12:00');
   });
 
+  it('keeps a start that’s on the ruler plain, 23 hours before the end', () => {
+    const startMs = local(16) - 23 * 3_600_000;
+    const model = timelineModel({
+      timeZone: TZ,
+      nowMs: local(18) + 86_400_000,
+      startMs,
+      endMs: local(16),
+      sun,
+    });
+    render(<Timeline model={model} onSetStart={() => {}} />);
+    const start = screen.getByRole('slider', { name: 'Start time' });
+    expect(start).toHaveTextContent(/^START 5:00$/);
+  });
+
   it('draws the day: sunrise and sunset, the start and end carets, now, and the hour labels', () => {
     const model = timelineModel({
       timeZone: TZ,
@@ -136,6 +150,26 @@ describe('Timeline', () => {
       fireEvent.pointerMove(end, { clientX: 1000, pointerId: 1 });
       fireEvent.pointerUp(end, { clientX: 1000, pointerId: 1 });
       expect(onSetEnd).toHaveBeenCalledWith(local(18, 40));
+    });
+
+    it('the end takes the start along when they gave how long they were out', () => {
+      rulerOf();
+      const onSetEnd = vi.fn();
+      render(<Timeline model={model} onSetEnd={onSetEnd} onSetStart={() => {}} pair />);
+      const end = screen.getByRole('slider', { name: 'End time' });
+      const start = screen.getByRole('slider', { name: 'Start time' });
+      fireEvent.pointerDown(end, { clientX: 600, pointerId: 1 });
+      fireEvent.pointerMove(end, { clientX: 420, pointerId: 1 });
+      const at = Number(end.getAttribute('aria-valuenow'));
+      // Two hours and seven minutes before it all the way, and past where it stood.
+      expect(at).toBeLessThan(local(14, 5));
+      expect(start).toHaveAttribute('aria-valuenow', `${at - 127 * 60_000}`);
+      fireEvent.pointerUp(end, { clientX: 420, pointerId: 1 });
+      expect(onSetEnd).toHaveBeenCalledWith(at);
+      // The start's own drag is a start: the end stays.
+      fireEvent.pointerDown(start, { clientX: 400, pointerId: 1 });
+      fireEvent.pointerMove(start, { clientX: 300, pointerId: 1 });
+      expect(end).toHaveAttribute('aria-valuenow', `${local(16, 12)}`);
     });
 
     it('the end dragged onto the start stops a minute after it — never a zero-minute skate', () => {

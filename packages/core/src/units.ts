@@ -9,7 +9,7 @@
 export const UNITS = ['us', 'metric'] as const;
 export type Units = (typeof UNITS)[number];
 
-/** A person's units: what they picked, or US. Signed out, and in every email, it's US. */
+/** A person's units: what they picked, or US. Signed out, and in an email to a group, it's US (D562, D608). */
 export const unitsOf = (person: { units?: Units } | null | undefined): Units =>
   person?.units ?? 'us';
 
@@ -19,7 +19,7 @@ export const isUnits = (value: unknown): value is Units => UNITS.includes(value 
 /** The row in Settings, on the web and the phone. */
 export const UNITS_SETTING = {
   label: 'Units',
-  hint: 'What you see and what you type, everywhere in the app. Emails stay in inches and miles.',
+  hint: 'What you see and what you type, in the app and in the emails we send you. A group’s email stays in inches and miles.',
   notSaved: 'Your units weren’t saved. Try again in a moment.',
 } as const;
 export const UNITS_LABELS: Record<Units, string> = {

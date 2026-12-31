@@ -96,9 +96,37 @@ describe('AccessTab', () => {
       .closest('[data-slot="parking-row"]') as HTMLElement;
     expect(within(row).getByText('Icy lot')).toBeInTheDocument();
     expect(within(row).getByText('Spikes help from the road down.')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'It’s open' })).toBeInTheDocument();
+    // An icy lot is a warning, and it blocks nobody.
+    expect(within(row).getByText('Icy lot').closest('[data-finding]')).toHaveAttribute(
+      'data-finding',
+      'caution',
+    );
+    expect(within(row).getByRole('button', { name: 'Not any more' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Still blocked' })).toBeNull();
     // The other lot's alert is on its launch's card, not here.
     expect(within(row).queryByText('Snowed in')).toBeNull();
+  });
+
+  it.each([
+    ['walk_in', 'Walk in'],
+    ['plowed_trail', 'Plowed trail'],
+  ] as const)('says %s as a plain note, with answers that fit it', (reason, label) => {
+    const found = MASCOMA_ACCESS.alerts[0];
+    if (!found) throw new Error('the fixture has an alert');
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      alerts: [{ ...found, reason }],
+    });
+    tab();
+    const note = screen.getByText(label).closest('[data-slot="access-alert"]') as HTMLElement;
+    expect(note).toHaveAttribute('data-finding', 'note');
+    expect(screen.getByText(label).className).not.toContain('text-warn');
+    expect(within(note).queryByRole('button', { name: /blocked|open/ })).toBeNull();
+    fireEvent.click(within(note).getByRole('button', { name: 'Still true' }));
+    expect(fakes.mutations.get('accessAlerts:vote')).toHaveBeenCalledWith({
+      accessAlertId: found.id,
+      verdict: 'still_blocked',
+    });
   });
 
   it('says which is which of launches that share a name, in the sheet’s words, and asks for no places otherwise', () => {

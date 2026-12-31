@@ -174,7 +174,10 @@ function statesIn(words: readonly string[]): string[] {
 function nameMatch(name: string, text: string, words: readonly string[]): 'exact' | 'named' | null {
   const own = name.toLowerCase();
   if (own === text) return 'exact';
-  return own.includes(text) || startsEach(words, wordsOf(own)) ? 'named' : null;
+  if (own.includes(text)) return 'named';
+  const its = wordsOf(own);
+  // More words than the name has say something more: "York Pond York" is the York Pond in York.
+  return words.length <= its.length && startsEach(words, its) ? 'named' : null;
 }
 
 /**
@@ -239,6 +242,41 @@ function placedBy(where: Where): { town: Placed; county: Placed | null; any: Pla
   return { town, county, any: (place, named) => town(place, named) || county(place, named) };
 }
 
+/** A town's words without what tells it from a namesake: "Plattsburgh (city)" is typed "Plattsburgh". */
+const bareTown = (town: string) => wordsOf(town.replace(/[(,].*$/, '')).join(' ');
+
+/**
+ * Whether a place typed beside a name is one of the lake's towns, or its state, whole. "Lincoln" is not
+ * Lincolnville, nor "York" New York: such a lake is only on the way to what was typed.
+ */
+function wholePlace(place: readonly string[], where: Where): boolean {
+  const states = typedStateNames(where.states);
+  const text = place.join(' ');
+  if (states.some((state) => state.toLowerCase() === text)) return true;
+  return (
+    startsEach(place, wordsOf([...where.towns, ...states].join(' '))) &&
+    where.towns.some((town) => ` ${text} `.includes(` ${bareTown(town)} `))
+  );
+}
+
+/** Whether a county typed beside a name is one of the lake's, whole: "Oxford", "Oxford County ME". */
+function wholeCounty({ place, named }: Split, where: Where): boolean {
+  const text = ` ${place.join(' ')} `;
+  return (
+    placedBy(where).county?.(place, named) === true &&
+    (where.counties ?? []).some((county) => {
+      const name = wordsOf(county).filter((w) => w !== COUNTY_WORD);
+      return name.length > 0 && text.includes(` ${name.join(' ')} `);
+    })
+  );
+}
+
+/** Whether the words are one of its towns, their state beside them or not: "York" is, "New York" isn't. */
+function isItsTown(words: readonly string[], where: Where): boolean {
+  const text = withoutState(words).words.join(' ');
+  return where.towns.some((town) => bareTown(town) === text);
+}
+
 /** How closely one name of a lake matches what was typed, alone or with where the lake is. */
 function nameTier(name: string, typed: Typed, where: Where, placed: Placed): number {
   const alone = nameMatch(name, typed.text, typed.words);
@@ -277,7 +315,7 @@ function townMatch(typed: Typed, where: Where): 'whole' | 'part' | null {
   if (inAnotherState(typed.states, where)) return null;
   const state = wordsOf(typedStateNames(where.states).join(' '));
   // A state alone is most of the corpus, and says nothing about which lake.
-  if (startsEach(typed.words, state)) return null;
+  if (startsEach(typed.words, state) && !isItsTown(typed.words, where)) return null;
   const inIt = where.towns.filter((town) => startsEach(typed.words, [...wordsOf(town), ...state]));
   if (inIt.length === 0) return null;
   // Without what tells it from a namesake: "Plattsburgh (city)" is typed "Plattsburgh".
@@ -317,6 +355,21 @@ function tierOf(
   return { tier: town === 'part' ? Math.min(byName, TIER.nearTown) : byName, byCounty, inCounty };
 }
 
+/**
+ * How near a candidate comes within its tier: a lake whose place was only half typed comes after both
+ * kinds of match by a place typed whole ({@link wholePlace}, {@link wholeCounty}).
+ */
+function closenessOf(candidate: LakeCandidate<unknown>, typed: Typed, tier: number): number {
+  if (tier !== TIER.placedExact && tier !== TIER.placed) return tier;
+  const names = candidate.names.map((name) => wordsOf(name).join(' '));
+  const matches = typed.splits
+    .filter((split) => wholePlace(split.place, candidate) || wholeCounty(split, candidate))
+    .flatMap(({ named }) => names.map((name) => nameMatch(name, named.join(' '), named)));
+  if (matches.includes('exact')) return TIER.placedExact;
+  if (matches.includes('named')) return TIER.placed;
+  return TIER.placed + (tier === TIER.placedExact ? 0.1 : 0.2);
+}
+
 /** Of two equal matches the larger lake leads, an unknown area last; a guess keeps the index's order. */
 function largerFirst(tier: number, a: number | undefined, b: number | undefined): number {
   return tier === TIER.guess ? 0 : (b ?? -1) - (a ?? -1);
@@ -341,10 +394,11 @@ function largerFirst(tier: number, a: number | undefined, b: number | undefined)
  *
  * *Room*, when more was found than fits:
  * - A bay whose name matches keeps up to half the page: bays are rare and asked for by name.
- * - An active lake whose name matches is never crowded out by dormant ones. Dormant ponds going by
- *   exactly what was typed keep up to half of what the exact active lakes leave, because typing more
- *   can't narrow to them; every other dormant match waits for the active ones.
- * - A town of many lakes leaves a quarter to the lakes named like it.
+ * - An active lake whose name matches is never crowded out by dormant ones. Dormant ponds matching as
+ *   closely as any lake does keep up to half of what the active ones that close leave, because typing
+ *   more can't narrow to them; every other dormant match waits for the active ones.
+ * - A town typed whole is asked for its lakes, so there its dormant ones come before an active lake that
+ *   is only named like it (D605). A town of many lakes leaves those a quarter.
  * - What's unproven takes what is left, bays up to half of the guesses.
  */
 export function rankLakes<T>(
@@ -373,10 +427,14 @@ export function rankLakes<T>(
       areaSqM: c.areaSqM,
       placeOnly: c.placeOnly ?? false,
     }))
+    .map((f, i) => ({
+      ...f,
+      closeness: closenessOf(candidates[i] as LakeCandidate<T>, typed, f.tier),
+    }))
     .filter((f) => !(f.placeOnly && f.tier === TIER.guess))
     .sort(
       (a, b) =>
-        a.tier - b.tier ||
+        a.closeness - b.closeness ||
         Number(a.inactive) - Number(b.inactive) ||
         Number(a.bay) - Number(b.bay) ||
         Number(a.byCounty) - Number(b.byCounty) ||
@@ -404,7 +462,8 @@ export function rankLakes<T>(
   const lakes = proven.filter((f) => !f.bay);
   const active = lakes.filter((f) => !f.inactive);
   // A whole name typed with its place is as exact as a name can be, unless a name alone matched.
-  const exact = (f: Found) => f.tier === (byNameAlone ? TIER.exact : TIER.placedExact);
+  const closest = byNameAlone ? TIER.exact : Math.min(...proven.map((f) => f.closeness));
+  const exact = (f: Found) => f.closeness === closest;
   keep(
     proven.filter((f) => f.bay),
     Math.floor(max / 2),
@@ -418,6 +477,14 @@ export function rankLakes<T>(
     keep(
       active.filter((f) => f.tier === TIER.named),
       Math.floor(left() / 4),
+    );
+    keep(
+      active.filter((f) => f.tier <= TIER.inTown),
+      left(),
+    );
+    keep(
+      lakes.filter((f) => f.tier <= TIER.inTown),
+      left(),
     );
   }
   keep(active, left());
@@ -449,6 +516,23 @@ export function matchedAliasOf(
   return others.filter((o) => o.tier < shown.tier).sort((a, b) => a.tier - b.tier)[0]?.name;
 }
 
+/** What was typed without the state before or after it, and that state: the words as they are with none. */
+function withoutState(typed: readonly string[]): { words: string[]; state: string | null } {
+  let words = [...typed];
+  let state: string | null = null;
+  for (const code of statesIn(words)) {
+    for (const name of typedStateNames([code]).map(wordsOf)) {
+      if (words.length <= name.length) continue;
+      const text = words.join(' ');
+      if (text.endsWith(` ${name.join(' ')}`)) words = words.slice(0, -name.length);
+      else if (text.startsWith(`${name.join(' ')} `)) words = words.slice(name.length);
+      else continue;
+      state = code;
+    }
+  }
+  return { words, state };
+}
+
 /**
  * **The parts of what was typed that may be the town**, to be asked for on their own: at most two.
  *
@@ -463,14 +547,8 @@ export function matchedAliasOf(
  * one word, there is nothing more to ask.
  */
 export function placeAsks(term: string): string[] {
-  let words = wordsOf(term);
   // Its state is no help here: a fifth of the corpus shares it.
-  for (const typed of typedStateNames(statesIn(words)).map(wordsOf)) {
-    if (words.length <= typed.length) continue;
-    const text = words.join(' ');
-    if (text.endsWith(` ${typed.join(' ')}`)) words = words.slice(0, -typed.length);
-    else if (text.startsWith(`${typed.join(' ')} `)) words = words.slice(typed.length);
-  }
+  const { words } = withoutState(wordsOf(term));
   const at = words.findIndex(isWaterWord);
   if (at < 0) return [];
   const before = words.slice(0, at);
@@ -485,3 +563,38 @@ export function placeAsks(term: string): string[] {
         : [after, before];
   return asks.map((ask) => ask.join(' ')).filter((ask) => ask.length > 1);
 }
+
+/** One read of the places: the words, in one state's lakes or in all of them. */
+export interface PlaceRead {
+  readonly text: string;
+  readonly state: string | null;
+}
+
+/**
+ * **What to ask the places for**: all of what was typed, then each part that may be the town
+ * ({@link placeAsks}).
+ *
+ * - A state typed with it is where to look, and not a word to look for: a fifth of the lakes have it.
+ *   Alone it asks nothing.
+ * - A town whose name is in a state's is asked for in each of the other states as well. "York" is in the
+ *   text of every lake in New York, so a read of all the places comes back full of them and never
+ *   reaches the lakes of York, Maine.
+ */
+export function placeReads(term: string): PlaceRead[] {
+  const { words, state } = withoutState(wordsOf(term));
+  const text = words.join(' ');
+  if (text === '' || STATE_WORDS.some((s) => s.names.includes(text))) return [];
+  return [text, ...placeAsks(term)].flatMap((ask) => {
+    if (state !== null) return [{ text: ask, state }];
+    const asked = wordsOf(ask);
+    const holds = (s: (typeof STATE_WORDS)[number]) => asked.every((w) => s.words.includes(w));
+    const others = STATE_WORDS.some(holds) ? STATE_WORDS.filter((s) => !holds(s)) : [];
+    return [{ text: ask, state: null }, ...others.map((s) => ({ text: ask, state: s.code }))];
+  });
+}
+
+/** Each state as it's typed, code and name, and the words of them. */
+const STATE_WORDS = Object.keys(STATE_NAMES).map((code) => {
+  const names = typedStateNames([code]).map((name) => name.toLowerCase());
+  return { code, names, words: wordsOf(names.join(' ')) };
+});

@@ -105,7 +105,7 @@ interface Deliverable {
   view: NotificationView;
   /** The recipient's zone, so a server-composed sentence with a time in it reads in their clock. */
   timeZone: string;
-  /** And their units, for the push. The email is in US units for everyone (D562). */
+  /** And their units, for the push and the email both (D608). */
   units: Units;
   collapseKey: string;
   push: { tokenId: Id<'pushTokens'>; token: string; platform: 'ios' | 'android' }[] | null;
@@ -740,6 +740,7 @@ export const deliverBatch = internalAction({
             settingsUrl: notificationSettingsUrl(base),
             unsubscribeUrl: unsubscribe,
             timeZone: recipientZone(row.timeZone),
+            units: row.units,
             now: Date.now(),
           },
         );

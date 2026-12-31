@@ -16,8 +16,9 @@ import {
   selectedChips,
   selectedValues,
   skateWindowTrouble,
+  startForEnd,
   startTimeChips,
-  startWithEnd,
+  WHEN_CHIP_COUNT,
   zonedInstantOnDayOf,
 } from '@skating/core';
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
@@ -33,6 +34,7 @@ import { earliestEndOn, endChips, endOnDay } from './reportCalendar';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
+import { useSheetPhone } from './sheetLayout';
 import { useSheetContainer } from './sheetSlots';
 import { startMovedWords } from './startMoved';
 import { useArrivedAt } from './useArrivedAt';
@@ -42,11 +44,12 @@ import { useArrivedAt } from './useArrivedAt';
  * **Started** and **How long** (optional; only the resolved start is stored) — every one of which
  * the timeline in the center column also sets by a drag (founder call 2026-09-23).
  *
- * Each time row is one line of quick chips (`endChips` / `startTimeChips` — few enough to
- * never wrap) plus *Another time*, a **time-only** input: the Day row owns the end's date, and a
+ * Each time row is one line of quick chips (`endChips` / `startTimeChips`, in a `ChipLine` that never
+ * wraps) plus *Another time*, a **time-only** input: the Day row owns the end's date, and a
  * start's date is inferred from its clock against the end (last night when the reading is later
- * than the end's). A value set off the chips — a ruler drag, a typed time — collapses the row to
- * the value and *Reset*, which brings the chips back.
+ * than the end's). An end set off the chips — a ruler drag, a typed time, another day — is said under
+ * them, so the day's own times are always there to press. *Reset* takes off the one answer it's beside,
+ * and says so: never the day with the end, nor the end with the start.
  *
  * The pinned "9:25 AM · now" chip (which keeps time while the sheet is open, `chipsAt`), and the
  * daylight preselect, exist only under a coarse pointer:
@@ -98,6 +101,8 @@ export function EndTimePanel({
   const sheet = report.sheet;
   const [chosen] = selectedValues(sheet, 'endTime');
   const mobile = useCoarsePointer();
+  // No ruler there, so nothing says there's one.
+  const phone = useSheetPhone();
   const [arrivedAt, reread] = useArrivedAt();
   // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open,
   // and *now* is. The ladder itself is cut from when they came to it, and doesn't move under the cursor.
@@ -141,18 +146,18 @@ export function EndTimePanel({
    */
   const bringStart = useCallback(
     (toEndMs: number, { quiet = false, byDay = false } = {}) => {
-      if (startMs === undefined) return;
-      const value = startWithEnd(startMs, chosenMs, toEndMs, timeZone);
-      if (value === startMs) return;
-      dispatch({ type: 'setScalar', key: 'skateStartTime', value }, { quiet });
+      const change = startForEnd(sheet, toEndMs, timeZone);
+      if (change === null || startMs === undefined) return;
+      dispatch(change, { quiet });
       setMoved((was) => {
-        if (byDay) return null;
+        // A length is what they gave, and it's as it was.
+        if (byDay || change.type !== 'setScalar') return null;
         // Moved twice, as an end is typed a digit at a time, it's still from where they put it.
         const from = was?.on === report.id && was.to === startMs ? was.from : startMs;
-        return { on: report.id, from, to: value };
+        return { on: report.id, from, to: change.value as number };
       });
     },
-    [startMs, chosenMs, timeZone, dispatch, report.id],
+    [sheet, startMs, timeZone, dispatch, report.id],
   );
   const movedWords =
     moved !== null && moved.on === report.id && moved.to === startMs
@@ -193,6 +198,7 @@ export function EndTimePanel({
     coarsePointer: mobile,
     // The sheet's own guess is no answer: *now* stays on offer beside it.
     chosenMs: chip?.defaulted === true ? undefined : chosen?.ms,
+    editing,
   });
   const choose = (ms: number, precision = precisionForChoice(row, ms), byDay = false) => {
     dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });
@@ -207,7 +213,7 @@ export function EndTimePanel({
     photoEnd === undefined &&
     !offered.some((c) => c.ms === chosen.ms)
       ? [
-          ...offered.filter((_, i) => i !== makesRoom),
+          ...offered.filter((_, i) => offered.length < WHEN_CHIP_COUNT || i !== makesRoom),
           { ms: chosen.ms, precision: 'minute' as const, pinned: false },
         ].sort((a, b) => b.ms - a.ms)
       : offered;
@@ -236,14 +242,42 @@ export function EndTimePanel({
   const trouble = skateWindowTrouble(startMs, chosenMs);
   const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
-  // Back to the default: the chips return, and on a phone the pinned minute is selected again. Not a
-  // photo's, which isn't on a chip: selecting it again would leave the row as it was.
+  /** What *Reset* did, for as long as it's so. */
+  const [reset, setReset] = useState<{
+    on: string;
+    words: string;
+    ms: number | undefined;
+    day: number;
+  } | null>(null);
+  const resetWords =
+    reset !== null && reset.on === report.id && reset.ms === chosenMs && reset.day === day
+      ? reset.words
+      : null;
+  // The end alone, and never the day it's on, which has its own row. On a phone the minute they opened
+  // this at is the end again, where that's the day; not a photo's, which isn't on a chip: selecting it
+  // again would leave the row as it was.
   const resetEnd = () => {
     setPicking(false);
     for (const chip of selectedChips(sheet, 'endTime')) {
       dispatch({ type: 'deselect', field: 'endTime', key: chip.key });
     }
-    if (mobile && photoEnd === undefined && preMs !== undefined) {
+    const back =
+      mobile &&
+      photoEnd === undefined &&
+      preMs !== undefined &&
+      dayStartOf(preMs, timeZone) === day;
+    if (!back && day !== openDay) dispatch({ type: 'pickEndDay', ms: day + NOON_MS });
+    setReset({
+      on: report.id,
+      ms: back ? preMs : undefined,
+      day,
+      words: back
+        ? `Your end time is ${clock(preMs, timeZone)} again.`
+        : day === openDay
+          ? 'Your end time is off.'
+          : `Your end time is off. The day is still ${dayName(day + NOON_MS, timeZone)}.`,
+    });
+    if (back) {
       dispatch({
         type: 'select',
         field: 'endTime',
@@ -277,7 +311,7 @@ export function EndTimePanel({
               : undefined
       }
     >
-      <div className="grid grid-cols-[6rem_1fr] items-start gap-x-(--space-3) gap-y-(--space-2_5)">
+      <div className="grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-(--space-2) gap-y-(--space-2_5) max-lg:grid-cols-[minmax(0,1fr)] in-data-phone:grid-cols-[minmax(0,1fr)]">
         {gps ? null : (
           <>
             <RowLabel>Day</RowLabel>
@@ -289,7 +323,13 @@ export function EndTimePanel({
             />
           </>
         )}
-        <RowLabel tip="Drag the marks on the day's ruler, or set them here. Sunrise and sunset are the lake's.">
+        <RowLabel
+          tip={
+            phone
+              ? 'When you got off the ice, by the clock at the lake.'
+              : 'Drag the marks on the day’s ruler, or set them here. Sunrise and sunset are the lake’s.'
+          }
+        >
           End
         </RowLabel>
         {gps ? (
@@ -299,35 +339,27 @@ export function EndTimePanel({
           </ValueLine>
         ) : (
           <div className="flex flex-col gap-(--space-2)">
+            {/* The day's own times are always up, whatever the end is: moved to another day, it's seldom one
+                of them. */}
+            <ChipLine
+              chips={ladder.map((chip) => ({
+                key: chip.ms,
+                label: chip.pinned ? `${clock(chip.ms, timeZone)} · now` : clock(chip.ms, timeZone),
+                chosen: chosen?.ms === chip.ms,
+                // The minute it's pressed, whatever the one on it was as they reached for it.
+                onClick: () =>
+                  choose(chip.pinned ? floorToMinute(reread()) : chip.ms, chip.precision),
+              }))}
+              other={{
+                label: 'Another time',
+                chosen: offLadder,
+                onClick: () => setPicking((p) => !p),
+              }}
+              // In the evening the last is the morning's, and the only one that says it.
+              keepsLast={overTheDay}
+            />
             {offLadder && !picking ? (
-              <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
-                <span className="text-row text-fg">{clock(chosen.ms, timeZone)}</span>
-                <SheetChip compact label="Reset" onClick={resetEnd} />
-              </div>
-            ) : null}
-            {!offLadder || picking || refused ? (
-              <div className="flex flex-wrap gap-(--space-1_5)">
-                {ladder.map((chip) => (
-                  <SheetChip
-                    key={chip.ms}
-                    compact
-                    label={
-                      chip.pinned ? `${clock(chip.ms, timeZone)} · now` : clock(chip.ms, timeZone)
-                    }
-                    {...(chosen?.ms === chip.ms ? { tier: 'solid' as const } : {})}
-                    // The minute it's pressed, whatever the one on it was as they reached for it.
-                    onClick={() =>
-                      choose(chip.pinned ? floorToMinute(reread()) : chip.ms, chip.precision)
-                    }
-                  />
-                ))}
-                <SheetChip
-                  compact
-                  label="Another time"
-                  {...(offLadder ? { tier: 'solid' as const } : {})}
-                  onClick={() => setPicking((p) => !p)}
-                />
-              </div>
+              <SetTime label={clock(chosen.ms, timeZone)} onReset={resetEnd} />
             ) : null}
             {picking ? (
               <ClockInput
@@ -347,6 +379,7 @@ export function EndTimePanel({
               </p>
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
+              {resetWords !== null ? <SheetHint>{resetWords}</SheetHint> : null}
               {ahead && chosen !== undefined ? (
                 <SheetHint>{aheadWords(clock(chosen.ms, timeZone))}</SheetHint>
               ) : refused || earliest !== null ? (
@@ -379,9 +412,10 @@ function RowLabel({ children, tip }: { children: string; tip?: string }) {
       {children}
     </span>
   );
-  // h-6.5 is the chip row's and the day chip's height: the key centers on its row's first line.
+  // h-6.5 is the chip row's and the day chip's height: the key centers on its row's first line. On a
+  // phone or a tablet it's over the row, which needs the whole width for its times.
   return (
-    <span className="flex h-6.5 items-center whitespace-nowrap">
+    <span className="flex h-6.5 items-center whitespace-nowrap max-lg:-mb-(--space-1_5) max-lg:h-auto max-lg:pt-(--space-1) in-data-phone:-mb-(--space-1_5) in-data-phone:h-auto in-data-phone:pt-(--space-1)">
       {tip === undefined ? (
         label
       ) : (
@@ -390,6 +424,75 @@ function RowLabel({ children, tip }: { children: string; tip?: string }) {
         </InfoTip>
       )}
     </span>
+  );
+}
+
+interface TimeChip {
+  key: number;
+  label: string;
+  chosen: boolean;
+  onClick: () => void;
+}
+
+/**
+ * A row of times and *Another time*, on one line whatever the width (founder, 2026-11-07). Where three
+ * times don't fit, the last of them nobody has chosen steps out, or the one before it (`keepsLast`):
+ * *Another time* has it still.
+ */
+function ChipLine({
+  chips,
+  other,
+  keepsLast = false,
+}: {
+  chips: readonly TimeChip[];
+  other: Omit<TimeChip, 'key'>;
+  keepsLast?: boolean;
+}) {
+  const last = chips.length - 1;
+  const spare =
+    chips.length < WHEN_CHIP_COUNT
+      ? -1
+      : chips.map((c, i) => c.chosen || (keepsLast && i === last)).lastIndexOf(false);
+  // "12:30 PM · now" is wider than a plain time by about its last word.
+  const longer = chips.some((c) => c.label.includes('now'));
+  const draw = ({ label, chosen, onClick }: Omit<TimeChip, 'key'>) => (
+    <SheetChip
+      compact
+      label={label}
+      {...(chosen ? { tier: 'solid' as const } : {})}
+      onClick={onClick}
+    />
+  );
+  return (
+    <div className="@container">
+      <div
+        data-slot="time-chips"
+        className="flex gap-(--space-1_5) [&_button]:shrink-0 [&_button]:px-(--space-1_5) [&_button]:whitespace-nowrap"
+      >
+        {chips.map((chip, i) => (
+          <span
+            key={chip.key}
+            className={cn(
+              'contents',
+              i === spare && (longer ? '@max-[22rem]:hidden' : '@max-[20.5rem]:hidden'),
+            )}
+          >
+            {draw(chip)}
+          </span>
+        ))}
+        {draw(other)}
+      </div>
+    </div>
+  );
+}
+
+/** A time that's on none of the chips, and the way back from it. */
+function SetTime({ label, onReset }: { label: string; onReset: () => void }) {
+  return (
+    <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
+      <span className="text-row text-fg">{label}</span>
+      <SheetChip compact label="Reset" onClick={onReset} />
+    </div>
   );
 }
 
@@ -419,6 +522,8 @@ function StartWindow({
   /** Said of a length nobody could take, which comes to no start. */
   const [unread, setUnread] = useState<string | null>(null);
   const errorId = useId();
+  /** The report whose start *Reset* took off, until there's another. */
+  const [resetOn, setResetOn] = useState<string | null>(null);
   const gpsStart = end?.precision === 'gps' && start !== undefined;
   // The end row's ladder, mirrored: the half hours just before the end.
   const chips =
@@ -431,7 +536,14 @@ function StartWindow({
     // A start that can't stand beside the end is kept as they gave it, and said to be so for as long as
     // the two are what they are (`trouble`). `9` on the way to `9x` set one: no length leaves none.
     setUnread(result.ok || result.skateStartTime !== undefined ? null : result.error);
-    dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
+    setResetOn(null);
+    const { skateStartTime: startMs } = result;
+    // A length stays what they gave when the end moves; a start stays where they put it.
+    dispatch(
+      input.durationMinutes !== undefined && startMs !== undefined
+        ? { type: 'giveLength', startMs, ms: end.ms - startMs }
+        : { type: 'setScalar', key: 'skateStartTime', value: startMs },
+    );
   };
   const clear = () => {
     setStartOpen(false);
@@ -492,28 +604,27 @@ function StartWindow({
       <div className="flex flex-col gap-(--space-2)">
         {start !== undefined && !onChips && !startOpen ? (
           // Set off the chips — a ruler drag, a typed time, a duration: the value and the way back.
-          <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
-            <span className="text-row text-fg">{clock(start, timeZone)}</span>
-            <SheetChip compact label="Reset" onClick={clear} />
-          </div>
+          <SetTime
+            label={clock(start, timeZone)}
+            onReset={() => {
+              clear();
+              setResetOn(report.id);
+            }}
+          />
         ) : (
-          <div className="flex flex-wrap gap-(--space-1_5)">
-            {chips.map((ms) => (
-              <SheetChip
-                key={ms}
-                compact
-                label={clock(ms, timeZone)}
-                {...(start === ms ? { tier: 'solid' as const } : {})}
-                onClick={() => (start === ms ? clear() : resolve({ start: ms }))}
-              />
-            ))}
-            <SheetChip
-              compact
-              label={chips.length > 0 ? 'Another time' : 'A start time'}
-              {...(start !== undefined && !onChips ? { tier: 'solid' as const } : {})}
-              onClick={() => setStartOpen((open) => !open)}
-            />
-          </div>
+          <ChipLine
+            chips={chips.map((ms) => ({
+              key: ms,
+              label: clock(ms, timeZone),
+              chosen: start === ms,
+              onClick: () => (start === ms ? clear() : resolve({ start: ms })),
+            }))}
+            other={{
+              label: chips.length > 0 ? 'Another time' : 'A start time',
+              chosen: start !== undefined && !onChips,
+              onClick: () => setStartOpen((open) => !open),
+            }}
+          />
         )}
         {startOpen && end ? (
           <ClockInput
@@ -533,6 +644,9 @@ function StartWindow({
         {startDay !== null && moved === null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
         <div role="status" className="empty:hidden">
           {moved !== null ? <SheetHint>{moved}</SheetHint> : null}
+          {start === undefined && resetOn === report.id ? (
+            <SheetHint>Your start time is off, and how long with it.</SheetHint>
+          ) : null}
           {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}
         </div>
       </div>

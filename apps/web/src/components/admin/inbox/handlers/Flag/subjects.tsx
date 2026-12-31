@@ -1,4 +1,4 @@
-import { humanizeEnum } from '@skating/core';
+import { ACCESS_REASON_LABELS, humanizeEnum } from '@skating/core';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { Badge } from '@/components/kit/badge';
@@ -415,7 +415,7 @@ export function AlertFacts({
         <FactList
           rows={[
             { label: A.author, value: author },
-            { label: A.reason, value: humanizeEnum(alert.reason) },
+            { label: A.reason, value: ACCESS_REASON_LABELS[alert.reason] },
             { label: A.votes, value: A.votesLine(alert.confirmCount, alert.denyCount) },
           ]}
         />

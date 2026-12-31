@@ -308,6 +308,19 @@ describe('what changing the lake is said to do', () => {
       sheet: { ...report().sheet, typedThickness: { x: { value: '3' } } },
     };
     expect(answersGiven(typed as never)).toEqual(['how thick it was']);
+    // A number left behind for *No number* isn't their answer any more.
+    const leftBehind = (over: object) => ({
+      ...report(),
+      sheet: {
+        ...report().sheet,
+        typedThickness: {
+          x: { method: 'measured', value: '3', min: '', max: '', pokes: '', ...over },
+        },
+      },
+    });
+    expect(answersGiven(leftBehind({ mode: 'spot' }) as never)).toEqual([]);
+    expect(answersGiven(leftBehind({ mode: 'range' }) as never)).toEqual([]);
+    expect(answersGiven(leftBehind({ mode: 'single' }) as never)).toEqual(['how thick it was']);
   });
 
   it('which of its hazards a sighting was goes too', () => {

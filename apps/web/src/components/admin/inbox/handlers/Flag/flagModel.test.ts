@@ -218,14 +218,14 @@ describe('the report', () => {
       {
         ...ROB_REPORT.claims,
         iceThickness: { readings: [{ valueCm: 10, method: 'estimated' }] },
-        snow: { coverage: 'patchy' as never },
+        snow: { coverage: 'patches' },
         skateQuality: null,
         suitability: null,
       },
       true,
     );
     expect(chips[0]).toEqual({ key: 't0', label: '4″ estimated', flagged: false });
-    expect(chips.at(-1)?.key).toBe('n');
+    expect(chips.at(-1)).toEqual({ key: 'n', label: 'patches', flagged: false });
   });
   test('the kicker: place, span, vantage', () => {
     expect(reportKicker(ROB_REPORT, BOARD_ZONE)).toBe(
