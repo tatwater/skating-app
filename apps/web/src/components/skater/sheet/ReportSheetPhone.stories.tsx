@@ -193,6 +193,8 @@ export const TopWithThreeLakes: Story = {
     const c = within(canvasElement);
     const plus = c.getByRole('button', { name: 'Another report' });
     await reachable(plus);
+    // The row holds one of them and a corner of the next, so the top says how many.
+    await expect(c.getByText('3 reports')).toBeVisible();
     const row = inside(slot('sheet-tabs'), '[role="tablist"]');
     await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
     const last = c.getByRole('tab', { name: /Goose Pond/ });
@@ -277,7 +279,7 @@ const rulers = (
           text.selectNodeContents(el);
           return { text: el.textContent, box: text.getBoundingClientRect() };
         });
-      await expect(words.length).toBeGreaterThan(6);
+      await expect(words.length).toBeGreaterThan(5);
       const over = words.flatMap((a, i) =>
         words
           .slice(i + 1)
@@ -314,8 +316,25 @@ export const TheRulerOnADesk: Story = rulers(
   ],
   40,
   [1100, 700],
-  // Looked back on the next day: a desk's *Now* shares its line with the hours.
+  // Looked back on the next day.
   at(34),
+);
+
+/** That evening: off the ice as the sun set, on as it rose, and out for most of a day, with *Now* over an hour. */
+const EVENING: readonly (readonly [number | undefined, number | undefined])[] = [
+  [at(14), at(16)],
+  [undefined, at(9)],
+  [at(7, 30), at(16, 10)],
+  [at(-7), at(14, 35)],
+  [at(-9), at(16)],
+];
+export const TheRulerThatEvening: Story = rulers(EVENING, 56.75, [1440, 900], at(19, 24));
+export const TheRulerThatEveningOnASmallDesk: Story = rulers(EVENING, 40, [1100, 700], at(19, 38));
+export const TheRulerAsNarrowAsAPhone: Story = rulers(
+  [...SKATES, ...EVENING],
+  20,
+  [320, 568],
+  at(19, 24),
 );
 
 /** *When*'s day is as tall as the chips beside it, and so is each day it opens (an edit always has one). */

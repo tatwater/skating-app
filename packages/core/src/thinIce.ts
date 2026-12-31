@@ -7,9 +7,9 @@
  *
  * - **the warning** shows when any reading's lowest figure is 2″ or less, when a pole went through in
  *   one or two pokes, or when the author says a spot didn't hold them. Only a figure over 2″ is
- *   without it;
- * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It asks the
- *   optional questions ({@link ThinIceContext}) and keeps the report from being recommended;
+ *   without it. Wherever it will show, the form asks the optional questions ({@link ThinIceContext});
+ * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It keeps the
+ *   report from being recommended;
  * - **thin throughout** is under two with nothing thicker beside it. It holds *Who is it for?* to
  *   *Experienced only* ({@link audienceFor}) and keeps the report out of the alerts of anyone who
  *   hasn't asked for thin ice. One thin spot on a thicker lake does neither: people would leave out
@@ -257,7 +257,7 @@ export function thinAudienceReason(
     : `${found}, so we’ve set this to Experienced only. You can make it Don’t go.`;
 }
 
-// ── The optional questions under two inches ─────────────────────────────────────────────────────
+// ── The optional questions of a thin report ─────────────────────────────────────────────────────
 
 /** How far the author went, least exposure first. */
 export const THIN_ICE_REACHES = ['from_shore', 'stepped_on', 'near_shore', 'skated_it'] as const;
@@ -523,14 +523,14 @@ export const promiseNudge = (phrase: string): string =>
   `“${phrase}” can sound like a promise. If you can, say what you measured and where. You can post it either way.`;
 
 /**
- * A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`. Never the
- * end of one with a decimal comma: `12,5 cm` is not 5.
+ * A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`,
+ * and `1,5"` with a decimal comma. Never the end of a longer one: `12,5 cm` is not 5, nor is `3,4,5 cm`.
  */
 const INCHES =
-  /(?<![\d.,/-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?|(\d{0,2}(?:\.\d+)?))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
-/** The same in centimeters, which nobody writes in fractions: `4 cm`, `3.5-5 centimeters`. */
+  /(?<![\d.,/-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:[.,]\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:[.,]\d+)?|(\d{1,2}(?:[.,]\d+)?|\.\d+))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
+/** The same in centimeters, which nobody writes in fractions: `4 cm`, `3.5-5 centimeters`, `3,5 cm`. */
 const CENTIMETERS =
-  /(?<![\d.,/-])(\d{1,2}(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?)?\s*-?\s*(?:cms?|centimet(?:er|re)s?)\b/gi;
+  /(?<![\d.,/-])(\d{1,2}(?:[.,]\d+)?)(?:\s*(?:-|–|to)\s*\d{1,2}(?:[.,]\d+)?)?\s*-?\s*(?:cms?|centimet(?:er|re)s?)\b/gi;
 /** Snow, on either side of the figure: `an inch of snow`, `snow about 1"`. Snow ice is ice. */
 const SNOW_AFTER =
   /^\s*(?:or so\s+)?(?:of\s+)?(?:\w+\s+){0,2}(?:snow|slush|powder|water|crust)\b(?!\s+ice\b)/i;

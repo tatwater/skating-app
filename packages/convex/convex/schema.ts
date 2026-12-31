@@ -6404,6 +6404,13 @@ export default defineSchema({
      */
     reportId: v.optional(v.id('reports')),
     /**
+     * The report it was filed from keeps its put-in to itself, so a reader is told the day this was
+     * seen and never the hour: with the hour, the launch it's under is the report's put-in to anyone who
+     * looks at both. Kept here so it outlives the report. Absent, with a `reportId`, is one filed before
+     * this was kept, and the report itself is asked.
+     */
+    dayOnly: v.optional(v.boolean()),
+    /**
      * Client dedup key for the offline queue (A10 §9.1). Today `create` has no idempotency, so a
      * replayed flush would file a corroborable claim twice — and a claim that corroborates itself
      * is exactly the shape the A06d vote counts exist to prevent. Omitted by online callers.

@@ -142,7 +142,27 @@ export const ReadInCentimeters: Story = {
   },
 };
 
-/** The report sheet in centimeters: the quick ranges, the box, and what it says of thin ice. */
+const reading = (key: number, value: ThicknessReading): SheetAction => ({
+  type: 'select',
+  field: 'thickness',
+  key: `reading:${key}`,
+  value,
+});
+const IN_CENTIMETERS: SheetAction[] = [
+  { type: 'selectThicknessBand', band: 'under_2' },
+  reading(1, { method: 'measured', valueCm: 4, asTyped: { unit: 'cm', low: '4' } }),
+  reading(2, {
+    method: 'measured',
+    minCm: 3.5,
+    maxCm: 4.5,
+    asTyped: { unit: 'cm', low: '3.5', high: '4.5' },
+  }),
+];
+
+/**
+ * The report sheet in centimeters: the quick ranges, the boxes with their unit still beside the number
+ * in them, and what it says of thin ice.
+ */
 export const SheetInCentimeters: Story = {
   args: {} as never,
   render: () => (
@@ -150,10 +170,7 @@ export const SheetInCentimeters: Story = {
       {(mode) => (
         <UnitsProvider units="metric">
           <Sheet>
-            <ThinIceSheet
-              id={`metric-${mode}`}
-              start={[{ type: 'selectThicknessBand', band: 'under_2' }]}
-            />
+            <ThinIceSheet id={`metric-${mode}`} start={IN_CENTIMETERS} />
           </Sheet>
         </UnitsProvider>
       )}
@@ -167,6 +184,17 @@ export const SheetInCentimeters: Story = {
       await expect(
         within(quad).getByText(/^The thinnest you found was 5 cm or less/),
       ).toBeVisible();
+      for (const label of ['Thickness', 'At least,', 'At most,']) {
+        const box = within(quad).getByLabelText(`${label} in centimeters`);
+        const unit = within(must(box.parentElement)).getByText('cm');
+        await expect(unit).toBeVisible();
+        // Inside the box, at its end, past anything the number can reach.
+        const [field, beside] = [box.getBoundingClientRect(), unit.getBoundingClientRect()];
+        await expect(beside.right).toBeLessThan(field.right);
+        await expect(beside.left).toBeGreaterThanOrEqual(
+          field.right - Number.parseFloat(getComputedStyle(box).paddingRight),
+        );
+      }
     }
   },
 };

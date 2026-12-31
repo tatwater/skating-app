@@ -205,6 +205,66 @@ describe('AccessTab', () => {
     });
   });
 
+  it('lets the author take theirs back without saying it’s open, asking first', async () => {
+    fakes.queries.set('accessAlerts:myAlertIdsForBody', ['alert-snow']);
+    fakes.queries.set('accessAlerts:mayTakeBack', true);
+    // A moderator's own is theirs the same way: *Retract* is for somebody else's.
+    fakes.queries.set('profiles:current', { role: 'moderator' });
+    const retract = vi
+      .fn()
+      .mockRejectedValueOnce(new ConvexError('A moderator confirmed this alert.'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(null);
+    fakes.mutations.set('accessAlerts:retract', retract);
+    tab();
+    const beach = card('Shakoma Beach');
+    expect(within(beach).queryByRole('button', { name: 'Retract' })).toBeNull();
+    fireEvent.click(within(beach).getByRole('button', { name: 'Take it back: Snowed in' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Take this off the lake’s page?');
+    const press = async () => {
+      // Two presses: the first arms it.
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Take it back/ }));
+      fireEvent.click(within(dialog).getByRole('button', { name: /^Take it back/ }));
+      await act(async () => {});
+    };
+    await press();
+    // The server's reason, in a toast, and the question stays to be answered again.
+    expect(toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'A moderator confirmed this alert.' }),
+    );
+    await press();
+    expect(toast).toHaveBeenLastCalledWith({
+      title: 'We couldn’t take that back. Check your connection and try again.',
+      tone: 'bad',
+    });
+    await press();
+    expect(retract).toHaveBeenCalledTimes(3);
+    expect(retract).toHaveBeenLastCalledWith({ accessAlertId: 'alert-snow' });
+    expect(toast).toHaveBeenLastCalledWith({ title: 'That’s off the lake’s page.' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('offers no *Take it back* on somebody else’s, nor on one a moderator stands behind', () => {
+    fakes.queries.set('accessAlerts:myAlertIdsForBody', []);
+    const first = tab();
+    expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
+    first.unmount();
+    // Theirs, and pinned once: the pin is gone and the word stays.
+    fakes.queries.set('accessAlerts:myAlertIdsForBody', ['alert-snow']);
+    fakes.queries.set('accessAlerts:mayTakeBack', false);
+    const { unmount } = tab();
+    expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
+    unmount();
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      alerts: MASCOMA_ACCESS.alerts.map((a) => ({ ...a, status: 'official', official: true })),
+    });
+    fakes.queries.set('accessAlerts:myAlertIdsForBody', ['alert-snow']);
+    tab();
+    expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
+  });
+
   it('lets a moderator retract an alert', () => {
     fakes.queries.set('profiles:current', { role: 'moderator' });
     tab();

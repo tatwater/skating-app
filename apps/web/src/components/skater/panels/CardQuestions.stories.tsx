@@ -72,7 +72,22 @@ const QUESTIONS = {
     press: /^Flag/,
     foot: <FlagDialogView target="report" onSubmit={async () => {}} />,
   },
-  deleteReport: { press: 'Delete', foot: <OwnActions reportId="r1" /> },
+  deleteReport: {
+    press: 'Delete',
+    foot: <OwnActions reportId="r1" leaves={{ access: { count: 0, kept: 0 }, hazards: [] }} />,
+  },
+  deleteThatLeavesThings: {
+    press: 'Delete',
+    foot: (
+      <OwnActions
+        reportId="r1"
+        leaves={{
+          access: { count: 2, kept: 1 },
+          hazards: [{ mayTakeBack: true }, { mayTakeBack: true }],
+        }}
+      />
+    ),
+  },
   cancelBounty: { press: 'Cancel bounty', foot: <CancelBounty bountyId="b1" /> },
   deleteComment: { press: 'Delete', body: <DeleteComment onDelete={async () => {}} /> },
   takeBack: {
@@ -146,6 +161,13 @@ const question = (key: keyof typeof QUESTIONS, phone?: [number, number]): Story 
       );
       await expectOnTop(dialog);
       if (phone) {
+        // The title starts where the buttons under it do.
+        const left = (selector: string) => {
+          const node = dialog.querySelector<HTMLElement>(selector);
+          return node === null ? null : Math.round(node.getBoundingClientRect().left);
+        };
+        const title = left('[data-slot="alert-dialog-title"]');
+        if (title !== null) await expect(title).toBe(left('[data-slot="dialog-footer"] button'));
         await expectCovered(dialog);
         return;
       }
@@ -164,12 +186,16 @@ const question = (key: keyof typeof QUESTIONS, phone?: [number, number]): Story 
 
 export const FlagReport: Story = question('flag');
 export const DeleteReport: Story = question('deleteReport');
+/** What it put on the lake's page and the map stays there, and the question says so. */
+export const DeleteReportThatLeavesThings: Story = question('deleteThatLeavesThings');
+
 export const CancelABounty: Story = question('cancelBounty');
 export const DeleteAComment: Story = question('deleteComment');
 export const TakeBackARidge: Story = question('takeBack');
 export const ThinIceWhy: Story = question('thinIce');
 export const FlagOnASmallPhone: Story = question('flag', [320, 568]);
 export const DeleteOnAPhone: Story = question('deleteReport', [390, 844]);
+export const DeleteThatLeavesThingsOnAPhone: Story = question('deleteThatLeavesThings', [360, 640]);
 export const CancelOnAPhone: Story = question('cancelBounty', [390, 844]);
 export const DeleteCommentOnAPhone: Story = question('deleteComment', [390, 844]);
 export const ThinIceOnAPhone: Story = question('thinIce', [390, 844]);

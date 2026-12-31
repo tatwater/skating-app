@@ -55,7 +55,7 @@ import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { accidentSpotOf, reportHazardLine } from './reportHazards';
+import { accidentSpotOf, onTheMap, reportHazardLine } from './reportHazards';
 import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
 
@@ -113,6 +113,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Only the author's own report has a number to show (D170); everyone else would hold a live
   // query that can only ever say 0.
   const answered = useQuery(api.bounties.answeredByMyReport, isOwn ? { reportId: rid } : 'skip');
+  // What stays on the lake's page if they delete it, for the question that asks.
+  const accessLeft = useQuery(
+    api.accessAlerts.leftByReport,
+    useSignedInArgs(isOwn ? { reportId: rid } : 'skip'),
+  );
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;
@@ -336,6 +341,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const weather =
     strip.kind === 'strip' ? (
       <WeatherSince
+        // Its window starts when they came off the ice: an edit that moves that asks again.
+        key={report.skateEndTime}
         reportId={reportId}
         label="Weather since this report"
         from={report.skateEndTime}
@@ -358,7 +365,17 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const foot =
     isOwn && me ? (
       canChange ? (
-        <OwnActions reportId={reportId} />
+        <OwnActions
+          reportId={reportId}
+          leaves={
+            accessLeft === undefined || hazards === undefined
+              ? null
+              : {
+                  access: accessLeft ?? { count: 0, kept: 0 },
+                  hazards: hazards.filter((hazard) => onTheMap(hazard, now)),
+                }
+          }
+        />
       ) : undefined
     ) : (
       <>

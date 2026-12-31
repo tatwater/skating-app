@@ -25,7 +25,21 @@ export const SHOW_PUT_IN_LABEL = 'Show where I got on the ice';
 
 /** What the switch does and doesn't do, on the report form. */
 export const SHOW_PUT_IN_EXPLAINER =
-  "Off keeps the exact spot you got on off the map — the report still names the water body, and a skate path posted with it is trimmed near the shore. Use it for private property or a launch you'd rather not advertise. Remembered for your next report.";
+  "Off keeps the exact spot you got on off the map — the report still names the water body, and a skate path posted with it is trimmed near the shore. Use it for private property or a launch you'd rather not advertise.";
+
+/** Posting a new report remembers the switch. Changing one that's up is about that report alone. */
+export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';
+
+/** The words by the switch on a new report, or on one being changed. */
+export const showPutInExplainer = (editing: boolean): string =>
+  editing ? SHOW_PUT_IN_EXPLAINER : `${SHOW_PUT_IN_EXPLAINER} ${SHOW_PUT_IN_REMEMBERED}`;
+
+/**
+ * Under the switch while it's off: what they found at the launch is still filed under that launch, for the
+ * next skater, with its day and without their name or the hour.
+ */
+export const SHOW_PUT_IN_OFF_NOTE =
+  'If you say what you found at the launch, that part still goes on the lake’s page, under that launch. It says the day, not the time or your name.';
 
 /** The settings-page framing of the same default. */
 export const SHOW_PUT_IN_SETTING_EXPLAINER =

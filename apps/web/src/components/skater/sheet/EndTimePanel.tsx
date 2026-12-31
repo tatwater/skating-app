@@ -29,11 +29,12 @@ import { cn } from '@/lib/utils';
 import { ClockInput } from './ClockInput';
 import { DayCalendar } from './DayCalendar';
 import { withoutGuess } from './endGuess';
-import { earliestEndOn, endOnDay, ladderOnDay, offeredEndChips } from './reportCalendar';
+import { earliestEndOn, endChips, endOnDay } from './reportCalendar';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
+import { startMovedWords } from './startMoved';
 import { useArrivedAt } from './useArrivedAt';
 
 /**
@@ -41,14 +42,14 @@ import { useArrivedAt } from './useArrivedAt';
  * **Started** and **How long** (optional; only the resolved start is stored) — every one of which
  * the timeline in the center column also sets by a drag (founder call 2026-09-23).
  *
- * Each time row is one line of quick chips (`offeredEndChips` / `startTimeChips` — few enough to
+ * Each time row is one line of quick chips (`endChips` / `startTimeChips` — few enough to
  * never wrap) plus *Another time*, a **time-only** input: the Day row owns the end's date, and a
  * start's date is inferred from its clock against the end (last night when the reading is later
  * than the end's). A value set off the chips — a ruler drag, a typed time — collapses the row to
  * the value and *Reset*, which brings the chips back.
  *
- * The pinned "9:25 AM · now" chip (now being when they opened the sheet or came back to it,
- * `useArrivedAt`), and the daylight preselect, exist only under a coarse pointer:
+ * The pinned "9:25 AM · now" chip (which keeps time while the sheet is open, `chipsAt`), and the
+ * daylight preselect, exist only under a coarse pointer:
  * nobody brings their laptop to the lake, so on a desk "now" is not when anyone got off (founder,
  * 2026-11-07). After dark the ladder starts at sunset and nothing is preselected either way. A
  * track door has already stamped the GPS end exactly, and the row then shows it as the one chip.
@@ -98,12 +99,10 @@ export function EndTimePanel({
   const [chosen] = selectedValues(sheet, 'endTime');
   const mobile = useCoarsePointer();
   const [arrivedAt, reread] = useArrivedAt();
-  // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open.
-  // The ladder itself is cut from when they came to it, and doesn't move under the cursor.
+  // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open,
+  // and *now* is. The ladder itself is cut from when they came to it, and doesn't move under the cursor.
   const now = Math.max(useMinuteNow(), arrivedAt);
-  const rowFrom = (ms: number) =>
-    endTimeRow({ openedAtMs: ms, nowMs: now, timeZone, sun: body?.sunAt(ms) ?? null });
-  const row = rowFrom(arrivedAt);
+  const sunAt = (ms: number) => body?.sunAt(ms) ?? null;
   const gps = chosen?.precision === 'gps';
   const [picking, setPicking] = useState(false);
 
@@ -113,7 +112,12 @@ export function EndTimePanel({
   // follows what it's guessed from (a photo added, a lake whose sun has set) until they answer. The
   // sheet's doing, not the author's: `defaulted` (so an extraction may step it down, D191) and quiet
   // (so an untouched sheet is not dirty the moment it opens).
-  const opened = rowFrom(sheet.openedAtMs);
+  const opened = endTimeRow({
+    openedAtMs: sheet.openedAtMs,
+    nowMs: now,
+    timeZone,
+    sun: sunAt(sheet.openedAtMs),
+  });
   const preMs = opened.preselected !== undefined ? opened.chips[opened.preselected]?.ms : undefined;
   const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
   // Nothing before there's a lake: photos may name it, and their day with it.
@@ -129,15 +133,31 @@ export function EndTimePanel({
   const wanted = known ? guess : undefined;
   const chosenMs = chosen?.ms;
   const startMs = sheet.scalars.skateStartTime;
-  /** Every new end brings its start along when it lands on another day (`startWithEnd`). */
+  /** A start the sheet moved, from where they had it, said under *Started* for as long as it's there. */
+  const [moved, setMoved] = useState<{ on: string; from: number; to: number } | null>(null);
+  /**
+   * Every new end brings its start along when it lands on another day (`startWithEnd`), and says so,
+   * except by the Day row, where the day is what they've just picked for both.
+   */
   const bringStart = useCallback(
-    (toEndMs: number, opts?: { quiet?: boolean }) => {
+    (toEndMs: number, { quiet = false, byDay = false } = {}) => {
       if (startMs === undefined) return;
       const value = startWithEnd(startMs, chosenMs, toEndMs, timeZone);
-      if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value }, opts);
+      if (value === startMs) return;
+      dispatch({ type: 'setScalar', key: 'skateStartTime', value }, { quiet });
+      setMoved((was) => {
+        if (byDay) return null;
+        // Moved twice, as an end is typed a digit at a time, it's still from where they put it.
+        const from = was?.on === report.id && was.to === startMs ? was.from : startMs;
+        return { on: report.id, from, to: value };
+      });
     },
-    [startMs, chosenMs, timeZone, dispatch],
+    [startMs, chosenMs, timeZone, dispatch, report.id],
   );
+  const movedWords =
+    moved !== null && moved.on === report.id && moved.to === startMs
+      ? startMovedWords(moved.from, moved.to, now, timeZone)
+      : null;
   useEffect(() => {
     if (!mobile || !untouched || wanted === chosenMs) return;
     if (wanted === undefined) {
@@ -157,17 +177,30 @@ export function EndTimePanel({
     bringStart(wanted, { quiet: true });
   }, [mobile, untouched, wanted, chosenMs, dispatch, setReport, bringStart]);
 
-  const choose = (ms: number, precision = precisionForChoice(row, ms)) => {
-    dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });
-    bringStart(ms);
-  };
   // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
-  const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
+  const openDay = dayStartOf(Math.min(arrivedAt, now), timeZone);
   const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
-  const offered = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
+  const {
+    row,
+    chips: offered,
+    overTheDay,
+  } = endChips({
+    arrivedAt,
+    now,
+    dayStartMs: day,
+    timeZone,
+    sunAt,
+    coarsePointer: mobile,
+    // The sheet's own guess is no answer: *now* stays on offer beside it.
+    chosenMs: chip?.defaulted === true ? undefined : chosen?.ms,
+  });
+  const choose = (ms: number, precision = precisionForChoice(row, ms), byDay = false) => {
+    dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });
+    bringStart(ms, { byDay });
+  };
   // The sheet's own guess has a chip while it stands, though *now* has moved on from it. It takes the
   // earliest one's place, or in the evening the one between: the morning's is the only one that says it.
-  const makesRoom = offered.length - (row.overTheDay === undefined ? 1 : 2);
+  const makesRoom = offered.length - (overTheDay ? 2 : 1);
   const ladder =
     chosen !== undefined &&
     chip?.defaulted === true &&
@@ -182,7 +215,7 @@ export function EndTimePanel({
   const pickDay = (dayStartMs: number) => {
     if (dayStartMs === day) return;
     if (chosen !== undefined && chip?.defaulted !== true)
-      return choose(endOnDay(chosen.ms, dayStartMs, timeZone), 'half_hour');
+      return choose(endOnDay(chosen.ms, dayStartMs, timeZone), 'half_hour', true);
     // They've said which day and not when: the question stays open, on that day's times. Back on the
     // day the sheet has anyway, there's no day to remember, and a phone may guess again.
     const guessDay = guess === undefined ? openDay : dayStartOf(guess, timeZone);
@@ -266,11 +299,6 @@ export function EndTimePanel({
           </ValueLine>
         ) : (
           <div className="flex flex-col gap-(--space-2)">
-            {row.reason === 'after_dark' && chosen === undefined ? (
-              <p className="m-0 text-assist text-warn">
-                It's after dark — which day was it, and when did you come off?
-              </p>
-            ) : null}
             {offLadder && !picking ? (
               <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
                 <span className="text-row text-fg">{clock(chosen.ms, timeZone)}</span>
@@ -287,7 +315,7 @@ export function EndTimePanel({
                       chip.pinned ? `${clock(chip.ms, timeZone)} · now` : clock(chip.ms, timeZone)
                     }
                     {...(chosen?.ms === chip.ms ? { tier: 'solid' as const } : {})}
-                    // The minute it's pressed, which may be later than the one on it.
+                    // The minute it's pressed, whatever the one on it was as they reached for it.
                     onClick={() =>
                       choose(chip.pinned ? floorToMinute(reread()) : chip.ms, chip.precision)
                     }
@@ -312,6 +340,12 @@ export function EndTimePanel({
                 onMinute={(minute) => choose(zonedInstantOnDayOf(day, minute, timeZone))}
               />
             ) : null}
+            {/* Under the times, not over them: it goes with the first press, and they mustn't move. */}
+            {row.reason === 'after_dark' && chosen === undefined && sheet.endDayMs === undefined ? (
+              <p className="m-0 text-assist text-warn">
+                It's after dark — which day was it, and when did you come off?
+              </p>
+            ) : null}
             <div id={limitId} role="status" className="empty:hidden">
               {ahead && chosen !== undefined ? (
                 <SheetHint>{aheadWords(clock(chosen.ms, timeZone))}</SheetHint>
@@ -332,7 +366,7 @@ export function EndTimePanel({
             </div>
           </div>
         )}
-        <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} />
+        <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} moved={movedWords} />
       </div>
     </SheetPanel>
   );
@@ -369,11 +403,18 @@ function StartWindow({
   report,
   dispatch,
   timeZone,
-}: Pick<SectionProps, 'report' | 'dispatch' | 'timeZone'>) {
+  moved,
+}: Pick<SectionProps, 'report' | 'dispatch' | 'timeZone'> & {
+  /** What the sheet did to the start, when it moved it along with the end. */
+  moved: string | null;
+}) {
   const sheet = report.sheet;
   const [end] = selectedValues(sheet, 'endTime');
   const start = sheet.scalars.skateStartTime;
-  const [picking, setPicking] = useState<'none' | 'start' | 'duration'>('none');
+  // Each opens and closes by its own press alone: one closed by the other's took ninety pixels out from
+  // over a finger, and the next press in the same place was on another question.
+  const [startOpen, setStartOpen] = useState(false);
+  const [lengthOpen, setLengthOpen] = useState(false);
   const [durationStr, setDurationStr] = useState('');
   /** Said of a length nobody could take, which comes to no start. */
   const [unread, setUnread] = useState<string | null>(null);
@@ -393,7 +434,8 @@ function StartWindow({
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
   };
   const clear = () => {
-    setPicking('none');
+    setStartOpen(false);
+    setLengthOpen(false);
     setDurationStr('');
     setUnread(null);
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
@@ -448,7 +490,7 @@ function StartWindow({
     <>
       <RowLabel>Started</RowLabel>
       <div className="flex flex-col gap-(--space-2)">
-        {start !== undefined && !onChips && picking !== 'start' ? (
+        {start !== undefined && !onChips && !startOpen ? (
           // Set off the chips — a ruler drag, a typed time, a duration: the value and the way back.
           <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
             <span className="text-row text-fg">{clock(start, timeZone)}</span>
@@ -469,11 +511,11 @@ function StartWindow({
               compact
               label={chips.length > 0 ? 'Another time' : 'A start time'}
               {...(start !== undefined && !onChips ? { tier: 'solid' as const } : {})}
-              onClick={() => setPicking((p) => (p === 'start' ? 'none' : 'start'))}
+              onClick={() => setStartOpen((open) => !open)}
             />
           </div>
         )}
-        {picking === 'start' && end ? (
+        {startOpen && end ? (
           <ClockInput
             aria-label="The minute you got on the ice"
             ms={start}
@@ -488,8 +530,9 @@ function StartWindow({
             }
           />
         ) : null}
-        {startDay !== null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
+        {startDay !== null && moved === null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
         <div role="status" className="empty:hidden">
+          {moved !== null ? <SheetHint>{moved}</SheetHint> : null}
           {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}
         </div>
       </div>
@@ -506,31 +549,34 @@ function StartWindow({
               setUnread(null);
               // One nobody could read isn't the length, and mustn't come back looking like it is.
               if (start === undefined) setDurationStr('');
-              setPicking((p) => (p === 'duration' ? 'none' : 'duration'));
+              setLengthOpen((open) => !open);
             }}
           />
           {/* Both controls wait on the end time: a duration resolves *back* from it. */}
-          {picking === 'duration' && end ? (
-            <Input
-              inputMode="numeric"
-              className="max-w-36"
-              placeholder="minutes, e.g. 90"
-              aria-label="How long you were on the ice, in minutes"
-              value={durationText}
-              {...(noLength !== null || trouble === 'too_long'
-                ? { 'aria-invalid': true, 'aria-describedby': errorId }
-                : {})}
-              onChange={(e) => {
-                const text = e.target.value;
-                setDurationStr(text);
-                if (text.trim() === '') {
-                  setUnread(null);
-                  dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
-                  return;
-                }
-                resolve({ durationMinutes: Number(text) });
-              }}
-            />
+          {lengthOpen && end ? (
+            // As tall as the chip, whatever the box is, so opening it doesn't nudge the chip down.
+            <span className="flex h-6.5 items-center in-data-phone:h-9 pointer-coarse:h-9">
+              <Input
+                inputMode="numeric"
+                className="max-w-36"
+                placeholder="minutes, e.g. 90"
+                aria-label="How long you were on the ice, in minutes"
+                value={durationText}
+                {...(noLength !== null || trouble === 'too_long'
+                  ? { 'aria-invalid': true, 'aria-describedby': errorId }
+                  : {})}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  setDurationStr(text);
+                  if (text.trim() === '') {
+                    setUnread(null);
+                    dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
+                    return;
+                  }
+                  resolve({ durationMinutes: Number(text) });
+                }}
+              />
+            </span>
           ) : null}
         </div>
         {trouble === 'too_long' ? (
@@ -541,7 +587,7 @@ function StartWindow({
           <p id={errorId} className="m-0 text-assist text-warn">
             {noLength}
           </p>
-        ) : picking !== 'none' && !end ? (
+        ) : (startOpen || lengthOpen) && !end ? (
           <SheetHint>Say when you got off first — a start time is read back from it.</SheetHint>
         ) : null}
       </div>

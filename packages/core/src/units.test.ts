@@ -4,6 +4,7 @@ import {
   aboutLength,
   cmToInches,
   cToF,
+  decimalPoint,
   formatArea,
   formatAreaAcres,
   formatDepth,
@@ -28,17 +29,18 @@ import {
   longDistance,
   metersToFeet,
   metersToMiles,
-  metricWalk,
   mmToInches,
   mphToKph,
   numberTyped,
   roundTo,
+  shownSnow,
   sqMetersToAcres,
   sqMetersToSqFeet,
   temperatureRange,
   UNITS,
   UNITS_LABELS,
   unitsOf,
+  walkDistance,
 } from './units';
 
 describe('temperature', () => {
@@ -146,6 +148,48 @@ describe('the rounding table (D560)', () => {
     expect(metric).toBe(wantMetric);
   });
 
+  it('says a snow depth somebody eyed in steps they could have eyed it in', () => {
+    const chips = [1, 2, 4, 6, 8, 12].map(inchesToCm);
+    expect(chips.map((cm) => formatSnow(cm, 'metric', 'eyed'))).toEqual([
+      '3 cm',
+      '5 cm',
+      '10 cm',
+      '15 cm',
+      '20 cm',
+      '30 cm',
+    ]);
+    // To the inch it was picked at, for whoever reads in those.
+    expect(chips.map((cm) => formatSnow(cm, 'us', 'eyed'))).toEqual([
+      '1″',
+      '2″',
+      '4″',
+      '6″',
+      '8″',
+      '12″',
+    ]);
+    expect([0.6, 1.2, 12.7, 19.6, 22.4, 45.7].map((cm) => shownSnow(cm, 'metric', 'eyed'))).toEqual(
+      [0.6, 1, 13, 20, 20, 45],
+    );
+    // What a storm left is a measurement, and stays one.
+    expect(formatSnow(30.5, 'metric')).toBe('31 cm');
+  });
+
+  it('never says a snow depth is none, or less than another it’s deeper than', () => {
+    const depth = fc.double({ min: 0.05, max: 300, noNaN: true });
+    fc.assert(
+      fc.property(depth, depth, (a, b) => {
+        const [low, high] = [Math.min(a, b), Math.max(a, b)].map((cm) =>
+          shownSnow(cm, 'metric', 'eyed'),
+        ) as [number, number];
+        expect(low).toBeGreaterThan(0);
+        expect(low).toBeLessThanOrEqual(high);
+        expect(Math.abs(shownSnow(a, 'metric', 'eyed') - a)).toBeLessThanOrEqual(
+          a < 1 ? 0.051 : a < 19.5 ? 0.501 : 2.501,
+        );
+      }),
+    );
+  });
+
   it('says something eyed on the ice as a person would', () => {
     expect([3, 30, 350, 800, 805, 1610, 4000].map((m) => aboutLength(m))).toEqual([
       '10 ft',
@@ -202,15 +246,49 @@ describe('conversion round-trips (property)', () => {
   });
 });
 
-describe('a walk in metric', () => {
-  it('goes in ten-meter steps to a kilometer, then in tenths of one', () => {
-    expect([3, 483, 994, 995, 1100].map(metricWalk)).toEqual([
-      '10 m',
-      '480 m',
-      '990 m',
-      '1.0 km',
-      '1.1 km',
+describe('how far a walk is', () => {
+  it('is feet in tens, then in fifties, then tenths of a mile', () => {
+    const feet = [1, 34, 96, 121, 509, 940, 980, 1600, 5280, 6562].map((ft) => ft * 0.3048);
+    expect(feet.map((m) => walkDistance(m))).toEqual([
+      '10 ft',
+      '30 ft',
+      '100 ft',
+      '100 ft',
+      '500 ft',
+      '950 ft',
+      '0.2 mi',
+      '0.3 mi',
+      '1 mi',
+      '1.2 mi',
     ]);
+  });
+
+  it('is meters in the same steps, then tenths of a kilometer', () => {
+    expect([1, 37, 96, 155, 483, 994, 1100, 1609].map((m) => walkDistance(m, 'metric'))).toEqual([
+      '10 m',
+      '40 m',
+      '100 m',
+      '150 m',
+      '500 m',
+      '1 km',
+      '1.1 km',
+      '1.6 km',
+    ]);
+  });
+
+  it('is never nothing, and never shorter for a longer walk', () => {
+    const walk = fc.double({ min: 0.1, max: 30_000, noNaN: true });
+    const said = (m: number, units: 'us' | 'metric') => {
+      const [n, unit] = walkDistance(m, units).split(' ') as [string, string];
+      return Number(n) * ({ ft: 0.3048, m: 1, mi: 1609.344, km: 1000 }[unit] as number);
+    };
+    fc.assert(
+      fc.property(walk, walk, fc.constantFrom('us', 'metric'), (a, b, units) => {
+        const [near, far] = [said(Math.min(a, b), units), said(Math.max(a, b), units)];
+        expect(near).toBeGreaterThan(0);
+        expect(near).toBeLessThanOrEqual(far);
+      }),
+    );
   });
 });
 
@@ -221,6 +299,26 @@ describe('a number typed in a box', () => {
     ]);
     for (const none of ['', ' ', '-', ',', '.', 'x', '1,2,3', '3-4', '1e999'])
       expect(numberTyped(none)).toBeNull();
+  });
+
+  it('doesn’t guess whether 1,000 is a thousand or one', () => {
+    for (const none of ['1,000', '-1,000', '12,125', '1,000,000', '1,000.5', '1.000,5', '3, 5'])
+      expect(numberTyped(none)).toBeNull();
+    expect(numberTyped('0,125')).toBe(0.125);
+    expect(numberTyped(',125')).toBe(0.125);
+    expect(decimalPoint('1,000')).toBeNull();
+    expect(decimalPoint('3, 5')).toBe('3, 5');
+  });
+
+  it('reads any number the same with a comma as with a point, or not at all', () => {
+    const digits = fc.stringMatching(/^\d{0,5}$/);
+    fc.assert(
+      fc.property(fc.constantFrom('', '-'), digits, digits, (sign, whole, part) => {
+        const comma = numberTyped(`${sign}${whole},${part}`);
+        if (part.length === 3 && Number(whole) !== 0) expect(comma).toBeNull();
+        else expect(comma).toBe(numberTyped(`${sign}${whole}.${part}`));
+      }),
+    );
   });
 });
 

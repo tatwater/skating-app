@@ -1479,6 +1479,71 @@ describe('what a report found at its lot (D197)', () => {
       expect(await who.as.query(api.accessAlerts.forReport, { reportId })).not.toBeNull();
   });
 
+  test('is counted for its author as what stays when the report goes, and still there after', async () => {
+    const { t, putInId, waterBodyId, author, reader, reportId, file } = await atSharedLot();
+    const left = () => author.as.query(api.accessAlerts.leftByReport, { reportId });
+    expect(await left()).toEqual({ count: 0, kept: 0 });
+    const plank = await file('plank_needed', putInId);
+    const icy = await file('icy_lot');
+    const snow = await file('snowed_in');
+    // Run out, so no longer on the lake's page.
+    await t.run((ctx) => ctx.db.patch(snow, { expiresAt: Date.now() - 1 }));
+    expect(await left()).toEqual({ count: 2, kept: 0 });
+    // One a moderator stands behind stays whatever its author would like.
+    const mod = await seedUser(t, 'mod', 'moderator');
+    await mod.as.mutation(api.accessAlerts.setOfficial, {
+      accessAlertId: icy,
+      official: true,
+      reason: 'x',
+    });
+    expect(await left()).toEqual({ count: 2, kept: 1 });
+    // Nobody else's to ask.
+    expect(await reader.as.query(api.accessAlerts.leftByReport, { reportId })).toBeNull();
+    expect(await mod.as.query(api.accessAlerts.leftByReport, { reportId })).toBeNull();
+    expect(await t.query(api.accessAlerts.leftByReport, { reportId })).toBeNull();
+
+    await author.as.mutation(api.reports.remove, { reportId });
+    expect(await left()).toBeNull();
+    const { alerts } = await reader.as.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(alerts.map((alert) => alert.reason).sort()).toEqual(['icy_lot', 'plank_needed']);
+    // And its author takes it down from there, with the report gone.
+    await author.as.mutation(api.accessAlerts.retract, { accessAlertId: plank });
+    const after = await reader.as.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(after.alerts.map((alert) => alert.reason)).toEqual(['icy_lot']);
+  });
+
+  test('is its author’s to take back until a moderator pins it, and not after the pin is gone', async () => {
+    const { t, author, reader, file } = await atSharedLot();
+    const icy = await file('icy_lot');
+    const may = (who: typeof author) =>
+      who.as.query(api.accessAlerts.mayTakeBack, { accessAlertId: icy });
+    expect(await may(author)).toBe(true);
+    expect(await may(reader)).toBe(false);
+    expect(await t.query(api.accessAlerts.mayTakeBack, { accessAlertId: icy })).toBe(false);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    for (const official of [true, false]) {
+      await mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: icy,
+        official,
+        reason: 'x',
+      });
+      expect(await may(author)).toBe(false);
+    }
+    await expect(
+      author.as.mutation(api.accessAlerts.retract, { accessAlertId: icy }),
+    ).rejects.toThrow();
+  });
+
+  test('isn’t counted at a launch that is no longer up', async () => {
+    const { t, putInId, author, reportId, file } = await atSharedLot();
+    await file('plank_needed', putInId);
+    await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
+    expect(await author.as.query(api.accessAlerts.leftByReport, { reportId })).toEqual({
+      count: 0,
+      kept: 0,
+    });
+  });
+
   describe('when its author edits the report (D538)', () => {
     // Mid-January, so no day here runs past the season's end.
     const NOW = Date.UTC(2026, 0, 15, 17);
@@ -1511,6 +1576,98 @@ describe('what a report found at its lot (D197)', () => {
       const seeded = () => author.as.query(api.accessAlerts.forReportEdit, { reportId });
       return { ...base, edit, rows, seeded };
     }
+
+    describe('a report that keeps its put-in back', () => {
+      const NOON = Date.UTC(2026, 0, 15, 17); // of that day, Eastern
+      const seen = async (
+        { reader, waterBodyId }: Awaited<ReturnType<typeof editable>>,
+        query: 'lake page' | 'list' = 'lake page',
+      ) =>
+        query === 'list'
+          ? reader.as.query(api.accessAlerts.listForBody, { waterBodyId })
+          : (await reader.as.query(api.accessPoints.accessForBody, { waterBodyId })).alerts;
+
+      test('tells the day of what it found and never the hour, in either read or a vote’s answer', async () => {
+        const s = await editable({ showPutIn: false });
+        const plank = await s.file('plank_needed', s.putInId);
+        await s.t.run((ctx) => ctx.db.patch(plank, { createdAt: NOW - 3 * 3_600_000 + 1234 }));
+        for (const read of ['lake page', 'list'] as const) {
+          const [alert] = await seen(s, read);
+          expect(alert).toMatchObject({ dayOnly: true, createdAt: NOON, note: 'Park by the hall' });
+          expect(JSON.stringify(alert)).not.toContain(String(s.author.id));
+          expect(alert).not.toHaveProperty('expiresAt'); // counts from the hour
+        }
+        const answer = await s.reader.as.mutation(api.accessAlerts.vote, {
+          accessAlertId: plank,
+          verdict: 'still_blocked',
+        });
+        expect(answer).toMatchObject({ dayOnly: true, createdAt: NOON, confirmCount: 1 });
+        for (const field of ['createdByUserId', 'reportId', '_creationTime', 'expiresAt'])
+          expect(answer).not.toHaveProperty(field);
+      });
+
+      test('and one that shows it says the hour', async () => {
+        const s = await editable();
+        const plank = await s.file('plank_needed', s.putInId);
+        const at = NOW - 3 * 3_600_000;
+        await s.t.run((ctx) => ctx.db.patch(plank, { createdAt: at }));
+        const [alert] = await seen(s);
+        expect(alert).toMatchObject({ createdAt: at });
+        expect(alert).not.toHaveProperty('dayOnly');
+      });
+
+      test('follows the switch when it’s changed in an edit, both ways', async () => {
+        const s = await editable();
+        await s.file('plank_needed', s.putInId);
+        await s.edit({ showPutIn: false });
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true });
+        await s.edit();
+        expect((await seen(s))[0]).not.toHaveProperty('dayOnly');
+        // One the edit itself files says so too.
+        await s.edit({
+          showPutIn: false,
+          access: { conditions: ['plank_needed', 'mud_at_launch'] },
+        });
+        const both = await seen(s);
+        expect(both).toHaveLength(2);
+        expect(both.every((alert) => alert.dayOnly)).toBe(true);
+      });
+
+      test('one a moderator took down while the switch changed says the day once it’s put back', async () => {
+        const s = await editable();
+        const plank = await s.file('plank_needed', s.putInId);
+        const mod = await seedUser(s.t, 'mod', 'moderator');
+        await mod.as.mutation(api.accessAlerts.retract, { accessAlertId: plank, reason: 'x' });
+        await s.edit({ showPutIn: false });
+        const [row] = await s.t.run((ctx) =>
+          ctx.db
+            .query('moderationActions')
+            .withIndex('by_target', (q) => q.eq('targetType', 'accessAlert').eq('targetId', plank))
+            .collect(),
+        );
+        await mod.as.mutation(api.undo.run, {
+          actionId: (row as { _id: Id<'moderationActions'> })._id,
+          reason: 'x',
+        });
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true });
+      });
+
+      test('one filed before this was kept asks its report', async () => {
+        const s = await editable({ showPutIn: false });
+        const plank = await s.file('plank_needed', s.putInId);
+        await s.t.run((ctx) => ctx.db.patch(plank, { dayOnly: undefined }));
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true });
+        await s.t.run((ctx) => ctx.db.patch(s.reportId, { showPutIn: undefined }));
+        expect((await seen(s))[0]).not.toHaveProperty('dayOnly');
+      });
+
+      test('still says only the day once its report is deleted', async () => {
+        const s = await editable({ showPutIn: false });
+        await s.file('plank_needed', s.putInId);
+        await s.author.as.mutation(api.reports.remove, { reportId: s.reportId });
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true, createdAt: NOON });
+      });
+    });
 
     test('a corrected day moves what they found with it, clock and all', async () => {
       const { t, putInId, file, edit } = await editable();

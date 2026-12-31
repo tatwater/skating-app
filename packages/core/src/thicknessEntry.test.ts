@@ -13,6 +13,7 @@ import {
   thicknessInBoxes,
   thicknessRangeOf,
   thicknessTyped,
+  thicknessUnitBeside,
   thicknessWaiting,
   thicknessWaitingWords,
   unreadThicknessWords,
@@ -44,6 +45,12 @@ describe('readThicknessEntry', () => {
     ['  3.5 in ', 3.5],
     ['3.5″', 3.5],
     ["3''", 3],
+    // A decimal comma.
+    ['3,5', 3.5],
+    ['3,25 in', 3.25],
+    ['3,', 3],
+    [',5', 0.5],
+    ['0,125', 0.125],
   ])('reads %s as %d inches', (text, want) => {
     expect(inches(text)).toBe(want);
   });
@@ -100,7 +107,15 @@ describe('readThicknessEntry', () => {
     '0x10',
     'Infinity',
     'NaN',
-    '3,5',
+    // A list, or a thousand of something, or a thousandth.
+    '3, 5',
+    '3,5,6',
+    '3,5 4,5',
+    '1,000',
+    '3,125',
+    '1.000,5',
+    '3,1/2',
+    ',',
     '3.5 1/2',
     '3 1/2 1/2',
     '3.5.1',
@@ -134,6 +149,9 @@ describe('readThicknessEntry', () => {
     ['3 to 4 inches', 3, 4],
     ['3 in to 4 in', 3, 4],
     ['3–4″', 3, 4],
+    ['3,5-4,5', 3.5, 4.5],
+    ['3,5 to 4', 3.5, 4],
+    ['3,5–4.5 in', 3.5, 4.5],
     ['3 1/2 - 4', 3.5, 4],
     ['3 1/2-4', 3.5, 4],
     ['3-1/2-4', 3.5, 4],
@@ -243,6 +261,37 @@ describe('readThicknessEntry', () => {
           plain: true,
         });
       }),
+    );
+  });
+
+  it('reads a decimal comma as the same number with a point, says so, and keeps the point', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 99_999 }).map((n) => (n / 100).toFixed(2)),
+        fc.constantFrom('us' as const, 'metric' as const),
+        fc.constantFrom('', ' cm', ' in'),
+        (text, units, unit) => {
+          const typed = `${text.replace('.', ',')}${unit}`;
+          const [comma, point] = [typed, `${text}${unit}`].map((t) => readThicknessEntry(t, units));
+          expect(comma).toEqual({ ...point, plain: false });
+          expect(thicknessTyped(typed, true, units).says).toMatch(/^That’s /);
+        },
+      ),
+    );
+  });
+
+  it('never guesses at a comma with three figures after it, alone or in a range', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 999 }),
+        fc.integer({ min: 0, max: 999 }).map((n) => String(n).padStart(3, '0')),
+        fc.constantFrom('us' as const, 'metric' as const),
+        (whole, part, units) => {
+          const typed = `${whole},${part}`;
+          for (const text of [typed, `0-${typed}`, `${typed}-999`, `at least ${typed}`])
+            expect(readThicknessEntry(text, units)).toEqual({ kind: 'unread' });
+        },
+      ),
     );
   });
 
@@ -655,5 +704,28 @@ describe('thicknessBoxesIn', () => {
       min: '',
       max: '8+ cm',
     });
+  });
+});
+
+describe('the unit beside what’s typed', () => {
+  it('is there with a number in the box, and not where the text or the placeholder says one', () => {
+    for (const typed of ['4', '3 1/2', '3-4', '3 to 4', 'at least 4', '4 or more', 'x']) {
+      expect(thicknessUnitBeside(typed, 'us')).toBe('in');
+      expect(thicknessUnitBeside(typed, 'metric')).toBe('cm');
+    }
+    for (const typed of [
+      '',
+      ' ',
+      '4 in',
+      '4in',
+      '4"',
+      '3″–4″',
+      "4''",
+      '4 inches',
+      '8 cm',
+      '8cm',
+      '8 centimeters',
+    ])
+      expect(thicknessUnitBeside(typed, 'us')).toBeNull();
   });
 });

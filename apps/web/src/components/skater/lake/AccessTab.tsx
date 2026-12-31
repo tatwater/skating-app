@@ -10,6 +10,7 @@ import { toast } from '@/components/kit/toast';
 import { useAnalytics } from '@/lib/analytics';
 import { useUnits } from '@/lib/units';
 import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import {
   AccessAlertBox,
@@ -18,6 +19,7 @@ import {
   DerivedPutInCard,
   ParkingRow,
   PutInCard,
+  TakeBackAccess,
 } from './access/AccessViews';
 import {
   type AccessAlertModel,
@@ -229,7 +231,7 @@ function MoreOnScroll({ onReach }: { onReach: () => void }) {
   return <div ref={ref} aria-hidden="true" data-slot="put-ins-more" className="h-px" />;
 }
 
-/** One live alert with its votes (and a moderator's retract). */
+/** One live alert with its votes, its author's *Take it back*, and a moderator's retract of anyone else's. */
 function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderator: boolean }) {
   const vote = useMutation(api.accessAlerts.vote);
   const retract = useMutation(api.accessAlerts.retract);
@@ -243,13 +245,39 @@ function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderat
       .finally(() => setBusy(false));
   };
   const id = alert.id as Id<'accessAlerts'>;
+  // One a moderator ever stood behind isn't its author's to take back any more (D248).
+  const mayTakeBack = useQuery(
+    api.accessAlerts.mayTakeBack,
+    useSignedInArgs(alert.isOwn && !alert.official ? { accessAlertId: id } : 'skip'),
+  );
   return (
     <AccessAlertBox
       alert={alert}
       busy={busy}
       error={error}
       onVote={(verdict) => run(() => vote({ accessAlertId: id, verdict }))}
-      onRetract={moderator ? () => run(() => retract({ accessAlertId: id })) : null}
+      onRetract={moderator && !alert.isOwn ? () => run(() => retract({ accessAlertId: id })) : null}
+      takeBack={
+        mayTakeBack === true ? (
+          <TakeBackAccess
+            reason={alert.reason}
+            onTakeBack={async () => {
+              try {
+                await retract({ accessAlertId: id });
+              } catch (err) {
+                if (!toastServerRefusal(err))
+                  toast({
+                    title: 'We couldn’t take that back. Check your connection and try again.',
+                    tone: 'bad',
+                  });
+                return false;
+              }
+              toast({ title: 'That’s off the lake’s page.' });
+              return true;
+            }}
+          />
+        ) : null
+      }
     />
   );
 }

@@ -251,6 +251,16 @@ describe('InstrumentPane (5.1)', () => {
     vi.useRealTimers();
   });
 
+  it('keeps the ruler’s NOW at the time it is', () => {
+    vi.useFakeTimers({ now: BOARD_NOW_NH });
+    const said = () => screen.getByText(/^NOW /).textContent;
+    renderPane();
+    const was = said();
+    act(() => void vi.advanceTimersByTime(3 * 60_000));
+    expect(said()).not.toBe(was);
+    vi.useRealTimers();
+  });
+
   it('draws the linked track', () => {
     h.queries.set('gpsActivities:listMine', [
       {

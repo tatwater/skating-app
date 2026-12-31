@@ -29,6 +29,10 @@ import { literals } from './validators';
 /** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
 export const MAX_ALERTS_PER_REPORT = 32;
 
+/** The report shows nobody where they got on (`showPutIn`), so what it found there can't say the hour. */
+export const keepsPutInBack = (report: Pick<Doc<'reports'>, 'showPutIn'>): boolean =>
+  report.showPutIn === false;
+
 /** What an edit says they found getting on: all of it, or none. Absent leaves what is there alone. */
 export const reportAccessArgs = v.object({
   conditions: v.array(literals(ACCESS_CONDITION_REASONS)),
@@ -105,7 +109,7 @@ async function followDay(
 const PIN_HISTORY_READ = 50;
 
 /** Did a moderator ever stand behind it? One whose history is too long to read counts as if they had. */
-async function everPinned(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
+export async function pinnedEver(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
   if (alert.status === 'official') return true;
   const history = await ctx.db
     .query('moderationActions')
@@ -124,10 +128,16 @@ async function everPinned(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<bo
  * page (D248). One a moderator has stood behind, or that is over, is everyone's record by now: it stays as
  * it is and only the report stops saying it.
  */
-async function takeOff(ctx: MutationCtx, alert: Doc<'accessAlerts'>, now: number): Promise<void> {
-  if (alert.status === 'active' && !(await everPinned(ctx, alert)))
+async function takeOff(
+  ctx: MutationCtx,
+  alert: Doc<'accessAlerts'>,
+  dayOnly: boolean,
+  now: number,
+): Promise<void> {
+  if (alert.status === 'active' && !(await pinnedEver(ctx, alert)))
     await applyRetraction(ctx, alert, alert.createdByUserId, now);
-  else await ctx.db.patch(alert._id, { reportId: undefined });
+  // Nothing can ask the report after this, so whether to say the hour goes on the alert.
+  else await ctx.db.patch(alert._id, { reportId: undefined, dayOnly });
 }
 
 const targetOf = (alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId' | 'reason'>) =>
@@ -150,9 +160,12 @@ export async function followReportAccess(
   access: { conditions: AccessConditionReason[]; note?: string } | undefined,
   now: number,
 ): Promise<void> {
-  if (access === undefined && report.skateEndTime === was.skateEndTime) return;
+  const dayOnly = keepsPutInBack(report);
+  const switched = dayOnly !== keepsPutInBack(was);
+  if (access === undefined && report.skateEndTime === was.skateEndTime && !switched) return;
   const at = seenOn(report, now);
   const standing = await alertsOfReport(ctx, report._id);
+  if (switched) for (const alert of standing) await ctx.db.patch(alert._id, { dayOnly });
   if (access === undefined) {
     for (const alert of standing) await followDay(ctx, alert, at, now);
     return;
@@ -173,11 +186,12 @@ export async function followReportAccess(
     const key = targetOf(alert);
     // A blocker is never the sheet's to file, so it's never the sheet's to take off.
     if (!isAccessCondition(alert.reason)) await followDay(ctx, alert, at, now);
-    else if (!wanted.has(key)) await takeOff(ctx, alert, now);
+    else if (!wanted.has(key)) await takeOff(ctx, alert, dayOnly, now);
     else if (sameNote || alert.note === note || alert.status === 'official') {
       wanted.delete(key);
       await followDay(ctx, alert, at, now);
-    } else if (await hasOpenFlag(ctx, 'accessAlert', alert._id)) await takeOff(ctx, alert, now);
+    } else if (await hasOpenFlag(ctx, 'accessAlert', alert._id))
+      await takeOff(ctx, alert, dayOnly, now);
     else {
       wanted.delete(key);
       await ctx.db.patch(alert._id, { note });
@@ -199,6 +213,7 @@ export async function followReportAccess(
       note,
       createdByUserId: profile._id,
       reportId: report._id,
+      dayOnly,
       createdAt: at,
       season,
       expiresAt: accessAlertExpiryFor(at, seasonEndMs(season)),

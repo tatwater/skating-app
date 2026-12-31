@@ -10,7 +10,13 @@
  * **D3:** observed weather, never a safety assertion.
  */
 
-import { conditionsFromHour, PRECIP_TYPES, SKY_CONDITIONS, weatherHourOf } from '@skating/core';
+import {
+  conditionsFromHour,
+  PRECIP_TYPES,
+  SKY_CONDITIONS,
+  type WeatherCell,
+  weatherHourOf,
+} from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { ActionCtx } from './_generated/server';
@@ -18,13 +24,12 @@ import { internalAction, internalMutation, internalQuery } from './_generated/se
 import { meterOpenMeteo } from './lib/apiMeter';
 import { ceilingRefusalInAction } from './lib/limits';
 import { openMeteoGet } from './lib/openMeteo';
-import { nearestSamplePoint } from './lib/sampling';
+import { bodyWeatherCell } from './lib/sampling';
 import { literals } from './lib/validators';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const MAX_PAST_DAYS = 92;
-const MAX_HOUR_GAP_MS = 3 * HOUR_MS; // if the nearest hour is further than this from the skate time, bail
 
 const CONDITIONS_VARS = [
   'temperature_2m',
@@ -40,26 +45,20 @@ interface OpenMeteoResponse {
 }
 
 /**
- * Fetch the weather at `atMs` for a point → the observed conditions, or null on failure / no near hour.
+ * Fetch the weather at `atMs` for a lake's cell → the observed conditions, or null on failure / no such hour.
  *
- * ⚠ **Deliberately not cache-keyed, and therefore deliberately not cell-snapped (A06h).** Every other
- * Open-Meteo path shares a `weatherCache` entry via a `WeatherCell` (D152); this one asks a different
- * question — *what was it doing at this exact instant at this exact put-in* — runs once per report
- * created, and never reads or writes the cache. Snapping it to a 5 km cell would trade the precision
- * this answer is actually for against a cache hit it can never take. It **is** metered, because D158's
- * trigger has to count every call we make and not only the interesting ones.
+ * **Asked exactly as the sheet's own hours were** (`weatherArchive.getWeatherDaysForBody`): the lake's
+ * cell, at the lake's elevation, the hour `atMs` falls in. It used to ask for the lake's own point at the
+ * model's ground there, and the report came out a degree or a mile an hour off what its author had read
+ * while they wrote it. It is still a call of its own rather than a read of the archive, whose row for
+ * today may have been fetched before the hour happened. It **is** metered, because D158's trigger has to
+ * count every call we make and not only the interesting ones.
  */
-async function fetchConditionsAt(
-  ctx: ActionCtx,
-  lat: number,
-  lng: number,
-  atMs: number,
-  nowMs: number,
-) {
+async function fetchConditionsAt(ctx: ActionCtx, cell: WeatherCell, atMs: number, nowMs: number) {
   const pastDays = Math.min(MAX_PAST_DAYS, Math.max(1, Math.ceil((nowMs - atMs) / DAY_MS) + 1));
   const params = new URLSearchParams({
-    latitude: String(lat),
-    longitude: String(lng),
+    latitude: String(cell.lat),
+    longitude: String(cell.lng),
     hourly: CONDITIONS_VARS.join(','),
     past_days: String(pastDays),
     forecast_days: '1',
@@ -69,6 +68,7 @@ async function fetchConditionsAt(
     wind_speed_unit: 'kmh',
     precipitation_unit: 'mm',
   });
+  if (cell.elevationM !== undefined) params.set('elevation', String(cell.elevationM));
 
   let json: OpenMeteoResponse;
   try {
@@ -90,27 +90,19 @@ async function fetchConditionsAt(
   if (!Array.isArray(time) || time.length === 0) return null;
   const col = (k: string) => json.hourly?.[k] as (number | null)[] | undefined;
 
-  // The hour closest to the skate time.
-  let bestIdx = -1;
-  let bestGap = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < time.length; i++) {
-    const ts = time[i];
-    if (typeof ts !== 'number') continue;
-    const gap = Math.abs(ts * 1000 - atMs);
-    if (gap < bestGap) {
-      bestGap = gap;
-      bestIdx = i;
-    }
-  }
-  if (bestIdx < 0 || bestGap > MAX_HOUR_GAP_MS) return null;
+  // The hour the skate time falls in, or nothing: another hour's weather would be a guess.
+  const at = time.findIndex(
+    (ts) => typeof ts === 'number' && ts * 1000 <= atMs && atMs < ts * 1000 + HOUR_MS,
+  );
+  if (at < 0) return null;
 
-  const temp = col('temperature_2m')?.[bestIdx];
-  const wind = col('wind_speed_10m')?.[bestIdx];
+  const temp = col('temperature_2m')?.[at];
+  const wind = col('wind_speed_10m')?.[at];
   if (typeof temp !== 'number' || typeof wind !== 'number') return null;
-  const dir = col('wind_direction_10m')?.[bestIdx];
-  const cloud = col('cloud_cover')?.[bestIdx];
-  const rain = col('rain')?.[bestIdx];
-  const snow = col('snowfall')?.[bestIdx];
+  const dir = col('wind_direction_10m')?.[at];
+  const cloud = col('cloud_cover')?.[at];
+  const rain = col('rain')?.[at];
+  const snow = col('snowfall')?.[at];
 
   return conditionsFromHour({
     temperatureC: temp,
@@ -122,7 +114,7 @@ async function fetchConditionsAt(
   });
 }
 
-/** Report info the auto-fill needs, resolved to the body's nearest sample point. Null when unusable. */
+/** Report info the auto-fill needs, with the cell the sheet read the lake's hours from. Null when unusable. */
 export const getReportForConditions = internalQuery({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }) => {
@@ -131,12 +123,10 @@ export const getReportForConditions = internalQuery({
     if (report.conditions !== undefined) return { hasConditions: true as const };
     const body = await ctx.db.get(report.waterBodyId);
     if (!body) return null;
-    const point = nearestSamplePoint(body, report.point);
     return {
       hasConditions: false as const,
       skateEndTime: report.skateEndTime,
-      lat: point.lat,
-      lng: point.lng,
+      cell: bodyWeatherCell(body, 'browse'),
     };
   },
 });
@@ -176,13 +166,7 @@ export const autofillConditions = internalAction({
     // A new report's fill is a nicety, not safety work (B07-2): past Open-Meteo's ceiling for the
     // day it is skipped, and the report keeps the conditions its author gave, or none.
     if ((await ceilingRefusalInAction(ctx, 'open-meteo')) !== null) return;
-    const conditions = await fetchConditionsAt(
-      ctx,
-      info.lat,
-      info.lng,
-      info.skateEndTime,
-      Date.now(),
-    );
+    const conditions = await fetchConditionsAt(ctx, info.cell, info.skateEndTime, Date.now());
     if (!conditions) return; // fail open — leave conditions blank rather than guess
     await ctx.runMutation(internal.conditions.storeReportConditions, {
       reportId,

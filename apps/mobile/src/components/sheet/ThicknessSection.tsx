@@ -13,6 +13,7 @@ import {
   type ThicknessScope,
   thicknessBandOfKey,
   thicknessTyped,
+  thicknessUnitBeside,
   type Where,
 } from '@skating/core';
 import { type ReactNode, useRef, useState } from 'react';
@@ -472,24 +473,40 @@ function ThicknessInput({
 }) {
   const units = useUnits();
   const { unread, says } = thicknessTyped(value, ranges, units);
+  const unit = thicknessUnitBeside(value, units);
   // Text it opens on was left there already.
   const [left, setLeft] = useState(unread);
   return (
     <YStack gap="1" {...(beside ? { flex: 1 } : {})}>
-      <Input
-        keyboardType="decimal-pad"
-        inputMode="decimal"
-        placeholder={placeholder}
-        value={value}
-        onChangeText={(next) => {
-          if (!thicknessTyped(next, ranges, units).unread) setLeft(false);
-          onChange(next);
-        }}
-        onBlur={() => {
-          setLeft(true);
-          onLeave?.();
-        }}
-      />
+      <YStack>
+        <Input
+          keyboardType="decimal-pad"
+          inputMode="decimal"
+          placeholder={placeholder}
+          value={value}
+          {...(unit !== null ? { paddingRight: 40 } : {})}
+          onChangeText={(next) => {
+            if (!thicknessTyped(next, ranges, units).unread) setLeft(false);
+            onChange(next);
+          }}
+          onBlur={() => {
+            setLeft(true);
+            onLeave?.();
+          }}
+        />
+        {unit !== null ? (
+          <YStack
+            position="absolute"
+            right={12}
+            top={0}
+            bottom={0}
+            justifyContent="center"
+            pointerEvents="none"
+          >
+            <Text color="foregroundMuted">{unit}</Text>
+          </YStack>
+        ) : null}
+      </YStack>
       {says === null || (unread && !left) ? null : unread ? (
         <Text color="danger" fontSize={12}>
           {says}

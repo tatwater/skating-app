@@ -167,6 +167,8 @@ export const reportContent = {
   // Private-property opt-out (Phase 04, decision #7): false suppresses this report's derived put-in
   // marker (keeps the coarse `place` label). Default (undefined) shows it.
   showPutIn: v.optional(v.boolean()),
+  // The author pressed that switch on this report, which a new one remembers for the next.
+  showPutInChosen: v.optional(v.boolean()),
 };
 
 /** Build the `@skating/core` validation input from mutation args (all reports are public, D13). */
@@ -757,6 +759,8 @@ export async function createReportRow(
   // without scanning their history (D13). Moderation transitions adjust it symmetrically.
   await bumpContributionCount(ctx, profile._id, 'reportCount', 1);
 
+  if (args.showPutInChosen) await rememberPutInChoice(ctx, profile, args.showPutIn !== false);
+
   // The lake's map card (A06c §5) is recomputed by `createPost`, once per lake after every member.
 
   // The landmarks it names grow in prominence; a spot it names that no map has is proposed (D202).
@@ -815,6 +819,21 @@ export async function createReportRow(
 
   // A hazard drawn here counts as something they saw even where someone else's pin draws it now.
   return { reportId, hazardCount: hazardIdsCreated.length + foldedOfItsOwn, inserted };
+}
+
+/**
+ * Whether this report shows where they got on, kept as where the switch starts on their next one: what its
+ * words on the sheet promise. Only when its author pressed the switch (`showPutInChosen`): one left where it
+ * started, on a draft from before they changed it in Settings or beside a report they did press it on, says
+ * nothing. Written without a look at what's there: of two pressed in one post, the later has the word.
+ * An edit changes nothing here: it's about that report alone.
+ */
+async function rememberPutInChoice(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  showPutIn: boolean,
+): Promise<void> {
+  await ctx.db.patch(profile._id, { showPutInDefault: showPutIn });
 }
 
 /**

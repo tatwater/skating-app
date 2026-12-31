@@ -30,6 +30,7 @@ import {
   thicknessFigureOf,
   thicknessInBoxes,
   thicknessTyped,
+  thicknessUnitBeside,
   thicknessWaiting,
   thicknessWaitingWords,
   type Units,
@@ -840,28 +841,44 @@ function ThicknessInput({
   const id = useId();
   const units = useUnits();
   const { unread, says } = thicknessTyped(value, ranges, units);
+  const unit = thicknessUnitBeside(value, units);
   // Text that was here before the box was, from a draft or the other way of entering it, was left once.
   const [left, setLeft] = useState(unread);
   const told = unread && left;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <Input
-        inputMode="decimal"
-        autoComplete="off"
-        className={cn(TOUCH_FIELD, className)}
-        placeholder={placeholder}
-        aria-label={label}
-        value={value}
-        {...(unread || held ? { 'data-unread-thickness': '' } : {})}
-        {...(told || saidBy !== undefined
-          ? { 'aria-invalid': true, 'aria-describedby': saidBy ?? id }
-          : {})}
-        onChange={(e) => {
-          if (!thicknessTyped(e.target.value, ranges, units).unread) setLeft(false);
-          onChange(e.target.value);
-        }}
-        onBlur={() => setLeft(true)}
-      />
+      <div className={cn('relative', className)}>
+        <Input
+          inputMode="decimal"
+          autoComplete="off"
+          className={cn(TOUCH_FIELD, unit !== null && 'pr-10')}
+          placeholder={placeholder}
+          aria-label={label}
+          value={value}
+          {...(unread || held ? { 'data-unread-thickness': '' } : {})}
+          {...(told || saidBy !== undefined
+            ? { 'aria-invalid': true, 'aria-describedby': saidBy ?? id }
+            : {})}
+          onChange={(e) => {
+            if (!thicknessTyped(e.target.value, ranges, units).unread) setLeft(false);
+            onChange(e.target.value);
+          }}
+          onBlur={() => setLeft(true)}
+        />
+        {unit !== null ? (
+          // The box's own name says it to a screen reader.
+          <span
+            aria-hidden="true"
+            data-slot="thickness-unit"
+            className={cn(
+              'pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-fg3',
+              TOUCH_FIELD,
+            )}
+          >
+            {unit}
+          </span>
+        ) : null}
+      </div>
       <div id={id} role="status" className="empty:hidden">
         {told ? (
           <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">{says}</p>

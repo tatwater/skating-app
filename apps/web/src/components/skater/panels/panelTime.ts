@@ -178,7 +178,7 @@ export function agoInSentence(ms: number, now: number): string {
 }
 
 /** The day in a corner: "Today", "Thu" inside the week, then "Jan 4". */
-function cornerDay(ms: number, now: number): string {
+export function cornerDay(ms: number, now: number): string {
   const days = daysBetween(ms, now);
   if (days <= 0) return 'Today';
   if (days < 7) return new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(ms);

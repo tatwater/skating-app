@@ -108,7 +108,7 @@ export function verdictLabel(verdict: HazardVerdict, type: HazardType): string {
       case 'healing_unsafe':
         return 'Crossing looks dicey now';
       case 'fully_healed':
-        return 'Ridge closed / healed';
+        return 'Ridge closed here';
       case 'never_existed':
         return 'No crossing here';
     }

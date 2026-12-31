@@ -283,7 +283,7 @@ function AccidentSection({
           />
         </div>
 
-        {/* What the next person learns most from, and the same answer *Thickness* asks for under 2″. */}
+        {/* What the next person learns most from, and the same answer *Thickness* asks for on thin ice. */}
         <AnswerRow
           question={THIN_ICE_QUESTIONS.gear}
           options={THIN_ICE_GEAR}

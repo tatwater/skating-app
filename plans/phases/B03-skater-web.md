@@ -1462,7 +1462,7 @@ The usability sessions' findings about what goes into a report and what it says 
 2026-12-30 for the web and the server. D538 to D542 are the builder's calls, for the founder to look over.
 `bodyLibraryRows` has two new optional fields, `towns` and `placeText`, and a second search index, `search_place`;
 a thickness has one more method, `told`; and the access alerts' `by_report` index now carries their status.
-Nothing has to run after it ships.
+One thing has to run after it ships, on dev: `bodyLibrary:backfillAll`, so lakes are found by their towns (§8.23).
 
 **The report.**
 - Looked-up weather follows the day and hour; weather the skater gave stays, and is said to be theirs (D538).
@@ -1477,7 +1477,7 @@ Nothing has to run after it ships.
 - *Change lake* keeps the answers (D540). A track or photos that start their own report say so and can come back
   (D541).
 - **Finding a lake**, in every search box: its name with its town or state, or its town alone. A state alone lists
-  nothing. Matches on the name come first. The sheet's list shows six, then up to twenty when asked.
+  nothing. Which lakes come first is §8.23's. The sheet's list shows six, then up to twenty when asked.
 - ***Use the lake I'm at*** is a row under the search before anything is typed, wherever the browser can say where
   they are and hasn't refused (founder, 2026-12-30). Nothing reads the position or sends it until that's pressed. It
   goes once, rounded to about 100 m, to look up which lake that is: the sheet's one place where they're standing
@@ -1491,7 +1491,8 @@ Nothing has to run after it ships.
   hour when it lands.
 - "Pleasant Lake NH" searched every word against the name, so it found nothing. A town can't be matched after the
   search, since the search reads a fixed number of rows. It has to be in the index.
-- A row has its towns from its next refresh, which reaches every lake within about a week. Until then it is found by
+- A row has its towns from its next refresh. On production the nightly repair reaches every lake in about a week; on dev
+  nothing does, so it has to be run once (§8.23). Until then it is found by
   name and state, and a town typed for another lake of the same name doesn't hide it.
 - The report's own reads took its first 32 alerts and then dropped those taken back, so a report edited often would
   have lost what still stood. The index skips them now.
@@ -1804,7 +1805,7 @@ came to read *Healing*:
 | --- | --- | --- | --- |
 | *I got across here* | `still_there` | confirmed, by whom | its three days start again; two make it confirmed; an earlier *dicey* clears |
 | *Crossing looks dicey now* | `healing_unsafe` | "Reported dicey: the last skater who looked says this crossing has gotten worse." | its three days start again; it counts toward nothing, and the marker stays |
-| *Ridge closed / healed* | `fully_healed` | *Disputed* after one | two take it off the map |
+| *Ridge closed here* | `fully_healed` | *Disputed* after one | two take it off the map |
 | *No crossing here* | `never_existed` | *Disputed* after one | the same two, and a moderator is told |
 
 **What the build found.**
@@ -1863,6 +1864,70 @@ trace, and it isn't what MapLibre logs for a request it gave up on.
 **Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at moving the spot from the report, *Remove
 point* on a small area, *Take it off the map* pressed twice, a stretch of shore opened again, and a ridge moved with a
 crossing on it.
+
+### 8.23 What the checks after §8.20 still found on the sheet
+
+The last leftovers of the report sheet, each seen by someone trying it on a phone's width or a desk's. Built 2026-12-30
+for the web and the server; what's shared in core reaches the phone too. D568 is the founder's, D569 to D572 the
+builder's calls.
+
+**The schema** has one new optional field, `dayOnly` on `accessAlerts`, and nothing older is rewritten. There are two
+new queries, `accessAlerts.leftByReport` and `accessAlerts.mayTakeBack`. The server ships before the web.
+
+**To run once on dev** after the merge, for lakes to be found by their towns:
+`pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function bodyLibrary:backfillAll`.
+It carries itself on, ten lakes at a time, for about half an hour, and can be run again. Production gets there by itself
+through the nightly repair, by about 2027-01-07; the same command there only makes it sooner.
+
+**What was said and what was kept.**
+- The delete question names what stays: what was said about getting on, and the hazards. The author can take the first
+  back on the lake's page, under *Getting there* (D568).
+- What someone found at a launch they keep off the report says the day and not the time, and the sheet says so by the
+  switch (D569).
+- The put-in switch is remembered from a new report whose author pressed it, never from an edit or an untouched switch.
+- *Change lake* and *Remove* call a number they were told "the thickness you gave", and a spot with no number "what you
+  said of the ice". *Change lake* asks only when there is something to ask about, on every screen.
+- A chip says "near shore", never `near_shore`. A test reads every answer at every part of the lake.
+- A crossing's third answer is *Ridge closed here* (founder, 2026-12-30). It was *Ridge closed / healed*, and "healed" is a
+  danger's word that reads as good news on a crossing. A guard keeps it off.
+
+**When.**
+- *Started* and *How long* each keep their own box open. A chip read yesterday isn't offered as today's.
+- A start that moves with the day says so. The ruler runs to 48 hours and says where START is when that is off its edge.
+- "Now" is only on the time while it is one.
+
+**Photos and lakes.**
+- A photo taken at another lake waits for that lake to be looked up and starts its own report, whichever way the first
+  one got its lake or its time (D570).
+- A town typed alone lists the town's lakes before a lake that is only named for the town. A whole lake name typed
+  comes before a town of that name.
+- *Use the lake I'm at* stays offered after a browser has refused, and pressing it says what's wrong.
+
+**Weather, thickness, units.**
+- The report's looked-up weather is the hour the sheet showed (D571).
+- The thin ice questions come wherever the report will carry the warning, so at exactly 2″ too (D572).
+- Snow somebody eyed is in fives from 20 cm (12″ is 30 cm, 2″ is 5). Snow from a forecast stays exact.
+- A walk is to the nearest 10 ft or m under 100, 50 under 1,000, then a tenth of a mile or kilometer.
+- One comma in a number is a decimal point, in either unit. "1,000" and "3, 5" are asked about again.
+
+**On a phone.**
+- Tabs say the day when two reports are on different days. A dialog's title starts where its words do.
+- The map's scale has the left corner, and the ring is drawn a little smaller, so its letters clear the zoom buttons.
+
+**What the build found.**
+- The weather was never a rounding fault. The page and the sheet round alike, but the server asked Open-Meteo for the
+  lake's own point at the model's ground there, and the sheet for the lake's cell at the lake's elevation. It also read
+  the nearest hour where the sheet reads the hour it fell in.
+- A lake whose stored row has no towns is left out of a search by town without a word. `bodyGeo.store` can change a
+  lake's towns and doesn't ask for its row again.
+- The web filter *Thickness at least* read "3,5" as 35.
+- One count of thin ice, "under 2″", stood for two rules. It still decides what is recommended, and no longer who is
+  asked.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a device. The layouts and the ring were run in a real browser in
+Storybook, and the rest has its tests.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

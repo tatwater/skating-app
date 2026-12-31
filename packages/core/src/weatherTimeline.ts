@@ -61,6 +61,9 @@ import {
   formatSnow,
   formatTemperature,
   formatWind,
+  fToC,
+  shownTemperature,
+  temperatureRange,
   type Units,
 } from './units';
 import {
@@ -701,6 +704,24 @@ export function temperatureBandOf(tempF: number): TemperatureBand {
   if (tempF < BAND_EDGE_FREEZING_F) return 'cold';
   if (tempF < BAND_EDGE_THAW_F) return 'thaw';
   return 'warm';
+}
+
+/**
+ * The bands as a key names them, `20–32°` or `-7 to 0°`: in the reader's units, rounded as the chart's own
+ * axis is, so the key and the line beside it can't disagree.
+ */
+export function temperatureBandLabels(units: Units = 'us'): Record<TemperatureBand, string> {
+  const [cold, freezing, thaw] = [
+    BAND_EDGE_DEEP_COLD_F,
+    BAND_EDGE_FREEZING_F,
+    BAND_EDGE_THAW_F,
+  ].map((edge) => shownTemperature(fToC(edge), units)) as [number, number, number];
+  return {
+    deepCold: `Below ${cold}°`,
+    cold: temperatureRange(cold, freezing, '°'),
+    thaw: temperatureRange(freezing, thaw, '°'),
+    warm: `Above ${thaw}°`,
+  };
 }
 
 /**

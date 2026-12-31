@@ -192,10 +192,10 @@ describe('a crossing never speaks a danger’s words, nor a danger a crossing’
     healingBadge(type),
     healingTag(type),
     ...VERDICTS.map((v) => verdictHelp(v, type)),
-    verdictLabel('healing_unsafe', type),
+    ...VERDICTS.map((v) => verdictLabel(v, type)),
     ...PASSED_VERDICTS.map((v) => passedVerdictLabel(v, type)),
     ...phasesOf(type).map((phase) => title(type, phase)),
-    ownAnswerLine('healing_unsafe', type, { day: 'today', isAuthor: false, more: 2 }),
+    ...VERDICTS.map((v) => ownAnswerLine(v, type, { day: 'today', isAuthor: false, more: 2 })),
   ];
 
   it('no word of getting better for a crossing, and none that somebody can still get over', () => {
@@ -247,7 +247,7 @@ describe('ridge_crossing relabeling (research §4)', () => {
   it('relabels all three verdicts as passage language', () => {
     expect(verdictLabel('still_there', 'ridge_crossing')).toBe('I got across here');
     expect(verdictLabel('healing_unsafe', 'ridge_crossing')).toBe('Crossing looks dicey now');
-    expect(verdictLabel('fully_healed', 'ridge_crossing')).toBe('Ridge closed / healed');
+    expect(verdictLabel('fully_healed', 'ridge_crossing')).toBe('Ridge closed here');
   });
 
   it('never says anyone can cross: only what somebody did, and when (D3)', () => {

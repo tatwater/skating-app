@@ -1,5 +1,11 @@
 import { api } from '@skating/convex/api';
-import { type DraftPhoto, type LatLng, type PostSheet, unassignedPhotos } from '@skating/core';
+import {
+  type DraftPhoto,
+  findPhoto,
+  type LatLng,
+  type PostSheet,
+  unassignedPhotos,
+} from '@skating/core';
 import { useConvex } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
@@ -48,32 +54,42 @@ function saySorted(
 }
 
 /**
- * Photos added to the sheet being written, from any door (the cards, the strip, Google Photos):
- * the day's rules, then one tab per lake and day for the ones only their place put on a Report
- * (`addPhotosByLakeAndDay`) — and the line that says so, when any went to another than its lake's.
+ * Photos onto the sheet as it stands: the day's rules, then one tab per lake and day for the ones only
+ * their place put on a Report (`addPhotosByLakeAndDay`) — and the line that says so, when any went to
+ * another than its lake's, or than the one waiting for its lake that they were given to (`blankId`).
  */
+function layPhotos(
+  post: PostSheet,
+  drafts: readonly DraftPhoto[],
+  outlines: Parameters<typeof addPhotosByLakeAndDay>[2]['outlines'],
+  blankId?: string,
+): PostSheet {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const out = addPhotosByLakeAndDay(post, drafts, {
+    timeZone,
+    now: Date.now(),
+    mint,
+    outlines,
+    tracks: sheetTracks(),
+    zones: lakeZones(),
+    ...(blankId !== undefined ? { blankId } : {}),
+  });
+  const [lakes, ...others] = out.homes;
+  const home = blankId ?? (others.length === 0 ? lakes : undefined);
+  saySorted(post, out.post, home ?? null, {
+    tabs: out.tabs,
+    added: drafts.length,
+    timeZone,
+  });
+  return out.post;
+}
+
+/** Photos added to the sheet being written, from any door (the cards, the strip, Google Photos). */
 export function addSheetPhotos(
   drafts: readonly DraftPhoto[],
   outlines: Parameters<typeof addPhotosByLakeAndDay>[2]['outlines'],
 ): void {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  updateSheet((p) => {
-    const out = addPhotosByLakeAndDay(p, drafts, {
-      timeZone,
-      now: Date.now(),
-      mint,
-      outlines,
-      tracks: sheetTracks(),
-      zones: lakeZones(),
-    });
-    const [home, ...others] = out.homes;
-    saySorted(p, out.post, home !== undefined && others.length === 0 ? home : null, {
-      tabs: out.tabs,
-      added: drafts.length,
-      timeZone,
-    });
-    return out.post;
-  });
+  updateSheet((p) => layPhotos(p, drafts, outlines));
 }
 
 /**
@@ -140,26 +156,49 @@ export function PhotoSorter({
         }
       }
       if (!mounted.current) return;
-      const tabs = sortPhotosIntoTabs(
-        fresh,
-        (p) => (p.coord !== undefined ? (lakes.get(coordKey(p.coord)) ?? null) : null),
-        timeZone,
-      );
-      // Where no lake is, the photo isn't another lake's, so its time may say whose it is.
-      const nowhere = new Set(
-        fresh.flatMap((p) =>
-          p.coord !== undefined && lakes.get(coordKey(p.coord)) === null ? [p.id] : [],
-        ),
-      );
-      if (nowhere.size > 0) {
-        const mark = (p: DraftPhoto) =>
-          (nowhere.has(p.id) ? { ...p, coordUnlisted: true } : p) as DraftPhoto;
-        updateSheet((p) => ({ ...p, photos: (p.photos ?? []).map(mark) }), { quiet: true });
-      }
-      if (tabs.length === 0) return;
+      // One whose lake couldn't be asked about waits: with the others it would go to a lake nobody said.
+      const lakeOf = (p: { coord?: LatLng }) =>
+        p.coord !== undefined ? lakes.get(coordKey(p.coord)) : null;
+      const answered = fresh.filter((p) => lakeOf(p) !== undefined);
+      // Now their lakes are known, they are added as any photo on a Report's lake is. Before the rest are
+      // laid out: lunch on the way, where no lake is, is this skate's and not the other lake's.
+      const ids = new Set(answered.flatMap((p) => (p.coord !== undefined ? [p.id] : [])));
       let first: string | null = null;
+      updateSheet(
+        (p) => {
+          const { activeId, outlines } = latest.current;
+          const open = p.reports.find((r) => r.id === activeId);
+          const blankId = open !== undefined && isBlank(open) ? activeId : undefined;
+          const found = unassignedPhotos(p).filter((photo) => ids.has(photo.id));
+          if (found.length === 0) return p;
+          const there = new Set(found.map((photo) => photo.id));
+          const next = layPhotos(
+            { ...p, photos: (p.photos ?? []).filter((photo) => !there.has(photo.id)) },
+            found.map((photo) => {
+              const lake = lakeOf(photo);
+              return lake
+                ? { ...photo, coordLakeId: lake.waterBodyId }
+                : { ...photo, coordUnlisted: true };
+            }),
+            outlines,
+            blankId,
+          );
+          if (blankId !== undefined) {
+            const onLake = found.find((photo) => lakeOf(photo));
+            first = (onLake && findPhoto(next, onLake.id)?.reportId) ?? null;
+          }
+          return next;
+        },
+        { quiet: true },
+      );
       updateSheet((current) => {
         const { activeId } = latest.current;
+        const left = new Set(unassignedPhotos(current).map((p) => p.id));
+        const tabs = sortPhotosIntoTabs(
+          answered.filter((p) => left.has(p.id)),
+          (p) => lakeOf(p) ?? null,
+          timeZone,
+        );
         const open = current.reports.find((r) => r.id === activeId);
         const waiting = open !== undefined && isBlank(open);
         const out = applySortedPool(current, tabs, {
@@ -172,7 +211,7 @@ export function PhotoSorter({
           zones: lakeZones(),
         });
         if (out === null) return current;
-        if (waiting) first = out.firstReportId;
+        if (waiting) first ??= out.firstReportId;
         // One lake's photos over several days are all this Report's to have; three lakes' aren't.
         const oneLake = new Set(tabs.map((t) => t.waterBodyId)).size === 1;
         saySorted(
@@ -181,7 +220,7 @@ export function PhotoSorter({
           open !== undefined && (!waiting || oneLake) ? activeId : null,
           {
             tabs,
-            added: fresh.length,
+            added: answered.length,
             timeZone,
           },
         );

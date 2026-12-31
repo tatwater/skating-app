@@ -74,6 +74,7 @@ import { useConnection } from '@/lib/useConnection';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
+import { cornerDay } from '../panels/panelTime';
 import { ReshapeHazard } from '../panels/ReshapeHazard';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
@@ -85,6 +86,7 @@ import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
+import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey } from './photoSort';
@@ -587,15 +589,15 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
   /**
-   * *Change lake*, on the one lake. A report nobody has touched, with no skate on it, has nothing to
-   * lose (it was opened from the lake's page), so it goes straight to *Quick start*, and is still untouched there.
+   * *Change lake*, on the one lake. With nothing said on the report and nothing on it, there's nothing to
+   * ask about: it goes straight to *Quick start*, on every screen, however the lake got there. A sheet
+   * nobody has touched is still untouched there.
    */
   const changeLake = (report: SheetReport) => {
-    if (post.dirty || report.activityId !== undefined || reportPinsOut(report, attempt))
-      return askRemove(report);
+    if (changeHasWords(post, report) || reportPinsOut(report, attempt)) return askRemove(report);
     updateSheet((p) => ({
       ...removeLake(p, report.id, () => crypto.randomUUID()),
-      dirty: false,
+      dirty: p.dirty,
     }));
     // The button pressed is gone with the strip: on to the search, which is what comes next.
     requestAnimationFrame(() =>
@@ -622,7 +624,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         inert={posting}
         saved={saved}
         onSelect={setActiveId}
-        onRemove={askRemove}
+        onRemove={ordered.length > 1 ? askRemove : changeLake}
         onClose={exits.onClose}
       />
       {minor ? (
@@ -979,6 +981,10 @@ export function SheetTop({
     window.addEventListener('resize', bringIn);
     return () => window.removeEventListener('resize', bringIn);
   }, [phone, activeId, ordered]);
+  // Two reports on two days say which: the hours alone read as one day's.
+  const ends = ordered.flatMap((report) => reportEndMs(report) ?? []);
+  const now = Date.now();
+  const days = new Set(ends.map((end) => cornerDay(end, now))).size > 1;
   const tabs = (
     <div
       ref={row}
@@ -997,6 +1003,7 @@ export function SheetTop({
           report={report}
           n={many ? i + 1 : null}
           full={report.id === activeId || ordered.length < 3}
+          dayAt={days ? now : null}
           // A phone's foot draws the open lake's cells; the tabs keep their names.
           meter={!phone}
           selected={report.id === activeId}
@@ -1029,7 +1036,8 @@ export function SheetTop({
         className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)"
       >
         <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase in-data-phone:mr-(--space-3) in-data-phone:shrink-0">
-          {editing ? 'Editing a post' : 'New report'}
+          {/* A phone's row of tabs holds one lake and a corner of the next, so it's said how many there are. */}
+          {editing ? 'Editing a post' : phone && many ? `${ordered.length} reports` : 'New report'}
         </span>
         {phone ? null : (
           <>
@@ -1100,6 +1108,7 @@ function ReportTab({
   report,
   n,
   full,
+  dayAt,
   meter,
   selected,
   needed,
@@ -1111,6 +1120,8 @@ function ReportTab({
   report: SheetReport;
   n: number | null;
   full: boolean;
+  /** Now, where the tab says its day; `null` where they're all the one day's. */
+  dayAt: number | null;
   /** Whether a full tab also draws its cells. */
   meter: boolean;
   selected: boolean;
@@ -1150,13 +1161,15 @@ function ReportTab({
         <span className={cn('text-row', selected ? 'font-semibold text-fg' : 'text-fg1')}>
           {name}
         </span>
-        {full && end !== undefined && report.sheet.waterBodyId !== undefined ? (
+        {(full || dayAt !== null) && end !== undefined && report.sheet.waterBodyId !== undefined ? (
           <span className="font-(family-name:--family-mono) text-mono-sm text-fg2 max-lg:whitespace-nowrap">
+            {dayAt !== null ? cornerDay(end, dayAt) : null}
+            {full && dayAt !== null ? ' ' : null}
             {/* A start that can't stand beside the end is no span, and is said under *When*. */}
-            {start !== undefined && skateWindowTrouble(start, end) === null
+            {full && start !== undefined && skateWindowTrouble(start, end) === null
               ? `${clock(start, end)}–`
-              : ''}
-            {clock(end)}
+              : null}
+            {full ? clock(end) : null}
           </span>
         ) : null}
         {full && meter ? (

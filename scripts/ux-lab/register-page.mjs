@@ -1201,7 +1201,7 @@ ${whatChanged()}
 ${filters()}
 <div id="list">${groups.join('\n')}</div>
 <p id="empty" class="empty" hidden>No issue matches these filters.</p>
-<p class="muted small" style="margin-top:10px">Tester counts include people who mentioned a problem in passing. Without those, ${register.counts.replicatedCountingDirectFindingsOnly} issues were seen by two or more. R1 to R100 are the first round’s numbers, R101 to R135 came later, R136 to R154 are from the runs after #353, R155 to R164 from the checks after #354, and R165 on from the checks after #357; R92 is now part of R90. Causes were read before #353, so a line number can be a little off.</p>
+<p class="muted small" style="margin-top:10px">Tester counts include people who mentioned a problem in passing. Without those, ${register.counts.replicatedCountingDirectFindingsOnly} issues were seen by two or more. R1 to R100 are the first round’s numbers, R101 to R135 came later, R136 to R154 are from the runs after #353, R155 to R164 from the checks after #354, R165 to R197 from the checks after #357, and R198 on from the checks after #370; R92 is now part of R90. Causes were read before #353, so a line number can be a little off.</p>
 </section>
 ${effortSection()}
 ${lists()}

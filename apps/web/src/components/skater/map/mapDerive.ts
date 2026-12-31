@@ -8,11 +8,9 @@ import {
   type HazardType,
   healingBadge,
   type MapRow,
-  metersToFeet,
-  metersToMiles,
-  metricWalk,
   representativePoint,
   type Units,
+  walkDistance,
 } from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
@@ -99,16 +97,12 @@ export function mergeHazards<H extends { waterBodyId: string }>(
 }
 
 /**
- * The walk's label, "0.3 mi on foot" (board 1.5): tenths of a mile, or feet under a tenth; in metric,
- * meters to a kilometer and then tenths of one.
+ * The walk's label, "0.3 mi on foot" (board 1.5), rounded as the sentence on the lake's page is.
  * `undefined` for a walk with no length to state.
  */
 export function walkLabel(meters: number | undefined, units: Units = 'us'): string | undefined {
   if (meters === undefined || !Number.isFinite(meters) || meters <= 0) return undefined;
-  if (units === 'metric') return `${metricWalk(meters)} on foot`;
-  const miles = metersToMiles(meters);
-  if (miles >= 0.1) return `${(Math.round(miles * 10) / 10).toFixed(1)} mi on foot`;
-  return `${Math.max(10, Math.round(metersToFeet(meters) / 10) * 10)} ft on foot`;
+  return `${walkDistance(meters, units)} on foot`;
 }
 
 /** The walk lines with their labels, for the approach source's symbol layer. */

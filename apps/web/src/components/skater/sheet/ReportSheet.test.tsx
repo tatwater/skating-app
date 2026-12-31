@@ -345,20 +345,37 @@ describe('a draft on an id that is no lake’s', () => {
 const middayYesterday = () => dayStartOf(Date.now(), 'America/New_York') - 12 * 3_600_000;
 
 describe('on a phone (9.8, 9.9)', () => {
-  it('Change lake on a report nobody has touched goes straight to the search, and leaves it untouched', async () => {
-    h.phone = true;
-    setSheet(withLake(openSheet()));
-    render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
-    expect(getSheet()?.reports.map((r) => r.sheet.waterBodyId)).toEqual([undefined]);
-    // Still untouched, so closing it asks nothing and the next lake's page can fill its own in.
-    expect(getSheet()?.dirty).toBe(false);
-    await waitFor(() =>
-      expect(screen.getByRole('searchbox', { name: 'Find a lake by name' })).toHaveFocus(),
-    );
-  });
+  it.each([true, false])(
+    'Change lake on a report nobody has touched goes straight to the search, and leaves it untouched (phone: %s)',
+    async (phone) => {
+      h.phone = phone;
+      setSheet(withLake(openSheet()));
+      render(<Connected />);
+      fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+      expect(getSheet()?.reports.map((r) => r.sheet.waterBodyId)).toEqual([undefined]);
+      // Still untouched, so closing it asks nothing and the next lake's page can fill its own in.
+      expect(getSheet()?.dirty).toBe(false);
+      await waitFor(() =>
+        expect(screen.getByRole('searchbox', { name: 'Find a lake by name' })).toHaveFocus(),
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'Change lake asks nothing, however many lakes were tried, while nothing is said (phone: %s)',
+    (phone) => {
+      h.phone = phone;
+      // A lake picked from the search is the author's hand, so the sheet is theirs, and still empty.
+      setSheet({ ...withLake(openSheet()), dirty: true });
+      render(<Connected />);
+      fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+      expect(getSheet()?.dirty).toBe(true);
+    },
+  );
 
   it('Change lake asks first on an untouched report that has a skate on it, which would go too', () => {
     h.phone = true;
@@ -503,6 +520,36 @@ describe('on a phone (9.8, 9.9)', () => {
       expect.stringContaining('Mascoma Lake'),
       expect.stringContaining('Crystal Lake'),
     ]);
+  });
+
+  it('says how many reports there are, and each one’s day when they’re on two', () => {
+    h.phone = true;
+    const at = (r: SheetReport, ms: number): SheetReport => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, {
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms, precision: 'minute' },
+      }),
+    });
+    const noon = new Date().setHours(12, 0, 0, 0);
+    const post = twoLakes();
+    const [a, b] = post.reports as [SheetReport, SheetReport];
+    setSheet({ ...post, reports: [at(a, noon - 10 * 86_400_000), at(b, noon - 9 * 86_400_000)] });
+    render(<Connected />);
+    expect(screen.getByText('2 reports')).toBeInTheDocument();
+    expect(screen.queryByText('New report')).toBeNull();
+    const date = (ms: number) =>
+      new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const tabs = () => screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(tabs()).toEqual([
+      expect.stringContaining(`${date(noon - 10 * 86_400_000)}`),
+      expect.stringContaining(`${date(noon - 9 * 86_400_000)}`),
+    ]);
+    // On one day the hours are enough.
+    act(() => setSheet({ ...post, reports: [at(a, noon - 3_600_000), at(b, noon)] }));
+    expect(tabs().join()).not.toMatch(/Today/);
   });
 
   it('another lake starts at the top of the column, not where the last one was scrolled', () => {
@@ -1257,7 +1304,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     document.body.append(frame);
     // Gone however the test ends, after the tree portaled into it has unmounted.
     onTestFinished(() => frame.remove());
-    setSheet({ ...withLake(openSheet()), dirty: true });
+    setSheet({ ...withEnd(withLake(openSheet())), dirty: true });
     render(
       <SheetContainerProvider value={frame}>
         <Connected />
@@ -1359,7 +1406,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
-    expect(asked).toHaveTextContent(/keeps its number and loses the spot/);
+    expect(asked).toHaveTextContent(/keeps its number and loses the place/);
     fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
     const { fields } = getSheet()?.reports[0]?.sheet ?? {};
@@ -2019,7 +2066,7 @@ describe('the rest of the paths', () => {
   });
 
   it('keeps a lake when the author thinks better of removing it', async () => {
-    setSheet(withLake(openSheet()));
+    setSheet(withEnd(withLake(openSheet())));
     render(<Connected />);
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
@@ -2028,7 +2075,7 @@ describe('the rest of the paths', () => {
   });
 
   it('a lake’s Remove gives way to the host’s leave question, as if kept', async () => {
-    setSheet(withLake(openSheet()));
+    setSheet(withEnd(withLake(openSheet())));
     const { rerender } = render(<Connected />);
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByText('Change the lake?')).toBeInTheDocument();

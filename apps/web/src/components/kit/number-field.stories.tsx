@@ -120,6 +120,34 @@ export const Keyboard: Story = {
 };
 
 /**
+ * A measurement somebody types: their comma is a decimal point, and turns into one as they type it. A
+ * thousand written with one is pasted to no effect, since it could as well be one.
+ */
+export const DecimalComma: Story = {
+  args: { label: 'Thickness', defaultValue: 4, min: 0, max: 150, unit: 'cm', decimalComma: true },
+  play: async ({ canvasElement, args }) => {
+    const el = box(canvasElement, 'Thickness');
+    await userEvent.clear(el);
+    await userEvent.type(el, '3,5');
+    await expect(el).toHaveValue('3.5');
+    await expect(args.onValueChange).toHaveBeenLastCalledWith(3.5, expect.anything());
+    // Put into the middle of a number, the caret stays where it was typed.
+    await userEvent.clear(el);
+    await userEvent.type(el, '35');
+    await userEvent.type(el, ',2', { initialSelectionStart: 1, initialSelectionEnd: 1 });
+    await expect(el).toHaveValue('3.25');
+    await userEvent.clear(el);
+    await userEvent.click(el);
+    await userEvent.paste('1,000');
+    await expect(el).toHaveValue('');
+    await userEvent.paste('12,5');
+    await expect(el).toHaveValue('12.5');
+    el.blur();
+    await waitFor(() => expect(el).toHaveValue('12.5'));
+  },
+};
+
+/**
  * A draft beside its saved value: unchanged, it rests like any field; changed, the rule and the
  * number turn bright — the row reads as edited.
  */

@@ -109,15 +109,18 @@ export function openedInDaylight(openedAtMs: number, sun: SunTimes | null): bool
 /** How long before the middle of its daylight a day's late morning is: about 10:30 in January. */
 const LATE_MORNING_MS = 60 * MINUTE_MS;
 
-/** The day's own times (`EndTimeRow.overTheDay`), each on a local half hour, latest first. */
-function timesOverTheDay(sun: SunTimes, timeZone: string): number[] {
+/**
+ * The day's own times, each on a local half hour, latest first: what the row has once that day is over,
+ * in its evening (`EndTimeRow.overTheDay`) or on any day after.
+ */
+export function endTimesOverTheDay(sun: SunTimes, timeZone: string): EndTimeChip[] {
   const dusk = floorToLocalHalfHour(sun.sunsetMs, timeZone);
   const morning = floorToLocalHalfHour(
     (sun.sunriseMs + sun.sunsetMs) / 2 - LATE_MORNING_MS,
     timeZone,
   );
   const between = floorToLocalHalfHour((dusk + morning) / 2, timeZone);
-  return [dusk, between, morning];
+  return [dusk, between, morning].map((ms) => ({ ms, precision: 'half_hour', pinned: false }));
 }
 
 /**
@@ -155,9 +158,7 @@ export function endTimeRow(input: EndTimeRowInput): EndTimeRow {
 
   const evening = sun !== null && !daylight && openedAtMs > sun.sunsetMs;
   const overTheDay = evening
-    ? timesOverTheDay(sun, timeZone)
-        .filter((ms) => ms >= pickerMinMs)
-        .map((ms): EndTimeChip => ({ ms, precision: 'half_hour', pinned: false }))
+    ? endTimesOverTheDay(sun, timeZone).filter((c) => c.ms >= pickerMinMs)
     : [];
 
   return {
@@ -252,6 +253,10 @@ export function precisionForChoice(row: EndTimeRow, ms: number): Exclude<SkateEn
 export function dayStartOf(ms: number, timeZone: string): number {
   return zonedInstantOnDayOf(ms, 0, timeZone);
 }
+
+/** The middle of the day `ms` falls on: a day to be told as a day, whichever hour of it was meant. */
+export const noonOf = (ms: number, timeZone: string): number =>
+  zonedInstantOnDayOf(ms, 12 * 60, timeZone);
 
 /**
  * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes

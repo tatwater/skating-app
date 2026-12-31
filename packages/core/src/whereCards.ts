@@ -14,7 +14,7 @@ import {
   type SheetAction,
   selectedChips,
 } from './reportSheet';
-import type { Where } from './where';
+import { isCompassSector, sectorLabel, type Where } from './where';
 
 export interface WhereCardModel {
   /** `field:key`, stable across renders. */
@@ -71,7 +71,10 @@ export function deselectEveryPlace(
   for (const key of chipKeysOfType(state, field, type)) dispatch({ type: 'deselect', field, key });
 }
 
-/** What a chip's mark says: the first place's sector (or ◆ / ◇), and how many more places it has. */
+/**
+ * What a chip's mark says: the first place's part of the water (or ◆ / ◇), and how many more places it
+ * has. A compass part as the ring letters it, "NE"; any other in words, "near shore".
+ */
 export function whereMarkText(
   state: ReportSheetState,
   field: LocatedFieldKey,
@@ -81,6 +84,9 @@ export function whereMarkText(
     .filter((c) => (c.value as { type: string }).type === type)
     .map((c) => (c.value as { where?: Where }).where);
   const [first] = wheres;
-  const base = first?.sector ? `◆ ${first.sector}` : first ? '◆' : '◇';
+  const sector = first?.sector;
+  const part =
+    sector === undefined || isCompassSector(sector) ? sector : sectorLabel(sector).toLowerCase();
+  const base = part ? `◆ ${part}` : first ? '◆' : '◇';
   return wheres.length > 1 ? `${base} +${wheres.length - 1}` : base;
 }

@@ -985,7 +985,8 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
   for (const key of Object.keys(scalars) as (keyof typeof scalars)[]) {
     const v = scalars[key];
     if (v === undefined || v === '' || (Array.isArray(v) && v.length === 0)) continue;
-    if (key === 'passedVerdicts' || key === 'sameAs') continue;
+    // The switch is where the report or the draft left it, which is nobody pressing it now.
+    if (key === 'passedVerdicts' || key === 'sameAs' || key === 'showPutIn') continue;
     touchedScalars[key] = true;
   }
   return { ...state, scalars, touchedScalars };
@@ -1196,8 +1197,10 @@ export function toReportInput(state: ReportSheetState): ReportInput {
       : state.touchedScalars.parkingAreaId
         ? { parkingAreaId: null }
         : {}),
-    // Only the opt-out travels — the stored field is optional-defaults-to-shown.
+    // Only the opt-out travels — the stored field is optional-defaults-to-shown. Whether it was pressed goes
+    // beside it: a switch left where it started is no word on where they'd like the next one to.
     ...(s.showPutIn === false ? { showPutIn: false } : {}),
+    ...(state.touchedScalars.showPutIn ? { showPutInChosen: true } : {}),
     ...(s.conditions !== undefined && conditionsHasValue(s.conditions)
       ? { conditions: { ...s.conditions, source: s.conditions.source ?? ('user' as const) } }
       : {}),

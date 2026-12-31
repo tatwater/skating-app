@@ -14,7 +14,7 @@ import {
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
-import { reportWhen } from '../lakeModel';
+import { reportDay, reportWhen } from '../lakeModel';
 
 /**
  * The Getting there tab's rules (board 1.8), pure. The choosing — which way in to route a car to,
@@ -49,7 +49,7 @@ export interface AccessAlertModel {
   id: string;
   /** "Snowed in", "Gate locked" — core's reason words. */
   reason: string;
-  /** "reported Thu · 3:15 PM" (when it was filed). */
+  /** "reported Thu · 3:15 PM", or "reported Thu" from a report that keeps its put-in to itself. */
   when: string;
   note: string | null;
   /** A moderator pinned it: no votes but its author's "It's open"; it stands until released. */
@@ -117,7 +117,9 @@ function alertModel(
   return {
     id: alert.id,
     reason: reasonLabel(alert.reason),
-    when: `reported ${reportWhen(alert.createdAt, now)}`,
+    when: `reported ${
+      alert.dayOnly ? reportDay(alert.createdAt, now) : reportWhen(alert.createdAt, now)
+    }`,
     note: alert.note ?? null,
     official: alert.official,
     isOwn: ownAlertIds.has(alert.id),

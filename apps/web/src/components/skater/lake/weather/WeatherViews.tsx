@@ -16,8 +16,9 @@ import {
   type SubAreaSpread,
   shownSnow,
   shownTemperature,
-  type TemperatureBand,
+  TEMPERATURE_BANDS,
   type TimelineDayInput,
+  temperatureBandLabels,
   type Units,
 } from '@skating/core';
 import { weatherChartPalette } from '@skating/design';
@@ -163,24 +164,18 @@ export function WeatherAtSelect({
 
 // ── What it's been through ────────────────────────────────────────────────────────────────────
 
-const BAND_KEY: readonly { band: TemperatureBand; label: string }[] = [
-  { band: 'deepCold', label: 'Below 20°' },
-  { band: 'cold', label: '20–32°' },
-  { band: 'thaw', label: '32–40°' },
-  { band: 'warm', label: 'Above 40°' },
-];
-
-/** The temperature line's key: four bands, 32° the one hard break. */
+/** The temperature line's key: four bands, freezing the one hard break. */
 function BandKey() {
   const ref = useRef<HTMLUListElement>(null);
   const palette = weatherChartPalette(useChartMode(ref));
+  const labels = temperatureBandLabels(useUnits());
   return (
     <ul
       ref={ref}
       aria-label="Temperature colors"
       className="m-0 flex list-none flex-wrap gap-x-(--space-3_5) gap-y-(--space-2) p-0"
     >
-      {BAND_KEY.map(({ band, label }) => (
+      {TEMPERATURE_BANDS.map((band) => (
         <li
           key={band}
           className="flex items-center gap-(--space-1_5) text-kick leading-none font-medium tracking-label text-fg2 uppercase"
@@ -190,7 +185,7 @@ function BandKey() {
             className="h-[3px] w-(--space-3)"
             style={{ background: palette.temperature[band] }}
           />
-          {label}
+          {labels[band]}
         </li>
       ))}
     </ul>

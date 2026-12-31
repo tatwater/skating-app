@@ -7,14 +7,16 @@ import {
   timelineMsAt,
 } from '@skating/core';
 import {
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { cn } from '@/lib/utils';
+import { hourId, otherId, rulerWords } from './rulerWords';
 
 const MINUTE_MS = 60_000;
 const QUARTER_MS = 15 * MINUTE_MS;
@@ -23,36 +25,25 @@ const QUARTER_MS = 15 * MINUTE_MS;
  * that changes its digits never moves the box (no layout shift as it follows the handle).
  */
 const CARET_LABEL =
-  'inline-block min-w-[11ch] whitespace-nowrap text-center font-semibold text-[10px] tabular-nums translate-x-(--lean) lg:translate-x-(--lean-wide)';
+  'inline-block min-w-[11ch] whitespace-nowrap text-center font-semibold text-[10px] tabular-nums';
 
-/**
- * START and END, centered on their carets, are set over one another where the skate is narrower on the
- * ruler than a label: any on a tablet's, a short one (24 minutes, say) on a desk's. There each leans
- * away from the other, both the same way where leaning apart would take one off the pane.
- */
-function leans(start: number | undefined, end: number | undefined) {
-  const tablet = leanApart(start, end, { within: 0.4, edge: 0.2 });
-  const desk = leanApart(start, end, { within: 0.14, edge: 0.06 });
-  const at = (i: 0 | 1) => ({ '--lean': tablet[i], '--lean-wide': desk[i] }) as CSSProperties;
-  return { start: at(0), end: at(1) };
-}
+/** Until it's measured, and where nothing measures: about what a laptop gives it. */
+const UNMEASURED = 800;
 
-/** How far each label moves, start then end, on a ruler where `within` of it is a label's width. */
-function leanApart(
-  start: number | undefined,
-  end: number | undefined,
-  { within, edge }: { within: number; edge: number },
-): [start: string, end: string] {
-  if (start === undefined || end === undefined) return ['0', '0'];
-  // A start past its end, kept while it's said to be wrong: the two have changed sides.
-  if (start > end) {
-    const [first, second] = leanApart(end, start, { within, edge });
-    return [second, first];
-  }
-  if (end - start > within) return ['0', '0'];
-  if (start < edge) return ['0', '100%'];
-  if (end > 1 - edge) return ['-100%', '0'];
-  return ['-50%', '50%'];
+/** How wide the ruler is, before it's painted and as its pane changes. */
+function useRulerWidth(ruler: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(UNMEASURED);
+  useLayoutEffect(() => {
+    const el = ruler.current;
+    if (el === null) return;
+    const measure = () => setWidth(el.clientWidth || UNMEASURED);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watching = new ResizeObserver(measure);
+    watching.observe(el);
+    return () => watching.disconnect();
+  }, [ruler]);
+  return width;
 }
 
 /**
@@ -74,7 +65,8 @@ function leanApart(
  * with exactly what a release there would save — `caretLabel` on the dragged minute, in the lake's
  * zone, the one rule the settled caret uses — so the author drags to the time rather than until it
  * looks right. The label's box is a fixed width of tabular figures, so nothing shifts as the digits
- * change. Each caret is a slider: arrows step a minute (Page Up / Page Down a quarter hour, Home /
+ * change. No word is ever set over another: `rulerWords` places them by the ruler's own width, these two
+ * first, and leaves out what there's no room for. Each caret is a slider: arrows step a minute (Page Up / Page Down a quarter hour, Home /
  * End to the bounds) and commit each step, and its `aria-valuetext` is the minute and its day.
  */
 export function Timeline({
@@ -92,6 +84,7 @@ export function Timeline({
   endLocked?: boolean;
 }) {
   const ref = useRef<HTMLFieldSetElement>(null);
+  const width = useRulerWidth(ref);
   const [drag, setDrag] = useState<{ kind: 'start' | 'end'; ms: number; moved: boolean } | null>(
     null,
   );
@@ -111,7 +104,7 @@ export function Timeline({
       }
       setDrag({ kind, ms: fromMs, moved: false });
     };
-  const move = (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const drags = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!drag) return;
     const { min, max } = timelineCaretBounds(model, drag.kind);
     const ms = Math.min(max, Math.max(min, timelineMsAt(model, fractionAt(e.clientX))));
@@ -203,10 +196,17 @@ export function Timeline({
     return { restMs, ms, fraction: timelineFraction(model, ms) };
   };
   const waiting = waitingStart();
-  const lean = leans(startMark?.fraction ?? waiting?.fraction, endMark?.fraction);
-  // Every third hour is named where a name is wider than an hour, NOON always one of them.
-  const noon = model.ticks.findIndex((t) => t.label === 'NOON');
-  const named = (i: number) => (i - Math.max(noon, 0)) % 3 === 0;
+  const { narrow, shifts } = rulerWords({
+    model,
+    start: startMark?.fraction ?? waiting?.fraction,
+    end: endMark?.fraction,
+    width,
+  });
+  /** A word where it was placed: a caret's box has its caret's middle, the rest hang from a tick. */
+  const move = (id: string) => ({ transform: `translateX(${shifts.get(id) ?? 0}px)` });
+  const centered = (id: string) => ({
+    transform: `translateX(calc(-50% + ${shifts.get(id) ?? 0}px))`,
+  });
 
   return (
     <fieldset
@@ -214,7 +214,8 @@ export function Timeline({
       // Stepped back in a sub-mode: `sheet-dim` stops the pointer, `inert` the keyboard.
       inert={dim || undefined}
       className={cn(
-        'relative mx-9 h-[72px] max-lg:h-[84px] select-none border-0 p-0 font-mono',
+        'relative mx-9 select-none border-0 p-0 font-mono',
+        narrow ? 'h-[84px]' : 'h-[72px]',
         dim && 'sheet-dim',
       )}
       aria-label="The day, as a timeline"
@@ -230,8 +231,11 @@ export function Timeline({
             className="absolute top-[38px] h-[5px] bg-foreground-muted/35"
             style={{ left: pct(s.from), width: pct(Math.max(s.to - s.from, 0.004)) }}
           >
-            {s.label ? (
-              <span className="-translate-x-1/2 absolute top-[-14px] left-1/2 whitespace-nowrap text-[9px] text-foreground-muted">
+            {s.label && shifts.has(otherId(s.id)) ? (
+              <span
+                className="absolute top-[-14px] left-1/2 whitespace-nowrap text-[9px] text-foreground-muted"
+                style={centered(otherId(s.id))}
+              >
                 {s.label}
               </span>
             ) : null}
@@ -247,21 +251,21 @@ export function Timeline({
         />
       ) : null}
       {/* Hour ticks */}
-      {model.ticks.map((t, i) => (
+      {model.ticks.map((t) => (
         <div
           key={t.ms}
           className="absolute top-9 h-[9px] w-px bg-border-strong"
           style={{ left: pct(t.fraction) }}
         >
-          <span
-            data-hour-label
-            className={cn(
-              '-translate-x-1/2 absolute top-[14px] left-0 whitespace-nowrap text-[10px] text-foreground-muted',
-              !named(i) && 'max-lg:hidden',
-            )}
-          >
-            {t.label}
-          </span>
+          {shifts.has(hourId(t.ms)) ? (
+            <span
+              data-hour-label
+              className="absolute top-[14px] left-0 whitespace-nowrap text-[10px] text-foreground-muted"
+              style={centered(hourId(t.ms))}
+            >
+              {t.label}
+            </span>
+          ) : null}
         </div>
       ))}
       {/* The ladder: tappable half-hours (D192) */}
@@ -311,13 +315,13 @@ export function Timeline({
           {...(drag?.kind === 'start' ? {} : { 'aria-valuetext': 'Not set yet' })}
           onKeyDown={key('start', waiting.restMs, true)}
           onPointerDown={begin('start', waiting.restMs)}
-          onPointerMove={move}
+          onPointerMove={drags}
           onPointerUp={end}
           onPointerCancel={() => setDrag(null)}
           className="-translate-x-1/2 absolute top-3 flex h-10 w-6 cursor-ew-resize flex-col items-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           style={{ left: pct(waiting.fraction) }}
         >
-          <span className={cn(CARET_LABEL, 'text-foreground-muted')} style={lean.start}>
+          <span className={cn(CARET_LABEL, 'text-foreground-muted')} style={move('start')}>
             {drag?.kind === 'start' ? caretLabel('start', drag.ms, model.timeZone) : 'START?'}
           </span>
           <span
@@ -336,9 +340,17 @@ export function Timeline({
               className="absolute top-[34px] h-3 w-px bg-warning"
               style={{ left: pct(m.fraction) }}
             >
-              <span className="-translate-x-1/2 absolute top-[-16px] left-0 whitespace-nowrap text-[10px] text-warning max-lg:top-[-34px]">
-                {m.label}
-              </span>
+              {shifts.has(m.kind) ? (
+                <span
+                  className={cn(
+                    'absolute left-0 whitespace-nowrap text-[10px] text-warning',
+                    narrow ? 'top-[-34px]' : 'top-[-16px]',
+                  )}
+                  style={centered(m.kind)}
+                >
+                  {m.label}
+                </span>
+              ) : null}
             </div>
           );
         }
@@ -349,7 +361,13 @@ export function Timeline({
               className="absolute top-7 h-5 w-px bg-foreground"
               style={{ left: pct(m.fraction) }}
             >
-              <span className="-translate-x-1/2 absolute top-[24px] left-0 whitespace-nowrap font-semibold max-lg:top-[38px] text-[10px] text-foreground">
+              <span
+                className={cn(
+                  'absolute left-0 whitespace-nowrap font-semibold text-[10px] text-foreground',
+                  narrow ? 'top-[38px]' : 'top-[22px]',
+                )}
+                style={centered('now')}
+              >
                 {m.label}
               </span>
             </div>
@@ -365,7 +383,7 @@ export function Timeline({
             {...(draggable ? slider(m.kind, m.ms) : { 'aria-label': m.label })}
             {...(draggable ? { onKeyDown: key(m.kind, m.ms) } : {})}
             onPointerDown={begin(m.kind, m.ms)}
-            onPointerMove={move}
+            onPointerMove={drags}
             onPointerUp={end}
             onPointerCancel={() => setDrag(null)}
             className={cn(
@@ -374,11 +392,8 @@ export function Timeline({
             )}
             style={{ left: pct(m.fraction) }}
           >
-            <span
-              className={cn(CARET_LABEL, 'text-foreground')}
-              style={m.kind === 'end' ? lean.end : lean.start}
-            >
-              {m.label}
+            <span className={cn(CARET_LABEL, 'text-foreground')} style={move(m.kind)}>
+              {m.ms < model.fromMs ? `‹ ${m.label}` : m.label}
             </span>
             <span
               className={cn(

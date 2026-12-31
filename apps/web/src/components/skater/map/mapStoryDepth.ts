@@ -609,7 +609,7 @@ export const MASCOMA_APPROACH = {
     [-72.1533, 43.6359],
     [-72.15432, 43.63509],
   ] as Ring,
-  label: '0.1 mi on foot',
+  label: '0.3 mi on foot',
 };
 
 /** A skated loop down the south basin and back. */

@@ -17,7 +17,8 @@ import { SheetHint, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
 
 /**
- * What the author was set up for, asked under 2″ (D502). Every part is optional and nothing about it
+ * What the author was set up for, asked wherever the report will carry the thin-ice warning (D502), by
+ * the one rule that puts it there. Every part is optional and nothing about it
  * holds up a post. The answers stay in the sheet while the reading changes, and go only with a thin
  * one (`toReportInput`).
  */
@@ -28,7 +29,7 @@ export function ThinIceQuestions({
   sheet: ReportSheetState;
   dispatch: SectionProps['dispatch'];
 }) {
-  if (!sheetThinIce(sheet)?.underTwo) return null;
+  if (sheetThinIce(sheet) === null) return null;
   const context = sheet.scalars.thinIceContext;
   const set = (value: ThinIceContext | undefined) =>
     dispatch({ type: 'setScalar', key: 'thinIceContext', value });

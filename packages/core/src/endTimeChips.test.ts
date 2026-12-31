@@ -13,6 +13,7 @@ import {
   floorToMinute,
   freshnessRefusal,
   instantForClockAtOrBefore,
+  noonOf,
   openedInDaylight,
   precisionForChoice,
   startTimeChips,
@@ -447,6 +448,9 @@ describe('startWithEnd — the start goes with the day', () => {
   it('leaves a skate past midnight alone when its end first lands on the next day', () => {
     // The end is on another day than the start, and it is still one skate.
     expect(dayStartOf(at(16, 23), TZ)).not.toBe(dayStartOf(at(17, 1), TZ));
+    // Told as a day: any hour of one is the same noon, and the next day's is another.
+    expect(noonOf(at(16, 23), TZ)).toBe(noonOf(at(16, 1), TZ));
+    expect(noonOf(at(16, 23), TZ)).not.toBe(noonOf(at(17, 1), TZ));
     expect(startWithEnd(at(16, 23), at(17, 1), at(17, 2), TZ)).toBe(at(16, 23));
   });
 });

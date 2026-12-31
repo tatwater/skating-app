@@ -1,6 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { emptySheet, type SheetAction, sheetReducer, toReportInput } from './reportSheet';
+import { SECTORS } from './types';
 import { deselectEveryPlace, whereCardsFor, whereMarkText } from './whereCards';
+
+describe('the mark on a chip', () => {
+  it('says each part of the water in words or as the ring letters it, never as it is stored', () => {
+    const marks = SECTORS.map((sector) =>
+      whereMarkText(
+        sheetReducer(emptySheet(0, 'wb1'), {
+          type: 'select',
+          field: 'surfaceTags',
+          key: 'smooth',
+          value: { type: 'smooth', where: { sector } },
+        }),
+        'surfaceTags',
+        'smooth',
+      ),
+    );
+    expect(marks).toEqual([
+      ...['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((s) => `◆ ${s}`),
+      '◆ middle',
+      '◆ near shore',
+      '◆ back of the bay',
+      '◆ mouth of the bay',
+    ]);
+  });
+});
 
 describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #82)', () => {
   it('one card per place, numbered by type; another place is one more card; deselect takes them all', () => {

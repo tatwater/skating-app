@@ -1,5 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { ThicknessReadingInput } from './report';
 import {
   chipKeysOfType,
   confirmList,
@@ -24,10 +25,13 @@ import {
   sheetGaps,
   sheetReducer,
   sheetSightingKey,
+  sheetThinIce,
   sightingsSaidToBe,
   toReportInput,
 } from './reportSheet';
 import { formatThickness } from './thicknessShown';
+import { thinIceOf } from './thinIce';
+import { inchesToCm, type Units } from './units';
 
 const OPENED = Date.UTC(2026, 0, 10, 21, 12);
 const TZ = 'America/New_York';
@@ -583,6 +587,66 @@ describe('toReportInput / sheetGaps (D189)', () => {
       readings: [{ method: 'poke', pokeCount: 4 }],
       scope: 'everywhere_tested',
     });
+  });
+});
+
+describe('the thin ice questions and the warning (D502)', () => {
+  /** The sheet's answer, which the questions follow, and the posted report's, which the warning does. */
+  const both = (value: ThicknessReadingInput) => {
+    const sheet = run([
+      {
+        type: 'select',
+        field: 'endTime',
+        key: 'pinned',
+        value: { ms: OPENED, precision: 'minute' },
+      },
+      { type: 'select', field: 'quality', key: 'great', value: 'great' },
+      { type: 'select', field: 'thickness', key: 'reading:1', value },
+    ]);
+    const posted = validateReportInput(toReportInput(sheet), { now: OPENED });
+    if (!posted.ok) throw new Error(JSON.stringify(posted.errors));
+    return [
+      sheetThinIce(sheet) !== null,
+      thinIceOf(posted.normalized.iceThickness) !== null,
+    ] as const;
+  };
+
+  it('are one rule, to the last hundredth either side of the line, whichever unit was typed', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -60, max: 60 }),
+        fc.constantFrom<Units>('us', 'metric'),
+        fc.constantFrom('value', 'floor', 'band'),
+        (off, unit, shape) => {
+          const typed = ((unit === 'us' ? 200 : 508) + off) / 100;
+          const cm = unit === 'us' ? inchesToCm(typed) : typed;
+          const [asks, warns] = both({
+            method: 'measured',
+            ...(shape === 'value' ? { valueCm: cm } : { minCm: cm }),
+            ...(shape === 'band' ? { maxCm: cm + 3 } : {}),
+          });
+          expect(asks).toBe(warns);
+          // 5.09 cm is 2″ once the conversion's drift is off it.
+          expect(warns).toBe(off <= (unit === 'us' ? 0 : 1));
+        },
+      ),
+    );
+  });
+
+  it('are one rule for a pole test and for a spot that didn’t hold', () => {
+    fc.assert(
+      fc.property(
+        fc.record(
+          { pokeCount: fc.nat(6), supportable: fc.boolean() },
+          { requiredKeys: ['pokeCount'] },
+        ),
+        (more) => {
+          const [asks, warns] = both({ method: 'poke', ...more });
+          expect(asks).toBe(warns);
+          expect(warns).toBe(more.pokeCount <= 2 || more.supportable === false);
+        },
+      ),
+    );
   });
 });
 
@@ -1183,7 +1247,16 @@ describe('the access and weather scalars serialize (A10-3)', () => {
       { type: 'setScalar', key: 'showPutIn', value: true },
       { type: 'setScalar', key: 'conditions', value: { windDir: '' } },
     ]);
-    expect(toReportInput(shown).showPutIn).toBeUndefined();
+    expect(toReportInput(shown)).not.toHaveProperty('showPutIn');
+    // Pressed, whichever way it's left, is their word for the next one. Where it started is nobody's.
+    expect(toReportInput(s).showPutInChosen).toBe(true);
+    expect(toReportInput(shown).showPutInChosen).toBe(true);
+    const started = toReportInput(emptySheet(OPENED, 'wb1', { showPutIn: false }));
+    expect(started.showPutIn).toBe(false);
+    expect(started).not.toHaveProperty('showPutInChosen');
+    const reopened = sheetFromReport({ skateEndTime: OPENED, showPutIn: false }, OPENED);
+    expect(toReportInput(reopened).showPutIn).toBe(false);
+    expect(toReportInput(reopened)).not.toHaveProperty('showPutInChosen');
     expect(toReportInput(shown).conditions).toBeUndefined();
   });
 });

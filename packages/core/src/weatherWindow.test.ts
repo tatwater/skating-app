@@ -1,4 +1,7 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { formatConditions } from './reportView';
+import type { Units } from './units';
 import {
   conditionsFromWindowHour,
   describeWeatherHour,
@@ -159,5 +162,30 @@ describe('conditionsFromWindowHour', () => {
     expect(
       conditionsFromWindowHour({ localHour: 1, temperatureC: 1, rainMm: 1, snowfallCm: 0.2 }),
     ).toMatchObject({ sky: 'precip', precip: 'sleet' });
+  });
+
+  it('reads the same degree and the same wind on the report as on the sheet, in either unit', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -400, max: 200 }),
+        fc.integer({ min: 1, max: 900 }),
+        fc.constantFrom<Units>('us', 'metric'),
+        (tenths, wind, units) => {
+          const hour = {
+            startMs: DAY,
+            localHour: 12,
+            temperatureC: tenths / 10,
+            windSpeedKph: wind / 10,
+          };
+          const sheet = summarizeWeatherWindow([hour], TZ, units);
+          const [air, blew] = formatConditions(
+            { ...conditionsFromWindowHour(hour), source: 'openmeteo' },
+            units,
+          );
+          expect(Number.parseInt(air?.value ?? '', 10)).toBe(sheet?.low);
+          expect(Number.parseInt(blew?.value ?? '', 10)).toBe(sheet?.maxWind);
+        },
+      ),
+    );
   });
 });

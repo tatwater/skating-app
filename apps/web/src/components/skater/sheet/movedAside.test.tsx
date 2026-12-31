@@ -300,7 +300,7 @@ describe('a track that has its own report', () => {
     render(<Notes activeId={home} />);
     give(home, track(crystal, NOW - 2 * HOUR));
     expect(screen.getByText(/it would move that report to Crystal Lake\./)).toHaveTextContent(
-      'Your answers there stay. The thickness you measured at a spot there keeps its number and loses the spot.',
+      'Your answers there stay. The thickness you gave for a place there keeps its number and loses the place.',
     );
     press('Put it on report 2');
     const now = report(home);

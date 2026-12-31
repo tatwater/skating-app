@@ -97,6 +97,16 @@ describe('putInCards', () => {
     expect(byId('launch').alerts).toEqual([]);
   });
 
+  it('says only the day of one from a report that keeps its put-in back', () => {
+    const dayOnly = {
+      ...MASCOMA_ACCESS,
+      alerts: (MASCOMA_ACCESS.alerts ?? []).map((a) => ({ ...a, dayOnly: true as const })),
+    } as AccessData;
+    const [alert] =
+      putInCards(dayOnly, 'web', ACCESS_NOW).find((c) => c.id === 'beach')?.alerts ?? [];
+    expect(alert?.when).toBe('reported Thu');
+  });
+
   it('routes the car to the lot when there is one, else to the put-in', () => {
     expect(byId('launch').directions).toMatchObject({
       target: 'parking',

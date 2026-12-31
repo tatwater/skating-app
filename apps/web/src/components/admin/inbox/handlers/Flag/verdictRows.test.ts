@@ -21,7 +21,7 @@ describe('a hazard’s votes, as cast', () => {
     expect(rows?.map((r) => r.label)).toEqual([
       'I got across here',
       'Crossing looks dicey now',
-      'Ridge closed / healed',
+      'Ridge closed here',
       'No crossing here',
     ]);
   });

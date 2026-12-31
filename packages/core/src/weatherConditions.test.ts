@@ -7,6 +7,7 @@ import {
   weatherHourOf,
   windDirToCompass,
 } from './weatherConditions';
+import { hourAt } from './weatherWindow';
 
 describe('windDirToCompass', () => {
   it('maps degrees to the nearest 8-point compass heading', () => {
@@ -25,16 +26,17 @@ describe('windDirToCompass', () => {
 describe('weatherHourOf', () => {
   const HOUR = 3_600_000;
 
-  it('is the archived hour nearest an instant, the earlier of two as near (as the lookup picks)', () => {
+  it('is the hour an instant falls in, which is the one the sheet shows for it', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1e6, max: 3e9 }), (seconds) => {
         const ms = seconds * 1000;
-        const first = Math.floor(ms / HOUR) - 1;
-        let best = first;
-        for (let h = first; h <= first + 3; h++) {
-          if (Math.abs(h * HOUR - ms) < Math.abs(best * HOUR - ms)) best = h;
-        }
-        expect(weatherHourOf(ms)).toBe(best);
+        const from = Math.floor(ms / HOUR) - 2;
+        const hours = [0, 1, 2, 3, 4].map((n) => ({
+          localHour: n,
+          temperatureC: n,
+          startMs: (from + n) * HOUR,
+        }));
+        expect(weatherHourOf(ms) * HOUR).toBe(hourAt(hours, ms)?.startMs);
       }),
     );
   });

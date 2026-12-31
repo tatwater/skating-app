@@ -7,8 +7,9 @@
  * pre-answered by the location being on the lake — never a coordinate off it, which is where a
  * home would be; the author can un-place it with one tap).
  *
- * The two questions use two shapes on purpose. *Which Report* reads the lake's box plus a margin:
- * a wrong answer there only moves a photo between the author's own tabs. *Placed* reads the lake's
+ * The two questions use two shapes on purpose. *Which Report* reads the lake's box plus a margin where
+ * nothing better can be asked (`looksUp`): a wrong answer there only moves a photo between the author's
+ * own tabs. *Placed* reads the lake's
  * outline, clear of every shore: a wrong answer there publishes a coordinate, and a box also
  * holds the islands, the coves and the houses around them.
  *
@@ -64,10 +65,12 @@ export interface AssignCandidate {
   startMs?: number;
   endMs?: number;
   /**
-   * The end is the sheet's own guess, not the author's word: it never claims a photo that may be
-   * another lake's, which waits for its own to be found.
+   * This surface looks up the lake a photo was taken at. Until it has, one that isn't on this Report's
+   * lake for certain (`mayBeAnothers`) waits: neither the time nor being near says it was this skate.
    */
-  endGuessed?: boolean;
+  looksUp?: true;
+  /** The Report's lake, to know it by where a photo's was looked up. */
+  waterBodyId?: string;
   /** The lake's bounding box, when its geometry is known — which Report a photo is about. */
   bbox?: BBox;
   /** The lake's outline, when known — whether a photo on this Report is placed by itself. */
@@ -86,6 +89,8 @@ export interface AssignablePhoto {
   coord?: LatLng;
   /** No lake we list is at `coord` (`DraftPhoto.coordUnlisted`). */
   coordUnlisted?: true;
+  /** The lake we list at `coord` (`DraftPhoto.coordLakeId`). */
+  coordLakeId?: string;
 }
 
 export type AssignmentBasis = 'time' | 'location';
@@ -188,10 +193,22 @@ export function mayBeAnothers(photo: AssignablePhoto): boolean {
 }
 
 /**
+ * Is it this Report's lake and no other? The one its place was found to be, or inside the outline. The box
+ * and its margin (`onLake`) hold the pond next door too, so where that can be asked they don't answer.
+ */
+function surelyOn(photo: AssignablePhoto, c: AssignCandidate): boolean {
+  if (photo.coordLakeId !== undefined) return photo.coordLakeId === c.waterBodyId;
+  return (
+    photo.coord !== undefined && c.polygon !== undefined && pointInPolygon(photo.coord, c.polygon)
+  );
+}
+
+/**
  * Which Report a photo belongs to, if the day can say. Time first: the Report whose window holds
  * the photo, the nearest end winning a tie (two visits to one lake). Then location: the Report
- * whose lake the coordinate is on. `null` is the pool. An end the sheet only guessed (`endGuessed`)
- * takes no photo from off that lake, unless we know of no lake where it was taken.
+ * whose lake the coordinate is on. `null` is the pool. Where the surface looks a photo's lake up
+ * (`looksUp`), nothing is said against its place: one taken off a Report's lake waits, unless we know of
+ * no lake there. However the lake was picked, and whoever gave the time.
  */
 export function assignPhoto(
   photo: AssignablePhoto,
@@ -201,7 +218,7 @@ export function assignPhoto(
     let best: { reportId: string; gap: number } | null = null;
     for (const c of candidates) {
       if (c.endMs === undefined) continue;
-      if (c.endGuessed && mayBeAnothers(photo) && !onLake(photo.coord, c.bbox)) continue;
+      if (c.looksUp && mayBeAnothers(photo) && !surelyOn(photo, c)) continue;
       const [from, to] = assignmentWindow(c.startMs, c.endMs);
       if (photo.takenAtMs < from || photo.takenAtMs > to) continue;
       const gap = Math.abs(c.endMs - photo.takenAtMs);
@@ -211,7 +228,9 @@ export function assignPhoto(
   }
   if (photo.coord !== undefined) {
     for (const c of candidates) {
-      if (onLake(photo.coord, c.bbox)) return { reportId: c.reportId, by: 'location' };
+      const on =
+        c.looksUp && mayBeAnothers(photo) ? surelyOn(photo, c) : onLake(photo.coord, c.bbox);
+      if (on) return { reportId: c.reportId, by: 'location' };
     }
   }
   return null;

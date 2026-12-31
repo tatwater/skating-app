@@ -272,8 +272,42 @@ describe('what changing the lake is said to do', () => {
       'What was about Mascoma Lake goes: where you got on, where you parked, what you said about getting on, which part of the lake you saw things on, the spot where someone went through, your answers about its hazards, and where your photos are on its map.',
     );
     expect(words).toContain(
-      'The 2 thicknesses you measured at spots there keep their numbers and lose their spots.',
+      'The 2 thicknesses you gave for places there keep their numbers and lose their places.',
     );
+  });
+
+  it('says of a reading only what was said: held isn’t how thick, and what they were told isn’t measured', () => {
+    const at = { where: { sector: 'N' as const } };
+    const said = (key: string, value: object): SheetAction =>
+      ({ type: 'select', field: 'thickness', key, value }) as SheetAction;
+    const held = said('h1', { method: 'estimated', supportable: true, ...at });
+    const told = said('t1', { method: 'told', valueCm: 5, ...at });
+    const poked = said('p1', { method: 'poke', pokeCount: 3 });
+
+    expect(answersGiven(report(held))).toEqual(['whether the ice held']);
+    expect(answersGiven(report(told))).toEqual(['how thick it was']);
+    expect(answersGiven(report(poked))).toEqual(['your pole test']);
+    expect(
+      answersGiven(report(said('b1', { method: 'told', minCm: 5, supportable: false }))),
+    ).toEqual(['how thick it was', 'whether the ice held']);
+    expect(change(report(told))).not.toMatch(/measured/);
+    expect(change(report(held))).toBe(
+      'This comes with you: whether the ice held. What you said of the ice at one place there stays, without the place.',
+    );
+    expect(
+      placesThatGo(report(told, held, said('h2', { method: 'poke', supportable: false, ...at }))),
+    ).toBe(
+      'The thickness you gave for a place there keeps its number and loses the place. What you said of the ice at 2 places there stays, without the places.',
+    );
+    expect(reportRemovalWords(post(report(held)), report(held))).toMatch(
+      /^Its answers go with it: whether the ice held\./,
+    );
+    // Typed and not read as a number yet, it's still how thick they'd say it was.
+    const typed = {
+      ...report(),
+      sheet: { ...report().sheet, typedThickness: { x: { value: '3' } } },
+    };
+    expect(answersGiven(typed as never)).toEqual(['how thick it was']);
   });
 
   it('which of its hazards a sighting was goes too', () => {
@@ -294,7 +328,9 @@ describe('what changing the lake is said to do', () => {
       report({ type: 'setScalar', key: 'accessNote', value: 'Icy' }, reading('r1', 'N')),
     );
     expect(words).toContain('What was about Mascoma Lake goes: what you said about getting on.');
-    expect(words).toMatch(/The thickness you measured at a spot there keeps its number/);
+    expect(words).toMatch(
+      /The thickness you gave for a place there keeps its number and loses the place/,
+    );
   });
 
   it.each([

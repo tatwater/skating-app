@@ -192,7 +192,7 @@ function AlertDialogHeader({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="alert-dialog-header"
       className={cn(
-        'flex shrink-0 flex-col gap-(--space-1_5) border-b border-solid border-line px-gutter py-(--space-4)',
+        'flex shrink-0 flex-col gap-(--space-1_5) border-b border-solid border-line px-gutter py-(--space-4) max-md:px-(--space-5)',
         className,
       )}
       {...props}

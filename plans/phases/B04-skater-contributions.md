@@ -508,7 +508,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   posts without a start. *Not yet planned*: a length that can't be read should hold it, as a start that can't stand does.
 - **2026-12-30 · found by** the same build — **the time on a report's tab** is in the viewer's zone and the panel's in
   the lake's, so they differ for someone reporting from another zone. *Not yet planned.*
-- **2026-12-30 · found by** the same build — **the ruler on a desk** can print NOW over an hour's name. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the ruler on a desk** can print NOW over an hour's name. *Done* in B03 §8.23.
 - **2026-12-30 · found by** the same build — **a count of pokes that couldn't be read** isn't said to be waiting once a
   number or *No number* takes its place. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the console's first skate of the season** counts reports that say *On the
@@ -530,7 +530,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   phone whose number pad has no minus. In Celsius the box opens the full keyboard; in Fahrenheit that would cost
   everyone the number pad for a few mornings a year. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a thickness typed with a decimal comma**, *8,5*, is asked about again
-  rather than read, because it could be a range. *Not yet planned.*
+  rather than read, because it could be a range. *Done* in B03 §8.23.
 - **2026-12-30 · owed from** the same build — nobody has read a report, a forecast or the map in metric in a signed-in
   app or on a device, or typed a temperature below zero on a phone.
 - **2026-12-30 · owed from** the same build — **for the January pictures to Garmin** (the founder's ruling, 2026-12-29).
@@ -550,6 +550,22 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   another kind is picked. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a bare "Error" in the browser's log** now and then when a map opens, with
   nothing wrong to see. It has no message and no trace; what logs it wasn't found. *Not yet planned.*
+- **2026-12-30 · found by** the build of B03 §8.23 — **the phone's delete question** doesn't say that what was said about
+  getting on, or a hazard, stays (D568), and the phone has no *Take it back* for the first. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone puts a photo from another lake** on the report whose hours it
+  fits, because it looks no lake up (D570). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the weather the sheet shows for today** is as it was when somebody first
+  opened that lake today, so an afternoon hour can be a forecast from the morning, and the report, looked up as it's
+  posted, can differ (D571). *Not yet planned*: today's hours could be asked for again once an hour has passed.
+- **2026-12-30 · found by** the same build — **a lake whose towns change** (`bodyGeo.store`) isn't put in line for a new
+  library row, so a search by town misses it until the nightly repair comes round. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's alert** near a hazard ("about 120 m away") and its prompt for
+  unlisted water are in meters for someone who reads feet. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the chips under *When*** go to a second line with *Another time* on a
+  phone and by a few pixels on a small laptop, a long day's weather cards overlap, and dragging END leaves START behind.
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a town most of whose letters are everywhere**, like *York*, may still
+  find nothing, because the search reads a fixed number of rows before it ranks them. Not tried. *Not yet planned.*
 
 ---
 

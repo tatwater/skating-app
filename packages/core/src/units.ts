@@ -37,10 +37,21 @@ export const UNIT_RULES = {
   wind: { us: 0, metric: 0 },
   /** Snow, fallen or lying: a tenth of an inch, a whole centimeter, and a tenth of one under that. */
   snow: { us: 1, metric: 0, metricUnderOne: 1 },
+  /**
+   * How deep somebody said the snow was. They eyed it, and mostly picked it in round inches, so from this
+   * many centimeters it's in fives: 12″ is 30 cm, not 31. Under that a whole one is still the truth: 1″ is
+   * 3 cm. Inches are as `snow` has them. Snow a forecast or the archive has stays exact.
+   */
+  snowEyed: { metricFivesFrom: 20 },
   /** Rain: a hundredth of an inch, a whole millimeter, and a tenth of one under that. */
   rain: { us: 2, metric: 0, metricUnderOne: 1 },
   /** Miles and kilometers. */
   distance: { us: 1, metric: 1 },
+  /**
+   * A walk, said as *about* so far: ten feet or ten meters at a time to a hundred, fifty to a thousand,
+   * then tenths of a mile or a kilometer.
+   */
+  walk: { step: 10, coarseFrom: 100, coarseStep: 50, longFrom: 1000 },
   /** How deep a lake is: whole feet, and a tenth of a meter in water under ten meters. */
   depth: { us: 0, metric: 0, metricUnderTen: 1 },
   /** Feet and meters up: an elevation, a climb. */
@@ -172,10 +183,14 @@ export const shownWind = (kph: number, units: Units = 'us'): number =>
 const wholeOrTenths = (n: number, rule: { metric: number; metricUnderOne: number }) =>
   roundTo(n, n < 1 ? rule.metricUnderOne : rule.metric);
 
-export const shownSnow = (cm: number, units: Units = 'us'): number =>
-  units === 'metric'
-    ? wholeOrTenths(cm, UNIT_RULES.snow)
-    : roundTo(cmToInches(cm), UNIT_RULES.snow.us);
+/** Snow a weather model has, or a depth a person on the ice put on it. */
+export type SnowFrom = 'weather' | 'eyed';
+
+export function shownSnow(cm: number, units: Units = 'us', from: SnowFrom = 'weather'): number {
+  if (units === 'us') return roundTo(cmToInches(cm), UNIT_RULES.snow.us);
+  const n = wholeOrTenths(cm, UNIT_RULES.snow);
+  return from === 'eyed' && n >= UNIT_RULES.snowEyed.metricFivesFrom ? Math.round(cm / 5) * 5 : n;
+}
 
 export const shownRain = (mm: number, units: Units = 'us'): number =>
   units === 'metric'
@@ -205,22 +220,24 @@ export const shownArea = (
   decimals: number = UNIT_RULES.area[units],
 ): number => roundTo(units === 'metric' ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm), decimals);
 
-/** A walk in metric: ten-meter steps, then tenths of a kilometer. The map and the lake page say the same one. */
-export const metricWalk = (meters: number): string =>
-  meters >= 995
-    ? `${(meters / 1000).toFixed(1)} km`
-    : `${Math.max(10, Math.round(meters / 10) * 10)} m`;
-
 /**
- * A plain number typed in a box, or `null`. A decimal comma is a point here: a phone set to a region that
- * writes one may offer no other. (A thickness box is stricter, since `3,5` there could be a range.)
+ * A number written with a comma, with a point in it instead: a phone set to a region that writes `3,5` may
+ * offer nothing else. `null` for `1,000`, with three figures after the comma and a number before it: that is
+ * a thousand to one person and one to another, so nobody guesses. `0,125` can only be the one. Text that
+ * isn't a number with one comma comes back as it is, a list (`3, 5`) and `1,2,3` included.
  */
+export function decimalPoint(text: string): string | null {
+  const [, sign, whole, part] = /^(-?)(\d*),(\d*)$/.exec(text) ?? [];
+  if (whole === undefined || part === undefined) return text;
+  return part.length === 3 && Number(whole) !== 0 ? null : `${sign}${whole}.${part}`;
+}
+
+/** A plain number typed in a box, or `null`. A decimal comma is a point here ({@link decimalPoint}). */
 export function numberTyped(text: string): number | null {
-  const typed = text
-    .trim()
-    .replace(/^[−–]/, '-')
-    .replace(/^(-?\d*),(\d*)$/, '$1.$2');
-  return /\d/.test(typed) && Number.isFinite(Number(typed)) ? Number(typed) : null;
+  const typed = decimalPoint(text.trim().replace(/^[−–]/, '-'));
+  return typed !== null && /\d/.test(typed) && Number.isFinite(Number(typed))
+    ? Number(typed)
+    : null;
 }
 
 export const TEMPERATURE_UNIT: Record<Units, string> = { us: '°F', metric: '°C' };
@@ -247,8 +264,8 @@ export const temperatureRange = (low: number, high: number, unit: string): strin
 export const formatWind = (kph: number, units: Units = 'us'): string =>
   `${shownWind(kph, units)} ${WIND_UNIT[units]}`;
 
-export const formatSnow = (cm: number, units: Units = 'us'): string =>
-  units === 'metric' ? `${shownSnow(cm, units)} cm` : `${shownSnow(cm, units)}″`;
+export const formatSnow = (cm: number, units: Units = 'us', from?: SnowFrom): string =>
+  `${shownSnow(cm, units, from)}${units === 'metric' ? ' cm' : '″'}`;
 
 export const formatRain = (mm: number, units: Units = 'us'): string =>
   units === 'metric' ? `${shownRain(mm, units)} mm` : `${shownRain(mm, units)}″`;
@@ -286,6 +303,18 @@ export function lakeAreaWords(sqm: number, units: Units = 'us'): string {
   const n = lakeArea(sqm, units);
   const one = units === 'metric' ? 'hectare' : 'acre';
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+}
+
+/**
+ * How far a walk is, as somebody would say it: `450 ft`, `0.3 mi`, `150 m`, `1.1 km`. The map's label and
+ * the sentence on the page both say this one, and never that there is no walk.
+ */
+export function walkDistance(meters: number, units: Units = 'us'): string {
+  const { step, coarseFrom, coarseStep, longFrom } = UNIT_RULES.walk;
+  const n = units === 'metric' ? meters : metersToFeet(meters);
+  const to = n < coarseFrom ? step : coarseStep;
+  const short = Math.max(step, Math.round(n / to) * to);
+  return short >= longFrom ? formatDistance(meters, units) : `${short} ${HEIGHT_UNIT[units]}`;
 }
 
 /** The length of a shore or of a lake: `24.8 mi`, `40 km`. A tenth under a hundred, then whole. */

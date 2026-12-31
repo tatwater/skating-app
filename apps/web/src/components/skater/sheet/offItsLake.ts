@@ -2,6 +2,7 @@ import {
   bundledIds,
   type ChipField,
   type DraftPhoto,
+  type FieldValue,
   hazardAnswers,
   type PostSheet,
   type ReportSheetState,
@@ -59,7 +60,7 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
     thicknessScope,
     ...scalars
   } = sheet.scalars;
-  const keepsScope = thicknessScope !== undefined && placedReadings(sheet) === 0;
+  const keepsScope = thicknessScope !== undefined && placedReadings(sheet).length === 0;
   const {
     point: _p,
     putInId: _i,
@@ -124,10 +125,15 @@ function withoutPlaces(key: SheetFieldKey, field: ChipField<unknown>): ChipField
   return { ...field, chips };
 }
 
-/** How many of the readings were taken at a spot, or a part of the lake, they said. */
-function placedReadings(sheet: ReportSheetState): number {
-  return selectedValues(sheet, 'thickness').filter((r) => r.where !== undefined).length;
-}
+type Reading = FieldValue<'thickness'>;
+
+/** It says how thick, whoever's number it is. One of whether the ice held says nothing of that. */
+const hasNumber = (r: Reading) =>
+  r.valueCm !== undefined || r.minCm !== undefined || r.maxCm !== undefined;
+
+/** The readings given for a spot, or a part of the lake, that they said. */
+const placedReadings = (sheet: ReportSheetState): Reading[] =>
+  selectedValues(sheet, 'thickness').filter((r) => r.where !== undefined);
 
 const list = new Intl.ListFormat('en-US');
 /** The words whose thing is there. */
@@ -141,6 +147,7 @@ const only = (each: readonly (readonly [words: string, there: boolean])[]): stri
 export function answersGiven(report: SheetReport): string[] {
   const { sheet } = report;
   const { scalars } = sheet;
+  const readings = selectedValues(sheet, 'thickness');
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
   return only([
     ['how it was', has('quality', 'suitability')],
@@ -164,7 +171,12 @@ export function answersGiven(report: SheetReport): string[] {
         scalars.snowDepthCm !== undefined ||
         scalars.plowedPath !== undefined,
     ],
-    ['how thick it was', has('thickness') || Object.keys(sheet.typedThickness ?? {}).length > 0],
+    [
+      'how thick it was',
+      readings.some(hasNumber) || Object.keys(sheet.typedThickness ?? {}).length > 0,
+    ],
+    ['whether the ice held', readings.some((r) => r.supportable !== undefined)],
+    ['your pole test', readings.some((r) => r.pokeCount !== undefined)],
     ['the weather you put right', scalars.conditions?.source === 'user'],
     ['what you said about someone going through', scalars.accident !== undefined],
     ['what you wrote about it', scalars.notes.trim() !== ''],
@@ -207,18 +219,25 @@ function hazardsLeave(report: SheetReport): string[] {
  */
 export function placesThatGo(report: SheetReport): string | null {
   const goes = placeAnswers(report);
-  const readings = placedReadings(report.sheet);
+  const placed = placedReadings(report.sheet);
+  const numbers = placed.filter(hasNumber).length;
+  const others = placed.length - numbers;
   const words = [
     ...(goes.length > 0
       ? [`What was about ${report.bodyName ?? 'that lake'} goes: ${list.format(goes)}.`]
       : []),
     ...hazardsLeave(report),
-    ...(readings === 1
-      ? ['The thickness you measured at a spot there keeps its number and loses the spot.']
-      : readings > 1
+    ...(numbers === 1
+      ? ['The thickness you gave for a place there keeps its number and loses the place.']
+      : numbers > 1
         ? [
-            `The ${readings} thicknesses you measured at spots there keep their numbers and lose their spots.`,
+            `The ${numbers} thicknesses you gave for places there keep their numbers and lose their places.`,
           ]
+        : []),
+    ...(others === 1
+      ? ['What you said of the ice at one place there stays, without the place.']
+      : others > 1
+        ? [`What you said of the ice at ${others} places there stays, without the places.`]
         : []),
   ];
   return words.length > 0 ? words.join(' ') : null;
@@ -226,16 +245,23 @@ export function placesThatGo(report: SheetReport): string | null {
 
 const wrote = (post: PostSheet) => post.title.trim() !== '' || post.body.trim() !== '';
 
+/** Everything on this Report that comes along to another lake, as it's said back. */
+const comesAlong = (post: PostSheet, report: SheetReport): string[] => [
+  ...answersGiven(report),
+  ...only([
+    ['your GPS track', report.activityId !== undefined],
+    ['your words', wrote(post)],
+    ['your photos', [report.photos, report.keptPhotoIds, post.photos ?? []].flat().length > 0],
+  ]),
+];
+
+/** Is there anything here for *Change lake* to ask about? A lake picked and nothing else is not. */
+export const changeHasWords = (post: PostSheet, report: SheetReport): boolean =>
+  comesAlong(post, report).length > 0 || placesThatGo(report) !== null;
+
 /** What *Change lake* does to this Report, before it's done: what comes along, then what doesn't. */
 export function lakeChangeWords(post: PostSheet, report: SheetReport): string {
-  const comes = [
-    ...answersGiven(report),
-    ...only([
-      ['your GPS track', report.activityId !== undefined],
-      ['your words', wrote(post)],
-      ['your photos', [report.photos, report.keptPhotoIds, post.photos ?? []].flat().length > 0],
-    ]),
-  ];
+  const comes = comesAlong(post, report);
   const goes = placesThatGo(report);
   const lake = report.bodyName ?? 'that lake';
   if (comes.length === 0) return goes ?? 'There’s nothing on this report yet, so nothing goes.';

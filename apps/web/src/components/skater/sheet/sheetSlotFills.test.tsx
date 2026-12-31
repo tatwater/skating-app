@@ -5,6 +5,7 @@ import {
   type PostSheet,
   postSheetForEdit,
   reportEndMs,
+  type SheetReport,
   selectedValues,
   sheetReducer,
   updateReport,
@@ -2144,6 +2145,191 @@ describe('PhotoSorter', () => {
     };
     render(<PhotoSorter post={noPlace} activeId="x" onActivate={vi.fn()} />);
     expect(h.convexQuery).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * One rule for whose a photo is, however the Report got its lake and its time: one taken at
+   * another lake is another visit, whatever the clock says.
+   */
+  describe('a photo taken today, at the hour of the report', () => {
+    const HOUR = 3_600_000;
+    const onMascoma = { lat: 43.61, lng: -72.12 };
+    const shot = (id: string, coord?: typeof onMascoma) => ({
+      id,
+      fullUri: id,
+      thumbUri: id,
+      placeOnMap: false,
+      takenAtMs: NOW - HOUR,
+      ...(coord ? { coord } : {}),
+    });
+    const LAKE_BY = {
+      search: (r: SheetReport) => r,
+      photo: (r: SheetReport) => ({ ...r, photos: [shot('first', onMascoma)] }),
+      track: (r: SheetReport) => ({ ...r, activityId: 'track1' }),
+    };
+    const end = (r: SheetReport, defaulted?: true) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, {
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms: NOW, precision: 'minute' },
+        ...(defaulted ? { defaulted } : {}),
+      }),
+    });
+    const TIME_BY = {
+      hand: (r: SheetReport) => end(r),
+      file: (r: SheetReport) => {
+        const ended = end(r);
+        return {
+          ...ended,
+          sheet: sheetReducer(ended.sheet, {
+            type: 'setScalar',
+            key: 'skateStartTime',
+            value: NOW - 2 * HOUR,
+          }),
+        };
+      },
+      guess: (r: SheetReport) => end(r, true),
+      nobody: (r: SheetReport) => r,
+    };
+    const cases = (Object.keys(LAKE_BY) as (keyof typeof LAKE_BY)[]).flatMap((lake) =>
+      (Object.keys(TIME_BY) as (keyof typeof TIME_BY)[]).map((time) => ({ lake, time })),
+    );
+
+    const lay = (lake: keyof typeof LAKE_BY, time: keyof typeof TIME_BY) => {
+      const post = lakeSheet();
+      const [report] = post.reports as [SheetReport];
+      const home = TIME_BY[time](LAKE_BY[lake](report));
+      setSheet({ ...post, reports: [home] });
+      function Live() {
+        const current = useSheet();
+        return current ? (
+          <PhotoSorter post={current} activeId={home.id} onActivate={vi.fn()} />
+        ) : null;
+      }
+      render(<Live />);
+      return home;
+    };
+
+    it.each(cases)('at another lake: its own report, lake by $lake, time by $time', async (c) => {
+      const home = lay(c.lake, c.time);
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'crystal', name: 'Crystal Lake' });
+      act(() => addSheetPhotos([shot('away', { lat: 43.9, lng: -71.5 })], { mascoma: POLY }));
+      expect(
+        await screen.findByText('That photo was taken at Crystal Lake, so it has its own report.'),
+      ).toBeInTheDocument();
+      const [first, second, ...more] = (getSheet() as PostSheet).reports;
+      expect(more).toEqual([]);
+      expect(first?.photos).toEqual(home.photos);
+      expect(first?.sheet.waterBodyId).toBe('mascoma');
+      expect(second?.sheet.waterBodyId).toBe('crystal');
+      expect(second?.photos.map((p) => p.id)).toEqual(['away']);
+      expect(getSheet()?.photos).toEqual([]);
+    });
+
+    it.each(cases)('on its lake: that report, lake by $lake, time by $time', (c) => {
+      const home = lay(c.lake, c.time);
+      act(() => addSheetPhotos([shot('here', onMascoma)], { mascoma: POLY }));
+      expect(getSheet()?.reports).toHaveLength(1);
+      expect(getSheet()?.reports[0]?.photos).toHaveLength(home.photos.length + 1);
+      expect(h.convexQuery).not.toHaveBeenCalled();
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('where there’s no lake of ours, like lunch on the way, its time says whose it is', async () => {
+      const home = lay('search', 'hand');
+      h.convexQuery.mockResolvedValue(null);
+      act(() => addSheetPhotos([shot('lunch', { lat: 43.9, lng: -71.5 })], { mascoma: POLY }));
+      await waitFor(() => expect(getSheet()?.photos).toEqual([]));
+      expect(getSheet()?.reports.map((r) => r.id)).toEqual([home.id]);
+      expect(getSheet()?.reports[0]?.photos.map((p) => p.id)).toEqual(['lunch']);
+    });
+
+    // Mascoma's outline here is a triangle, and this is in its box but off it.
+    const beside = { lat: 43.69, lng: -72.19 };
+
+    it('on the pond next door: its own report, though the lake’s box holds it', async () => {
+      lay('search', 'hand');
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'pond', name: 'Mud Pond' });
+      act(() => addSheetPhotos([shot('pond', beside)], { mascoma: POLY }));
+      expect(
+        await screen.findByText('That photo was taken at Mud Pond, so it has its own report.'),
+      ).toBeInTheDocument();
+      const [first, second] = (getSheet() as PostSheet).reports;
+      expect(first?.photos).toEqual([]);
+      expect(second?.sheet.waterBodyId).toBe('pond');
+    });
+
+    it.each(Object.keys(TIME_BY) as (keyof typeof TIME_BY)[])(
+      'on the shore: looked up, and added as one on the ice is, time by %s',
+      async (time) => {
+        lay('search', time);
+        act(() => addSheetPhotos([shot('ice', onMascoma)], { mascoma: POLY }));
+        const end = JSON.stringify(getSheet()?.reports[0]?.sheet.fields.endTime);
+        h.convexQuery.mockResolvedValue({ waterBodyId: 'mascoma', name: 'Mascoma Lake' });
+        act(() => addSheetPhotos([shot('shore', beside)], { mascoma: POLY }));
+        await waitFor(() => expect(getSheet()?.photos).toEqual([]));
+        expect(getSheet()?.reports).toHaveLength(1);
+        expect(getSheet()?.reports[0]?.photos.map((p) => p.id)).toEqual(['ice', 'shore']);
+        // Nothing is filled in from it that the first didn't, and there's nothing to say.
+        expect(JSON.stringify(getSheet()?.reports[0]?.sheet.fields.endTime)).toBe(end);
+        expect(screen.queryByRole('status')).toBeNull();
+      },
+    );
+
+    it('given to a report still waiting for its lake: answers it, or opens the visit it’s from', async () => {
+      const post = lakeSheet();
+      const [there] = post.reports as [SheetReport];
+      const blank = openPostSheet('page', {}, NOW, mint).reports[0] as SheetReport;
+      setSheet({ ...post, reports: [end(there), blank] });
+      const onActivate = vi.fn();
+      function Live() {
+        const current = useSheet();
+        return current ? (
+          <PhotoSorter post={current} activeId={blank.id} onActivate={onActivate} />
+        ) : null;
+      }
+      render(<Live />);
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'mascoma', name: 'Mascoma Lake' });
+      // From the visit there already: that report is opened, and the blank one is still the author's.
+      act(() => addSheetPhotos([shot('same', beside)], { mascoma: POLY }));
+      await waitFor(() => expect(onActivate).toHaveBeenLastCalledWith(there.id));
+      expect(getSheet()?.reports.map((r) => r.photos.length)).toEqual([1, 0]);
+      // From another day there: the blank one is that day's, and no third is opened.
+      const before = { ...shot('before', beside), takenAtMs: NOW - 48 * HOUR };
+      act(() => addSheetPhotos([before], { mascoma: POLY }));
+      await waitFor(() => expect(onActivate).toHaveBeenLastCalledWith(blank.id));
+      const [, second, ...more] = (getSheet() as PostSheet).reports;
+      expect(more).toEqual([]);
+      expect(second?.sheet.waterBodyId).toBe('mascoma');
+      expect(second?.photos.map((p) => p.id)).toEqual(['before']);
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('added with one from another lake, each goes its own way, and one with no answer waits', async () => {
+      const home = lay('search', 'hand');
+      const lunch = { lat: 43.7, lng: -71.8 };
+      const unknown = { lat: 43.8, lng: -71.7 };
+      h.convexQuery.mockImplementation(async (_ref, { coord }) => {
+        if (coord.lat === lunch.lat) return null;
+        if (coord.lat === unknown.lat) throw new Error('offline');
+        return { waterBodyId: 'crystal', name: 'Crystal Lake' };
+      });
+      act(() =>
+        addSheetPhotos(
+          [shot('lunch', lunch), shot('unknown', unknown), shot('away', { lat: 43.9, lng: -71.5 })],
+          { mascoma: POLY },
+        ),
+      );
+      await waitFor(() => expect(getSheet()?.reports).toHaveLength(2));
+      const [first, second] = (getSheet() as PostSheet).reports;
+      expect(first?.id).toBe(home.id);
+      expect(first?.photos.map((p) => p.id)).toEqual(['lunch']);
+      expect(second?.sheet.waterBodyId).toBe('crystal');
+      expect(second?.photos.map((p) => p.id)).toEqual(['away']);
+      expect(getSheet()?.photos?.map((p) => p.id)).toEqual(['unknown']);
+    });
   });
 
   it('says so when photos added after the lake are from two days, and sorts them without a lookup', async () => {

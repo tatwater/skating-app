@@ -178,6 +178,34 @@ describe('ThicknessPanel', () => {
     expect(p.chips()).toHaveLength(0);
   });
 
+  it.each([
+    ['us', 'inches', 'in', '8 cm'],
+    ['metric', 'centimeters', 'cm', '3 in'],
+  ] as const)(
+    'keeps the unit beside a number once it’s typed (%s)',
+    (units, name, short, other) => {
+      renderPanel({ units });
+      const beside = (label: string) =>
+        screen.getByLabelText(label).parentElement?.querySelector('[data-slot="thickness-unit"]')
+          ?.textContent ?? null;
+      click('+ A measurement');
+      const box = `Thickness in ${name}`;
+      // The placeholder says it while the box is empty.
+      expect(screen.getByLabelText(box)).toHaveAttribute('placeholder', name);
+      expect(beside(box)).toBeNull();
+      type(box, '4');
+      expect(beside(box)).toBe(short);
+      // Text with a unit of its own is in that one.
+      type(box, other);
+      expect(beside(box)).toBeNull();
+      type(box, '3-4');
+      expect(beside(box)).toBe(short);
+      click('A range');
+      expect(beside(`At least, in ${name}`)).toBe(short);
+      expect(beside(`At most, in ${name}`)).toBe(short);
+    },
+  );
+
   it('lights Didn’t check only for somebody who pressed it, and keeps it with the draft', () => {
     const p = renderPanel();
     const lit = () =>

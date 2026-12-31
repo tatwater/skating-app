@@ -6,7 +6,7 @@ import {
   accidentLead,
   type Units,
 } from '@skating/core';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -541,6 +541,8 @@ describe('ReportPanel', () => {
     seed();
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
     fakes.queries.set('bounties:answeredByMyReport', 2);
+    fakes.queries.set('accessAlerts:leftByReport', { count: 0, kept: 0 });
+    fakes.queries.set('hazards:listForReport', []);
     const remove = vi
       .fn()
       .mockRejectedValueOnce(new ConvexError('Already removed'))
@@ -568,6 +570,50 @@ describe('ReportPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
     expect(remove).toHaveBeenCalledWith({ reportId: 'r1' });
+  });
+
+  it('holds the delete until it can say what stays up', async () => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.delete('accessAlerts:leftByReport');
+    const remove = vi.fn().mockResolvedValue(null);
+    fakes.mutations.set('reports:remove', remove);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const action = await screen.findByRole('button', { name: /Delete report/ });
+    expect(action).toBeDisabled();
+    await userEvent.click(action);
+    await userEvent.click(action);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('says what stays up when the author deletes it: what it found at the launch, and a hazard still on the map', async () => {
+    seed();
+    const pin = {
+      id: 'h1',
+      type: 'open_water',
+      firstReportedAt: Date.now() - 3_600_000,
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+      mayTakeBack: true,
+    };
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
+    fakes.queries.set('accessAlerts:leftByReport', { count: 1, kept: 0 });
+    fakes.queries.set('hazards:listForReport', [
+      pin,
+      { ...pin, id: 'h2', retired: true },
+      { ...pin, id: 'h3', expired: true },
+      { ...pin, id: 'h4', ridgeGone: true },
+    ]);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    expect(dialog).toHaveTextContent('What you said about getting on stays on the lake’s page');
+    // The three that are off the map already have nothing to stay on.
+    expect(dialog).toHaveTextContent('The hazard from this report stays on the map');
   });
 
   it('offers the author a share to their skating group, above the comments; nobody else', async () => {
@@ -689,6 +735,31 @@ describe('ReportPanel', () => {
     renderPanel();
     // A bare "9:06 AM" reads as this morning's.
     expect(await screen.findByText(/^Since \w+day, \d+:\d\d [AP]M$/)).toBeVisible();
+  });
+
+  it('asks for the weather since again when an edit moves the day, and shows none of the last', async () => {
+    const strip = (peakTempC: number) => ({ peakTempC, minTempC: null, snowfallCm: 0 });
+    let answer = (_: unknown) => {};
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(strip(-2))
+      .mockImplementationOnce(() => new Promise((ok) => (answer = ok)));
+    panelFakes.actions.set('weather:getWeatherSinceForBody', get);
+    seed({ skateEndTime: Date.now() - 3 * 24 * HOUR });
+    const { rerender } = renderPanel();
+    await screen.findByText(/peak 28°/);
+    seed({ skateEndTime: Date.now() - 5 * 24 * HOUR });
+    rerender(
+      <UnitsProvider units="us">
+        <PanelColumn>
+          <ReportPanel reportId="r1" />
+        </PanelColumn>
+      </UnitsProvider>,
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/peak 28°/)).toBeNull();
+    await act(async () => answer(strip(3)));
+    expect(screen.getByText(/peak 37°/)).toBeVisible();
   });
 
   it('frames the stored lake when the body hasn’t resolved, and shows the weather since', async () => {

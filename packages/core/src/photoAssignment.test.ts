@@ -66,21 +66,72 @@ describe('assignPhoto', () => {
     expect(assignPhoto({ takenAtMs: T0 }, [{ reportId: 'x' }])).toBeNull();
   });
 
-  it('by an end the sheet guessed, takes no photo from somewhere else', () => {
+  describe('where a photo’s lake is looked up', () => {
     const at = { takenAtMs: T0 - H };
-    const elsewhere = { ...at, coord: { lat: 43.64, lng: -72.13 } };
-    const onMascoma = { ...at, coord: { lat: 43.68, lng: -72.15 } };
-    const said = { reportId: 'm', endMs: T0, bbox: mascoma };
-    const guessed = { ...said, endGuessed: true };
-    // The author's own time still outranks the place.
-    expect(assignPhoto(elsewhere, [said])).toEqual({ reportId: 'm', by: 'time' });
-    expect(assignPhoto(elsewhere, [guessed])).toBeNull();
-    expect(assignPhoto(onMascoma, [guessed])).toEqual({ reportId: 'm', by: 'time' });
-    expect(assignPhoto(at, [guessed])).toEqual({ reportId: 'm', by: 'time' });
-    // Looked up, and it's no lake of ours: the time may say.
-    expect(assignPhoto({ ...elsewhere, coordUnlisted: true }, [guessed])?.reportId).toBe('m');
-    // Its lake's outline hasn't come: it can't say, so it waits.
-    expect(assignPhoto(onMascoma, [{ reportId: 'm', endMs: T0, endGuessed: true }])).toBeNull();
+    // Mascoma as a triangle: its box's north-west half is dry, or somebody else's water.
+    const outline: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [mascoma.minLng, mascoma.minLat],
+          [mascoma.maxLng, mascoma.minLat],
+          [mascoma.maxLng, mascoma.maxLat],
+          [mascoma.minLng, mascoma.minLat],
+        ],
+      ],
+    };
+    const said = {
+      reportId: 'm',
+      waterBodyId: 'mascoma',
+      endMs: T0,
+      bbox: mascoma,
+      polygon: outline,
+    };
+    const looked = { ...said, looksUp: true as const };
+    const elsewhere = { lat: 43.64, lng: -72.13 };
+    const inTheBox = { lat: 43.695, lng: -72.19 };
+    const onIt = { lat: 43.67, lng: -72.13 };
+
+    it('takes none by its time but one on its lake for certain', () => {
+      // A surface that can't look it up has only the time to go by.
+      expect(assignPhoto({ ...at, coord: elsewhere }, [said])).toEqual({
+        reportId: 'm',
+        by: 'time',
+      });
+      expect(assignPhoto({ ...at, coord: elsewhere }, [looked])).toBeNull();
+      expect(assignPhoto({ ...at, coord: onIt }, [looked])).toEqual({ reportId: 'm', by: 'time' });
+      expect(assignPhoto(at, [looked])).toEqual({ reportId: 'm', by: 'time' });
+      // Its lake's outline hasn't come: it can't say, so it waits.
+      expect(
+        assignPhoto({ ...at, coord: onIt }, [{ ...looked, bbox: undefined, polygon: undefined }]),
+      ).toBeNull();
+    });
+
+    it('takes none for being near, or in the box, by time or by place: that may be a pond’s', () => {
+      for (const taken of [at, {}]) {
+        expect(assignPhoto({ ...taken, coord: inTheBox }, [said])?.reportId).toBe('m');
+        expect(assignPhoto({ ...taken, coord: inTheBox }, [looked])).toBeNull();
+      }
+      expect(assignPhoto({ coord: onIt }, [looked])).toEqual({ reportId: 'm', by: 'location' });
+    });
+
+    it('goes by the lake found, and by the time or being near where none is', () => {
+      const found = (coordLakeId: string, taken = {}) => ({
+        ...taken,
+        coord: inTheBox,
+        coordLakeId,
+      });
+      expect(assignPhoto(found('mascoma', at), [looked])).toEqual({ reportId: 'm', by: 'time' });
+      expect(assignPhoto(found('mascoma'), [looked])).toEqual({ reportId: 'm', by: 'location' });
+      expect(assignPhoto(found('pond', at), [looked])).toBeNull();
+      expect(assignPhoto(found('pond'), [looked])).toBeNull();
+      // Of two visits to the lake found, the one it was taken on.
+      const morning = { ...looked, reportId: 'first', endMs: T0 - 5 * H };
+      expect(assignPhoto(found('mascoma', at), [morning, looked])?.reportId).toBe('m');
+      const nowhere = { ...at, coord: elsewhere, coordUnlisted: true as const };
+      expect(assignPhoto(nowhere, [looked])).toEqual({ reportId: 'm', by: 'time' });
+      expect(assignPhoto({ coord: inTheBox, coordUnlisted: true }, [looked])?.by).toBe('location');
+    });
   });
 });
 

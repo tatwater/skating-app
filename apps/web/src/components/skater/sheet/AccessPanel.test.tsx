@@ -1,11 +1,12 @@
 import {
   ACCESS_LINE_MAX_CHARS,
   emptySheet,
-  SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
   sheetReducer,
+  showPutInExplainer,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
@@ -242,7 +243,7 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
 
   it('says what the put-in checkbox does without a hover', () => {
     renderPanel({ instrument: false });
-    expect(screen.getByText(SHOW_PUT_IN_EXPLAINER)).toBeInTheDocument();
+    expect(screen.getByText(showPutInExplainer(false))).toBeInTheDocument();
   });
 
   it('the laptop arms put-in mode by opening the question', () => {
@@ -368,12 +369,59 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
   it('says what it does as the row’s tip, to the keyboard too', async () => {
     renderPanel();
     act(() => screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }).focus());
-    expect(await screen.findByText(SHOW_PUT_IN_EXPLAINER)).toBeInTheDocument();
+    expect(await screen.findByText(showPutInExplainer(false))).toBeInTheDocument();
+  });
+});
+
+describe('a put-in kept off the report', () => {
+  it.each([true, false])(
+    'says what still goes on the lake’s page (map beside it: %s)',
+    (instrument) => {
+      renderPanel({ instrument });
+      expect(screen.queryByText(SHOW_PUT_IN_OFF_NOTE)).toBeNull();
+      fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+      expect(screen.getByText(SHOW_PUT_IN_OFF_NOTE)).toBeInTheDocument();
+    },
+  );
+});
+
+describe('two of one name beside the map', () => {
+  it('each say where they are, as they do on a phone', () => {
+    const at = (lat: number) => ({ lat, lng: -72.16 });
+    renderPanel({
+      body: {
+        ...body,
+        landmarks: [
+          {
+            _id: 'n',
+            name: 'North Beach',
+            kind: 'beach',
+            point: at(43.95),
+            aliases: [],
+            prominence: 1,
+          },
+          {
+            _id: 's',
+            name: 'South Beach',
+            kind: 'beach',
+            point: at(43.9),
+            aliases: [],
+            prominence: 1,
+          },
+        ],
+        parking: [
+          { id: 'lot-1', coord: at(43.95), name: 'Parking', kind: 'parking' },
+          { id: 'lot-2', coord: at(43.9), name: 'Parking', kind: 'parking' },
+        ],
+      },
+    });
+    expect(screen.getByRole('button', { name: 'Parking · near North Beach' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Parking · near South Beach' })).toBeInTheDocument();
   });
 });
 
 describe('a chip points at its pin on the instrument', () => {
-  // Mascoma's case: lots that are all just "Parking", which only the map tells apart.
+  // Mascoma's case: lots that are all just "Parking", on a lake whose outline hasn't come.
   const lots: SheetBody = {
     ...body,
     parking: [

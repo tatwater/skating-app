@@ -1,6 +1,7 @@
 import { NumberField as NumberFieldPrimitive } from '@base-ui/react/number-field';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faAngleDown, faAngleUp, faArrowsLeftRight } from '@fortawesome/sharp-regular-svg-icons';
+import { decimalPoint } from '@skating/core';
 import { type ReactNode, useId } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -51,6 +52,11 @@ type NumberFieldProps = Omit<NumberFieldPrimitive.Root.Props, 'render' | 'childr
   steppers?: boolean;
   /** Drag the label sideways to change the value. Needs a `label`. Off by default. */
   scrub?: boolean;
+  /**
+   * For a measurement a skater types: a comma is a decimal point (core's `decimalPoint`), and turns into one
+   * as it's typed. Without this a comma is only a thousands mark, and `3,5` is 35. Off for money and counts.
+   */
+  decimalComma?: boolean;
   /** The input's own classes (its width, in a table). */
   inputClassName?: string;
 };
@@ -85,6 +91,24 @@ function currencyParts(currency: string, locale: Intl.LocalesArgument) {
   return { sign, decimals: fmt.resolvedOptions().minimumFractionDigits ?? 2 };
 }
 
+/** Ahead of Base UI's own handlers, which would drop the comma. Text it can't read once isn't taken at all. */
+const COMMA_IS_A_POINT: Pick<NumberFieldPrimitive.Input.Props, 'onChange' | 'onPaste'> = {
+  onChange: (event) => {
+    const text = decimalPoint(event.currentTarget.value);
+    if (text === null || text.includes(',')) event.preventBaseUIHandler();
+    else if (text !== event.currentTarget.value) {
+      // Setting it sends the caret to the end; it's as long as it was, so the caret goes back.
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      event.currentTarget.value = text;
+      event.currentTarget.setSelectionRange(selectionStart, selectionEnd);
+    }
+  },
+  // Pasted the browser's own way, it comes through the one above.
+  onPaste: (event) => {
+    if (event.clipboardData.getData('text/plain').includes(',')) event.preventBaseUIHandler();
+  },
+};
+
 function NumberField({
   className,
   label,
@@ -100,6 +124,7 @@ function NumberField({
   align = 'start',
   steppers = false,
   scrub = false,
+  decimalComma = false,
   inputClassName,
   format,
   locale,
@@ -130,7 +155,8 @@ function NumberField({
       // label wires itself to the input.
       id={label === undefined ? idProp : id}
       format={shown}
-      locale={locale}
+      // A comma is a point here, so a point is never the thousands mark of the browser's own region.
+      locale={decimalComma ? 'en-US' : locale}
       {...props}
       render={(rootProps, state) => (
         <div
@@ -176,6 +202,7 @@ function NumberField({
             aria-label={ariaLabel}
             aria-invalid={ariaInvalid}
             placeholder={placeholder}
+            {...(decimalComma ? COMMA_IS_A_POINT : {})}
             className={cn(
               'h-full w-full min-w-0 bg-transparent px-0 outline-none',
               'font-(family-name:--family-mono) text-row leading-none font-regular text-fg1 tabular-nums placeholder:text-fg3',

@@ -445,6 +445,13 @@ describe('addPhotosByLakeAndDay (5.17.1)', () => {
     const edited = addPhotosByLakeAndDay(edit, [draft('thu', THU_15), draft('sat', SAT_10)], opts);
     expect(edited.tabs).toEqual([]);
     expect(edited.post.reports).toHaveLength(1);
+    // It opens no other report, so one taken elsewhere in its hours is still its own.
+    const there = {
+      ...lakeSheet({ endMs: SAT_10 }),
+      mode: { kind: 'edit' as const, reportId: 'r' },
+    };
+    const away = draft('away', SAT_10 - 600_000, { lat: 44, lng: -71 });
+    expect(addPhotosByLakeAndDay(there, [away], opts).post.reports[0]?.photos).toHaveLength(1);
   });
 
   it('never leaves a Report holding two days of the photos it was handed, nor drops one', () => {

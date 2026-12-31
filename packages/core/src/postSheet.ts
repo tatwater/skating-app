@@ -691,6 +691,16 @@ export function assignCandidates(
 }
 
 /**
+ * The same, for the web's sheet, which looks up the lake a photo was taken at and opens a Report for it.
+ * An edit has one Report and opens no other, so there the time is all there is to go by.
+ */
+export const candidatesLookedUp = (
+  post: PostSheet,
+  candidates: AssignCandidate[],
+): AssignCandidate[] =>
+  post.mode.kind === 'create' ? candidates.map((c) => ({ ...c, looksUp: true })) : candidates;
+
+/**
  * One Report's candidate from what this device knows of its lake and track — what `assignCandidates`
  * builds for each, and what a surface that places one Report's photos (the phone's sheet) builds
  * for the one it has. The track is clipped here, once, when the Report hides its put-in.
@@ -709,6 +719,7 @@ export function reportCandidate(
   const track = placementTrack(known.track, r.sheet.scalars.showPutIn === false);
   return {
     reportId: r.id,
+    ...(r.sheet.waterBodyId !== undefined ? { waterBodyId: r.sheet.waterBodyId } : {}),
     ...(start !== undefined ? { startMs: start } : {}),
     ...(end !== undefined ? { endMs: end } : {}),
     ...(polygon !== undefined ? { bbox: polygonBBox(polygon), polygon } : {}),

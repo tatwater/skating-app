@@ -16,6 +16,7 @@ import {
   thicknessBandReading,
   toReportInput,
 } from './reportSheet';
+import { readThicknessEntry } from './thicknessEntry';
 import { type ThicknessFigure, thicknessInches } from './thicknessShown';
 import {
   audienceChoices,
@@ -761,6 +762,27 @@ describe('for somebody who reads in centimeters', () => {
     expect(THIN_ICE_POINTS[0]?.body).toContain('lose an inch');
   });
 
+  it('hears a decimal in the notes as the thickness box would read it, comma or point', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 9999 }).map((n) => (n / 100).toFixed(2)),
+        fc.constantFrom('.', ','),
+        fc.constantFrom(' cm', ' inches'),
+        (n, point, unit) => {
+          const typed = `${n.replace('.', point)}${unit}`;
+          const entry = readThicknessEntry(typed);
+          const cm = entry.kind === 'read' ? entry.cm : Number.NaN;
+          const thin = cm > 0 && thicknessInches(cm) <= 2;
+          const heard = thinFigureIn(`About ${typed} by the ramp`);
+          expect(heard?.valueCm).toEqual(thin ? cm : undefined);
+          expect(heard?.asTyped).toEqual(
+            thin && entry.kind === 'read' ? { unit: entry.unit, low: entry.text } : undefined,
+          );
+        },
+      ),
+    );
+  });
+
   it.each<[string, string | null]>([
     ['about 4 cm by the ramp', '4 cm'],
     ['3.5-5 centimeters, black ice', '3.5 cm'],
@@ -774,6 +796,16 @@ describe('for somebody who reads in centimeters', () => {
     ['12,5 cm of black ice', null],
     ['10,2 cm', null],
     ['12,1" of black ice', null],
+    ['3,5 cm of black ice', '3.5 cm'],
+    ['3,5-4,5 cm by the dock', '3.5 cm'],
+    ['1,5" by the dock', '1.5″'],
+    ['0,75 inches', '0.75″'],
+    // A list, or a number that could be one or a thousand.
+    ['3,4,5 cm', null],
+    ['1,250 cm', null],
+    ['1,000 inches of ice', null],
+    ['by the ramp,1" of ice', null],
+    ['2,5 cm of snow', null],
   ])('hears a figure in the notes in the unit it was written in: %j', (notes, said) => {
     const figure = thinFigureIn(notes);
     if (said === null) expect(figure).toBeNull();

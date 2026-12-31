@@ -175,6 +175,8 @@ export interface ReportInput {
    * `putInPrivacy.ts` for the copy and the remembered default.
    */
   showPutIn?: boolean;
+  /** The author pressed that switch, whichever way it's left: a new report's is remembered for the next. */
+  showPutInChosen?: boolean;
 }
 
 export interface NormalizedThicknessReading {

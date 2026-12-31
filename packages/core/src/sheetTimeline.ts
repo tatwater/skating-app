@@ -6,8 +6,9 @@
  *
  * The domain is the day's daylight plus whatever the skate and the photos need: from an hour before
  * sunrise (or the earliest thing on it) to an hour after sunset (or the latest), on whole local
- * hours, never shorter than `MIN_SPAN_MS`. *Now* is drawn only when it falls on the same day as the
- * end time — a draft resumed tomorrow does not stretch to tomorrow.
+ * hours, never shorter than `MIN_SPAN_MS`, and never longer than a day unless the skate itself began
+ * the day before. *Now* is drawn only when it falls on the same day as the end time — a draft resumed
+ * tomorrow does not stretch to tomorrow.
  *
  * Nothing here is a safety claim (D3): times are when the author was there.
  */
@@ -264,8 +265,14 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     fromMs -= Math.floor(pad / 2 / HOUR_MS) * HOUR_MS;
     toMs = fromMs + MIN_SPAN_MS;
   }
-  // Never more than a day: a photo from the night before does not turn the ruler into a week.
-  if (toMs - fromMs > DAY_MS) fromMs = toMs - DAY_MS;
+  // Never more than a day: another report from the night before does not turn the ruler into a week. The
+  // skate's own start is always where it says, though: got on yesterday at three and it's evening now,
+  // the ruler is the thirty hours that takes. One no skate could have had isn't worth the room, and
+  // stands at the ruler's edge as earlier than it.
+  if (toMs - fromMs > DAY_MS) {
+    const skateFrom = floorToLocalHour((startMs ?? toMs) - EDGE_MS, timeZone);
+    fromMs = skateFrom >= toMs - 2 * DAY_MS ? Math.min(skateFrom, toMs - DAY_MS) : toMs - DAY_MS;
+  }
 
   const model: Pick<TimelineModel, 'fromMs' | 'toMs'> = { fromMs, toMs };
   const ticks: TimelineTick[] = [];

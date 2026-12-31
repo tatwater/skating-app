@@ -22,7 +22,7 @@ import {
   instrumentMarks,
   pointedPinId,
 } from './instrumentFeatures';
-import { instrumentRing, lakeReachPx } from './instrumentPick';
+import { instrumentRing, lakeReachPx, RING_CLEAR_PX, RING_LABEL_OFFSET_PX } from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
 import { partsToOffer, patchPart } from './WherePicker';
 
@@ -40,9 +40,25 @@ export interface OverlayMap extends ProjectingMap {
 /** Room between the frame's edge and the lake in the where mode: the ring, its letters, a gap. */
 export const RING_ROOM_PX = 48;
 
+/** From the lake's farthest shore out to the ring's letters, px. */
+const RING_LABEL_PX = RING_CLEAR_PX + RING_LABEL_OFFSET_PX;
+
+/** What the zoom column takes of the frame's right side, and half a pair of letters clear of it, px. */
+const ZOOM_COLUMN_PX = 56 + 11;
+
+/**
+ * How far from its middle a frame this wide lets the lake reach: on a phone the southeast letters would
+ * otherwise come out under the zoom buttons.
+ */
+export const ringReachPx = ({ width, height }: Pick<Projection, 'width' | 'height'>): number =>
+  Math.min(
+    Math.min(width, height) / 2 - RING_ROOM_PX,
+    (width / 2 - ZOOM_COLUMN_PX) * Math.SQRT2 - RING_LABEL_PX,
+  );
+
 /**
  * The camera that puts the lake inside the ring (5.13): centered on its origin, zoomed so its
- * farthest shore sits `RING_ROOM_PX` inside the frame's shorter half — the board draws the lake
+ * farthest shore sits `ringReachPx` from the middle — the board draws the lake
  * smaller in the where mode for exactly this. `null` when there is nothing to frame.
  */
 export function ringCamera(
@@ -51,7 +67,7 @@ export function ringCamera(
   zoom: number,
 ): { center: { lng: number; lat: number }; zoom: number } | null {
   const far = lakeReachPx(projection, silhouette);
-  const target = Math.min(projection.width, projection.height) / 2 - RING_ROOM_PX;
+  const target = ringReachPx(projection);
   if (!(far > 0) || !(target > 0)) return null;
   return { center: silhouette.origin, zoom: zoom + Math.log2(target / far) };
 }

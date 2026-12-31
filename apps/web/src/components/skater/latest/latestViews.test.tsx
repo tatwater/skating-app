@@ -116,6 +116,23 @@ describe('FilterColumn', () => {
     expect(onChange).toHaveBeenLastCalledWith({ thicknessFloorCm: 10.16 });
   });
 
+  it('takes a decimal comma in the thickness floor, and never as a thousand of anything', () => {
+    const { onChange } = renderColumn({});
+    const input = screen.getByRole('textbox', { name: 'Thickness at least' });
+    fireEvent.change(input, { target: { value: '3,' } });
+    expect(input).toHaveValue('3.');
+    fireEvent.change(input, { target: { value: '3.5' } });
+    // One comma or point to a number, and nothing that could be a thousand.
+    fireEvent.change(input, { target: { value: '3.5,2' } });
+    expect(input).toHaveValue('3.5');
+    fireEvent.change(input, { target: { value: '1,000' } });
+    expect(input).toHaveValue('3.5');
+    fireEvent.change(input, { target: { value: '2,5' } });
+    expect(input).toHaveValue('2.5');
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenLastCalledWith({ thicknessFloorCm: 6.35 });
+  });
+
   it('shows a saved thickness in inches and drops it when cleared', () => {
     const { onChange } = renderColumn({ thicknessFloorCm: 10.16 });
     const input = screen.getByRole('textbox', { name: 'Thickness at least' });

@@ -2,7 +2,8 @@ import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
+import { bodyWeatherCell } from './lib/sampling';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -149,6 +150,38 @@ describe('conditions.autofillConditions', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  test('asks as the sheet’s hours were asked for: the lake’s cell, its elevation, the hour it falls in', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    await t.run((ctx) =>
+      ctx.db.patch(waterBodyId, { elevationM: 212, interiorPoint: { lat: 44.013, lng: -71.984 } }),
+    );
+    const authorId = await seedProfile(t);
+    // Ten to the hour: the hour the sheet's card stands for, not the next one along.
+    const onTheHour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS - 4 * HOUR_MS;
+    const reportId = await seedReport(t, waterBodyId, authorId, onTheHour + 50 * 60_000);
+    const asked: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL) => {
+        asked.push(new URL(url));
+        return new Response(JSON.stringify(conditionsResponse(onTheHour)), { status: 200 });
+      }),
+    );
+
+    await t.action(internal.conditions.autofillConditions, { reportId });
+
+    const { cell } = await t.run(async (ctx) => ({
+      cell: bodyWeatherCell((await ctx.db.get(waterBodyId)) as Doc<'waterBodies'>, 'browse'),
+    }));
+    expect(cell.elevationM).toBeDefined();
+    const [url] = asked;
+    expect(url?.searchParams.get('latitude')).toBe(String(cell.lat));
+    expect(url?.searchParams.get('longitude')).toBe(String(cell.lng));
+    expect(url?.searchParams.get('elevation')).toBe(String(cell.elevationM));
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.conditions?.airTempC).toBe(-5);
+  });
+
   test('never clobbers user-entered conditions', async () => {
     const t = convexTestWithGeo();
     const waterBodyId = await seedBody(t);
@@ -173,7 +206,7 @@ describe('conditions.autofillConditions', () => {
     const authorId = await seedProfile(t);
     const skateEndTime = Date.now() - 2 * HOUR_MS;
     const reportId = await seedReport(t, waterBodyId, authorId, skateEndTime);
-    // All hours are a day off from the skate time → beyond MAX_HOUR_GAP_MS.
+    // All hours are a day off from the skate time → none of them is the hour they came off in.
     const farOff = skateEndTime + 24 * HOUR_MS;
     vi.stubGlobal(
       'fetch',

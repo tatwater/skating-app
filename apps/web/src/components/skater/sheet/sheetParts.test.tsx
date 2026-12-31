@@ -3,6 +3,7 @@ import {
   dayStartOf,
   emptySheet,
   endTimeRow,
+  endTimesOverTheDay,
   freshnessRefusal,
   LOCATE_GIVE_UP_MS,
   openPostSheet,
@@ -783,12 +784,7 @@ describe('LakeNameSearch — the keyboard path', () => {
       },
     );
 
-    it('isn’t offered where the browser has refused, or can’t say where anyone is', async () => {
-      may = 'denied';
-      const { unmount } = await open();
-      expect(row()).toBeNull();
-      unmount();
-      may = 'granted';
+    it('isn’t offered where the browser can’t say where anyone is', async () => {
       browser(null);
       await open();
       expect(row()).toBeNull();
@@ -857,24 +853,29 @@ describe('LakeNameSearch — the keyboard path', () => {
       expect(h.toast).not.toHaveBeenCalled();
     });
 
-    it('refused, says so in a toast, sends nothing, and leaves them in the search', async () => {
-      may = 'prompt';
-      locate.mockImplementation((_ok: unknown, no: (e: unknown) => void) => {
-        may = 'denied';
-        no({ code: 1 });
-      });
-      await open();
-      (row() as HTMLElement).focus();
-      await press();
-      expect(h.toast).toHaveBeenCalledExactlyOnceWith({
-        title: 'Couldn’t get your location.',
-        description: 'Search for it by name instead.',
-        tone: 'bad',
-      });
-      expect(h.lookup).not.toHaveBeenCalled();
-      expect(row()).toBeNull();
-      expect(screen.getByRole('searchbox')).toHaveFocus();
-    });
+    it.each(['prompt', 'denied'] as const)(
+      'refused, now or before, says so in a toast each time it’s pressed, and sends nothing (%s)',
+      async (state) => {
+        may = state;
+        locate.mockImplementation((_ok: unknown, no: (e: unknown) => void) => {
+          may = 'denied';
+          no({ code: 1 });
+        });
+        await open();
+        (row() as HTMLElement).focus();
+        await press();
+        expect(h.toast).toHaveBeenCalledExactlyOnceWith({
+          title: 'Your browser isn’t sharing your location with this site.',
+          description: 'Search for the lake by name instead.',
+          tone: 'bad',
+        });
+        // The row stays, with the keyboard on it, and pressing again gets the same answer.
+        expect(row()).toHaveFocus();
+        await press();
+        expect(h.toast).toHaveBeenCalledTimes(2);
+        expect(h.lookup).not.toHaveBeenCalled();
+      },
+    );
 
     it('with no position to be had, or no answer, says which in a toast and can be pressed again', async () => {
       locate.mockImplementationOnce((_ok: unknown, no: (e: unknown) => void) => no({ code: 3 }));
@@ -1035,11 +1036,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     return (
       <EndTimePanel
         report={report}
-        body={
-          sunset === undefined
-            ? null
-            : ({ sunAt: () => ({ sunriseMs: sunset - 9 * 3600_000, sunsetMs: sunset }) } as never)
-        }
+        body={sunset === undefined ? null : ({ sunAt: () => sunAround(sunset) } as never)}
         dispatch={dispatch}
         setReport={(u) => setReport(u)}
         gaps={new Set()}
@@ -1049,6 +1046,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       />
     );
   }
+  const sunAround = (sunset: number) => ({ sunriseMs: sunset - 9 * 3600_000, sunsetMs: sunset });
   let latest: SheetReport | undefined;
   let panelDispatch: ((action: Parameters<typeof sheetReducer>[1]) => void) | undefined;
 
@@ -1155,6 +1153,50 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('under a finger, now keeps time while the sheet is open, and an answer given as now doesn’t', () => {
+    // On the minute, and in the dark, so nothing is guessed.
+    const from = Math.floor(NOW / 60_000) * 60_000;
+    vi.useFakeTimers({ now: from });
+    const pass = (minutes: number) => act(() => void vi.advanceTimersByTime(minutes * 60_000));
+    const row = () =>
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ }).map((b) => b.textContent);
+    coarsePointer();
+    render(<Panel sunset={from - 3 * 3_600_000} />);
+    const rest = row().slice(1);
+    pass(10);
+    expect(row()).toEqual([`${clockOf(from + 10 * 60_000)} · now`, ...rest]);
+    fireEvent.click(nowChip());
+    const given = from + 10 * 60_000;
+    expect(ends()).toEqual([given]);
+    pass(5);
+    // Still the minute they gave, in the same place, and nothing calls it now.
+    expect(ends()).toEqual([given]);
+    expect(row().slice(0, 4)).toEqual([clockOf(given), ...rest]);
+    expect(screen.getByRole('button', { name: clockOf(given) })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Pressed again it's what it says.
+    fireEvent.click(screen.getByRole('button', { name: clockOf(given) }));
+    expect(ends()).toEqual([given]);
+    // Another answer, and now is on offer again.
+    fireEvent.click(screen.getByRole('button', { name: rest[0] as string }));
+    expect(nowChip()).toHaveTextContent(`${clockOf(from + 15 * 60_000)} · now`);
+  });
+
+  it('under a finger, now stays on offer beside the sheet’s own guess while the sheet is open', () => {
+    const from = Math.floor(NOW / 60_000) * 60_000;
+    vi.useFakeTimers({ now: from });
+    coarsePointer();
+    render(<Panel />);
+    const guessed = ends();
+    act(() => void vi.advanceTimersByTime(15 * 60_000));
+    expect(ends()).toEqual(guessed);
+    expect(nowChip()).toHaveTextContent(`${clockOf(from + 15 * 60_000)} · now`);
+    fireEvent.click(nowChip());
+    expect(ends()).toEqual([from + 15 * 60_000]);
+  });
+
   it('under a finger, coming back in the evening keeps the morning beside now and the guess', () => {
     coarsePointer();
     render(<Panel sunset={NOW + 3_600_000} />);
@@ -1251,6 +1293,19 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(screen.getByRole('button', { name: 'Another time' })).toBeInTheDocument();
   });
 
+  it('under a finger, yesterday picked in the evening offers that day’s light, and no time of tonight’s', async () => {
+    coarsePointer();
+    const sunset = NOW - 3 * 3_600_000;
+    render(<Panel sunset={sunset} />);
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    const chips = screen
+      .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
+      .map((b) => b.textContent);
+    expect(chips).toHaveLength(3);
+    expect(chips).not.toContain(clockOf(NOW));
+    expect(chips).toEqual(endTimesOverTheDay(sunAround(sunset), NH).map((c) => clockOf(c.ms)));
+  });
+
   it('on a desk, picking a day answers which day, and never when', async () => {
     render(<Panel />);
     fireEvent.click(screen.getByRole('button', { name: /^Today/ }));
@@ -1318,6 +1373,26 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     render(<Panel sunset={Date.now() - 3 * 3600_000} />);
     expect(screen.getByText(/It's after dark/)).toBeInTheDocument();
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
+  });
+
+  it('after dark, the question is under the times, so it takes nothing out from over them as it goes', () => {
+    render(<Panel sunset={NOW - 3 * 3_600_000} />);
+    const chip = screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement;
+    const asked = screen.getByText(/It's after dark/);
+    expect(chip.compareDocumentPosition(asked)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(chip);
+    expect(screen.queryByText(/It's after dark/)).toBeNull();
+  });
+
+  it('opening How long leaves the start’s own box open', () => {
+    render(<Panel />);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' }).at(-1) as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    expect(screen.getByLabelText('The minute you got on the ice')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^How long you were/)).toBeInTheDocument();
   });
 
   it('after dark, a skate from that morning is one of the times to press', () => {
@@ -1427,6 +1502,52 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect([at(start()), at(ends()[0])]).toEqual(['Sat 2:30 PM', 'Sat 4:00 PM']);
     expect(screen.getByRole('button', { name: '1 h 30' })).toBeInTheDocument();
     expect(screen.queryByText(/^That’s on /)).toBeNull();
+  });
+
+  it('says so when a new end moves the start they typed to another day, until it isn’t so', () => {
+    vi.setSystemTime(Date.UTC(2027, 0, 17, 0, 0)); // 7 PM on the lake, Saturday
+    render(<Panel />);
+    const others = () => screen.getAllByRole('button', { name: 'Another time' });
+    fireEvent.click(others()[0] as HTMLElement);
+    const endAt = (value: string) =>
+      fireEvent.change(screen.getByLabelText('The minute you got off the ice'), {
+        target: { value },
+      });
+    const startAt = (value: string) =>
+      fireEvent.change(screen.getByLabelText('The minute you got on the ice'), {
+        target: { value },
+      });
+    endAt('13:00');
+    fireEvent.click(others().at(-1) as HTMLElement);
+    startAt('14:00');
+    expect(at(start())).toBe('Fri 2:00 PM');
+    expect(screen.getByText('That’s on Friday, Jan 15.')).toBeInTheDocument();
+    // Typed a digit at a time, it's one move, and said until the last of them.
+    const words = 'Your start is now 2:00 PM today, not yesterday.';
+    endAt('16:00');
+    endAt('16:03');
+    expect(at(start())).toBe('Sat 2:00 PM');
+    expect(screen.getByText(words).closest('[role="status"]')).not.toBeNull();
+    // A start they give again is theirs.
+    startAt('14:05');
+    expect(screen.queryByText(/^Your start is now/)).toBeNull();
+  });
+
+  it('says nothing of a start that went along with the day they picked', async () => {
+    render(<Panel />);
+    const end = Math.floor(NOW / 1_800_000) * 1_800_000 - 1_800_000;
+    act(() => {
+      panelDispatch?.({
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms: end, precision: 'half_hour' },
+      });
+      panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: end - 3_600_000 });
+    });
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    expect(start()).toBe(end - 25 * 3_600_000);
+    expect(screen.queryByText(/^Your start is now/)).toBeNull();
   });
 
   it('under a finger, Reset brings the start back to today with the end', async () => {
@@ -1656,7 +1777,8 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       expect(box() !== null).toBe(open);
       expect(start()).toBe(typed);
     }
-    // *Reset* is what takes it off.
+    // *Reset* is what takes it off, once its own box is closed.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' }).at(-1) as HTMLElement);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset' }).at(-1) as HTMLElement);
     expect(start()).toBeUndefined();
   });
