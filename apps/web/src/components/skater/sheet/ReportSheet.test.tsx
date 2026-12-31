@@ -609,7 +609,7 @@ describe('on a phone (9.8, 9.9)', () => {
     expect(tabs().join()).not.toMatch(/Today/);
   });
 
-  for (const at of ['phone'] as const) {
+  for (const at of ['phone', 'desk'] as const) {
     it(`another lake starts at its top, not where the last one was scrolled (${at})`, () => {
       h.phone = at === 'phone';
       setSheet(twoLakes());

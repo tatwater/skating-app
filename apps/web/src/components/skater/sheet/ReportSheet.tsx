@@ -384,17 +384,18 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, [outlines, post.photos, guesses]);
   usePlaceAlongTracks(post.reports);
 
-  // One long column on a phone: a lake picked at its foot, or another lake's tab, starts at the top,
-  // where its name is, not wherever the last one was scrolled to.
+  // A lake picked, or another lake's tab, starts at the top, where its title and words are, not wherever
+  // the last one was scrolled to: one long column on a phone, the questions' own on a desk.
   const column = useRef<HTMLDivElement>(null);
+  const questions = useRef<HTMLDivElement>(null);
   useEffect(() => forgetOfferedHazards, []);
   const showing = `${active?.id}:${active?.sheet.waterBodyId}`;
   const shown = useRef(showing);
   useEffect(() => {
     if (shown.current === showing) return;
     shown.current = showing;
-    if (phone && column.current !== null) column.current.scrollTop = 0;
-  }, [showing, phone]);
+    for (const box of [column.current, questions.current]) if (box !== null) box.scrollTop = 0;
+  }, [showing]);
   // A refused *Post* goes to what it asks for, every time it's pressed: once the tab it's on is up
   // and its section is open, so after the effect above has put a new tab at its top.
   const [goTo, setGoTo] = useState<{ photos: boolean } | { unread: true } | null>(null);
@@ -712,6 +713,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             className="flex w-[29.25rem] max-lg:not-in-data-phone:w-[22rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
           >
             <div
+              ref={questions}
+              data-slot="sheet-questions"
               className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)"
             >
               <Notices
