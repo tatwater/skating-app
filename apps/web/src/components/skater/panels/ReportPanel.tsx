@@ -112,7 +112,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // query that can only ever say 0.
   const answered = useQuery(api.bounties.answeredByMyReport, isOwn ? { reportId: rid } : 'skip');
   // What stays on the lake's page if they delete it, for the question that asks.
-  const accessLeft = useQuery(api.accessAlerts.leftByReport, isOwn ? { reportId: rid } : 'skip');
+  const accessLeft = useQuery(
+    api.accessAlerts.leftByReport,
+    useSignedInArgs(isOwn ? { reportId: rid } : 'skip'),
+  );
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;

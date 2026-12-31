@@ -4,12 +4,7 @@
  * and no React, so every rule here has a test.
  */
 
-import {
-  type MapRow,
-  representativePoint,
-  type Units,
-  walkDistance,
-} from '@skating/core';
+import { type MapRow, representativePoint, type Units, walkDistance } from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
