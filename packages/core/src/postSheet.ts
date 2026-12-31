@@ -715,6 +715,7 @@ export function reportCandidate(
   const track = placementTrack(known.track, r.sheet.scalars.showPutIn === false);
   return {
     reportId: r.id,
+    ...(r.sheet.waterBodyId !== undefined ? { waterBodyId: r.sheet.waterBodyId } : {}),
     ...(start !== undefined ? { startMs: start } : {}),
     ...(end !== undefined ? { endMs: end } : {}),
     ...(polygon !== undefined ? { bbox: polygonBBox(polygon), polygon } : {}),

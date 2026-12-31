@@ -15925,8 +15925,8 @@ can still say the gate was locked, and the lake's page showed that beside the mi
 **Decided (2026-12-30, the builder's call):** whether such a photo joined the report being written turned on whether
 the end time was picked, guessed or came from a photo. People got both, and couldn't say why.
 
-- **Off the report's lake, a time alone never claims it.** It waits for its own lake to be looked up, then starts a
-  report there. If that can't be had it waits, marked, to be put somewhere.
+- **Off the report's lake, a time alone never claims it.** Off it is outside the outline: near it may be the pond next
+  door. It waits for its own lake to be looked up, then goes to a visit there, or starts a report. If that can't be had it waits, marked, to be put somewhere.
 - **An edit is different**: nothing is looked up for one, so the time still decides.
 - **The phone app is as it was**, for the same reason.
 

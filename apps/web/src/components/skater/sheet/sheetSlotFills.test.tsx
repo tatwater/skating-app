@@ -2246,6 +2246,38 @@ describe('PhotoSorter', () => {
       expect(getSheet()?.reports[0]?.photos.map((p) => p.id)).toEqual(['lunch']);
     });
 
+    // Mascoma's outline here is a triangle, and this is in its box but off it.
+    const beside = { lat: 43.69, lng: -72.19 };
+
+    it('on the pond next door: its own report, though the lake’s box holds it', async () => {
+      lay('search', 'hand');
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'pond', name: 'Mud Pond' });
+      act(() => addSheetPhotos([shot('pond', beside)], { mascoma: POLY }));
+      expect(
+        await screen.findByText('That photo was taken at Mud Pond, so it has its own report.'),
+      ).toBeInTheDocument();
+      const [first, second] = (getSheet() as PostSheet).reports;
+      expect(first?.photos).toEqual([]);
+      expect(second?.sheet.waterBodyId).toBe('pond');
+    });
+
+    it.each(Object.keys(TIME_BY) as (keyof typeof TIME_BY)[])(
+      'on the shore: looked up, and added as one on the ice is, time by %s',
+      async (time) => {
+        lay('search', time);
+        act(() => addSheetPhotos([shot('ice', onMascoma)], { mascoma: POLY }));
+        const end = JSON.stringify(getSheet()?.reports[0]?.sheet.fields.endTime);
+        h.convexQuery.mockResolvedValue({ waterBodyId: 'mascoma', name: 'Mascoma Lake' });
+        act(() => addSheetPhotos([shot('shore', beside)], { mascoma: POLY }));
+        await waitFor(() => expect(getSheet()?.photos).toEqual([]));
+        expect(getSheet()?.reports).toHaveLength(1);
+        expect(getSheet()?.reports[0]?.photos.map((p) => p.id)).toEqual(['ice', 'shore']);
+        // Nothing is filled in from it that the first didn't, and there's nothing to say.
+        expect(JSON.stringify(getSheet()?.reports[0]?.sheet.fields.endTime)).toBe(end);
+        expect(screen.queryByRole('status')).toBeNull();
+      },
+    );
+
     it('added with one from another lake, each goes its own way, and one with no answer waits', async () => {
       const home = lay('search', 'hand');
       const lunch = { lat: 43.7, lng: -71.8 };

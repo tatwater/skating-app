@@ -82,6 +82,8 @@ export interface DraftPhoto {
    * isn't another lake's photo, and the time may say whose it is as for one with no place. Never sent.
    */
   coordUnlisted?: true;
+  /** Its `coord` was looked up, and this is the lake there: only a Report on it claims the photo. Never sent. */
+  coordLakeId?: string;
   /** EXIF capture time, epoch ms, when the original carried it — what assigns a photo to a Report (A10-7). Never sent. */
   takenAtMs?: number;
   /**
