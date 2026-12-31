@@ -61,4 +61,22 @@ describe('pinWords', () => {
     // Nothing to tell them apart by yet: the name alone, as before.
     expect(pinWords(a, [a, b], null)).toBe('Parking');
   });
+
+  it('tells apart two of a name by the same beach', () => {
+    const near = (dLat: number, dLng: number) =>
+      pin({ lat: BEACH.lat + dLat, lng: BEACH.lng + dLng }, 'NE launch');
+    const [north, south, west] = [near(0.001, 0), near(-0.001, 0), near(0, -0.002)];
+    const far = pin(NORTH, 'NE launch');
+    const words = (all: ReturnType<typeof pin>[]) => all.map((p) => pinWords(p, all, body));
+    expect(words([north, south, far])).toEqual([
+      'NE launch · near Shakoma Beach, the north one',
+      'NE launch · near Shakoma Beach, the south one',
+      'NE launch · toward the north',
+    ]);
+    expect(new Set(words([north, south, west])).size).toBe(3);
+    // Four in a row lie only two ways from their middle: their place in it, north to south.
+    const row = [0.0009, 0.0003, -0.0003, -0.0009].map((d) => near(d, 0));
+    expect(words(row)[1]).toBe('NE launch · near Shakoma Beach, 2 of 4');
+    expect(new Set(words(row)).size).toBe(4);
+  });
 });

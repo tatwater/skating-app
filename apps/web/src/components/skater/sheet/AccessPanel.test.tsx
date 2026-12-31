@@ -372,8 +372,43 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
   });
 });
 
+describe('two of one name beside the map', () => {
+  it('each say where they are, as they do on a phone', () => {
+    const at = (lat: number) => ({ lat, lng: -72.16 });
+    renderPanel({
+      body: {
+        ...body,
+        landmarks: [
+          {
+            _id: 'n',
+            name: 'North Beach',
+            kind: 'beach',
+            point: at(43.95),
+            aliases: [],
+            prominence: 1,
+          },
+          {
+            _id: 's',
+            name: 'South Beach',
+            kind: 'beach',
+            point: at(43.9),
+            aliases: [],
+            prominence: 1,
+          },
+        ],
+        parking: [
+          { id: 'lot-1', coord: at(43.95), name: 'Parking', kind: 'parking' },
+          { id: 'lot-2', coord: at(43.9), name: 'Parking', kind: 'parking' },
+        ],
+      },
+    });
+    expect(screen.getByRole('button', { name: 'Parking · near North Beach' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Parking · near South Beach' })).toBeInTheDocument();
+  });
+});
+
 describe('a chip points at its pin on the instrument', () => {
-  // Mascoma's case: lots that are all just "Parking", which only the map tells apart.
+  // Mascoma's case: lots that are all just "Parking", on a lake whose outline hasn't come.
   const lots: SheetBody = {
     ...body,
     parking: [

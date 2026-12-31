@@ -54,15 +54,15 @@ const NAMED_PUT_INS = 4;
  *
  * Every chip that names a pin — a launch, a lot, the shore spot — lights it on the instrument while
  * it is hovered or focused (`PinChip`): the pin bracketed and named, the rest stepped back. Lots are
- * often all just "Parking", and the map is the only place one reads as different from the next.
+ * often all just "Parking", so chips named alike say where each one is too (`pinWords`).
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
  * one-line note. Never blockers: the chips here say what to bring, not that the launch is closed.
  * The lot itself goes on the report either way: nobody has to say it was clear for it to be kept.
  *
- * **On a phone** there is no lake beside the questions, so the chips say where each launch and lot is
- * when two are named alike, and *Choose on the map* opens the lake over the sheet (`PlacingFrame`).
+ * **On a phone** there is no lake beside the questions: *Choose on the map* opens it over the sheet
+ * (`PlacingFrame`).
  *
  * *Use my location* is not here and should not be: this is a desk, and a browser's fix would place
  * the put-in wherever the author is sitting. The lake is the picker on web.
@@ -177,9 +177,10 @@ export function AccessPanel({
   const filedFound = filed ? accessFound(filed) : [];
   const conditions = selectedValues(sheet, 'accessConditions');
   const target = putInId !== undefined || parkingAreaId !== undefined;
-  // With no map to tell two of the same name apart, the chip says where each one is.
+  // Two of the same name each say where they are, beside the map as well: three chips that all say
+  // "Parking" are one question asked three times until each is pointed at.
   const pinLabel = (pin: SheetAccessPoint, among: readonly SheetAccessPoint[]) =>
-    instrument ? pin.name : pinWords(pin, among, body);
+    pinWords(pin, among, body);
   const chosenPin = body?.putIns.find((p) => p.id === putInId);
   const chosenName =
     putInId !== undefined
