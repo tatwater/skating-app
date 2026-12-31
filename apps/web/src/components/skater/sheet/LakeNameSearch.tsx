@@ -257,9 +257,8 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
 }
 
 /**
- * A result's words, on one line however long its names. The name is what they typed, so it's there in
- * full and the towns behind it are cut short; only one that would take most of the row is cut
- * too, since the rest is what tells two of one name apart. The state never is.
+ * A result's words, on one line however long its names: the lake's, a bay's and the place's shorten
+ * together, and the state never does. The place is what tells two lakes of one name apart.
  */
 function ResultWords({
   name,
@@ -274,19 +273,7 @@ function ResultWords({
   const { where, states } = place;
   return (
     <>
-      <span
-        data-slot="lake-result-name"
-        className={cn(
-          'truncate font-medium',
-          lake !== undefined
-            ? 'max-w-[42%] flex-none'
-            : where !== null
-              ? 'max-w-[70%] flex-none'
-              : 'min-w-0',
-        )}
-      >
-        {name}
-      </span>
+      <span className="min-w-0 truncate font-medium">{name}</span>
       {lake !== undefined ? (
         <span className="min-w-0 truncate text-assist text-fg3">{lake}</span>
       ) : null}

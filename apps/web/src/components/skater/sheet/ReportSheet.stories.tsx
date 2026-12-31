@@ -77,7 +77,7 @@ type Story = StoryObj<typeof meta>;
 const NOW = Date.UTC(2027, 0, 16, 16, 52);
 const NH = 'America/New_York';
 
-/** Lakes to find: seven alike, one more than the search lists, and one in many towns. */
+/** Seven lakes to find, one more than the search lists. */
 const LAKES = [
   ['Mascoma Lake', 'NH', ['Enfield', 'Lebanon']],
   ['Mascot Pond', 'NH', ['Gorham']],
@@ -87,8 +87,6 @@ const LAKES = [
   ['Massasecum Lake', 'NH', ['Bradford']],
   // Its town isn't on file.
   ['Massawepie Lake', 'NY', []],
-  // In more towns than fit behind it.
-  ['Lake Winnipesaukee', 'NH', ['Moultonborough', 'Alton', 'Gilford', 'Laconia', 'Meredith']],
 ] as const;
 /** Six bays with names too long for a phone's row, in a lake with a long name. */
 const LONG_BAYS = [
@@ -484,14 +482,6 @@ export const WhichLakeSearchingLongNames: Story = {
     await userEvent.type(field, 'e');
     await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(1));
     await expect(height()).toBe(open);
-    // The lake they typed is there in full: its towns are what's cut.
-    await userEvent.clear(field);
-    await userEvent.type(field, 'winni');
-    const name = await within(card).findByText('Lake Winnipesaukee');
-    await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
-    const towns = within(card).getByText(/^Moultonborough/);
-    await expect(towns.clientWidth).toBeGreaterThan(48);
-    await expect(towns.scrollWidth).toBeGreaterThan(towns.clientWidth);
   },
 };
 
