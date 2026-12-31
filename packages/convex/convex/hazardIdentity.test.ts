@@ -250,6 +250,22 @@ describe('is that the one you mean?', () => {
     // Asked before it moved, and answered after: where they saw it still gets a warning.
     await post(author, lake, { ...PLAIN, sightings: [sighting(0)], sameAs });
     expect(await listed(reader, lake)).toHaveLength(2);
+    // And the one that moved gets no word from somebody who never saw it there.
+    const answer = (east: number) =>
+      author.as.mutation(api.hazardConfirmations.confirm, {
+        hazardId: theirs,
+        verdict: 'still_there',
+        via: 'report_flow',
+        sightings: [sighting(east)],
+      });
+    const says = () => reader.as.query(api.hazards.get, { hazardId: theirs });
+    const before = await says();
+    await expect(answer(0)).rejects.toThrow('isn’t on the map where you saw it anymore');
+    // Nor from a sighting that makes no hazard, which was never asked about.
+    await expect(answer(1e7)).rejects.toThrow('isn’t on the map where you saw it anymore');
+    expect(await says()).toEqual(before);
+    await answer(700);
+    expect(await says()).toMatchObject({ confirmCount: 1 });
   });
 
   test('holds for one added in an edit, and for a Post’s pins filed ahead of it', async () => {

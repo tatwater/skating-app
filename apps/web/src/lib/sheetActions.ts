@@ -42,6 +42,7 @@ import {
   SERVER_FAILURE_TRIES,
   selectedValues,
   sendablePlacement,
+  sightingsSaidToBe,
   toPostDraft,
   toReportInput,
   withUploadsOf,
@@ -250,6 +251,8 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
     for (const [hazardId, verdict] of Object.entries(hazardAnswers(report.sheet))) {
       const v = confirmableVerdict(verdict);
       if (v === null) continue;
+      // A yes about what they saw: the server holds it to where that hazard stands by then.
+      const sightings = sightingsSaidToBe(report.sheet, hazardId);
       try {
         await convex.mutation(api.hazardConfirmations.confirm, {
           hazardId: hazardId as Id<'hazards'>,
@@ -257,9 +260,10 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
           via: 'report_flow',
           ...(end !== undefined ? { observedAt: end.ms } : {}),
           ...(fromReport !== undefined ? { fromReport } : {}),
+          ...(sightings.length > 0 ? { sightings } : {}),
         });
       } catch {
-        // The hazard was taken down, or the connection dropped. The Report stands.
+        // The hazard was taken down or moved, or the connection dropped. The Report stands.
         lost++;
       }
     }

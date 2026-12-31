@@ -24,6 +24,7 @@ import {
   sheetGaps,
   sheetReducer,
   sheetSightingKey,
+  sightingsSaidToBe,
   toReportInput,
 } from './reportSheet';
 import { formatThickness } from './thicknessShown';
@@ -765,6 +766,9 @@ describe('is that the one you mean? (`answerSame`)', () => {
     expect(hazardAnswers(s)).toEqual({ h1: 'still_there' });
     expect(toReportInput(s).sameAs).toEqual([{ sighting: key, hazardId: 'h1' }]);
     expect(sectionFilled(s, 'hazards')).toBe(true);
+    // The one sighting it rests on, and nothing for a hazard no sighting was said to be.
+    expect(sightingsSaidToBe(s, 'h1')).toEqual([cove]);
+    expect(sightingsSaidToBe(s, 'h2')).toEqual([]);
   });
 
   it('goes with its sighting: taken off, or moved, it answers nothing', () => {

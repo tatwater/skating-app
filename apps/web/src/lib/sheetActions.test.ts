@@ -470,6 +470,7 @@ describe('postSheetOnWeb', () => {
     expect((await postSheetOnWeb(client, ticked, NOW)).kind).toBe('posted');
     const votes = find('hazardConfirmations:confirm');
     expect(votes).toHaveLength(1);
+    expect(votes[0]?.args).not.toHaveProperty('sightings');
     expect(votes[0]?.args).toMatchObject({
       hazardId: 'hz-1',
       verdict: 'still_there',
@@ -522,7 +523,8 @@ describe('postSheetOnWeb', () => {
     const same = await sent('hz-1');
     expect(same.sameAs).toEqual([{ sighting: sheetSightingKey(cove), hazardId: 'hz-1' }]);
     expect(same.votes.map((v) => v.args)).toMatchObject([
-      { hazardId: 'hz-1', verdict: 'still_there', observedAt: NOW - 60_000 },
+      // With the sighting it rests on, for the server to hold it to where that hazard stands by then.
+      { hazardId: 'hz-1', verdict: 'still_there', observedAt: NOW - 60_000, sightings: [cove] },
     ]);
     // A different one, or no answer, is word of nobody's hazard.
     expect(await sent(null)).toEqual({ sameAs: undefined, votes: [] });

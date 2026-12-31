@@ -1108,6 +1108,12 @@ export function saidSame(state: ReportSheetState): SaidSame[] {
   );
 }
 
+/** The sightings the author said this hazard is: what an answer about it that came from them rests on. */
+export function sightingsSaidToBe(state: ReportSheetState, hazardId: string): LocatedSighting[] {
+  const keys = new Set(saidSame(state).flatMap((s) => (s.hazardId === hazardId ? s.sighting : [])));
+  return selectedValues(state, 'sightings').filter((s) => keys.has(sheetSightingKey(s) ?? ''));
+}
+
 /**
  * **Every answer this report gives about a hazard that isn't its own**, by the hazard's id: the ones
  * given in *Did you see any of these?*, and *still there* for each one a sighting was said to be. An

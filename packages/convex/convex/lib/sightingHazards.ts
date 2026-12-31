@@ -43,6 +43,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { HAZARD_MAX_PER_REPORT, insertHazard, isUserVisibleHazard } from '../hazards';
 import { hazardWithdrawRefusal, withdrawHazard } from '../hazardWithdrawal';
+import { resolveSurvivor } from './bodies';
 import { resolveHazardSurvivor, storedShapeOf } from './hazardMerge';
 import { PINS_READ } from './reportPins';
 
@@ -281,6 +282,27 @@ async function saidToBe(
     if (isUpHere(hazard, body, now)) said.set(sighting, hazard);
   }
   return said;
+}
+
+/**
+ * Can this hazard, as it stands now, be what any of these sightings is of? A *yes* is given about a hazard
+ * where it was drawn then, and its author may have moved it since: asked again as the answer is filed, by the
+ * rule that decides whether the sighting gets a pin of its own, so nobody confirms a place they never saw.
+ */
+export async function couldBeAnyOf(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  sightings: readonly LocatedSighting[],
+  now: number,
+): Promise<boolean> {
+  const body = await resolveSurvivor(ctx, hazard.waterBodyId);
+  if (body === null || !isUpHere(hazard, body, now)) return false;
+  if (body.polygon.type !== 'Polygon' && body.polygon.type !== 'MultiPolygon') return false;
+  const { geometry } = await geometryFor(ctx, body, sightings);
+  return sightings.some((sighting) => {
+    const pin = pinOf(sighting, geometry);
+    return pin !== null && mayBeSameHazard(pin, mappedHazardOf(hazard));
+  });
 }
 
 /**

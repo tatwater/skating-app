@@ -1627,7 +1627,8 @@ shrinks; and an edit draws a put-in only where its author placed one.
   reach is a hazard of its own.
 - A question that failed would have taken the report down with it. Now it is one that wasn't asked.
 - With §8.18, a hazard may have moved between the question and the answer. *Yes* is held to where it stands now: about
-  one no longer there, the sighting still gets a hazard of its own. A moved hazard's mark is on its new shape at every
+  one no longer there, the sighting still gets a hazard of its own, and the moved one gets no confirmation from somebody
+  who never saw it there. A moved hazard's mark is on its new shape at every
   zoom, and a crossing and its ridge under one mark wear the ridge's.
 
 **Tried at the edge of its refusal**, on that backend, which was then deleted. The shoreline is the 596-point one we

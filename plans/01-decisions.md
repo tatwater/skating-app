@@ -15697,6 +15697,7 @@ merged as they were posted. A half-lake's edge is within 25 m of nearly everythi
   hazard of its own. **No, or nothing said, makes one**, with its own mark where it was seen.
 - **An answer about a lead drawn in the same report is still that lead** (D529): it is their own.
 - **An answer to that question holds for the place it was asked about.** Moved, or on another lake, it is asked again.
+  If the hazard is what moved (D543), the server counts a *yes* only while the sighting could still be of it.
 - **The server holds the rule**, not the form: an app that never asks files a hazard of its own.
 
 **Why:** a warning that looks more confirmed, or more lately seen, than anybody made it is false comfort about the
