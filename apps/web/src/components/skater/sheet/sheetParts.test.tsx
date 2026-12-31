@@ -790,6 +790,65 @@ describe('LakeNameSearch — the keyboard path', () => {
     });
   });
 
+  describe('a lake whose whole name was typed', () => {
+    const body = (id: string, name: string, more: object = {}) => ({
+      kind: 'body',
+      _id: id,
+      waterBodyId: id,
+      name,
+      type: 'lake',
+      states: ['NY'],
+      towns: ['Santa Clara'],
+      centroid: { lat: 44, lng: -74 },
+      ...more,
+    });
+    const listed = () =>
+      screen.getAllByRole('list').map((list) => [
+        list.getAttribute('aria-label') ??
+          document.getElementById(list.getAttribute('aria-labelledby') as string)?.textContent,
+        within(list)
+          .getAllByRole('button')
+          .map((b) => b.querySelector('span')?.textContent),
+      ]);
+
+    it('is over an active one that shares a word, and is what Enter picks', async () => {
+      const user = userEvent.setup();
+      h.queries.set('waterBodies:searchByName', [
+        body('b1', 'Lower Saint Regis Lake'),
+        body('b2', 'Upper Saint Regis Lake', { inactive: true }),
+        body('b3', 'Saint Regis Pond', { inactive: true }),
+      ]);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      await user.type(screen.getByRole('searchbox'), 'Upper St. Regis Lake');
+      await screen.findByRole('button', { name: /Upper Saint/ });
+      expect(listed()).toEqual([
+        ['Inactive lakes', ['Upper Saint Regis Lake']],
+        ['Other lakes', ['Lower Saint Regis Lake']],
+        ['Other inactive lakes', ['Saint Regis Pond']],
+      ]);
+      await user.keyboard('{Enter}');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({
+        waterBodyId: 'b2',
+        name: 'Upper Saint Regis Lake',
+      });
+    });
+
+    it('is the one near the post’s other lakes, of several', async () => {
+      const user = userEvent.setup();
+      h.queries.set('waterBodies:searchByName', [
+        body('far', 'Square Pond', { centroid: { lat: 41, lng: -72 } }),
+        body('near', 'Square Pond', { centroid: { lat: 44.4, lng: -74.2 } }),
+      ]);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} near={[{ lat: 44.5, lng: -74.3 }]} />);
+      await user.type(screen.getByRole('searchbox'), 'square pond');
+      await screen.findAllByRole('button', { name: /Square Pond/ });
+      await user.keyboard('{Enter}');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'near', name: 'Square Pond' });
+    });
+  });
+
   it('says when nothing matches', async () => {
     h.queries.set('waterBodies:searchByName', []);
     render(<LakeNameSearch onPick={vi.fn()} />);

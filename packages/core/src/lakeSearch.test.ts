@@ -1,5 +1,19 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { lakeHitLine, lakeHitsByStanding, lakeHitWords, searchQueryArg } from './lakeSearch';
+import { haversineMeters } from './geometry';
+import { lakeMatcher } from './lakeRank';
+import {
+  type LakeHitListed,
+  lakeHitLine,
+  lakeHitSections,
+  lakeHitsByStanding,
+  lakeHitWords,
+  nearestLakesFirst,
+  OTHER_INACTIVE_LAKES_LABEL,
+  OTHER_LAKES_LABEL,
+  searchQueryArg,
+} from './lakeSearch';
+import { INACTIVE_LAKES_LABEL } from './standing';
 
 describe('searchQueryArg', () => {
   it("returns 'skip' below the 2-char floor (after trimming)", () => {
@@ -172,5 +186,167 @@ describe('lakeHitsByStanding', () => {
       inactiveFrom: 0,
     });
     expect(lakeHitsByStanding([])).toEqual({ hits: [], inactiveFrom: 0 });
+  });
+});
+
+describe('lakeHitSections', () => {
+  const hit = (name: string, more: Partial<LakeHitListed> = {}): LakeHitListed => ({
+    kind: 'body',
+    name,
+    states: ['NY'],
+    towns: ['Brighton'],
+    ...more,
+  });
+  const off = { inactive: true };
+  const laid = (hits: LakeHitListed[], term: string, near?: { lat: number; lng: number }[]) =>
+    lakeHitSections(near ? nearestLakesFirst(hits, term, near) : hits, term).map((s) => [
+      s.label,
+      s.hits.map((h) => h.name),
+    ]);
+
+  it('lists the active over the inactive where no whole name says otherwise', () => {
+    const found = [hit('Silver Pond', off), hit('Silver Lake'), hit('Silver Bog', off)];
+    expect(laid(found, 'silver')).toEqual([
+      [null, ['Silver Lake']],
+      [INACTIVE_LAKES_LABEL, ['Silver Pond', 'Silver Bog']],
+    ]);
+    // An active one of the name typed leads as it is.
+    expect(laid(found, 'silver lake')).toEqual([
+      [null, ['Silver Lake']],
+      [INACTIVE_LAKES_LABEL, ['Silver Pond', 'Silver Bog']],
+    ]);
+    expect(laid([], 'silver')).toEqual([]);
+  });
+
+  it('puts an inactive lake whose whole name was typed first, and says what the rest are', () => {
+    expect(
+      laid(
+        [
+          hit('Upper Saint Regis Lake', off),
+          hit('Lower Saint Regis Lake'),
+          hit('Saint Regis Pond', off),
+        ],
+        'Upper St. Regis Lake',
+      ),
+    ).toEqual([
+      [INACTIVE_LAKES_LABEL, ['Upper Saint Regis Lake']],
+      [OTHER_LAKES_LABEL, ['Lower Saint Regis Lake']],
+      [OTHER_INACTIVE_LAKES_LABEL, ['Saint Regis Pond']],
+    ]);
+  });
+
+  it('keeps an active lake of the name over an inactive one, and both over the rest', () => {
+    expect(
+      laid(
+        [
+          hit('Mountain Pond', off),
+          hit('Mountain Pond', { aliases: ['Hill Pond'] }),
+          hit('Iron Mountain Lake'),
+        ],
+        'mountain pond',
+      ),
+    ).toEqual([
+      [null, ['Mountain Pond']],
+      [INACTIVE_LAKES_LABEL, ['Mountain Pond']],
+      [OTHER_LAKES_LABEL, ['Iron Mountain Lake']],
+    ]);
+  });
+
+  it('with a town typed, takes the one there for the whole name', () => {
+    const there = hit('Mountain Pond', { ...off, towns: ['Webb'] });
+    const elsewhere = hit('Mountain Pond');
+    const [first] = lakeHitSections([elsewhere, there], 'Mountain Pond Webb');
+    expect(first?.hits).toEqual([there]);
+  });
+
+  const at = (lat: number) => ({ centroid: { lat, lng: -74 } });
+  it('puts the nearest first among lakes that match alike, and leaves a guess where it was', () => {
+    const near = [{ lat: 44.4, lng: -74 }];
+    const found = [
+      hit('Square Pond', { ...at(41), towns: ['Far'] }),
+      hit('Square Pond', { towns: ['Unknown'] }),
+      hit('Square Pond', { ...at(44.5), towns: ['Near'] }),
+    ];
+    expect(nearestLakesFirst(found, 'square pond', near).map((h) => h.towns?.[0])).toEqual([
+      'Near',
+      'Far',
+      'Unknown',
+    ]);
+    // A match in part is never over a whole one for being near.
+    expect(
+      laid([found[0] as LakeHitListed, hit('Square Pond North', at(44.4))], 'square pond', near),
+    ).toEqual([[null, ['Square Pond', 'Square Pond North']]]);
+    const guesses = [hit('Heron Marsh', at(41)), hit('Osgood Pond', at(44.4))];
+    expect(laid(guesses, 'osgud marshes', near)).toEqual([[null, ['Heron Marsh', 'Osgood Pond']]]);
+  });
+
+  it('holds for any page (property)', () => {
+    const names = [
+      'Mountain Pond',
+      'Upper Saint Regis Lake',
+      'Saint Regis Pond',
+      'Pond',
+      'Mount Hope',
+    ];
+    const listed = fc.record({
+      kind: fc.constantFrom('body' as const, 'subArea' as const),
+      name: fc.constantFrom(...names),
+      aliases: fc.array(fc.constantFrom(...names), { maxLength: 2 }),
+      states: fc.constant(['NY']),
+      towns: fc.array(fc.constantFrom('Brighton', 'St. Armand', 'Santa Clara'), { maxLength: 2 }),
+      inactive: fc.boolean(),
+      centroid: fc.record({
+        lat: fc.double({ min: 41, max: 47, noNaN: true }),
+        lng: fc.double({ min: -79, max: -67, noNaN: true }),
+      }),
+    });
+    const terms = fc.constantFrom(
+      'Mountain Pond',
+      'upper st. regis lake',
+      'Saint Regis',
+      'pond',
+      'Mt Hope Brighton',
+      'mountain pond saint armand',
+      'reg',
+    );
+    fc.assert(
+      fc.property(
+        fc.array(listed, { maxLength: 20 }),
+        terms,
+        fc.array(
+          listed.map((l) => l.centroid),
+          { maxLength: 3 },
+        ),
+        (hits, term, near) => {
+          const nearest = nearestLakesFirst(hits, term, near);
+          const sections = lakeHitSections(nearest, term);
+          const rows = sections.flatMap((s) => s.hits);
+          // Every one found is there once, under the word for its standing.
+          expect(new Set(rows)).toEqual(new Set(hits));
+          expect(rows).toHaveLength(hits.length);
+          for (const s of sections) {
+            expect(s.hits.every((h) => h.inactive === s.inactive)).toBe(true);
+            expect(s.inactive).toBe(s.label?.toLowerCase().includes('inactive') ?? false);
+          }
+          expect(new Set(sections.map((s) => s.label)).size).toBe(sections.length);
+          // A lake whose name is all that was typed is never under one it isn't the name of.
+          const match = lakeMatcher(term);
+          const is = rows.map(
+            (h) => match({ ...h, names: [h.name, ...h.aliases], townsKnown: true }).closeness === 0,
+          );
+          expect(is.lastIndexOf(true)).toBeLessThan(
+            is.includes(false) && is.includes(true) ? is.indexOf(false) : rows.length,
+          );
+          // Among those of one section, the nearest leads.
+          if (near.length > 0) {
+            const away = rows
+              .filter((h, i) => is[i] && !h.inactive && h.kind === 'body')
+              .map((h) => Math.min(...near.map((n) => haversineMeters(n, h.centroid))));
+            expect(away).toEqual([...away].sort((a, b) => a - b));
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
   });
 });

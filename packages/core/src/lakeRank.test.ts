@@ -1,6 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { type LakeCandidate, matchedAliasOf, placeAsks, placeReads, rankLakes } from './lakeRank';
+import {
+  type LakeCandidate,
+  lakeMatcher,
+  matchedAliasOf,
+  placeAsks,
+  placeReads,
+  rankLakes,
+} from './lakeRank';
 
 type Row = LakeCandidate<string>;
 /** A lake called what its key says before the slash ("Silver Lake/Barnard"), in the towns given. */
@@ -611,5 +618,63 @@ describe('placeReads', () => {
     ['—', []],
   ])('%s', (term, reads) => {
     expect(read(term)).toEqual(reads);
+  });
+});
+
+describe('a word written short is the word in full', () => {
+  // As they are on file: names mostly in full, towns mostly short.
+  const upper = lake('Upper Saint Regis Lake', ['NY'], ['Santa Clara'], { inactive: true });
+  const lower = lake('Lower Saint Regis Lake', ['NY'], ['Santa Clara'], { areaSqM: 9_000 });
+  const inTown = lake('Stiles Pond', ['VT'], ['St. Johnsbury']);
+
+  it('makes the name typed the whole name, whichever way each is written', () => {
+    for (const term of ['Upper St. Regis Lake', 'upper st regis lake', 'Upper Saint Regis Lake']) {
+      expect(rank(term, [lower, upper])[0]).toBe('Upper Saint Regis Lake');
+      expect(lakeMatcher(term)(upper)).toMatchObject({ whole: true, closeness: 0 });
+      expect(lakeMatcher(term)(lower)).toMatchObject({ whole: false });
+    }
+    const short = lake('St. Marys Pond', ['NY'], []);
+    expect(lakeMatcher('Saint Marys Pond')(short).whole).toBe(true);
+    for (const [typed, name] of [
+      ['Mt. Hope Pond', 'Mount Hope Pond'],
+      ['Fort Pond', 'Ft. Pond'],
+    ] as const) {
+      expect(lakeMatcher(typed)(lake(name, ['ME'], [])).whole).toBe(true);
+    }
+  });
+
+  it('finds a town either way, alone and beside a name', () => {
+    expect(rank('Saint Johnsbury', [upper, inTown])).toEqual(['Stiles Pond']);
+    expect(rank('St. Johnsbury', [upper, inTown])).toEqual(['Stiles Pond']);
+    expect(lakeMatcher('Stiles Pond Saint Johnsbury')(inTown)).toMatchObject({ whole: true });
+  });
+
+  it('is still the start of another word while it’s being typed', () => {
+    const stone = lake('Stone Pond', ['NH'], []);
+    expect(rank('st', [stone, upper]).sort()).toEqual(['Stone Pond', 'Upper Saint Regis Lake']);
+    // Saint isn't Stone, whichever was meant.
+    expect(lakeMatcher('Saint Pond')(stone).whole).toBe(false);
+  });
+
+  it('never tells two spellings of one name apart (property)', () => {
+    const word = fc.constantFrom(
+      ['St.', 'Saint'],
+      ['Mt', 'Mount'],
+      ['ft', 'Fort'],
+      ['Regis', 'Regis'],
+      ['Hope', 'Hope'],
+      ['Pond', 'Pond'],
+    );
+    const said = fc.array(fc.tuple(word, fc.boolean(), fc.boolean()), {
+      minLength: 1,
+      maxLength: 5,
+    });
+    fc.assert(
+      fc.property(said, (words) => {
+        const typed = words.map(([w, short]) => w[short ? 0 : 1]).join(' ');
+        const name = words.map(([w, , short]) => w[short ? 0 : 1]).join(' ');
+        expect(lakeMatcher(typed)(lake(name, ['NY'], [])).closeness).toBe(0);
+      }),
+    );
   });
 });

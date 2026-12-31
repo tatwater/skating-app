@@ -4,7 +4,9 @@
  * harness.
  */
 
-import { INACTIVE_BADGE } from './standing';
+import { haversineMeters, type LatLng } from './geometry';
+import { type LakeMatch, lakeMatcher } from './lakeRank';
+import { INACTIVE_BADGE, INACTIVE_LAKES_LABEL } from './standing';
 import { lakePlace } from './townLabels';
 import { waterBodyClassLabel } from './types';
 import { lakeAreaWords, type Units } from './units';
@@ -114,4 +116,133 @@ export function lakeHitsByStanding<T extends { inactive?: boolean }>(
 ): { hits: T[]; inactiveFrom: number } {
   const active = hits.filter((hit) => !hit.inactive);
   return { hits: [...active, ...hits.filter((hit) => hit.inactive)], inactiveFrom: active.length };
+}
+
+/** A hit as its place in a list is worked out: a lake or a bay, as `waterBodies.searchByName` gives it. */
+export interface LakeHitListed {
+  kind?: 'body' | 'subArea' | undefined;
+  name: string;
+  aliases?: readonly string[] | undefined;
+  states: readonly string[];
+  towns?: readonly string[] | undefined;
+  counties?: readonly string[] | undefined;
+  inactive?: boolean | undefined;
+  centroid?: LatLng | undefined;
+}
+
+/** One run of a search's rows, under its label. */
+export interface LakeHitSection<T> {
+  /** `null` on the lakes that need no word: the active ones, at the top. */
+  label: string | null;
+  inactive: boolean;
+  /** Under a dormant lake of the name typed, the ones that aren't called that. */
+  other: boolean;
+  hits: T[];
+}
+
+/** Over the lakes that only share part of what was typed, under one whose whole name it is. */
+export const OTHER_LAKES_LABEL = 'Other lakes';
+/** Over the dormant ones among them. */
+export const OTHER_INACTIVE_LAKES_LABEL = 'Other inactive lakes';
+
+/**
+ * **A search's hits as its list shows them, from what was typed** (D620). The active lakes and the bays
+ * lead and the dormant ones follow under their label, as {@link lakeHitsByStanding} has it, with one
+ * exception: a dormant lake whose whole name was typed is never under one that isn't called that. Then
+ * the lakes of that name come first, active and then dormant, and the rest after them the same way. The
+ * keyboard picks the first row, so it's always a lake of the name typed when there is one.
+ */
+export function lakeHitSections<T extends LakeHitListed>(
+  hits: readonly T[],
+  term: string,
+): LakeHitSection<T>[] {
+  const matched = matchedTo(hits, term);
+  // The closest whole name found: "Silver Lake Barnard" is the one there, not each Silver Lake.
+  const closest = Math.min(
+    ...matched.filter((m) => m.match.whole).map((m) => Math.floor(m.match.closeness)),
+  );
+  const called = (m: Matched<T>) => m.match.whole && Math.floor(m.match.closeness) === closest;
+  const run = (inactive: boolean, named: boolean) =>
+    matched
+      .filter((m) => (m.hit.inactive ?? false) === inactive && called(m) === named)
+      .map((m) => m.hit);
+  const [named, dormantNamed] = [run(false, true), run(true, true)];
+  const [others, dormantOthers] = [run(false, false), run(true, false)];
+  const sections =
+    dormantNamed.length > 0 && others.length > 0
+      ? [
+          { label: null, inactive: false, other: false, hits: named },
+          { label: INACTIVE_LAKES_LABEL, inactive: true, other: false, hits: dormantNamed },
+          { label: OTHER_LAKES_LABEL, inactive: false, other: true, hits: others },
+          { label: OTHER_INACTIVE_LAKES_LABEL, inactive: true, other: true, hits: dormantOthers },
+        ]
+      : [
+          { label: null, inactive: false, other: false, hits: [...named, ...others] },
+          {
+            label: INACTIVE_LAKES_LABEL,
+            inactive: true,
+            other: false,
+            hits: [...dormantNamed, ...dormantOthers],
+          },
+        ];
+  return sections.filter((section) => section.hits.length > 0);
+}
+
+interface Matched<T> {
+  hit: T;
+  match: LakeMatch;
+}
+
+/** A hit's names and where it is, as the ranking reads them. A bay's towns are its lake's, not its own. */
+function placeOf(hit: LakeHitListed) {
+  const own = hit.kind !== 'subArea';
+  const towns = own ? (hit.towns ?? []) : [];
+  const counties = own ? (hit.counties ?? []) : [];
+  return {
+    names: [hit.name, ...(hit.aliases ?? [])],
+    states: hit.states,
+    towns,
+    townsKnown: towns.length > 0,
+    counties,
+    countiesKnown: counties.length > 0,
+  };
+}
+
+const matchedTo = <T extends LakeHitListed>(hits: readonly T[], term: string): Matched<T>[] => {
+  const matchOf = lakeMatcher(term);
+  return hits.map((hit) => ({ hit, match: matchOf(placeOf(hit)) }));
+};
+
+/**
+ * **A search's hits, with the near ones first among those that match alike** (D620). `near` is where the
+ * post's other lakes are: lakes looked at on one outing aren't far apart, and a common name has dozens.
+ * Lakes of one standing that match what was typed as closely as each other trade places, the nearest to
+ * any of them leading, and no other row moves. A guess keeps its place: how close a guess is isn't
+ * known. It only orders what was found.
+ */
+export function nearestLakesFirst<T extends LakeHitListed>(
+  hits: readonly T[],
+  term: string,
+  near: readonly LatLng[],
+): T[] {
+  if (near.length === 0) return [...hits];
+  const away = (hit: T) =>
+    hit.centroid === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.min(...near.map((at) => haversineMeters(at, hit.centroid as LatLng)));
+  const alike = new Map<string, number[]>();
+  for (const [i, { hit, match }] of matchedTo(hits, term).entries()) {
+    if (match.guess) continue;
+    const key = [match.closeness, hit.inactive ?? false, hit.kind === 'subArea'].join();
+    alike.set(key, [...(alike.get(key) ?? []), i]);
+  }
+  const out = [...hits];
+  for (const places of alike.values()) {
+    const sorted = places
+      .map((i) => hits[i] as T)
+      .map((hit) => ({ hit, meters: away(hit) }))
+      .sort((a, b) => (a.meters === b.meters ? 0 : a.meters - b.meters));
+    for (const [n, i] of places.entries()) out[i] = (sorted[n] as (typeof sorted)[number]).hit;
+  }
+  return out;
 }

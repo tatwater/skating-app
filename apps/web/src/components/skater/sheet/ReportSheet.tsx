@@ -11,6 +11,7 @@ import {
   hazardDayRefusal,
   isMinor,
   type PostSheet,
+  polygonBBox,
   postCreateSent,
   postRefusals,
   type ReportRefusal,
@@ -680,6 +681,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             <WhichLake
               ordinal={ordinal}
               reportId={active.id}
+              otherLakes={lakeIds}
               photosBusy={photos.busy}
               photosAdded={[...active.photos, ...unassignedPhotos(post)]}
               onPhotos={(files) => void photos.add(files)}
@@ -1188,12 +1190,15 @@ function PostFull({ className }: { className: string }) {
 function WhichLake({
   ordinal,
   reportId,
+  otherLakes,
   photosBusy,
   photosAdded,
   onPhotos,
 }: {
   ordinal: number;
   reportId: string;
+  /** The lakes the post's other reports are on. */
+  otherLakes: readonly string[];
   photosBusy: boolean;
   /** This Report's photos and the ones on none yet: both are waiting for the lake asked for here. */
   photosAdded: readonly DraftPhoto[];
@@ -1202,6 +1207,13 @@ function WhichLake({
   const gpxEnabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
   const outlines = useBodyOutlines();
+  // The ones already drawn, so knowing where they are is no read of its own.
+  const near = otherLakes.flatMap((id) => {
+    const outline = outlines[id];
+    if (outline === undefined) return [];
+    const box = polygonBBox(outline);
+    return { lat: (box.minLat + box.maxLat) / 2, lng: (box.minLng + box.maxLng) / 2 };
+  });
   // Named by its own heading.
   const headingId = useId();
   return (
@@ -1236,6 +1248,7 @@ function WhichLake({
           <LakeNameSearch
             key={reportId}
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
+            near={near}
           />
         }
         {...(watchSkates !== undefined ? { watch: watchSkates({ reportId }) } : {})}

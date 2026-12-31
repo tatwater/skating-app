@@ -102,9 +102,25 @@ const wordsOf = (text: string): string[] =>
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '');
 
+/**
+ * The words names are written with short and in full. Most of ours have them in full ("Saint Regis",
+ * "Mount Hope") and most towns' don't ("St. Johnsbury"), and people type either for both.
+ */
+const IN_FULL: Readonly<Record<string, string>> = { st: 'saint', mt: 'mount', ft: 'fort' };
+const inFull = (word: string): string => IN_FULL[word] ?? word;
+/** A text's words, every short one in full: how two whole names are compared. */
+const fullText = (words: readonly string[]): string => words.map(inFull).join(' ');
+
+/** A name as it's compared with another, whichever way each was written: "St. Regis" is "saint regis". */
+export const nameInFull = (name: string): string => fullText(wordsOf(name));
+
+/** Whether a typed word starts a word, or is it written short: "st" starts Stone, and is Saint. */
+const starts = (typed: string, word: string): boolean =>
+  word.startsWith(typed) || inFull(word).startsWith(typed) || inFull(word) === inFull(typed);
+
 /** Whether there are typed words, and each starts one of `words`. */
 function startsEach(typed: readonly string[], words: readonly string[]): boolean {
-  return typed.length > 0 && typed.every((t) => words.some((w) => w.startsWith(t)));
+  return typed.length > 0 && typed.every((t) => words.some((w) => starts(t, w)));
 }
 
 /** One way of reading what was typed as a name and a place, the place after the name or before it. */
@@ -173,9 +189,9 @@ function statesIn(words: readonly string[]): string[] {
  */
 function nameMatch(name: string, text: string, words: readonly string[]): 'exact' | 'named' | null {
   const own = name.toLowerCase();
-  if (own === text) return 'exact';
-  if (own.includes(text)) return 'named';
   const its = wordsOf(own);
+  if (own === text || (words.length > 0 && fullText(its) === fullText(words))) return 'exact';
+  if (own.includes(text)) return 'named';
   // More words than the name has say something more: "York Pond York" is the York Pond in York.
   return words.length <= its.length && startsEach(words, its) ? 'named' : null;
 }
@@ -192,7 +208,7 @@ function partMatch(own: readonly string[], split: Split): 'exact' | 'named' | nu
   // "Pleasant" of "Pleasant Lake" isn't a name with the place "Lake" after it.
   if (!typedWater && place.some(isWaterWord)) return null;
   const is = (typed: string, i: number, word: string) =>
-    word === typed || (nameLast && i === named.length - 1 && word.startsWith(typed));
+    inFull(word) === inFull(typed) || (nameLast && i === named.length - 1 && starts(typed, word));
   if (!named.every((t, i) => own.some((w) => is(t, i, w)))) return null;
   if (!own.some((w) => !isWaterWord(w) && named.some((t, i) => is(t, i, w)))) return null;
   const all = own.every(
@@ -243,7 +259,7 @@ function placedBy(where: Where): { town: Placed; county: Placed | null; any: Pla
 }
 
 /** A town's words without what tells it from a namesake: "Plattsburgh (city)" is typed "Plattsburgh". */
-const bareTown = (town: string) => wordsOf(town.replace(/[(,].*$/, '')).join(' ');
+const bareTown = (town: string) => fullText(wordsOf(town.replace(/[(,].*$/, '')));
 
 /**
  * Whether a place typed beside a name is one of the lake's towns, or its state, whole. "Lincoln" is not
@@ -251,7 +267,7 @@ const bareTown = (town: string) => wordsOf(town.replace(/[(,].*$/, '')).join(' '
  */
 function wholePlace(place: readonly string[], where: Where): boolean {
   const states = typedStateNames(where.states);
-  const text = place.join(' ');
+  const text = fullText(place);
   if (states.some((state) => state.toLowerCase() === text)) return true;
   return (
     startsEach(place, wordsOf([...where.towns, ...states].join(' '))) &&
@@ -261,19 +277,19 @@ function wholePlace(place: readonly string[], where: Where): boolean {
 
 /** Whether a county typed beside a name is one of the lake's, whole: "Oxford", "Oxford County ME". */
 function wholeCounty({ place, named }: Split, where: Where): boolean {
-  const text = ` ${place.join(' ')} `;
+  const text = ` ${fullText(place)} `;
   return (
     placedBy(where).county?.(place, named) === true &&
     (where.counties ?? []).some((county) => {
       const name = wordsOf(county).filter((w) => w !== COUNTY_WORD);
-      return name.length > 0 && text.includes(` ${name.join(' ')} `);
+      return name.length > 0 && text.includes(` ${fullText(name)} `);
     })
   );
 }
 
 /** Whether the words are one of its towns, their state beside them or not: "York" is, "New York" isn't. */
 function isItsTown(words: readonly string[], where: Where): boolean {
-  const text = withoutState(words).words.join(' ');
+  const text = fullText(withoutState(words).words);
   return where.towns.some((town) => bareTown(town) === text);
 }
 
@@ -318,11 +334,7 @@ function townMatch(typed: Typed, where: Where): 'whole' | 'part' | null {
   if (startsEach(typed.words, state) && !isItsTown(typed.words, where)) return null;
   const inIt = where.towns.filter((town) => startsEach(typed.words, [...wordsOf(town), ...state]));
   if (inIt.length === 0) return null;
-  // Without what tells it from a namesake: "Plattsburgh (city)" is typed "Plattsburgh".
-  const whole = inIt.some((town) => {
-    const bare = wordsOf(town.replace(/[(,].*$/, '')).join(' ');
-    return ` ${typed.words.join(' ')} `.includes(` ${bare} `);
-  });
+  const whole = inIt.some((town) => ` ${fullText(typed.words)} `.includes(` ${bareTown(town)} `));
   return whole ? 'whole' : 'part';
 }
 
@@ -496,6 +508,43 @@ export function rankLakes<T>(
   );
   keep(guesses, left());
   return found.filter((f) => kept.has(f)).map((f) => f.hit);
+}
+
+/** The tiers of a lake whose whole name was typed, alone or with a place. */
+const WHOLE_NAMES: ReadonlySet<number> = new Set([
+  TIER.exact,
+  TIER.placedExact,
+  TIER.unplacedExact,
+  TIER.elsewhereExact,
+]);
+
+/** How a lake already found matches what was typed ({@link lakeMatcher}). */
+export interface LakeMatch {
+  /** How closely, the closest first. Equal for two lakes told apart only by standing and size. */
+  readonly closeness: number;
+  /** Its whole name was typed, alone or with a place. */
+  readonly whole: boolean;
+  /** It shares a word with what was typed, and which one isn't known. */
+  readonly guess: boolean;
+}
+
+/**
+ * How each lake of a page matches what was typed, for the list that lays the page out: the ranking's own
+ * reading of its names and its place, from what the page says of them.
+ */
+export function lakeMatcher(
+  term: string,
+): (lake: Where & { names: readonly string[] }) => LakeMatch {
+  const typed = readTyped(term);
+  return ({ names, ...where }) => {
+    const candidate = { ...where, names, hit: null };
+    const { tier, byCounty } = tierOf(candidate, typed);
+    return {
+      closeness: closenessOf(candidate, typed, tier) + (byCounty ? 0.01 : 0),
+      whole: WHOLE_NAMES.has(tier),
+      guess: tier === TIER.guess,
+    };
+  };
 }
 
 /**

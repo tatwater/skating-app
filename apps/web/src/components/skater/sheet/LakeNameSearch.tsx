@@ -3,15 +3,16 @@ import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-i
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
 import {
-  INACTIVE_LAKES_LABEL,
   type LakeHitWords,
-  lakeHitsByStanding,
+  type LatLng,
+  lakeHitSections,
   lakeHitWords,
   lakePlace,
+  nearestLakesFirst,
   waterBodyDisplayName,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/kit/input';
 import { SearchSpinner } from '@/components/kit/search-parts';
@@ -48,7 +49,9 @@ export interface PickedLake {
  * A lake's row says what the search plate's says, in the same words (`lakeHitWords`): where it is,
  * then how big, then what it is where there's room. A bay's says its lake and where that is. The
  * dormant lakes are a list of their own under the active ones, as on the plate (D575), with a label
- * that says what each row's badge said.
+ * that says what each row's badge said; but one whose whole name was typed is never under a lake that
+ * only shares a word with it, so Enter picks the lake that was typed (`lakeHitSections`). Beside other
+ * lakes in the post, those near them lead among names that match alike.
  *
  * What it finds is in the flow, under the field. From the second letter it holds the height of a full
  * list, so the card grows once and then stays put while the author types, however many match; and it
@@ -58,7 +61,14 @@ export interface PickedLake {
  * Before anything is typed it offers to look up the lake they're at. Only that press reads where they
  * are (`useLakeHere`), and the lake it finds is a row under it, to be picked like any other.
  */
-export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => void }) {
+export function LakeNameSearch({
+  onPick,
+  near = [],
+}: {
+  onPick: (picked: PickedLake) => void;
+  /** Where the post's other lakes are. */
+  near?: readonly LatLng[];
+}) {
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
   // The row the keyboard is on, by its lake and not its place in the list: the wider read puts more
@@ -107,13 +117,16 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     api.waterBodies.searchByName,
     open && all ? { query: term, limit: ALL_ROWS, towns: true } : 'skip',
   );
-  const first = (few ?? []).slice(0, MAX_ROWS);
-  // The rest go under the ones already up, which hold still while they're being read: the active
-  // ones under the active, the dormant under the dormant.
+  const inOrder = (found: typeof few) => nearestLakesFirst(found ?? [], term, near);
+  const first = inOrder(few).slice(0, MAX_ROWS);
+  // The rest go under the ones already up, which hold still while they're being read: each under the
+  // ones that match as it does.
   const up = new Set(first.map((hit) => hit._id));
-  const { hits: rows, inactiveFrom } = lakeHitsByStanding(
-    [...first, ...(many ?? []).filter((hit) => !up.has(hit._id))].slice(0, ALL_ROWS),
+  const sections = lakeHitSections(
+    [...first, ...inOrder(many).filter((hit) => !up.has(hit._id))].slice(0, ALL_ROWS),
+    term,
   );
+  const rows = sections.flatMap((section) => section.hits);
   const active = Math.max(
     rows.findIndex((hit) => hit._id === activeId),
     0,
@@ -211,33 +224,34 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
       {open ? (
         <div id={listId} data-slot="lake-name-results" className={RESULTS_HEIGHT}>
           {rows.length > 0 ? (
-            <>
-              {inactiveFrom > 0 ? (
-                <ul aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
-                  {rows.slice(0, inactiveFrom).map((hit, i) => row(hit, i))}
-                </ul>
-              ) : null}
-              {inactiveFrom < rows.length ? (
-                <>
-                  <p
-                    id={`${listId}-inactive`}
-                    data-slot="lake-name-inactive"
-                    className={cn(
-                      'm-0 px-(--space-2) pt-(--space-3) pb-(--space-1) text-assist font-medium text-fg3',
-                      inactiveFrom > 0 && 'border-0 border-t border-solid border-line',
-                    )}
-                  >
-                    {INACTIVE_LAKES_LABEL}
-                  </p>
+            sections.map(({ label, hits }, n) => {
+              const from = sections.slice(0, n).reduce((sum, above) => sum + above.hits.length, 0);
+              const labelId = `${listId}-${n}`;
+              return (
+                <Fragment key={label}>
+                  {label !== null ? (
+                    <p
+                      id={labelId}
+                      data-slot="lake-name-section"
+                      className={cn(
+                        'm-0 px-(--space-2) pt-(--space-3) pb-(--space-1) text-assist font-medium text-fg3',
+                        n > 0 && 'border-0 border-t border-solid border-line',
+                      )}
+                    >
+                      {label}
+                    </p>
+                  ) : null}
                   <ul
-                    aria-labelledby={`${listId}-inactive`}
+                    {...(label === null
+                      ? { 'aria-label': 'Lakes' }
+                      : { 'aria-labelledby': labelId })}
                     className="m-0 flex list-none flex-col p-0"
                   >
-                    {rows.slice(inactiveFrom).map((hit, i) => row(hit, inactiveFrom + i))}
+                    {hits.map((hit, i) => row(hit, from + i))}
                   </ul>
-                </>
-              ) : null}
-            </>
+                </Fragment>
+              );
+            })
           ) : few !== undefined && !typing ? (
             <p className="m-0 py-(--space-2_5) text-assist text-fg3">
               No lake by that name. Try another spelling, or drop a photo from the water.
