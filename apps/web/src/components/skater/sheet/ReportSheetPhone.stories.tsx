@@ -193,6 +193,8 @@ export const TopWithThreeLakes: Story = {
     const c = within(canvasElement);
     const plus = c.getByRole('button', { name: 'Another report' });
     await reachable(plus);
+    // The row holds one of them and a corner of the next, so the top says how many.
+    await expect(c.getByText('3 reports')).toBeVisible();
     const row = inside(slot('sheet-tabs'), '[role="tablist"]');
     await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
     const last = c.getByRole('tab', { name: /Goose Pond/ });

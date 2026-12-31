@@ -245,16 +245,23 @@ export function placesThatGo(report: SheetReport): string | null {
 
 const wrote = (post: PostSheet) => post.title.trim() !== '' || post.body.trim() !== '';
 
+/** Everything on this Report that comes along to another lake, as it's said back. */
+const comesAlong = (post: PostSheet, report: SheetReport): string[] => [
+  ...answersGiven(report),
+  ...only([
+    ['your GPS track', report.activityId !== undefined],
+    ['your words', wrote(post)],
+    ['your photos', [report.photos, report.keptPhotoIds, post.photos ?? []].flat().length > 0],
+  ]),
+];
+
+/** Is there anything here for *Change lake* to ask about? A lake picked and nothing else is not. */
+export const changeHasWords = (post: PostSheet, report: SheetReport): boolean =>
+  comesAlong(post, report).length > 0 || placesThatGo(report) !== null;
+
 /** What *Change lake* does to this Report, before it's done: what comes along, then what doesn't. */
 export function lakeChangeWords(post: PostSheet, report: SheetReport): string {
-  const comes = [
-    ...answersGiven(report),
-    ...only([
-      ['your GPS track', report.activityId !== undefined],
-      ['your words', wrote(post)],
-      ['your photos', [report.photos, report.keptPhotoIds, post.photos ?? []].flat().length > 0],
-    ]),
-  ];
+  const comes = comesAlong(post, report);
   const goes = placesThatGo(report);
   const lake = report.bodyName ?? 'that lake';
   if (comes.length === 0) return goes ?? 'There’s nothing on this report yet, so nothing goes.';
