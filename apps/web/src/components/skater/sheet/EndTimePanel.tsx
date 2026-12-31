@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 import { ClockInput } from './ClockInput';
 import { DayCalendar } from './DayCalendar';
 import { withoutGuess } from './endGuess';
-import { chipsAt, earliestEndOn, endOnDay, ladderOnDay, offeredEndChips } from './reportCalendar';
+import { earliestEndOn, endChips, endOnDay } from './reportCalendar';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
@@ -41,7 +41,7 @@ import { useArrivedAt } from './useArrivedAt';
  * **Started** and **How long** (optional; only the resolved start is stored) — every one of which
  * the timeline in the center column also sets by a drag (founder call 2026-09-23).
  *
- * Each time row is one line of quick chips (`offeredEndChips` / `startTimeChips` — few enough to
+ * Each time row is one line of quick chips (`endChips` / `startTimeChips` — few enough to
  * never wrap) plus *Another time*, a **time-only** input: the Day row owns the end's date, and a
  * start's date is inferred from its clock against the end (last night when the reading is later
  * than the end's). A value set off the chips — a ruler drag, a typed time — collapses the row to
@@ -101,9 +101,7 @@ export function EndTimePanel({
   // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open,
   // and *now* is. The ladder itself is cut from when they came to it, and doesn't move under the cursor.
   const now = Math.max(useMinuteNow(), arrivedAt);
-  const rowFrom = (ms: number) =>
-    endTimeRow({ openedAtMs: ms, nowMs: now, timeZone, sun: body?.sunAt(ms) ?? null });
-  const row = rowFrom(arrivedAt);
+  const sunAt = (ms: number) => body?.sunAt(ms) ?? null;
   const gps = chosen?.precision === 'gps';
   const [picking, setPicking] = useState(false);
 
@@ -113,7 +111,12 @@ export function EndTimePanel({
   // follows what it's guessed from (a photo added, a lake whose sun has set) until they answer. The
   // sheet's doing, not the author's: `defaulted` (so an extraction may step it down, D191) and quiet
   // (so an untouched sheet is not dirty the moment it opens).
-  const opened = rowFrom(sheet.openedAtMs);
+  const opened = endTimeRow({
+    openedAtMs: sheet.openedAtMs,
+    nowMs: now,
+    timeZone,
+    sun: sunAt(sheet.openedAtMs),
+  });
   const preMs = opened.preselected !== undefined ? opened.chips[opened.preselected]?.ms : undefined;
   const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
   // Nothing before there's a lake: photos may name it, and their day with it.
@@ -157,21 +160,29 @@ export function EndTimePanel({
     bringStart(wanted, { quiet: true });
   }, [mobile, untouched, wanted, chosenMs, dispatch, setReport, bringStart]);
 
+  // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
+  const openDay = dayStartOf(Math.min(arrivedAt, now), timeZone);
+  const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
+  const {
+    row,
+    chips: offered,
+    overTheDay,
+  } = endChips({
+    arrivedAt,
+    now,
+    dayStartMs: day,
+    timeZone,
+    sunAt,
+    coarsePointer: mobile,
+    chosenMs: chosen?.ms,
+  });
   const choose = (ms: number, precision = precisionForChoice(row, ms)) => {
     dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });
     bringStart(ms);
   };
-  // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
-  const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
-  const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
-  const offered = chipsAt(
-    ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone),
-    now,
-    chosen?.ms,
-  );
   // The sheet's own guess has a chip while it stands, though *now* has moved on from it. It takes the
   // earliest one's place, or in the evening the one between: the morning's is the only one that says it.
-  const makesRoom = offered.length - (row.overTheDay === undefined ? 1 : 2);
+  const makesRoom = offered.length - (overTheDay ? 2 : 1);
   const ladder =
     chosen !== undefined &&
     chip?.defaulted === true &&
@@ -270,7 +281,7 @@ export function EndTimePanel({
           </ValueLine>
         ) : (
           <div className="flex flex-col gap-(--space-2)">
-            {row.reason === 'after_dark' && chosen === undefined ? (
+            {row.reason === 'after_dark' && chosen === undefined && sheet.endDayMs === undefined ? (
               <p className="m-0 text-assist text-warn">
                 It's after dark — which day was it, and when did you come off?
               </p>

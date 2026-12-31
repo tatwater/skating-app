@@ -3,6 +3,7 @@ import {
   dayStartOf,
   emptySheet,
   endTimeRow,
+  endTimesOverTheDay,
   freshnessRefusal,
   LOCATE_GIVE_UP_MS,
   openPostSheet,
@@ -1035,11 +1036,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     return (
       <EndTimePanel
         report={report}
-        body={
-          sunset === undefined
-            ? null
-            : ({ sunAt: () => ({ sunriseMs: sunset - 9 * 3600_000, sunsetMs: sunset }) } as never)
-        }
+        body={sunset === undefined ? null : ({ sunAt: () => sunAround(sunset) } as never)}
         dispatch={dispatch}
         setReport={(u) => setReport(u)}
         gaps={new Set()}
@@ -1049,6 +1046,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       />
     );
   }
+  const sunAround = (sunset: number) => ({ sunriseMs: sunset - 9 * 3600_000, sunsetMs: sunset });
   let latest: SheetReport | undefined;
   let panelDispatch: ((action: Parameters<typeof sheetReducer>[1]) => void) | undefined;
 
@@ -1280,6 +1278,19 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       .filter((b) => /^\d{1,2}:\d{2} [AP]M$/.test(b.textContent ?? ''));
     expect(timeChips).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Another time' })).toBeInTheDocument();
+  });
+
+  it('under a finger, yesterday picked in the evening offers that day’s light, and no time of tonight’s', async () => {
+    coarsePointer();
+    const sunset = NOW - 3 * 3_600_000;
+    render(<Panel sunset={sunset} />);
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    const chips = screen
+      .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
+      .map((b) => b.textContent);
+    expect(chips).toHaveLength(3);
+    expect(chips).not.toContain(clockOf(NOW));
+    expect(chips).toEqual(endTimesOverTheDay(sunAround(sunset), NH).map((c) => clockOf(c.ms)));
   });
 
   it('on a desk, picking a day answers which day, and never when', async () => {

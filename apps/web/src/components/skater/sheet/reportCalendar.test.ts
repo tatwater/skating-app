@@ -19,6 +19,7 @@ import {
   dayIsLive,
   EDGE_GRACE_MS,
   earliestEndOn,
+  endChips,
   endOnDay,
   ladderOnDay,
   offeredEndChips,
@@ -367,6 +368,69 @@ describe('chipsAt — now keeps time', () => {
   it('leaves it the minute they gave while it is their answer, and calls it now no longer', () => {
     expect(chipsAt(chips, later, BOARD_NOW)).toEqual([{ ...chips[0], pinned: false }, chips[1]]);
     expect(chipsAt(chips, BOARD_NOW, BOARD_NOW)).toEqual(chips);
+  });
+});
+
+describe('endChips — another day’s times are that day’s', () => {
+  // 7:37 PM on the lake, the sun down since 4:36.
+  const evening = Date.UTC(2027, 0, 17, 0, 37);
+  const sunAt = (ms: number) => {
+    const day = dayStartOf(ms, NH);
+    return { sunriseMs: day + 7.3 * HOUR, sunsetMs: day + 16.6 * HOUR };
+  };
+  const ask = (dayStartMs: number, more: Partial<Parameters<typeof endChips>[0]> = {}) =>
+    endChips({
+      arrivedAt: evening,
+      now: evening,
+      dayStartMs,
+      timeZone: NH,
+      sunAt,
+      coarsePointer: true,
+      chosenMs: undefined,
+      ...more,
+    });
+  const hours = (chips: readonly { ms: number }[]) =>
+    chips.map((c) => zonedMinuteOfDay(c.ms, NH) / 60);
+  const today = dayStartOf(evening, NH);
+  const yesterday = today - 24 * HOUR;
+
+  it('has no time of this evening’s for yesterday, on a phone or off it', () => {
+    expect(hours(ask(today).chips)).toEqual([19 + 37 / 60, 16.5, 13.5, 10.5]);
+    for (const coarsePointer of [true, false]) {
+      const { chips } = ask(yesterday, { coarsePointer });
+      expect(hours(chips)).toEqual([16.5, 13.5, 10.5]);
+      expect(chips.every((c) => dayStartOf(c.ms, NH) === yesterday && !c.pinned)).toBe(true);
+    }
+  });
+
+  it('has yesterday’s own light in the morning too, before those hours have come today', () => {
+    const morning = today + 9 * HOUR;
+    const { chips } = ask(yesterday, { arrivedAt: morning, now: morning });
+    expect(hours(chips)).toEqual([16.5, 13.5, 10.5]);
+  });
+
+  it('offers no "now" on the day they opened it once it’s the next one, and one on that', () => {
+    const past = today + 24 * HOUR + 5 * MINUTE;
+    expect(ask(today, { now: past }).chips.some((c) => c.pinned)).toBe(false);
+    expect(ask(today + 24 * HOUR, { now: past }).chips[0]).toMatchObject({
+      ms: past,
+      pinned: true,
+    });
+  });
+
+  it('keeps the oldest day’s times that can still post, and fills in for the rest', () => {
+    // A week ago to the minute it was 11:52 AM, and the late morning is out of the week.
+    const { chips } = ask(dayStartOf(BOARD_NOW, NH) - 7 * 24 * HOUR, {
+      arrivedAt: BOARD_NOW,
+      now: BOARD_NOW,
+    });
+    expect(hours(chips)).toEqual([16.5, 13.5, 12.5]);
+  });
+
+  it('without a sun to go by, moves today’s half hours, and never the minute it is', () => {
+    const { chips, overTheDay } = ask(yesterday, { sunAt: () => null });
+    expect(overTheDay).toBe(false);
+    expect(hours(chips)).toEqual([19.5, 19, 18.5]);
   });
 });
 

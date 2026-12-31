@@ -1,7 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
   dayStartOf,
-  endTimeRow,
   isPassageMarker,
   type LatLng,
   reportEndMs,
@@ -33,7 +32,7 @@ import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPi
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
 import { placedSpots } from './placedSpots';
-import { chipsAt, ladderOnDay, offeredEndChips } from './reportCalendar';
+import { endChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import { useArrivedAt } from './useArrivedAt';
 import { useBayBehind } from './useBayBehind';
@@ -89,23 +88,20 @@ export function InstrumentPane({
   // The day they've said it was, before they say when: the ruler is that day's (`endDayMs`).
   const dayMs = endMs === undefined ? sheet.endDayMs : undefined;
   const sun = useMemo(() => body?.sunAt(endMs ?? dayMs ?? now) ?? null, [body, endMs, dayMs, now]);
-  // D192's ladder as the ruler's ticks — the When panel's chips are the same instants for a
-  // keyboard, so the ticks are the same `offeredEndChips` cut (founder, 2026-11-07).
+  // D192's ladder as the ruler's ticks: the When panel's chips, the same instants (founder, 2026-11-07).
   const mobile = useCoarsePointer();
   const ladder = useMemo(() => {
     if (gps) return [];
-    const row = endTimeRow({
-      openedAtMs: arrivedAt,
-      nowMs: now,
+    const { chips } = endChips({
+      arrivedAt,
+      now,
+      dayStartMs: dayStartOf(endMs ?? dayMs ?? arrivedAt, timeZone),
       timeZone,
-      sun: body?.sunAt(arrivedAt) ?? null,
+      sunAt: (ms) => body?.sunAt(ms) ?? null,
+      coarsePointer: mobile,
+      chosenMs: endMs,
     });
-    const offered = offeredEndChips(row, mobile);
-    const onDay =
-      dayMs === undefined
-        ? offered
-        : ladderOnDay(offered, dayStartOf(dayMs, timeZone), now, timeZone);
-    return chipsAt(onDay, now, endMs).map((c) => ({ ms: c.ms, pinned: c.pinned }));
+    return chips.map((c) => ({ ms: c.ms, pinned: c.pinned }));
   }, [gps, dayMs, endMs, arrivedAt, now, timeZone, body, mobile]);
   const model = useMemo(() => {
     const others = ordered.flatMap((r, i) => {
