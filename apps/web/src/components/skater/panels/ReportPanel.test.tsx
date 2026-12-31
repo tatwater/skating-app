@@ -164,7 +164,7 @@ describe('ReportPanel', () => {
       mayTakeBack: true,
     };
     fakes.queries.set('hazards:listForReport', [
-      { ...row, id: 'h1' },
+      { ...row, id: 'h1', words: 'We went around by the east shore.' },
       { ...row, id: 'h2', type: 'open_water', retired: true },
     ]);
     renderPanel();
@@ -178,7 +178,7 @@ describe('ReportPanel', () => {
       '/hazard/h1',
     );
     expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'Pressure ridgeThe Narrows · Reported today',
+      'Pressure ridgeThe Narrows · Reported todayWe went around by the east shore.',
       'Open water / leadThe Narrows · Reported today · Retired',
     ]);
   });

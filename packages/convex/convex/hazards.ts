@@ -1225,10 +1225,12 @@ export interface ReportHazard {
    * point, wherever the pin that draws it now sits.
    */
   wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
+  /** What its author wrote on it, whatever pin draws it now. None of one made from an answer: nobody wrote that. */
+  words?: string;
 }
 
 /** What a hazard is, where, how it was drawn and whether the map still has it: one row of any list of them. */
-export type ListedHazard = Omit<ReportHazard, 'mayTakeBack' | 'wentThrough'>;
+export type ListedHazard = Omit<ReportHazard, 'mayTakeBack' | 'wentThrough' | 'words'>;
 
 export async function listedHazard(
   ctx: QueryCtx,
@@ -1311,6 +1313,7 @@ async function reportHazards(
     listed.set(live._id, {
       ...(await listedHazard(ctx, live, near, now, pin)),
       ...(wentThrough !== undefined ? { wentThrough } : {}),
+      ...(pin.description && pin.fromSighting === undefined ? { words: pin.description } : {}),
       mayTakeBack:
         viewerId !== undefined &&
         live.createdByUserId === viewerId &&
