@@ -1328,7 +1328,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
-    expect(asked).toHaveTextContent(/keeps its number and loses the spot/);
+    expect(asked).toHaveTextContent(/keeps its number and loses the place/);
     fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
     const { fields } = getSheet()?.reports[0]?.sheet ?? {};
