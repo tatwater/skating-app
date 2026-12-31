@@ -458,9 +458,17 @@ export const HazardForm: Story = {
     const foot = () => slot('hazard-flow-foot');
     await expect(foot()).toHaveTextContent('Pick what you saw, then place it on the map.');
     onScreen(within(foot()).getByRole('button', { name: 'Post hazard' }));
-    // The lake's name, whole.
-    const name = within(slot('hazard-sheet-top')).getByText('Lake Winnipesaukee');
+    // The lake's name, whole, over the map and clear of its buttons' corner; a finger on it is on the map.
+    const name = within(slot('instrument-head')).getByRole('heading', {
+      name: 'Lake Winnipesaukee',
+    });
     await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    const { left, right, top, bottom } = name.getBoundingClientRect();
+    // A finger's button, 44 px, 10 px in from the edge.
+    await expect(right).toBeLessThanOrEqual(320 - 54);
+    await expect(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)).toBe(
+      body.getByRole('button', { name: 'The map' }),
+    );
 
     await tap(() => body.getByRole('button', { name: 'Pressure ridge' }));
     // Drawing: the question being answered is at the top of the strip, Done and Undo in the foot.

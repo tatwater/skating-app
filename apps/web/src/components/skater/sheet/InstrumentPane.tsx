@@ -14,7 +14,7 @@ import {
 import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useMemo, useState } from 'react';
-import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
+import { MapOverlay } from '@/components/skater/map/MapOverlay';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { updateSheet } from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
@@ -25,8 +25,10 @@ import { cn } from '@/lib/utils';
 import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
 import { guessedEndMs } from './endGuess';
+import { INSTRUMENT_BOX } from './InstrumentDock';
+import { HEAD_ROOM_PX, InstrumentHead, questionRoomPx } from './InstrumentHead';
 import { InstrumentMap } from './InstrumentMap';
-import { InstrumentOverlay } from './InstrumentOverlay';
+import { frameRing, InstrumentOverlay } from './InstrumentOverlay';
 import { type InstrumentInput, middleOf } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
@@ -43,8 +45,9 @@ import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
 import { WeatherBand } from './WeatherBand';
 
 /**
- * The left pane (5.1): the lake on its own map, the day's ruler under it, the weather you had under
- * that. In a sub-mode (where, put-in, placing a photo) the header becomes the question, the map takes
+ * The left pane (5.1): the lake on its own map, edge to edge with its name over it, the day's ruler under
+ * that, the weather you had under that. In a sub-mode (where, put-in, placing a photo) a bar with the
+ * question takes the name's place, the map takes
  * the click, and the ruler and weather step back; a sub-mode is left by a click (Done), never Esc —
  * Esc is the sheet's (one Esc per screen).
  */
@@ -208,6 +211,7 @@ export function InstrumentPane({
   };
 
   const name = report.bodyName ?? body?.name ?? 'This lake';
+  const silhouette = body?.silhouette ?? null;
   // The watch it came from, beside the lake, when the linked skate is one from a watch.
   const credit = useSkateCredit(report.activityId);
   const question =
@@ -229,6 +233,16 @@ export function InstrumentPane({
             ? { t: mode.label, s: 'Where it was reported' }
             : null;
 
+  const head = (
+    <InstrumentHead
+      name={name}
+      credit={credit}
+      place={<LakePlaceLine report={report} body={body} />}
+      question={question}
+      onDone={exit}
+    />
+  );
+
   return (
     <section
       data-slot="instrument"
@@ -240,35 +254,9 @@ export function InstrumentPane({
         inert && 'opacity-50',
       )}
     >
-      {question ? (
-        <div
-          data-slot="instrument-mode"
-          className="flex items-center gap-(--space-3) px-(--space-6) pt-(--space-4_5)"
-        >
-          <i aria-hidden className="size-2 bg-acc" />
-          <span className="text-kick leading-none font-semibold tracking-head text-fg uppercase">
-            {question.t}
-          </span>
-          <span className="text-assist text-fg2">{question.s}</span>
-          <button
-            type="button"
-            data-attr="instrument-mode-done"
-            onClick={exit}
-            className="ml-auto h-btn-xs cursor-pointer rounded-control border-0 bg-inv-bg px-(--space-3) text-kick font-semibold tracking-head text-inv-fg uppercase outline-none focus-visible:shadow-focus"
-          >
-            Done
-          </button>
-        </div>
-      ) : (
-        <InstrumentTitle name={name} credit={credit} />
-      )}
-      {/* Unseen while the map asks a question, and its room kept: the map mustn't change size then. */}
-      <LakePlaceLine
-        report={report}
-        body={body}
-        className={cn('min-h-4 px-(--space-6) pt-(--space-1_5)', question !== null && 'invisible')}
-      />
-      <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-60 flex-1">
+      <div className={cn('relative min-h-60 flex-1', INSTRUMENT_BOX)}>
+        {/* In the map once there is one, as a hazard's bar is: a wheel or a drag over it is the map's. */}
+        {glMap !== null && !held ? <MapOverlay map={glMap}>{head}</MapOverlay> : head}
         {body?.polygon ? (
           <InstrumentMap
             input={input}
@@ -277,6 +265,12 @@ export function InstrumentPane({
             aim={asking}
             suspended={held}
             keyDim={mode !== null}
+            headRoom={HEAD_ROOM_PX}
+            {...(mode?.kind === 'where' && glMap !== null && silhouette !== null
+              ? {
+                  onWholeLake: () => frameRing(glMap, silhouette, questionRoomPx) !== null,
+                }
+              : {})}
             label={`${name}, with your put-in and any photos you placed`}
             className="absolute inset-0"
           >
@@ -287,10 +281,13 @@ export function InstrumentPane({
               {...(body?.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
               marks={input}
               highlightPinId={highlightPinId}
+              headRoom={questionRoomPx}
             />
           </InstrumentMap>
         ) : (
-          <p className="m-0 pt-(--space-6) text-assist text-fg3">Drawing the lake…</p>
+          <p className="m-0 px-(--space-4) pt-(--space-20) text-assist text-fg3">
+            Drawing the lake…
+          </p>
         )}
         {mode === null ? (
           <AddTrack report={report} timeZone={timeZone} className={INSTRUMENT_ADD_TRACK} />
@@ -330,29 +327,5 @@ export function InstrumentPane({
         />
       </div>
     </section>
-  );
-}
-
-/**
- * The instrument's title: the lake, and for a skate from a watch the watch beside it after a
- * hairline, by its own name in its own case (the lake is set in caps; the device never is).
- */
-export function InstrumentTitle({ name, credit }: { name: string; credit: string | null }) {
-  return (
-    <div className="flex items-center gap-(--space-3_5) px-(--space-6) pt-(--space-4_5)">
-      <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
-        {name}
-      </h2>
-      {credit !== null ? (
-        <>
-          <i aria-hidden className="block h-4 w-px bg-line2" />
-          <DeviceCredit
-            credit={credit}
-            lead="none"
-            className="text-assist leading-none font-medium tracking-[0.02em] text-fg1"
-          />
-        </>
-      ) : null}
-    </div>
   );
 }
