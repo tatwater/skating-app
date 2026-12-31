@@ -1,7 +1,7 @@
 /**
  * Where the words on the day's ruler go (`Timeline`), so that none is set over another: pure, in pixels
- * along it. The skater's own times come first and are always there; the lake's sun gives way to them, by
- * moving a little off its tick or, with no room near it, by going; then the other reports' names; and
+ * along it. The sun has a line of its own, so its words stand over their ticks whatever the skater's times
+ * do; those are always there, on the line under it, with the other reports' names where there's room; and
  * the hours last, which are named as often as there's room for and not where *now* stands.
  */
 
@@ -16,7 +16,7 @@ const CARET_BOX = 11;
 export const WORD_GAP = 4;
 /** The room beside the ruler, on both sides, that words may hang into (its `mx-9`). */
 export const RULER_MARGIN = 36;
-/** Under this the sun and *now* have lines of their own: there isn't room for all of it on two. */
+/** Under this *now* has a line of its own too: there isn't room beside it for the hours. */
 export const NARROW_RULER = 520;
 /** How far a word may stand from what it names before it's better gone. */
 const REACH = 120;
@@ -192,11 +192,10 @@ export function rulerWords({
   );
   const now = fitWords(mark('now', Number.POSITIVE_INFINITY), room);
   const hours = namedHours(model.ticks, width);
-  const lines = narrow
-    ? [fitWords(sun, room), [...own, ...fitWords(others, room, own)], fitWords(hours, room), now]
-    : [
-        [...own, ...fitWords([...sun, ...others], room, own)],
-        [...now, ...fitWords(hours, room, now)],
-      ];
+  const lines = [
+    fitWords(sun, room),
+    [...own, ...fitWords(others, room, own)],
+    ...(narrow ? [fitWords(hours, room), now] : [[...now, ...fitWords(hours, room, now)]]),
+  ];
   return { narrow, shifts: new Map(lines.flat().map((p) => [p.id, p.shift])), lines };
 }

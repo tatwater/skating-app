@@ -659,6 +659,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             />
           ) : (
             <InstrumentPane
+              editing={editing}
               key={placed?.id ?? active.id}
               report={placed ?? active}
               ordered={ordered}

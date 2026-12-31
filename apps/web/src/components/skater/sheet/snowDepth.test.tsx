@@ -61,8 +61,8 @@ it('offers round depths in either units, and a pick reads round to everybody', (
   expect(chips()).toEqual(['~3 cm', '~5 cm', '~10 cm', '~15 cm', '~20 cm', '~30 cm']);
   fireEvent.click(screen.getByRole('button', { name: '~30 cm' }));
   const picked = { depthCm: depth() as number };
-  expect(describeSnow(picked, 'metric')).toBe('30 cm');
-  expect(describeSnow(picked, 'us')).toBe('12″');
+  expect(describeSnow(picked, 'metric')).toBe('~30 cm');
+  expect(describeSnow(picked, 'us')).toBe('~12″');
 });
 
 it('offers the same depths in inches', () => {

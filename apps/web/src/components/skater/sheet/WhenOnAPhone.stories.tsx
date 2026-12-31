@@ -22,7 +22,15 @@ const BODY = {
   timeZone: TZ,
 } as unknown as SheetBody;
 
-function Column({ above, below }: { above: string; below: string }) {
+function Column({
+  above,
+  below,
+  endMs = DAY + 13 * HOUR + 23 * 60_000,
+}: {
+  above: string;
+  below: string;
+  endMs?: number;
+}) {
   const [report, setReport] = useState<SheetReport>(() => {
     const post = openPostSheet('body', { waterBodyId: 'b0', bodyName: 'Lake' }, DAY, () => 'r0');
     const first = post.reports[0] as SheetReport;
@@ -30,7 +38,7 @@ function Column({ above, below }: { above: string; below: string }) {
       type: 'select',
       field: 'endTime',
       key: 'chosen',
-      value: { ms: DAY + 13 * HOUR + 23 * 60_000, precision: 'minute' },
+      value: { ms: endMs, precision: 'minute' },
     });
     return {
       ...first,
@@ -117,6 +125,33 @@ export const HowLongPartWayDown: StoryObj = pressing('60svh', '100svh', 300);
 /** At the sheet's end there's nothing under it to take up the difference. */
 export const HowLongAtTheEnd: StoryObj = pressing('80svh', '0px', 10_000);
 
+/** Times that take the most room there is: 12:30 PM and its neighbors, chosen or not. */
+const WIDEST = DAY + 13 * HOUR + 7 * 60_000;
+
+/** One line of times and *Another time* at every phone's width, with nothing past the edge. */
+export const TimesOnOneLine: StoryObj = {
+  render: () => <Column above="0px" below="0px" endMs={WIDEST} />,
+  play: async ({ canvasElement }) => {
+    for (const width of [360, 390, 412]) {
+      await phoneScreen(width, 844);
+      await drawn();
+      const lines = [...canvasElement.querySelectorAll('[data-slot="time-chips"]')];
+      await expect(lines).toHaveLength(2);
+      for (const line of lines) {
+        const chips = within(line as HTMLElement)
+          .getAllByRole('button')
+          .map((chip) => chip.getBoundingClientRect())
+          .filter((box) => box.width > 0);
+        await expect(chips.length).toBeGreaterThanOrEqual(width >= 390 ? 4 : 3);
+        await expect(new Set(chips.map((box) => Math.round(box.top))).size).toBe(1);
+        const edge = must(line.parentElement).getBoundingClientRect().right;
+        await expect(Math.max(...chips.map((box) => box.right))).toBeLessThanOrEqual(edge + 0.5);
+        await expect(within(line as HTMLElement).getByText('Another time')).toBeVisible();
+      }
+    }
+  },
+};
+
 /** A length typed: the start's row of times becomes the one time over it, and the box stays put. */
 export const TypingHowLong: StoryObj = {
   render: () => <Column above="60svh" below="100svh" />,
@@ -128,10 +163,6 @@ export const TypingHowLong: StoryObj = {
     c.getByRole('button', { name: 'How long' }).click();
     const box = await c.findByLabelText(/^How long you were/);
     await drawn();
-    const [height, scrolled] = [column().scrollHeight, column().scrollTop];
     await stays(box, () => fireEvent.change(box, { target: { value: '47' } }));
-    // It did get shorter over it, and the column took it up.
-    await expect(column().scrollHeight).toBeLessThan(height);
-    await expect(column().scrollTop).toBeLessThan(scrolled);
   },
 };

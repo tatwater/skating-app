@@ -34,15 +34,22 @@ import {
  * only under a finger — nobody brings their laptop to the lake, so on a desk "now" is not when
  * anyone got off — and at most `WHEN_CHIP_COUNT`, so the row never wraps.
  *
- * In the evening they are times across the day, all three of them (`overTheDay`), after the pinned minute
- * where there is one: "now" is seldom the answer by then, and mustn't take the morning's place.
+ * In the evening they are times across the day (`overTheDay`): all three of them, or after the pinned
+ * minute where there is one its first and its last. "Now" is seldom the answer by then, and mustn't take
+ * the morning's place.
  */
 export function offeredEndChips(
   { chips, overTheDay }: Pick<EndTimeRow, 'chips' | 'overTheDay'>,
   coarsePointer: boolean,
 ): EndTimeChip[] {
   const pinned = chips.filter((c) => c.pinned && coarsePointer);
-  if (overTheDay !== undefined) return [...pinned, ...overTheDay];
+  if (overTheDay !== undefined) {
+    const [first, ...rest] = overTheDay;
+    const last = rest.at(-1);
+    if (pinned.length === 0 || first === undefined || last === undefined)
+      return [...pinned, ...overTheDay].slice(0, WHEN_CHIP_COUNT);
+    return [...pinned, first, last];
+  }
   return [...pinned, ...chips.filter((c) => !c.pinned)].slice(0, WHEN_CHIP_COUNT);
 }
 
@@ -188,13 +195,14 @@ export function endOnDay(endMs: number, dayStartMs: number, timeZone: string): n
 /**
  * The ladder's chips moved to another day: the same clock readings on that date. Today it is the ladder
  * itself; on the oldest day the first half hours still inside the week stand in for the readings it has
- * passed, so there is always one to tap.
+ * passed, so there is always one to tap. An edit was posted in its time, and is held to no week.
  */
 export function ladderOnDay(
   chips: readonly EndTimeChip[],
   dayStartMs: number,
   nowMs: number,
   timeZone: string,
+  editing = false,
 ): EndTimeChip[] {
   const first = chips[0];
   if (first === undefined) return [];
@@ -203,7 +211,7 @@ export function ladderOnDay(
   const moved = chips.map((chip) =>
     zonedInstantOnDayOf(dayStartMs, zonedMinuteOfDay(chip.ms, timeZone), timeZone),
   );
-  const edge = earliestEndOn(dayStartMs, nowMs, timeZone);
+  const edge = editing ? null : earliestEndOn(dayStartMs, nowMs, timeZone);
   let times = moved;
   if (edge !== null) {
     const inside = moved.filter((ms) => ms >= edge + EDGE_GRACE_MS);
@@ -212,7 +220,7 @@ export function ladderOnDay(
     times = [...inside, ...more].sort((a, b) => b - a);
   }
   return times
-    .filter((ms) => ms <= nowMs && freshnessRefusal(ms, nowMs) === null)
+    .filter((ms) => ms <= nowMs && (editing || freshnessRefusal(ms, nowMs) === null))
     .map((ms) => ({ ms, precision: 'half_hour' as const, pinned: false }));
 }
 
@@ -225,6 +233,7 @@ export function endChips({
   sunAt,
   coarsePointer,
   chosenMs,
+  editing = false,
 }: {
   /** When they came to the sheet: today's times are cut from then, and hold still. */
   arrivedAt: number;
@@ -234,16 +243,19 @@ export function endChips({
   sunAt: (ms: number) => SunTimes | null;
   coarsePointer: boolean;
   chosenMs: number | undefined;
+  /** The times of a report that's up already, whose day may be any. */
+  editing?: boolean;
 }): { row: EndTimeRow; chips: EndTimeChip[]; overTheDay: boolean } {
   // A sheet left open past midnight: today isn't the day they came to it on.
   const from = dayDelta(arrivedAt, now, timeZone) === 0 ? arrivedAt : now;
   const row = endTimeRow({ openedAtMs: from, nowMs: now, timeZone, sun: sunAt(from) });
   const opening = offeredEndChips(row, coarsePointer);
-  // Just past midnight today's row still has last night's half hours, and picking one is no reason to
-  // take the others away.
-  const ofTheRow = opening.some((c) => !c.pinned && c.ms === chosenMs);
-  if (ofTheRow || dayDelta(now, dayStartMs, timeZone) === 0) {
-    const chips = chipsAt(opening, now, chosenMs);
+  if (dayDelta(now, dayStartMs, timeZone) === 0) {
+    // Just past midnight the row has last night's half hours, and they aren't today's: they're a press
+    // on yesterday away.
+    const chips = chipsAt(opening, now, chosenMs).filter(
+      (c) => dayDelta(c.ms, dayStartMs, timeZone) === 0,
+    );
     return { row, chips, overTheDay: row.overTheDay !== undefined };
   }
   // A day that's over has its own light to go by. What time it is now says nothing about it.
@@ -251,7 +263,7 @@ export function endChips({
   const own = sun === null ? offeredEndChips(row, false) : endTimesOverTheDay(sun, timeZone);
   return {
     row,
-    chips: ladderOnDay(own, dayStartMs, now, timeZone),
+    chips: ladderOnDay(own, dayStartMs, now, timeZone, editing),
     overTheDay: sun !== null,
   };
 }

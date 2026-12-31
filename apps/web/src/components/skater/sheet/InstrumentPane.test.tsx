@@ -268,6 +268,41 @@ describe('InstrumentPane (5.1)', () => {
     vi.useRealTimers();
   });
 
+  it('an end moved on the ruler takes along a length they gave, and leaves a start they gave', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: BOARD_NOW_NH });
+    const HOUR = 3_600_000;
+    const end = BOARD_NOW_NH - 3 * HOUR;
+    const value = { ms: end, precision: 'minute' as const };
+    const start = { startMs: end - HOUR, ms: HOUR };
+    const post = openSheet();
+    const withStart = (action: Parameters<typeof sheetReducer>[1]) =>
+      setSheet({
+        ...post,
+        reports: post.reports.map((r) => ({
+          ...r,
+          sheet: [
+            { type: 'select' as const, field: 'endTime' as const, key: 'chosen', value },
+            action,
+          ].reduce(sheetReducer, r.sheet),
+        })),
+      });
+    const times = () => {
+      const sheet = getSheet()?.reports[0]?.sheet as ReportSheetState;
+      return [sheet.scalars.skateStartTime, selectedValues(sheet, 'endTime')[0]?.ms];
+    };
+    withStart({ type: 'giveLength', ...start });
+    renderPane();
+    const step = () =>
+      fireEvent.keyDown(screen.getByRole('slider', { name: 'End time' }), { key: 'PageDown' });
+    step();
+    const back = end - 15 * 60_000;
+    expect(times()).toEqual([back - HOUR, back]);
+    act(() => withStart({ type: 'setScalar', key: 'skateStartTime', value: end - HOUR }));
+    step();
+    expect(times()).toEqual([end - HOUR, back]);
+    vi.useRealTimers();
+  });
+
   it('keeps the ruler’s NOW at the time it is', () => {
     vi.useFakeTimers({ now: BOARD_NOW_NH });
     const said = () => screen.getByText(/^NOW /).textContent;

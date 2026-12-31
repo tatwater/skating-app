@@ -189,6 +189,11 @@ describe('timelineCaretBounds', () => {
       max: local(16, 11),
     });
     expect(timelineCaretBounds(model, 'end')).toEqual({ min: local(14, 6), max: local(18, 40) });
+    // A start that goes along with the end is no bound of it.
+    expect(timelineCaretBounds(model, 'end', true)).toEqual({
+      min: model.fromMs,
+      max: local(18, 40),
+    });
   });
 
   it('falls back to the ruler’s ends where there is no start, and no now on the ruler', () => {
