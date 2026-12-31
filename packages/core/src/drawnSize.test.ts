@@ -1,8 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { drawnExtent, pathMeters, widestMeters } from './drawnSize';
+import { drawnExtent, drawnShore, pathMeters, widestMeters } from './drawnSize';
 import { haversineMeters, type LatLng } from './geometry';
+import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
+import { deriveShoreBand } from './shoreBand';
 
 const at = (east: number, north: number): LatLng => ({
   lat: 43.6 + north / 111_320,
@@ -78,6 +80,90 @@ describe('how big a drawing is', () => {
       drawnExtent({
         geometryKind: 'point_radius',
         geometry: { type: 'Point', coordinates: [-72, 43] },
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe('an area drawn as a stretch of shore', () => {
+  const area = (corners: readonly LatLng[]) => ({
+    geometryKind: 'polygon' as const,
+    geometry: {
+      type: 'Polygon' as const,
+      coordinates: [[...corners, corners[0] as LatLng].map((p) => [p.lng, p.lat])],
+    },
+  });
+  /** A lake with bays and points, `radius` meters out. */
+  const lakeOf = (radius: number, rough: number, seed: number, corners: number) =>
+    area(
+      Array.from({ length: corners }, (_, i) => {
+        const a = (2 * Math.PI * i) / corners;
+        const r = radius * (1 + rough * (Math.sin(3 * a + seed) + Math.sin(11 * a + 2 * seed) / 2));
+        return at(r * Math.cos(a), r * Math.sin(a));
+      }),
+    ).geometry;
+
+  it('says how much shore, and how far out', () => {
+    const lake = area([at(0, 0), at(2000, 0), at(2000, 1500), at(0, 1500)]).geometry;
+    const drawn = deriveShoreBand(lake, at(500, 0), at(768, 0), { halfWidthMeters: 25 });
+    if (!drawn.ok) throw new Error('a straight shore makes a band');
+    const shore = drawnShore(area(drawn.band.vertices));
+    expect(shore?.outMeters).toBe(25);
+    expect(shore?.alongMeters).toBeCloseTo(268, 0);
+  });
+
+  it('never says another depth than it was drawn with, nor far off the shore it follows (property)', () => {
+    let known = 0;
+    let asked = 0;
+    fc.assert(
+      fc.property(
+        fc.record({
+          radius: fc.integer({ min: 400, max: 4000 }),
+          rough: fc.double({ min: 0, max: 0.1, noNaN: true }),
+          seed: fc.double({ min: 0, max: 6, noNaN: true }),
+          corners: fc.integer({ min: 20, max: 400 }),
+          from: fc.nat(1000),
+          on: fc.integer({ min: 1, max: 8 }),
+          halfWidthMeters: fc.constantFrom(...HAZARD_BUFFER_STEPS_M),
+        }),
+        ({ radius, rough, seed, corners, from, on, halfWidthMeters }) => {
+          const lake = lakeOf(radius, rough, seed, corners);
+          const [a, b] = [from, from + on].map((i) => {
+            const [lng = 0, lat = 0] = lake.coordinates[0]?.[i % corners] ?? [];
+            return { lng, lat };
+          }) as [LatLng, LatLng];
+          const drawn = deriveShoreBand(lake, a, b, { halfWidthMeters });
+          fc.pre(drawn.ok && drawn.band.arcLengthMeters > halfWidthMeters);
+          if (!drawn.ok) return;
+          asked++;
+          const shore = drawnShore(area(drawn.band.vertices));
+          // One neither end of which could be cut square is an area, as it was.
+          if (shore === undefined) return;
+          known++;
+          expect(shore.outMeters).toBe(halfWidthMeters);
+          const share = shore.alongMeters / drawn.band.arcLengthMeters;
+          expect(share).toBeGreaterThan(0.6);
+          expect(share).toBeLessThan(1.6);
+        },
+      ),
+      { numRuns: 300 },
+    );
+    expect(known / asked).toBeGreaterThan(0.6);
+  });
+
+  it('is no word for an area drawn by hand, or for anything else', () => {
+    // As wide as a band can be, and nowhere near as long: a plain square of ice.
+    const by = (w: number, h: number) => drawnShore(area([at(0, 0), at(w, 0), at(w, h), at(0, h)]));
+    expect(by(300, 90)).toBeUndefined();
+    expect(by(300, 200)).toBeUndefined();
+    // One side as long as a band is wide, and the rest of it wider.
+    expect(drawnShore(area([at(0, 0), at(300, 0), at(340, 50), at(0, 180)]))).toBeUndefined();
+    const nothing = { type: 'Polygon' as const, coordinates: [[]] };
+    expect(drawnShore({ geometryKind: 'polygon', geometry: nothing })).toBeUndefined();
+    expect(
+      drawnShore({
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [0, 0] },
       }),
     ).toBeUndefined();
   });

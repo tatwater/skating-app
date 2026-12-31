@@ -457,8 +457,8 @@ describe('mayBeSameHazard — whether to ask, never whether it is', () => {
 });
 
 describe('describeSightings', () => {
-  const at = (type: 'open' | 'unsafe', sector: 'N' | 'S') => ({ type, where: { sector } });
-  const seen = [at('open', 'N'), at('unsafe', 'S')];
+  const at = (type: 'open' | 'frozen', sector: 'N' | 'S') => ({ type, where: { sector } });
+  const seen = [at('open', 'N'), at('frozen', 'S')];
   const plain = describeSightings({ sightings: seen });
 
   it('says each once, where it was', () => {

@@ -75,6 +75,28 @@ describe('a report’s hazards', () => {
     expect((await listed(author, reportId)).map((h) => h.mayTakeBack)).toEqual([true, true]);
   });
 
+  test('say how much shore one follows and how far out, for one drawn as a stretch of it', async () => {
+    const { lake, author, reader } = await world();
+    const [east, north] = [268 / 111_320, 50 / 111_320];
+    const corners = [
+      [0.5, 0.5],
+      [0.5 + east, 0.5],
+      [0.5 + east, 0.5 + north],
+      [0.5, 0.5 + north],
+      [0.5, 0.5],
+    ];
+    const band = pinArgs({
+      geometryKind: 'polygon',
+      geometry: { type: 'Polygon', coordinates: [corners] },
+      radiusMeters: undefined,
+    });
+    const reportId = await post(author, lake, { ...PLAIN, hazards: [band, pinArgs({}, 900)] });
+    const [stretch, spot] = await listed(reader, reportId);
+    expect(stretch?.shore).toEqual({ alongMeters: expect.any(Number), outMeters: 25 });
+    expect(stretch?.shore?.alongMeters).toBeCloseTo(268, -1);
+    expect(spot).not.toHaveProperty('shore');
+  });
+
   test('are kept from anyone who can’t read the report, and a mistyped link is none', async () => {
     const { t, lake, author, reader } = await world();
     const reportId = await post(author, lake, { ...PLAIN, hazards: [pinArgs()] });

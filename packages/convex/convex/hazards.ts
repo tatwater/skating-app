@@ -26,8 +26,10 @@ import {
   clusterDuplicates,
   confirmThresholdFor,
   crossedName,
+  type DrawnShore,
   type deriveHazardFreshness,
   drawnExtent,
+  drawnShore,
   FUTURE_HAZARD_MESSAGE,
   FUTURE_SIGHTING_MESSAGE,
   freshnessRefusal,
@@ -1200,6 +1202,8 @@ export interface ReportHazard {
   coord: { lat: number; lng: number };
   geometryKind: Doc<'hazards'>['geometryKind'];
   extentMeters?: number;
+  /** How much shore it follows and how far out it reaches, for one drawn as a stretch of it. */
+  shore?: DrawnShore;
   /** When this report's own author saw it, whatever pin draws it now, and when it was posted. */
   firstReportedAt: number;
   createdAt: number;
@@ -1235,7 +1239,8 @@ export async function listedHazard(
   seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt'> = live,
 ): Promise<ListedHazard> {
   const placeLine = placeLineOf(live, near);
-  const extentMeters = drawnExtent(drawnShapeOf(live));
+  const drawn = drawnShapeOf(live);
+  const [extentMeters, shore] = [drawnExtent(drawn), drawnShore(drawn)];
   return {
     id: live._id,
     type: live.type,
@@ -1243,6 +1248,7 @@ export async function listedHazard(
     coord: centerOf(live),
     geometryKind: live.geometryKind,
     ...(extentMeters !== undefined ? { extentMeters } : {}),
+    ...(shore !== undefined ? { shore } : {}),
     firstReportedAt: seen.firstReportedAt,
     createdAt: seen.createdAt,
     retired: live.status === 'archived',

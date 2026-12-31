@@ -97,6 +97,29 @@ describe('tellHazardsApart', () => {
     expect(drawnWords('polygon', undefined)).toBe('An area');
   });
 
+  it('says a stretch of shore by how much of it and how far out, never how far it is across', () => {
+    const shore = { alongMeters: 268, outMeters: 25 };
+    const told = (units: 'us' | 'metric', type: 'thin_ice' | 'ridge_crossing' = 'thin_ice') =>
+      tellHazardsApart(
+        [{ id: 'a', type, geometryKind: 'polygon', extentMeters: 276, shore }],
+        {},
+        units,
+      ).get('a')?.drawn;
+    expect(told('us')).toBe('A stretch of shore about 880 ft long, reaching about 80 ft out');
+    expect(told('metric')).toBe('A stretch of shore about 270 m long, reaching about 25 m out');
+    expect(told('us', 'ridge_crossing')).toBe('An area');
+    // The same off the drawing itself, where that's what a list has.
+    const [east, north] = [268, 50];
+    const ring = [at(0, 0), at(east, 0), at(east, north), at(0, north), at(0, 0)];
+    const shape = {
+      geometryKind: 'polygon' as const,
+      geometry: { type: 'Polygon' as const, coordinates: [ring.map((p) => [p.lng, p.lat])] },
+    };
+    expect(tellHazardsApart([{ id: 'a', type: 'thin_ice', shape }]).get('a')?.drawn).toMatch(
+      /^A stretch of shore about 8[78]\d ft long, reaching about 80 ft out$/,
+    );
+  });
+
   it('no two of a kind are ever called the same (property)', () => {
     fc.assert(
       fc.property(

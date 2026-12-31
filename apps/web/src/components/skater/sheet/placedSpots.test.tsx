@@ -17,12 +17,12 @@ it('names a placed thickness in the reader’s units, and leaves out what has no
 });
 
 it('leaves out a sighting whose hazard has been moved since: the map has that where it is', () => {
-  const seen = (type: 'open' | 'unsafe') =>
+  const seen = (type: 'open' | 'frozen') =>
     ({
       type,
       where: { point: { coord: { lat: 43.6, lng: -72.1 }, radiusMeters: 75 } },
     }) as const;
-  const sheet = [seen('open'), seen('unsafe')]
+  const sheet = [seen('open'), seen('frozen')]
     .map((value) => ({ type: 'select', field: 'sightings', key: value.type, value }) as const)
     .reduce(sheetReducer, emptySheet(0));
   const moved = new Set([sheetSightingKey(seen('open'))]);

@@ -665,8 +665,9 @@ export const HazardsOnTheMap: Story = {
                   type: 'thin_ice',
                   placeLine: 'North Cove',
                   coord: { lat: 43.63, lng: -72.15 },
-                  geometryKind: 'point_radius',
-                  extentMeters: 12,
+                  geometryKind: 'polygon',
+                  extentMeters: 276,
+                  shore: { alongMeters: 268, outMeters: 25 },
                   firstReportedAt: NOW,
                   createdAt: NOW,
                   retired: false,
@@ -705,6 +706,10 @@ export const HazardsOnTheMap: Story = {
       );
       // The one moved since is said where it is, and that it was moved.
       await expect(within(list).getByText('Moved by you, 2 hours ago')).toBeVisible();
+      // One along the shore is said by how much of it and how far out.
+      await expect(list).toHaveTextContent(
+        'A stretch of shore about 880 ft long, reaching about 80 ft out',
+      );
       await expect(list).toHaveTextContent('by Shaker Bridge, the south one · Reported today');
       // The one that's somebody else's now has no way back.
       const back = within(list).getAllByRole('button', { name: /^Take it back/ });
