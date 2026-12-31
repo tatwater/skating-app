@@ -120,14 +120,18 @@ describe('tellHazardsApart', () => {
     });
     const shape = { geometryKind: 'polygon' as const, geometry: box(-25, 25) };
     const drawn = (clippedFootprint?: ReturnType<typeof box>) =>
-      tellHazardsApart([{ id: 'a', type: 'thin_ice', shape: { ...shape, clippedFootprint } }]).get(
-        'a',
-      )?.drawn;
+      tellHazardsApart([{ id: 'a', type: 'thin_ice', shape, clippedFootprint }]).get('a')?.drawn;
     expect(drawn(box(0, 25))).toMatch(
       /^A stretch of shore about 8[78]\d ft long, reaching about 80 ft out$/,
     );
     // All of it out on the lake: a lead that shape, and no word of a shore to somebody looking for it.
     expect(drawn()).toMatch(/^An area about \d+ ft across$/);
+    // Whatever else was stored there is no outline to go by.
+    expect(
+      tellHazardsApart([
+        { id: 'a', type: 'thin_ice', shape, clippedFootprint: { type: 'Point' } },
+      ]).get('a')?.drawn,
+    ).toMatch(/^An area about/);
   });
 
   it('no two of a kind are ever called the same (property)', () => {
