@@ -462,12 +462,7 @@ export function HazardFlow({
         {...(container !== undefined ? { container } : {})}
         undoable={drawing.undoable}
         redoable={drawing.redoable}
-        onChooseType={(type) => {
-          // The steps back are the drawing's as this type: a ridge never steps back into the shape of a
-          // shoreline.
-          drawing.forget();
-          apply((d) => chooseType(d, type));
-        }}
+        onChooseType={(type) => apply((d) => chooseType(d, type, polygon))}
         onClearType={() => apply(clearType)}
         onChooseDrawKind={(kind) => draw((d) => chooseDrawKind(d, kind))}
         onStopPlacing={() => draw(stopPlacing)}

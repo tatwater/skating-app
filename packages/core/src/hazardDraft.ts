@@ -143,28 +143,32 @@ export function switchDraftKind(
   return { geometryKind: kind, vertices, bufferMeters };
 }
 
+/** The size a type is drawn at until somebody says: a circle's radius, or how far to either side. */
+const typeSize = (kind: HazardAuthorableKind, type: HazardType): number =>
+  kind === 'point_radius' ? HAZARD_DEFAULT_RADIUS_M[type] : HAZARD_DEFAULT_BUFFER_M[type];
+
 /**
- * Re-type an in-progress draft: keep the placement, adopt the new type's default size.
+ * Re-type an in-progress draft: what's drawn is kept, whatever it's drawn as.
  *
- * **A polygon survives a re-type**, where a line does not. Re-typing means "I picked the wrong type",
- * and dragging the primitive back to the new type's default is the right call for the two that cost a
- * tap or two to redo. A polygon costs neither: no type defaults to one, so reaching it took a
- * deliberate opt-in plus at least three placements, and a type picker that silently destroyed that
- * would punish the only primitive a skater has to go out of their way to use.
+ * Picking another kind says *what* it is and nothing of *where*. Every kind can be drawn every way, so
+ * there's no shape a new one can't have, and one turned back into the kind's usual shape threw away the
+ * line somebody had traced. The size follows the new kind only while nobody has set it: `from` is the kind
+ * it was drawn as, and a size that isn't that one's own was somebody's answer. (A stretch of shore has none
+ * of its own to swap.)
+ *
+ * One tap isn't a drawing yet, unless it's a spot: it's carried on with as the new kind is usually drawn.
  */
-export function retypeDraft(draft: HazardDraft, type: HazardType): HazardDraft {
-  if (draft.geometryKind === 'polygon') {
-    return { ...draft, bufferMeters: HAZARD_DEFAULT_BUFFER_M[type] };
-  }
-  const kind: HazardAuthorableKind =
-    HAZARD_DEFAULT_GEOMETRY_KIND[type] === 'line' ? 'line' : 'point_radius';
-  // `switchDraftKind` handles the size swap when the primitive changes; when it doesn't, the size
-  // still has to follow the new type (a drilled hole and a thaw-rotten zone are 5 m vs 60 m).
-  const switched = switchDraftKind(draft, kind, type);
-  if (switched !== draft) return switched;
-  return draft.geometryKind === 'line'
-    ? { ...draft, bufferMeters: HAZARD_DEFAULT_BUFFER_M[type] }
-    : { ...draft, radiusMeters: HAZARD_DEFAULT_RADIUS_M[type] };
+export function retypeDraft(draft: HazardDraft, type: HazardType, from?: HazardType): HazardDraft {
+  const count = draftPlacementCount(draft);
+  if (count === 0) return draftForType(type);
+  if (draft.geometryKind !== 'point_radius' && count === 1)
+    return switchDraftKind(draft, draftForType(type).geometryKind, type);
+  const was = draft.geometryKind === 'point_radius' ? draft.radiusMeters : draft.bufferMeters;
+  if (was <= 0 || (from !== undefined && was !== typeSize(draft.geometryKind, from))) return draft;
+  const size = typeSize(draft.geometryKind, type);
+  return draft.geometryKind === 'point_radius'
+    ? { ...draft, radiusMeters: size }
+    : { ...draft, bufferMeters: size };
 }
 
 /**

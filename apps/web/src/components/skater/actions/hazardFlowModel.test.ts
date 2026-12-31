@@ -1,10 +1,12 @@
 import {
   deriveShoreBand,
+  HAZARD_DEFAULT_RADIUS_M,
   HAZARD_TYPES,
   type HazardShape,
   type HazardType,
   haversineMeters,
   type LatLng,
+  offersShoreBand,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
   sameDrawing,
 } from '@skating/core';
@@ -94,17 +96,77 @@ describe('choosing what you saw (3.1)', () => {
     expect(retyped.step).toBe('details');
   });
 
-  it('a retype after a shore band starts over (a ridge never takes the shoreline’s shape)', () => {
-    const banded = applyMapClick(
+  const banded = () =>
+    applyMapClick(
       applyMapClick(chooseDrawKind(chooseType(base, 'thin_ice'), 'shore'), LAKE[0] as LatLng, POLY),
       LAKE[3] as LatLng,
       POLY,
     );
-    expect(banded.shore?.arcLengthMeters).toBeGreaterThan(0);
-    const retyped = chooseType(banded, 'pressure_ridge');
-    expect(retyped.shore).toBeNull();
-    expect(retyped.drawKind).toBe('line');
-    expect(retyped.placing).toBe(true);
+
+  it('a stretch of shore is kept by every kind, and is one again to a kind drawn along it', () => {
+    const stretch = resize(banded(), 1, POLY);
+    expect(stretch.shore).toMatchObject({ halfWidthMeters: 40, refusal: null });
+    for (const type of HAZARD_TYPES) {
+      const other = chooseType(clearType(stretch), type, POLY);
+      expect(shapeOf(other), type).toEqual(shapeOf(stretch));
+      expect(other.placing, type).toBe(false);
+      expect(other.step, type).toBe('details');
+      expect(other.drawKind, type).toBe(offersShoreBand(type) ? 'shore' : 'area');
+      const back = chooseType(clearType(other), 'thin_ice', POLY);
+      expect(shapeOf(back), type).toEqual(shapeOf(stretch));
+      expect(back.drawKind, type).toBe('shore');
+      expect(back.shore, type).toMatchObject({ halfWidthMeters: 40, theOtherWay: false });
+    }
+  });
+
+  it('a stretch half picked is carried on with, or starts as the new kind is drawn', () => {
+    const one = applyMapClick(
+      chooseDrawKind(chooseType(base, 'thin_ice'), 'shore'),
+      LAKE[0] as LatLng,
+      POLY,
+    );
+    const water = chooseType(clearType(one), 'open_water', POLY);
+    expect(water).toMatchObject({ drawKind: 'shore', placing: true });
+    expect(water.shore?.taps).toHaveLength(1);
+    const ridge = chooseType(clearType(one), 'pressure_ridge', POLY);
+    expect(ridge).toMatchObject({ drawKind: 'line', placing: true, shore: null });
+  });
+
+  it('whatever is drawn is kept by every kind for every other', () => {
+    const [a, b, c] = [at(43.625, -72.155), at(43.635, -72.15), at(43.625, -72.145)];
+    const shapes: Record<string, (type: HazardType) => HazardDraft> = {
+      spot: (type) => applyMapClick(chooseDrawKind(chooseType(base, type), 'spot'), a, POLY),
+      line: (type) =>
+        stopPlacing(tapped(chooseDrawKind(chooseType(base, type), 'line'), [a, b, c])),
+      area: (type) =>
+        stopPlacing(tapped(chooseDrawKind(chooseType(base, type), 'area'), [a, b, c])),
+    };
+    for (const [kind, drawn] of Object.entries(shapes))
+      for (const from of HAZARD_TYPES)
+        for (const to of HAZARD_TYPES) {
+          const draft = drawn(from);
+          const kept = chooseType(clearType(draft), to, POLY);
+          expect(kept.drawKind, `${kind}: ${from} to ${to}`).toBe(kind);
+          expect(drawnPoints(kept), `${kind}: ${from} to ${to}`).toEqual(drawnPoints(draft));
+          expect(kept.placing, `${kind}: ${from} to ${to}`).toBe(false);
+        }
+  });
+
+  it('an area half drawn goes on being drawn, and a size somebody set is theirs', () => {
+    const open = tapped(chooseDrawKind(chooseType(base, 'thin_ice'), 'area'), [
+      at(43.625, -72.155),
+      at(43.635, -72.15),
+    ]);
+    const on = chooseType(clearType(stopPlacing(open)), 'overflow_slush', POLY);
+    expect(on).toMatchObject({ drawKind: 'area', ringOpen: true, placing: true });
+    const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.63, -72.15), POLY);
+    const sizeOf = (d: HazardDraft) =>
+      d.shape?.geometryKind === 'point_radius' ? d.shape.radiusMeters : null;
+    expect(sizeOf(chooseType(clearType(spot), 'drilled_hole'))).toBe(
+      HAZARD_DEFAULT_RADIUS_M.drilled_hole,
+    );
+    const bigger = resize(spot, 1, POLY);
+    expect(sizeOf(chooseType(clearType(bigger), 'drilled_hole'))).toBe(sizeOf(bigger));
   });
 
   it('the × goes back to every type and stops listening, keeping the shape', () => {

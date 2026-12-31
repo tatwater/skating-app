@@ -277,13 +277,25 @@ describe('retypeDraft', () => {
     });
   });
 
-  it('converts the primitive when the new type is linear', () => {
+  it('a spot stays a spot when the new type is usually a line', () => {
     const draft = applyDraftMapClick(draftForType('open_water'), A);
     expect(retypeDraft(draft, 'pressure_ridge')).toEqual({
-      geometryKind: 'line',
-      vertices: [A],
-      bufferMeters: HAZARD_DEFAULT_BUFFER_M.pressure_ridge,
+      geometryKind: 'point_radius',
+      coord: A,
+      radiusMeters: HAZARD_DEFAULT_RADIUS_M.pressure_ridge,
     });
+  });
+
+  it('one tap of a line is carried on with as the new type is drawn', () => {
+    const draft = applyDraftMapClick(draftForType('pressure_ridge'), A);
+    expect(retypeDraft(draft, 'drilled_hole')).toEqual({
+      geometryKind: 'point_radius',
+      coord: A,
+      radiusMeters: HAZARD_DEFAULT_RADIUS_M.drilled_hole,
+    });
+    expect(retypeDraft(draftForType('pressure_ridge'), 'thin_ice')).toEqual(
+      draftForType('thin_ice'),
+    );
   });
 
   it('changes the buffer when re-typing between two linear types', () => {
@@ -296,19 +308,29 @@ describe('retypeDraft', () => {
     });
   });
 
-  it('leaves the draft at the new type’s default primitive and size for any type pair', () => {
+  it('keeps every shape for every pair of types, and a size somebody set (property)', () => {
+    const drawn = fc.constantFrom<HazardDraft>(
+      { geometryKind: 'point_radius', coord: A, radiusMeters: 0 },
+      { geometryKind: 'line', vertices: [A, B], bufferMeters: 0 },
+      { geometryKind: 'polygon', vertices: [A, B, { lat: A.lat, lng: B.lng }], bufferMeters: 0 },
+    );
+    const sized = (draft: HazardDraft, size: number): HazardDraft =>
+      draft.geometryKind === 'point_radius'
+        ? { ...draft, radiusMeters: size }
+        : { ...draft, bufferMeters: size };
+    const usual = (draft: HazardDraft, type: HazardType) =>
+      (draft.geometryKind === 'point_radius' ? HAZARD_DEFAULT_RADIUS_M : HAZARD_DEFAULT_BUFFER_M)[
+        type
+      ];
     fc.assert(
-      fc.property(arbType, arbType, (from, to) => {
-        const retyped = retypeDraft(applyDraftMapClick(draftForType(from), A), to);
-        expect(retyped.geometryKind).toBe(
-          HAZARD_DEFAULT_GEOMETRY_KIND[to] === 'line' ? 'line' : 'point_radius',
-        );
-        expect(
-          retyped.geometryKind === 'point_radius' ? retyped.radiusMeters : retyped.bufferMeters,
-        ).toBe(
-          retyped.geometryKind === 'point_radius'
-            ? HAZARD_DEFAULT_RADIUS_M[to]
-            : HAZARD_DEFAULT_BUFFER_M[to],
+      fc.property(drawn, arbType, arbType, fc.boolean(), (shape, from, to, tuned) => {
+        const own = usual(shape, from);
+        const draft = sized(shape, tuned ? own + 1 : own);
+        const kept = retypeDraft(draft, to, from);
+        expect(kept).toEqual(tuned ? draft : sized(shape, usual(shape, to)));
+        // And back again, it's what it was.
+        expect(retypeDraft(kept, from, to)).toEqual(
+          tuned && own + 1 === usual(shape, to) ? sized(shape, own) : draft,
         );
       }),
     );

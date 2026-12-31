@@ -6,6 +6,7 @@ import {
   type BodyPolygon,
   deriveShore,
   drawnPoints,
+  fitted,
   isClosedArea,
   isDense,
   isFull,
@@ -238,7 +239,8 @@ function listening(draft: HazardDraft, was: boolean): boolean {
 }
 
 function put(draft: HazardDraft, drawing: Drawing): HazardDraft {
-  const next = settle({ ...draft, ...drawing });
+  // Drawn as another kind since: a stretch of shore is an area to one that isn't drawn along it.
+  const next = settle(fitted({ ...draft, ...drawing }));
   return { ...next, placing: listening(next, draft.placing) };
 }
 

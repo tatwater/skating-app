@@ -303,25 +303,53 @@ function emptyShore(): ShorePick {
 }
 
 /**
- * What you saw (3.1). Re-typing keeps whatever was placed and adopts the new type's primitive and
- * size (core's `retypeDraft`) — except a shore band, which was derived *for* a shore-shaped type and
- * starts over, so a pressure ridge never ends up shaped exactly like a shoreline. Nothing placed yet
- * ⇒ the map starts listening at once.
+ * A stretch of shore as a kind that isn't drawn along one: the area it is, corner for corner. Picked back
+ * to one that is, it's a stretch again ({@link asStretch}).
  */
-export function chooseType(draft: HazardDraft, type: HazardType): HazardDraft {
-  const keep = draft.shape !== null && draft.drawKind !== 'shore';
-  const shape = keep && draft.shape ? retypeDraft(draft.shape, type) : draftForType(type);
-  return settle({
+export function fitted(draft: HazardDraft): HazardDraft {
+  const { hazardType, drawKind } = draft;
+  if (drawKind !== 'shore' || hazardType === null || offersShoreBand(hazardType)) return draft;
+  return { ...draft, drawKind: 'area', shore: null, ringOpen: false };
+}
+
+/**
+ * What you saw (3.1). Picking another kind keeps whatever was drawn, however it was drawn (core's
+ * `retypeDraft`): what it is has changed, and not where. Nothing placed yet ⇒ the map starts listening
+ * at once.
+ */
+export function chooseType(
+  draft: HazardDraft,
+  type: HazardType,
+  polygon: BodyPolygon | null = null,
+): HazardDraft {
+  const typed = {
     ...draft,
     hazardType: type,
-    shape,
-    drawKind: drawKindOf(shape),
-    shore: null,
-    placing: draftPlacementCount(shape) === 0,
+    drawnAs: type,
     // Matching is per type family, so a "different hazard" answer doesn't carry across a retype.
     nearbyHazardId: null,
     dismissedDuplicateOf: null,
-  });
+  };
+  if (draft.drawKind === 'shore' && draft.shore !== null) {
+    // One end picked, or a stretch that was refused, is still a stretch being picked.
+    if (offersShoreBand(type)) return settle({ ...typed, placing: draft.shore.taps.length < 2 });
+    if (draft.shape !== null && draftPlacementCount(draft.shape) > 0)
+      return settle({ ...fitted(typed), placing: false });
+  }
+  const before = draft.drawKind === 'shore' ? null : draft.shape;
+  const shape = before === null ? draftForType(type) : retypeDraft(before, type, draft.drawnAs);
+  const next = {
+    ...typed,
+    shape,
+    drawKind: drawKindOf(shape),
+    shore: null,
+    ringOpen: draft.ringOpen === true && shape.geometryKind === 'polygon',
+  };
+  // Half drawn, it's carried on with. A finished area has nothing left to tap.
+  return asStretch(
+    settle({ ...next, placing: shapeOf(next) === null && !isClosedArea(next) }),
+    polygon,
+  );
 }
 
 /**

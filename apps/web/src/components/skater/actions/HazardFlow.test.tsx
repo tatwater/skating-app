@@ -747,15 +747,33 @@ describe('the other ways to draw', () => {
     expect(radius()).toMatchObject({ coord: { lat: 43.63, lng: -72.15 } });
   });
 
-  it('another type starts the steps over: a ridge can’t step back into a shoreline', async () => {
+  it('another type keeps what’s drawn, and the steps back through it', async () => {
     mount();
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const draft = () => useHazardDraftStore.getState().draft;
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Along the shore' }));
-    capture(43.62, -72.16);
-    capture(43.62, -72.14);
-    fireEvent.click(screen.getByRole('button', { name: 'Pick a different type' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pressure ridge' }));
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    press('Along the shore');
+    capture(43.62, -72.158);
+    capture(43.62, -72.145);
+    const drawn = draft()?.shape;
+    press('Wider');
+    const wider = draft()?.shape;
+    press('Pick a different type');
+    press('Shell ice');
+    // Shell ice isn't drawn along the shore, so it's an area, of just that shape.
+    expect(draft()).toMatchObject({ drawKind: 'area', shape: wider, shore: null });
+    expect(screen.queryByText('Not placed yet.')).toBeNull();
+    press('Undo');
+    expect(draft()).toMatchObject({ drawKind: 'area', shape: drawn, shore: null });
+    press('Redo');
+    press('Pick a different type');
+    press('Thin ice');
+    expect(draft()).toMatchObject({
+      drawKind: 'shore',
+      shape: wider,
+      shore: { halfWidthMeters: 40 },
+    });
+    expect(screen.getByText(/^Following about [\d,.]+ (ft|miles?) of shoreline\.$/)).toBeVisible();
   });
 
   it('what a handle does is the drawing’s next step, and what it’s doing is only shown', async () => {

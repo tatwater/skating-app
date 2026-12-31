@@ -69,6 +69,11 @@ export interface HazardDraft {
   /** The lake the draft was drawn on. A draft for another lake doesn't restore here. */
   waterBodyId: string | null;
   hazardType: HazardType | null;
+  /**
+   * The kind it was last drawn as, kept while another's being picked: a size that's that kind's own is
+   * nobody's answer. Absent on a draft stored before it existed.
+   */
+  drawnAs?: HazardType;
   drawKind: HazardDrawKind | null;
   /** For a crossing marked when a ridge was just posted: that ridge. */
   crossesHazardId?: string;
