@@ -12,6 +12,7 @@ import { getFunctionName } from 'convex/server';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 import { Button } from '@/components/kit/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must, phoneScreen, realFinger, realPair } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
 import { EMPTY_HAZARD_DRAFT, useHazardDraftStore } from '@/stores/hazardDraftStore';
@@ -20,6 +21,7 @@ import { ConsoleModeProvider } from './ConsoleMode';
 import { HazardsPanel } from './HazardsPanel';
 import { ObservedFromPanel } from './ReportPanels';
 import { SHEET_COLUMN } from './sheetFrame';
+import { type SheetSlots, SheetSlotsProvider } from './sheetSlots';
 import { useHoldStill } from './useHoldStill';
 import { forgetOfferedHazards } from './useOfferedHazards';
 import type { SheetBody } from './useSheetBody';
@@ -796,4 +798,109 @@ export const ATrackAtADesk: StoryObj = {
   tags: ['dev'],
   render: () => <Sheet phone={false} lake={ROUND} />,
   play: ({ canvasElement }) => aTrackComesIn(canvasElement, 'mouse'),
+};
+
+/** Stands in for the hazard's own form, over the whole report. */
+const FORM: SheetSlots = {
+  stackedHazard: ({ onClose }) => (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent size="viewer" data-slot="hazard-sheet" className="inset-0 gap-(--space-2)">
+        <DialogTitle>Report a hazard</DialogTitle>
+        <Button
+          onClick={() =>
+            useHazardDraftStore.setState({
+              draft: { ...EMPTY_HAZARD_DRAFT, draftId: 'd', waterBodyId: 'big', note: 'By it' },
+            })
+          }
+        >
+          Draw it
+        </Button>
+        <Button onClick={onClose}>Close</Button>
+        <Button
+          onClick={() => {
+            useHazardDraftStore.setState({ draft: null });
+            onClose();
+          }}
+        >
+          Discard hazard
+        </Button>
+      </DialogContent>
+    </Dialog>
+  ),
+};
+
+/**
+ * Begun, left, taken up again and thrown away by the form's own buttons, with a question further up still open,
+ * in sight or not: what's pressed in the form answers nothing in it, so the rows are what's held.
+ */
+async function oneBegunAndLeft(canvas: HTMLElement, by: 'mouse' | 'finger', inSight: boolean) {
+  const c = within(canvas);
+  const page = within(document.body);
+  say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
+  say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  c.getByRole('button', { name: /^Still open/ }).click();
+  (await c.findByRole('button', { name: /to answer$/ })).click();
+  const done = await c.findByRole('button', { name: 'Done' });
+  await later(A_WHILE);
+  const press = async (name: string) => {
+    const el = await page.findByRole('button', { name });
+    await waitFor(() => expect(el).toBeVisible());
+    if (by === 'finger') await realFinger()([middle(el)]);
+    else await realPair()(middle(el), { by, apart: 700 });
+    await drawn();
+  };
+  const open = c.getByRole('button', { name: 'Report a new hazard' });
+  if (inSight) {
+    // No room on a phone for the question and the rows it isn't about.
+    must(done.closest<HTMLElement>('.border-acc')).style.height = '6rem';
+    must(done.closest<HTMLElement>('.border-acc')).style.overflow = 'hidden';
+    column().scrollTop += done.getBoundingClientRect().top - 120;
+  } else column().scrollTop += open.getBoundingClientRect().top - 160;
+  await drawn();
+  await expect(done.getBoundingClientRect().bottom > 0).toBe(inSight);
+  await expect(boxes().some(([top]) => (top ?? 0) < window.innerHeight)).toBe(true);
+  const was = boxes();
+  const still = async () => {
+    await later(A_WHILE);
+    await where(boxes(), was);
+    await expect(answers()).toEqual({});
+  };
+  await press('Report a new hazard');
+  await press('Draw it');
+  await still();
+  await press('Close');
+  await expect(canvas.querySelector('[data-slot="unfinished-hazard"]')).not.toBeNull();
+  await still();
+  await press('Finish it');
+  await press('Discard hazard');
+  await expect(canvas.querySelector('[data-slot="unfinished-hazard"]')).toBeNull();
+  await still();
+}
+
+const withTheForm = (phone: boolean) => (
+  <SheetSlotsProvider value={FORM}>
+    <Sheet phone={phone} />
+  </SheetSlotsProvider>
+);
+
+export const OneBegunAndLeftOnAPhone: StoryObj = {
+  render: () => withTheForm(true),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await oneBegunAndLeft(canvasElement, 'finger', false);
+  },
+};
+
+export const OneBegunAndLeftByAnOpenQuestion: StoryObj = {
+  render: () => withTheForm(true),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await oneBegunAndLeft(canvasElement, 'finger', true);
+  },
+};
+
+export const OneBegunAndLeftAtADesk: StoryObj = {
+  render: () => withTheForm(false),
+  play: ({ canvasElement }) => oneBegunAndLeft(canvasElement, 'mouse', false),
 };

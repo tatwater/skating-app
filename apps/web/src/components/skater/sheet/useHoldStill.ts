@@ -4,6 +4,8 @@ import { type RefObject, useEffect } from 'react';
 const CONTROL = 'button, input, textarea, select, a, [role="slider"]';
 /** The way out of the question that's open, which a press on the map beside it leaves for next. */
 const OPEN_QUESTION = '[data-attr="sheet-question-done"]';
+/** The form over the whole sheet that a hazard is drawn in: nothing pressed there answers a question under it. */
+const FORM_OVER_IT = '[data-slot="hazard-sheet"]';
 /** On a control that opens something above it: the nearest box around it with `HOLD_BOX` stays put, not it. */
 const HOLDS_BOX = 'data-holds-box';
 export const HOLD_BOX = 'data-hold-box';
@@ -150,8 +152,9 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     const answeredBeside = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return;
       const control = el.querySelector(OPEN_QUESTION);
-      away = control === null || !inSight(control);
-      if (control === null) return;
+      const over = e.target instanceof Element && e.target.closest(FORM_OVER_IT) !== null;
+      away = control === null || over || !inSight(control);
+      if (control === null || over) return;
       pressedAt = performance.now();
       holdOn(control);
     };
