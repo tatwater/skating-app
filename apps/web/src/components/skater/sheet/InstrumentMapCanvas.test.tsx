@@ -255,6 +255,28 @@ describe('the instrument’s map', () => {
     map.inside.remove();
   });
 
+  it('puts nothing down on Enter for someone tracing by mouse, until the cross has been seen', () => {
+    const onPick = vi.fn();
+    render(<InstrumentMapCanvas input={input} onPick={onPick} aim />);
+    const map = h.map as FakeMap;
+    map.inside.append(map.canvas);
+    document.body.append(map.inside);
+    const cross = () => screen.queryByText(/Enter marks the cross/);
+    act(() => map.canvas.focus());
+    // A press gives the map the keyboard, and the cross isn't up for it.
+    fireEvent.pointerDown(map.canvas);
+    expect(cross()).toBeNull();
+    fireEvent.keyDown(map.canvas, { key: 'Enter' });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(cross()).toBeInTheDocument();
+    fireEvent.keyDown(map.canvas, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledOnce();
+    fireEvent.pointerDown(map.canvas);
+    fireEvent.keyDown(map.canvas, { key: 'ArrowUp' });
+    expect(cross()).toBeInTheDocument();
+    map.inside.remove();
+  });
+
   it('holds what lies over it inside the map, where a drag that begins on it is heard', () => {
     render(
       <InstrumentMapCanvas input={input}>

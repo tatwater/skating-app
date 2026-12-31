@@ -206,8 +206,10 @@ export default function InstrumentMapCanvas({
 
 /**
  * Placing without a pointer: with the keyboard on the map its arrows move it, a cross marks its middle,
- * and Enter puts the spot there. Drawn only while the map has the keyboard, since a mouse has its own
- * cursor and a finger its own spot.
+ * and Enter puts the spot there. Drawn only while the map is worked by keyboard, since a mouse has its own
+ * cursor and a finger its own spot. A press on the map gives it the keyboard too, so **Enter marks only a
+ * cross that's been seen**: with none up it brings it up, or someone tracing by mouse would have a point
+ * put in the middle of the map.
  */
 function Aim({
   map,
@@ -219,22 +221,29 @@ function Aim({
   const [shown, setShown] = useState(false);
   const mark = useRef(onMark);
   mark.current = onMark;
+  const seen = useRef(shown);
+  seen.current = shown;
   useEffect(() => {
     if (map === null) return;
     const canvas = map.getCanvas();
     const sync = () => setShown(canvas.matches(':focus-visible'));
+    const byPointer = () => setShown(false);
     const onKey = (e: KeyboardEvent) => {
+      if (e.key.startsWith('Arrow')) return setShown(true);
       if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat) return;
       e.preventDefault();
-      mark.current(map.getCenter());
+      if (seen.current) mark.current(map.getCenter());
+      else setShown(true);
     };
     sync();
     canvas.addEventListener('focus', sync);
     canvas.addEventListener('blur', sync);
+    canvas.addEventListener('pointerdown', byPointer);
     canvas.addEventListener('keydown', onKey);
     return () => {
       canvas.removeEventListener('focus', sync);
       canvas.removeEventListener('blur', sync);
+      canvas.removeEventListener('pointerdown', byPointer);
       canvas.removeEventListener('keydown', onKey);
     };
   }, [map]);
