@@ -181,6 +181,7 @@ const TheFormsOverARealMap = () => (
         <MapModeBar mode="Placing a spot" className={CLEAR_OF_THE_DOCK}>
           Click where it is.
         </MapModeBar>
+        <MapKey kinds={['putIn', 'lot', 'hazard', 'dicey']} className="touch-pan-x" />
         <InstrumentDock map={map} polygon={null} onWholeLake={fn()} />
       </>
     )}
@@ -928,13 +929,38 @@ export const TheRingBesideTheButtons: Story = {
             expect(button.right).toBeLessThanOrEqual(width);
             for (const one of [...letters, scale, bar]) expect(apart(one, button)).toBe(true);
           }
-          for (const one of letters) expect(apart(one, scale)).toBe(true);
+          const key = box(must(canvasElement.querySelector('[data-slot="map-key"]')));
+          for (const one of letters) {
+            expect(apart(one, scale)).toBe(true);
+            expect(apart(one, key)).toBe(true);
+          }
           expect(scale.left).toBeGreaterThanOrEqual(0);
           expect(scale.bottom).toBeLessThanOrEqual(height);
         },
         { timeout: 10_000 },
       );
     }
+  },
+};
+
+/** Moved down over the map's key, the ring is under it: not read there, and no press on the key picks a part. */
+export const TheRingUnderTheKey: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 520);
+    const key = await waitFor(() => must(canvasElement.querySelector('[data-slot="map-key"]')));
+    await waitFor(() => expect(must(live).getContainer().clientHeight).toBe(520), {
+      timeout: 10_000,
+    });
+    await wait(TAP_APART);
+    const map = must(live);
+    const south = () => must(canvasElement.querySelector('[data-sector="S"]'));
+    const top = key.getBoundingClientRect().top;
+    const { x, y } = foot(south());
+    map.panBy([0, y - (top + 4)], { animate: false });
+    await waitFor(() => expect(foot(south()).y).toBeCloseTo(top + 4, 0));
+    await expect(key.contains(document.elementFromPoint(x, top + 5))).toBe(true);
+    await expect(document.elementFromPoint(x, top - 2)).toBe(south());
   },
 };
 
