@@ -15889,3 +15889,72 @@ other row of the table in [`phase-B03`](./phases/B03-skater-web.md) §8.21.
   was typed in, where inches could round the change away.
 
 **Related:** D460, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+## D568 — What someone said about getting on stays when their report is deleted, and the question says so (B03; extends D248)
+
+**Decided (2026-12-30, founder):** a deleted report's word on the launch or the lot stays on the lake's page, as its
+hazards do. The delete question had said nothing of either.
+
+- **The question lists what stays**: what was said about getting on, without a name, and the hazards, with one.
+- **Its author can take it back there**, under *Getting there*, until a moderator has pinned it. The question says which.
+- **Taking it back is final** and comes off the report too (D248). Cleared since is a different answer, *It's open*.
+
+**Why:** a locked gate is as locked after the report is gone, and the next person still drives there.
+
+**Cost:** two steps for someone who wants all of it gone.
+
+**Related:** D248, D538, D569, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
+
+## D569 — What was found at a launch its author keeps off the report says the day, not the time (B03; extends D538)
+
+**Decided (2026-12-30, the builder's call, for the founder to look over):** someone who keeps their put-in off a report
+can still say the gate was locked, and the lake's page showed that beside the minute they came off the ice.
+
+- **It is shown by the day**: "reported Tue", with no time and no clock running down. Staff see the time.
+- **The sheet says so** under the switch while it is off.
+- **It follows the switch**: an edit that turns it on or off changes this too. Alerts from before are as they were.
+
+**Why:** the lake, the launch and the minute together say who it was to anyone who saw the car.
+
+**Cost:** the next person can't tell a morning's gate from an evening's.
+
+**Related:** D538, D568, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
+
+## D570 — A photo taken at another lake goes to a report of its own, however the first got its lake and time (B03; extends D541)
+
+**Decided (2026-12-30, the builder's call):** whether such a photo joined the report being written turned on whether
+the end time was picked, guessed or came from a photo. People got both, and couldn't say why.
+
+- **Off the report's lake, a time alone never claims it.** It waits for its own lake to be looked up, then starts a
+  report there. If that can't be had it waits, marked, to be put somewhere.
+- **An edit is different**: nothing is looked up for one, so the time still decides.
+- **The phone app is as it was**, for the same reason.
+
+**Related:** D511, D541, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
+
+## D571 — A report's looked-up weather is the hour its author read on the sheet (B03; amends D538)
+
+**Decided (2026-12-30, the builder's call):** the posted report often read a degree or a mile an hour under what the
+sheet had shown for the same outing.
+
+- **Both ask the same question**: the lake's weather cell, at the lake's elevation, the hour the end time falls in. The
+  server used to ask for the lake's own point at the model's ground there, and take the nearest hour.
+- **The hour itself or nothing.** It used to take one up to three hours off.
+- **Older reports keep what was looked up for them**, until an edit moves them to another hour.
+
+**Why:** the lake's elevation is the truer one for a lake below the hills round it, and a number that changes on its way
+out makes people doubt the rest.
+
+**Cost:** the cell's middle can be a couple of miles from the lake. The weather since the report already is.
+
+**Related:** D19, D152, D538, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
+
+## D572 — The thin ice questions are asked wherever the report will carry the warning (B03; amends D502)
+
+**Decided (2026-12-30, the builder's call):** exactly 2″ was warned about once posted and asked nothing on the way.
+
+- **One rule for both**, `thinIceOf` on the stored reading, whichever unit it was typed in.
+- **So the quick range *2–3″* asks them too**, and so does a spot that didn't hold. They stay optional.
+- ***Experienced only* is as it was**: under 2″, with nothing thicker beside it. So is what is recommended.
+
+**Related:** D3, D502, D542, D561, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
