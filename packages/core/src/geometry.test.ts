@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import type { LineString, MultiPolygon, Polygon } from 'geojson';
+import type { LineString, MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import {
   type BBox,
@@ -25,6 +25,7 @@ import {
   ringSelfIntersects,
   segmentsIntersect,
   simplifyPath,
+  simplifyUncrossed,
   surfaceAreaSqM,
 } from './geometry';
 
@@ -760,6 +761,94 @@ describe('simplifyPath', () => {
         },
       ),
     );
+  });
+});
+
+describe('simplifyUncrossed', () => {
+  /** Meters east and north of a spot at 44.5°, as a position. */
+  const at = ([x, y]: [number, number]): Position => [
+    -73.2 + x / (111_195 * Math.cos((44.5 * Math.PI) / 180)),
+    44.5 + y / 111_195,
+  ];
+  const ringOf = (...corners: [number, number][]) => [...corners, corners[0] as never].map(at);
+  const plain = (ring: Position[], tolerance: number): Position[] => {
+    const points = ring.map(([lng, lat]) => ({ lng: lng as number, lat: lat as number }));
+    return simplifyPath(points, tolerance).map((p) => [p.lng, p.lat]);
+  };
+
+  /** A spit whose tip stands 3 m off a far bank that bows 8 m around it: `[50, 8]` is the bow. */
+  const strait = ringOf(
+    [-100, -100],
+    [40, -100],
+    [50, 5],
+    [60, -100],
+    [200, -100],
+    [200, 0],
+    [50, 8],
+    [-100, 0],
+  );
+
+  it('keeps the bank of a narrow strait off the other, where leaving it out crosses them', () => {
+    expect(ringSelfIntersects(strait)).toBe(false);
+    expect(ringSelfIntersects(plain(strait, 10))).toBe(true);
+    expect(simplifyUncrossed(strait, 10, 500)).toEqual(strait);
+  });
+
+  it('is as it comes when it has more points than the caller can use', () => {
+    const over = simplifyUncrossed(strait, 10, 7);
+    expect(over).toEqual(plain(strait, 10));
+    expect(over).toHaveLength(8);
+  });
+
+  it('closes a ring that came open, and leaves one that crossed to begin with crossing', () => {
+    expect(simplifyUncrossed(strait.slice(0, -1), 10, 500)).toEqual(strait);
+    const bowtie = ringOf([0, 0], [100, 100], [100, 0], [0, 100]);
+    expect(simplifyUncrossed(bowtie, 10, 500)).toEqual(bowtie);
+    expect(simplifyUncrossed([], 10, 500)).toEqual([]);
+  });
+
+  it('never crosses itself, leaves out nothing past the tolerance, and is the plain one where that is sound (property)', () => {
+    let crossed = 0;
+    fc.assert(
+      fc.property(
+        // A winding channel: at each step east, where its south bank is and how wide it is there.
+        fc.array(
+          fc.record({
+            y: fc.double({ min: -100, max: 100, noNaN: true }),
+            wide: fc.double({ min: 1, max: 60, noNaN: true }),
+          }),
+          { minLength: 4, maxLength: 60 },
+        ),
+        fc.double({ min: 1, max: 300, noNaN: true }),
+        (steps, tolerance) => {
+          const south = steps.map(({ y }, i): [number, number] => [i * 40, y]);
+          const north = steps.map(({ y, wide }, i): [number, number] => [i * 40, y + wide]);
+          const ring = ringOf(...south, ...north.reverse());
+          const out = simplifyUncrossed(ring, tolerance, 500);
+          expect(ringSelfIntersects(out)).toBe(false);
+          const before = plain(ring, tolerance);
+          if (ringSelfIntersects(before)) crossed++;
+          else expect(out).toEqual(before);
+          let from = 0;
+          for (let k = 1; k < out.length; k++) {
+            const to = ring.indexOf(out[k] as Position, from + 1);
+            const end = to === -1 ? ring.length - 1 : to;
+            const [a, b] = [out[k - 1], out[k]] as [Position, Position];
+            for (const p of ring.slice(from + 1, end)) {
+              const off = distanceToPolygonMeters(
+                { lng: p[0] as number, lat: p[1] as number },
+                { type: 'Polygon', coordinates: [[a, b, a]] },
+              );
+              expect(off).toBeLessThanOrEqual(tolerance * 1.001);
+            }
+            from = end;
+          }
+          expect(from).toBe(ring.length - 1);
+        },
+      ),
+      { numRuns: 1000 },
+    );
+    expect(crossed).toBeGreaterThan(10);
   });
 });
 

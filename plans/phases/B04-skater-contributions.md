@@ -486,7 +486,9 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   second skater again on the hazard's page, would join them. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a report that puts hazards on nine or more parts of a large lake** takes
   close to the one second the server gives it, before this and since (the table in B03 §8.19). Past that it is refused
-  whole. Filing those hazards in a second step, after the report is up, would take it well clear. *Not yet planned.*
+  whole. Filing those hazards in a second step, after the report is up, would take it well clear. It takes
+  fewer sides on the biggest lakes since B03 §8.34, which files the ones that were lost: all nine of Winnipesaukee take
+  about twice the work they did. *Not yet planned.*
 - **2026-12-30 · found by** the build of B03 §8.20 — **the phone's "now"** is still the minute its sheet was opened
   (D556), and its end time can't be told apart from it. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone's thickness readings** still go on one press of *Remove*, and
@@ -633,6 +635,10 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   (`offeredHazards`, `theRestWords`, `offeredOrderWords`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **a hazard moved and then taken back** leaves its report saying only "part of the
   lake" (D615). *Waits on what it should say.*
+- **2026-12-31 · left by** the build of B03 §8.34 — **open water on Champlain's north, east or west side or its middle, or
+  on three sides of Lac Saint-François, makes no hazard**, and the sheet says it will. Made as simple as we go (160 m),
+  each still has 504 to 588 corners, and a hazard may have 500. Going to 320 m where 160 m isn't enough fits all seven.
+  Leaving out the smallest islands, which only makes the hazard bigger, fits all but Champlain's east. *Waits on which.*
 
 ---
 

@@ -2437,6 +2437,44 @@ second press there, right after the first, does nothing.
 **Not tried:** any of it in a signed-in app or on a phone. The layouts were run in a real browser in Storybook, at a phone's
 size and a desk's.
 
+### 8.34 Open water on a side of a big lake that never reached the map (2026-12-31)
+
+CI's random lakes found one whose west side, reported open, made no hazard (#386's run, seed 501592585). The report goes
+up, the sheet has said the open water goes on the map, and nothing is there or says so.
+
+**What it found.** A side of the lake is cut from its outline and, past the 500 corners a hazard may have, made simpler
+by leaving corners out. That can lay one bank of a narrow strait or bay across the other. A shape that crosses itself
+can't be stored, rightly, so the side made none. Since #335 (2026-12-25) that was silent. Before it, the whole report was
+refused.
+
+It wasn't rare. Every side of each of the 24,948 lakes in the merge's output (2026-11-29), and of made-up lakes with
+thousands of corners as the test makes them:
+
+| Sides with water that made no hazard | Before | Now |
+| --- | --- | --- |
+| Real lakes, 224,530 sides | 65, on 28 lakes | 7, on 2 |
+| Made-up lakes, 12,510 sides of 1,390 lakes | 7 | 0 |
+
+The 28 are nearly all the biggest: six of nine sides of Moosehead Lake, five of Winnipesaukee and of Spednic, three of
+Oneida, two each of Champlain, George, Cayuga, Seneca and Squam.
+
+**What was built.** Where the simpler shore crosses itself, the corners that keep its banks apart are put back
+(`simplifyUncrossed`), usually a few of them. It stays within the 500, and nothing left out is farther from the shape
+than the simplification allows. Every side that made a hazard makes the same one, to the byte. If a way of simplifying still can't be
+stored, the next coarser one is tried. The server files what core gives it: each of the 58 passes its own checks.
+
+The random test compared the two ways of cutting a side, and both would now have been nothing together. So it also says
+that every side with water on it makes a hazard.
+
+**What it left**, on [the running list](./B04-skater-contributions.md#the-running-list):
+- **Seven sides still make none**: Champlain's north, east, west and middle, and three of Lac Saint-François. With so
+  many islands and so much shore, the coarsest simplification still has more than 500 corners. This was so before.
+- **A report with hazards on many sides of one of these lakes** costs the server more, since it files the ones it used to
+  lose. One more side costs what any side there does.
+
+**Not tried:** a report with every side of Winnipesaukee on a Convex backend. Nothing stored changes, and a report posted
+before this doesn't get its hazard.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

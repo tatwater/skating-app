@@ -390,6 +390,61 @@ describe('fitToVertexCap', () => {
     expect(out[0]).toEqual(out[out.length - 1]);
     expect(isValidHazardShape({ geometryKind: 'polygon', geometry: fitted as Polygon })).toBe(true);
   });
+
+  it('open water beside a narrow strait is on the map, though a shore made simpler would cross itself there (D3)', () => {
+    // Meters. A spit's tip stands 3 m off a far bank that bows 8 m around it, and a ragged west shore has more
+    // corners than a hazard may: simplified by 10 m, the bow goes and the bank lies across the spit.
+    const ragged = Array.from({ length: 600 }, (_, k) => [-100 + (k % 2) * 8, -2 * (k + 1)]);
+    const corners = [
+      ...[[-100, 0], ...ragged, [-100, -1300], [0, -1300], [0, -100], [40, -100]],
+      ...[
+        [50, 5],
+        [60, -100],
+        [200, -100],
+        [200, 0],
+        [50, 8],
+        [-100, 0],
+      ],
+    ] as [number, number][];
+    const at = ([x, y]: [number, number]) => [-72.05 + x / 79_000, 44.7 + y / 111_195];
+    const bay: Polygon = { type: 'Polygon', coordinates: [corners.map(at)] };
+    const seen = sightingHazardShape(
+      { type: 'open', where: { subAreaId: 'bay' } },
+      { ...ctx, bays: { bay } },
+    );
+    expect(seen && storableShape(seen.shape)).toEqual(seen?.shape);
+    const [lng, lat] = at([50, 6.5]) as [number, number];
+    expect(pointInPolygon({ lat, lng }, seen?.shape.geometry as Polygon)).toBe(true);
+  });
+
+  it('passes over a simplification that can’t be stored for one that can, and is null when none can', () => {
+    // A bowtie of a part: no corner put back uncrosses it, and it is gone once it is under the tolerance.
+    const bowtie = (m: number): Polygon => {
+      const d = m / 111_195;
+      const [x, y] = [-72.05, 44.7];
+      return {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [x, y],
+            [x + d, y + d],
+            [x + d, y],
+            [x, y + d],
+            [x, y],
+          ],
+        ],
+      };
+    };
+    const lake = (WILLOUGHBY.polygon as MultiPolygon).coordinates;
+    const both = (m: number): MultiPolygon => ({
+      type: 'MultiPolygon',
+      coordinates: [...lake, bowtie(m).coordinates],
+    });
+    const fitted = fitToVertexCap(both(3)) as MultiPolygon;
+    expect(fitted.coordinates).toHaveLength(lake.length);
+    expect(isValidHazardShape({ geometryKind: 'polygon', geometry: fitted })).toBe(true);
+    expect(fitToVertexCap(bowtie(2000))).toBeNull();
+  });
 });
 
 describe('sightingPinKey (B07)', () => {

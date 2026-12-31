@@ -389,6 +389,8 @@ describe('one wedge, not nine (B07)', () => {
           const one = sectorPolygon(frame, outline, sector);
           expect(JSON.stringify(one)).toBe(JSON.stringify(nine[sector]));
           const before = nine[sector] ? fitToVertexCap(nine[sector]) : null;
+          // Every side with water on it is on the map (D3).
+          expect(before === null).toBe(nine[sector] === null);
           const pin = sightingHazardShape({ type: 'open', where: { sector } }, { outline });
           expect(JSON.stringify(pin?.shape.geometry ?? null)).toBe(JSON.stringify(before));
         }
