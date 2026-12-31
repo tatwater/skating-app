@@ -8796,7 +8796,8 @@ async function activeBodiesNamed(
         s.search('placeText', text).eq('scope', SCOPE_ALL).eq('lane', 'active'),
       )
       .take(rows);
-  const byCounty = /\S\s+\S/.test(term)
+  // More than a word, as the ranking counts them: split at anything but a letter or a digit.
+  const byCounty = /[\p{L}\p{N}][^\p{L}\p{N}]+[\p{L}\p{N}]/u.test(term)
     ? ctx.db
         .query('bodyLibraryRows')
         .withSearchIndex('search_county', (s) =>

@@ -438,6 +438,14 @@ describe('a lake typed with where it is', () => {
       expect(await ids(t, 'Kennebec County')).toEqual([]);
       // A town alone is as it was.
       expect(await ids(t, 'Oxford')).toEqual([at.oxford]);
+      // Nor is a county with its state a search: this pond has the state's letters in its name.
+      const summer = await lake(t, '7', 'Summer Pond', ['ME'], ['Augusta'], {
+        counties: ['Kennebec County'],
+      });
+      expect(await ids(t, 'Kennebec ME')).toEqual([]);
+      expect(await ids(t, 'Kennebec Summer')).toEqual([summer]);
+      // Typed with no space between, it is still a name and a county.
+      expect(await ids(t, 'long-pond,kennebec')).toEqual([at.belgrade, at.windsor]);
     });
 
     test('the row keeps its counties out of the text a town is found by', async () => {
