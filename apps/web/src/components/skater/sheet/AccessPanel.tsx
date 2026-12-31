@@ -8,10 +8,10 @@ import {
   type LatLng,
   putInsByDistance,
   roomLeft,
-  SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
   sectionSummary,
   selectedValues,
+  showPutInExplainer,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import {
@@ -365,13 +365,13 @@ export function AccessPanel({
           <TooltipTrigger render={<div data-slot="show-put-in" className="flex w-fit" />}>
             {showPutIn}
           </TooltipTrigger>
-          <TooltipContent>{SHOW_PUT_IN_EXPLAINER}</TooltipContent>
+          <TooltipContent>{showPutInExplainer(editing)}</TooltipContent>
         </Tooltip>
       ) : (
         // A finger has no hover, and a tap on the row is the checkbox's: here the words are printed.
         <div data-slot="show-put-in" className="flex flex-col gap-(--space-1)">
           {showPutIn}
-          <SheetHint>{SHOW_PUT_IN_EXPLAINER}</SheetHint>
+          <SheetHint>{showPutInExplainer(editing)}</SheetHint>
         </div>
       )}
     </SheetPanel>

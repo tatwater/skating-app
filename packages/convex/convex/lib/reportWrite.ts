@@ -46,6 +46,7 @@ import {
   reportErrorWords,
   reportPhotosRefusal,
   reportsAgree,
+  resolveShowPutInDefault,
   SIGHTINGS,
   SKATE_END_PRECISIONS,
   SKATE_QUALITIES,
@@ -762,6 +763,8 @@ export async function createReportRow(
   // without scanning their history (D13). Moderation transitions adjust it symmetrically.
   await bumpContributionCount(ctx, profile._id, 'reportCount', 1);
 
+  await rememberPutInChoice(ctx, profile, args.showPutIn);
+
   // The lake's map card (A06c §5) is recomputed by `createPost`, once per lake after every member.
 
   // The landmarks it names grow in prominence; a spot it names that no map has is proposed (D202).
@@ -820,6 +823,21 @@ export async function createReportRow(
 
   // A hazard drawn here counts as something they saw even where someone else's pin draws it now.
   return { reportId, hazardCount: hazardIdsCreated.length + foldedOfItsOwn, inserted };
+}
+
+/**
+ * Whether this report shows where they got on, kept as where the switch starts on their next one: what its
+ * words on the sheet promise. A sheet sends the switch only when it's off, so a report without it shows.
+ * An edit changes nothing here: it's about that report alone.
+ */
+async function rememberPutInChoice(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  showPutIn: boolean | undefined,
+): Promise<void> {
+  const shown = showPutIn !== false;
+  if (shown === resolveShowPutInDefault(profile.showPutInDefault)) return;
+  await ctx.db.patch(profile._id, { showPutInDefault: shown });
 }
 
 /**

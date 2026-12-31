@@ -671,6 +671,36 @@ describe('reports.create', () => {
     expect((await t.run((ctx) => ctx.db.get(shown)))?.showPutIn).toBeUndefined();
   });
 
+  test('a new report’s put-in switch is where the next one starts, and an edit’s is not', async () => {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    const next = async () => (await asUser.query(api.profiles.current, {}))?.showPutInDefault;
+    const post = (showPutIn?: false) =>
+      asUser.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: id,
+        skateEndTime: SKATE_TIME,
+        ...(showPutIn === false ? { showPutIn } : {}),
+      });
+    const shown = await post();
+    expect(await next()).toBeUndefined(); // shown is where it starts, so nothing is written
+
+    await post(false);
+    expect(await next()).toBe(false);
+
+    // Kept off an old report: that report's own business.
+    await post();
+    expect(await next()).toBe(true);
+    await asUser.mutation(api.reports.update, {
+      reportId: shown,
+      skateEndTime: SKATE_TIME,
+      notes: 'ok',
+      showPutIn: false,
+    });
+    expect(await next()).toBe(true);
+  });
+
   test('a minor cannot create a report — read-only (D13/D41)', async () => {
     const t = convexTestWithGeo();
     const { id } = await seedBody(t);

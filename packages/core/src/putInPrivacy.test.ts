@@ -3,7 +3,9 @@ import {
   resolveShowPutInDefault,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_REMEMBERED,
   SHOW_PUT_IN_SETTING_EXPLAINER,
+  showPutInExplainer,
 } from './putInPrivacy';
 
 describe('resolveShowPutInDefault', () => {
@@ -20,5 +22,10 @@ describe('the copy', () => {
       expect(text).not.toMatch(/hide (your|the) report|private report|anonymous/i);
     }
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(/still names the water body/);
+  });
+
+  it('says it is remembered only where it is: posting a new report, not changing one', () => {
+    expect(showPutInExplainer(false)).toContain(SHOW_PUT_IN_REMEMBERED);
+    expect(showPutInExplainer(true)).not.toContain('Remembered');
   });
 });

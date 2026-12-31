@@ -8,10 +8,10 @@ import {
   putInOnShore,
   putInsByDistance,
   roomLeft,
-  SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
   sectionSummary,
   selectedValues,
+  showPutInExplainer,
 } from '@skating/core';
 import * as Location from 'expo-location';
 import { useMemo, useState } from 'react';
@@ -294,7 +294,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
             }
           />
         </XStack>
-        <SheetHint>{SHOW_PUT_IN_EXPLAINER}</SheetHint>
+        <SheetHint>{showPutInExplainer(editing)}</SheetHint>
       </YStack>
     </SheetSection>
   );

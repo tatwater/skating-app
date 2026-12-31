@@ -1,11 +1,11 @@
 import {
   ACCESS_LINE_MAX_CHARS,
   emptySheet,
-  SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
   type SheetAction,
   type SheetReport,
   sheetReducer,
+  showPutInExplainer,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
@@ -242,7 +242,7 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
 
   it('says what the put-in checkbox does without a hover', () => {
     renderPanel({ instrument: false });
-    expect(screen.getByText(SHOW_PUT_IN_EXPLAINER)).toBeInTheDocument();
+    expect(screen.getByText(showPutInExplainer(false))).toBeInTheDocument();
   });
 
   it('the laptop arms put-in mode by opening the question', () => {
@@ -368,7 +368,7 @@ describe('the put-in opt-out (Phase 04 #7)', () => {
   it('says what it does as the row’s tip, to the keyboard too', async () => {
     renderPanel();
     act(() => screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }).focus());
-    expect(await screen.findByText(SHOW_PUT_IN_EXPLAINER)).toBeInTheDocument();
+    expect(await screen.findByText(showPutInExplainer(false))).toBeInTheDocument();
   });
 });
 
