@@ -123,7 +123,7 @@ beforeEach(() => behind('wb1', 'bay1'));
 
 describe('the lake’s name', () => {
   it('is over the map with its towns, once, and gives way to what the map is asking', () => {
-    const placed = { ...body, place: { towns: 'Enfield and Lebanon', states: 'NH' } };
+    const placed = { ...body, place: { where: 'Enfield and Lebanon', states: 'NH' } };
     const at = (mapState: HazardFlowMapState | null) => (
       <HazardMapSheet
         body={placed as unknown as SheetBody}

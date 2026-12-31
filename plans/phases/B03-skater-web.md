@@ -1929,7 +1929,40 @@ through the nightly repair, by about 2027-01-07; the same command there only mak
 **Not tried:** any of it in a signed-in app or on a device. The layouts and the ring were run in a real browser in
 Storybook, and the rest has its tests.
 
-### 8.24 The report's map and the hazard form's, edge to edge
+### 8.24 Telling lakes of one name apart in a search
+
+Five Long Ponds in Maine read alike but for their acres. A lake's row now says where it is (D573, the founder's). Built
+2026-12-30 for the web, the server and the phone app.
+
+**The words** are core's: `lakePlace` (towns, then counties, then states, at most two of any) and `lakeHitWords` (the
+place, the size, and the class apart). The search plate, its recents and the phone app's box read `lakeHitWords`; the
+report sheet reads `lakePlace` alone, so its rows and its chosen lake say the place and no size. The class shows on the
+desk's plate and is hidden in the phone's list. Beside a report count a phone's row can't hold two towns, a state and
+a size: the towns are cut short there, and the state and the size are kept whole. The phone app's row wraps.
+
+**The server** says each hit's counties beside its towns when `searchByName` is asked for `towns`, and
+`search.resolveRecents` carries a lake's towns, counties and area. `waterBodies.placeOf` replaces `townsOf` for the
+sheet; `townsOf` stays for a tab still open on the build before, and can go once this has been out a while. No schema
+change. The server ships before the web: the web reads fields the older server doesn't send as empty.
+
+**What it found.**
+- Towns, counties and their order (most shore first) were already stored with each lake's geometry facts. Only the
+  sheet asked for the towns.
+- The measurements behind D573 were taken on the local merge file of 2026-11-29 with towns found by a point-in-polygon
+  test, not the stored facts, and without each lake's standing.
+- A lake whose facts aren't worked out yet says its states and its size, as before.
+
+**What it left**, each on [the running list](./B04-skater-contributions.md#the-running-list):
+- Maine's unorganized territories have township names (T3 R11 WELS) that no loaded boundary carries.
+- A county a row shows can't be typed to find the lake. The search reads a lake's towns and states and not its
+  counties, so "long pond kennebec" narrows nothing, and "long pond oxford" shows a pond in the town of Oxford and
+  leaves out one whose row reads "Oxford County, ME".
+- The report sheet's search says no size, so two lakes of one name in one town read alike there.
+
+**Not tried:** in a signed-in app or on a device. The plate and the phone's list were run in a real browser in
+Storybook, and the rest has its tests.
+
+### 8.25 The report's map and the hazard form's, edge to edge
 
 The founder's look at the report sheet's map, then at the hazard form's. Built 2026-12-31, web only.
 

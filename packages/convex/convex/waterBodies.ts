@@ -123,12 +123,11 @@ import {
 import { requireCapability, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import {
-  geoFactsOf,
+  type LakePlaceNames,
   markGeoStale,
   outlineStamp,
-  placesOf,
+  placeNamesFor,
   refreshPinnedFacts,
-  townRowsOf,
 } from './lib/bodyGeo';
 import { queueLibraryRefresh, stampChanged } from './lib/bodyLibrary';
 import { bodyNamesRow, setNamesAllowance } from './lib/bodyNames';
@@ -5891,29 +5890,37 @@ export const timeZone = query({
   },
 });
 
-/**
- * The towns a lake lies in, each name once, from its stored geometry facts: no boundary is read.
- * Empty where they were never computed.
- */
-async function townNamesFor(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<string[]> {
-  const rows = townRowsOf(placesOf(await geoFactsOf(ctx, waterBodyId))) ?? [];
-  return [...new Set(rows.map((town) => town.name))];
+/** One lake's towns and counties: its survivor's after a merge, none for an unlisted lake. */
+async function placeOfListed(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<LakePlaceNames> {
+  let body = await ctx.db.get(waterBodyId);
+  for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
+    body = await ctx.db.get(body.mergedIntoId);
+  }
+  return body && isListed(body) ? placeNamesFor(ctx, body._id) : { towns: [], counties: [] };
 }
 
 /**
- * **The towns a lake is in**, so the report sheet can say which of two lakes of one name was picked.
- * Its own query and not a field on `get`, as `timeZone` is: only the sheet asks. Follows a merge to
- * the survivor; empty for an unlisted lake, or one whose towns aren't on file.
+ * **The towns and counties a lake is in**, so the report sheet can say which of two lakes of one name
+ * was picked (`lakePlace`, D573). Its own query and not a field on `get`, as `timeZone` is: only the
+ * sheet asks. Follows a merge to the survivor; empty for an unlisted lake, or one whose places aren't
+ * on file.
+ */
+export const placeOf = query({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: (ctx, { waterBodyId }): Promise<LakePlaceNames> => placeOfListed(ctx, waterBodyId),
+});
+
+/**
+ * `placeOf`'s towns alone: what the sheet asked before D573. Kept for a tab still open on that
+ * build, which would lose its sheet to a query that isn't there; nothing in the repo calls it.
  */
 export const townsOf = query({
   args: { waterBodyId: v.id('waterBodies') },
-  handler: async (ctx, { waterBodyId }): Promise<string[]> => {
-    let body = await ctx.db.get(waterBodyId);
-    for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
-      body = await ctx.db.get(body.mergedIntoId);
-    }
-    return body && isListed(body) ? townNamesFor(ctx, body._id) : [];
-  },
+  handler: async (ctx, { waterBodyId }): Promise<string[]> =>
+    (await placeOfListed(ctx, waterBodyId)).towns,
 });
 
 /**
@@ -8605,8 +8612,8 @@ export const searchByName = query({
      */
     bodiesOnly: v.optional(v.boolean()),
     /**
-     * Say the towns each hit is in (`SearchHit.towns`). Asked for by a box where picking the wrong
-     * one of two namesakes matters: it reads one more document a hit.
+     * Say the towns and counties each hit is in (`SearchHit.towns`, `SearchHit.counties`), which is
+     * what tells two lakes of one name apart (D573): it reads one more document a hit.
      */
     towns: v.optional(v.boolean()),
   },
@@ -8755,7 +8762,7 @@ export async function searchByNameImpl(
     ).map((hit) => withMatchedAlias(hit, term, townsFound));
     if (!towns) return page;
     return Promise.all(
-      page.map(async (hit) => ({ ...hit, towns: await townNamesFor(ctx, hit.waterBodyId) })),
+      page.map(async (hit) => ({ ...hit, ...(await placeNamesFor(ctx, hit.waterBodyId)) })),
     );
   }
 }
@@ -8894,6 +8901,8 @@ type SearchHit = {
    * most boxes shouldn't pay for on every keystroke. Empty where they aren't on file.
    */
   towns?: string[];
+  /** Its counties, with `towns` and on the same terms: what a lake in many towns says in their place. */
+  counties?: string[];
   /**
    * The row's own water area, m² (B03 §11: "Reservoir · NH · 1,143 acres") — the bay's for a bay
    * hit. Absent on a body whose area was never measured.

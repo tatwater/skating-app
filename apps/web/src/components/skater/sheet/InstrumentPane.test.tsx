@@ -97,7 +97,7 @@ const POLY = {
 const body: SheetBody = {
   waterBodyId: 'b1',
   name: 'Mascoma Lake',
-  place: { towns: 'Enfield and Lebanon', states: 'NH' },
+  place: { where: 'Enfield and Lebanon', states: 'NH' },
   polygon: POLY,
   silhouette: null,
   frame: null,
