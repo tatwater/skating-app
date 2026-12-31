@@ -604,3 +604,33 @@ export const WhereItWasComesUp: StoryObj = {
     await expect(open).toHaveAttribute('aria-pressed', 'true');
   },
 };
+
+/** What the search is for is said whole in its box, on the narrowest phone too. */
+export const TheSearchSaysAllOfIt: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await phoneScreen(320, 640);
+    c.getByRole('button', { name: /^Choose (a launch|on the lake)$/ }).click();
+    const more = await c.findByRole('button', { name: /^More launches/ });
+    await later(A_WHILE);
+    more.click();
+    const field = await c.findByRole<HTMLInputElement>('searchbox', {
+      name: 'Find a launch by name, town, or a place near it',
+    });
+    for (const width of [320, 360, 390]) {
+      await phoneScreen(width, 640);
+      await document.fonts.ready;
+      const style = getComputedStyle(field);
+      const pen = must(document.createElement('canvas').getContext('2d'));
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room =
+        field.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      await expect(pen.measureText(field.placeholder).width, `${width} px`).toBeLessThanOrEqual(
+        room,
+      );
+    }
+  },
+};

@@ -10,6 +10,8 @@ import { useSheetPhone } from './sheetLayout';
 import { useAimedElsewhere } from './useAimedElsewhere';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
+/** The same on a phone, where the rest of it was cut off. Its label says all of it still. */
+const FIND_SHORT = 'Name, town, or a place nearby';
 const WORDS = {
   launch: { more: 'More launches', find: 'Find a launch by name, town, or a place near it' },
   lot: { more: 'More parking', find: 'Find parking by name, town, or a place near it' },
@@ -111,7 +113,7 @@ export function PinChoices({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           aria-label={words.find}
-          placeholder={words.find}
+          placeholder={phone ? FIND_SHORT : words.find}
           data-attr={`${what}-search`}
         />
       ) : null}
