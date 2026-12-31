@@ -342,6 +342,8 @@ const leaveStory = (editing: boolean): Story => ({
     await phoneScreen(320, 568);
     const dialog = await waitFor(() => slot('leave-dialog'));
     await settled(dialog);
+    // The keyboard starts on the answer that keeps the work.
+    await waitFor(() => expect(attr('leave-keep')).toHaveFocus());
     const box = dialog.getBoundingClientRect();
     for (const name of ['leave-confirm', 'leave-keep']) {
       const button = attr(name);
