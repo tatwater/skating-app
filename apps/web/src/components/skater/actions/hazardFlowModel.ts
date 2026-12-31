@@ -669,6 +669,9 @@ export function whereLine(
   return bay ? `Placed in ${bay}.` : 'Placed on the map.';
 }
 
+/** A side too short on the screen has no handle in its middle (`DrawingEditor`), and the form can't see which. */
+const NO_HANDLE = 'If a side has nothing to drag, zoom in.';
+
 /** What the handles on the map are for, once there's something drawn to change; `null` before. */
 export function adjustLine(draft: HazardDraft): string | null {
   if (draft.placing || drawnPoints(draft).length === 0) return null;
@@ -680,9 +683,9 @@ export function adjustLine(draft: HazardDraft): string | null {
     case 'shore':
       return drawnPoints(draft).length < 2 ? null : 'Drag either end to move it.';
     case 'line':
-      return 'Drag a point to move it, or the middle of a side to add one.';
+      return `Drag a point to move it, or the middle of a side to add one. ${NO_HANDLE}`;
     default:
-      return 'Drag a corner to move it, or the middle of a side to add one.';
+      return `Drag a corner to move it, or the middle of a side to add one. ${NO_HANDLE}`;
   }
 }
 
@@ -706,6 +709,23 @@ export interface SizeCopy {
   tip: string;
   narrower: string;
   wider: string;
+  /** Said once a step can't take it any further, and which step that is. */
+  end: { at: 1 | -1; words: string } | null;
+}
+
+/** The size a step changes. */
+const sizeOf = (draft: HazardDraft): number | undefined =>
+  draft.drawKind === 'shore' && draft.shore
+    ? draft.shore.halfWidthMeters
+    : draft.shape?.geometryKind === 'point_radius'
+      ? draft.shape.radiusMeters
+      : draft.shape?.bufferMeters;
+
+/** The end of the ladder it's at, if it is: asked of the step itself, so the two can't disagree. */
+function endOf(draft: HazardDraft, least: string, most: string): SizeCopy['end'] {
+  const stuck = (direction: 1 | -1) => sizeOf(resize(draft, direction, null)) === sizeOf(draft);
+  if (stuck(-1)) return { at: -1, words: `That’s the ${least} it goes.` };
+  return stuck(1) ? { at: 1, words: `That’s the ${most} it goes.` } : null;
 }
 
 /** The size stepper's words (3.7). The explanation is a tooltip, not a standing paragraph. */
@@ -721,6 +741,7 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
       tip: 'An estimate is fine — the band shows roughly how far out the ice is affected, not an exact edge. The part that falls on land is trimmed off.',
       narrower: 'Narrower',
       wider: 'Wider',
+      end: endOf(draft, 'narrowest', 'widest'),
     };
   }
   if (shape.geometryKind === 'line') {
@@ -730,6 +751,7 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
       tip: 'An estimate is fine — the band shows roughly how far the hazard reaches, not an exact edge. A folded pressure ridge is far wider than a hairline crack.',
       narrower: 'Narrower',
       wider: 'Wider',
+      end: endOf(draft, 'narrowest', 'widest'),
     };
   }
   return {
@@ -744,6 +766,7 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
     tip: 'An estimate is fine — the marker is drawn as an approximate area, not an exact edge.',
     narrower: 'Smaller',
     wider: 'Bigger',
+    end: endOf(draft, 'smallest', 'biggest'),
   };
 }
 

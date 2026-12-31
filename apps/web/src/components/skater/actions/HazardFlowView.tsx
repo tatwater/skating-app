@@ -741,7 +741,9 @@ export function SizeQuestion({
           size="icon-sm"
           aria-label={copy.narrower}
           data-attr="hazard-size-down"
-          disabled={!live}
+          disabled={!live || copy.end?.at === -1}
+          // It turns off under the finger that pressed it: the keyboard stays where it was.
+          focusableWhenDisabled={live}
           onClick={() => onResize(-1)}
         >
           <FontAwesomeIcon icon={faMinus} aria-hidden="true" />
@@ -758,17 +760,29 @@ export function SizeQuestion({
           >
             {copy.value}
           </InfoTip>
+          <span className="sr-only">{copy.end?.words}</span>
         </span>
         <Button
           size="icon-sm"
           aria-label={copy.wider}
           data-attr="hazard-size-up"
-          disabled={!live}
+          disabled={!live || copy.end?.at === 1}
+          focusableWhenDisabled={live}
           onClick={() => onResize(1)}
         >
           <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
         </Button>
       </div>
+      {/* Under the row, which stays where it is: the other button is what's pressed next. */}
+      {live && copy.end !== null && (
+        <p
+          data-slot="hazard-size-end"
+          aria-hidden="true"
+          className="m-0 text-center text-assist text-fg3"
+        >
+          {copy.end.words}
+        </p>
+      )}
     </Question>
   );
 }

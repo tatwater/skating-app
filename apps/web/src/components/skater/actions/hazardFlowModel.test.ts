@@ -458,6 +458,30 @@ describe('size copy, in feet (3.7)', () => {
     expect(sizeCopy(base)).toBeNull();
   });
 
+  it('says when it’s at either end, and then the step does nothing', () => {
+    const words = (d: HazardDraft) => sizeCopy(d)?.end ?? null;
+    const walk = (from: HazardDraft, direction: 1 | -1) => {
+      let d = from;
+      for (let i = 0; i < 12 && words(d)?.at !== direction; i++) {
+        const next = resize(d, direction, POLY);
+        // Anywhere short of the end, a press changes what's said.
+        expect(sizeCopy(next)?.value).not.toBe(sizeCopy(d)?.value);
+        d = next;
+      }
+      expect(sizeCopy(resize(d, direction, POLY))?.value).toBe(sizeCopy(d)?.value);
+      return words(d)?.words;
+    };
+    const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.62, -72.14), POLY);
+    expect(words(spot)).toBeNull();
+    expect(walk(spot, -1)).toBe('That’s the smallest it goes.');
+    expect(walk(spot, 1)).toBe('That’s the biggest it goes.');
+    expect(walk(chooseType(base, 'pressure_ridge'), -1)).toBe('That’s the narrowest it goes.');
+    let shore = chooseDrawKind(chooseType(base, 'thin_ice'), 'shore');
+    for (const i of [1, 4]) shore = applyMapClick(shore, LAKE[i] as LatLng, POLY);
+    expect(walk(shore, -1)).toBe('That’s the narrowest it goes.');
+    expect(walk(shore, 1)).toBe('That’s the widest it goes.');
+  });
+
   it('steps the draft’s own size', () => {
     const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.62, -72.14), POLY);
     const bigger = resize(spot, 1, POLY);
@@ -658,7 +682,9 @@ describe('an area half drawn', () => {
     const done = stopPlacing(open);
     expect(done).toMatchObject({ step: 'details', ringOpen: false });
     expect(postBlocker(done)).toBeNull();
-    expect(adjustLine(done)).toBe('Drag a corner to move it, or the middle of a side to add one.');
+    expect(adjustLine(done)).toBe(
+      'Drag a corner to move it, or the middle of a side to add one. If a side has nothing to drag, zoom in.',
+    );
   });
 
   it('corners along a line are no area: it says so, and is drawn again from nothing', () => {

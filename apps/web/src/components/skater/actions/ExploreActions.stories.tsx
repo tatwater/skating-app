@@ -337,6 +337,37 @@ export const HazardSizePhotosAndNote: Story = {
   },
 };
 
+/** The size at the bottom of its steps: the button that would go further is off, and it says why. */
+export const HazardAsNarrowAsItGoes: Story = {
+  render: () =>
+    pair((_mode, c) => (
+      <HazardStory
+        initial={applyMapClick(DRAFTS.shore as HazardDraft, shore(0.18), POLY)}
+        container={c}
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    const q = within(quad);
+    const narrower = q.getByRole('button', { name: 'Narrower' });
+    const ended = () => quad.querySelector('[data-slot="hazard-size-end"]');
+    await expect(ended()).toBeNull();
+    narrower.focus();
+    for (let i = 0; i < 7 && ended() === null; i++) {
+      const { top } = narrower.getBoundingClientRect();
+      await userEvent.keyboard('{Enter}');
+      await expect(narrower.getBoundingClientRect().top).toBe(top);
+    }
+    await expect(must(ended())).toHaveTextContent('That’s the narrowest it goes.');
+    await expect(narrower).toHaveAttribute('aria-disabled', 'true');
+    // The keyboard is still on it, and the way back is the other one.
+    await expect(narrower).toHaveFocus();
+    await userEvent.click(q.getByRole('button', { name: 'Wider' }));
+    await waitFor(() => expect(ended()).toBeNull());
+    await expect(narrower).not.toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
 /** 3.8 — Confirm the nearby one: the outcome that helps most is primary; the way past is one tap. */
 export const HazardConfirmTheNearbyOne: Story = {
   render: () =>
