@@ -9,6 +9,7 @@ import {
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
+import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
@@ -570,6 +571,73 @@ describe('ReportPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
     expect(remove).toHaveBeenCalledWith({ reportId: 'r1' });
+  });
+
+  describe('once it’s deleted', () => {
+    const deleteIt = async (panel: () => ReactNode) => {
+      seed();
+      fakes.queries.set('profiles:current', {
+        _id: 'u1',
+        status: 'active',
+        displayName: 'Pat',
+        username: 'placasse',
+      });
+      fakes.queries.set('accessAlerts:leftByReport', { count: 0, kept: 0 });
+      fakes.queries.set('hazards:listForReport', []);
+      let gone = () => {};
+      fakes.mutations.set(
+        'reports:remove',
+        vi.fn(async () => {
+          // What the page reads is gone before the answer is in, as on the real server.
+          fakes.queries.set('reports:get', null);
+          gone();
+        }),
+      );
+      const { rerender } = render(panel());
+      gone = () => rerender(panel());
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      await userEvent.click(await screen.findByRole('button', { name: /Delete report/ }));
+      await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
+      await waitFor(() =>
+        expect(toasts.toast).toHaveBeenCalledWith({ title: 'Your report is deleted.' }),
+      );
+      expect(screen.queryByText('Report not available')).toBeNull();
+    };
+    const card = () => (
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>
+    );
+    beforeEach(() => toasts.toast.mockClear());
+
+    it('says so and goes to the lake, never to a page that says it isn’t there', async () => {
+      await deleteIt(card);
+      expect(panelFakes.navigate).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ to: '/water/$id', params: { id: 'w1' } }),
+      );
+    });
+
+    it('goes back to their own list when it was opened from there', async () => {
+      panelFakes.canGoBack = true;
+      panelFakes.state = panelLinkState('profile');
+      await deleteIt(card);
+      expect(panelFakes.navigate).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ to: '/u/$username', params: { username: 'placasse' } }),
+      );
+    });
+
+    it('closes the drawer it was opened in over Latest', async () => {
+      const onClose = vi.fn();
+      await deleteIt(() => (
+        <PanelDrawerHost
+          drawer={<ReportPanel reportId="r1" host={{ backTo: 'Latest', onClose }} />}
+        >
+          <p>the feed</p>
+        </PanelDrawerHost>
+      ));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    });
   });
 
   it('holds the delete until it can say what stays up', async () => {
