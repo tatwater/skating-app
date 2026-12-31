@@ -1102,6 +1102,14 @@ async function theReportsMapOpens(canvasElement: HTMLElement) {
     timeout: 10_000,
   });
   const map = must(live);
+  // The map takes a new size a moment after its pane does, and stops wherever it was going as it does.
+  await waitFor(() => {
+    const { clientWidth, clientHeight } = map.getContainer();
+    expect([map.getCanvas().clientWidth, map.getCanvas().clientHeight]).toEqual([
+      clientWidth,
+      clientHeight,
+    ]);
+  });
   await within(canvasElement).findByRole('button', { name: 'Show the whole lake' });
   const button = (name: string) => within(canvasElement).getByRole('button', { name });
   const settled = () => waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });

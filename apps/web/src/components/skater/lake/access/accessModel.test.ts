@@ -107,11 +107,12 @@ describe('putInCards', () => {
           ...more,
         })),
       }) as AccessData;
-    const whenOf = (more: object) =>
-      putInCards(toldAs(more), 'web', ACCESS_NOW).find((c) => c.id === 'beach')?.alerts[0]?.when;
-    expect(whenOf({ partOfDay: 'morning', timeZone: 'America/New_York' })).toBe(
-      'reported Thu morning',
-    );
+    const whenOf = (more: object, now = ACCESS_NOW) =>
+      putInCards(toldAs(more), 'web', now).find((c) => c.id === 'beach')?.alerts[0]?.when;
+    // The lake's own Thursday, wherever this is read, so by instants and not by the reader's days.
+    const thursday = Date.UTC(2027, 0, 14, 14);
+    const said = { partOfDay: 'morning', timeZone: 'America/New_York', createdAt: thursday };
+    expect(whenOf(said, thursday + 3 * 86_400_000)).toBe('reported Thu morning');
     // A server from before it said which part says the day.
     expect(whenOf({})).toBe('reported Thu');
   });
