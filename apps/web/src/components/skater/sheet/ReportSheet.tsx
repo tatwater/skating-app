@@ -314,10 +314,15 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, [active, activeId]);
 
   // The board's fold (5.1): the minimum-set questions open, the rest a line each — once per sheet,
-  // quietly (the sheet's doing, not the author's), and never over a Post owed a resend.
+  // quietly (the sheet's doing, not the author's), and never over a Post owed a resend. A report is
+  // looked at once: every section open later is the author's doing, or a refused *Post*'s, and folding
+  // them again would shut the question it had just gone to.
+  const foldLooked = useRef(new Set<string>());
   useEffect(() => {
     if (getSheetResend() !== 'none') return;
     for (const r of post.reports) {
+      if (foldLooked.current.has(r.id)) continue;
+      foldLooked.current.add(r.id);
       if (defaultFold(r.sheet) === null) continue;
       // Folded inside the update, on the sheet as it stands then — never over a newer one.
       updateSheet(

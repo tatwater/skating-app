@@ -901,6 +901,36 @@ describe('posting (5.23–5.27)', () => {
       expect(document.activeElement?.closest('[data-gap]')).not.toBeNull();
     });
 
+    it('goes to the first of two things to put right, and opens the section it’s in', async () => {
+      const bare = withEnd(withLake(openSheet()));
+      const [first] = bare.reports as [SheetReport];
+      const sheet = [
+        { type: 'setScalar' as const, key: 'accident' as const, value: { who: ['me' as const] } },
+        {
+          type: 'select' as const,
+          field: 'sightings' as const,
+          key: 'open',
+          value: { type: 'open' as const },
+        },
+        {
+          type: 'select' as const,
+          field: 'thickness' as const,
+          key: 'reading:1',
+          value: { method: 'measured' as const },
+        },
+        { type: 'setCollapsed' as const, section: 'observedFrom' as const, collapsed: true },
+        { type: 'setCollapsed' as const, section: 'thickness' as const, collapsed: true },
+      ].reduce(sheetReducer, first.sheet);
+      setSheet({ ...bare, reports: [{ ...first, sheet }] });
+      render(<Connected />);
+      expect(needed('section-seen')).toHaveAttribute('aria-expanded', 'false');
+      post();
+      await screen.findByRole('alert');
+      expect(needed('section-seen')).toHaveAttribute('aria-expanded', 'true');
+      expect(document.activeElement).toHaveTextContent('On the ice');
+      expect(document.activeElement).toBeVisible();
+    });
+
     it('goes to the search while a report has no lake', async () => {
       setSheet(blank());
       render(<Connected />);

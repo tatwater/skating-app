@@ -33,6 +33,21 @@ describe('where a refused Post goes', () => {
     expect(at('<div data-to-fix><button id="number"></button></div>')).toBe('number');
   });
 
+  const section = (open: boolean, id: string) =>
+    `<div data-slot="sheet-section"><button data-slot="sheet-section-trigger" aria-expanded="${open}" id="line-${id}"></button><div data-to-fix><input id="${id}"></div></div>`;
+
+  it('is the first of two things to fix, down the page', () => {
+    expect(at(section(true, 'seen') + section(true, 'number'))).toBe('seen');
+  });
+
+  it('is never an answer nobody can see, behind a folded line', () => {
+    expect(at(section(false, 'seen') + section(true, 'number'))).toBe('number');
+  });
+
+  it('is the line that opens it, where every one of them is folded away', () => {
+    expect(at(section(false, 'seen') + section(false, 'number'))).toBe('line-seen');
+  });
+
   it('is the line that’s too long', () => {
     expect(at('<textarea data-too-long id="line"></textarea>')).toBe('line');
   });
