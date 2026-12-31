@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lakeHitWords, searchQueryArg } from './lakeSearch';
+import { lakeHitLine, lakeHitWords, searchQueryArg } from './lakeSearch';
 
 describe('searchQueryArg', () => {
   it("returns 'skip' below the 2-char floor (after trimming)", () => {
@@ -29,27 +29,31 @@ describe('lakeHitWords', () => {
   const pond = { type: 'lakePond', states: ['ME'] };
 
   it('leads with where the lake is, then how big, and keeps what it is apart', () => {
-    expect(
-      lakeHitWords({
-        ...pond,
-        towns: ['Lincoln'],
-        counties: ['Penobscot County'],
-        surfaceAreaSqM: 715 * ACRE,
-      }),
-    ).toEqual({ sub: 'Lincoln, ME · 715 acres', kind: 'Lake or pond' });
+    const lincoln = {
+      ...pond,
+      towns: ['Lincoln'],
+      counties: ['Penobscot County'],
+      surfaceAreaSqM: 715 * ACRE,
+    };
+    // The towns give way on a narrow row; the state and the size are apart, and never do.
+    expect(lakeHitWords(lincoln)).toEqual({
+      where: 'Lincoln',
+      rest: ', ME · 715 acres',
+      kind: 'Lake or pond',
+    });
+    expect(lakeHitLine(lincoln)).toBe('Lincoln, ME · 715 acres');
   });
 
   it('tells apart the Long Ponds a plate lists', () => {
-    const subs = [
+    const lines = [
       { towns: ['Belgrade', 'Rome', 'Mount Vernon'], counties: ['Kennebec County'], acres: 2552 },
       { towns: ['Mount Desert', 'Southwest Harbor'], counties: ['Hancock County'], acres: 947 },
       { towns: ['Lincoln'], counties: ['Penobscot County'], acres: 715 },
       { towns: ['Northeast Piscataquis'], counties: ['Piscataquis County'], acres: 370 },
-    ].map(
-      ({ acres, ...where }) =>
-        lakeHitWords({ ...pond, ...where, surfaceAreaSqM: acres * ACRE }).sub,
+    ].map(({ acres, ...where }) =>
+      lakeHitLine({ ...pond, ...where, surfaceAreaSqM: acres * ACRE }),
     );
-    expect(subs).toEqual([
+    expect(lines).toEqual([
       'Kennebec County, ME · 2,552 acres',
       'Mount Desert and Southwest Harbor, ME · 947 acres',
       'Lincoln, ME · 715 acres',
@@ -58,37 +62,56 @@ describe('lakeHitWords', () => {
   });
 
   it('says the size in the units its reader picked', () => {
+    expect(lakeHitLine({ ...pond, towns: ['Lincoln'], surfaceAreaSqM: 715 * ACRE }, 'metric')).toBe(
+      'Lincoln, ME · 289 hectares',
+    );
+  });
+
+  it('says a place with no state or no size on file as far as it goes', () => {
+    expect(lakeHitWords({ ...pond, towns: ['Lincoln'] })).toMatchObject({
+      where: 'Lincoln',
+      rest: ', ME',
+    });
     expect(
-      lakeHitWords({ ...pond, towns: ['Lincoln'], surfaceAreaSqM: 715 * ACRE }, 'metric').sub,
-    ).toBe('Lincoln, ME · 289 hectares');
+      lakeHitWords({ type: 'lakePond', states: [], towns: ['Lincoln'], surfaceAreaSqM: 40 * ACRE }),
+    ).toMatchObject({ where: 'Lincoln', rest: ' · 40 acres' });
+    expect(lakeHitWords({ type: 'lakePond', states: [], towns: ['Lincoln'] })).toMatchObject({
+      where: 'Lincoln',
+      rest: '',
+    });
   });
 
   it('says its states alone when its places were not asked for or are not on file', () => {
     expect(lakeHitWords({ type: 'reservoir', states: ['NH', 'VT'] })).toEqual({
-      sub: 'NH, VT',
+      where: 'NH, VT',
+      rest: '',
       kind: 'Reservoir',
     });
-    expect(lakeHitWords({ ...pond, towns: [], counties: [], surfaceAreaSqM: 40 * ACRE }).sub).toBe(
+    expect(lakeHitLine({ ...pond, towns: [], counties: [], surfaceAreaSqM: 40 * ACRE })).toBe(
       'ME · 40 acres',
     );
   });
 
   it('says what it is when nothing else is known, and never an empty line', () => {
-    expect(lakeHitWords({ type: 'lakePond', states: [] })).toEqual({ sub: 'Lake or pond' });
+    expect(lakeHitWords({ type: 'lakePond', states: [] })).toEqual({
+      where: 'Lake or pond',
+      rest: '',
+    });
     for (const surfaceAreaSqM of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(lakeHitWords({ type: 'lakePond', states: [], surfaceAreaSqM })).toEqual({
-        sub: 'Lake or pond',
-      });
+      expect(lakeHitLine({ type: 'lakePond', states: [], surfaceAreaSqM })).toBe('Lake or pond');
     }
   });
 
   it('badges a dormant lake first', () => {
     expect(lakeHitWords({ ...pond, towns: ['Lincoln'], inactive: true })).toEqual({
-      sub: 'Inactive · Lincoln, ME',
+      where: 'Inactive · Lincoln',
+      rest: ', ME',
       kind: 'Lake or pond',
     });
+    expect(lakeHitLine({ ...pond, inactive: true })).toBe('Inactive · ME');
     expect(lakeHitWords({ type: 'lakePond', states: [], inactive: true })).toEqual({
-      sub: 'Inactive · Lake or pond',
+      where: 'Inactive · Lake or pond',
+      rest: '',
     });
   });
 });

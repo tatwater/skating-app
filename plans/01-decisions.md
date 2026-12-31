@@ -16056,12 +16056,14 @@ of named waters share their name with another in their state.
 
 - **A lake's row leads with its place, then its size**: "Lincoln, ME · 715 acres". What it is ("Reservoir") comes
   last, and only on the desk's plate, which has room. A phone's row leaves it out.
+- **On a row too narrow for the line, the towns are cut short.** The state and the size never are.
 - **The place is at most two of anything** (`lakePlace`). One town or two by name, the one holding the most shore
   first. Past two towns, the county or the two counties. Past two counties, the states alone: Lake Champlain is "NY,
   VT". A lake whose towns aren't on file says its county the same way.
 - **A county is never guessed.** Three or more towns with no county on file read "Alton and 3 more towns".
-- **One wording everywhere a lake is picked by name** (`lakeHitWords`): the search plate, its recents, the phone
-  app's search box, and the report sheet's search and chosen lake. The sheet used to count towns past the first.
+- **One wording everywhere a lake is picked by name.** The place (`lakePlace`) reads the same on the search plate, its
+  recents, the phone app's search box, and the report sheet's search and chosen lake; the sheet used to count towns
+  past the first. The size follows it (`lakeHitWords`) everywhere but the sheet, which says the place alone.
 - **Typing a town already finds its lakes** (B03 §8.23), by any town the lake touches, shown or not.
 
 **Why towns and not a compass grid.** Measured on the merged corpus, over the six largest of each shared name, which is

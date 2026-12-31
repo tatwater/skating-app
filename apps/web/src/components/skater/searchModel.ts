@@ -57,9 +57,14 @@ export interface SearchRow {
   key: string;
   kind: SearchResultKind;
   name: string;
-  /** Where or who it is: "Enfield and Lebanon, NH · 1,143 acres", "In Mascoma Lake", "@mochs". */
+  /**
+   * Where or who it is: "Enfield and Lebanon", "In Mascoma Lake", "@mochs". On a row too narrow for
+   * the whole sub-line, this is the part that's cut short.
+   */
   sub: string;
-  /** What a lake is ("Reservoir"), said after `sub` by a plate with room: never the phone's. */
+  /** What follows `sub` and is never cut: a lake's states and size (", NH · 1,143 acres"). */
+  subKeep?: string;
+  /** What a lake is ("Reservoir"), said last by a plate with room: never the phone's. */
   subWide?: string;
   /** The recent-report line at the row's end ("3 reports today"), when there is one. */
   meta?: string;
@@ -169,13 +174,17 @@ export function hrefForPick(pick: RecentPick): string | null {
 
 // ── Rows ─────────────────────────────────────────────────────────────────────────────────────
 
-/** A lake's sub-line, and what it is for the plate with room (`lakeHitWords`, D573). */
+/** A lake's sub-line in its parts: what's cut short, what never is, and what it is (`lakeHitWords`). */
 function lakeSubLines(
   lake: Parameters<typeof lakeHitWords>[0],
   units: Units,
-): Pick<SearchRow, 'sub' | 'subWide'> {
-  const { sub, kind } = lakeHitWords(lake, units);
-  return { sub, ...(kind !== undefined ? { subWide: kind } : {}) };
+): Pick<SearchRow, 'sub' | 'subKeep' | 'subWide'> {
+  const { where, rest, kind } = lakeHitWords(lake, units);
+  return {
+    sub: where,
+    ...(rest !== '' ? { subKeep: rest } : {}),
+    ...(kind !== undefined ? { subWide: kind } : {}),
+  };
 }
 
 export function rowFromWaterHit(

@@ -1,5 +1,5 @@
 import { api } from '@skating/convex/api';
-import { lakeHitWords, searchQueryArg, type Units, waterBodyDisplayName } from '@skating/core';
+import { lakeHitLine, searchQueryArg, type Units, waterBodyDisplayName } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -41,12 +41,12 @@ export type LakeHit = {
  * The meta line on a result row: "Lincoln, ME · 715 acres" for a lake, "in Lake Champlain" for a bay.
  *
  * Where it *is* is the disambiguation people need — when five lakes are Long Pond, and when three
- * have a South Bay. The lake's words are the web plate's own (`lakeHitWords`, D573), without the
- * class: a phone's row has no room for it.
+ * have a South Bay. The lake's words are the web plate's own (`lakeHitLine`, D573), without the
+ * class: a phone's row has no room for it. The row wraps, so nothing of it is cut.
  */
 function hitMeta(hit: LakeHit, units: Units): string {
   if (hit.kind === 'subArea' && hit.parentName) return `in ${hit.parentName}`;
-  return lakeHitWords(hit, units).sub;
+  return lakeHitLine(hit, units);
 }
 
 /** How long the bar takes to leave/return. Long enough to read as one object moving, short enough

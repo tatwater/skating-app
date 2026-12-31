@@ -88,11 +88,13 @@ export const Results: Story = {
       ).toBeLessThanOrEqual(1);
       await expect(within(p).getAllByText('Ma', { selector: 'b' }).length).toBeGreaterThan(0);
       // A lake says where it is and how big, and this plate has room for what it is.
-      const sub = within(p).getByText(/^Enfield and Lebanon, NH · 1,143 acres/);
-      await expect(
-        must(sub.querySelector<HTMLElement>('[data-slot="global-search-sub-wide"]')),
-      ).toBeVisible();
+      const sub = must(within(p).getByText('Enfield and Lebanon').parentElement);
       await expect(sub).toHaveTextContent('Enfield and Lebanon, NH · 1,143 acres · Reservoir');
+      // Nothing of it is cut here, beside "3 reports today".
+      for (const part of sub.querySelectorAll<HTMLElement>('span')) {
+        await expect(part).toBeVisible();
+        await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
+      }
       // The last row of the list has no rule under it; the foot is ruled above.
       await expect(within(p).getByText('Move')).toBeInTheDocument();
     }

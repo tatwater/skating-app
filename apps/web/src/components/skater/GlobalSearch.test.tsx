@@ -382,7 +382,11 @@ describe('GlobalSearch', () => {
     expect(screen.getByText('Mascoma North')).toBeInTheDocument();
     expect(screen.getByText('@placasse')).toBeInTheDocument();
     // A recent lake reads as its search hit did: where it is, how big, and what it is apart.
-    const sub = screen.getByText(/^Enfield and Lebanon, NH · 1,143 acres/);
+    const sub = screen.getByText('Enfield and Lebanon').parentElement as HTMLElement;
+    expect(sub).toHaveTextContent('Enfield and Lebanon, NH · 1,143 acres · Reservoir');
+    expect(sub.querySelector('[data-slot="global-search-sub-keep"]')).toHaveTextContent(
+      ', NH · 1,143 acres',
+    );
     expect(sub.querySelector('[data-slot="global-search-sub-wide"]')).toHaveTextContent(
       '· Reservoir',
     );

@@ -524,8 +524,19 @@ export const Search: Story = {
     await expect(getComputedStyle(input).fontSize).toBe('16px');
     const rows = panel.querySelectorAll<HTMLElement>('[data-slot="global-search-row"]');
     await expect(must(rows[0]).getBoundingClientRect().height).toBe(56);
-    // A lake says where it is and how big; what it is waits for a plate with room.
-    await expect(s.getByText(/^Enfield and Lebanon, NH · 1,143 acres/)).toBeVisible();
+    // A lake says where it is and how big; what it is waits for a plate with room. Beside "3
+    // reports today" the line doesn't fit at 390 px: the towns are cut short, and the state and
+    // the size stay whole, inside the row.
+    const towns = s.getByText('Enfield and Lebanon');
+    const keep = must(panel.querySelector<HTMLElement>('[data-slot="global-search-sub-keep"]'));
+    await expect(keep).toHaveTextContent(', NH · 1,143 acres');
+    await expect(keep).toBeVisible();
+    await expect(keep.scrollWidth).toBeLessThanOrEqual(keep.clientWidth);
+    await expect(towns.scrollWidth).toBeGreaterThan(towns.clientWidth);
+    const meta = must(must(rows[0]).querySelector<HTMLElement>('[data-slot="global-search-meta"]'));
+    await expect(keep.getBoundingClientRect().right).toBeLessThanOrEqual(
+      meta.getBoundingClientRect().left,
+    );
     await expect(
       must(panel.querySelector<HTMLElement>('[data-slot="global-search-sub-wide"]')),
     ).not.toBeVisible();

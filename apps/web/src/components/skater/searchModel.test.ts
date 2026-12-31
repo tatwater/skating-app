@@ -202,21 +202,26 @@ describe('rows', () => {
       counties: ['Grafton County'],
       surfaceAreaSqM: 1143 * 4046.8564224,
     };
+    // The towns are what a narrow row cuts short; the state and the size are kept whole.
     expect(rowFromWaterHit(hit, [], NOW)).toMatchObject({
-      sub: 'Enfield and Lebanon, NH · 1,143 acres',
+      sub: 'Enfield and Lebanon',
+      subKeep: ', NH · 1,143 acres',
       subWide: 'Reservoir',
     });
-    expect(rowFromWaterHit(hit, [], NOW, ZONE, 'metric').sub).toBe(
-      'Enfield and Lebanon, NH · 463 hectares',
-    );
-    expect(rowFromWaterHit({ ...hit, inactive: true }, [], NOW).sub).toBe(
-      'Inactive · Enfield and Lebanon, NH · 1,143 acres',
-    );
+    expect(rowFromWaterHit(hit, [], NOW, ZONE, 'metric').subKeep).toBe(', NH · 463 hectares');
+    expect(rowFromWaterHit({ ...hit, inactive: true }, [], NOW)).toMatchObject({
+      sub: 'Inactive · Enfield and Lebanon',
+      subKeep: ', NH · 1,143 acres',
+    });
   });
 
-  it('says what a lake is in its one line when nothing else is known', () => {
+  it('says a lake with no town on file in one part, and what it is when nothing else is known', () => {
+    const stateOnly = rowFromWaterHit(lake('w3'), [], NOW);
+    expect(stateOnly.sub).toBe('NH');
+    expect(stateOnly).not.toHaveProperty('subKeep');
     const row = rowFromWaterHit({ ...lake('w3'), states: [] }, [], NOW);
     expect(row.sub).toBe('Reservoir');
+    expect(row).not.toHaveProperty('subKeep');
     expect(row).not.toHaveProperty('subWide');
   });
 });
@@ -343,11 +348,12 @@ describe('buildRecentGroup', () => {
     ]);
     const pick = [{ kind: 'water_body', id: 'w1' }] as const;
     expect(buildRecentGroup(pick, placed, [], NOW)[0]?.items[0]).toMatchObject({
-      sub: 'Kennebec County, ME · 2,552 acres',
+      sub: 'Kennebec County',
+      subKeep: ', ME · 2,552 acres',
       subWide: 'Lake or pond',
     });
-    expect(buildRecentGroup(pick, placed, [], NOW, ZONE, 'metric')[0]?.items[0]?.sub).toBe(
-      'Kennebec County, ME · 1,033 hectares',
+    expect(buildRecentGroup(pick, placed, [], NOW, ZONE, 'metric')[0]?.items[0]?.subKeep).toBe(
+      ', ME · 1,033 hectares',
     );
   });
 
