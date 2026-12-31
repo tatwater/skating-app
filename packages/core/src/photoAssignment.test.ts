@@ -66,21 +66,21 @@ describe('assignPhoto', () => {
     expect(assignPhoto({ takenAtMs: T0 }, [{ reportId: 'x' }])).toBeNull();
   });
 
-  it('by an end the sheet guessed, takes no photo from somewhere else', () => {
+  it('where a photo’s lake is looked up, takes none from somewhere else by its time', () => {
     const at = { takenAtMs: T0 - H };
     const elsewhere = { ...at, coord: { lat: 43.64, lng: -72.13 } };
     const onMascoma = { ...at, coord: { lat: 43.68, lng: -72.15 } };
     const said = { reportId: 'm', endMs: T0, bbox: mascoma };
-    const guessed = { ...said, endGuessed: true };
-    // The author's own time still outranks the place.
+    const looked = { ...said, looksUp: true as const };
+    // A surface that can't look it up has only the time to go by.
     expect(assignPhoto(elsewhere, [said])).toEqual({ reportId: 'm', by: 'time' });
-    expect(assignPhoto(elsewhere, [guessed])).toBeNull();
-    expect(assignPhoto(onMascoma, [guessed])).toEqual({ reportId: 'm', by: 'time' });
-    expect(assignPhoto(at, [guessed])).toEqual({ reportId: 'm', by: 'time' });
+    expect(assignPhoto(elsewhere, [looked])).toBeNull();
+    expect(assignPhoto(onMascoma, [looked])).toEqual({ reportId: 'm', by: 'time' });
+    expect(assignPhoto(at, [looked])).toEqual({ reportId: 'm', by: 'time' });
     // Looked up, and it's no lake of ours: the time may say.
-    expect(assignPhoto({ ...elsewhere, coordUnlisted: true }, [guessed])?.reportId).toBe('m');
+    expect(assignPhoto({ ...elsewhere, coordUnlisted: true }, [looked])?.reportId).toBe('m');
     // Its lake's outline hasn't come: it can't say, so it waits.
-    expect(assignPhoto(onMascoma, [{ reportId: 'm', endMs: T0, endGuessed: true }])).toBeNull();
+    expect(assignPhoto(onMascoma, [{ reportId: 'm', endMs: T0, looksUp: true }])).toBeNull();
   });
 });
 

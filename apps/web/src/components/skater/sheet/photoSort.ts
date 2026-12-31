@@ -21,6 +21,7 @@ import {
   addPostPhotos,
   assignCandidates,
   assignPhoto,
+  candidatesLookedUp,
   type DraftPhoto,
   type LatLng,
   type Mint,
@@ -329,7 +330,10 @@ export function addPhotosByLakeAndDay(
   },
 ): { post: PostSheet; tabs: PhotoTab[]; homes: ReadonlySet<string> } {
   const post = withoutGuesses(before);
-  const candidates = assignCandidates(post, opts.outlines, opts.tracks, opts.zones);
+  const candidates = candidatesLookedUp(
+    post,
+    assignCandidates(post, opts.outlines, opts.tracks, opts.zones),
+  );
   const added = addPostPhotos(post, photos, candidates);
   const guessed = (p: PostSheet) => guessAgain(p, before, guessBy(opts));
   if (post.mode.kind !== 'create') return { post: guessed(added), tabs: [], homes: NONE };

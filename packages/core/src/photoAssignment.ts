@@ -64,10 +64,10 @@ export interface AssignCandidate {
   startMs?: number;
   endMs?: number;
   /**
-   * The end is the sheet's own guess, not the author's word: it never claims a photo that may be
-   * another lake's, which waits for its own to be found.
+   * This surface looks up the lake a photo was taken at. Until it has, a photo from somewhere else
+   * (`mayBeAnothers`) waits: the time alone never says it was this Report's skate.
    */
-  endGuessed?: boolean;
+  looksUp?: true;
   /** The lake's bounding box, when its geometry is known — which Report a photo is about. */
   bbox?: BBox;
   /** The lake's outline, when known — whether a photo on this Report is placed by itself. */
@@ -190,8 +190,9 @@ export function mayBeAnothers(photo: AssignablePhoto): boolean {
 /**
  * Which Report a photo belongs to, if the day can say. Time first: the Report whose window holds
  * the photo, the nearest end winning a tie (two visits to one lake). Then location: the Report
- * whose lake the coordinate is on. `null` is the pool. An end the sheet only guessed (`endGuessed`)
- * takes no photo from off that lake, unless we know of no lake where it was taken.
+ * whose lake the coordinate is on. `null` is the pool. Where the surface looks a photo's lake up
+ * (`looksUp`), its time says nothing against its place: one taken off a Report's lake waits, unless we
+ * know of no lake there. However the lake was picked, and whoever gave the time.
  */
 export function assignPhoto(
   photo: AssignablePhoto,
@@ -201,7 +202,7 @@ export function assignPhoto(
     let best: { reportId: string; gap: number } | null = null;
     for (const c of candidates) {
       if (c.endMs === undefined) continue;
-      if (c.endGuessed && mayBeAnothers(photo) && !onLake(photo.coord, c.bbox)) continue;
+      if (c.looksUp && mayBeAnothers(photo) && !onLake(photo.coord, c.bbox)) continue;
       const [from, to] = assignmentWindow(c.startMs, c.endMs);
       if (photo.takenAtMs < from || photo.takenAtMs > to) continue;
       const gap = Math.abs(c.endMs - photo.takenAtMs);
