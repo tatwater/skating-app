@@ -187,7 +187,9 @@ export function pointedPinId(
 }
 
 /** What the instrument's key lists: the kinds its marks and its track are drawing. */
-export function instrumentKeyKinds(input: InstrumentInput): MapKeyKind[] {
+export function instrumentKeyKinds(
+  input: InstrumentMarksInput & Pick<InstrumentInput, 'track'>,
+): MapKeyKind[] {
   const kinds = new Set<MapKeyKind>();
   for (const mark of instrumentMarks(input)) {
     if (mark.kind === 'hazard') kinds.add(HAZARD_KEY_KIND[mark.tone]);

@@ -39,6 +39,7 @@ export interface BundleCandidate {
   bbox?: BBox;
   geometryKind?: HazardShape['geometryKind'];
   geometry?: HazardShape['geometry'];
+  clippedFootprint?: unknown;
   radiusMeters?: number;
   /** What's been said of it since: a crossing it was called dicey on is dicey here too. */
   healingState?: 'none' | 'healing_unsafe' | 'disputed';

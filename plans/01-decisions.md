@@ -16457,6 +16457,48 @@ its author moved it, with the words for that place.
 
 **Related:** D558, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
 
+---
+
+## D617 — Nothing that comes in over the hazards a report asks about moves them (B03; extends D612)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** D612 kept the rows in their order. They were
+still pushed down whole: setting the time brought in "You flagged 1 hazard here" over them, and a second press landed on
+another answer.
+
+- **The rows wait for what decides them**: who is asking, the lake, the skater's own hazards, and what they've answered
+  before. Nothing is asked until those are in, sooner than a row that changes under a finger. The section says it's
+  looking them up.
+- **The hazards you flagged come under the rows**, not over them, since which they are depends on the time and that is
+  often said last.
+- **Anything else that comes in or goes from above** (a new hazard of yours, one taken back, an unfinished one, a section
+  growing) leaves the rows where they are on the screen, and the sheet scrolls by that much.
+- **What a press opens still comes into view**, and a second press in the same place, right after, does nothing.
+
+**The other way:** keep the flagged hazards over the rows and hold the rows by scrolling alone. That holds only while the
+sheet has room to scroll.
+
+**Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
+
+**Related:** D3, D55, D548, D612, [`phase-B03`](./phases/B03-skater-web.md) §8.32.
+
+---
+
+## D618 — The rest of a lake's hazards are asked about too, for the asking, and the list says its order (B03; extends D612)
+
+**Decided (2026-12-31, the founder: "Yes please!"; the words are the builder's):** a report asks about eight hazards at
+most, and nothing said there were more, or why those.
+
+- **"Show the other 4"** is the last row. The others go on the end, nearest first, and nothing above them moves.
+- **One line over the rows says where the order starts**: "Starts with the ones nearest the middle of the lake", or a
+  launch by its name, or "the spot you marked". It's there from the first, or not at all.
+- **It stays true of the list, not of the sheet.** A launch chosen later doesn't sort the rows again (D612), so the line
+  doesn't take its name. A launch or a spot since swapped for another is "the launch you had before".
+- **With a track there's no line**: "You skated past these" says it already.
+
+**Related:** D3, D548, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.32.
+
+---
+
 ## D619 — A pull request's CI fits in twenty jobs, and coverage still blocks it (B06)
 
 **Decided (the founder, 2026-12-31):** a coverage threshold goes on failing the pull request that breaks it, though

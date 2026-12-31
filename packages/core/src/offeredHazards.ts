@@ -5,7 +5,8 @@
  *
  * The rule is the whole of this file. **The list is settled when it's first looked at, and a row that has been
  * shown never moves past another.** Nothing said on the sheet since changes it (a launch, a lot, a time), and
- * neither does the lake answering again. What has to come in after that comes in at the end.
+ * neither does the lake answering again. What has to come in after that comes in at the end, the rest of the
+ * lake's too, once they ask for it.
  */
 
 import { type BBox, haversineMeters, type LatLng } from './geometry';
@@ -23,6 +24,14 @@ export function nearestHazards(
   hazards: readonly { id: string; bbox: BBox }[],
   near: LatLng | undefined,
 ): string[] {
+  return byDistance(hazards, near).slice(0, OFFERED_HAZARDS_MAX);
+}
+
+/** All of them, the nearest to `near` first. */
+function byDistance(
+  hazards: readonly { id: string; bbox: BBox }[],
+  near: LatLng | undefined,
+): string[] {
   const from = ({ minLat, maxLat, minLng, maxLng }: BBox) =>
     near === undefined
       ? 0
@@ -30,8 +39,16 @@ export function nearestHazards(
   return hazards
     .map(({ id, bbox }) => ({ id, meters: from(bbox) }))
     .sort((a, b) => a.meters - b.meters)
-    .slice(0, OFFERED_HAZARDS_MAX)
     .map(({ id }) => id);
+}
+
+/** What the sheet goes by for where they were: a launch by its name if it has one, a spot, or the lake's middle. */
+export type OfferedFrom = { is: 'launch'; name?: string } | { is: 'spot' } | { is: 'middle' };
+
+/** What a list was in order of when it was first looked at. It never changes, as the order it's of doesn't. */
+export interface OfferedOrder {
+  near: LatLng;
+  from: OfferedFrom;
 }
 
 /** What has been shown of the list so far. */
@@ -40,6 +57,10 @@ export interface OfferedList {
   shown: readonly string[];
   /** Where the list on screen was settled from. Absent while nobody is looking at one. */
   from?: { near: LatLng | undefined };
+  /** Absent where there was no distance to go by: nowhere to measure from, a track to follow, or just one row. */
+  order?: OfferedOrder;
+  /** They've asked for the rest of the lake's, so there is no handful any more. */
+  all?: true;
 }
 
 export const NOTHING_OFFERED: OfferedList = { shown: [] };
@@ -58,6 +79,13 @@ export interface OfferedFacts {
   answered: readonly string[];
   /** Where the report has them getting on, or the lake's middle. */
   near: LatLng | undefined;
+  /** What `near` is, for the list to say what it's in order of. */
+  from?: OfferedFrom;
+  /**
+   * Whether everything a list is settled from is in: what the lake has, what the report says already, where
+   * their track went. Until then there are no rows, since what came in late would move them.
+   */
+  ready?: boolean;
 }
 
 /**
@@ -67,12 +95,64 @@ export interface OfferedFacts {
  */
 export function offeredHazards(
   before: OfferedList,
-  { open, up, hazards, passed, answered, near }: OfferedFacts,
-): { rows: string[]; list: OfferedList } {
+  { open, up, hazards, passed, answered, near, from: is, ready = true }: OfferedFacts,
+): { rows: string[]; list: OfferedList; more: number } {
+  if (!ready) return { rows: [], list: before, more: 0 };
   const from = (open && before.from) || { near };
   const wanted = passed.length > 0 ? passed : nearestHazards(hazards, from.near);
-  const rows = keepOrder(before.shown, [...wanted, ...answered]).filter((id) => up.includes(id));
-  if (open && rows.length > 0)
-    return { rows, list: { shown: keepOrder(before.shown, rows), from } };
-  return { rows, list: { shown: before.shown } };
+  // In the order the rest are in, which is what the line over them says.
+  const rest = before.all === true ? byDistance(hazards, before.order?.near ?? from.near) : [];
+  const rows = keepOrder(before.shown, [...wanted, ...answered, ...rest]).filter((id) =>
+    up.includes(id),
+  );
+  const more = hazards.filter(({ id }) => up.includes(id) && !rows.includes(id)).length;
+  const { order: _, from: __, ...kept } = before;
+  if (!open || rows.length === 0)
+    return {
+      rows,
+      more,
+      list: before.order === undefined ? kept : { ...kept, order: before.order },
+    };
+  const first = before.shown.length === 0;
+  const order =
+    first && passed.length === 0 && rows.length > 1 && from.near !== undefined && is !== undefined
+      ? { near: from.near, from: is }
+      : before.order;
+  return {
+    rows,
+    more,
+    list: {
+      ...kept,
+      shown: keepOrder(before.shown, rows),
+      from,
+      ...(order !== undefined ? { order } : {}),
+    },
+  };
+}
+
+/** The rest of the lake's, too: they come in after the ones that are there. */
+export const withTheRest = (list: OfferedList): OfferedList => ({ ...list, all: true });
+
+/** The button that asks for them. */
+export const theRestWords = (more: number): string =>
+  more === 1 ? 'Show the other one' : `Show the other ${more}`;
+
+/**
+ * What the list is in order of, over it. It says what the first ones are, since that stays true whatever comes
+ * in at the end. Of where they were when it was settled: a launch chosen since moved none of it, so it isn't
+ * named, and one with no name of its own is said to be an earlier one.
+ */
+export function offeredOrderWords({ near, from }: OfferedOrder, now: LatLng | undefined): string {
+  const still = now?.lat === near.lat && now.lng === near.lng;
+  const which = {
+    launch:
+      from.is === 'launch' && from.name !== undefined
+        ? from.name
+        : still
+          ? 'your launch'
+          : 'the launch you had before',
+    spot: still ? 'the spot you marked' : 'the spot you had before',
+    middle: 'the middle of the lake',
+  }[from.is];
+  return `Starts with the ones nearest ${which}`;
 }

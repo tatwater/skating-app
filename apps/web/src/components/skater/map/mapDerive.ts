@@ -272,6 +272,8 @@ export interface HazardMarkRow extends HazardStory {
   subAreaName?: string;
   bbox?: BBox;
   geometry?: unknown;
+  /** What the lake left of it: how a stretch of shore is known for one, wherever its size is said. */
+  clippedFootprint?: unknown;
   radiusMeters?: number;
 }
 
@@ -322,6 +324,7 @@ export function hazardMarksFrom(
               subAreaName: row.subAreaName,
               bbox: row.bbox,
               ...(row.geometry ? { shape: row as unknown as HazardShape } : {}),
+              clippedFootprint: row.clippedFootprint,
             },
           }
         : {}),

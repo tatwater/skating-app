@@ -26,8 +26,13 @@ export interface HazardToTell {
   /** What it covers, or just the middle of that: where it's said to be, as the server's place line is. */
   bbox?: BBox | undefined;
   coord?: LatLng | undefined;
-  /** What was drawn, with what the lake left of it where some was on land, or just the kind and how big it is. */
-  shape?: (HazardShape & { clippedFootprint?: Polygon | MultiPolygon | undefined }) | undefined;
+  /** What was drawn, or just the kind and how big it is. */
+  shape?: HazardShape | undefined;
+  /**
+   * What the lake left of it, where some was on land: beside the shape, as a hazard's row has it. Without it a
+   * stretch of shore can't be known for one, and is said as "An area" (D616).
+   */
+  clippedFootprint?: unknown;
   geometryKind?: HazardShape['geometryKind'] | undefined;
   extentMeters?: number | undefined;
   /** For an area that was drawn as a stretch of shore. */
@@ -151,6 +156,12 @@ export const hazardDetailLine = (
 ): string =>
   [told?.where, when, told?.drawn, ...more].filter((part) => part !== undefined).join(' · ');
 
+/** A stored outline as one, or nothing: it comes from the server as whatever was stored. */
+const onLake = (stored: unknown): Polygon | MultiPolygon | undefined => {
+  const outline = stored as Polygon | MultiPolygon | null | undefined;
+  return outline?.type === 'Polygon' || outline?.type === 'MultiPolygon' ? outline : undefined;
+};
+
 /** Each of these, by its id, in words that are its own among them. */
 export function tellHazardsApart(
   hazards: readonly HazardToTell[],
@@ -183,7 +194,8 @@ export function tellHazardsApart(
       : (hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape)));
     const shore = isPassageMarker(hazard.type)
       ? undefined
-      : (hazard.shore ?? (hazard.shape && drawnShore(hazard.shape, hazard.shape.clippedFootprint)));
+      : (hazard.shore ??
+        (hazard.shape && drawnShore(hazard.shape, onLake(hazard.clippedFootprint))));
     const label = hazardTypeLabel(hazard.type);
     told.set(hazard.id, {
       label,

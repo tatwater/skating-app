@@ -80,3 +80,26 @@ it('a press aimed at what was there before isn’t an answer; the next one is, a
   press();
   expect(answered).toHaveBeenCalledTimes(2);
 });
+
+it('takes a press at once on a line that was there already, and hasn’t moved', () => {
+  function Line({ chose }: { chose: string | null }) {
+    const box = useRef<HTMLDivElement>(null);
+    const notYet = useComesIntoView(box, chose, { stays: true });
+    return chose === null ? null : (
+      <div ref={box} onClickCapture={notYet}>
+        <button type="button" onClick={answered}>
+          Where?
+        </button>
+      </div>
+    );
+  }
+  const { rerender } = render(<Line chose={null} />);
+  rerender(<Line chose="a" />);
+  // It has only just come up, under a finger that was after something else.
+  press();
+  expect(answered).not.toHaveBeenCalled();
+  after(600);
+  rerender(<Line chose="b" />);
+  press();
+  expect(answered).toHaveBeenCalledTimes(1);
+});

@@ -249,6 +249,7 @@ export interface HazardRowInput extends HazardStory {
   bbox?: BBox;
   geometryKind?: HazardShape['geometryKind'];
   geometry?: HazardShape['geometry'];
+  clippedFootprint?: unknown;
   radiusMeters?: number;
   /** For a crossing: the ridge it's on. */
   crossesHazardId?: string;

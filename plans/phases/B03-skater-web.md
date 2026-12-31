@@ -2379,6 +2379,64 @@ hazard sheet, for a moment and for good, and fails without this.
 **What it left.** It doesn't stop a browser's graphics from crashing, and whether our map causes it still isn't known.
 The new reports are what would say.
 
+### 8.32 What the check after §8.28 still found about hazards
+
+One more look at the website in a browser. The rows a report asks about kept their order now, but could still be pushed
+down whole. Built 2026-12-31 for the web, with some words and the list itself in core. No server change, and nothing to
+run.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The hazards a report asks about, when the time is set** | "You flagged 1 hazard here" came in over them and pushed them 139 px | it comes in under them (D617) |
+| **More than eight hazards on a lake** | the rest weren't mentioned | "Show the other 4" (D618) |
+| **The order of that list** | not said | "Starts with the ones nearest the middle of the lake" (D618) |
+| **A stretch of shore, in the sheet** | "An area about 1,850 ft across" | "A stretch of shore about …", as on the map and its own page |
+| **What you answered before, over the buttons** | in the hazard page's words, which some buttons don't use | in the words of the button that gives it |
+| **How far off a hazard was from your track** | "18 m off" for everybody | "60 ft off", or "20 m off" in meters |
+| **"Yes, that one" and "No, mine’s separate"** | couldn't be taken back | "Press it again to take it back." |
+| **A number on the map, pressed again** | its list closed and opened again | its list closes |
+| **A mark's bubble, after a zoom** | the new name over the old small print | all of it changes together |
+| **The handle that moves a whole line** | on top of the line's points and *Add a point* | clear of both, within reach |
+| ***Still open* on a phone, *Choose on the lake* at a desk** | opened below what could be seen | comes into view, and a quick second press can't answer it |
+| **The search for a launch, on a phone** | "…a place ne" | "Name, town, or a place nearby" |
+| **The compass round a lake** | its S printed over "Crossing in doubt" in the key | clear of the key |
+| ***Zoom out* on a phone's lake page** | drew the lake down under the key and the sheet | the lake stays where it was framed |
+| **The weather coming up under a report's map** | cut the end off the lake | the lake is framed again, unless somebody has moved the map |
+
+**What can come in over those rows**, each read for and dealt with:
+
+| What comes in | How |
+| --- | --- |
+| "On the map already" and "In this report": late, one more, one taken back, a line longer | the rows wait for the list; after that they're held where they are on the screen |
+| The note of an unfinished hazard, and the box it opens | held |
+| "You flagged N hazards here", asked again at every change of time | goes under the rows |
+| In a row: "You answered …" | asked for the whole lake at once, and the rows wait for it |
+| In a row: the answers a report being edited gave | the rows wait |
+| In a row: the line saying where it is, longer once the bays and landmarks are in | the rows wait for the lake |
+| In a row: words that change while it's open (another skater answers) | the row nearest the finger is held |
+| A section above the hazards growing or closing | held |
+
+While the rows wait, the section says "Looking up the hazards here…". What was pressed over the rows is held instead of
+them for a second, and for as long as the mouse is still on it.
+
+One case can't be held: something going from above a list already scrolled to its top leaves nothing to scroll by. A
+second press there, right after the first, does nothing.
+
+**What the build found.**
+- The list could settle its order before a draft's own launch had come back, and named the middle of the lake. It waits
+  for the launch now.
+- A launch list left open while a bay's launches arrive late was never tried. It holds: the late ones go on the end.
+- Chrome holds a page still by itself when something comes in above. The tests turn that off, since Safari doesn't.
+
+**What it left:**
+- **A hazard moved and then taken back** leaves its report saying only "part of the lake". The first place is known, but
+  its author has said it was wrong, and the second is off the map. It needs a call on what to say, and then the server
+  to say it.
+- The phone app has none of this yet: [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. The layouts were run in a real browser in Storybook, at a phone's
+size and a desk's.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
