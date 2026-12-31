@@ -2870,8 +2870,9 @@ since the legal hold above comes after it.
 
 **What the split into 19 jobs found, 2026-12-31 (D619).** A green pull request run was 8 to 10 minutes
 when nothing else was running, and used about 87 minutes of runners. Three runs of this branch by hand:
-7.0 minutes, then 6.0, then one that shared the 20 runners with two pull requests and took 8.1, though
-no job in it ran past 5 minutes. Alone it would have been about 5½. Each used 65 to 69 minutes of runners.
+7.0 minutes, then 6.0 (each with one failing test, fixed since), then, with Convex in five shards, one
+that shared the 20 runners with two pull requests and took 8.1, though no job in it ran past 5 minutes.
+Alone it would have been about 5½. Each used 65 to 69 minutes of runners.
 
 - *Counting coverage was the largest cost.* V8 counts every line the process runs, so a suite that scans
   tables or loops over geometry pays for code nobody is measuring. Istanbul gave the same totals to 0.2
