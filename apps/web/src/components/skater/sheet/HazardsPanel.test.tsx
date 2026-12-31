@@ -453,6 +453,59 @@ describe('HazardsPanel', () => {
     expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' });
   });
 
+  it('an edit lights what the report said when it was posted, until it’s answered again', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazardAnswers:inReport', [{ id: 'h1', verdict: 'still_there' }]);
+    fakes.queries.set('hazardAnswers:mine', [
+      { hazardId: 'h1', verdict: 'still_there', at: Date.now() },
+    ]);
+    const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    const chip = (name: string) => screen.getByRole('button', { name });
+    expect(chip('Still there')).toHaveAttribute('aria-pressed', 'true');
+    // It's this report's, not one from before it.
+    expect(screen.queryByText(/^You answered/)).toBeNull();
+    // Not looking wouldn't take it back, so it isn't offered as if it did.
+    expect(screen.queryByRole('button', { name: "Didn't look" })).toBeNull();
+    // Nothing is sent for one left as it was.
+    expect(p.verdicts()).toEqual({});
+    fireEvent.click(chip('Healing, not safe'));
+    expect(chip('Still there')).toHaveAttribute('aria-pressed', 'false');
+    expect(p.verdicts()).toEqual({ h1: 'healing_unsafe' });
+  });
+
+  it('says what was last said of each, and what they said of it before', () => {
+    const DAY = 86_400_000;
+    const seen = {
+      firstReportedAt: Date.now() - DAY,
+      createdAt: Date.now() - DAY,
+      lastConfirmedAt: Date.now() - DAY,
+      confirmCount: 1,
+    };
+    fakes.queries.set('hazardAnswers:mine', [
+      { hazardId: 'x1', verdict: 'healing_unsafe', at: Date.now() - DAY },
+    ]);
+    renderPanel(
+      bodyWith([
+        {
+          ...hazard('x1', 'ridge_crossing', 43.901),
+          seen,
+          healingState: 'healing_unsafe',
+          provisional: true,
+        },
+      ]),
+    );
+    const row = screen.getByRole('group', { name: /^Ridge crossing/ });
+    expect(row).toHaveTextContent(/Dicey/);
+    expect(row).toHaveTextContent(/Unconfirmed/);
+    expect(row).toHaveTextContent('Reported yesterday · confirmed by 1 skater');
+    expect(row).toHaveTextContent('You answered “Crossing looks dicey now” yesterday.');
+    expect(row).not.toHaveTextContent(/heal/i);
+    // Answered here, what they say now is what stands.
+    fireEvent.click(screen.getByRole('button', { name: 'Crossed here' }));
+    expect(screen.queryByText(/^You answered/)).toBeNull();
+  });
+
   it('lights the answer a sighting in this report gave, and theirs over it', () => {
     const at = { type: 'open' as const, where: { sector: 'S' as const } };
     const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), {

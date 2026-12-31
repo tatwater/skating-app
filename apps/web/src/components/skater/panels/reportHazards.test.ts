@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { accidentSpotOf, type ReportHazard } from './reportHazards';
+import { accidentSpotOf, type ReportHazard, reportPageHazards } from './reportHazards';
 
 const NOW = Date.UTC(2027, 0, 16, 17);
 const DAY = 24 * 3_600_000;
@@ -44,5 +44,26 @@ describe('accidentSpotOf', () => {
     const gone = [{ retired: true }, { expired: true }, { firstReportedAt: NOW - 365 * DAY }];
     for (const over of gone)
       expect(accidentSpotOf([hazard({ wentThrough, ...over })], NOW)?.drawn).toBe(false);
+  });
+});
+
+describe('reportPageHazards', () => {
+  const lead = { ...hazard({ id: 'h9' as never, type: 'open_water' }), verdict: 'still_there' };
+  const words = (answered: object[], own = false) =>
+    reportPageHazards([hazard()], answered as never, NOW, { own }).map((line) => [
+      line.id,
+      line.said,
+    ]);
+
+  it('says what the report said of hazards that were already up, after its own', () => {
+    expect(words([lead])).toEqual([
+      ['h1', undefined],
+      ['h9', 'They said it was still there'],
+    ]);
+    expect(words([lead], true)[1]).toEqual(['h9', 'You said it was still there']);
+  });
+
+  it('says one it filed and answered about once, as the one it filed', () => {
+    expect(words([{ ...lead, id: 'h1' }])).toEqual([['h1', undefined]]);
   });
 });

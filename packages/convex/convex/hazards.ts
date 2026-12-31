@@ -1220,6 +1220,34 @@ export interface ReportHazard {
   wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
 }
 
+/** What a hazard is, where, how it was drawn and whether the map still has it: one row of any list of them. */
+export type ListedHazard = Omit<ReportHazard, 'mayTakeBack' | 'wentThrough'>;
+
+export async function listedHazard(
+  ctx: QueryCtx,
+  live: Doc<'hazards'>,
+  near: Awaited<ReturnType<typeof liveLandmarksForBody>>,
+  now: number,
+  /** Whose sighting it's dated by, when that isn't the pin the map draws for it. */
+  seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt'> = live,
+): Promise<ListedHazard> {
+  const placeLine = placeLineOf(live, near);
+  const extentMeters = drawnExtent(drawnShapeOf(live));
+  return {
+    id: live._id,
+    type: live.type,
+    ...(placeLine !== undefined ? { placeLine } : {}),
+    coord: centerOf(live),
+    geometryKind: live.geometryKind,
+    ...(extentMeters !== undefined ? { extentMeters } : {}),
+    firstReportedAt: seen.firstReportedAt,
+    createdAt: seen.createdAt,
+    retired: live.status === 'archived',
+    expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
+    ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
+  };
+}
+
 /** `pins` as a list for a reader: what each is now, once each, and none a moderator or its author took down. */
 async function reportHazards(
   ctx: QueryCtx,
@@ -1257,21 +1285,9 @@ async function reportHazards(
       if (wentThrough !== undefined) already.wentThrough = wentThrough;
       continue;
     }
-    const placeLine = placeLineOf(live, near);
-    const extentMeters = drawnExtent(drawnShapeOf(live));
     listed.set(live._id, {
+      ...(await listedHazard(ctx, live, near, now, pin)),
       ...(wentThrough !== undefined ? { wentThrough } : {}),
-      id: live._id,
-      type: live.type,
-      ...(placeLine !== undefined ? { placeLine } : {}),
-      coord: centerOf(live),
-      geometryKind: live.geometryKind,
-      ...(extentMeters !== undefined ? { extentMeters } : {}),
-      firstReportedAt: pin.firstReportedAt,
-      createdAt: pin.createdAt,
-      retired: live.status === 'archived',
-      expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
-      ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
       mayTakeBack:
         viewerId !== undefined &&
         live.createdByUserId === viewerId &&

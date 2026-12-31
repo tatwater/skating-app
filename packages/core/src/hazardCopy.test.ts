@@ -29,6 +29,7 @@ import {
   ownAnswerLine,
   passedVerdictLabel,
   relativeWhen,
+  reportAnswerWords,
   STALE_HAZARD_MESSAGE,
   STAYS_UP,
   stalenessCaveat,
@@ -500,6 +501,32 @@ describe('ownAnswerLine', () => {
     expect(ownAnswerLine('healing_unsafe', 'ridge_crossing', line())).toBe(
       'You answered “Crossing looks dicey now” today.',
     );
+  });
+});
+
+describe('reportAnswerWords', () => {
+  it('says what the report said, in that kind’s own words', () => {
+    const theirs = { own: false };
+    expect(reportAnswerWords('still_there', 'open_water', theirs)).toBe(
+      'They said it was still there',
+    );
+    expect(reportAnswerWords('healing_unsafe', 'open_water', theirs)).toBe(
+      'They said it was healing but still unsafe',
+    );
+    expect(reportAnswerWords('still_there', 'ridge_crossing', theirs)).toBe('They got across here');
+    expect(reportAnswerWords('healing_unsafe', 'ridge_crossing', { own: true })).toBe(
+      'You said the crossing looked dicey',
+    );
+    expect(reportAnswerWords('never_existed', 'open_water', { own: true })).toBe(
+      'You said there was nothing there. Only you see that here.',
+    );
+  });
+  it('never calls a crossing healed, and says one that’s gone is told to its author alone', () => {
+    for (const type of HAZARD_TYPES) {
+      const gone = reportAnswerWords('fully_healed', type, { own: true });
+      expect(gone).toMatch(/Only you see that here\.$/);
+      if (type === 'ridge_crossing') expect(gone).not.toMatch(/heal/i);
+    }
   });
 });
 

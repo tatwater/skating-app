@@ -175,9 +175,7 @@ export function ownAnswerLine(
   /** `more`: how many more skaters have to say it's gone, this one's answer counted if it counts. */
   { day, isAuthor, more }: { day: string; isAuthor: boolean; more: number },
 ): string {
-  const label = verdictLabel(verdict, type);
-  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
-  const said = `You answered “${label}” ${on}.`;
+  const said = earlierAnswerLine(verdict, type, day);
   if (verdict === 'still_there' || verdict === 'healing_unsafe') return said;
   const takes = more > 1 ? `${more} other skaters` : 'another skater';
   const why = isAuthor ? 'You posted this one, so yours isn’t counted. ' : '';
@@ -237,6 +235,38 @@ export function passedVerdictLabel(verdict: PassedVerdict, type: HazardType): st
     case 'didnt_look':
       return "Didn't look";
   }
+}
+
+/**
+ * What a report said of a hazard that was already on the map, on the report's own page: "Said it was still
+ * there". For readers these are only ever the answers that say it's there (`hazardAnswers.inReport`); the
+ * author is told theirs that say it's gone too, and that nobody else is (D3).
+ */
+export function reportAnswerWords(
+  verdict: HazardVerdict,
+  type: HazardType,
+  { own }: { own: boolean },
+): string {
+  const crossing = isPassageMarker(type);
+  const who = own ? 'You' : 'They';
+  switch (verdict) {
+    case 'still_there':
+      return crossing ? `${who} got across here` : `${who} said it was still there`;
+    case 'healing_unsafe':
+      return crossing
+        ? `${who} said the crossing looked dicey`
+        : `${who} said it was healing but still unsafe`;
+    case 'fully_healed':
+      return `${who} said ${crossing ? 'the ridge had closed' : 'it had fully healed'}. Only you see that here.`;
+    case 'never_existed':
+      return `${who} said there was nothing there. Only you see that here.`;
+  }
+}
+
+/** The answer a skater gave about a hazard before this report, in the list that asks again. */
+export function earlierAnswerLine(verdict: HazardVerdict, type: HazardType, day: string): string {
+  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
+  return `You answered “${verdictLabel(verdict, type)}” ${on}.`;
 }
 
 /** Why a hazard stays up though the skater who posted it would take it back. */

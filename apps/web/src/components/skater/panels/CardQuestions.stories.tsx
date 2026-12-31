@@ -74,7 +74,12 @@ const QUESTIONS = {
   },
   deleteReport: {
     press: 'Delete',
-    foot: <OwnActions reportId="r1" leaves={{ access: { count: 0, kept: 0 }, hazards: [] }} />,
+    foot: (
+      <OwnActions
+        reportId="r1"
+        leaves={{ access: { count: 0, kept: 0 }, hazards: [], answers: [] }}
+      />
+    ),
   },
   deleteThatLeavesThings: {
     press: 'Delete',
@@ -84,6 +89,7 @@ const QUESTIONS = {
         leaves={{
           access: { count: 2, kept: 1 },
           hazards: [{ mayTakeBack: true }, { mayTakeBack: true }],
+          answers: [{ type: 'open_water', verdict: 'still_there' }],
         }}
       />
     ),

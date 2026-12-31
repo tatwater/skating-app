@@ -478,9 +478,6 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **the phone's hazard page** doesn't say when a hazard was last seen, or that
   it was the same skater, and its *Edit* draws a put-in in mid-lake for a report that gave none, as the web's did.
   *Not yet planned.*
-- **2026-12-30 · found by** the same build — **an answer about somebody else's hazard given in a report** (*Still there*,
-  or *Yes, that one*) is on neither the posted report nor its *Edit*, so it can't be checked or taken back there; the
-  hazard's own page has it. The answer knows its report (`fromReport`), so it is a read and a row. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **an answer in *Did you see any of these?* about a hazard its author then
   moves**, before the report is posted, still counts for it where it stands now. A *yes* to *Is that the one you mean?*
   doesn't (D548). It takes a hazard under a day old that nobody has answered on. *Not yet planned.*
