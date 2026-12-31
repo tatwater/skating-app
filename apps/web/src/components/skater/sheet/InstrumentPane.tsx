@@ -38,6 +38,7 @@ import { endChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import { useArrivedAt } from './useArrivedAt';
 import { useBayBehind } from './useBayBehind';
+import { useMovedSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
@@ -152,9 +153,10 @@ export function InstrumentPane({
 
   const units = useUnits();
   const bay = useBayBehind(body);
+  const moved = useMovedSightings();
   const input: InstrumentInput = useMemo(() => {
     const pins = [...(body?.putIns ?? []), ...(body?.parking ?? [])];
-    const spots = placedSpots(sheet, units);
+    const spots = placedSpots(sheet, units, moved);
     const { putInId, parkingAreaId, point } = sheet.scalars;
     const photos = report.photos.flatMap((p) =>
       p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
@@ -187,7 +189,7 @@ export function InstrumentPane({
       // While a question has the map, only its own answer is on it.
       ...(mode === null ? { spots } : {}),
     };
-  }, [body, bay, sheet, mode, report.photos, track, units]);
+  }, [body, bay, sheet, mode, report.photos, track, units, moved]);
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
   const onPick = (coord: LatLng) => {

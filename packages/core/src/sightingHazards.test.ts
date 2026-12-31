@@ -10,6 +10,7 @@ import {
 } from './hazardGeometry';
 import { sectorFrame, sectorWitness } from './sectorGeometry';
 import {
+  describeSightings,
   drawnCoversDerived,
   fitToVertexCap,
   landmarkPointsOf,
@@ -452,5 +453,24 @@ describe('mayBeSameHazard — whether to ask, never whether it is', () => {
     const small = spot('open_water', 400, 20);
     expect(mayBeSameHazard(seen, small)).toBe(false);
     expect(mayBeSameHazard(seen, { ...small, shown: wide })).toBe(true);
+  });
+});
+
+describe('describeSightings', () => {
+  const at = (type: 'open' | 'unsafe', sector: 'N' | 'S') => ({ type, where: { sector } });
+  const seen = [at('open', 'N'), at('unsafe', 'S')];
+  const plain = describeSightings({ sightings: seen });
+
+  it('says each once, where it was', () => {
+    expect(plain).toEqual([expect.stringMatching(/north/), expect.stringMatching(/south/)]);
+    expect(describeSightings({ sightings: [...seen, at('open', 'N')] })).toEqual(plain);
+  });
+
+  it('says no place for one whose hazard was moved since, and still never the whole lake', () => {
+    const movedSightings = [sightingKey(at('open', 'N'))];
+    expect(describeSightings({ sightings: seen, movedSightings })).toEqual([
+      'Still open, part of the lake',
+      plain[1],
+    ]);
   });
 });

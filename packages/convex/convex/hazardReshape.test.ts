@@ -16,6 +16,7 @@ import {
   type ReshapeClosed,
   reshapeUntil,
   revisionHistory,
+  sightingKey,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import fc from 'fast-check';
@@ -418,6 +419,46 @@ describe('moving a hazard you posted', () => {
     expect((await w.row(said)).description).toBe('Seen, not skated: Still open');
     expect((await w.row(wrote)).description).toBe('By the big rock');
     expect((await w.row(said)).originReportId).toBe(reportId);
+  });
+
+  test('the report whose answer put it up stops saying where it was, till that answer is changed', async () => {
+    const w = await world();
+    const open = { type: 'open' as const, where: { sector: 'N' as const } };
+    const key = sightingKey(open);
+    const reportId = await post(w.author, w.lake, {
+      accident: undefined,
+      observedFrom: 'shore',
+      sightings: [open],
+      hazards: [pinArgs({ type: 'open_water' })],
+    });
+    const [id] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId];
+    await w.t.run((ctx) => ctx.db.patch(id, { fromSighting: key }));
+    const moved = async () => (await reportOf(w.t, reportId)).movedSightings;
+    const listed = () => w.other.as.query(api.hazards.listForReport, { reportId });
+
+    vi.setSystemTime(NOW + MINUTE);
+    await w.reshape(id, spot(0, { radiusMeters: 25 }));
+    expect(await moved()).toBeUndefined();
+    expect((await listed())[0]).toMatchObject({ redrawnAt: NOW + MINUTE });
+    expect((await listed())[0]).not.toHaveProperty('movedAt');
+
+    vi.setSystemTime(NOW + 2 * MINUTE);
+    await w.reshape(id, spot(300));
+    await w.reshape(id, spot(600));
+    expect(await moved()).toEqual([key]);
+    // The report's own list says so as the hazard's page does, and nothing once it's off the map.
+    expect((await listed())[0]?.movedAt).toBeGreaterThanOrEqual(NOW + 2 * MINUTE);
+
+    await edit(w.author, reportId, { observedFrom: 'shore', sightings: [open] });
+    expect(await moved()).toEqual([key]);
+    await edit(w.author, reportId, {
+      observedFrom: 'shore',
+      sightings: [{ type: 'open', where: { sector: 'S' } }],
+    });
+    expect(await moved()).toEqual([]);
+
+    await w.t.run((ctx) => ctx.db.patch(id, { status: 'archived' }));
+    expect((await listed())[0]).not.toHaveProperty('movedAt');
   });
 });
 

@@ -74,4 +74,22 @@ describe('reportPageHazards', () => {
   it('says one it filed and answered about once, as the one it filed', () => {
     expect(words([{ ...lead, id: 'h1' }])).toEqual([['h1', undefined]]);
   });
+
+  it('says one was moved, by whom and when, as its own page does', () => {
+    const movedAt = NOW - 2 * 3_600_000;
+    const said = (over: object, own: boolean, answered: object[] = []) =>
+      reportPageHazards([hazard(over)], answered as never, NOW, { own }).map((line) => line.moved);
+    expect(said({ movedAt }, false)).toEqual(['Moved by the person who reported it, 2 hours ago']);
+    expect(said({ movedAt, mayTakeBack: true }, true)).toEqual(['Moved by you, 2 hours ago']);
+    expect(said({ redrawnAt: movedAt }, false)).toEqual([
+      'Redrawn by the person who reported it, 2 hours ago',
+    ]);
+    const wentThrough = { coord: COORD };
+    expect(said({ movedAt, wentThrough }, true)).toEqual(['Spot moved by you, 2 hours ago']);
+    // One of somebody else's they'd answered about isn't the report's author's, whoever is reading.
+    expect(said({}, true, [{ ...lead, movedAt }])).toEqual([
+      undefined,
+      'Moved by the person who reported it, 2 hours ago',
+    ]);
+  });
 });

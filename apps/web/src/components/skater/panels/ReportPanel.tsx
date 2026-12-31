@@ -5,7 +5,7 @@ import {
   ACCIDENT_MARK,
   conditionsSourceLine,
   describeLocatedChip,
-  describeSighting,
+  describeSightings,
   describeSnow,
   endIsAccidentTime,
   formatConditions,
@@ -17,7 +17,6 @@ import {
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
   seasonOf,
-  sightingsOf,
   thicknessReadingLine,
   thicknessTestedLine,
   thinIceContextLine,
@@ -291,9 +290,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           ? OBSERVED_FROM_LABELS[report.observedFrom]
           : null,
       // Two sightings that read the same are said once.
-      sightingLabels: [
-        ...new Set(sightingsOf(report).map((s) => describeSighting(s, report.bayNames))),
-      ],
+      sightingLabels: describeSightings(report, report.bayNames),
       conflicting: report.conflicting === true,
     },
     // Held until the author and the lake's clock are both in, so no name or hour changes as it's read.

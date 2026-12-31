@@ -4,7 +4,7 @@ import {
   ACCIDENT_COMMENT_NOTE,
   conditionsSourceLine,
   describeLocatedChip,
-  describeSighting,
+  describeSightings,
   describeSnow,
   endIsAccidentTime,
   formatCardDay,
@@ -19,7 +19,6 @@ import {
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
   seasonOf,
-  sightingsOf,
   thicknessReadingLine,
   thicknessTestedLine,
   thinIceContextLine,
@@ -160,9 +159,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   });
   const snow = report.snow ? describeSnow(report.snow, units) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
-  const sightingLines = [
-    ...new Set(sightingsOf(report).map((s) => describeSighting(s, report.bayNames))),
-  ];
+  const sightingLines = describeSightings(report, report.bayNames);
   const conditions = report.conditions
     ? formatConditions(
         {

@@ -3671,6 +3671,12 @@ export default defineSchema({
     answeredAgain: v.optional(
       v.array(v.object({ hazardId: v.id('hazards'), verdict: literals(HAZARD_CONFIRM_VERDICTS) })),
     ),
+    /**
+     * The sightings (`sightingKey`) whose hazard its author has moved on the map since: the report still
+     * says what was seen, and where it was put first isn't told as where it is (D615). The hazard's own row
+     * has that.
+     */
+    movedSightings: v.optional(v.array(v.string())),
     createdAt: v.number(),
     updatedAt: v.number(),
     /**

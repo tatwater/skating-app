@@ -641,6 +641,7 @@ export const HazardsOnTheMap: Story = {
                   extentMeters: 366,
                   firstReportedAt: NOW - 86_400_000,
                   createdAt: NOW,
+                  movedAt: NOW - 2 * 3_600_000,
                   retired: false,
                   expired: false,
                   mayTakeBack: true,
@@ -702,6 +703,8 @@ export const HazardsOnTheMap: Story = {
       await expect(list).toHaveTextContent(
         'The Narrows, by Shaker Bridge, the north one · Seen yesterday, posted today · A line about 1,200 ft long',
       );
+      // The one moved since is said where it is, and that it was moved.
+      await expect(within(list).getByText('Moved by you, 2 hours ago')).toBeVisible();
       await expect(list).toHaveTextContent('by Shaker Bridge, the south one · Reported today');
       // The one that's somebody else's now has no way back.
       const back = within(list).getAllByRole('button', { name: /^Take it back/ });

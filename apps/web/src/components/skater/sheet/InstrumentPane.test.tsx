@@ -6,6 +6,7 @@ import {
   type SheetReport,
   selectedValues,
   sheetReducer,
+  sheetSightingKey,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
@@ -26,6 +27,7 @@ const h = vi.hoisted(() => ({
   onMap: null as null | ((map: unknown) => void),
 }));
 vi.mock('convex/react', () => ({
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQuery: (ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : h.queries.get(getFunctionName(ref as never)),
 }));
@@ -400,6 +402,36 @@ describe('InstrumentPane (5.1)', () => {
     );
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
     expect(map).not.toHaveAttribute('data-spots');
+  });
+
+  it('puts nothing where a sighting was once its hazard has been moved from there', () => {
+    const sighting = {
+      type: 'open',
+      where: { point: { coord: { lat: 43.65, lng: -72.15 }, radiusMeters: 75 } },
+    } as const;
+    const post = openSheet();
+    const [report] = post.reports;
+    if (!report) throw new Error('a report');
+    const sheet = sheetReducer(report.sheet, {
+      type: 'select',
+      field: 'sightings',
+      key: 'open',
+      value: sighting,
+    });
+    h.queries.set('reports:get', { movedSightings: [sheetSightingKey(sighting)] });
+    // Only of the report being edited: a new one's answers are where they were put.
+    setSheet({ ...post, reports: [{ ...report, sheet }] });
+    const view = renderPane();
+    const spots = () => screen.getByRole('region', { name: /with your put-in/ }).dataset.spots;
+    expect(spots()).toBe('Still open');
+    view.unmount();
+    setSheet({
+      ...post,
+      mode: { kind: 'edit', reportId: 'r1' } as never,
+      reports: [{ ...report, sheet }],
+    });
+    renderPane();
+    expect(spots()).toBe('');
   });
 
   it('hands the overlay the pin a chip is pointing at, mode or no mode', () => {

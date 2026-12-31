@@ -1208,6 +1208,9 @@ export interface ReportHazard {
   expired: boolean;
   /** Off the map because what it crosses is (D546). */
   ridgeGone?: true;
+  /** While it's up: when its author last moved it, or drew it again, as its own page says. */
+  movedAt?: number;
+  redrawnAt?: number;
   /**
    * The viewer posted it, so a take-back can be asked for. Whether one is allowed is still `withdraw`'s to
    * say. Never the spot where someone went through: that goes with the report's section.
@@ -1245,6 +1248,10 @@ export async function listedHazard(
     retired: live.status === 'archived',
     expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
     ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
+    ...(live.status === 'active' && live.movedAt !== undefined ? { movedAt: live.movedAt } : {}),
+    ...(live.status === 'active' && live.redrawnAt !== undefined
+      ? { redrawnAt: live.redrawnAt }
+      : {}),
   };
 }
 

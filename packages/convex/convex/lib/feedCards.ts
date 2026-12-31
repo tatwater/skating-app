@@ -278,6 +278,7 @@ export async function toFeedCard(
     ...(r.suitability !== undefined ? { suitability: r.suitability } : {}),
     ...(r.observedFrom !== undefined ? { observedFrom: r.observedFrom } : {}),
     ...(r.sightings !== undefined ? { sightings: r.sightings } : {}),
+    ...(r.movedSightings !== undefined ? { movedSightings: r.movedSightings } : {}),
     ...(r.editedAt !== undefined ? { edited: true as const } : {}),
     photoThumbUrls: await thumbUrlsFor(ctx, r.photoIds),
     author: await authorFor(ctx, r.authorId, caches.authors, now),
