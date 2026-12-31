@@ -594,7 +594,7 @@ describe('when a hazard can’t be changed anymore', () => {
     await w.vote(crossing, w.other, 'healing_unsafe');
     const stays = () => w.author.as.query(api.hazardWithdrawal.offer, { hazardId: crossing });
     expect(await stays()).toEqual({ open: false, why: 'confirmed', said: 'healing_unsafe' });
-    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: ridge });
+    await w.t.run((ctx) => ctx.db.patch(ridge, { moderationStatus: 'removed' }));
     expect(await w.onMap()).toEqual([]);
     expect(await stays()).toBeNull();
     expect(await w.offer(crossing)).toEqual({ open: false, why: 'off_map' });
@@ -1262,19 +1262,25 @@ describe('a crossing is its ridge’s', () => {
     expect(await on(w.ridge)).toBe(0);
   });
 
-  test('counts one still in its time past twenty-five that aren’t', async () => {
+  test('with more of them than can be checked, it stays up until some are taken back', async () => {
     const w = await crossed();
-    await w.t.run(async (ctx) => {
+    const extra = await w.t.run(async (ctx) => {
       const { _id, _creationTime, ...row } = (await ctx.db.get(w.crossing)) as Doc<'hazards'>;
-      await ctx.db.delete(_id);
+      const ids = [];
       for (let i = 0; i < CROSSINGS_FOLLOWED; i++)
-        await ctx.db.insert('hazards', { ...row, lastConfirmedAt: NOW - 73 * HOUR });
-      await ctx.db.insert('hazards', row);
+        ids.push(await ctx.db.insert('hazards', { ...row, lastConfirmedAt: NOW - 73 * HOUR }));
+      return ids;
     });
-    expect(await w.author.as.query(api.hazardWithdrawal.offer, { hazardId: w.ridge })).toEqual({
-      open: true,
-      crossings: 1,
-    });
+    const takeBack = (hazardId: HazardId) =>
+      w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    const offer = () => w.author.as.query(api.hazardWithdrawal.offer, { hazardId: w.ridge });
+    expect(await offer()).toEqual({ open: false, why: 'crowded' });
+    await expect(takeBack(w.ridge)).rejects.toThrow(
+      'You marked more crossings on this one than can be checked at once, so it stays on the map. Take some of them back first.',
+    );
+    await takeBack(extra[0] as HazardId);
+    // Only the one that's still in its time is said to go with it.
+    expect(await offer()).toEqual({ open: true, crossings: 1 });
   });
 
   test('takes as many as can follow it at once, on a lake with a long record', async () => {
@@ -1344,12 +1350,84 @@ describe('a crossing is its ridge’s', () => {
     expect(await w.row(w.crossing)).toMatchObject({ subAreaName: 'Bay 0' });
   }, 60_000);
 
-  test('but not a crossing of yours somebody has stood by, which stays on record, unseen', async () => {
+  // What another skater has done, what its author can still do to each, and why not (D613).
+  const ANY = HAZARD_VERDICTS;
+  test.each([
+    ['nobody else has', [], null, null],
+    ['marked a crossing on it', ['cross'], 'crossed', null],
+    ...ANY.map((v) => [`answered ${v} on the ridge`, ['ridge', v], v, null] as const),
+    ...ANY.map((v) => [`answered ${v} on its author’s crossing`, ['own', v], 'own', v] as const),
+  ] as const)(
+    '%s: which of the two can be moved, and taken back',
+    async (_, did, ridgeSays, own) => {
+      const w = await crossed();
+      const [act, verdict] = did;
+      if (act === 'cross') await w.draw(w.other, crossingArgs(w.ridge, 1));
+      if (act === 'ridge') await w.vote(w.ridge, w.other, verdict);
+      if (act === 'own') await w.vote(w.crossing, w.other, verdict);
+      const moves = async (id: HazardId) => (await w.offer(id))?.open;
+      const back = (hazardId: HazardId) =>
+        w.author.as.query(api.hazardWithdrawal.offer, { hazardId });
+      const saysThere = (v: unknown) => v === 'still_there' || v === 'healing_unsafe';
+
+      expect(await moves(w.ridge)).toBe(act === undefined);
+      expect(await moves(w.crossing)).toBe(act !== 'own');
+
+      const held =
+        ridgeSays === 'crossed'
+          ? { why: 'crossed' as const }
+          : act === 'own'
+            ? { why: 'crossing_answered' as const, said: verdict }
+            : saysThere(ridgeSays)
+              ? { why: 'confirmed' as const, said: verdict }
+              : null;
+      expect(await back(w.crossing)).toEqual(
+        saysThere(own)
+          ? { open: false, why: 'confirmed', said: own }
+          : { open: true, crossings: 0 },
+      );
+      const take = () => w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.ridge });
+      // Off the map already, one that's held isn't said to stay on it.
+      const up = (await w.row(w.ridge)).status === 'active';
+      if (held !== null) {
+        expect(await back(w.ridge)).toEqual({ open: false, ...held });
+        await expect(take()).rejects.toThrow(
+          literally(withdrawRefusalWords(held, 'pressure_ridge')),
+        );
+        expect(await w.onMap()).toEqual(expect.arrayContaining([w.ridge]));
+        expect((await w.row(w.ridge)).authorDeletedAt).toBeUndefined();
+      } else {
+        expect(await back(w.ridge)).toEqual({ open: true, crossings: up ? 1 : 0 });
+        await take();
+        expect(await w.onMap()).toEqual([]);
+        expect((await w.row(w.crossing)).authorDeletedAt).toBeDefined();
+      }
+    },
+  );
+
+  test('an answer on a crossing holds its ridge up until that crossing’s taken back, never against a moderator', async () => {
     const w = await crossed();
-    await w.vote(w.crossing, w.other, 'still_there');
-    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.ridge });
-    expect((await w.row(w.crossing)).authorDeletedAt).toBeUndefined();
+    await w.vote(w.crossing, w.other, 'fully_healed');
+    const take = (hazardId: HazardId) =>
+      w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    await expect(take(w.ridge)).rejects.toThrow(
+      'Another skater answered “Ridge closed here” on the crossing you marked on this one, so it stays on the map. You can still say what you see now.',
+    );
+    await w.vote(w.ridge, w.author, 'healing_unsafe');
+    // They're told of that one, and can take it back itself: "closed" isn't a word it has to stay up for.
+    await take(w.crossing);
+    await take(w.ridge);
     expect(await w.onMap()).toEqual([]);
+
+    const again = await crossed();
+    await again.vote(again.crossing, again.other, 'still_there');
+    await again.mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: again.ridge,
+      status: 'removed',
+      reason: 'Not there.',
+    } as never);
+    expect(await again.onMap()).toEqual([]);
   });
 
   test('a report lists its crossing as off the map, and isn’t offered it as one to add', async () => {

@@ -746,6 +746,16 @@ describe('why a hazard stays up though its author would take it back', () => {
     );
   });
 
+  it('held by an answer on the crossing its author marked on it, it says which it was on', () => {
+    const ridge = { type: 'pressure_ridge' as const };
+    expect(staysUpLine('crossing_answered', { ...ridge, said: 'healing_unsafe' })).toBe(
+      'Another skater answered “Crossing looks dicey now” on the crossing you marked on this one, so it stays on the map.',
+    );
+    expect(staysUpLine('crossing_answered', ridge)).toBe(
+      'Another skater has answered on the crossing you marked on this one, so it stays on the map.',
+    );
+  });
+
   it('where a hazard has both answers, it’s the one to be warier of', () => {
     expect(holdingAnswers('ridge_crossing')[0]).toBe('healing_unsafe');
     expect(holdingAnswers('thin_ice')[0]).toBe('still_there');
@@ -754,7 +764,7 @@ describe('why a hazard stays up though its author would take it back', () => {
   it('every reason says it stays on the map, and nothing of the ice', () => {
     for (const why of STAYS_UP)
       for (const type of HAZARD_TYPES)
-        for (const said of [undefined, ...holdingAnswers(type)]) {
+        for (const said of [undefined, ...VERDICTS]) {
           const line = staysUpLine(why, { type, said });
           expect(line).toMatch(/, so it stays on the map\.$/);
           expect(line).not.toMatch(/\bsafe\b|skateable|good to go|all clear/i);

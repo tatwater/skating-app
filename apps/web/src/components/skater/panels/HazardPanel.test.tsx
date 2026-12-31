@@ -810,7 +810,7 @@ describe('a crossing another skater called dicey', () => {
     renderPanel();
     expect(
       await screen.findByText(
-        'Someone else has answered on the crossing you marked on this one, so both stay put.',
+        'Someone else has answered on the crossing you marked on this one, so neither can be moved now.',
       ),
     ).toBeInTheDocument();
   });

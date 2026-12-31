@@ -290,7 +290,15 @@ export function givenAnswerNote(
 }
 
 /** Why a hazard stays up though the skater who posted it would take it back. */
-export const STAYS_UP = ['confirmed', 'crossed', 'joined', 'feature', 'unknown'] as const;
+export const STAYS_UP = [
+  'confirmed',
+  'crossed',
+  'crossing_answered',
+  'crowded',
+  'joined',
+  'feature',
+  'unknown',
+] as const;
 export type StaysUp = (typeof STAYS_UP)[number];
 
 /** The answers that keep a hazard up: whoever gave one says there's still something there to warn about. */
@@ -307,7 +315,7 @@ export const holdingAnswers = (type: HazardType): readonly HoldingAnswer[] =>
  */
 export function staysUpLine(
   why: StaysUp,
-  { type, said }: { type: HazardType; said?: HoldingAnswer | undefined },
+  { type, said }: { type: HazardType; said?: HazardVerdict | undefined },
 ): string {
   switch (why) {
     case 'confirmed':
@@ -323,6 +331,13 @@ export function staysUpLine(
         : 'Another skater has answered on this one, so it stays on the map.';
     case 'crossed':
       return 'Another skater marked where they got across it, so it stays on the map.';
+    case 'crossing_answered':
+      // Never as an answer on the ridge, which nobody else has said anything of.
+      return said === undefined
+        ? 'Another skater has answered on the crossing you marked on this one, so it stays on the map.'
+        : `Another skater answered “${verdictLabel(said, 'ridge_crossing')}” on the crossing you marked on this one, so it stays on the map.`;
+    case 'crowded':
+      return 'You marked more crossings on this one than can be checked at once, so it stays on the map.';
     case 'joined':
       return 'It’s one with other marks of the same spot now, so it stays on the map.';
     case 'feature':
