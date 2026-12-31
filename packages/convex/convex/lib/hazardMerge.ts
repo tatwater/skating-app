@@ -289,7 +289,7 @@ export type UnmergePrev = {
 /**
  * Separate a merged pair, and remember that a human did — so nothing re-merges them. The pin comes back with
  * whatever was folded into it, drawn from those; and the one left on the map, however many links up it is, is
- * drawn again without them. Its row records what it changed (`prev`, B01-7d); answers the row, or `null` for a pin that wasn't merged.
+ * drawn again without them. Refused in words when the pin can't be drawn with what's in it. Its row records what it changed (`prev`, B01-7d); answers the row, or `null` for a pin that wasn't merged.
  */
 export async function unmergeHazard(
   ctx: MutationCtx,
@@ -326,7 +326,11 @@ export async function unmergeHazard(
   const onMap = (await resolveHazardSurvivor(ctx, survivorId))?._id ?? survivorId;
   for (const id of [loser._id, onMap]) {
     const fresh = await ctx.db.get(id);
-    if (fresh) await refreshMergedFootprint(ctx, fresh);
+    const drawn = fresh === null || (await refreshMergedFootprint(ctx, fresh));
+    // The one it was in can keep the outline it has: it warned about these and more. The one coming out
+    // can't, since its own may leave out what's deep inside it, and nothing else on the map would warn
+    // about that once the other is drawn without it (D3). What's in it always comes out by itself.
+    if (!drawn && id === loser._id) throw new ConvexError(UNMERGE_TOO_MUCH);
   }
   const actionId = await writeAudit(ctx, {
     actorId,
@@ -354,6 +358,10 @@ export function unmergePrevOf(row: Pick<Doc<'moderationActions'>, 'metadata'>): 
     waterBodyId: prev.waterBodyId,
   };
 }
+
+/** The unmerge's one refusal over what's in the pin: nothing has changed. */
+export const UNMERGE_TOO_MUCH =
+  'There’s too much folded into this one to draw it by itself. Unmerge those first.';
 
 /** The re-merge's refusals (B01-7d, GR47; words invented, for the copy pass). */
 export const REMERGE_GONE = 'One of these reports is no longer on record.';

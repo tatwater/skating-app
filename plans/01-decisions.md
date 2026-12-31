@@ -15972,6 +15972,8 @@ one merge still made is a moderator putting back one that was taken apart (D548)
 - **Past either, or if the outline can't be worked out, the marks stay two**, each drawn whole, and the moderator is
   told so.
 - **A group already past them keeps the outline it has** when one is taken out. That warns about more than it needs to.
+- **A mark that holds a group past them can't be taken out whole**: its own outline may leave some of them out, and
+  nothing else would warn there. What's in it comes out first, from the season's merges in the console.
 
 **Why:** two marks for one ridge cost a second look. The other ways out were a save that fails with nothing said, or an
 outline with something missing.

@@ -16,7 +16,12 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { REFILE_TOO_MUCH } from './hazards';
 import { drawnShapeOf } from './lib/crossingTies';
-import { mergeHazards, REMERGE_HOLDS_OTHERS, REMERGE_TOO_MUCH } from './lib/hazardMerge';
+import {
+  mergeHazards,
+  REMERGE_HOLDS_OTHERS,
+  REMERGE_TOO_MUCH,
+  UNMERGE_TOO_MUCH,
+} from './lib/hazardMerge';
 import schema from './schema';
 
 /**
@@ -344,6 +349,28 @@ describe('what’s too much to draw as one', () => {
     await w.unfold(older[0]);
     expect(await w.drawn(kept)).toEqual(before);
     expect((await w.listed()).map((h) => h._id).sort()).toEqual([kept, older[0]].sort());
+  }, 60_000);
+
+  test('a group inside another that’s bigger than that isn’t taken out with part of it unwarned', async () => {
+    const w = await world();
+    const [top, nested] = [await w.draw(spot(0)), await w.draw(spot(30))];
+    const inside: Id<'hazards'>[] = [];
+    for (let i = 0; i < MERGE_GROUP_MAX; i++) inside.push(await w.draw(spot(60 + i * 20)));
+    // As the app once left them: the outline of the one inside made without what was folded into it.
+    await w.t.run(async (ctx) => {
+      for (const id of inside) await ctx.db.patch(id, { mergedIntoHazardId: nested });
+      await ctx.db.patch(nested, { mergedIntoHazardId: top });
+    });
+    const all = () => w.t.run((ctx) => ctx.db.query('hazards').collect());
+    const before = await all();
+    await expect(w.unfold(nested)).rejects.toThrow(UNMERGE_TOO_MUCH);
+    expect(await all()).toEqual(before);
+    // Each inside it comes out by itself, and once what's left can be drawn, it does whole.
+    await w.unfold(inside[0] as Id<'hazards'>);
+    await w.unfold(nested);
+    const outline = await w.drawn(nested);
+    for (const id of [nested, ...inside.slice(1)])
+      expect(outside(hazardFootprint(drawnShapeOf(await w.row(id))), outline)).toBeLessThan(0.01);
   }, 60_000);
 });
 
