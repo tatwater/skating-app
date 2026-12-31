@@ -86,6 +86,64 @@ export const Rows: Story = {
   },
 };
 
+/**
+ * On a lake's page a report says what its author called it, over the note about the lake: at the
+ * sidebar's width and a phone's, a long one cut on its second line, and none where there's no title.
+ */
+export const Titled: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="52rem" columns="one">
+      {() => (
+        <div className="flex flex-wrap gap-(--space-6) p-(--space-5)">
+          {['w-[27.5rem]', 'w-[20rem]'].map((width) => (
+            <div key={width} className={width}>
+              {(
+                [
+                  [CARD_PAT, 'Two lakes before lunch', 'Black ice from the launch to the islands.'],
+                  [
+                    CARD_SARAH,
+                    'Went to look at the narrows with the club, and then the long way around by the bridge, the islands and the old mill before the snow came in',
+                    undefined,
+                  ],
+                  [CARD_PAT, undefined, 'A skim of new snow past the islands.'],
+                ] as const
+              ).map(([report, title, excerpt], i) => (
+                <ReportCard
+                  // biome-ignore lint/suspicious/noArrayIndexKey: three fixed rows.
+                  key={i}
+                  report={report}
+                  now={BOARD_NOW}
+                  href={`/report/${report.reportId}`}
+                  onOpen={fn()}
+                  hideBody
+                  last={i === 2}
+                  {...(title !== undefined ? { title } : {})}
+                  {...(excerpt !== undefined ? { excerpt } : {})}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const titles = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="report-title"]')];
+    await expect(titles.length % 4).toBe(0);
+    for (const title of titles) {
+      const line = Number.parseFloat(getComputedStyle(title).lineHeight);
+      await expect(title.getBoundingClientRect().height).toBeLessThanOrEqual(line * 2 + 1);
+      await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    }
+    // On a phone the long one is more than its two lines hold.
+    const long = must(titles[3]);
+    await expect(long.scrollHeight).toBeGreaterThan(long.clientHeight);
+    const [card] = within(canvasElement).getAllByRole('link', { name: /Two lakes before lunch$/ });
+    await expect(card).toHaveAttribute('href', `/report/${CARD_PAT.reportId}`);
+  },
+};
+
 /** 4.1: Ana's two stops on the way home — a post over two lakes, its itinerary down the left. */
 export const Post: Story = {
   args: {} as never,

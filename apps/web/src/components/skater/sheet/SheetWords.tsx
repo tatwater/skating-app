@@ -36,9 +36,9 @@ import { useAddPhotos } from './useAddPhotos';
 import { WritingNudges } from './WritingNudges';
 
 /**
- * The words and photos (5.1): the Post's title and story — the Post's, not a lake's (D186) — then
- * every photo of the day as a strip of tiles, the lake's number in the corner when the Post has
- * several, a pin when the photo is placed on the water and a hollow one when it is not, and the
+ * The words and photos (5.1): the Post's title and story — the Post's, not a lake's (D186), though
+ * each lake's page says the title on its card (D607) — then every photo of the day as a strip of
+ * tiles, the lake's number in the corner when the Post has several, a pin when the photo is placed on the water and a hollow one when it is not, and the
  * add tile. A tile's menu (which lake, place it, this is a hazard, leave it out) is the second
  * half's (`photoTileMenu`); its corner mark is the trigger — and a new photo that needs no number
  * (an assigned one in a one-lake Post) still gets a quiet ⋯ mark, so its menu is never out of reach.
