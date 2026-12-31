@@ -84,9 +84,9 @@ const NOON_MS = 12 * 3600_000;
 /** Said of an end time that hasn't come yet. */
 export const NOT_YET_WORDS = 'It isn’t that late yet. Put in the time you got off the ice.';
 
-/** Said of one a few minutes ahead, which goes out as it was given. */
+/** Said of one up to a quarter of an hour ahead, which goes out as it was given. */
 export const aheadWords = (time: string) =>
-  `That’s a few minutes from now. Your report will say ${time}, so change it if you got off sooner.`;
+  `That’s a little ahead of the clock. Your report will say ${time}, so change it if you got off sooner.`;
 
 export function EndTimePanel({
   report,

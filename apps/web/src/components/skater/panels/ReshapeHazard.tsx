@@ -1,6 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { closedWords, type HazardType, type LatLng, type ReshapeClosed } from '@skating/core';
+import {
+  type ClosedFor,
+  closedWords,
+  type HazardType,
+  type LatLng,
+  type ReshapeClosed,
+} from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -47,12 +53,13 @@ export function ReshapeHazard({
   // Somebody answered on it while it was open: said now, not after they've drawn the rest.
   const closedBy = offer?.open === false ? offer.why : null;
   const spot = offer?.spot === true;
+  const onCrossing = offer?.open === false && offer.onCrossing === true;
   const editing = opened !== null;
   useEffect(() => {
     if (!editing || closedBy === null) return;
-    toast({ title: closedWords(closedBy, spot), tone: 'bad' });
+    toast({ title: closedWords(closedBy, { type, spot, onCrossing }), tone: 'bad' });
     setOpened(null);
-  }, [editing, closedBy, spot]);
+  }, [editing, closedBy, type, spot, onCrossing]);
   // A mark the server didn't keep: a hazard like any other, for its own page to change.
   if (within !== undefined && offer && !spot) return null;
 
@@ -61,7 +68,9 @@ export function ReshapeHazard({
       {offer ? (
         <ReshapeHazardView
           why={offer.open ? (now < offer.until ? null : 'time') : offer.why}
+          type={type}
           spot={spot}
+          onCrossing={onCrossing}
           ref={button}
           onOpen={() => {
             if (offer.open) setOpened(offer);
@@ -95,13 +104,11 @@ export function ReshapeHazard({
 /** The button, or the line in its place, Convex-free. One that's off the map says so already. */
 export function ReshapeHazardView({
   why,
-  spot = false,
   onOpen,
   ref,
-}: {
+  ...about
+}: ClosedFor & {
   why: ReshapeClosed | null;
-  /** It's where someone went through. */
-  spot?: boolean;
   onOpen: () => void;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
@@ -112,12 +119,12 @@ export function ReshapeHazardView({
         data-slot="hazard-reshape-closed"
         className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]"
       >
-        {closedWords(why, spot)}
+        {closedWords(why, about)}
       </p>
     );
   return (
     <Button ref={ref} size="sm" className="self-start" data-attr="hazard-reshape" onClick={onOpen}>
-      {spot ? ACCIDENT_WEB_WORDS.moveSpot : RESHAPE_LABEL}
+      {about.spot ? ACCIDENT_WEB_WORDS.moveSpot : RESHAPE_LABEL}
     </Button>
   );
 }

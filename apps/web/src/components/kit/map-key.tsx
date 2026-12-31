@@ -28,6 +28,7 @@ type MapKeyKind =
   | 'hazard'
   | 'healing'
   | 'passage'
+  | 'dicey'
   | 'photo'
   | 'trackMarks'
   | 'track'
@@ -128,6 +129,7 @@ const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
   hazard: { label: 'Hazard', glyph: () => <HazardMark glyph /> },
   healing: { label: 'Healing hazard', glyph: () => <HazardMark glyph tone="healing" /> },
   passage: { label: 'Ridge crossing', glyph: () => <HazardMark glyph tone="passage" /> },
+  dicey: { label: 'Crossing in doubt', glyph: () => <HazardMark glyph tone="dicey" /> },
   photo: { label: 'Photo', glyph: () => <PhotoMark glyph /> },
   trackMarks: { label: 'Recent tracks', glyph: () => <TrackMarksGlyph /> },
   track: { label: 'Track', glyph: () => <LineGlyph dashed={false} /> },

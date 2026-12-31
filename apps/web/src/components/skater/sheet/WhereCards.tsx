@@ -62,6 +62,7 @@ export function WhereCards({
   const activeCardId = active?.id;
   const activeWhere = active?.where;
   const activeLabel = active?.label;
+  const activeQuestion = active?.question;
   const handlers = useRef({ onChange: active?.onChange, onClose });
   handlers.current = { onChange: active?.onChange, onClose };
   useEffect(() => {
@@ -74,6 +75,7 @@ export function WhereCards({
     setMode({
       kind: 'where',
       label: activeLabel,
+      ...(activeQuestion !== undefined ? { question: activeQuestion } : {}),
       where: activeWhere,
       onChange: (next) => {
         handlers.current.onChange?.(next);
@@ -82,7 +84,7 @@ export function WhereCards({
       onExit: () => handlers.current.onClose(),
     });
     return () => disarm('where');
-  }, [open, activeCardId, activeWhere, activeLabel, instrument, setMode, disarm]);
+  }, [open, activeCardId, activeWhere, activeLabel, activeQuestion, instrument, setMode, disarm]);
 
   if (!open || !active) return null;
   const openMap = () =>

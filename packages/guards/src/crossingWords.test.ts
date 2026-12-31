@@ -12,10 +12,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
+  closedWords,
   HAZARD_VERDICTS,
+  holdingAnswers,
   ownAnswerLine,
   PASSED_VERDICTS,
   passedVerdictLabel,
+  RESHAPE_CLOSED,
+  STAYS_UP,
+  staysUpLine,
   verdictHelp,
   verdictLabel,
 } from '@skating/core';
@@ -58,6 +63,9 @@ const SAID = /['"`>]\s*(?:Reported healing|Healing)\b/;
 /** "Healed" as a word somebody reads: opening with a capital, or after another word. Never the stored `healed`. */
 const SAID_HEALED = /['"`>]\s*Healed\b|['"`>][^'"`<>\n]*[\w/]\s+healed\b/;
 
+/** A lock line, or any other, that says of a mark that somebody said it's there. */
+const SAID_THERE = /['"`>][^'"`<>\n]*\bsaid it(?:\u2019|\\u2019|')s there\b/;
+
 const filesSaying = (words: RegExp) =>
   WHERE.flatMap((dir) => sources(join(ROOT, dir)))
     .filter((file) =>
@@ -88,4 +96,30 @@ test('no screen words a "healing" answer itself: a crossing\u2019s means it has 
   expect(saying.filter((file) => !DANGERS_OWN.has(file))).toEqual([]);
   // It can see the words it's about.
   for (const file of DANGERS_OWN.keys()) expect(saying).toContain(file);
+});
+
+/** A danger's words for the same four answers. On a crossing each of them is wrong, or reads as good news. */
+const DANGERS_WORDS = /it\u2019s there|still (?:there|here)|\bheal/i;
+
+test('the lines that hold a crossing up, and hold it still, are never a danger\u2019s', () => {
+  const type = 'ridge_crossing';
+  const said = [
+    ...STAYS_UP.flatMap((why) =>
+      [undefined, ...holdingAnswers(type)].map((answer) =>
+        staysUpLine(why, { type, said: answer }),
+      ),
+    ),
+    ...RESHAPE_CLOSED.map((why) => closedWords(why, { type })),
+    // And of the ridge it's on, where it's the crossing that was answered.
+    ...RESHAPE_CLOSED.map((why) => closedWords(why, { type: 'pressure_ridge', onCrossing: true })),
+  ];
+  for (const words of said) expect(words).not.toMatch(DANGERS_WORDS);
+  // It can see the words it's about.
+  expect(staysUpLine('confirmed', { type: 'thin_ice', said: 'still_there' })).toMatch(
+    DANGERS_WORDS,
+  );
+});
+
+test('no screen writes a lock line of its own', () => {
+  expect(filesSaying(SAID_THERE)).toEqual(['packages/core/src/hazardCopy.ts']);
 });

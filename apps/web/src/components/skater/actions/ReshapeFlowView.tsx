@@ -8,10 +8,12 @@ import { cn } from '@/lib/utils';
 import type { HazardDrawKind } from '@/stores/hazardDraftStore';
 
 import { useSheetPhone } from '../sheet/sheetLayout';
+import { useHoldStill } from '../sheet/useHoldStill';
 import { INK_PRIMARY } from '../styles';
 import {
   DrawingButtons,
   type DrawingButtonsProps,
+  FootLine,
   Question,
   SizeQuestion,
   WhereBody,
@@ -21,6 +23,7 @@ import { type CrossingsAfter, crossingLines, REDRAW_ONLY, RESHAPE_KEEPS } from '
 import { useMeantPress } from './useMeantPress';
 
 export interface ReshapeFlowViewProps extends DrawingButtonsProps {
+  cleared?: boolean;
   offLake?: boolean;
   bay?: string | null;
   crossed?: string | null;
@@ -69,8 +72,10 @@ export function ReshapeFlowView({
     if (phone && draft.placing) question.current?.scrollIntoView?.({ block: 'start' });
   }, [phone, draft.placing]);
   const said = crossingLines(crossings);
+  const flow = useRef<HTMLDivElement>(null);
+  useHoldStill(flow);
   return (
-    <div data-slot="hazard-flow" className="flex flex-col gap-(--space-4)">
+    <div ref={flow} data-slot="hazard-flow" className="flex flex-col gap-(--space-4)">
       <section
         className={cn('flex flex-col gap-(--space-1_5)', draft.placing && 'opacity-50')}
         aria-label="What it is"
@@ -116,15 +121,7 @@ export function ReshapeFlowView({
           <DrawingButtons {...where} />
         ) : (
           <>
-            {blocker !== null && (
-              <p
-                id={heldId}
-                data-slot="hazard-post-held"
-                className="m-0 hidden basis-full text-assist text-fg2 [text-wrap:pretty] max-md:block pointer-coarse:block"
-              >
-                {blocker}.
-              </p>
-            )}
+            <FootLine id={heldId} blocker={blocker} />
             <Button data-attr="hazard-reshape-cancel" disabled={saving} onClick={onCancel}>
               Cancel
             </Button>

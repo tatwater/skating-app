@@ -1,9 +1,11 @@
 import {
+  type ClosedFor,
   CROSSING_NO_ANSWER_WORDS,
   CROSSING_RIDGE_GONE_WORDS,
   CROSSINGS_CHANGED_WORDS,
   CROSSINGS_FOLLOWED,
   type CrossableHazard,
+  closedWords,
   crossingAfter,
   crossingOnto,
   HAZARD_OFF_WATER_WORDS,
@@ -37,7 +39,7 @@ import {
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { foldTogether } from './hazardFold.testing';
-import { HAZARD_WITHDRAW_REFUSALS } from './hazardWithdrawal';
+import { withdrawRefusalWords } from './hazardWithdrawal';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
 
 /**
@@ -121,10 +123,18 @@ type World = Awaited<ReturnType<typeof world>>;
 
 const literally = (s: string) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 /** Closed for this reason, on the card and at the server alike, and the hazard left where it was. */
-async function expectClosed(w: World, hazardId: HazardId, why: ReshapeClosed, shape = spot(30)) {
+async function expectClosed(
+  w: World,
+  hazardId: HazardId,
+  why: ReshapeClosed,
+  shape = spot(30),
+  about: Pick<ClosedFor, 'onCrossing'> = {},
+) {
   const before = await w.row(hazardId);
-  expect(await w.offer(hazardId)).toEqual({ open: false, why });
-  await expect(w.reshape(hazardId, shape)).rejects.toThrow(literally(RESHAPE_CLOSED_WORDS[why]));
+  expect(await w.offer(hazardId)).toEqual({ open: false, why, ...about });
+  await expect(w.reshape(hazardId, shape)).rejects.toThrow(
+    literally(closedWords(why, { type: before.type, ...about })),
+  );
   expect(await w.row(hazardId)).toEqual(before);
 }
 
@@ -213,6 +223,60 @@ describe('moving a hazard you posted', () => {
     expect((await w.row(id)).lastConfirmedAt).toBe(lastConfirmedAt);
     await w.t.run((ctx) => ctx.db.patch(id, { status: 'archived' }));
     expect(await served()).toEqual({});
+  });
+
+  test('an area that only comes out further from where it began is redrawn, though its middle went', async () => {
+    const w = await world();
+    const band = (outMeters: number) => ({
+      geometryKind: 'polygon' as const,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [0.5, 0.5],
+            [0.5 + 300 * M, 0.5],
+            [0.5 + 300 * M, 0.5 + outMeters * M],
+            [0.5, 0.5 + outMeters * M],
+            [0.5, 0.5],
+          ],
+        ],
+      },
+    });
+    const id = await w.draw(w.author, { ...pinArgs(), radiusMeters: undefined, ...band(20) });
+    vi.setSystemTime(NOW + HOUR);
+    await w.reshape(id, band(80));
+    const seen = await w.other.as.query(api.hazards.get, { hazardId: id });
+    expect([seen?.movedAt, seen?.redrawnAt]).toEqual([undefined, NOW + HOUR]);
+  });
+
+  test('one walked onto other ice a half at a time has moved by the time none of it is where it was', async () => {
+    const w = await world();
+    // Never quite the same length: carried whole, any of these would be a move by itself.
+    const crack = (from: number) => ({
+      geometryKind: 'line' as const,
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [0.5 + from * M, 0.5],
+          [0.5 + (from + 200 + from / 9) * M, 0.5],
+        ],
+      },
+    });
+    const id = await w.draw(w.author, {
+      ...pinArgs({ type: 'pressure_ridge' }),
+      radiusMeters: undefined,
+      ...crack(0),
+    });
+    const moved = async (hours: number, from: number) => {
+      vi.setSystemTime(NOW + hours * HOUR);
+      await w.reshape(id, crack(from));
+      return (await w.other.as.query(api.hazards.get, { hazardId: id }))?.movedAt;
+    };
+    expect(await moved(1, 90)).toBeUndefined();
+    expect(await moved(2, 180)).toBe(NOW + 2 * HOUR);
+    // From there it's judged by where that move left it.
+    expect(await moved(3, 270)).toBe(NOW + 2 * HOUR);
+    expect(await moved(4, 360)).toBe(NOW + 4 * HOUR);
   });
 
   test('every map and list has it at the new place, and nobody has seen it there but its author', async () => {
@@ -508,7 +572,32 @@ describe('when a hazard can’t be changed anymore', () => {
     const ridge = await w.draw(w.author, ridgeArgs());
     const crossing = await w.draw(w.author, crossingArgs(ridge));
     await w.vote(crossing, w.other, 'still_there');
+    // Said of the crossing: nobody else has answered on the ridge, and its page says so.
+    await expectClosed(w, ridge, 'answered', line(20) as never, { onCrossing: true });
+    await expectClosed(w, crossing, 'answered', spot(210) as never);
+    await w.vote(ridge, w.other, 'still_there');
     await expectClosed(w, ridge, 'answered', line(20) as never);
+  });
+
+  test('a moderator ruled on the author’s own crossing on it', async () => {
+    const w = await world();
+    const ridge = await w.draw(w.author, ridgeArgs());
+    const crossing = await w.draw(w.author, crossingArgs(ridge));
+    await w.t.run((ctx) => ctx.db.patch(crossing, { noMergeWith: [crossing] }));
+    await expectClosed(w, ridge, 'moderated', line(20) as never, { onCrossing: true });
+  });
+
+  test('a crossing somebody called dicey: its lines go with it when its ridge comes off the map', async () => {
+    const w = await world();
+    const ridge = await w.draw(w.author, ridgeArgs());
+    const crossing = await w.draw(w.author, crossingArgs(ridge));
+    await w.vote(crossing, w.other, 'healing_unsafe');
+    const stays = () => w.author.as.query(api.hazardWithdrawal.offer, { hazardId: crossing });
+    expect(await stays()).toEqual({ open: false, why: 'confirmed', said: 'healing_unsafe' });
+    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: ridge });
+    expect(await w.onMap()).toEqual([]);
+    expect(await stays()).toBeNull();
+    expect(await w.offer(crossing)).toEqual({ open: false, why: 'off_map' });
   });
 
   test('it was joined with another mark, and not for having somebody else’s close by', async () => {
@@ -869,7 +958,7 @@ describe('a crossing is its ridge’s', () => {
       // Another skater's crossing still keeps the second one's author from taking it back.
       await expect(
         w.other.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.second }),
-      ).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.crossed));
+      ).rejects.toThrow(literally(withdrawRefusalWords({ why: 'crossed' }, 'pressure_ridge')));
       await takeDown(w, w.first);
       expect((await w.onMap()).sort()).toEqual([w.second, onSecond].sort());
       await takeDown(w, w.second);
@@ -1032,7 +1121,7 @@ describe('a crossing is its ridge’s', () => {
   describe('a ridge another skater marked a crossing on is theirs too', () => {
     const takeBack = (w: World, hazardId: HazardId) =>
       w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
-    const refused = literally(HAZARD_WITHDRAW_REFUSALS.crossed);
+    const refused = literally(withdrawRefusalWords({ why: 'crossed' }, 'pressure_ridge'));
     const offered = (w: World, hazardId: HazardId) =>
       w.author.as.query(api.hazardWithdrawal.offer, { hazardId });
 

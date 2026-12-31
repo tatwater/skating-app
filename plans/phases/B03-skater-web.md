@@ -1987,6 +1987,66 @@ The founder's look at the report sheet's map, then at the hazard form's. Built 2
 
 **Not tried:** in a signed-in app or on a phone. It was dragged, wheeled and resized in a real browser in Storybook.
 
+### 8.26 What the checks after §8.22 still found about hazards
+
+Two more looks at the website in a browser, at a phone's width and a desk's, after §8.22. The standard: every word about a
+hazard is true in that kind's own words, nothing a skater did is hidden from them, and nothing reads as safer than what
+was reported. Built 2026-12-31 for the web and the server; the words in core reach the phone app. D602 is the founder's,
+the other four the builder's calls.
+
+**No schema change and nothing to run.** There are two new queries, `hazardAnswers.inReport` and `hazardAnswers.mine`, and
+`accessAlerts` sends the part of the day and the lake's time zone with a note told by its day. The server ships before the
+web. The one write that reads more is a hazard's own redraw, which looks at its last few edits, a day's worth at most.
+Nothing writes more than it did, so nothing was proven on a local backend.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A crossing somebody called dicey, to its author** | "Another skater has said it’s there, so it stays on the map." | "Another skater answered “Crossing looks dicey now” on this crossing, so it stays on the map." |
+| **A number on the map** | "3 hazards here" of one ¾ mile off | *here* only within 50 m of it (D610) |
+| **Two pressure ridges in one report** | "Pressure ridge" twice, and in the question that takes one back | "By Shaker Bridge, the north one · Seen yesterday · A line about 1,200 ft long", everywhere hazards are listed |
+| **What a report said of somebody else's hazard** | nowhere on the report | on its page, in *Edit*, and in the delete question (D601) |
+| **− and + on a hazard's size** | 30 px away after the first press | under the finger |
+| **A launch chosen on the map beside the sheet** | *Done* went 350 px down | *Done* stays put |
+| **"Is that the one you mean?"** | asked under what could be seen | comes into view, and is read out |
+| **The map that places open water** | no hazards on it | the ones that are up, at full strength |
+| **A launch note that hides the put-in** | "reported Tue" | "reported Tue morning" (D602) |
+| **One other skater got across** | *Unconfirmed* beside "confirmed by" a name | "got across too, not yet confirmed by a second skater" |
+| **A crossing called dicey or closed** | drawn like any crossing | amber, its bars broken (D603) |
+| **A stretch of shore made deeper** | "Moved by the person who reported it" | "Redrawn by …" (D604) |
+| **Three launches of one name on *Getting there*** | "WNW launch" three times | "WNW launch · toward the north, the south one", as in the report sheet |
+| **Launches and lots on a big lake** | every one of them, 73 lots | six and a search, the map first on a phone |
+
+**The line that holds a hazard up** is core's, by kind and by answer. A ridge held by an answer on its crossing says it was
+the crossing. A hazard that's off the map has no such line.
+
+**What tells two hazards apart** is one function (`tellHazardsApart`): the bay, the landmark it's by, how far from the
+nearest one, and which of them it is when two are said alike. A crossing never says a size. In the lake's list and the
+list a number opens, the row is the way to the map, and there is no second button.
+
+**Which six launches** are named: the one chosen, then the nearest to the bay the report was opened from, else to what
+they've said, else in the lake's page's order. It's settled when the question comes up, so choosing never moves the list.
+One called "the southwest one" brings the one it isn't with it. The search
+reads names, bays, and named places near. No launch stores its town, so a town finds one only where a settlement of that
+name is on file near it.
+
+**What the build found.**
+- The stepper moved because of what was above *and* below it: *Undo* and *Redo* came in over it, and the foot lost a line,
+  which on a phone lets the page scroll less far. Both keep their room now.
+- *Done* moved because choosing a launch sets where the report is, and the hazard list above goes by that.
+- The timeline's *NOW* and the day button that said *Today* past midnight were put right in §8.23. The checks ran on a
+  build before it.
+- **The bare "Error" in the browser's log** is an error from inside MapLibre's worker. It is rebuilt as an object that
+  only looks like an error, and a browser writes that as its class and nothing else. The map logs the words now, with
+  the source they're about. What raises it wasn't reproduced: about 270 second maps opened beside a first, over a
+  made-up archive, with tiles given up on, answers held to 0.9 seconds, labels and dashed lines, gave none. It isn't a
+  request the map gave up on, whose name survives the trip. The next one will say what it is.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. The layouts were run in a real browser in Storybook, and the
+rest has its tests. On a real phone, look at − and + on a hazard's size, *Is that the one you mean?* coming into view with
+the keyboard up, and two overlapping marks each taking their own press.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

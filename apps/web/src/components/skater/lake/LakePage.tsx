@@ -278,6 +278,7 @@ function TabBody({
       return (
         <AccessTab
           waterBodyId={lake._id}
+          outline={lake}
           {...(subAreaId !== undefined ? { subAreaId } : {})}
           onReportProblem={() => nav.push(nav.with({ act: 'access-problem' }))}
         />

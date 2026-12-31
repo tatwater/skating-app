@@ -103,6 +103,7 @@ export type MapPointMark =
   | 'hazard'
   | 'healing'
   | 'passage'
+  | 'dicey'
   | 'feature'
   | 'photo'
   /**

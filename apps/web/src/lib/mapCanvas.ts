@@ -152,6 +152,18 @@ export function replacePmtilesArchive(url: string): PMTiles | null {
  */
 export const LOAD_STALL_MS = 30_000;
 
+/**
+ * What a map's error says, on one line. **The words are pulled out because the console can hide them:**
+ * MapLibre carries an error out of its worker as an object made to look like an `Error`, and a browser
+ * writes such an object as the bare word "Error", with no message and no trace. A map that opened with one
+ * of those said nothing about what had gone wrong.
+ */
+export function mapErrorLine(event: { error?: unknown; sourceId?: string }): string {
+  const { name, message } = (event.error ?? {}) as { name?: string; message?: string };
+  const what = message || name || 'no reason given';
+  return event.sourceId ? `Map error (${event.sourceId}): ${what}` : `Map error: ${what}`;
+}
+
 /** Whether a stuck map went to Sentry this page — once a page, whichever map. */
 let stallReported = false;
 /** Maps this page has built, so a report says how far into the page's maps it came. */
@@ -424,11 +436,11 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     // layers never arrive. It showed after a theme switch (the re-created map's archive fetch
     // racing its first frames): a headless browser hung on every flip of a looped probe, and the
     // founder saw it in a real one. A listener takes MapLibre's own logging of the error away, so
-    // it logs it as MapLibre would.
+    // it logs it itself, in words (`mapErrorLine`).
     let live = false;
     let errorsBeforeLoad = 0;
     map.on('error', (event) => {
-      console.error(event.error);
+      console.error(mapErrorLine(event), event.error);
       if (!live) {
         errorsBeforeLoad++;
         map.triggerRepaint();

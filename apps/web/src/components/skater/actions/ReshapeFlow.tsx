@@ -171,6 +171,7 @@ export function ReshapeFlow({
         saving={saving}
         {...(container !== undefined ? { container } : {})}
         undoable={drawing.undoable}
+        cleared={drawing.cleared}
         redoable={drawing.redoable}
         onUndo={drawing.undo}
         onRedo={drawing.redo}

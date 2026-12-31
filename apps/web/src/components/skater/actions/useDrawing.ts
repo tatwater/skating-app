@@ -8,6 +8,7 @@ import type { DrawingEdits } from './DrawingEditor';
 import {
   canRedo,
   canUndo,
+  clearedDrawing,
   closeArea,
   drewSomething,
   type Handle,
@@ -127,6 +128,8 @@ export function useDrawing({
     draw,
     place,
     undoable: typed && !locked && canUndo(history, draft),
+    /** What was drawn is gone, and *Undo* has it. */
+    cleared: typed && !locked && clearedDrawing(history, draft),
     redoable: typed && !locked && canRedo(history),
     undo: () => step(undo),
     redo: () => step(redo),

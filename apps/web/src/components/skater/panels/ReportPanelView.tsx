@@ -169,6 +169,9 @@ export function ReportPanelView({
                   >
                     {hazard.label}
                   </Link>
+                  {hazard.said !== undefined && (
+                    <span className="text-assist text-fg1 [text-wrap:pretty]">{hazard.said}</span>
+                  )}
                   <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.detail}</span>
                 </li>
               ))}

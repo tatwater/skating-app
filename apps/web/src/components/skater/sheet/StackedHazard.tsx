@@ -6,21 +6,28 @@ import { HazardSheetFrame } from './HazardSheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import type { StackedHazardSlotProps } from './sheetSlots';
 
-/** A hazard filed from inside a Report rides on it (`hazardIds`: "drawn from the sheet"). */
+/**
+ * A hazard filed from inside a Report rides on it (`hazardIds`: "drawn from the sheet"). On one that's
+ * already up it's done by then, so it's no change of theirs still to save, or to lose by leaving.
+ */
 export function carryHazard(reportId: string, hazardId: string): void {
   updateSheet((p) =>
-    updateReport(p, reportId, (r) =>
-      r.sheet.scalars.hazardIds.includes(hazardId)
-        ? r
-        : {
-            ...r,
-            hazardsChanged: true,
-            sheet: sheetReducer(r.sheet, {
-              type: 'setScalar',
-              key: 'hazardIds',
-              value: [...r.sheet.scalars.hazardIds, hazardId],
-            }),
-          },
+    updateReport(
+      p,
+      reportId,
+      (r) =>
+        r.sheet.scalars.hazardIds.includes(hazardId)
+          ? r
+          : {
+              ...r,
+              hazardsChanged: true,
+              sheet: sheetReducer(r.sheet, {
+                type: 'setScalar',
+                key: 'hazardIds',
+                value: [...r.sheet.scalars.hazardIds, hazardId],
+              }),
+            },
+      { quiet: p.mode.kind === 'edit' },
     ),
   );
 }

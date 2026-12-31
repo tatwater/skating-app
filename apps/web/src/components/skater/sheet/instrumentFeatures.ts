@@ -16,8 +16,15 @@ import {
 import type { FeatureCollection, LineString, MultiPolygon, Polygon } from 'geojson';
 import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
 import type { MapKeyKind } from '../../kit/map-key';
-import { HAZARD_KEY_KIND, type HazardTone, hazardMarksFrom, withBayAngles } from '../map/mapDerive';
+import {
+  HAZARD_KEY_KIND,
+  type HazardTone,
+  hazardMarksFrom,
+  hazardRowTone,
+  withBayAngles,
+} from '../map/mapDerive';
 import { boxAround } from './lakeLimits';
+import type { SheetHazard } from './useSheetBody';
 
 export interface InstrumentPin {
   id: string;
@@ -35,10 +42,15 @@ export const middleOf = ({ bbox }: { bbox: BBox }): LatLng => ({
 export interface InstrumentHazard {
   id: string;
   bbox: BBox;
-  passage: boolean;
-  /** Its latest verdict is "healing but unsafe" — the region map's healing tone. */
-  healing?: boolean;
+  /** The region map's own face for it. */
+  tone: HazardTone;
 }
+
+/** A lake's hazards as the sheet's maps draw them. */
+export const instrumentHazards = (
+  hazards: readonly Pick<SheetHazard, 'id' | 'type' | 'bbox' | 'healingState'>[] | undefined,
+): InstrumentHazard[] =>
+  (hazards ?? []).map((h) => ({ id: h.id, bbox: h.bbox, tone: hazardRowTone(h) }));
 
 /** A spot on the lake the report says something of, and what. */
 export interface InstrumentSpot {
@@ -110,10 +122,6 @@ export type InstrumentMark = { id: string; coord: LatLng; chosen: boolean } & (
   | { kind: 'hazard'; tone: HazardTone }
 );
 
-function hazardTone(h: InstrumentHazard): HazardTone {
-  return h.passage ? 'passage' : h.healing ? 'healing' : 'danger';
-}
-
 /** Each drawing's marks, by hazard, worked out once: the marks are asked for on every frame of a drag. */
 const spotsByShapes = new WeakMap<FeatureCollection, ReadonlyMap<string, LatLng>>();
 
@@ -146,7 +154,7 @@ export function instrumentMarks(input: InstrumentMarksInput): InstrumentMark[] {
         lng: (h.bbox.minLng + h.bbox.maxLng) / 2,
       },
       kind: 'hazard' as const,
-      tone: hazardTone(h),
+      tone: h.tone,
       chosen: false,
     })),
     ...input.photos.map((p) => ({

@@ -142,8 +142,17 @@ export const HazardYours: Story = {
                 'Seen Thursday, posted today by Sarah Berman · nobody else has confirmed it yet',
             }}
             onVerdict={() => {}}
-            reshape={<ReshapeHazardView why={null} onOpen={() => {}} />}
-            takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
+            reshape={<ReshapeHazardView why={null} type="open_water" onOpen={() => {}} />}
+            takeBack={
+              <TakeBackHazardView
+                which={{
+                  label: 'Open water / lead',
+                  detail: 'By Shaker Bridge · Reported today · A line about 400 ft long',
+                  called: 'Open water / lead · By Shaker Bridge',
+                }}
+                onTakeBack={async () => 'answered'}
+              />
+            }
           />
         </Frame>
       )}
@@ -222,9 +231,17 @@ export const HazardYoursAnswered: Story = {
           <HazardPanelView
             data={HAZARD_LEAD}
             onVerdict={() => {}}
-            reshape={<ReshapeHazardView why="answered" onOpen={() => {}} />}
+            reshape={<ReshapeHazardView why="answered" type="open_water" onOpen={() => {}} />}
             takeBack={
-              <TakeBackHazardView staysUp="confirmed" onTakeBack={async () => 'answered'} />
+              <TakeBackHazardView
+                which={{
+                  label: 'Open water / lead',
+                  detail: 'By Shaker Bridge · Reported today · A line about 400 ft long',
+                  called: 'Open water / lead · By Shaker Bridge',
+                }}
+                staysUp={{ why: 'confirmed', type: 'open_water', said: 'still_there' }}
+                onTakeBack={async () => 'answered'}
+              />
             }
           />
         </Frame>

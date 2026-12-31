@@ -348,6 +348,7 @@ export function useSkaterMapData({
     bayOnLake,
     hazardFeatures,
     hazardMarks,
+    landmarks,
     approachFeatures,
     putInMarks,
     landmarkFeatures,

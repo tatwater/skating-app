@@ -129,6 +129,58 @@ describe('AccessTab', () => {
     });
   });
 
+  it('says which is which of launches that share a name, in the sheet’s words, and asks for no places otherwise', () => {
+    const { rerender } = tab();
+    expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody' && c.args !== 'skip')).toBe(
+      false,
+    );
+    const [first] = MASCOMA_ACCESS.putIns;
+    const twin = (id: string, lat: number) => ({
+      ...first,
+      id,
+      name: 'WNW launch',
+      coord: { lat, lng: -72.15 },
+    });
+    const again = (landmarks: object[] | undefined) => {
+      fakes.queries.set('landmarks:listForBody', landmarks);
+      rerender(
+        <AccessTab
+          waterBodyId="mascoma"
+          onReportProblem={report}
+          outline={{
+            polygon: {
+              type: 'Polygon',
+              coordinates: [
+                [
+                  [-72.2, 43.5],
+                  [-72.1, 43.5],
+                  [-72.1, 43.8],
+                  [-72.2, 43.8],
+                  [-72.2, 43.5],
+                ],
+              ],
+            },
+          }}
+        />,
+      );
+    };
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      putIns: [twin('a', 43.78), twin('b', 43.79), twin('c', 43.51)],
+      parking: [],
+      alerts: [],
+    });
+    const names = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'));
+    again(undefined);
+    expect(names()).toEqual(['WNW launch', 'WNW launch', 'WNW launch']);
+    again([]);
+    expect([...names()].sort()).toEqual([
+      'WNW launch · toward the north, the north one',
+      'WNW launch · toward the north, the south one',
+      'WNW launch · toward the south',
+    ]);
+  });
+
   it('draws the loading frame until the access answer arrives', () => {
     fakes.queries.set('accessPoints:accessForBody', undefined);
     const { container } = tab();

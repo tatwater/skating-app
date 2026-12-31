@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
@@ -15,6 +15,9 @@ function fakeMap(width = 1000, height = 800) {
   const map: ProjectingMap & { pan(dx: number): void; zoom(to: number): void; rest(): void } = {
     project: ([lng, lat]) => ({ x: lng * scale + offset, y: lat * scale }),
     getContainer: () => container,
+    // As if this scale were the furthest out, and eight zooms in the closest.
+    getZoom: () => Math.log2(scale / 100),
+    getMaxZoom: () => 8,
     on: (event, handler) => {
       if (!handlers.has(event)) handlers.set(event, new Set());
       handlers.get(event)?.add(handler);
@@ -204,7 +207,7 @@ describe('MapMarksLayer', () => {
   describe('where hazards crowd', () => {
     /** Three on one spot, and one well away from it. */
     const spot = [
-      hazard({ id: 'ridge', hazardType: 'pressure_ridge', lng: 5.02 }),
+      hazard({ id: 'ridge', hazardType: 'pressure_ridge', lng: 5.0003 }),
       hazard({ id: 'water', memberIds: ['water', 'folded'] }),
       hazard({ id: 'way', hazardType: 'ridge_crossing', tone: 'passage' }),
       hazard({ id: 'far', lng: 8 }),
@@ -235,21 +238,47 @@ describe('MapMarksLayer', () => {
     };
     const one = () => screen.getByRole('button', { name: /3 hazards here/ });
 
+    it('says a press goes in closer only where it can, and that it asks which where it can’t', () => {
+      // Not together, and on top of each other from here.
+      const apart = (east: number) => [hazard({ id: 'one' }), hazard({ id: 'two', lng: 5 + east })];
+      const mark = () =>
+        screen.getByRole('button', { name: /^2 hazards in this part of the lake/ });
+      crowded({ hazards: apart(0.05) });
+      expect(mark()).toHaveAccessibleName(/Press to look closer$/);
+      expect(mark()).not.toHaveAttribute('aria-haspopup');
+      cleanup();
+      const near = fakeMap().map;
+      near.getMaxZoom = () => 1;
+      render(
+        <MapMarksLayer
+          map={near}
+          labels={[]}
+          putIns={[]}
+          hazards={apart(0.05)}
+          onOpenHazard={() => {}}
+          onChooseHazard={() => {}}
+        />,
+      );
+      expect(mark()).not.toHaveAccessibleName(/look closer/);
+      expect(mark()).toHaveAttribute('aria-haspopup', 'dialog');
+    });
+
     it('one mark says how many, on the point of one, and asks which', () => {
       const { onOpenHazard, onChooseHazard } = crowded();
       expect(screen.getAllByRole('button')).toHaveLength(2);
       expect(one()).toHaveAccessibleName(
         '3 hazards here: Pressure ridge, Open water / lead, Ridge crossing',
       );
-      expect(one().style.transform).toBe('translate(485px, 483px)');
+      expect(one().style.transform).toBe('translate(483.03px, 483px)');
       expect(one()).toHaveTextContent('3');
       // The worst of them is its color, not the crossing's.
       expect(one().querySelector('svg')).toHaveAttribute('data-tone', 'danger');
       fireEvent.click(one(), { detail: 1, clientX: 502, clientY: 500 });
-      expect(onChooseHazard).toHaveBeenCalledExactlyOnceWith(['ridge', 'water', 'way'], {
-        x: expect.closeTo(502),
-        y: 500,
-      });
+      expect(onChooseHazard).toHaveBeenCalledExactlyOnceWith(
+        ['ridge', 'water', 'way'],
+        { x: expect.closeTo(500, 0), y: 500 },
+        false,
+      );
       // By a key too.
       fireEvent.click(one(), { detail: 0 });
       expect(onChooseHazard).toHaveBeenCalledTimes(2);
@@ -283,7 +312,7 @@ describe('MapMarksLayer', () => {
       const { map } = crowded();
       const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
       fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
-      act(() => map.zoom(5_000));
+      act(() => map.zoom(100_000));
       act(() => map.rest());
       expect(plate()).toHaveTextContent('Pressure ridge');
       expect(plate()).not.toHaveTextContent('hazards here');
@@ -305,11 +334,14 @@ describe('MapMarksLayer', () => {
     it('comes apart as the map zooms in, and keeps the focus as it closes up again', () => {
       const { map } = crowded();
       const near = map.project;
-      map.project = ([lng, lat]) => ({ x: 500 + (lng - 5) * 40_000, y: 500 + (lat - 5) * 40_000 });
+      map.project = ([lng, lat]) => ({
+        x: 500 + (lng - 5) * 100_000,
+        y: 500 + (lat - 5) * 100_000,
+      });
       act(() => map.pan(0));
-      // The two on one point are still one; the ridge is eight hundred px off.
+      // The two on one point are still one; the ridge is thirty px off.
       const ridge = screen.getByRole('button', { name: 'Hazard: Pressure ridge' });
-      expect(ridge.style.transform).toBe('translate(1283px, 483px)');
+      expect(ridge.style.transform).toBe('translate(513px, 483px)');
       expect(screen.getByRole('button', { name: /2 hazards here/ })).toBeInTheDocument();
       const water = screen.getByRole('button', { name: /2 hazards here/ });
       act(() => water.focus());

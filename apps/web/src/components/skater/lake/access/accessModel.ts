@@ -8,6 +8,7 @@ import {
   accessFindingClass,
   chooseAccessTarget,
   type DirectionsPlatform,
+  dayAndPart,
   describeApproach,
   directionsUrl,
   isHikeIn,
@@ -121,14 +122,20 @@ function alertModel(
   now: number,
   ownAlertIds: ReadonlySet<string>,
 ): AccessAlertModel {
+  const { createdAt, partOfDay, timeZone } = alert;
+  // From a report that keeps its put-in back, the server says the day and the part of it, and no hour.
+  const when =
+    alert.dayOnly && partOfDay !== undefined && timeZone !== undefined
+      ? dayAndPart(createdAt, partOfDay, timeZone, now)
+      : alert.dayOnly
+        ? reportDay(createdAt, now)
+        : reportWhen(createdAt, now);
   return {
     id: alert.id,
     reason: reasonLabel(alert.reason),
     finding: accessFindingClass(alert.reason),
     answers: accessAlertAnswers(alert.reason),
-    when: `reported ${
-      alert.dayOnly ? reportDay(alert.createdAt, now) : reportWhen(alert.createdAt, now)
-    }`,
+    when: `reported ${when}`,
     note: alert.note ?? null,
     official: alert.official,
     isOwn: ownAlertIds.has(alert.id),

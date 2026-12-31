@@ -1395,17 +1395,23 @@ describe('every hazard type maps to a deliberate mark and wording — none by de
     expect(row('frazil_field')).toMatchObject({ kind: 'danger', type: 'frazil field' });
   });
 
-  it('a crossing whose skaters say it looks dicey keeps its own mark and plain words', () => {
-    const scene = hazardsMapScene(
-      {
-        season: 2025,
-        current: 2025,
-        hazards: [{ ...at('ridge_crossing'), healingState: 'healing_unsafe' }],
-        features: [],
-      },
-      null,
-    );
-    expect(scene.items[0]).toMatchObject({ kind: 'point', mark: 'passage' });
+  it('a crossing whose skaters say it looks dicey, or closed, wears that mark and plain words', () => {
+    for (const healingState of ['healing_unsafe', 'disputed']) {
+      const scene = hazardsMapScene(
+        {
+          season: 2025,
+          current: 2025,
+          hazards: [{ ...at('ridge_crossing'), healingState }],
+          features: [],
+        },
+        null,
+      );
+      expect(scene.items[0]).toMatchObject({
+        kind: 'point',
+        mark: 'dicey',
+        name: CROSSING_WORDS.label,
+      });
+    }
   });
 
   it('a crossing drawn as a line or an area marks the middle of its footprint', () => {

@@ -13,12 +13,14 @@ import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import { useEffect, useId, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { HazardMark, LotMark, MARK_BOX, PhotoMark, PutInMark } from '../../kit/map-marks';
+import { placeHazards, worstTone } from '../map/hazardCrowds';
 import { FINGER_ROOM } from '../map/MapMarksLayer';
 import type { ConsoleMode } from './ConsoleMode';
 import {
   type InstrumentMark,
   type InstrumentMarksInput,
   type InstrumentPin,
+  type InstrumentSpot,
   instrumentMarks,
   pointedPinId,
 } from './instrumentFeatures';
@@ -277,12 +279,13 @@ export function InstrumentOverlay({
               }
             />
           ) : null}
-          {spots.map(({ id, said, point }) => (
+          {spotWords(projection, spots).map(({ spot, words, at }) => (
             <PlacedPoint
-              key={id}
+              key={spot.id}
               projection={projection}
-              point={point}
-              words={point.name ? `${said}, ${point.name}` : said}
+              point={spot.point}
+              words={words}
+              at={at}
             />
           ))}
           {where?.where?.point ? (
@@ -313,7 +316,8 @@ const HALF = MARK_BOX / 2;
  * click on one is a click on the map there, where `pickOnInstrument` snaps it to a launch, and they
  * take the pointer only for the map to know two quick ones on a mark from two on the water. A chosen launch or lot is
  * the larger mark and the rest recede; in the put-in mode every launch is at full strength and the
- * other marks recede; in the where mode all of them do (the mock's quiet lake). A pin a chip is
+ * other marks recede; in the where mode every mark does but the hazards, which are what the answer may
+ * be on. Hazards too close to tell apart are one mark with how many, as the region map has them. A pin a chip is
  * pointing at overrides all of that: it alone is bracketed and at full strength, drawn over the rest.
  */
 function InstrumentMarks({
@@ -332,6 +336,19 @@ function InstrumentMarks({
 }) {
   const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
   const quiet = mode?.kind === 'where';
+  const hazards = all.flatMap((m) =>
+    m.kind === 'hazard' ? [{ id: m.id, tone: m.tone, ...m.coord }] : [],
+  );
+  const placed = new Map(
+    placeHazards(
+      ([lng, lat]) => {
+        const [x, y] = projection.toXY([lng, lat]);
+        return { x, y };
+      },
+      hazards,
+      pointed,
+    ).map((each) => [each.id, each]),
+  );
   return (
     <div
       data-slot="instrument-marks"
@@ -340,13 +357,19 @@ function InstrumentMarks({
       className="pointer-events-none absolute inset-0 z-(--z-raised) overflow-hidden"
     >
       {all.map((mark) => {
-        const [x, y] = projection.toXY([mark.coord.lng, mark.coord.lat]);
+        const crowd = mark.kind === 'hazard' ? placed.get(mark.id) : undefined;
+        // One of those another's mark counts.
+        if (mark.kind === 'hazard' && crowd === undefined) return null;
+        const [x, y] = crowd
+          ? [crowd.x, crowd.y]
+          : projection.toXY([mark.coord.lng, mark.coord.lat]);
         const pin = mark.kind === 'putIn' || mark.kind === 'parking' || mark.kind === 'point';
         const isPointed = pointed !== null && mark.id === pointed;
         const dim =
           pointed !== null
             ? !isPointed
-            : quiet || (putIn ? !pin : pin && pinChosen && !mark.chosen);
+            : (quiet && mark.kind !== 'hazard') ||
+              (putIn ? !pin : pin && pinChosen && !mark.chosen);
         const highlight = pointed !== null ? isPointed : putIn && mark.chosen;
         return (
           <span
@@ -364,7 +387,17 @@ function InstrumentMarks({
               ...(isPointed ? { zIndex: 1 } : {}),
             }}
           >
-            <InstrumentMarkGlyph mark={mark} dim={dim} highlight={highlight} />
+            {crowd !== undefined && crowd.ids.length > 1 ? (
+              <HazardMark
+                tone={worstTone(hazards.filter((h) => crowd.ids.includes(h.id)))}
+                count={crowd.ids.length}
+                spread={crowd.spread}
+                dim={dim}
+                highlight={highlight}
+              />
+            ) : (
+              <InstrumentMarkGlyph mark={mark} dim={dim} highlight={highlight} />
+            )}
           </span>
         );
       })}
@@ -535,26 +568,82 @@ function SectorName({
 
 const COMPASS_BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 
+const pointRadius = (point: WherePoint, projection: Projection) =>
+  point.radiusMeters !== undefined ? Math.max(6, point.radiusMeters * projection.pxPerMeter) : 6;
+
+/** Where a spot's words start (or `end`), from its middle. */
+interface WordsAt {
+  dx: number;
+  dy: number;
+  end: boolean;
+}
+const beside = (r: number): WordsAt => ({ dx: r + 6, dy: 4, end: false });
+
+/** A line of a spot's words, px. */
+const WORDS_LINE_PX = 15;
+
+/**
+ * Each spot's words where they cover no other's: right of it, else left, else a line further down each time.
+ * No layout to measure before it draws, so their width is judged from how many letters there are.
+ */
+function spotWords(projection: Projection, spots: readonly InstrumentSpot[]) {
+  const taken: { left: number; right: number; y: number }[] = [];
+  return spots.map((spot) => {
+    const { said, point } = spot;
+    const words = point.name ? `${said}, ${point.name}` : said;
+    const [x, y] = projection.toXY([point.coord.lng, point.coord.lat]);
+    const right = beside(pointRadius(point, projection));
+    const width = words.length * 6.8;
+    const boxAt = ({ dx, dy, end }: WordsAt) => {
+      const from = x + dx;
+      return { left: end ? from - width : from, right: end ? from : from + width, y: y + dy };
+    };
+    const clear = (at: WordsAt) => {
+      const box = boxAt(at);
+      return !taken.some(
+        (other) =>
+          box.left < other.right &&
+          box.right > other.left &&
+          Math.abs(box.y - other.y) < WORDS_LINE_PX,
+      );
+    };
+    // Each one already here is in the way of two of these at most, so there's always one that's clear.
+    const ways = [right, { ...right, dx: -right.dx, end: true }].concat(
+      Array.from({ length: 2 * spots.length }, (_, i) => ({
+        ...right,
+        dy: right.dy + (i + 1) * WORDS_LINE_PX,
+      })),
+    );
+    const at = ways.find(clear) ?? right;
+    taken.push(boxAt(at));
+    return { spot, words, at };
+  });
+}
+
 function PlacedPoint({
   projection,
   point,
   words,
+  at,
 }: {
   projection: Projection;
   point: WherePoint;
   words: string | undefined;
+  /** Where the words go, when another spot's are near: right of it otherwise. */
+  at?: WordsAt;
 }) {
   const [x, y] = projection.toXY([point.coord.lng, point.coord.lat]);
-  const r =
-    point.radiusMeters !== undefined ? Math.max(6, point.radiusMeters * projection.pxPerMeter) : 6;
+  const r = pointRadius(point, projection);
+  const { dx, dy, end } = at ?? beside(r);
   return (
     <g data-slot="instrument-point">
       <circle cx={x} cy={y} r={r} fill="var(--acc-wash)" stroke="var(--acc)" strokeWidth={1} />
       <circle cx={x} cy={y} r={3} fill="var(--acc)" />
       {words ? (
         <text
-          x={x + r + 6}
-          y={y + 4}
+          x={x + dx}
+          y={y + dy}
+          {...(end ? { textAnchor: 'end' as const } : {})}
           fontFamily="var(--family-sans)"
           fontSize={12}
           fontWeight={600}

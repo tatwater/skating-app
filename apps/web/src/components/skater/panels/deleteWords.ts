@@ -1,3 +1,5 @@
+import { type HazardType, type HazardVerdict, verdictLabel } from '@skating/core';
+
 /**
  * What a delete confirmation says about a skater's own post (Ma281, B07 §7.1): the report's and the
  * comment's alike, one sentence for both, and the same promise `PRIVACY.md` makes ("Deleting one
@@ -12,13 +14,15 @@ export interface LeftUp {
   access: { count: number; kept: number };
   /** Its hazards on the map now. */
   hazards: readonly { mayTakeBack: boolean }[];
+  /** What it answered about hazards that aren't its own, and that are on the map now. */
+  answers: readonly { type: HazardType; verdict: HazardVerdict }[];
 }
 
 /**
  * What stays, who it says it's from, and how to take it down: a line for each kind there is, and none for a
  * report that leaves nothing. Every word is about the marker or the note, never the ice (D3).
  */
-export function staysUpWords({ access, hazards }: LeftUp): string[] {
+export function staysUpWords({ access, hazards, answers }: LeftUp): string[] {
   const lines: string[] = [];
   if (access.count > 0) {
     const how =
@@ -41,6 +45,16 @@ export function staysUpWords({ access, hazards }: LeftUp): string[] {
       ? ` If ${one ? 'it' : 'one'} was a mistake, its own page is where to take it back.`
       : '';
     lines.push(stays + how);
+  }
+  if (answers.length > 0) {
+    const said = [
+      ...new Set(answers.map(({ type, verdict }) => `“${verdictLabel(verdict, type)}”`)),
+    ];
+    lines.push(
+      answers.length === 1
+        ? `You answered ${said[0]} about another hazard, and that answer stays. Change it on that hazard’s own page.`
+        : `You answered about ${answers.length} other hazards (${said.join(', ')}), and those answers stay. Change one on that hazard’s own page.`,
+    );
   }
   return lines;
 }

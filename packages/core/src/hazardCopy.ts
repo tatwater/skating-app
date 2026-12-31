@@ -23,7 +23,12 @@
  */
 
 import type { HazardFreshness } from './hazardDecay';
-import type { HazardHealingState, HazardVerdict } from './hazardLifecycle';
+import {
+  type HazardHealingState,
+  type HazardVerdict,
+  isProvisional,
+  PASSAGE_CONFIRM_THRESHOLD,
+} from './hazardLifecycle';
 import type { PassedVerdict } from './reportSheet';
 import { HAZARD_TYPE_LABELS, type HazardType, isPassageMarker } from './types';
 
@@ -175,9 +180,7 @@ export function ownAnswerLine(
   /** `more`: how many more skaters have to say it's gone, this one's answer counted if it counts. */
   { day, isAuthor, more }: { day: string; isAuthor: boolean; more: number },
 ): string {
-  const label = verdictLabel(verdict, type);
-  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
-  const said = `You answered “${label}” ${on}.`;
+  const said = earlierAnswerLine(verdict, type, day);
   if (verdict === 'still_there' || verdict === 'healing_unsafe') return said;
   const takes = more > 1 ? `${more} other skaters` : 'another skater';
   const why = isAuthor ? 'You posted this one, so yours isn’t counted. ' : '';
@@ -240,6 +243,81 @@ export function passedVerdictLabel(verdict: PassedVerdict, type: HazardType): st
 }
 
 /**
+ * What a report said of a hazard that was already on the map, on the report's own page: "Said it was still
+ * there". For readers these are only ever the answers that say it's there (`hazardAnswers.inReport`); the
+ * author is told theirs that say it's gone too, and that nobody else is (D3).
+ */
+export function reportAnswerWords(
+  verdict: HazardVerdict,
+  type: HazardType,
+  { own }: { own: boolean },
+): string {
+  const crossing = isPassageMarker(type);
+  const who = own ? 'You' : 'They';
+  switch (verdict) {
+    case 'still_there':
+      return crossing ? `${who} got across here` : `${who} said it was still there`;
+    case 'healing_unsafe':
+      return crossing
+        ? `${who} said the crossing looked dicey`
+        : `${who} said it was healing but still unsafe`;
+    case 'fully_healed':
+      return `${who} said ${crossing ? 'the ridge had closed' : 'it had fully healed'}. Only you see that here.`;
+    case 'never_existed':
+      return `${who} said there was nothing there. Only you see that here.`;
+  }
+}
+
+/** The answer a skater gave about a hazard before this report, in the list that asks again. */
+export function earlierAnswerLine(verdict: HazardVerdict, type: HazardType, day: string): string {
+  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
+  return `You answered “${verdictLabel(verdict, type)}” ${on}.`;
+}
+
+/** Why a hazard stays up though the skater who posted it would take it back. */
+export const STAYS_UP = ['confirmed', 'crossed', 'joined', 'feature', 'unknown'] as const;
+export type StaysUp = (typeof STAYS_UP)[number];
+
+/** The answers that keep a hazard up: whoever gave one says there's still something there to warn about. */
+export type HoldingAnswer = Extract<HazardVerdict, 'still_there' | 'healing_unsafe'>;
+
+/** Which of them is told where a hazard has both: the one that leaves the reader the warier. */
+export const holdingAnswers = (type: HazardType): readonly HoldingAnswer[] =>
+  isPassageMarker(type) ? ['healing_unsafe', 'still_there'] : ['still_there', 'healing_unsafe'];
+
+/**
+ * Said to a hazard's author where the way to take it back would be. It gives the other skater's answer as
+ * they gave it: a crossing somebody called dicey was never *said to be there*, and told so its author would
+ * read a warning about it as word that it's good (D3).
+ */
+export function staysUpLine(
+  why: StaysUp,
+  { type, said }: { type: HazardType; said?: HoldingAnswer | undefined },
+): string {
+  switch (why) {
+    case 'confirmed':
+      if (isPassageMarker(type)) {
+        return said === undefined
+          ? 'Another skater has answered on this crossing, so it stays on the map.'
+          : `Another skater answered “${verdictLabel(said, type)}” on this crossing, so it stays on the map.`;
+      }
+      if (said === 'still_there')
+        return 'Another skater has said it’s there, so it stays on the map.';
+      return said === 'healing_unsafe'
+        ? 'Another skater has said it’s healing but still unsafe, so it stays on the map.'
+        : 'Another skater has answered on this one, so it stays on the map.';
+    case 'crossed':
+      return 'Another skater marked where they got across it, so it stays on the map.';
+    case 'joined':
+      return 'It’s one with other marks of the same spot now, so it stays on the map.';
+    case 'feature':
+      return 'A moderator made it a lasting feature of this lake, so it stays on the map.';
+    case 'unknown':
+      return 'This lake has too many past marks to check it against, so it stays on the map.';
+  }
+}
+
+/**
  * "Confirmed by Alex R., Sam K. and 3 others" (D65).
  *
  * `named` are the confirmers whose profiles are public; `total` is everyone who said the pin is still
@@ -283,6 +361,7 @@ export function confirmerClause(named: readonly string[], total: number): string
 
 /** What the evidence behind a hazard is counted from: `hazards.get` and the lake's list both carry it. */
 export interface HazardEvidence {
+  type: HazardType;
   confirmCount: number;
   /** Everyone besides its author who marked or confirmed it, across the pins drawn as one with it. */
   clusterConfirmCount?: number;
@@ -294,6 +373,9 @@ export interface HazardEvidence {
  * **Who stands behind a hazard, as every page says it**: *marked by 2 skaters · confirmed by Sam K.*
  * Someone who drew the same thing marked it and never said they'd seen this one, so the two are counted
  * apart, and nobody twice. `null` when it's one person's report and no more.
+ *
+ * A crossing takes two others before it's confirmed (`PASSAGE_CONFIRM_THRESHOLD`), and its page wears
+ * *Unconfirmed* until then: one of them is said as having got across, never as having confirmed it.
  *
  * `named` are the confirmers whose names may be shown, as `confirmerSummary` takes them.
  */
@@ -308,9 +390,13 @@ export function evidenceClause(
   // Someone who marked it is counted there already. When it can't be told who did, no name is given.
   const known = marked === 1 || (markers !== undefined && !markers.includes(undefined));
   const onlyAnswered = known ? named.filter((name) => !markers?.includes(name)) : [];
+  const said = onlyAnswered.length <= answered ? onlyAnswered : [];
+  const short = isPassageMarker(h.type) && isProvisional(answered, PASSAGE_CONFIRM_THRESHOLD);
   const parts = [
     marked > 1 ? `marked by ${marked} skaters` : null,
-    confirmerClause(onlyAnswered.length <= answered ? onlyAnswered : [], answered),
+    short && answered > 0
+      ? `${said[0] ?? '1 other skater'} got across too, not yet confirmed by a second skater`
+      : confirmerClause(said, answered),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
@@ -504,8 +590,10 @@ export function indefiniteArticle(word: string): 'a' | 'an' {
   return /^[aeiou]/i.test(word.trim()) ? 'an' : 'a';
 }
 
-/** "is already an open water / lead" · "are already air pockets" — the nudge's verb and noun. */
+/** "is already open water or a lead" · "are already air pockets" — the nudge's verb and noun. */
 function thereIsA(type: HazardType): string {
+  // Two names for it in one label, and only the second is a thing to count.
+  if (type === 'open_water') return 'is already open water or a lead';
   const label = hazardTypeLabel(type).toLowerCase();
   if (PLURAL_HAZARD_TYPES.has(type)) return `are already ${label}`;
   if (UNCOUNTED_HAZARD_TYPES.has(type)) return `is already ${label}`;

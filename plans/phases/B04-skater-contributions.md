@@ -478,9 +478,6 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **the phone's hazard page** doesn't say when a hazard was last seen, or that
   it was the same skater, and its *Edit* draws a put-in in mid-lake for a report that gave none, as the web's did.
   *Not yet planned.*
-- **2026-12-30 · found by** the same build — **an answer about somebody else's hazard given in a report** (*Still there*,
-  or *Yes, that one*) is on neither the posted report nor its *Edit*, so it can't be checked or taken back there; the
-  hazard's own page has it. The answer knows its report (`fromReport`), so it is a read and a row. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **an answer in *Did you see any of these?* about a hazard its author then
   moves**, before the report is posted, still counts for it where it stands now. A *yes* to *Is that the one you mean?*
   doesn't (D548). It takes a hazard under a day old that nobody has answered on. *Not yet planned.*
@@ -549,7 +546,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · left by** the same build — **the phone app** still drops a stretch of shore, without saying so, when
   another kind is picked. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a bare "Error" in the browser's log** now and then when a map opens, with
-  nothing wrong to see. It has no message and no trace; what logs it wasn't found. *Not yet planned.*
+  nothing wrong to see. It comes from inside MapLibre's worker, and the log says its words since 2026-12-31 (B03 §8.26).
+  What raises it wasn't found. *Not yet planned*: read the words the next time one shows.
 - **2026-12-30 · found by** the build of B03 §8.23 — **the phone's delete question** doesn't say that what was said about
   getting on, or a hazard, stays (D568), and the phone has no *Take it back* for the first. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone puts a photo from another lake** on the report whose hours it
@@ -582,6 +580,14 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   settle when it's planned: what shows on the map before anyone has said what it is. The photo's place and time are known,
   so it could go up at once as a hazard of no stated kind, fading as the shortest-lived ones do, with a reminder to its
   author to finish it. That leans on a kind for *not sure*, which the hazard-kinds work is weighing. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.26 — **the phone app** doesn't show what a report said of somebody else's
+  hazard, on the report or in its delete question, and lists two hazards of a kind alike (D601). Core has the words
+  (`tellHazardsApart`, `reportAnswerWords`). Its map marks a crossing in doubt in amber, with no mark of its own (D603).
+  *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a launch can't be searched by its town**, only by a named place near it,
+  since no launch stores one. *Not yet planned.*
+- **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
+  together near the map's edge. *Not yet planned.*
 
 ---
 

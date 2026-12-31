@@ -5,10 +5,14 @@ import { MARK_BOX } from '@/components/kit/map-marks';
 import {
   CROWD_PX,
   HAZARD_NUDGE_MAX_M,
+  HAZARDS_HERE_MAX_M,
+  HIDDEN_PX,
   placeHazards,
   standsFor,
+  together,
   worstTone,
   worthZoomingTo,
+  zoomsToPart,
 } from './hazardCrowds';
 import { type HazardMarkModel, hazardMarksFrom } from './mapDerive';
 
@@ -42,7 +46,7 @@ describe('placeHazards', () => {
     for (const zoom of [50, 10, 2, 0.8]) {
       const [one, ...rest] = placeHazards(at(zoom), three, null);
       expect(rest).toEqual([]);
-      expect(one).toEqual({ id: 'a', ids: ['a', 'b', 'c'], ...at(zoom)([0, 0]) });
+      expect(one).toEqual({ id: 'a', ids: ['a', 'b', 'c'], spread: false, ...at(zoom)([0, 0]) });
     }
     const near = placeHazards(at(0.5), three, null);
     expect(near.map((m) => m.ids)).toEqual([['a'], ['b'], ['c']]);
@@ -100,9 +104,14 @@ describe('placeHazards', () => {
     expect(worstTone([way, healing, water])).toBe('danger');
     expect(worstTone([way, healing])).toBe('healing');
     expect(worstTone([way])).toBe('passage');
-    // Twenty px from one to the next, down a lake: each other one has a mark.
+    // A number over two crossings is the color of the one somebody warned about.
+    expect(worstTone([way, spot('dicey', 0, 0, { tone: 'dicey' })])).toBe('dicey');
+    // Twenty px from one to the next, down a lake: each has a mark, over its neighbor's edge.
     const line = Array.from({ length: 6 }, (_, i) => spot(`${i}`, i * 200));
-    expect(placeHazards(at(10), line, null).map((m) => m.ids)).toEqual([
+    expect(placeHazards(at(10), line, null).map((m) => m.ids)).toEqual(line.map((h) => [h.id]));
+    // Ten px apart, each other one does, and says they're not all here.
+    expect(placeHazards(at(20), line, null).every((m) => m.spread)).toBe(true);
+    expect(placeHazards(at(20), line, null).map((m) => m.ids)).toEqual([
       ['0', '1'],
       ['2', '3'],
       ['4', '5'],
@@ -115,13 +124,44 @@ describe('placeHazards', () => {
     expect(placeHazards(at(0.4), crowd, null).map((m) => m.ids)).toEqual([['a', 'b'], ['far']]);
   });
 
-  it('every hazard has one mark, never far from it, and no two marks cover each other (property)', () => {
+  it('one a kilometer off is never called here, and has a mark of its own while one can be seen', () => {
+    const three = [spot('a', 0), spot('b', 10), spot('far', 1200)];
+    // 22 px off, over the edge of the others' one mark.
+    const placed = placeHazards(at(55), three, null);
+    expect(placed.map((m) => [m.ids, m.spread])).toEqual([
+      [['a', 'b'], false],
+      [['far'], false],
+    ]);
+    expect(placed[1]).toMatchObject(at(55)([1200 / M_PER_DEG, 0]));
+    // Eight px off, it would be drawn on top of them.
+    expect(placeHazards(at(150), three, null)).toMatchObject([
+      { ids: ['a', 'b', 'far'], spread: true },
+    ]);
+  });
+
+  it('here is as far as someone at the mark could see, and no further', () => {
+    const pair = (meters: number) => [spot('a', 0), spot('b', meters)] as const;
+    expect(together(...pair(HAZARDS_HERE_MAX_M * 0.95))).toBe(true);
+    expect(placeHazards(at(30), pair(HAZARDS_HERE_MAX_M * 0.95), null)).toMatchObject([
+      { spread: false },
+    ]);
+    expect(placeHazards(at(30), pair(HAZARDS_HERE_MAX_M * 1.05), null)).toMatchObject([
+      { spread: true },
+    ]);
+  });
+
+  it('a hazard is on its own ice, in a mark that says here, or in one that says it isn’t (property)', () => {
     const arbitrary = fc.uniqueArray(
       fc.record({
         id: fc.integer({ min: 0, max: 40 }).map(String),
         east: fc.integer({ min: -300, max: 300 }),
         north: fc.integer({ min: -300, max: 300 }),
-        tone: fc.constantFrom('danger' as const, 'healing' as const, 'passage' as const),
+        tone: fc.constantFrom(
+          'danger' as const,
+          'healing' as const,
+          'passage' as const,
+          'dicey' as const,
+        ),
       }),
       { selector: (h) => h.id, maxLength: 12 },
     );
@@ -143,18 +183,21 @@ describe('placeHazards', () => {
             const [first, ...others] = m.ids;
             expect(first).toBe(m.id);
             const off = Math.hypot(m.x - own(m.id).x, m.y - own(m.id).y) * zoom;
-            // One for several is on the point of one, and within a mark of the rest.
+            // One for several is on the point of one, and says here only of what is.
             if (others.length > 0 || m.id === openId) expect(off).toBeCloseTo(0, 5);
             else expect(off).toBeLessThanOrEqual(HAZARD_NUDGE_MAX_M + 1e-6);
             for (const id of others) {
               expect(Math.abs(own(id).x - m.x)).toBeLessThan(CROWD_PX);
               expect(Math.abs(own(id).y - m.y)).toBeLessThan(CROWD_PX);
+              const ground = Math.hypot(own(id).x - m.x, own(id).y - m.y) * zoom;
+              if (!m.spread) expect(ground).toBeLessThan(HAZARDS_HERE_MAX_M * 1.01);
             }
           }
+          // Never on top of each other: a neighbor's edge is the most one covers.
           for (const [i, a] of placed.entries())
             for (const b of placed.slice(i + 1))
               expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))).toBeGreaterThanOrEqual(
-                CROWD_PX - 1e-6,
+                HIDDEN_PX - 1e-6,
               );
         },
       ),
@@ -171,6 +214,36 @@ describe('standsFor', () => {
     expect(standsFor(both, 'b')).toBe(false);
     expect(standsFor(mark('a'), 'x')).toBe(false);
     expect(standsFor(both, null)).toBe(false);
+  });
+});
+
+describe('zoomsToPart', () => {
+  it('how much closer in the nearest two that aren’t together stand apart', () => {
+    const three = [spot('a', 0), spot('b', 10), spot('far', 1000)];
+    // Ten px apart now; 52 wanted.
+    expect(zoomsToPart(at(100), three, 10)).toBeCloseTo(Math.log2((2 * CROWD_PX) / (990 / 100)));
+    // Nor when the map can't get that close.
+    expect(zoomsToPart(at(100), three, 1)).toBeNull();
+    // Together, they're chosen between.
+    expect(zoomsToPart(at(100), three.slice(0, 2), 10)).toBeNull();
+  });
+  it('going that close does part them (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.integer({ min: 0, max: 900 }), fc.integer({ min: 0, max: 900 })), {
+          minLength: 2,
+          maxLength: 6,
+        }),
+        fc.double({ min: 60, max: 400, noNaN: true }),
+        (places, zoom) => {
+          const marks = places.map(([e, n], i) => spot(`${i}`, e, n));
+          const closer = zoomsToPart(at(zoom), marks, 30);
+          if (closer === null) return;
+          for (const m of placeHazards(at(zoom / 2 ** closer), marks, null))
+            expect(m.spread).toBe(false);
+        },
+      ),
+    );
   });
 });
 

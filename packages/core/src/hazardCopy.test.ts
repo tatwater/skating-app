@@ -22,14 +22,18 @@ import {
   healingBadge,
   healingNote,
   healingTag,
+  holdingAnswers,
   indefiniteArticle,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
   ownAnswerLine,
   passedVerdictLabel,
   relativeWhen,
+  reportAnswerWords,
   STALE_HAZARD_MESSAGE,
+  STAYS_UP,
   stalenessCaveat,
+  staysUpLine,
   UNREPORTED_HAZARDS_POSSIBLE,
   verdictHelp,
   verdictLabel,
@@ -37,10 +41,12 @@ import {
 } from './hazardCopy';
 import type { HazardFreshness } from './hazardDecay';
 import {
+  confirmThresholdFor,
   HAZARD_LIFECYCLE_PHASES,
   HAZARD_VERDICTS,
   type HazardLifecyclePhase,
   type HazardVerdict,
+  isUnconfirmed,
 } from './hazardLifecycle';
 import { describeNotification } from './notifications';
 import { PASSED_VERDICTS } from './reportSheet';
@@ -500,6 +506,32 @@ describe('ownAnswerLine', () => {
   });
 });
 
+describe('reportAnswerWords', () => {
+  it('says what the report said, in that kind’s own words', () => {
+    const theirs = { own: false };
+    expect(reportAnswerWords('still_there', 'open_water', theirs)).toBe(
+      'They said it was still there',
+    );
+    expect(reportAnswerWords('healing_unsafe', 'open_water', theirs)).toBe(
+      'They said it was healing but still unsafe',
+    );
+    expect(reportAnswerWords('still_there', 'ridge_crossing', theirs)).toBe('They got across here');
+    expect(reportAnswerWords('healing_unsafe', 'ridge_crossing', { own: true })).toBe(
+      'You said the crossing looked dicey',
+    );
+    expect(reportAnswerWords('never_existed', 'open_water', { own: true })).toBe(
+      'You said there was nothing there. Only you see that here.',
+    );
+  });
+  it('never calls a crossing healed, and says one that’s gone is told to its author alone', () => {
+    for (const type of HAZARD_TYPES) {
+      const gone = reportAnswerWords('fully_healed', type, { own: true });
+      expect(gone).toMatch(/Only you see that here\.$/);
+      if (type === 'ridge_crossing') expect(gone).not.toMatch(/heal/i);
+    }
+  });
+});
+
 describe('duplicateNudge', () => {
   it('names the type and when it was reported, so the skater can judge it', () => {
     const line = duplicateNudge('pressure_ridge', { reportedAgo: '2 days ago' });
@@ -528,7 +560,7 @@ describe('duplicateNudge', () => {
 describe('the nudge’s articles', () => {
   // Every type, spelled out: a new label whose first letter misleads (a "unit…") fails here.
   const EXPECTED: Record<HazardType, string> = {
-    open_water: 'There is already an open water / lead marked here',
+    open_water: 'There is already open water or a lead marked here',
     thin_ice: 'There is already thin ice marked here',
     overflow_slush: 'There is already overflow / slush marked here',
     drain_hole: 'There is already a drain hole marked here',
@@ -563,16 +595,22 @@ describe('the nudge’s articles', () => {
 });
 
 describe('evidenceClause', () => {
+  const type = 'open_water' as const;
   it('is nothing for one person’s report, so the page says nobody else has', () => {
-    expect(evidenceClause([], { confirmCount: 0 })).toBeNull();
+    expect(evidenceClause([], { type, confirmCount: 0 })).toBeNull();
     expect(
-      evidenceClause([], { confirmCount: 0, clusterReporterCount: 1, clusterConfirmCount: 0 }),
+      evidenceClause([], {
+        type,
+        confirmCount: 0,
+        clusterReporterCount: 1,
+        clusterConfirmCount: 0,
+      }),
     ).toBeNull();
   });
 
   it('counts who marked it and who only confirmed it apart', () => {
-    expect(evidenceClause(['Sam K.'], { confirmCount: 1 })).toBe('confirmed by Sam K.');
-    const two = { confirmCount: 1, clusterReporterCount: 2 };
+    expect(evidenceClause(['Sam K.'], { type, confirmCount: 1 })).toBe('confirmed by Sam K.');
+    const two = { type, confirmCount: 1, clusterReporterCount: 2 };
     expect(evidenceClause([], { ...two, clusterConfirmCount: 1 })).toBe('marked by 2 skaters');
     const three = { ...two, clusterConfirmCount: 3 };
     expect(evidenceClause(['Sam K.'], three, ['Alex R.', 'Pat B.'])).toBe(
@@ -581,7 +619,7 @@ describe('evidenceClause', () => {
   });
 
   it('never names someone who marked it as confirming it, nor anyone when that can’t be told', () => {
-    const h = { confirmCount: 1, clusterReporterCount: 2, clusterConfirmCount: 2 };
+    const h = { type, confirmCount: 1, clusterReporterCount: 2, clusterConfirmCount: 2 };
     const counted = 'marked by 2 skaters · confirmed by 1 skater';
     expect(evidenceClause(['Alex R.'], h, ['Alex R.', 'Pat B.'])).toBe(counted);
     expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Alex R.', 'Pat B.'])).toBe(
@@ -599,6 +637,7 @@ describe('evidenceClause', () => {
         fc.integer({ min: 0, max: 6 }),
         (marked, answered) => {
           const line = evidenceClause([], {
+            type,
             confirmCount: 0,
             clusterReporterCount: marked,
             clusterConfirmCount: marked - 1 + answered,
@@ -609,6 +648,33 @@ describe('evidenceClause', () => {
         },
       ),
     );
+  });
+
+  it('says one other skater across a crossing as that, since its page still says Unconfirmed', () => {
+    const crossing = { type: 'ridge_crossing' as const, confirmCount: 1 };
+    expect(isUnconfirmed(crossing, confirmThresholdFor(true))).toBe(true);
+    expect(evidenceClause([], crossing)).toBe(
+      '1 other skater got across too, not yet confirmed by a second skater',
+    );
+    expect(evidenceClause(['Sam K.'], crossing)).toBe(
+      'Sam K. got across too, not yet confirmed by a second skater',
+    );
+    const two = { ...crossing, confirmCount: 2 };
+    expect(isUnconfirmed(two, confirmThresholdFor(true))).toBe(false);
+    expect(evidenceClause(['Sam K.'], two)).toBe('confirmed by Sam K. and 1 other');
+    expect(evidenceClause([], { ...crossing, confirmCount: 0 })).toBeNull();
+  });
+
+  it('never says confirmed of one whose page says Unconfirmed, whatever its kind', () => {
+    for (const kind of HAZARD_TYPES) {
+      for (let confirmCount = 0; confirmCount < 4; confirmCount++) {
+        const h = { type: kind, confirmCount };
+        const unconfirmed = isUnconfirmed(h, confirmThresholdFor(isPassageMarker(kind)));
+        expect(/^confirmed by/.test(evidenceClause([], h) ?? ''), `${kind} ${confirmCount}`).toBe(
+          !unconfirmed,
+        );
+      }
+    }
   });
 });
 
@@ -651,6 +717,47 @@ describe('hazardDayRefusal', () => {
       expect(words).not.toMatch(/§|D\d|safe/);
     }
     expect(hazardDayRefusal('Report not found')).toBeNull();
+  });
+});
+
+describe('why a hazard stays up though its author would take it back', () => {
+  it('gives what the other skater said, in that kind’s own words', () => {
+    const danger = { type: 'open_water' } as const;
+    const crossing = { type: 'ridge_crossing' } as const;
+    expect(staysUpLine('confirmed', { ...danger, said: 'still_there' })).toBe(
+      'Another skater has said it’s there, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', { ...danger, said: 'healing_unsafe' })).toBe(
+      'Another skater has said it’s healing but still unsafe, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', { ...crossing, said: 'healing_unsafe' })).toBe(
+      'Another skater answered “Crossing looks dicey now” on this crossing, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', { ...crossing, said: 'still_there' })).toBe(
+      'Another skater answered “I got across here” on this crossing, so it stays on the map.',
+    );
+    // From a server that doesn't say which, it claims neither.
+    expect(staysUpLine('confirmed', danger)).toBe(
+      'Another skater has answered on this one, so it stays on the map.',
+    );
+    expect(staysUpLine('confirmed', crossing)).toBe(
+      'Another skater has answered on this crossing, so it stays on the map.',
+    );
+  });
+
+  it('where a hazard has both answers, it’s the one to be warier of', () => {
+    expect(holdingAnswers('ridge_crossing')[0]).toBe('healing_unsafe');
+    expect(holdingAnswers('thin_ice')[0]).toBe('still_there');
+  });
+
+  it('every reason says it stays on the map, and nothing of the ice', () => {
+    for (const why of STAYS_UP)
+      for (const type of HAZARD_TYPES)
+        for (const said of [undefined, ...holdingAnswers(type)]) {
+          const line = staysUpLine(why, { type, said });
+          expect(line).toMatch(/, so it stays on the map\.$/);
+          expect(line).not.toMatch(/\bsafe\b|skateable|good to go|all clear/i);
+        }
   });
 });
 

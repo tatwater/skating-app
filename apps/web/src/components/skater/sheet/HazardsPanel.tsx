@@ -1,8 +1,11 @@
 import { api } from '@skating/convex/api';
 import {
   bundledIds,
+  earlierAnswerLine,
+  type HazardVerdict,
   haversineMeters,
   hazardAnswers,
+  hazardDetailLine,
   hazardTypeLabel,
   type LatLng,
   NO_KNOWN_HAZARDS,
@@ -10,6 +13,7 @@ import {
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
+  type PassedVerdict,
   passedHazards,
   passedVerdictLabel,
   sectionSummary,
@@ -19,7 +23,13 @@ import {
 import { useQuery } from 'convex/react';
 import { useCallback, useMemo } from 'react';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
+import { Badge } from '@/components/kit/badge';
+import { useSheet } from '@/lib/sheetStore';
+import { useSignedInArgs } from '@/lib/signedInArgs';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
+import { hazardTags } from '../lake/lakeModel';
+import { dayInSentence, hazardSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { middleOf } from './instrumentFeatures';
 import { MapButton } from './MapButton';
@@ -28,7 +38,7 @@ import { SheetHazards } from './SheetHazards';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
-import { spotWords } from './spotWords';
+import { tellSheetHazards } from './tellSheetHazards';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import type { SheetHazard } from './useSheetBody';
 
@@ -96,7 +106,22 @@ export function HazardsPanel({
     body?.putIns.find((p) => p.id === sheet.scalars.putInId)?.coord ??
     body?.frame?.origin;
   // One they said a sighting of theirs is, too: it goes with the report as *still there*.
-  const verdicts = useMemo(() => hazardAnswers(sheet), [sheet]);
+  const answers = useMemo(() => hazardAnswers(sheet), [sheet]);
+  // An edit sets out from what the report said when it was posted, until it's answered again here.
+  const mode = useSheet()?.mode;
+  const posted = useQuery(
+    api.hazardAnswers.inReport,
+    useSignedInArgs(editing && mode?.kind === 'edit' ? { reportId: mode.reportId } : 'skip'),
+  );
+  const given = useMemo(
+    (): Record<string, HazardVerdict> =>
+      Object.fromEntries((posted ?? []).map((h) => [h.id, h.verdict])),
+    [posted],
+  );
+  const verdicts = useMemo(
+    (): Record<string, PassedVerdict | HazardVerdict> => ({ ...given, ...answers }),
+    [given, answers],
+  );
   const offered = useMemo(() => {
     const near = offeredHazards(others, passed, anchor);
     // One answered for from its own question (*Confirm that one*) is shown with its answer, however far
@@ -109,6 +134,16 @@ export function HazardsPanel({
 
   // Two of a kind read the same, so each says where it is and is shown on the map, beside or over.
   const { look } = useConsoleMode();
+  const units = useUnits();
+  const told = useMemo(() => tellSheetHazards(body, units), [body, units]);
+  const now = Date.now();
+
+  // What they've said of these before, given anywhere: an answer here is instead of that one.
+  const saidBefore = useQuery(
+    api.hazardAnswers.mine,
+    useSignedInArgs(offered.length > 0 ? { hazardIds: offered.map((o) => o.hazard.id) } : 'skip'),
+  );
+  const earlier = new Map((saidBefore ?? []).map((m) => [m.hazardId as string, m]));
 
   const bundle = bundledIds(report);
   const onCandidates = useCallback(
@@ -136,7 +171,14 @@ export function HazardsPanel({
 
   const unfinished = useUnfinishedHazard(body?.waterBodyId);
 
-  const summaryBase = sectionSummary(sheet, 'hazards', timeZone);
+  const said = {
+    ...sheet,
+    scalars: {
+      ...sheet.scalars,
+      passedVerdicts: { ...passable(given), ...sheet.scalars.passedVerdicts },
+    },
+  };
+  const summaryBase = sectionSummary(said, 'hazards', timeZone);
   const summary = [summaryBase, bundle.length > 0 ? `${bundle.length} of yours` : '']
     .filter(Boolean)
     .join(' · ');
@@ -152,7 +194,7 @@ export function HazardsPanel({
       gap={gaps.has('hazards')}
       unfinished={unfinished !== null ? 'One not posted yet' : undefined}
     >
-      <SheetHazards report={report} editing={editing} setReport={setReport} />
+      <SheetHazards report={report} body={body} editing={editing} setReport={setReport} />
       {body ? (
         // One element with the note or without it: the form opened from the button is the button's,
         // and the note comes up behind it with the first thing they fill in.
@@ -193,6 +235,9 @@ export function HazardsPanel({
             }))
           }
           onCandidates={onCandidates}
+          place={body}
+          told={told}
+          onLook={look}
         />
       ) : null}
       {offered.length > 0 ? (
@@ -202,13 +247,32 @@ export function HazardsPanel({
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
-            const spot = spotWords(middleOf(hazard), body);
+            const one = told.get(hazard.id);
+            const called = one?.called ?? hazardTypeLabel(hazard.type);
+            const before =
+              given[hazard.id] === undefined &&
+              verdict === undefined &&
+              // This report's own answer isn't an earlier one, and it isn't known yet which it is.
+              !(editing && posted === undefined)
+                ? earlier.get(hazard.id)
+                : undefined;
             return (
-              <div key={hazard.id} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-(--space-3)">
+              <fieldset
+                key={hazard.id}
+                data-hazard={hazard.id}
+                aria-label={called}
+                className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0"
+              >
+                <div className="flex items-start justify-between gap-(--space-3)">
                   <p className="font-semibold text-foreground text-sm">
                     {hazardTypeLabel(hazard.type)}
-                    {spot ? <span className="font-normal">{` · ${spot}`}</span> : null}
+                    {hazardTags({ ...hazard, provisional: hazard.provisional === true }).map(
+                      (tag) => (
+                        <Badge key={tag} variant="outline" className="ml-(--space-1_5)">
+                          {tag}
+                        </Badge>
+                      ),
+                    )}
                     {p ? (
                       <span className="font-normal text-foreground-muted text-xs">
                         {'  '}
@@ -219,19 +283,36 @@ export function HazardsPanel({
                             : `${Math.round(p.nearestMeters)} m off`}
                       </span>
                     ) : null}
+                    <span className="block font-normal text-assist text-fg2 [text-wrap:pretty]">
+                      {hazardDetailLine(
+                        one,
+                        hazard.seen ? hazardSentence(hazard.seen, now) : undefined,
+                      )}
+                    </span>
                   </p>
                   <MapButton
                     size="xs"
                     className="shrink-0 self-auto"
                     data-attr="hazard-on-map"
-                    aria-label={`See on map: ${hazardTypeLabel(hazard.type)}${spot ? `, ${spot}` : ''}`}
+                    aria-label={`See on map: ${called}`}
                     onClick={() => look(hazard.id, hazardTypeLabel(hazard.type))}
                   >
                     See on map
                   </MapButton>
                 </div>
+                {before !== undefined ? (
+                  <p data-slot="earlier-answer" className="m-0 text-assist text-fg2">
+                    {earlierAnswerLine(before.verdict, hazard.type, dayInSentence(before.at, now))}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap gap-1.5">
-                  {PASSED_VERDICTS.map((v) => (
+                  {/* One the posted report gave can be changed, but saying they didn't look wouldn't undo it.
+                      Until what it gave is in, that isn't known of any of them. */}
+                  {PASSED_VERDICTS.filter(
+                    (v) =>
+                      v !== 'didnt_look' ||
+                      (given[hazard.id] === undefined && !(editing && posted === undefined)),
+                  ).map((v) => (
                     <SheetChip
                       key={v}
                       compact
@@ -243,7 +324,7 @@ export function HazardsPanel({
                     />
                   ))}
                 </div>
-              </div>
+              </fieldset>
             );
           })}
         </div>
@@ -255,6 +336,15 @@ export function HazardsPanel({
     </SheetPanel>
   );
 }
+
+/** The answers the sheet has a chip for: *never there* is given on the hazard's own page alone. */
+const passable = (given: Readonly<Record<string, HazardVerdict>>) =>
+  Object.fromEntries(
+    Object.entries(given).filter(
+      (entry): entry is [string, Exclude<HazardVerdict, 'never_existed'>] =>
+        entry[1] !== 'never_existed',
+    ),
+  );
 
 interface OfferedHazard {
   hazard: SheetHazard;

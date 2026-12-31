@@ -270,7 +270,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
                 compact
                 label={
                   unanswered === 0
-                    ? 'Every sighting has a where'
+                    ? 'All placed. Change one'
                     : `${unanswered} of ${cards.length} to answer`
                 }
                 onPress={() => {
@@ -398,7 +398,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
             compact
             label={
               unanswered === 0
-                ? 'Every chip has a where'
+                ? 'All placed. Change one'
                 : `${unanswered} of ${cards.length} to answer`
             }
             onPress={() => {

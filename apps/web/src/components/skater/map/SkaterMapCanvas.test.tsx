@@ -1536,6 +1536,29 @@ describe('clicks', () => {
       expect(navigate).not.toHaveBeenCalled();
     });
 
+    it('goes in to where each has its own mark, when they’re only close from out here', async () => {
+      const spy = vi.spyOn(FakeMap.prototype, 'project').mockImplementation(([lng, lat]) => ({
+        x: (lng + 73) * 200,
+        y: (44 - lat) * 200,
+      }));
+      onTestFinished(() => spy.mockRestore());
+      results.set('hazards:listForBody', [
+        hazard('h1', -72.14, 43.61),
+        hazard('h2', -72.12, 43.61),
+      ]);
+      await mount();
+      navigate.mockClear();
+      map().fitBounds.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards in this part of the lake/ }), {
+        detail: 0,
+      });
+      expect(rows()).toHaveLength(0);
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+      // No further in than parts them, so the lake is still around them.
+      const { maxZoom } = (map().fitBounds.mock.calls[0] as [unknown, { maxZoom: number }])[1];
+      expect(maxZoom).toBeCloseTo(map().getZoom() + Math.log2(52 / 4), 1);
+    });
+
     it('goes closer in when they’re on different lakes', async () => {
       results.set('hazards:listForBody', [hazard('h1', -72.1, 43.61)]);
       results.set('hazards:listInViewport', {
@@ -1545,7 +1568,7 @@ describe('clicks', () => {
       await mount();
       navigate.mockClear();
       map().fitBounds.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: /^2 hazards here/ }), { detail: 0 });
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards on 2 lakes/ }), { detail: 0 });
       expect(rows()).toHaveLength(0);
       expect(map().fitBounds).toHaveBeenCalledOnce();
       const [[[west], [east]]] = map().fitBounds.mock.calls[0] as [[[number], [number]]];

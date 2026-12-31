@@ -21,6 +21,7 @@ import {
   HAZARD_DEFAULT_RADIUS_M,
   type HazardShape,
   hoursToMs,
+  isPassageExpired,
   isPassageMarker,
   MERGE_CHAIN_MAX_HOPS,
   middleOfDrawing,
@@ -54,6 +55,21 @@ async function ridgeUnder(ctx: QueryCtx, crossing: Crossing): Promise<Doc<'hazar
 /** Is this a crossing whose ridge isn't on the map, so that it isn't either? */
 export async function ridgeGone(ctx: QueryCtx, hazard: Crossing): Promise<boolean> {
   return hazard.crossesHazardId !== undefined && (await ridgeUnder(ctx, hazard)) === null;
+}
+
+/** Off the map, whichever way it went: taken back, hidden, cleared, or a crossing past its time or its ridge. */
+export async function isOffMap(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  now: number,
+): Promise<boolean> {
+  return (
+    hazard.authorDeletedAt !== undefined ||
+    hazard.moderationStatus !== 'visible' ||
+    hazard.status !== 'active' ||
+    isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
+    (await ridgeGone(ctx, hazard))
+  );
 }
 
 /** Do these two name one ridge on the map, whichever of the pins folded into it each of them is? */

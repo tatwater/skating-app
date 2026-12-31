@@ -45,7 +45,7 @@ import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { pinLinkState } from '../panels/panelNavigation';
 import { HazardChooser } from './HazardChooser';
-import { standsFor, worthZoomingTo } from './hazardCrowds';
+import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
@@ -219,25 +219,30 @@ export default function SkaterMapCanvas() {
   const [choice, setChoice] = useState<{
     ids: readonly string[];
     at: { x: number; y: number };
+    spread: boolean;
   } | null>(null);
   const marksRef = useLatest(data.hazardMarks);
-  function chooseHazard(ids: readonly string[], at: { x: number; y: number }) {
+  function chooseHazard(ids: readonly string[], at: { x: number; y: number }, spread = false) {
     const map = liveMap();
     const marks = marksRef.current.filter((mark) => ids.includes(mark.id));
-    const zoomsLeft = map ? map.getMaxZoom() - map.getZoom() : 0;
-    // On several lakes, they're places to go to: closer in, each has its own mark.
-    if (map && worthZoomingTo((lngLat) => map.project(lngLat), marks, zoomsLeft)) {
+    // Not together, or on several lakes, they're places to go to: closer in, each has its own mark.
+    const way = map ? wayIn(map, marks, spread) : null;
+    if (map && way) {
       const [lngs, lats] = [marks.map((m) => m.lng), marks.map((m) => m.lat)];
       map.fitBounds(
         [
           [Math.min(...lngs), Math.min(...lats)],
           [Math.max(...lngs), Math.max(...lats)],
         ],
-        { padding: fitPaddingFor(useMapCover.getState().bottom) },
+        {
+          padding: fitPaddingFor(useMapCover.getState().bottom),
+          // As far in as parts them and no further: the lake around them is what says where they are.
+          ...way,
+        },
       );
       return;
     }
-    setChoice({ ids, at });
+    setChoice({ ids, at, spread });
   }
 
   // ── Handlers, bound once per instance; they read the spec at event time ───────────────────
@@ -810,9 +815,16 @@ export default function SkaterMapCanvas() {
         {chosen.length > 0 && choice && spec.visible ? (
           <HazardChooser
             hazards={chosen}
+            spread={choice.spread}
             at={choice.at}
             openId={spec.focus?.hazardId ?? null}
             now={now}
+            // The open lake's places say nothing of another lake's hazards.
+            place={
+              chosen.every((h) => h.bodyId === data.focusBody?._id)
+                ? { landmarks: data.landmarks }
+                : undefined
+            }
             onChoose={(id, press) => {
               // The list goes, so a second press would be on whatever it was over.
               if (press.detail === 0) forgetPress();
