@@ -34,6 +34,7 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
+import { startMovedWords } from './startMoved';
 import { useArrivedAt } from './useArrivedAt';
 
 /**
@@ -132,15 +133,31 @@ export function EndTimePanel({
   const wanted = known ? guess : undefined;
   const chosenMs = chosen?.ms;
   const startMs = sheet.scalars.skateStartTime;
-  /** Every new end brings its start along when it lands on another day (`startWithEnd`). */
+  /** A start the sheet moved, from where they had it, said under *Started* for as long as it's there. */
+  const [moved, setMoved] = useState<{ on: string; from: number; to: number } | null>(null);
+  /**
+   * Every new end brings its start along when it lands on another day (`startWithEnd`), and says so,
+   * except by the Day row, where the day is what they've just picked for both.
+   */
   const bringStart = useCallback(
-    (toEndMs: number, opts?: { quiet?: boolean }) => {
+    (toEndMs: number, { quiet = false, byDay = false } = {}) => {
       if (startMs === undefined) return;
       const value = startWithEnd(startMs, chosenMs, toEndMs, timeZone);
-      if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value }, opts);
+      if (value === startMs) return;
+      dispatch({ type: 'setScalar', key: 'skateStartTime', value }, { quiet });
+      setMoved((was) => {
+        if (byDay) return null;
+        // Moved twice, as an end is typed a digit at a time, it's still from where they put it.
+        const from = was?.on === report.id && was.to === startMs ? was.from : startMs;
+        return { on: report.id, from, to: value };
+      });
     },
-    [startMs, chosenMs, timeZone, dispatch],
+    [startMs, chosenMs, timeZone, dispatch, report.id],
   );
+  const movedWords =
+    moved !== null && moved.on === report.id && moved.to === startMs
+      ? startMovedWords(moved.from, moved.to, now, timeZone)
+      : null;
   useEffect(() => {
     if (!mobile || !untouched || wanted === chosenMs) return;
     if (wanted === undefined) {
@@ -176,9 +193,9 @@ export function EndTimePanel({
     coarsePointer: mobile,
     chosenMs: chosen?.ms,
   });
-  const choose = (ms: number, precision = precisionForChoice(row, ms)) => {
+  const choose = (ms: number, precision = precisionForChoice(row, ms), byDay = false) => {
     dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });
-    bringStart(ms);
+    bringStart(ms, { byDay });
   };
   // The sheet's own guess has a chip while it stands, though *now* has moved on from it. It takes the
   // earliest one's place, or in the evening the one between: the morning's is the only one that says it.
@@ -197,7 +214,7 @@ export function EndTimePanel({
   const pickDay = (dayStartMs: number) => {
     if (dayStartMs === day) return;
     if (chosen !== undefined && chip?.defaulted !== true)
-      return choose(endOnDay(chosen.ms, dayStartMs, timeZone), 'half_hour');
+      return choose(endOnDay(chosen.ms, dayStartMs, timeZone), 'half_hour', true);
     // They've said which day and not when: the question stays open, on that day's times. Back on the
     // day the sheet has anyway, there's no day to remember, and a phone may guess again.
     const guessDay = guess === undefined ? openDay : dayStartOf(guess, timeZone);
@@ -347,7 +364,7 @@ export function EndTimePanel({
             </div>
           </div>
         )}
-        <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} />
+        <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} moved={movedWords} />
       </div>
     </SheetPanel>
   );
@@ -384,7 +401,11 @@ function StartWindow({
   report,
   dispatch,
   timeZone,
-}: Pick<SectionProps, 'report' | 'dispatch' | 'timeZone'>) {
+  moved,
+}: Pick<SectionProps, 'report' | 'dispatch' | 'timeZone'> & {
+  /** What the sheet did to the start, when it moved it along with the end. */
+  moved: string | null;
+}) {
   const sheet = report.sheet;
   const [end] = selectedValues(sheet, 'endTime');
   const start = sheet.scalars.skateStartTime;
@@ -503,8 +524,9 @@ function StartWindow({
             }
           />
         ) : null}
-        {startDay !== null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
+        {startDay !== null && moved === null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
         <div role="status" className="empty:hidden">
+          {moved !== null ? <SheetHint>{moved}</SheetHint> : null}
           {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}
         </div>
       </div>

@@ -1471,6 +1471,52 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(screen.queryByText(/^That’s on /)).toBeNull();
   });
 
+  it('says so when a new end moves the start they typed to another day, until it isn’t so', () => {
+    vi.setSystemTime(Date.UTC(2027, 0, 17, 0, 0)); // 7 PM on the lake, Saturday
+    render(<Panel />);
+    const others = () => screen.getAllByRole('button', { name: 'Another time' });
+    fireEvent.click(others()[0] as HTMLElement);
+    const endAt = (value: string) =>
+      fireEvent.change(screen.getByLabelText('The minute you got off the ice'), {
+        target: { value },
+      });
+    const startAt = (value: string) =>
+      fireEvent.change(screen.getByLabelText('The minute you got on the ice'), {
+        target: { value },
+      });
+    endAt('13:00');
+    fireEvent.click(others().at(-1) as HTMLElement);
+    startAt('14:00');
+    expect(at(start())).toBe('Fri 2:00 PM');
+    expect(screen.getByText('That’s on Friday, Jan 15.')).toBeInTheDocument();
+    // Typed a digit at a time, it's one move, and said until the last of them.
+    const words = 'Your start is now 2:00 PM today, not yesterday.';
+    endAt('16:00');
+    endAt('16:03');
+    expect(at(start())).toBe('Sat 2:00 PM');
+    expect(screen.getByText(words).closest('[role="status"]')).not.toBeNull();
+    // A start they give again is theirs.
+    startAt('14:05');
+    expect(screen.queryByText(/^Your start is now/)).toBeNull();
+  });
+
+  it('says nothing of a start that went along with the day they picked', async () => {
+    render(<Panel />);
+    const end = Math.floor(NOW / 1_800_000) * 1_800_000 - 1_800_000;
+    act(() => {
+      panelDispatch?.({
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms: end, precision: 'half_hour' },
+      });
+      panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: end - 3_600_000 });
+    });
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    expect(start()).toBe(end - 25 * 3_600_000);
+    expect(screen.queryByText(/^Your start is now/)).toBeNull();
+  });
+
   it('under a finger, Reset brings the start back to today with the end', async () => {
     coarsePointer();
     render(<Panel />);
