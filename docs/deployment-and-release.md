@@ -152,6 +152,20 @@ On production both are part of the cutover's step 4.5. If production was already
 when the merge landed, run them there once a *Deploy production* run has carried them, with the
 same commands and `--tier production --deployment diligent-guanaco-965`.
 
+### Hazards drawn without what was folded into them
+
+Until B03 §8.22 a hazard that had others folded into it could be folded into an earlier one, and the others dropped out
+of its outline (D566). **Owed once on dev and once on production** after the merge that fixes it. One call works through
+them all, one folded mark at a time, and logs one line, `hazards.redrawFolded: finished, N drawn again`. A second run
+changes nothing:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function hazards:redrawFolded
+```
+
+On production, the same with `--tier production --deployment diligent-guanaco-965`, once a *Deploy production* run has
+carried the merge.
+
 ### Drive-time zones that are missing
 
 A person's 30 and 60 minute zones come from OpenRouteService (D514). One that fails is tried again on its
