@@ -2,6 +2,7 @@ import {
   bundledIds,
   type ChipField,
   type DraftPhoto,
+  hazardAnswers,
   type PostSheet,
   type ReportSheetState,
   type SheetFieldKey,
@@ -54,6 +55,7 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
     putInId: _putIn,
     parkingAreaId: _lot,
     accessNote: _note,
+    sameAs: _same,
     thicknessScope,
     ...scalars
   } = sheet.scalars;
@@ -183,7 +185,7 @@ function placeAnswers(report: SheetReport): string[] {
     ['what you said about getting on', conditions || Boolean(scalars.accessNote)],
     ['which part of the lake you saw things on', parts],
     ['the spot where someone went through', spotOf(report) !== undefined],
-    ['your answers about its hazards', Object.keys(scalars.passedVerdicts).length > 0],
+    ['your answers about its hazards', Object.keys(hazardAnswers(sheet)).length > 0],
     ['where your photos are on its map', report.photos.some((p) => p.placeOnMap)],
   ]);
 }

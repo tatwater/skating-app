@@ -85,7 +85,7 @@ describe('Hazard merges, wired', () => {
     expect(argSets('hazardMerges:seasonCount')).toEqual([JSON.stringify({ season: 2026 })]);
     expect(argSets('hazardMerges:item')).toEqual([JSON.stringify({ actionId: ID })]);
     expect(argSets('hazardMerges:shapes')).toEqual([JSON.stringify({ actionId: ID })]);
-    expect(screen.getByText(/2 merges · folded automatically/)).toBeInTheDocument();
+    expect(screen.getByText(/2 merges · the app no longer/)).toBeInTheDocument();
     const grid = screen.getByRole('grid', { name: 'Hazard merges' });
     expect(within(grid).getByText('Crystal Lake')).toBeInTheDocument();
     expect(within(inspector()).getByText('If it’s unmerged')).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe('Hazard merges, wired', () => {
         );
       }
       if (name === 'hazardMerges:seasonCount') {
-        expect(screen.getByText('Folded automatically when two pins overlap')).toBeInTheDocument();
+        expect(screen.getByText('The app no longer folds pins by itself')).toBeInTheDocument();
       }
       view.unmount();
     }

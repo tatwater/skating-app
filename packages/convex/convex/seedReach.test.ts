@@ -253,29 +253,16 @@ describe('a fake person’s report', () => {
 });
 
 describe('a fake person’s pin', () => {
-  test('never folds into a real pin, nor a real pin into it', async () => {
+  test('is one of its own beside a real pin, as every pin is', async () => {
     const t = harness();
     const { waterBodyId, author, fake } = await world(t);
     const realPin = await pin(author, waterBodyId);
     const fakePin = await pin(fake, waterBodyId);
     const later = await person(t, 'user_later');
     const laterPin = await pin(later, waterBodyId);
-    // `create` answers with the survivor: a merged pin answers with the pin it folded into.
-    expect(fakePin).not.toBe(realPin);
-    expect(laterPin).toBe(realPin);
-    const fakeRow = await t.run((ctx) => ctx.db.get(fakePin));
-    expect(fakeRow?.mergedIntoHazardId).toBeUndefined();
-  });
-});
-
-describe('a real pin', () => {
-  test('never folds into a fake person’s pin', async () => {
-    const t = harness();
-    const waterBodyId = await body(t);
-    const fake = await person(t, 'seed_inbox_1');
-    const real = await person(t, 'user_real');
-    const fakePin = await pin(fake, waterBodyId);
-    expect(await pin(real, waterBodyId)).not.toBe(fakePin);
+    expect(new Set([realPin, fakePin, laterPin]).size).toBe(3);
+    for (const id of [realPin, fakePin, laterPin])
+      expect((await t.run((ctx) => ctx.db.get(id)))?.mergedIntoHazardId).toBeUndefined();
   });
 });
 

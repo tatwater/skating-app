@@ -19,6 +19,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 
 /**
  * **The pins a report made carry its day, and follow it** (founder, 2026-12-28). What must hold through
@@ -105,7 +106,8 @@ describe('a hazard drawn in a report that isn’t posted yet', () => {
   test('is what they saw, even where someone else’s pin has taken it in, and theirs never moves', async () => {
     const { t, lake, author, reader } = await world();
     const theirs = await drop(reader, lake, { seenAt: NOW - DAY });
-    expect(await drop(author, lake, { drawnInReport: KEY }, 5)).toBe(theirs);
+    const drawn = await drop(author, lake, { drawnInReport: KEY }, 5);
+    expect(await foldTogether(t, theirs, drawn)).toBe(theirs);
     // Nothing else to say: the hazard is the observation.
     const reportId = await post(author, lake, {
       ...PLAIN,
@@ -257,8 +259,8 @@ describe('a pin something has happened to', () => {
   test('folded pins keep their own days: the report’s moves, the one in it doesn’t', async () => {
     const { t, lake, author, reader } = await world();
     const { reportId, id } = await reported(t, author, lake, { skateEndTime: NOW - 2 * DAY });
-    // Seen since, so it folds into the report's.
-    expect(await drop(reader, lake, {}, 5)).toBe(id);
+    // Seen since, so it was folded into the report's.
+    expect(await foldTogether(t, id, await drop(reader, lake, {}, 5))).toBe(id);
     const theirs = (await t.run((ctx) => ctx.db.query('hazards').collect())).find(
       (h) => h._id !== id,
     );
@@ -385,7 +387,8 @@ describe('a hazard drawn in a report before its author lost hazard posting', () 
   test('nor is the report held up by one that was folded into someone else’s pin', async () => {
     const { t, lake, author, reader } = await world();
     const theirs = await drop(reader, lake, { seenAt: NOW - DAY });
-    expect(await drop(author, lake, { drawnInReport: KEY }, 5)).toBe(theirs);
+    const drawn = await drop(author, lake, { drawnInReport: KEY }, 5);
+    expect(await foldTogether(t, theirs, drawn)).toBe(theirs);
     await t.run((ctx) => ctx.db.patch(author.id, { canPostHazards: false }));
     const sent = { ...PLAIN, idempotencyKey: KEY };
     const reportId = await post(author, lake, { ...sent, attachHazardIds: [theirs] });

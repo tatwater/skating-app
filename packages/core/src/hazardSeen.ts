@@ -5,7 +5,7 @@
  * never looks more lately seen than it was.
  */
 
-import { dayStartOf, FRESHNESS_WINDOW_MS } from './endTimeChips';
+import { dayStartOf, END_ROUNDED_UP_MS, FRESHNESS_WINDOW_MS } from './endTimeChips';
 import { zonedInstantOnDayOf, zonedMinuteOfDay } from './zonedTime';
 
 const MINUTE_MS = 60_000;
@@ -71,9 +71,12 @@ export function seenAtToSend(
   return startedAt !== undefined && now - startedAt >= SEEN_THEN_MS ? startedAt : undefined;
 }
 
-/** Why that time can't be posted, before it's sent: the server's own bounds, a minute's grace ahead. */
+/**
+ * Why that time can't be posted, before it's sent. Ahead of the clock it goes by the report's own rule
+ * (`endNotYet`): a few minutes is how people round, and further than that is a slip.
+ */
 export function seenRefusal(at: number | undefined, now: number): 'too_old' | 'in_future' | null {
   if (at === undefined) return null;
-  if (at > now + MINUTE_MS) return 'in_future';
+  if (at > now + END_ROUNDED_UP_MS) return 'in_future';
   return now - at > FRESHNESS_WINDOW_MS ? 'too_old' : null;
 }

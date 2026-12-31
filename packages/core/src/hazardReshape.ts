@@ -29,7 +29,7 @@ export interface ReshapeFacts {
   accident: boolean;
   /** Another skater answered on it, or marked a crossing on it. */
   answered: boolean;
-  /** Joined with another mark, or counted as one with somebody else's. */
+  /** Joined with another mark. */
   joined: boolean;
   /** A moderator has ruled on it. */
   moderated: boolean;

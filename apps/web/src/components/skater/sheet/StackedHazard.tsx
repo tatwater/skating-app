@@ -14,6 +14,7 @@ export function carryHazard(reportId: string, hazardId: string): void {
         ? r
         : {
             ...r,
+            hazardsChanged: true,
             sheet: sheetReducer(r.sheet, {
               type: 'setScalar',
               key: 'hazardIds',

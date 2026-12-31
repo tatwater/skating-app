@@ -226,7 +226,8 @@ describe('hazards.listInViewport (B03 §11)', () => {
       }),
     );
     const a = await seedBody(t, 44.0, -72.0);
-    // Two reporters, one ridge, straddling the viewport's north edge: one pin in view, one not.
+    // Two reporters, one ridge, straddling the viewport's north edge: one pin in view, and one past it that
+    // has been folded into the first.
     const box = (lat: number) => ({
       minLat: lat - 0.0003,
       minLng: -72.0004,
@@ -242,11 +243,17 @@ describe('hazards.listInViewport (B03 §11)', () => {
         bbox: box(44.09985),
       },
     );
-    await seedHazard(t, a, other, { lat: 44.10045, lng: -72.0 }, { bbox: box(44.10045) });
+    await seedHazard(
+      t,
+      a,
+      other,
+      { lat: 44.10045, lng: -72.0 },
+      { bbox: box(44.10045), mergedIntoHazardId: inside },
+    );
     const region = await t.query(api.hazards.listInViewport, { viewport: VIEW });
     const lake = await t.query(api.hazards.listForBody, { waterBodyId: a });
     expect(region.hazards.map((h) => h._id)).toEqual([inside]);
-    expect(region.hazards[0]?.clusterMemberIds).toHaveLength(2);
+    expect(region.hazards[0]?.clusterReporterCount).toBe(2);
     expect(region.hazards[0]).toEqual(lake.find((h) => h._id === inside));
   });
 

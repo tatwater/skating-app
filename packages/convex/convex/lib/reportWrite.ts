@@ -83,7 +83,7 @@ import { assertCanPostHazards, assertCanPostReports, requireContributor } from '
 import { resolveSurvivor } from './bodies';
 import { recomputeBodySummary } from './bodySummary';
 import { bumpContributionCount } from './contributionCounts';
-import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
+import { resolveHazardSurvivor } from './hazardMerge';
 import { assertKeyLength } from './idempotencyKeys';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
@@ -98,7 +98,7 @@ import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
 import { seedSideOf } from './seedPeople';
-import { deriveSightingHazards, pinsDrawnIn } from './sightingHazards';
+import { deriveSightingHazards, pinsDrawnIn, saidSame } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
 import {
@@ -126,6 +126,8 @@ export const reportContent = {
   // lifts it into the list and refuses a client that sends both.
   sightings: v.optional(v.array(chipInput(SIGHTINGS))),
   sighting: v.optional(literals(SIGHTINGS)),
+  // The sightings the author said are hazards already on the map, so none of them gets a pin of its own.
+  sameAs: v.optional(saidSame),
   // Chips arrive as the bare key (an un-updated phone, a queued draft, the quick-tap path) or the
   // located object (A10 / D193); the core validator lifts every one to the object the schema stores.
   iceTypes: v.optional(v.array(chipInput(ICE_TYPES))),
@@ -646,14 +648,7 @@ export async function createReportRow(
   //  - `attachHazardIds`: the author's own standalone on-ice pins, bundled in after the fact (D55).
   // Created after the report so each hazard carries `originReportId` from birth — one write order,
   // no back-patching, and the two collections stay consistent inside a single transaction.
-  // Auto-merge runs here too (A05c / D80), for the same reason it runs inside `hazards.create`: a
-  // hazard drawn in a report is a sighting like any other, and the state this mechanism exists to
-  // remove — two pins on the map for one ridge — does not care which form produced them. Leaving it
-  // out would have made the *report* path the way to file a duplicate that never collapses.
-  //
-  // The **survivor** is recorded rather than the row just written, so `hazardIdsCreated` never points
-  // at a tombstone; and it is deduped, because two hazards drawn in one report can be judged the same
-  // thing, in which case the report created one hazard and should say so.
+  // Each is a hazard of its own, however close another one is: nobody has said they're the same.
   const createdHazardIds: Id<'hazards'>[] = [];
   // A pin drawn here that marks where someone went through is dated by when it happened, mark and all
   // (D503), and carries no mark without the section: the mark is the report's word.
@@ -674,8 +669,7 @@ export async function createReportRow(
       reportId,
       body,
     );
-    const { survivorId } = await tryAutoMerge(ctx, hazardId);
-    if (!createdHazardIds.includes(survivorId)) createdHazardIds.push(survivorId);
+    createdHazardIds.push(hazardId);
   }
   const bundledHazardIds = await attachHazardsToReport(
     ctx,
@@ -713,6 +707,7 @@ export async function createReportRow(
       : await deriveSightingHazards(ctx, {
           body,
           sightings: n.sightings ?? [],
+          sameAs: args.sameAs,
           drawn: await pinsDrawnIn(ctx, { _id: reportId, authorId: profile._id }),
           authorId: profile._id,
           reportId,

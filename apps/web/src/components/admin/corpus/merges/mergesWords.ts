@@ -16,8 +16,8 @@ export const MERGES_WORDS = {
   group: 'All season',
   lane: 'Hazard merges',
   /** The count line under the title. */
-  why: 'folded automatically when two pins overlap',
-  whyAlone: 'Folded automatically when two pins overlap',
+  why: 'the app no longer folds pins by itself',
+  whyAlone: 'The app no longer folds pins by itself',
   noneYet: 'No merges yet',
   merges: (n: string, one: boolean) => `${n} ${one ? 'merge' : 'merges'}`,
   /** The winter picker. */
@@ -47,7 +47,7 @@ export const MERGES_WORDS = {
   /** The inspector with nothing open, on an empty winter. */
   emptyTitle: 'Nothing has been folded together this season',
   emptyTitlePast: 'Nothing was folded together that season',
-  emptyWhat: `When two pins of related kinds overlap by half or more on one lake, the later one is folded into the earlier, and the pair is listed here.`,
+  emptyWhat: `The app used to fold two pins of related kinds that overlapped by half or more. It doesn’t anymore: a pin stays its own unless the person who saw it says it’s the same one. Pairs folded before that are listed here.`,
   /** The inspector. */
   kicker: 'Hazard merge',
   kept: 'Kept',
@@ -62,7 +62,7 @@ export const MERGES_WORDS = {
   asItWasDrawn: 'as it was drawn',
   overlapKey: 'Overlap',
   overlapValue: (pct: number) => `${pct} %`,
-  foldsAt: `they fold at ${BAR} % or more`,
+  foldsAt: `they folded at ${BAR} % or more`,
   stateKey: 'State',
   ifUnmerged: 'If it’s unmerged',
   mapKey: 'Map',

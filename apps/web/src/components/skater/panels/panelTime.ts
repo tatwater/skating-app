@@ -4,7 +4,14 @@
  * a day says the hour unless the line asks for it.
  */
 
-import { runtimeTimeZone, skateTimeRange, yearIfOld, zonedParts } from '@skating/core';
+import {
+  evidenceClause,
+  type HazardEvidence,
+  runtimeTimeZone,
+  skateTimeRange,
+  yearIfOld,
+  zonedParts,
+} from '@skating/core';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -101,6 +108,41 @@ export function hazardSeenParts(
     now,
   );
   return { when: hazardWhen(h, now), again: last === null ? null : `last seen ${last}` };
+}
+
+/** What a hazard's sentence is said from: its page's view and the lake's list both carry it. */
+export interface HazardStory extends HazardEvidence {
+  firstReportedAt: number;
+  createdAt: number;
+  lastConfirmedAt: number;
+  clusterLastConfirmedAt?: number;
+  /** Every later sighting of it is its own reporter's (`hazards.ts`). */
+  seenAgainByReporter?: boolean;
+}
+
+/**
+ * **When a hazard was seen and by how many, in the one sentence everybody says it in**: its page, the
+ * lake's list and the map's *which one?*. A later sighting by the skater who posted it says so, or it
+ * would read as somebody else having looked.
+ *
+ * `who` is what only the page has: the reporter's name, and the confirmers' where they may be shown.
+ */
+export function hazardSentence(
+  h: HazardStory,
+  now: number,
+  who: { reporter?: string | undefined; evidence?: string | null } = {},
+): string {
+  const { when, again } = hazardSeenParts(h, now);
+  const evidence = who.evidence === undefined ? evidenceClause([], h) : who.evidence;
+  return [
+    who.reporter === undefined ? when : `${when} by ${who.reporter}`,
+    again !== null && evidence === null && h.seenAgainByReporter
+      ? `${again} by the same skater`
+      : again,
+    evidence ?? 'nobody else has confirmed it yet',
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
 }
 
 /**

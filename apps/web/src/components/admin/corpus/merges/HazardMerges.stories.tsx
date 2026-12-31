@@ -61,7 +61,7 @@ export const ThisSeason: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Hazard merges');
     await expect(slot(canvasElement, 'merges-count')).toHaveTextContent(
-      '2 merges · folded automatically when two pins overlap',
+      '2 merges · the app no longer folds pins by itself',
     );
     await expect(slot(canvasElement, 'merges-end')).toHaveTextContent('All 2');
     await expect(slot(canvasElement, 'merge-where')).toHaveTextContent(

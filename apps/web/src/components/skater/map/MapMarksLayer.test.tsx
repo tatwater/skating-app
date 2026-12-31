@@ -11,8 +11,9 @@ function fakeMap(width = 1000, height = 800) {
   Object.defineProperty(container, 'clientWidth', { value: width });
   Object.defineProperty(container, 'clientHeight', { value: height });
   let offset = 0;
-  const map: ProjectingMap & { pan(dx: number): void; rest(): void } = {
-    project: ([lng, lat]) => ({ x: lng * 100 + offset, y: lat * 100 }),
+  let scale = 100;
+  const map: ProjectingMap & { pan(dx: number): void; zoom(to: number): void; rest(): void } = {
+    project: ([lng, lat]) => ({ x: lng * scale + offset, y: lat * scale }),
     getContainer: () => container,
     on: (event, handler) => {
       if (!handlers.has(event)) handlers.set(event, new Set());
@@ -24,6 +25,10 @@ function fakeMap(width = 1000, height = 800) {
     pan(dx) {
       offset += dx;
       for (const h of [...(handlers.get('move') ?? [])]) h();
+    },
+    zoom(to) {
+      scale = to;
+      map.pan(0);
     },
     rest() {
       for (const h of [...(handlers.get('moveend') ?? [])]) h();
@@ -69,6 +74,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     const el = node('Mascoma Lake');
@@ -87,6 +93,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     const el = node('Crystal Lake');
@@ -111,6 +118,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[hazard({ id: 'h1' })]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     expect(node('Covering').style.visibility).toBe('hidden');
@@ -126,6 +134,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
         reserved={() => [{ left: 250, top: 300, right: 500, bottom: 450 }]}
       />,
     );
@@ -146,6 +155,7 @@ describe('MapMarksLayer', () => {
         hazards={[hazard({ id: 'h1', provisional: true }), hazard({ id: 'h2', lng: 6, lat: 6 })]}
         selectedHazardId="h2"
         onOpenHazard={onOpenHazard}
+        onChooseHazard={vi.fn()}
       />,
     );
     const put = screen.getByRole('img', { name: 'Put-in: Mascoma Lake Boat Launch' });
@@ -164,56 +174,134 @@ describe('MapMarksLayer', () => {
     expect(onOpenHazard).toHaveBeenCalledWith('h1');
   });
 
-  it('draws two hazards on one spot side by side, each to be opened', () => {
-    const { map } = fakeMap();
-    const onOpenHazard = vi.fn();
-    render(
-      <MapMarksLayer
-        map={map}
-        labels={[]}
-        putIns={[]}
-        hazards={[
-          hazard({ id: 'water' }),
-          hazard({ id: 'thin', hazardType: 'thin_ice', spot: 'water' }),
-        ]}
-        onOpenHazard={onOpenHazard}
-      />,
-    );
-    const water = screen.getByRole('button', { name: 'Hazard: Open water / lead' });
-    const thin = screen.getByRole('button', { name: 'Hazard: Thin ice' });
-    expect(water.style.transform).toBe('translate(483px, 483px)');
-    expect(thin.style.transform).toBe('translate(517px, 483px)');
-    fireEvent.click(thin);
-    expect(onOpenHazard).toHaveBeenCalledWith('thin');
-  });
-
-  it('never moves one mark onto another, and leaves each where it was drawn once there’s room', () => {
-    const { map } = fakeMap();
-    const at = (hazards: Parameters<typeof MapMarksLayer>[0]['hazards']) => {
-      const { unmount } = render(
+  describe('where hazards crowd', () => {
+    /** Three on one spot, and one well away from it. */
+    const spot = [
+      hazard({ id: 'ridge', hazardType: 'pressure_ridge', lng: 5.02 }),
+      hazard({ id: 'water', memberIds: ['water', 'folded'] }),
+      hazard({ id: 'way', hazardType: 'ridge_crossing', tone: 'passage' }),
+      hazard({ id: 'far', lng: 8 }),
+    ];
+    const crowded = (over: Partial<Parameters<typeof MapMarksLayer>[0]> = {}) => {
+      const { map } = fakeMap();
+      const onOpenHazard = vi.fn();
+      const onChooseHazard = vi.fn();
+      const layer = (more: Partial<Parameters<typeof MapMarksLayer>[0]> = {}) => (
         <MapMarksLayer
           map={map}
           labels={[]}
           putIns={[]}
-          hazards={hazards}
-          onOpenHazard={vi.fn()}
+          hazards={spot}
+          onOpenHazard={onOpenHazard}
+          onChooseHazard={onChooseHazard}
+          {...over}
+          {...more}
+        />
+      );
+      const { rerender } = render(layer());
+      return {
+        map,
+        onOpenHazard,
+        onChooseHazard,
+        redraw: (more: Partial<Parameters<typeof MapMarksLayer>[0]>) => rerender(layer(more)),
+      };
+    };
+    const one = () => screen.getByRole('button', { name: /3 hazards here/ });
+
+    it('one mark says how many, on the point of one, and asks which', () => {
+      const { onOpenHazard, onChooseHazard } = crowded();
+      expect(screen.getAllByRole('button')).toHaveLength(2);
+      expect(one()).toHaveAccessibleName(
+        '3 hazards here: Pressure ridge, Open water / lead, Ridge crossing',
+      );
+      expect(one().style.transform).toBe('translate(485px, 483px)');
+      expect(one()).toHaveTextContent('3');
+      // The worst of them is its color, not the crossing's.
+      expect(one().querySelector('svg')).toHaveAttribute('data-tone', 'danger');
+      fireEvent.click(one(), { detail: 1, clientX: 502, clientY: 500 });
+      expect(onChooseHazard).toHaveBeenCalledExactlyOnceWith(['ridge', 'water', 'way'], {
+        x: expect.closeTo(502),
+        y: 500,
+      });
+      // By a key too.
+      fireEvent.click(one(), { detail: 0 });
+      expect(onChooseHazard).toHaveBeenCalledTimes(2);
+      expect(onOpenHazard).not.toHaveBeenCalled();
+    });
+
+    it('its plate says how many and what kinds', () => {
+      crowded();
+      fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
+      const plate = document.querySelector('[data-slot="map-hover-plate"]');
+      expect(plate).toHaveTextContent('3 hazards here');
+      expect(plate).toHaveTextContent('Pressure ridge, Open water / lead, Ridge crossing');
+    });
+
+    it('its plate says what the mark is now, once a zoom has parted them or brought them back', () => {
+      const { map } = crowded();
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
+      act(() => map.zoom(5_000));
+      act(() => map.rest());
+      expect(plate()).toHaveTextContent('Pressure ridge');
+      expect(plate()).not.toHaveTextContent('hazards here');
+      act(() => map.zoom(100));
+      act(() => map.rest());
+      expect(plate()).toHaveTextContent('3 hazards here');
+    });
+
+    it('is the open one’s, on that one’s own point, when one of them is open', () => {
+      const { redraw } = crowded();
+      expect(one()).not.toHaveAttribute('aria-current');
+      // Opened by the pin that was folded into it.
+      redraw({ selectedHazardId: 'folded' });
+      expect(one()).toHaveAttribute('aria-current', 'true');
+      expect(one()).toHaveAttribute('data-pin', 'water');
+      expect(one().style.transform).toBe('translate(483px, 483px)');
+    });
+
+    it('comes apart as the map zooms in, and keeps the focus as it closes up again', () => {
+      const { map } = crowded();
+      const near = map.project;
+      map.project = ([lng, lat]) => ({ x: 500 + (lng - 5) * 40_000, y: 500 + (lat - 5) * 40_000 });
+      act(() => map.pan(0));
+      // The two on one point are still one; the ridge is eight hundred px off.
+      const ridge = screen.getByRole('button', { name: 'Hazard: Pressure ridge' });
+      expect(ridge.style.transform).toBe('translate(1283px, 483px)');
+      expect(screen.getByRole('button', { name: /2 hazards here/ })).toBeInTheDocument();
+      const water = screen.getByRole('button', { name: /2 hazards here/ });
+      act(() => water.focus());
+      map.project = near;
+      act(() => map.pan(0));
+      expect(water).not.toBeVisible();
+      expect(one()).toHaveFocus();
+    });
+
+    it('side by side where that’s only a few meters', () => {
+      const { map } = fakeMap();
+      // Zoomed in as far as the map goes: about a fifth of a meter to a px.
+      map.project = ([lng, lat]) => ({
+        x: 500 + (lng - 5) * 500_000,
+        y: 500 + (lat - 5) * 500_000,
+      });
+      const onOpenHazard = vi.fn();
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[hazard({ id: 'water' }), hazard({ id: 'thin', hazardType: 'thin_ice' })]}
+          onOpenHazard={onOpenHazard}
+          onChooseHazard={vi.fn()}
         />,
       );
-      const x = (name: RegExp) =>
-        Number(/\d+/.exec(screen.getByRole('button', { name }).style.transform)?.[0]);
-      const found = [x(/Open water/), x(/Thin ice/), x(/Pressure ridge/)].map((left) => left + 17);
-      unmount();
-      return found;
-    };
-    const three = (thinLng: number, ridgeLng: number) => [
-      hazard({ id: 'a', lng: 5 }),
-      hazard({ id: 'b', lng: thinLng, hazardType: 'thin_ice', spot: 'a' }),
-      hazard({ id: 'c', lng: ridgeLng, hazardType: 'pressure_ridge', spot: 'a' }),
-    ];
-    // Thirty-four px apart, as a mark is wide: moved the same way, the second would land on the first.
-    expect(at(three(4.66, 5.34))).toEqual([500, 466, 534]);
-    // West of the first by less than a mark, it goes past it, and the third past both.
-    expect(at(three(4.9, 5.1))).toEqual([500, 534, 568]);
+      const water = screen.getByRole('button', { name: 'Hazard: Open water / lead' });
+      const thin = screen.getByRole('button', { name: 'Hazard: Thin ice' });
+      expect(water.style.transform).toBe('translate(466px, 483px)');
+      expect(thin.style.transform).toBe('translate(500px, 483px)');
+      fireEvent.click(thin);
+      expect(onOpenHazard).toHaveBeenCalledWith('thin');
+    });
   });
 
   it('marks a group as the open one when any report in it is open', () => {
@@ -226,6 +314,7 @@ describe('MapMarksLayer', () => {
         hazards={[hazard({ id: 'first', memberIds: ['first', 'second'] })]}
         selectedHazardId={selectedHazardId}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />
     );
     const { rerender } = render(drawn('second'));
@@ -243,6 +332,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[hazard({ id: 'h', hazardType: 'mystery' })]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     expect(screen.getByRole('button', { name: 'Hazard: Hazard' })).toBeInTheDocument();
@@ -260,6 +350,7 @@ describe('MapMarksLayer', () => {
         ]}
         hazards={[]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     fireEvent.pointerEnter(screen.getByRole('img', { name: 'Put-in: Shakoma Beach' }));
@@ -281,6 +372,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[hazard({ id: 'h', hazardType: 'open_water' })]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     const mark = screen.getByRole('button', { name: /^Hazard: / });
@@ -300,6 +392,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[hazard({ id: 'h', hazardType: 'open_water', provisional: true })]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     fireEvent.pointerEnter(screen.getByRole('button', { name: /^Hazard: / }));
@@ -317,6 +410,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[hazard({ id: 'h' })]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     const mark = screen.getByRole('button', { name: /^Hazard: / });
@@ -337,6 +431,7 @@ describe('MapMarksLayer', () => {
           putIns={[]}
           hazards={[hazard({ id: 'a' }), hazard({ id: 'b', lng: 7, hazardType: 'pressure_ridge' })]}
           onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
         />,
       );
       const [a, b] = screen.getAllByRole('button') as [HTMLElement, HTMLElement];
@@ -382,6 +477,7 @@ describe('MapMarksLayer', () => {
       putIns: [],
       hazards: [hazard({ id: 'a' }), hazard({ id: 'b', lng: 7, hazardType: 'pressure_ridge' })],
       onOpenHazard: vi.fn(),
+      onChooseHazard: vi.fn(),
     };
     const { rerender } = render(<MapMarksLayer {...props} />);
     const [a, b] = screen.getAllByRole('button') as [HTMLElement, HTMLElement];
@@ -460,6 +556,7 @@ describe('MapMarksLayer', () => {
           putIns={putIns}
           hazards={[]}
           onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
           onOpenPutIn={onOpenPutIn}
         />,
       );
@@ -488,6 +585,7 @@ describe('MapMarksLayer', () => {
           putIns={putIns}
           hazards={[]}
           onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
           onOpenPutIn={onOpenPutIn}
         />,
       );
@@ -515,6 +613,7 @@ describe('MapMarksLayer', () => {
           putIns={putIns}
           hazards={[]}
           onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
         />,
       );
       expect(screen.getByRole('img', { name: 'Put-in: Shakoma Beach' })).toBeInTheDocument();
@@ -535,6 +634,7 @@ describe('MapMarksLayer', () => {
           putIns={putIns}
           hazards={[]}
           onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
           onOpenPutIn={onOpenPutIn}
         />,
       );
@@ -563,6 +663,7 @@ describe('MapMarksLayer', () => {
             putIns={[]}
             hazards={crowd}
             onOpenHazard={onOpenHazard}
+            onChooseHazard={vi.fn()}
             onOpenPutIn={onOpenPutIn}
             {...over}
           />,
@@ -595,14 +696,6 @@ describe('MapMarksLayer', () => {
         expect(plate()).toHaveTextContent('Pressure ridge');
       });
 
-      it('two on one point: the one the browser hit', () => {
-        const { onOpenHazard } = crowded({
-          hazards: [hazard({ id: 'under' }), hazard({ id: 'over', hazardType: 'pressure_ridge' })],
-        });
-        tap(mine(), { clientX: 503, clientY: 500 });
-        expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('over');
-      });
-
       it('a put-in beside a hazard takes both its taps, though the hazard is over it', () => {
         const beside = { id: 'p', lng: 4.7, lat: 5, name: 'Shakoma Beach' };
         const { onOpenHazard, onOpenPutIn } = crowded({ putIns: [beside] });
@@ -631,7 +724,14 @@ describe('MapMarksLayer', () => {
     it('a press anywhere else, or the map moving, puts the name away', () => {
       const { map } = fakeMap();
       render(
-        <MapMarksLayer map={map} labels={[]} putIns={putIns} hazards={[]} onOpenHazard={vi.fn()} />,
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={putIns}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
       );
       const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
       tap(beach);
@@ -661,6 +761,7 @@ describe('MapMarksLayer', () => {
               hazard({ id: 'b', lng: 7, hazardType: 'pressure_ridge' }),
             ]}
             onOpenHazard={onOpenHazard}
+            onChooseHazard={vi.fn()}
           />
           <button type="button" onClick={elsewhere}>
             Come up over it
@@ -713,6 +814,7 @@ describe('MapMarksLayer', () => {
           putIns={[]}
           hazards={[hazard({ id: 'a' }), hazard({ id: 'b', lng: 7 })]}
           onOpenHazard={onOpenHazard}
+          onChooseHazard={vi.fn()}
         />
       );
       const { rerender } = render(layer('first'));
@@ -731,38 +833,35 @@ describe('MapMarksLayer', () => {
       expect(onOpenHazard).toHaveBeenLastCalledWith('b');
     });
 
-    it('is still a double where only the mark moved, back to its place as the map zoomed in', () => {
+    it('is still a double where only the mark moved, back to its place as it opened', () => {
       const { map } = fakeMap();
       const onOpenHazard = vi.fn();
-      // Zooming about `b`'s own point, which so stays where it is in the window.
-      let scale = 100;
-      map.project = ([lng, lat]) => ({ x: 510 + (lng - 5.1) * scale, y: lat * 100 });
-      render(
+      // Zoomed in to where two on one spot stand side by side, `c` a little past them.
+      map.project = ([lng, lat]) => ({
+        x: 500 + (lng - 5) * 500_000,
+        y: 500 + (lat - 5) * 500_000,
+      });
+      const layer = (openId: string | null) => (
         <MapMarksLayer
           map={map}
           labels={[]}
           putIns={[]}
-          hazards={[
-            hazard({ id: 'a' }),
-            hazard({ id: 'b', lng: 5.1, spot: 'a' }),
-            hazard({ id: 'c', lng: 5.16 }),
-          ]}
+          hazards={[hazard({ id: 'a' }), hazard({ id: 'b' }), hazard({ id: 'c', lng: 5.0001 })]}
+          selectedHazardId={openId}
           onOpenHazard={onOpenHazard}
-        />,
+          onChooseHazard={vi.fn()}
+        />
       );
+      const { rerender } = render(layer(null));
       const pin = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
       const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
       onTestFinished(() => now.mockRestore());
-      // Moved along past `a`, it stands at 534.
-      expect(pin('b').style.transform).toBe('translate(517px, 483px)');
-      fireEvent.click(pin('b'), at(534));
-      scale = 400;
-      act(() => map.pan(0));
-      // With room now, it's on its own point, and `c` is where it was.
-      expect(pin('b').style.transform).toBe('translate(493px, 483px)');
-      expect(pin('c').style.transform).toBe('translate(517px, 483px)');
+      expect(pin('b').style.transform).toBe('translate(500px, 483px)');
+      fireEvent.click(pin('b'), at(517));
+      rerender(layer('b'));
+      expect(pin('b').style.transform).toBe('translate(483px, 483px)');
       now.mockReturnValue(1700);
-      fireEvent.click(pin('c'), at(534));
+      fireEvent.click(pin('c'), at(535));
       expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('b');
     });
 
@@ -805,6 +904,7 @@ describe('MapMarksLayer', () => {
         putIns={[{ id: 'p', lng: 2, lat: 2 }]}
         hazards={[hazard({ id: 'h' })]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
         onMarksPlaced={onMarksPlaced}
       />,
     );
@@ -818,7 +918,14 @@ describe('MapMarksLayer', () => {
   it('stops following the camera when it unmounts', () => {
     const { map, handlers } = fakeMap();
     const { unmount } = render(
-      <MapMarksLayer map={map} labels={[]} putIns={[]} hazards={[]} onOpenHazard={vi.fn()} />,
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[]}
+        onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
+      />,
     );
     expect(handlers.get('move')?.size).toBe(1);
     unmount();
@@ -839,6 +946,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[]}
         onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
       />,
     );
     await act(async () => {

@@ -164,6 +164,7 @@ export const NothingChosen: Story = {
                 putIns={[]}
                 hazards={[]}
                 onOpenHazard={fn()}
+                onChooseHazard={fn()}
               />
               <MapDockControls
                 {...dockProps}
@@ -231,6 +232,7 @@ export const LakeChosen: Story = {
                 putIns={PUT_INS}
                 hazards={[NARROWS]}
                 onOpenHazard={fn()}
+                onChooseHazard={fn()}
               />
               <MapDockControls
                 {...dockProps}
@@ -315,6 +317,7 @@ function TracksStill({ view }: { view: StillView }) {
               putIns={PUT_INS}
               hazards={[]}
               onOpenHazard={fn()}
+              onChooseHazard={fn()}
             />
           )}
         </MapStill>
@@ -358,6 +361,7 @@ export const HazardPeekOverImagery: Story = {
               putIns={[]}
               hazards={[NARROWS]}
               onOpenHazard={fn()}
+              onChooseHazard={fn()}
               imagery
             />
           )}
@@ -414,6 +418,7 @@ export const Bands: Story = {
                 putIns={MASCOMA_PUT_INS.map((p, i) => ({ id: String(i), ...p }))}
                 hazards={[NARROWS]}
                 onOpenHazard={fn()}
+                onChooseHazard={fn()}
               />
               <MapDockControls
                 {...dockProps}
@@ -497,6 +502,7 @@ export const EveryLayer: Story = {
                 hazards={HAZARD_MARKS}
                 selectedHazardId="narrows"
                 onOpenHazard={fn()}
+                onChooseHazard={fn()}
               />
               <MapDockControls
                 {...dockProps}
