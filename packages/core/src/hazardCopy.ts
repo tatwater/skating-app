@@ -180,7 +180,8 @@ export function ownAnswerLine(
   /** `more`: how many more skaters have to say it's gone, this one's answer counted if it counts. */
   { day, isAuthor, more }: { day: string; isAuthor: boolean; more: number },
 ): string {
-  const said = earlierAnswerLine(verdict, type, day);
+  // On the hazard's own page, so in the words of that page's button.
+  const said = youAnswered(verdictLabel(verdict, type), day);
   if (verdict === 'still_there' || verdict === 'healing_unsafe') return said;
   const takes = more > 1 ? `${more} other skaters` : 'another skater';
   const why = isAuthor ? 'You posted this one, so yours isn’t counted. ' : '';
@@ -256,6 +257,13 @@ export function passedVerdictLabel(verdict: PassedVerdict, type: HazardType): st
 }
 
 /**
+ * What the report sheet's button for an answer says, wherever one is quoted beside those buttons or as given
+ * from them. A hazard's page has one answer the sheet hasn't, and keeps its own word for it.
+ */
+export const sheetAnswerLabel = (verdict: HazardVerdict, type: HazardType): string =>
+  verdict === 'never_existed' ? verdictLabel(verdict, type) : passedVerdictLabel(verdict, type);
+
+/**
  * What a report said of a hazard that was already on the map, on the report's own page: "Said it was still
  * there". For readers these are only ever the answers that say it's there (`hazardAnswers.inReport`); the
  * author is told theirs that say it's gone too, and that nobody else is (D3).
@@ -294,10 +302,14 @@ export function answeredAgainWords(day: string, { own }: { own: boolean }): stri
 
 const onDay = (day: string) => (day === 'today' || day === 'yesterday' ? day : `on ${day}`);
 
-/** The answer a skater gave about a hazard before this report, in the list that asks again. */
-export function earlierAnswerLine(verdict: HazardVerdict, type: HazardType, day: string): string {
-  return `You answered “${verdictLabel(verdict, type)}” ${onDay(day)}.`;
-}
+const youAnswered = (label: string, day: string) => `You answered “${label}” ${onDay(day)}.`;
+
+/**
+ * The answer a skater gave about a hazard before this report, in the list that asks again: in the words of
+ * the button under it that gives the same one, wherever they gave it. Two words for one answer read as two.
+ */
+export const earlierAnswerLine = (verdict: HazardVerdict, type: HazardType, day: string): string =>
+  youAnswered(sheetAnswerLabel(verdict, type), day);
 
 /**
  * Under an answer given in the report sheet's list: that it's given, where it goes, and how to take it back.

@@ -13,6 +13,7 @@ import {
   crossingOffMapNote,
   disputedNote,
   duplicateNudge,
+  earlierAnswerLine,
   evidenceClause,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
@@ -256,6 +257,30 @@ describe('a crossing never speaks a danger’s words, nor a danger a crossing’
     expect(stalenessCaveat('ridge_crossing')).toContain('Someone got across when this was seen');
     expect(stalenessCaveat('ridge_crossing', 'healing_unsafe')).not.toContain('got across');
     expect(stalenessCaveat('ridge_crossing', 'disputed')).not.toContain('got across');
+  });
+});
+
+describe('an answer quoted in the report sheet', () => {
+  it('is in the words of the sheet’s own button, for every answer it has one for', () => {
+    for (const type of HAZARD_TYPES)
+      for (const v of PASSED_VERDICTS.filter((said) => said !== 'didnt_look'))
+        expect(earlierAnswerLine(v, type, 'today')).toBe(
+          `You answered “${passedVerdictLabel(v, type)}” today.`,
+        );
+  });
+
+  it('and one the sheet has no button for, in the words of the page that has', () => {
+    expect(earlierAnswerLine('never_existed', 'thin_ice', 'Thursday')).toBe(
+      `You answered “${verdictLabel('never_existed', 'thin_ice')}” on Thursday.`,
+    );
+  });
+
+  it('a hazard’s own page keeps the words of its own', () => {
+    for (const type of HAZARD_TYPES)
+      for (const v of VERDICTS)
+        expect(ownAnswerLine(v, type, { day: 'today', isAuthor: false, more: 1 })).toContain(
+          `“${verdictLabel(v, type)}”`,
+        );
   });
 });
 

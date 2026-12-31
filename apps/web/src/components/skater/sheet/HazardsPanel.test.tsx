@@ -1,5 +1,6 @@
 import {
   emptySheet,
+  HAZARD_VERDICTS,
   NO_KNOWN_HAZARDS,
   openPostSheet,
   type SheetAction,
@@ -515,7 +516,7 @@ describe('HazardsPanel', () => {
     fakes.queries.set('hazardAnswers:mine', [{ hazardId: 'h1', verdict: 'healing_unsafe', at }]);
     renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
     expect(screen.queryByRole('button', { pressed: true })).toBeNull();
-    expect(screen.getByText('You answered “Healing — still unsafe” yesterday.')).toBeVisible();
+    expect(screen.getByText('You answered “Healing, not safe” yesterday.')).toBeVisible();
   });
 
   it('an edit offers no way to unsay an answer while what it said isn’t known yet', () => {
@@ -535,6 +536,23 @@ describe('HazardsPanel', () => {
     renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
     expect(screen.queryByText(/^You answered/)).toBeNull();
   });
+
+  // Two words for one answer read as two answers, and one of them isn't on any button here.
+  it.each(
+    HAZARD_VERDICTS.filter((v) => v !== 'never_existed').flatMap((v) => [
+      [v, 'open_water'] as const,
+      [v, 'ridge_crossing'] as const,
+    ]),
+  )(
+    'quotes an earlier answer (%s, %s) in the words of the button that gives it',
+    (verdict, type) => {
+      fakes.queries.set('hazardAnswers:mine', [{ hazardId: 'h1', verdict, at: Date.now() }]);
+      renderPanel(bodyWith([hazard('h1', type, 43.901)]));
+      const quoted = /“(.+)”/.exec(screen.getByText(/^You answered/).textContent ?? '')?.[1] ?? '';
+      fireEvent.click(screen.getByRole('button', { name: quoted }));
+      expect(screen.getByRole('button', { name: quoted, pressed: true })).toBeVisible();
+    },
+  );
 
   it('says what was last said of each, and what they said of it before', () => {
     const DAY = 86_400_000;
@@ -562,7 +580,7 @@ describe('HazardsPanel', () => {
     expect(row).toHaveTextContent(/Dicey/);
     expect(row).toHaveTextContent(/Unconfirmed/);
     expect(row).toHaveTextContent('1 other skater got across too, not yet confirmed by a second');
-    expect(row).toHaveTextContent('You answered “Crossing looks dicey now” yesterday.');
+    expect(row).toHaveTextContent('You answered “Looks dicey now” yesterday.');
     expect(row).not.toHaveTextContent(/heal/i);
     // Answered here, the line stays: going, it would move the answers up from under the finger on one.
     fireEvent.click(screen.getByRole('button', { name: 'Crossed here' }));
