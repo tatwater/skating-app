@@ -73,6 +73,7 @@ export function MoveSpotSheet({
     return { lat, lng };
   });
   const [coord, setCoord] = useState(first);
+  const [stood] = useState(() => [first]);
   const [saving, setSaving] = useState(false);
   const radius = offer.drawing.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[type];
   const moved = haversineMeters(first, coord) >= SAME_PLACE_M;
@@ -146,6 +147,7 @@ export function MoveSpotSheet({
       {...(container !== undefined ? { container } : {})}
       placing
       mapState={mapState}
+      stood={stood}
       capturing={!saving}
       onExit={onClose}
     >

@@ -12,7 +12,7 @@ import { CrossingOffer } from '../actions/CrossingOffer';
 import { DrawingEditor } from '../actions/DrawingEditor';
 import { CROSSING_SNAP_PX } from '../actions/drawingEdit';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
-import { chooseType, startDraft } from '../actions/hazardFlowModel';
+import { chooseType, drawnPoints, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
@@ -21,6 +21,7 @@ import { holdInstrument } from './instrumentLease';
 import { mapProjection } from './instrumentProjection';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
+import { useBayBehind } from './useBayBehind';
 import { type SheetBody, useSheetBody } from './useSheetBody';
 
 export interface HazardSheetFrameProps {
@@ -198,6 +199,7 @@ export function HazardMapSheet({
   ownsAddress = !stacked,
   placing,
   mapState,
+  stood,
   capturing,
   onExit,
   children,
@@ -217,6 +219,8 @@ export function HazardMapSheet({
   /** The map is being drawn on: a narrow frame gives it the larger share. */
   placing: boolean;
   mapState: HazardFlowMapState | null;
+  /** Where a mark with no handles to it was as this opened. */
+  stood?: readonly LatLng[];
   /** A second tap is part of the drawing, never a zoom. */
   capturing: boolean;
   /** Close, and Esc once nothing on the map wants it. */
@@ -233,12 +237,17 @@ export function HazardMapSheet({
     return () => glMap.doubleClickZoom.enable();
   }, [glMap, capturing]);
 
-  // From a bay's page, the map opens on that bay.
-  const frameOn = body?.bays.find((b) => b.id === subAreaId)?.bbox;
+  const frameOn = useBayBehind(body, subAreaId);
+  // What was drawn before it was opened: a draft come back to, a hazard being moved. Never what's drawn
+  // here, which was put down in sight.
+  const [drawnBefore, setDrawnBefore] = useState<readonly LatLng[] | null>(null);
+  if (drawnBefore === null && mapState?.draft != null)
+    setDrawnBefore(mapState.drawing ? drawnPoints(mapState.drawing.draft) : (stood ?? []));
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
       ...(frameOn !== undefined ? { frame: frameOn } : {}),
+      chosen: drawnBefore ?? [],
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       hazards: (body?.hazards ?? []).map((h) => ({
         id: h.id,
@@ -250,10 +259,11 @@ export function HazardMapSheet({
       ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(body?.places ? { places: body.places } : {}),
     }),
-    [body, frameOn],
+    [body, frameOn, drawnBefore],
   );
   const onPick = (coord: LatLng) => {
     if (!mapState?.capturing || glMap === null) return;
+    if (drawnBefore === null) setDrawnBefore([]);
     const { pxPerMeter } = mapProjection(glMap);
     mapState.onCapture(coord, CROSSING_SNAP_PX / pxPerMeter);
   };
