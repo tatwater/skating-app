@@ -26,7 +26,8 @@ import {
   pointInPolygon,
   polygonBBox,
   polygonUnion,
-  simplifyPath,
+  ringSelfIntersects,
+  simplifyUncrossed,
 } from './geometry';
 import { DUPLICATE_MATCH_METERS } from './hazardCluster';
 import {
@@ -256,20 +257,21 @@ function vertexCount(geom: Polygon | MultiPolygon): number {
   return parts.reduce((n, rings) => n + rings.reduce((m, ring) => m + ring.length, 0), 0);
 }
 
-function simplifyRing(ring: readonly Position[], toleranceM: number): Position[] | null {
-  const points = ring.map(([lng, lat]) => ({ lat: lat as number, lng: lng as number }));
-  const out = simplifyPath(points, toleranceM).map((p) => [p.lng, p.lat] as Position);
-  const first = out[0];
-  const last = out[out.length - 1];
-  if (first && last && (first[0] !== last[0] || first[1] !== last[1])) out.push(first);
-  return out.length >= 4 ? out : null;
-}
+const crossesItself = (geom: Polygon | MultiPolygon): boolean =>
+  (geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates).some((rings) =>
+    rings.some((ring) => ringSelfIntersects(ring)),
+  );
 
-/** The geometry, simplified until it fits the hazard vertex cap; `null` when it cannot. */
+/**
+ * The geometry, simplified until it fits the hazard vertex cap; `null` when it cannot. Never one that
+ * crosses itself: that can't be stored, so the open water it was cut for would be on nobody's map (D3).
+ */
 export function fitToVertexCap(geom: Polygon | MultiPolygon): Polygon | MultiPolygon | null {
   for (const tolerance of SIMPLIFY_LADDER_M) {
     const candidate = tolerance === 0 ? geom : simplifyGeometry(geom, tolerance);
-    if (candidate && vertexCount(candidate) <= HAZARD_MAX_VERTICES) return candidate;
+    if (candidate && vertexCount(candidate) <= HAZARD_MAX_VERTICES && !crossesItself(candidate)) {
+      return candidate;
+    }
   }
   return null;
 }
@@ -278,11 +280,15 @@ function simplifyGeometry(
   geom: Polygon | MultiPolygon,
   toleranceM: number,
 ): Polygon | MultiPolygon | null {
+  const simplified = (ring: Position[]): Position[] | null => {
+    const out = simplifyUncrossed(ring, toleranceM, HAZARD_MAX_VERTICES);
+    return out.length >= 4 ? out : null;
+  };
   const simplifyPart = (rings: Position[][]): Position[][] | null => {
-    const outer = rings[0] ? simplifyRing(rings[0], toleranceM) : null;
+    const outer = rings[0] ? simplified(rings[0]) : null;
     if (!outer) return null; // the part simplified away entirely
     const holes = rings.slice(1).flatMap((r) => {
-      const s = simplifyRing(r, toleranceM);
+      const s = simplified(r);
       return s ? [s] : []; // a hole too small to survive is dropped, which only grows the pin
     });
     return [outer, ...holes];

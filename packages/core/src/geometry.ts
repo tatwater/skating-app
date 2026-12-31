@@ -666,34 +666,96 @@ export function simplifyPath(points: readonly LatLng[], toleranceMeters: number)
   if (points.length < 3 || toleranceMeters <= 0) return [...points];
   const origin = points[0] as LatLng;
   const local = points.map((p) => toLocalMeters([p.lng, p.lat], origin));
-  const keep = new Array<boolean>(points.length).fill(false);
-  keep[0] = true;
-  keep[points.length - 1] = true;
+  const keep = endsOnly(points.length);
+  keepBeyond(local, keep, 0, points.length - 1, toleranceMeters);
+  return points.filter((_, i) => keep[i]);
+}
+
+const endsOnly = (length: number): boolean[] =>
+  Array.from({ length }, (_, i) => i === 0 || i === length - 1);
+
+/** The point between `start` and `end` farthest from the line that joins them, or -1 for none past `beyond`. */
+function farthestBetween(
+  local: readonly [number, number][],
+  start: number,
+  end: number,
+  beyond: number,
+): number {
+  let farthest = -1;
+  let farthestDistance = beyond;
+  for (let i = start + 1; i < end; i++) {
+    const [px, py] = local[i] as [number, number];
+    const d = segmentDistanceMeters(
+      px,
+      py,
+      local[start] as [number, number],
+      local[end] as [number, number],
+    );
+    if (d > farthestDistance) {
+      farthestDistance = d;
+      farthest = i;
+    }
+  }
+  return farthest;
+}
+
+/** Marks what has to be kept between two kept points, for all that's left out to lie within the tolerance. */
+function keepBeyond(
+  local: readonly [number, number][],
+  keep: boolean[],
+  from: number,
+  to: number,
+  toleranceMeters: number,
+): void {
   // Explicit stack rather than recursion: a shoreline arc can be thousands of points, and the
   // worst-case recursion depth of RDP is its length.
-  const stack: [number, number][] = [[0, points.length - 1]];
+  const stack: [number, number][] = [[from, to]];
   while (stack.length > 0) {
     const [start, end] = stack.pop() as [number, number];
-    let farthest = -1;
-    let farthestDistance = toleranceMeters;
-    for (let i = start + 1; i < end; i++) {
-      const [px, py] = local[i] as [number, number];
-      const d = segmentDistanceMeters(
-        px,
-        py,
-        local[start] as [number, number],
-        local[end] as [number, number],
-      );
-      if (d > farthestDistance) {
-        farthestDistance = d;
-        farthest = i;
-      }
-    }
+    const farthest = farthestBetween(local, start, end, toleranceMeters);
     if (farthest === -1) continue;
     keep[farthest] = true;
     stack.push([start, farthest], [farthest, end]);
   }
-  return points.filter((_, i) => keep[i]);
+}
+
+/**
+ * {@link simplifyPath} for a closed ring that has to stay one: **it never comes back crossing itself**, unless
+ * the ring it was given does. Leaving points out can lay one bank of a narrow bay, or of a neck, across the
+ * other, though every point is within the tolerance. Where that happens the farthest point left out of each
+ * edge that crosses is put back, until none does. Closed on return, whether or not it came closed.
+ *
+ * One of more than `maxPoints` is of no use to the caller, and comes back as it is, crossings and all.
+ */
+export function simplifyUncrossed(
+  ring: readonly Position[],
+  toleranceMeters: number,
+  maxPoints: number,
+): Position[] {
+  const [lng = 0, lat = 0] = ring[0] ?? [];
+  const local = ring.map((at) => toLocalMeters(at as [number, number], { lat, lng }));
+  const keep = endsOnly(ring.length);
+  keepBeyond(local, keep, 0, ring.length - 1, toleranceMeters);
+  for (;;) {
+    const kept = keep.flatMap((on, i) => (on ? [i] : []));
+    const out = kept.map((i) => ring[i] as Position);
+    const [first, last] = [out[0], out[out.length - 1]];
+    if (first && last && (first[0] !== last[0] || first[1] !== last[1])) out.push(first);
+    if (out.length > maxPoints) return out;
+    let putBack = false;
+    for (const edge of new Set([...crossings(out)].flat())) {
+      const start = kept[edge] as number;
+      // The edge that closes an open ring has nothing left out of it.
+      const end = kept[edge + 1] ?? start;
+      const farthest = farthestBetween(local, start, end, -1);
+      if (farthest === -1) continue;
+      keep[farthest] = true;
+      keepBeyond(local, keep, start, farthest, toleranceMeters);
+      keepBeyond(local, keep, farthest, end, toleranceMeters);
+      putBack = true;
+    }
+    if (!putBack) return out;
+  }
 }
 
 /**
@@ -714,9 +776,14 @@ export function simplifyPath(points: readonly LatLng[], toleranceMeters: number)
  * along its own edge encloses no area there and is the same lie as a crossing.
  */
 export function ringSelfIntersects(ring: readonly Position[]): boolean {
+  return !crossings(ring).next().done;
+}
+
+/** Each pair of a closed ring's edges that meet, by the corner each starts at ({@link ringSelfIntersects}). */
+function* crossings(ring: readonly Position[]): Generator<[number, number], void> {
   // A ring is closed, so its last position repeats its first; the segment list is one shorter.
   const n = ring.length - 1;
-  if (n < 3) return false;
+  if (n < 3) return;
   // Each corner's numbers alone, to pass over the pairs that are nowhere near each other: on a long
   // shoreline that is nearly all of them, and there are tens of thousands.
   const xs = ring.map((at) => at[0] as number);
@@ -742,11 +809,10 @@ export function ringSelfIntersects(ring: readonly Position[]): boolean {
           ring[j + 1] as [number, number],
         )
       ) {
-        return true;
+        yield [i, j];
       }
     }
   }
-  return false;
 }
 
 /** Twice the signed area of triangle `o→a→b`; sign gives which side of `o→a` the point `b` is on. */
