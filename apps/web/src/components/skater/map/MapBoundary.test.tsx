@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const pointer = vi.hoisted(() => ({ coarse: false }));
 vi.mock('@/lib/useCoarsePointer', () => ({ useCoarsePointer: () => pointer.coarse }));
 
+import { MapStopped } from '@/lib/noGraphics';
 import { MapBoundary } from './MapBoundary';
 
 beforeEach(() => {
@@ -39,6 +40,14 @@ describe('MapBoundary', () => {
     const note = show(noGraphics());
     expect(note).toHaveTextContent(/opening it again/);
     expect(note).not.toHaveTextContent(/acceleration/);
+  });
+
+  it('says a map that was up has stopped, and to try again first', () => {
+    const note = show(new MapStopped('lost'));
+    expect(note).toHaveTextContent('The map stopped. You can still post.');
+    expect(note).toHaveTextContent(/If trying again doesn’t bring it back.*opening it again/);
+    // The browser was drawing a moment ago, so there's no setting to turn on.
+    expect(note).not.toHaveTextContent(/couldn’t start|acceleration/);
   });
 
   it('blames the graphics for nothing else', () => {

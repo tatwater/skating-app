@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { Button } from '@/components/kit/button';
 import { ReadBoundary } from '@/components/kit/read-boundary';
-import { isNoGraphics } from '@/lib/noGraphics';
+import { isNoGraphics, MapStopped } from '@/lib/noGraphics';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 
 /**
- * Around every map a skater sees: one that can't start costs the page its map, never the page.
+ * Around every map a skater sees: one that can't start, or stops, costs the page its map, never the page.
  * `without` says what can still be done there without it, since that differs from map to map.
  */
 export function MapBoundary({
@@ -29,7 +29,7 @@ export function MapBoundary({
       fallback={(retry, error) => (
         <NoMap
           without={without}
-          noGraphics={isNoGraphics(error)}
+          error={error}
           onRetry={retry}
           {...(className !== undefined ? { className } : {})}
         />
@@ -43,17 +43,24 @@ export function MapBoundary({
 /** What stands in the map's place, and what usually brings the map back. */
 export function NoMap({
   without,
-  noGraphics,
+  error,
   onRetry,
   className,
 }: {
   without: string;
-  /** The browser gave no graphics to draw with, which trying again seldom changes. */
-  noGraphics: boolean;
+  /** What was thrown: it says whether the map ever came up, and what may bring it back. */
+  error: unknown;
   onRetry: () => void;
   className?: string;
 }) {
   const phone = useCoarsePointer();
+  const stopped = error instanceof MapStopped;
+  const advice = stopped
+    ? 'If trying again doesn’t bring it back, closing the browser all the way and opening it again often does.'
+    : isNoGraphics(error)
+      ? // With no graphics to draw with, trying again seldom changes anything.
+        `Closing the browser all the way and opening it again often brings the map back.${phone ? '' : ' If it doesn’t, look for “graphics acceleration” or “hardware acceleration” in the browser’s settings and turn it on.'}`
+      : null;
   return (
     <div
       role="status"
@@ -64,14 +71,10 @@ export function NoMap({
       )}
     >
       <p className="m-0 text-row leading-snug text-fg1 [text-wrap:pretty]">
-        The map couldn’t start in this browser. {without}
+        {stopped ? 'The map stopped.' : 'The map couldn’t start in this browser.'} {without}
       </p>
-      {noGraphics ? (
-        <p className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">
-          {phone
-            ? 'Closing the browser all the way and opening it again often brings the map back.'
-            : 'Closing the browser all the way and opening it again often brings the map back. If it doesn’t, look for “graphics acceleration” or “hardware acceleration” in the browser’s settings and turn it on.'}
-        </p>
+      {advice !== null ? (
+        <p className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">{advice}</p>
       ) : null}
       <Button size="sm" data-attr="no-map-retry" onClick={onRetry}>
         Try again

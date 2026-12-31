@@ -180,7 +180,7 @@ export default function SkaterMapCanvas() {
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zoomBounds, setZoomBounds] = useState({ atMax: false, atMin: false });
 
-  const { containerRef, mapRef, loaded, liveMap } = useMapCanvas({
+  const { containerRef, mapRef, loaded, liveMap, stopped } = useMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
     flavor,
@@ -761,6 +761,10 @@ export default function SkaterMapCanvas() {
   const handlers = activeMapHandlers();
   const focusId = spec.focus?.bodyId;
   const focusSub = spec.focus?.subAreaId;
+
+  // The pane says so in its place (`MapBoundary`).
+  if (stopped) throw stopped;
+
   return (
     <>
       <div ref={containerRef} className={MAP_CONTAINER_CLASS} data-slot="map-canvas" />

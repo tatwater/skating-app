@@ -11,5 +11,13 @@ export interface NoGraphicsError extends Error {
   readonly statusMessage: string | null;
 }
 
+/**
+ * A map that was up, lost its graphics and didn't get them back (`useMapCanvas`): the browser's graphics
+ * process went down, or the browser took them away. Thrown by a skater's map, for the note in its place.
+ */
+export class MapStopped extends Error {
+  override readonly name = 'MapStopped';
+}
+
 export const isNoGraphics = (error: unknown): error is NoGraphicsError =>
   error instanceof Error && error.name === 'GPUInitializationError';

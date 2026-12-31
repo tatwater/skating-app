@@ -2,7 +2,7 @@ import type { HazardFlowMapState } from '../actions/useHazardMap';
 import type { ConsoleMode } from './ConsoleMode';
 
 /**
- * What a sheet's map says can still be done when it couldn't start (`MapBoundary`). Only a hazard needs
+ * What a sheet's map says can still be done when it couldn't start, or stopped (`MapBoundary`). Only a hazard needs
  * the map: every question a report asks on it has another way to answer, or can be left out. What was
  * put on the map before it stopped is still there, and is said to be: a photo's spot goes with it.
  */
