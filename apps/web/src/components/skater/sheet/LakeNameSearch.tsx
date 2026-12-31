@@ -2,7 +2,14 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
-import { type LakeHitWords, lakeHitWords, lakePlace, waterBodyDisplayName } from '@skating/core';
+import {
+  INACTIVE_LAKES_LABEL,
+  type LakeHitWords,
+  lakeHitsByStanding,
+  lakeHitWords,
+  lakePlace,
+  waterBodyDisplayName,
+} from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -39,7 +46,9 @@ export interface PickedLake {
  * body; where on it is the where questions'. `/` focuses it while the sheet is open.
  *
  * A lake's row says what the search plate's says, in the same words (`lakeHitWords`): where it is,
- * then how big, then what it is where there's room. A bay's says its lake and where that is.
+ * then how big, then what it is where there's room. A bay's says its lake and where that is. The
+ * dormant lakes are a list of their own under the active ones, as on the plate (D575), with a label
+ * that says what each row's badge said.
  *
  * What it finds is in the flow, under the field. From the second letter it holds the height of a full
  * list, so the card grows once and then stays put while the author types, however many match; and it
@@ -52,7 +61,9 @@ export interface PickedLake {
 export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => void }) {
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
-  const [active, setActive] = useState(0);
+  // The row the keyboard is on, by its lake and not its place in the list: the wider read puts more
+  // active lakes over the dormant ones, and the keyboard stays on the lake it was on. None: the first.
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const units = useUnits();
   const here = useLakeHere((words) =>
@@ -97,9 +108,16 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     open && all ? { query: term, limit: ALL_ROWS, towns: true } : 'skip',
   );
   const first = (few ?? []).slice(0, MAX_ROWS);
-  // The rest go under the ones already up, which hold still while they're being read.
+  // The rest go under the ones already up, which hold still while they're being read: the active
+  // ones under the active, the dormant under the dormant.
   const up = new Set(first.map((hit) => hit._id));
-  const rows = [...first, ...(many ?? []).filter((hit) => !up.has(hit._id))].slice(0, ALL_ROWS);
+  const { hits: rows, inactiveFrom } = lakeHitsByStanding(
+    [...first, ...(many ?? []).filter((hit) => !up.has(hit._id))].slice(0, ALL_ROWS),
+  );
+  const active = Math.max(
+    rows.findIndex((hit) => hit._id === activeId),
+    0,
+  );
   const more = !all && (few?.length ?? 0) > MAX_ROWS;
   // Until the search catches up with the field, the rows up are for what was typed before: they stay
   // to be read and pressed, and the keyboard, which may be ahead of the eye, picks none of them.
@@ -112,6 +130,36 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
       name: hit.kind === 'subArea' ? (hit.parentName ?? hit.name) : hit.name,
     });
   };
+
+  const row = (hit: (typeof rows)[number], i: number) => (
+    <li key={hit._id} className="border-0 border-b border-solid border-line last:border-b-0">
+      <button
+        type="button"
+        data-attr="which-lake-result"
+        data-active={i === active ? '' : undefined}
+        // A key's click on a button counts no presses (`detail` 0).
+        onClick={(e) => {
+          if (!typing || e.detail > 0) pick(i);
+        }}
+        className={cn(
+          'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none',
+          'hover:bg-lift-08 focus-visible:shadow-focus',
+          i === active && 'bg-lift-08 text-fg',
+        )}
+      >
+        {hit.kind === 'subArea' ? (
+          <ResultWords name={hit.name} lake={hit.parentName} words={bayWords(hit)} />
+        ) : (
+          // A lake with no name on file is called what the plate calls it. That is for
+          // the eye: what's picked is still the lake's own name.
+          <ResultWords
+            name={waterBodyDisplayName(hit.name)}
+            words={lakeHitWords(hit, units, { underLabel: true })}
+          />
+        )}
+      </button>
+    </li>
+  );
 
   return (
     <div
@@ -133,7 +181,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            setActive(0);
+            setActiveId(null);
             setAll(false);
             here.forget();
           }}
@@ -143,9 +191,9 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
             if (typing) return;
             if (e.key === 'ArrowDown') {
               if (more && active === rows.length - 1) setAll(true);
-              setActive((a) => Math.min(a + 1, Math.max(rows.length - 1, 0)));
+              setActiveId(rows[Math.min(active + 1, rows.length - 1)]?._id ?? null);
             } else if (e.key === 'ArrowUp') {
-              setActive((a) => Math.max(a - 1, 0));
+              setActiveId(rows[Math.max(active - 1, 0)]?._id ?? null);
             } else {
               pick(active);
             }
@@ -163,40 +211,33 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
       {open ? (
         <div id={listId} data-slot="lake-name-results" className={RESULTS_HEIGHT}>
           {rows.length > 0 ? (
-            <ul aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
-              {rows.map((hit, i) => (
-                <li
-                  key={hit._id}
-                  className="border-0 border-b border-solid border-line last:border-b-0"
-                >
-                  <button
-                    type="button"
-                    data-attr="which-lake-result"
-                    data-active={i === active ? '' : undefined}
-                    // A key's click on a button counts no presses (`detail` 0).
-                    onClick={(e) => {
-                      if (!typing || e.detail > 0) pick(i);
-                    }}
+            <>
+              {inactiveFrom > 0 ? (
+                <ul aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
+                  {rows.slice(0, inactiveFrom).map((hit, i) => row(hit, i))}
+                </ul>
+              ) : null}
+              {inactiveFrom < rows.length ? (
+                <>
+                  <p
+                    id={`${listId}-inactive`}
+                    data-slot="lake-name-inactive"
                     className={cn(
-                      'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none',
-                      'hover:bg-lift-08 focus-visible:shadow-focus',
-                      i === active && 'bg-lift-08 text-fg',
+                      'm-0 px-(--space-2) pt-(--space-3) pb-(--space-1) text-assist font-medium text-fg3',
+                      inactiveFrom > 0 && 'border-0 border-t border-solid border-line',
                     )}
                   >
-                    {hit.kind === 'subArea' ? (
-                      <ResultWords name={hit.name} lake={hit.parentName} words={bayWords(hit)} />
-                    ) : (
-                      // A lake with no name on file is called what the plate calls it. That is for
-                      // the eye: what's picked is still the lake's own name.
-                      <ResultWords
-                        name={waterBodyDisplayName(hit.name)}
-                        words={lakeHitWords(hit, units)}
-                      />
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
+                    {INACTIVE_LAKES_LABEL}
+                  </p>
+                  <ul
+                    aria-labelledby={`${listId}-inactive`}
+                    className="m-0 flex list-none flex-col p-0"
+                  >
+                    {rows.slice(inactiveFrom).map((hit, i) => row(hit, inactiveFrom + i))}
+                  </ul>
+                </>
+              ) : null}
+            </>
           ) : few !== undefined && !typing ? (
             <p className="m-0 py-(--space-2_5) text-assist text-fg3">
               No lake by that name. Try another spelling, or drop a photo from the water.

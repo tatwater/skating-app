@@ -26,7 +26,7 @@ So every body has a **standing**, and only one of them is pushed:
 | Standing | What you see | On push surfaces? | How it gets there |
 | --- | --- | --- | --- |
 | **Active** | on the map at its normal zoom, in search, in notifications, in discovery | yes | the seed, or evidence of use |
-| **Dormant** | on the map only when zoomed right in, dimmed; in search, badged *Inactive*; the drawer says why | no | three seasons with nobody on it · the admission rules changed · a moderator · a no-public-access ruling |
+| **Dormant** | on the map only when zoomed right in, dimmed; in search, listed under *Inactive lakes* after the active ones; the drawer says why | no | three seasons with nobody on it · the admission rules changed · a moderator · a no-public-access ruling |
 | **Removed** | on the map only when zoomed right in, dimmed; the drawer says why; **not in search** | no | a landowner's request, junk data, a duplicate — always a person, with a reason |
 | Unlisted | nowhere — a rejected drawing, or a duplicate folded into its survivor (you land on the survivor) | no | moderation |
 

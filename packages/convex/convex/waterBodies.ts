@@ -8740,7 +8740,7 @@ export async function searchByNameImpl(
       }
       if (!isListed(body)) continue;
       // A removed body is map-only (founder call, 2026-09-16): findable by someone standing on it,
-      // never by someone typing its name. A dormant one is searchable, badged (A07b).
+      // never by someone typing its name. A dormant one is searchable, and says so (A07b, D575).
       const standing = standingOf(body);
       if (standing.standing === 'removed') continue;
       const aliases = otherNames(body.name, [...bodyAliasesFor(body as BodyNames), ...foundBy]);
@@ -8783,12 +8783,15 @@ export async function searchByNameImpl(
  * among its namesakes. A town whose name is a word of a state's ("York") is asked for in each of the
  * other states as well (`placeReads`). The row only picks, as in `activeBodiesNamed`.
  *
- * A county is asked for by none of this. Its lakes are only told apart among the rows read, so that a
- * page of a name's lakes elsewhere isn't picked over the one in the county typed.
+ * Past one word a county may have been typed beside a name ("Long Pond Kennebec"), and the lakes there
+ * are asked for by name and county too, whatever their standing (D575), from the counties' own text
+ * as `activeBodiesNamed` asks for the active ones. A read of the places holds a name's lakes in every
+ * county, and at a common name it is full before it reaches the dormant pond of the one typed.
  *
  * Library rows read at most: three times `PLACE_PART_ROWS`, or `ACTIVE_NAME_ROWS` where no part of what
- * was typed stands out as the town; and for each part that's a word of a state's, `PLACE_PART_ROWS` more
- * in each of the other states. Then the `max` bodies they name, and in `rowsToPlace` a row for each dormant hit not among them.
+ * was typed stands out as the town; for each part that's a word of a state's, `PLACE_PART_ROWS` more
+ * in each of the other states; and past one word `PLACE_PART_ROWS` by county. Then the `max` bodies
+ * they name, and in `rowsToPlace` a row for each dormant hit not among them.
  */
 async function lakesThere(
   ctx: QueryCtx,
@@ -8799,8 +8802,8 @@ async function lakesThere(
   const asks = placeReads(term);
   // No part of it stands out as the town, so all of it is the one ask of every lake.
   const oneAsk = asks.filter((ask) => ask.state === null).length === 1;
-  const read = await Promise.all(
-    asks.map(({ text, state }) =>
+  const read = await Promise.all([
+    ...asks.map(({ text, state }) =>
       ctx.db
         .query('bodyLibraryRows')
         .withSearchIndex('search_place', (s) =>
@@ -8808,7 +8811,15 @@ async function lakesThere(
         )
         .take(oneAsk && state === null ? ACTIVE_NAME_ROWS : PLACE_PART_ROWS),
     ),
-  );
+    pastOneWord(term)
+      ? ctx.db
+          .query('bodyLibraryRows')
+          .withSearchIndex('search_county', (s) =>
+            s.search('countyText', term).eq('scope', SCOPE_ALL),
+          )
+          .take(PLACE_PART_ROWS)
+      : [],
+  ]);
   const found = read.flat().filter((row) => row.lane !== 'removed');
   const rows = [...new Map(found.map((row) => [row.waterBodyId, row])).values()];
   const picked = rankLakes(
@@ -8830,6 +8841,11 @@ async function lakesThere(
     picked.map(async (row) => byId.get(row.waterBodyId) ?? (await ctx.db.get(row.waterBodyId))),
   );
   return { bodies: bodies.filter((body) => body !== null), rows };
+}
+
+/** More than a word, as the ranking counts them: split at anything but a letter or a digit. */
+function pastOneWord(term: string): boolean {
+  return /[\p{L}\p{N}][^\p{L}\p{N}]+[\p{L}\p{N}]/u.test(term);
 }
 
 /** The library rows that say where the lakes found are: those read already, and each other dormant hit's. */
@@ -8880,8 +8896,7 @@ async function activeBodiesNamed(
         s.search('placeText', text).eq('scope', SCOPE_ALL).eq('lane', 'active'),
       )
       .take(rows);
-  // More than a word, as the ranking counts them: split at anything but a letter or a digit.
-  const byCounty = /[\p{L}\p{N}][^\p{L}\p{N}]+[\p{L}\p{N}]/u.test(term)
+  const byCounty = pastOneWord(term)
     ? ctx.db
         .query('bodyLibraryRows')
         .withSearchIndex('search_county', (s) =>
@@ -9008,8 +9023,8 @@ type SearchHit = {
   aliases?: string[];
   /** The other name that matched what was typed, when the shown name didn't (B01-3h). Additive. */
   matchedAlias?: string;
-  /** Set when the body is dormant (A07b) — the result wears the "Inactive" badge and
-   *  ranks after every active lake whose name matches as closely. */
+  /** Set when the body is dormant (A07b) — a list keeps the result under its line for those, or
+   *  badges it "Inactive" (D575), and it ranks after every active lake whose name matches as closely. */
   inactive?: boolean;
   type: Doc<'waterBodies'>['type'];
   centroid: Doc<'waterBodies'>['centroid'];

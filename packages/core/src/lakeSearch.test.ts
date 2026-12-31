@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lakeHitLine, lakeHitWords, searchQueryArg } from './lakeSearch';
+import { lakeHitLine, lakeHitsByStanding, lakeHitWords, searchQueryArg } from './lakeSearch';
 
 describe('searchQueryArg', () => {
   it("returns 'skip' below the 2-char floor (after trimming)", () => {
@@ -134,5 +134,43 @@ describe('lakeHitWords', () => {
       where: 'Inactive · Lake or pond',
       rest: '',
     });
+  });
+
+  it('leaves the badge to the line a dormant lake is listed under', () => {
+    const said = { underLabel: true };
+    const dormant = { ...pond, towns: ['Lincoln'], inactive: true };
+    expect(lakeHitWords(dormant, 'us', said)).toEqual(
+      lakeHitWords({ ...dormant, inactive: false }),
+    );
+    expect(lakeHitLine(dormant, 'us', said)).toBe('Lincoln, ME');
+    expect(lakeHitLine({ ...pond, inactive: true }, 'us', said)).toBe('ME');
+    expect(lakeHitLine({ type: 'lakePond', states: [], inactive: true }, 'us', said)).toBe(
+      'Lake or pond',
+    );
+    // An active lake's words are the same either way.
+    expect(lakeHitWords({ ...pond, towns: ['Lincoln'] }, 'us', said)).toEqual(
+      lakeHitWords({ ...pond, towns: ['Lincoln'] }),
+    );
+  });
+});
+
+describe('lakeHitsByStanding', () => {
+  const hit = (id: string, inactive?: boolean) => ({ id, ...(inactive ? { inactive } : {}) });
+
+  it('puts the dormant lakes under the rest, each kept in the order found', () => {
+    const found = [hit('a', true), hit('b'), hit('c', true), hit('d'), hit('e')];
+    const { hits, inactiveFrom } = lakeHitsByStanding(found);
+    expect(hits.map((h) => h.id)).toEqual(['b', 'd', 'e', 'a', 'c']);
+    expect(inactiveFrom).toBe(3);
+    expect(found.map((h) => h.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('says where the line goes with none dormant, with none active and with nothing', () => {
+    expect(lakeHitsByStanding([hit('a'), hit('b')]).inactiveFrom).toBe(2);
+    expect(lakeHitsByStanding([hit('a', true)])).toEqual({
+      hits: [hit('a', true)],
+      inactiveFrom: 0,
+    });
+    expect(lakeHitsByStanding([])).toEqual({ hits: [], inactiveFrom: 0 });
   });
 });

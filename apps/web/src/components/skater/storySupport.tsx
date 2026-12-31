@@ -135,6 +135,42 @@ export const RESULTS: SearchGroup[] = [
   },
 ];
 
+/** A common name: the one active Long Pond a county was typed for, and the inactive one there (D575). */
+export const WITH_INACTIVE: SearchGroup[] = [
+  {
+    id: 'lakes',
+    label: 'Lakes',
+    items: [
+      {
+        key: 'water_body:long-rome',
+        kind: 'water_body',
+        name: 'Long Pond',
+        sub: 'Rome and Mount Vernon',
+        subKeep: ', ME · 2,552 acres',
+        subWide: 'Lake or pond',
+        href: '/water/long-rome',
+        pick: { kind: 'water_body', id: 'long-rome' },
+      },
+    ],
+  },
+  {
+    id: 'inactive',
+    label: 'Inactive lakes',
+    items: [
+      {
+        key: 'water_body:long-windsor',
+        kind: 'water_body',
+        name: 'Long Pond',
+        sub: 'Somerville and Windsor',
+        subKeep: ', ME · 505 acres',
+        subWide: 'Lake or pond',
+        href: '/water/long-windsor',
+        pick: { kind: 'water_body', id: 'long-windsor' },
+      },
+    ],
+  },
+];
+
 export const RECENTS: SearchGroup[] = [
   {
     id: 'recent',

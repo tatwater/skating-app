@@ -88,6 +88,12 @@ const LAKES = [
   // Its town isn't on file.
   ['Massawepie Lake', 'NY', [], 472],
 ] as const;
+/** Three ponds of one name: one on the active map, and two that aren't (D575). */
+const ROUND_PONDS = [
+  ['Barrington', 'NH', 30, false],
+  ['Lyman', 'NH', 12, true],
+  ['Rome', 'ME', 64, true],
+] as const;
 const SQ_M_PER_ACRE = 4046.8564224;
 /** Six bays with names too long for a phone's row, in a lake with a long name. */
 const LONG_BAYS = [
@@ -110,6 +116,18 @@ const hitsFor = (query: string) => {
       states: [state],
       towns,
       surfaceAreaSqM: acres * SQ_M_PER_ACRE,
+    })),
+    // The server's order: by match, then size, the inactive among the active.
+    ...ROUND_PONDS.filter(() => has('Round Pond')).map(([town, state, acres, inactive]) => ({
+      kind: 'body',
+      _id: `round-${town}`,
+      waterBodyId: `round-${town}`,
+      name: 'Round Pond',
+      type: 'lakePond',
+      states: [state],
+      towns: [town],
+      surfaceAreaSqM: acres * SQ_M_PER_ACRE,
+      ...(inactive ? { inactive: true } : {}),
     })),
     ...LONG_BAYS.filter(has).map((name) => ({
       kind: 'subArea',
@@ -531,6 +549,45 @@ export const WhichLakeSearchingOnAPhone: Story = {
     await expect(towns).toHaveTextContent('Enfield and Lebanon');
     await expect(towns.scrollWidth).toBeGreaterThan(towns.clientWidth);
     await expect(towns.clientWidth).toBeGreaterThan(24);
+  },
+};
+
+/** The lakes that aren't on the active map are a list of their own, under the ones that are. */
+export const WhichLakeSearchingInactive: Story = {
+  render: () => (
+    <SkaterPair height="46rem" columns="one">
+      {() => <ConnectPage onContinue={fn()} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const q = within(quad);
+      const card = q.getByRole('region', { name: 'From a search' });
+      await userEvent.type(q.getByRole('searchbox', { name: 'Find a lake by name' }), 'round');
+      const inactive = await within(card).findByRole('list', { name: 'Inactive lakes' });
+      const active = within(card).getByRole('list', { name: 'Lakes' });
+      await expect(
+        within(active)
+          .getAllByRole('button')
+          .map((b) => b.textContent),
+      ).toEqual(['Round PondBarrington, NH · 30 acres · Lake or pond']);
+      // Its label says it for each row, so a row says where the pond is and no more.
+      await expect(
+        within(inactive)
+          .getAllByRole('button')
+          .map((b) => b.textContent),
+      ).toEqual([
+        'Round PondLyman, NH · 12 acres · Lake or pond',
+        'Round PondRome, ME · 64 acres · Lake or pond',
+      ]);
+      const label = within(card).getByText('Inactive lakes');
+      await expect(label).toBeVisible();
+      await expect(getComputedStyle(label).borderTopWidth).toBe('1px');
+      const [above, below] = [active, inactive].map((el) => el.getBoundingClientRect());
+      const line = label.getBoundingClientRect();
+      await expect(line.top).toBeGreaterThanOrEqual(must(above).bottom);
+      await expect(line.bottom).toBeLessThanOrEqual(must(below).top);
+    }
   },
 };
 

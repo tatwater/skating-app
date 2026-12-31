@@ -550,12 +550,58 @@ describe('LakeNameSearch — the keyboard path', () => {
       h.queries.set('waterBodies:searchByName', () => hits);
       render(<LakeNameSearch onPick={vi.fn()} />);
       const rows = await rowsFor(/Far Cove/);
+      // The inactive lakes are under the rest, and their list's label says it for each row.
       expect(rows.map((b) => b.textContent)).toEqual([
-        'Long PondInactive · Lincoln, ME · 628 acres · Reservoir',
-        'Long PondInactive · ME · 40 acres · Reservoir',
         'Near CoveBig· Northwood, NH',
         'Far CoveBig· NH',
+        'Long PondLincoln, ME · 628 acres · Reservoir',
+        'Long PondME · 40 acres · Reservoir',
       ]);
+      const inactive = screen.getByRole('list', { name: 'Inactive lakes' });
+      expect(within(inactive).getAllByRole('button')).toEqual(rows.slice(2));
+      expect(within(screen.getByRole('list', { name: 'Lakes' })).getAllByRole('button')).toEqual(
+        rows.slice(0, 2),
+      );
+    });
+
+    it('has no list for inactive lakes with none found, and no other with only those', async () => {
+      h.queries.set('waterBodies:searchByName', () => [pond('b1', ['Lincoln'], ['ME'])]);
+      const { unmount } = render(<LakeNameSearch onPick={vi.fn()} />);
+      await rowsFor(/Lincoln/);
+      expect(screen.queryByText('Inactive lakes')).toBeNull();
+      unmount();
+      h.queries.set('waterBodies:searchByName', () => [
+        pond('b2', ['Rome'], ['ME'], { inactive: true }),
+      ]);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await rowsFor(/Rome/);
+      expect(screen.getAllByRole('list')).toHaveLength(1);
+      expect(screen.getByRole('list', { name: 'Inactive lakes' })).toBeTruthy();
+    });
+
+    it('walks from the active lakes into the inactive ones with the arrow keys, and picks by what is shown', async () => {
+      const hits = [
+        pond('b1', ['Rome'], ['ME'], { inactive: true }),
+        pond('b2', ['Lincoln'], ['ME']),
+        pond('b3', ['Jay'], ['ME'], { inactive: true }),
+      ];
+      h.queries.set('waterBodies:searchByName', () => hits);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      const rows = await rowsFor(/Jay/);
+      expect(rows.map((b) => b.textContent)).toEqual([
+        'Long PondLincoln, ME · Reservoir',
+        'Long PondRome, ME · Reservoir',
+        'Long PondJay, ME · Reservoir',
+      ]);
+      const box = screen.getByRole('searchbox');
+      expect(rows[0]?.hasAttribute('data-active')).toBe(true);
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      expect(rows[1]?.hasAttribute('data-active')).toBe(true);
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(onPick).toHaveBeenLastCalledWith({ waterBodyId: 'b1', name: 'Long Pond' });
+      fireEvent.click(rows[2] as HTMLElement);
+      expect(onPick).toHaveBeenLastCalledWith({ waterBodyId: 'b3', name: 'Long Pond' });
     });
 
     it('calls a lake with no name what the search plate calls it, and picks it by its own', async () => {
@@ -802,6 +848,38 @@ describe('LakeNameSearch — the keyboard path', () => {
       expect(names()).toHaveLength(10);
       await user.keyboard('{ArrowDown}{Enter}');
       expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'p9', name: 'Long Pond 9' });
+    });
+
+    it('keeps the keyboard on its lake when the rest come in over it', async () => {
+      const user = userEvent.setup();
+      // The first page ends in two inactive ponds, and the wider one has more active lakes: they go
+      // under the active ones, over the row the keyboard is on.
+      const inactive = new Set([2, 3, 10]);
+      h.queries.set('waterBodies:searchByName', ({ limit }: { limit: number }) =>
+        Array.from({ length: 10 }, (_, i) => ({
+          ...pond(i + 1),
+          ...(inactive.has(i + 1) ? { inactive: true } : {}),
+        })).slice(0, limit),
+      );
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await screen.findByRole('button', { name: 'Show more lakes' });
+      const lit = () =>
+        /Long Pond \d+/.exec(document.querySelector('[data-active]')?.textContent ?? '')?.[0];
+      // Down to the last row up, an inactive pond, and once more for the rest.
+      await user.keyboard('{ArrowDown>5/}');
+      expect(lit()).toBe('Long Pond 3');
+      await user.keyboard('{ArrowDown}');
+      expect(names()).toEqual([1, 4, 5, 6, 7, 8, 9].map((i) => `Long Pond ${i}`));
+      expect(lit()).toBe('Long Pond 3');
+      await user.keyboard('{Enter}');
+      expect(onPick).toHaveBeenLastCalledWith({ waterBodyId: 'p3', name: 'Long Pond 3' });
+      // On from there, and back up into the active ones.
+      await user.keyboard('{ArrowDown}');
+      expect(lit()).toBe('Long Pond 10');
+      await user.keyboard('{ArrowUp>3/}');
+      expect(lit()).toBe('Long Pond 9');
     });
 
     it('offers no more when six is all there are', async () => {
