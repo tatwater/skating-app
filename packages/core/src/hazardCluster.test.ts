@@ -254,14 +254,13 @@ describe('clusterHazards', () => {
       duplicateOptions,
     );
     expect(idsOf(clusters)).toEqual([['broken'], ['a', 'b']].map((ids) => ids.sort()).sort());
-    // The same with a box on its row, right on top of them, and with one of them folded into it.
+    // The same with a box on its row, right on top of them.
     const boxed = { ...broken, bbox: footprintBBoxOf([circle('a', 'thin_ice', 0)]) };
+    const pins = [boxed, circle('a', 'thin_ice', 0), circle('b', 'thin_ice', 10)];
+    expect(idsOf(clusterHazards(pins, duplicateOptions))).toEqual([['a', 'b'], ['broken']]);
+    // One folded into it stays with it: that was decided, and no shape is asked for.
     const folded = { ...circle('c', 'thin_ice', 5000), mergedIntoHazardId: 'broken' };
-    expect(
-      idsOf(
-        clusterDuplicates([boxed, circle('a', 'thin_ice', 0), circle('b', 'thin_ice', 10), folded]),
-      ),
-    ).toEqual([['a', 'b'], ['broken'], ['c']]);
+    expect(idsOf(clusterDuplicates([...pins, folded]))).toEqual([['a'], ['b'], ['broken', 'c']]);
   });
 
   it('keeps the earliest sighting first in every cluster — the survivor a merge would pick', () => {
