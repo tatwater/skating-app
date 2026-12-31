@@ -565,9 +565,12 @@ export default defineConfig({
     environment: 'edge-runtime',
     server: { deps: { inline: ['convex-test'] } },
     // A benign default `fetch` stub so scheduled weather actions never hit the real network in tests.
-    setupFiles: ['./test.setup.ts'],
+    setupFiles: ['./test.setup.ts', '../core/test/setup.ts'],
     coverage: {
-      provider: 'v8',
+      // Istanbul, not V8 (D617): V8's counts every line the process runs, and nearly all of a test here
+      // is `convex-test` scanning its tables, so the suite took about twice as long for the same
+      // numbers. Istanbul counts only the files below.
+      provider: 'istanbul',
       // A shard's report is a part of the package's: a one-line summary, no files (see SHARD_RUN).
       reporter: SHARD_RUN ? ['text-summary'] : ['text', 'html', 'lcov'],
       include: ['convex/**/*.ts', 'rulings/**/*.ts'],
@@ -583,7 +586,7 @@ export default defineConfig({
       // Matches @skating/core's baseline; functions are at 100% now. Ratchet upward
       // as more functions land (D40).
       //
-      // Branches re-baselined 85 → 81.8 at Vitest 5 (2026-09-28): v8 coverage now remaps through
+      // Branches re-baselined 85 → 81.8 at Vitest 5 (2026-09-28): coverage now counts from
       // the AST, which counts every `?.`, `??` and default parameter as a branch. The same code
       // and the same 1,792 tests measured 86.36% before and 81.88% after. Set at the measurement,
       // not below it — a ratchet (D40) leaves no slack for a real loss to hide in. The climb back
