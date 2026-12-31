@@ -11,6 +11,7 @@ import {
   limitRefusal,
   movePhotoToReport,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostDraft,
   type PostSheet,
   reportEndMs,
@@ -66,6 +67,7 @@ import { seedFromFile } from './GpxImport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
+import { overLimitWords, POST_FULL } from './postLimit';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
@@ -310,6 +312,44 @@ beforeEach(() => {
   for (const f of Object.values(exits)) f.mockReset();
 });
 afterEach(() => setSheet(null));
+
+describe('a draft kept with more reports than a post holds', () => {
+  const over = (by: number): PostSheet => {
+    const post = withEnd(withLake(openSheet()));
+    const one = post.reports[0] as SheetReport;
+    return {
+      ...post,
+      reports: Array.from({ length: POST_MAX_REPORTS + by }, (_, i) => ({ ...one, id: `r${i}` })),
+    };
+  };
+
+  it('says so at once, at the top, with what to do, and never sends it', async () => {
+    setSheet(over(2));
+    render(<Connected />);
+    const words = overLimitWords(-2) as string;
+    expect(document.querySelector('[data-slot="notice-over-limit"]')).toHaveTextContent(words);
+    expect(screen.getAllByText(words)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    // Beside *Post* as well, and the server is never asked.
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    expect(h.post).not.toHaveBeenCalled();
+  });
+
+  it('says nothing on a full post, which offers no other report', () => {
+    setSheet(over(0));
+    render(
+      <SheetSlotsProvider
+        value={{ anotherReport: () => <button type="button">Another report</button> }}
+      >
+        <Connected />
+      </SheetSlotsProvider>,
+    );
+    expect(document.querySelector('[data-slot="notice-over-limit"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Another report' })).toBeNull();
+    expect(screen.getByText(POST_FULL.title)).toBeInTheDocument();
+    expect(screen.getByText(POST_FULL.sub)).toBeInTheDocument();
+  });
+});
 
 describe('a draft on an id that is no lake’s', () => {
   const refused = new Error(

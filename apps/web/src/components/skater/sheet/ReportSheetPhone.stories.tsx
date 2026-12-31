@@ -1,5 +1,6 @@
 import {
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
   type SheetReport,
   sheetReducer,
@@ -23,6 +24,7 @@ import { goToFirstGap } from './firstGap';
 import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { PlacingFrameView } from './PlacingFrame';
+import { POST_FULL } from './postLimit';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { SheetPanel } from './SheetPanel';
 import { PhotoTile, type Tile } from './SheetWords';
@@ -70,7 +72,20 @@ async function reachable(el: HTMLElement) {
 const noSideways = () =>
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
-const LAKES = ['Mascoma Lake', 'Upper Kezar and Massabesic Reservoir', 'Goose Pond'];
+const LAKES = [
+  'Mascoma Lake',
+  'Upper Kezar and Massabesic Reservoir',
+  'Goose Pond',
+  'Crystal Lake',
+  'Grafton Pond',
+  'Little Sunapee',
+  'Mirror Lake',
+  'Canaan Street Lake',
+  'Post Pond',
+  'Lake Tarleton',
+  'Eastman Pond',
+  'Halfmoon Pond',
+];
 function post(lakes: number): PostSheet {
   const first = openPostSheet('body', { waterBodyId: 'b0', bodyName: LAKES[0] }, NOW, () => 'r0');
   const reports = LAKES.slice(0, lakes).map((bodyName, i) => ({
@@ -257,6 +272,27 @@ const topAtADesk = (lakes: number, size: [number, number]): Story => ({
 export const TwoLakesAtADesk = topAtADesk(2, [1440, 900]);
 export const TwoLakesOnALaptop = topAtADesk(2, [1024, 768]);
 export const ThreeLakesAtADesk = topAtADesk(3, [1280, 800]);
+
+/** A full post: the words are where the button was, all of them on the screen, and Close with them. */
+const fullPost = (lakes: number, phone: boolean, size: [number, number]): Story => ({
+  render: () => <Frame lakes={lakes} phone={phone} />,
+  play: async () => {
+    await phoneScreen(...size);
+    await expect(document.querySelector('[data-attr="sheet-another-report"]')).toBeNull();
+    const words = slot('post-full');
+    await expect(words).toHaveTextContent(POST_FULL.title);
+    await expect(words).toHaveTextContent(POST_FULL.sub);
+    await reachable(words);
+    await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+    await reachable(attr('sheet-close'));
+    await noSideways();
+  },
+});
+export const FullPostAtADesk = fullPost(POST_MAX_REPORTS, false, [1440, 900]);
+export const FullPostOnATablet = fullPost(POST_MAX_REPORTS, false, [768, 1024]);
+export const FullPostOnAPhone = fullPost(POST_MAX_REPORTS, true, [320, 568]);
+/** A draft from before the sheet stopped there: the same words, and the notice says what to take off. */
+export const TooManyOnAPhone = fullPost(POST_MAX_REPORTS + 2, true, [390, 844]);
 
 const at = (h: number, m = 0) => Date.UTC(2027, 0, 16, h + 5, m);
 /** Skates at each end of the day and across it, and one with no start yet. */
@@ -473,7 +509,7 @@ function draftStory(lakes: number, lake: string | null, size: [number, number]):
       answersFit(size, 'draft-question', [
         'draft-question-close',
         'draft-question-keep',
-        ...(lake !== null ? ['draft-question-add'] : []),
+        ...(lake !== null && lakes < POST_MAX_REPORTS ? ['draft-question-add'] : []),
       ]),
   };
 }
@@ -483,6 +519,9 @@ export const DraftOnAnotherLakeOffline = draftStory(1, null, [320, 568]);
 export const DraftOnTwoLakes = draftStory(2, LAKES[1] as string, [320, 568]);
 export const DraftOnAnotherLakeOnItsSide = draftStory(2, 'Lake Morey', [844, 390]);
 export const DraftOnAnotherLakeOnALaptop = draftStory(1, LAKES[1] as string, [1440, 900]);
+
+/** A full one has no room for it, so there's nothing to add. */
+export const DraftIsFull = draftStory(POST_MAX_REPORTS, 'Lake Morey', [320, 568]);
 
 /** *Post* with a hazard on the lake begun and never posted. */
 const unfinishedStory = (size: [number, number]): Story => ({

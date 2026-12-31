@@ -11,7 +11,8 @@ import {
 } from '@/components/kit/alert-dialog';
 import { Button } from '@/components/kit/button';
 import { INK_PRIMARY } from '../styles';
-import { lakesOf } from './sheetModel';
+import { POST_FULL, roomInPost } from './postLimit';
+import { lakesOf, waitingForLake } from './sheetModel';
 
 /** What the skater said to {@link DraftQuestion}. `close` is no answer: back to the page they were on. */
 export type DraftAnswer = 'keep' | 'add' | 'close';
@@ -41,6 +42,9 @@ export function DraftQuestion({
   lake: string | null;
   onAnswer: (answer: DraftAnswer) => void;
 }) {
+  // A post holds only so many, unless one on it is still waiting for its lake.
+  const full = lake !== null && roomInPost(post) <= 0 && waitingForLake(post) === undefined;
+  const adds = lake !== null && !full;
   return (
     // The address opened this, as it does the sheet: Back is already the page before.
     <AlertDialog open ownsAddress onOpenChange={(next) => !next && onAnswer('close')}>
@@ -50,9 +54,11 @@ export function DraftQuestion({
         </AlertDialogHeader>
         <AlertDialogBody>
           <p className="m-0 text-row text-fg1">
-            {lake !== null
-              ? `You haven’t posted it yet. Pick up where you left off, or add ${lake} and post them together.`
-              : 'You haven’t posted it yet. We can’t reach this lake’s details right now, so it can’t be added here. Once you’re connected, you can add it from inside the report.'}
+            {full
+              ? `You haven’t posted it yet. ${POST_FULL.title} Post that one first, and ${lake} can go in another.`
+              : lake !== null
+                ? `You haven’t posted it yet. Pick up where you left off, or add ${lake} and post them together.`
+                : 'You haven’t posted it yet. We can’t reach this lake’s details right now, so it can’t be added here. Once you’re connected, you can add it from inside the report.'}
           </p>
         </AlertDialogBody>
         {/* A long lake name wraps the three of them; on a phone they stack, the first choice on top. */}
@@ -60,12 +66,12 @@ export function DraftQuestion({
           <AlertDialogCancel data-attr="draft-question-close">Not now</AlertDialogCancel>
           <Button
             data-attr="draft-question-keep"
-            {...(lake === null ? { variant: 'primary' as const, className: INK_PRIMARY } : {})}
+            {...(!adds ? { variant: 'primary' as const, className: INK_PRIMARY } : {})}
             onClick={() => onAnswer('keep')}
           >
             Keep writing it
           </Button>
-          {lake !== null ? (
+          {adds ? (
             <AlertDialogAction
               data-attr="draft-question-add"
               className={INK_PRIMARY}

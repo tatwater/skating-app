@@ -22,6 +22,7 @@ import {
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
 import { lakeChangeWords, reportRemovalWords, unplaced, withoutLake } from './offItsLake';
+import { roomInPost } from './postLimit';
 
 /** The questions the sheet keeps open by default (5.1): how it was, and what you saw. */
 export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set(['howWasIt', 'iceAndSurface']);
@@ -193,9 +194,13 @@ export function reportOnLake(post: PostSheet, waterBodyId: string): SheetReport 
     .at(-1);
 }
 
+/** A Report on the Post still waiting for its lake, and with no place of its own. */
+export const waitingForLake = (post: PostSheet): SheetReport | undefined =>
+  post.reports.find((r) => r.sheet.waterBodyId === undefined && r.coord === undefined);
+
 /**
  * Put a lake on a Post being written. A Report still waiting for its lake takes it, with whatever it
- * says already; else the lake is another stop, beside the ones there.
+ * says already; else the lake is another stop, beside the ones there, where the Post has room for one.
  */
 export function withLake(
   post: PostSheet,
@@ -203,12 +208,12 @@ export function withLake(
   now: number,
   mint: Mint,
 ): PostSheet {
-  const waiting = post.reports.find(
-    (r) => r.sheet.waterBodyId === undefined && r.coord === undefined,
-  );
+  const waiting = waitingForLake(post);
   return waiting !== undefined
     ? setReportBody(post, waiting.id, lake)
-    : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
+    : roomInPost(post) <= 0
+      ? post
+      : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
 }
 
 /**

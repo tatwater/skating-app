@@ -36,6 +36,7 @@ import {
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { guessAgain, withoutGuesses } from './endGuess';
+import { roomInPost } from './postLimit';
 
 export interface SortablePhoto {
   id: string;
@@ -231,6 +232,9 @@ function seedTimes(report: SheetReport, tab: PhotoTab): SheetReport {
  * then its photos move there. Returns the Post and the first tab's Report, for the sheet to open.
  * The author's hand (they added the photos), so the Post is dirty. An end the sheet only guessed is
  * no end here (`endGuess`): the photos' day is the better word for when it was.
+ *
+ * A Post with no room for another (`postLimit`) opens none: a tab's photos stay where they were, and
+ * `laid` is only the tabs that went on.
  */
 export function applyPhotoTabs(
   post: PostSheet,
@@ -244,8 +248,9 @@ export function applyPhotoTabs(
     tracks?: Tracks;
     zones?: Zones;
   },
-): { post: PostSheet; firstReportId: string | null } {
+): { post: PostSheet; firstReportId: string | null; laid: PhotoTab[] } {
   let next = withoutGuesses(post);
+  const laid: PhotoTab[] = [];
   let firstReportId: string | null = null;
   const used = new Set<string>();
   for (const tab of tabs) {
@@ -267,6 +272,8 @@ export function applyPhotoTabs(
         },
         tab,
       );
+    } else if (roomInPost(next) <= 0) {
+      continue;
     } else {
       const last = next.reports[next.reports.length - 1];
       const showPutIn = last?.sheet.scalars.showPutIn;
@@ -284,6 +291,7 @@ export function applyPhotoTabs(
       );
     }
     used.add(target.id);
+    laid.push(tab);
     const present = next.reports.some((r) => r.id === target.id);
     next = {
       ...next,
@@ -298,8 +306,12 @@ export function applyPhotoTabs(
     }
     firstReportId ??= target.id;
   }
-  return { post: guessAgain(next, post, guessBy(opts)), firstReportId };
+  return { post: guessAgain(next, post, guessBy(opts)), firstReportId, laid };
 }
+
+/** The photos of the tabs that didn't go on. */
+const photosLeft = (tabs: readonly PhotoTab[], laid: readonly PhotoTab[]): number =>
+  tabs.filter((tab) => !laid.includes(tab)).reduce((n, tab) => n + tab.photoIds.length, 0);
 
 /**
  * Add photos to a Post being written (5.17.1, c-m8jjbe): the day's rules first (`addPostPhotos`),
@@ -330,7 +342,13 @@ export function addPhotosByLakeAndDay(
     /** The Report in front of the author, still waiting for its lake, that these photos may answer. */
     blankId?: string;
   },
-): { post: PostSheet; tabs: PhotoTab[]; homes: ReadonlySet<string> } {
+): {
+  post: PostSheet;
+  tabs: PhotoTab[];
+  homes: ReadonlySet<string>;
+  /** How many photos wanted a Report the Post had no room for (`postLimit`). */
+  noRoom: number;
+} {
   const post = withoutGuesses(before);
   const candidates = candidatesLookedUp(
     post,
@@ -338,7 +356,8 @@ export function addPhotosByLakeAndDay(
   );
   const added = addPostPhotos(post, photos, candidates);
   const guessed = (p: PostSheet) => guessAgain(p, before, guessBy(opts));
-  if (post.mode.kind !== 'create') return { post: guessed(added), tabs: [], homes: NONE };
+  if (post.mode.kind !== 'create')
+    return { post: guessed(added), tabs: [], homes: NONE, noRoom: 0 };
 
   // The dated photos only a lake put on a Report, by that lake.
   const byLake = new Map<
@@ -382,12 +401,12 @@ export function addPhotosByLakeAndDay(
       lakeOfPhoto.set(photo.id, lake);
     }
   }
-  if (routed.length === 0) return { post: guessed(added), tabs: [], homes: NONE };
+  if (routed.length === 0) return { post: guessed(added), tabs: [], homes: NONE, noRoom: 0 };
 
   const tabs = sortPhotosIntoTabs(routed, (p) => lakeOfPhoto.get(p.id) as SortLake, opts.timeZone);
   // No blank Report is answered unless the photos were given to it: a blank tab is the author's to fill.
   const out = applyPhotoTabs(added, tabs, { ...opts, activeId: opts.blankId ?? '' });
-  return { post: guessed(out.post), tabs, homes };
+  return { post: guessed(out.post), tabs: out.laid, homes, noRoom: photosLeft(tabs, out.laid) };
 }
 
 /**
@@ -428,10 +447,12 @@ export function applySortedPool(
   post: PostSheet,
   tabs: readonly PhotoTab[],
   opts: Parameters<typeof applyPhotoTabs>[2],
-): { post: PostSheet; firstReportId: string | null } | null {
+): { post: PostSheet; firstReportId: string | null; laid: PhotoTab[]; noRoom: number } | null {
   const pooled = new Set(unassignedPhotos(post).map((p) => p.id));
   const still = tabs
     .map((t) => ({ ...t, photoIds: t.photoIds.filter((id) => pooled.has(id)) }))
     .filter((t) => t.photoIds.length > 0);
-  return still.length === 0 ? null : applyPhotoTabs(post, still, opts);
+  if (still.length === 0) return null;
+  const out = applyPhotoTabs(post, still, opts);
+  return { ...out, noRoom: photosLeft(still, out.laid) };
 }

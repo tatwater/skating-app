@@ -3,6 +3,7 @@ import {
   dropPhoto,
   limitRefusal,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
   postSheetForEdit,
   removeReport,
@@ -14,6 +15,7 @@ import {
 } from '@skating/core';
 import {
   act,
+  cleanup,
   createEvent,
   fireEvent,
   render,
@@ -565,6 +567,63 @@ describe('Another report', () => {
     expect(
       await screen.findByRole('menuitem', { name: /^This lake, another time/ }),
     ).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('Another report, on a post that’s filling up', () => {
+  const holding = (reports: number): PostSheet => {
+    let post = lakeSheet();
+    while (post.reports.length < reports) post = addDifferentLake(post, NOW, mint).post;
+    return post;
+  };
+  const draw = (post: PostSheet, variant?: 'icon') => {
+    setSheet(post);
+    const onAdded = vi.fn();
+    render(
+      <AnotherReport
+        activeReportId={post.reports[0]?.id as string}
+        onAdded={onAdded}
+        {...(variant !== undefined ? { variant } : {})}
+      />,
+    );
+    return onAdded;
+  };
+
+  it('says how many are left from two, on the button and in its menu', async () => {
+    draw(holding(POST_MAX_REPORTS - 1));
+    const trigger = screen.getByRole('button', { name: 'Another report, 1 left' });
+    await userEvent.click(trigger);
+    expect(
+      await screen.findByText(
+        `A post holds ${POST_MAX_REPORTS} reports, so there’s room for 1 more.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('names the phone’s plus with what’s left, and nothing before then', () => {
+    draw(holding(POST_MAX_REPORTS - 2), 'icon');
+    expect(screen.getByRole('button', { name: 'Another report, 2 left' })).toBeInTheDocument();
+    cleanup();
+    draw(holding(POST_MAX_REPORTS - 3), 'icon');
+    expect(screen.getByRole('button', { name: 'Another report' })).toBeInTheDocument();
+  });
+
+  it('is no button at all once the post is full', () => {
+    draw(holding(POST_MAX_REPORTS));
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('adds nothing when the last of the room went while its menu was open', async () => {
+    const onAdded = draw(holding(POST_MAX_REPORTS - 1));
+    await userEvent.click(screen.getByRole('button', { name: /Another report/ }));
+    const other = await screen.findByRole('menuitem', { name: /^A different lake/ });
+    // A track lands between the press and the add: the store has moved on, the menu hasn't yet.
+    let after: PostSheet | null = null;
+    updateSheet((p) => addDifferentLake(p, NOW, mint).post);
+    fireEvent.click(other);
+    render(<SheetProbe onSheet={(p) => (after = p)} />);
+    expect((after as PostSheet | null)?.reports).toHaveLength(POST_MAX_REPORTS);
+    expect(onAdded).not.toHaveBeenCalled();
   });
 });
 

@@ -2,11 +2,13 @@ import {
   type DraftPhoto,
   emptySheet,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
   placeAlongTracks,
   type ReportRefusal,
   reportCandidate,
   SHEET_SECTIONS,
+  type SheetReport,
   sheetReducer,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
@@ -348,6 +350,17 @@ describe('the lakes on a post', () => {
     const again = { ...post, reports: [...post.reports, { ...on().reports[0], id: 'again' }] };
     expect(lakesOf(again as PostSheet)).toEqual(['Mascoma Lake', 'Lake Morey']);
     expect(lakesOf(openPostSheet('page', {}, NOW, mint))).toEqual([]);
+  });
+
+  it('leaves a post with no room as it is, and still answers one waiting for its lake', () => {
+    let full = on();
+    while (full.reports.length < POST_MAX_REPORTS) full = withLake(full, morey, NOW, mint);
+    expect(withLake(full, morey, NOW, mint)).toBe(full);
+    const { waterBodyId: _id, ...sheet } = (full.reports[3] as SheetReport).sheet;
+    const reports = full.reports.map((r, i) => (i === 3 ? { ...r, sheet } : r));
+    const answered = withLake({ ...full, reports }, morey, NOW, mint);
+    expect(answered.reports).toHaveLength(POST_MAX_REPORTS);
+    expect(answered.reports[3]?.sheet.waterBodyId).toBe('b2');
   });
 
   it('puts another lake beside the ones there', () => {

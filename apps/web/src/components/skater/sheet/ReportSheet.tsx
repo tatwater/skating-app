@@ -92,6 +92,7 @@ import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey } from './photoSort';
+import { overLimitWords, POST_FULL, roomInPost } from './postLimit';
 import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
 import { StatusSquare } from './SheetPanel';
@@ -280,6 +281,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const shareAnswer = useRef<ShareAnswer | null>(null);
 
   const editing = post.mode.kind === 'edit';
+  // A draft from before the sheet stopped at what a post holds.
+  const overLimit = editing ? null : overLimitWords(roomInPost(post));
   // What an edit opened saying, so only an accident told for the first time is asked about.
   const [saidBefore] = useState(() => editing && graveReport(post) !== undefined);
   const grave = graveReport(post);
@@ -447,6 +450,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     if (filesOnTheWay) return;
     setMessage(null);
     const now = Date.now();
+    // The server would refuse it, after the photos had gone up.
+    if (!sent && overLimit !== null) {
+      setMessage(untilChanged(overLimit));
+      return;
+    }
     // A thickness nobody could read is on the screen and not in the report: posting would drop it.
     // The open tab's first, so nobody is moved off the one in front of them.
     const unread = sent
@@ -687,7 +695,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             className="flex w-[29.25rem] max-lg:not-in-data-phone:w-[22rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
           >
             <div className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)">
-              <Notices sent={sent} photosLost={photosLost} photosNotKept={photosNotKept} />
+              <Notices
+                sent={sent}
+                overLimit={sent ? null : overLimit}
+                photosLost={photosLost}
+                photosNotKept={photosNotKept}
+              />
               <div inert={posting || sent} className="empty:hidden">
                 <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
               </div>
@@ -966,7 +979,7 @@ export function SheetTop({
   onClose,
 }: {
   phone: boolean;
-  ordered: readonly SheetReport[];
+  ordered: SheetReport[];
   activeId: string;
   refusals: readonly ReportRefusal[];
   editing: boolean;
@@ -1034,8 +1047,9 @@ export function SheetTop({
       ))}
     </div>
   );
+  const full = !editing && roomInPost({ reports: ordered }) <= 0;
   const another =
-    !editing && anotherReport !== undefined ? (
+    !editing && !full && anotherReport !== undefined ? (
       <div inert={inert} className={cn('flex shrink-0 items-stretch', inert && 'opacity-50')}>
         {anotherReport({
           activeReportId: activeId,
@@ -1058,6 +1072,9 @@ export function SheetTop({
           <>
             {tabs}
             {another}
+            {full ? (
+              <PostFull className="shrink-0 flex-col justify-center gap-(--space-1)" />
+            ) : null}
           </>
         )}
         <div className="ml-auto flex items-center gap-(--space-4) pl-(--space-4) not-in-data-phone:shrink-0 in-data-phone:min-w-0 in-data-phone:pl-0 pr-(--space-3_5) in-data-phone:gap-(--space-3)">
@@ -1117,7 +1134,27 @@ export function SheetTop({
           {another}
         </div>
       ) : null}
+      {phone && full ? (
+        <PostFull className="flex-wrap gap-x-(--space-2) gap-y-(--space-1) border-0 border-b border-solid border-line py-(--space-2_5)" />
+      ) : null}
     </>
+  );
+}
+
+/** Where *Another report* was, on a post that can't take one: what a post holds, and where the rest go. */
+function PostFull({ className }: { className: string }) {
+  return (
+    <p
+      role="status"
+      data-slot="post-full"
+      className={cn(
+        'm-0 flex px-(--space-4) text-assist leading-tight whitespace-nowrap text-fg2',
+        className,
+      )}
+    >
+      <span className="font-semibold text-fg1">{POST_FULL.title}</span>
+      <span>{POST_FULL.sub}</span>
+    </p>
   );
 }
 
@@ -1308,10 +1345,13 @@ function WhichLake({
 
 function Notices({
   sent,
+  overLimit,
   photosLost,
   photosNotKept,
 }: {
   sent: boolean;
+  /** More reports than a post holds, and what to do about it (`overLimitWords`). */
+  overLimit: string | null;
   photosLost: number;
   photosNotKept: boolean;
 }) {
@@ -1320,6 +1360,13 @@ function Notices({
     items.push(
       <Notice key="sent" tone="warn" slot="sent">
         {SENT_COPY}
+      </Notice>,
+    );
+  }
+  if (overLimit !== null) {
+    items.push(
+      <Notice key="over" tone="warn" slot="over-limit">
+        {overLimit}
       </Notice>,
     );
   }
