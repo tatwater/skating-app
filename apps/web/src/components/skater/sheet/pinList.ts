@@ -58,15 +58,40 @@ export function pinsFrom<T extends { coord: LatLng }>(
   return [...pins].sort((a, b) => (away.get(a) ?? 0) - (away.get(b) ?? 0));
 }
 
-/** The first so many, and the one they've chosen wherever it is, after the rest so none of them moves. */
-export function pinsShown<T extends { id: string }>(
+/** What `whichOfAlike` says when a direction tells them apart, and not a place in a row ("2 of 4"). */
+const TOLD_BY_WAY = /, the [a-z]+ one$/;
+
+/**
+ * The ones that those shown are told apart from. "The southwest one" with no other in sight reads as if
+ * there were only the one, so its fellows come with it, after the rest so none of them moves.
+ */
+function pinsAlike<T extends { id: string }>(
+  shown: readonly T[],
   ordered: readonly T[],
+  names: ReadonlyMap<string, string>,
+): T[] {
+  const told = (p: T) => {
+    const name = names.get(p.id) ?? '';
+    return TOLD_BY_WAY.test(name) ? name.replace(TOLD_BY_WAY, '') : null;
+  };
+  const groups = new Set(shown.map(told));
+  return ordered.filter((p) => !shown.includes(p) && told(p) !== null && groups.has(told(p)));
+}
+
+/**
+ * The first so many of what's found, then whatever those are told apart from, then the one they've chosen
+ * wherever it is: always last, so choosing moves none of the rest.
+ */
+export function pinsShown<T extends { id: string }>(
+  found: readonly T[],
   count: number,
   chosenId: string | undefined,
+  { ordered, names }: { ordered: readonly T[]; names: ReadonlyMap<string, string> },
 ): T[] {
-  const chosen = ordered.findIndex((p) => p.id === chosenId);
-  const first = ordered.slice(0, count);
-  return chosen < count ? first : [...first, ordered[chosen] as T];
+  const first = found.slice(0, count);
+  const shown = [...first, ...pinsAlike(first, ordered, names)];
+  const chosen = ordered.find((p) => p.id === chosenId);
+  return chosen === undefined || shown.includes(chosen) ? shown : [...shown, chosen];
 }
 
 const plain = (words: string) =>

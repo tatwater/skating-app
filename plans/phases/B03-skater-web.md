@@ -2024,7 +2024,8 @@ nearest one, and which of them it is when two are said alike. A crossing never s
 list a number opens, the row is the way to the map, and there is no second button.
 
 **Which six launches** are named: the one chosen, then the nearest to the bay the report was opened from, else to what
-they've said, else in the lake's page's order. It's settled when the question comes up, so choosing never moves the list. The search
+they've said, else in the lake's page's order. It's settled when the question comes up, so choosing never moves the list.
+One called "the southwest one" brings the one it isn't with it. The search
 reads names, bays, and named places near. No launch stores its town, so a town finds one only where a settlement of that
 name is on file near it.
 

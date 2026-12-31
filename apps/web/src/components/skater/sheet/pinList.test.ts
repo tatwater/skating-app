@@ -72,13 +72,28 @@ describe('pinsShown', () => {
       fc.property(some, fc.nat(), fc.integer({ min: 1, max: 12 }), (ids, pick, count) => {
         const pins = ids.map((id) => ({ id }));
         const chosen = ids[pick % ids.length] as string;
-        const before = pinsShown(pins, count, undefined);
-        const after = pinsShown(pins, count, chosen);
+        const all = { ordered: pins, names: new Map<string, string>() };
+        const before = pinsShown(pins, count, undefined, all);
+        const after = pinsShown(pins, count, chosen, all);
         expect(after.map((p) => p.id)).toContain(chosen);
         expect(after.slice(0, before.length)).toEqual(before);
         expect(after.length).toBeLessThanOrEqual(count + 1);
       }),
     );
+  });
+
+  it('never names “the south one” without the one it isn’t, and leaves a long row of them where it is', () => {
+    const lots = [lot('doe-1', 43.699), lot('wolfe', 43.6), lot('doe-2', 43.701)];
+    const names = pinNames(lots, LAKE);
+    expect(names.get('doe-1')).toBe('Parking · near Doe Point, the south one');
+    const ids = (chosen?: string) =>
+      pinsShown(lots, 1, chosen, { ordered: lots, names }).map((p) => p.id);
+    expect(ids()).toEqual(['doe-1', 'doe-2']);
+    expect(ids('wolfe')).toEqual(['doe-1', 'doe-2', 'wolfe']);
+    // "1 of 9" says there are more of them.
+    const nine = Array.from({ length: 9 }, (_, i) => lot(`l${i}`, 43.7 + i / 1e5));
+    const all = { ordered: nine, names: pinNames(nine, LAKE) };
+    expect(pinsShown(nine, 6, undefined, all)).toHaveLength(6);
   });
 });
 

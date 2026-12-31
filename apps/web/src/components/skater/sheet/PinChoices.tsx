@@ -57,9 +57,7 @@ export function PinChoices({
     [looking, ordered, names, body, search],
   );
   // What they've chosen is there whatever they look for next.
-  const chosen = ordered.find((p) => p.id === chosenId);
-  const shown = pinsShown(found, count, chosenId);
-  if (chosen !== undefined && !found.includes(chosen)) shown.push(chosen);
+  const shown = pinsShown(found, count, chosenId, { ordered, names });
   // One further down that's here because it's chosen isn't among the rest.
   const rest = found.filter((p) => !shown.includes(p)).length;
   const words = WORDS[what];
