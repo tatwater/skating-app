@@ -837,6 +837,26 @@ describe('is that the one you mean? (`answerSame`)', () => {
     expect(sightingsSaidToBe(s, 'h2')).toEqual([]);
   });
 
+  it('taken back, it’s as if it had never been answered', () => {
+    const back = (s: ReturnType<typeof seen>) =>
+      sheetReducer(s, { type: 'unanswerSame', sighting: key });
+    const s = seen(cove);
+    expect(back(s)).toBe(s);
+    for (const said of ['h1', null]) {
+      const none = back(same(s, said));
+      expect(none.scalars.sameAs).toEqual({});
+      expect(hazardAnswers(none)).toEqual({});
+      expect(toReportInput(none)).toEqual(toReportInput(s));
+    }
+    // What they've said of the hazard by its own name isn't this question's to take back.
+    const both = sheetReducer(same(s, 'h1'), {
+      type: 'answerPassed',
+      hazardId: 'h1',
+      verdict: 'healing_unsafe',
+    });
+    expect(hazardAnswers(back(both))).toEqual({ h1: 'healing_unsafe' });
+  });
+
   it('goes with its sighting: taken off, or moved, it answers nothing', () => {
     const s = same(seen(cove), 'h1');
     const off = sheetReducer(s, { type: 'deselect', field: 'sightings', key: 'open#0' });
@@ -911,6 +931,7 @@ describe('is that the one you mean? (`answerSame`)', () => {
         sighting: fc.constant(key),
         hazardId: fc.constantFrom('h1', 'h2', null),
       }),
+      fc.record({ type: fc.constant('unanswerSame' as const), sighting: fc.constant(key) }),
       fc.record({
         type: fc.constant('unanswerPassed' as const),
         hazardId: fc.constantFrom('h1', 'h2'),

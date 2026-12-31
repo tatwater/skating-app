@@ -311,6 +311,9 @@ const youAnswered = (label: string, day: string) => `You answered “${label}”
 export const earlierAnswerLine = (verdict: HazardVerdict, type: HazardType, day: string): string =>
   youAnswered(sheetAnswerLabel(verdict, type), day);
 
+/** Under an answer that one press gave: the same press undoes it. */
+export const TAKE_BACK_WORDS = 'Press it again to take it back.';
+
 /**
  * Under an answer given in the report sheet's list: that it's given, where it goes, and how to take it back.
  * One press gives an answer about somebody else's hazard, so one has to undo it, and a row says it has one.
@@ -321,9 +324,8 @@ export function givenAnswerNote(
   { editing, posted }: { editing: boolean; posted: boolean },
 ): string {
   if (editing && posted) return 'Your report says this. Choose another to change it.';
-  const undo = 'Press it again to take it back.';
-  if (verdict === 'didnt_look') return `Nothing goes in about this one. ${undo}`;
-  return `Goes in ${editing ? 'when you save' : 'with your report'}. ${undo}`;
+  if (verdict === 'didnt_look') return `Nothing goes in about this one. ${TAKE_BACK_WORDS}`;
+  return `Goes in ${editing ? 'when you save' : 'with your report'}. ${TAKE_BACK_WORDS}`;
 }
 
 /** Why a hazard stays up though the skater who posted it would take it back. */
