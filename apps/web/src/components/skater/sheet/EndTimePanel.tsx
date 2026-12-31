@@ -298,11 +298,6 @@ export function EndTimePanel({
           </ValueLine>
         ) : (
           <div className="flex flex-col gap-(--space-2)">
-            {row.reason === 'after_dark' && chosen === undefined && sheet.endDayMs === undefined ? (
-              <p className="m-0 text-assist text-warn">
-                It's after dark — which day was it, and when did you come off?
-              </p>
-            ) : null}
             {offLadder && !picking ? (
               <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
                 <span className="text-row text-fg">{clock(chosen.ms, timeZone)}</span>
@@ -343,6 +338,12 @@ export function EndTimePanel({
                 // below: moved to a time that posts, it would be a time nobody gave.
                 onMinute={(minute) => choose(zonedInstantOnDayOf(day, minute, timeZone))}
               />
+            ) : null}
+            {/* Under the times, not over them: it goes with the first press, and they mustn't move. */}
+            {row.reason === 'after_dark' && chosen === undefined && sheet.endDayMs === undefined ? (
+              <p className="m-0 text-assist text-warn">
+                It's after dark — which day was it, and when did you come off?
+              </p>
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
               {ahead && chosen !== undefined ? (
@@ -409,7 +410,10 @@ function StartWindow({
   const sheet = report.sheet;
   const [end] = selectedValues(sheet, 'endTime');
   const start = sheet.scalars.skateStartTime;
-  const [picking, setPicking] = useState<'none' | 'start' | 'duration'>('none');
+  // Each opens and closes by its own press alone: one closed by the other's took ninety pixels out from
+  // over a finger, and the next press in the same place was on another question.
+  const [startOpen, setStartOpen] = useState(false);
+  const [lengthOpen, setLengthOpen] = useState(false);
   const [durationStr, setDurationStr] = useState('');
   /** Said of a length nobody could take, which comes to no start. */
   const [unread, setUnread] = useState<string | null>(null);
@@ -429,7 +433,8 @@ function StartWindow({
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
   };
   const clear = () => {
-    setPicking('none');
+    setStartOpen(false);
+    setLengthOpen(false);
     setDurationStr('');
     setUnread(null);
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
@@ -484,7 +489,7 @@ function StartWindow({
     <>
       <RowLabel>Started</RowLabel>
       <div className="flex flex-col gap-(--space-2)">
-        {start !== undefined && !onChips && picking !== 'start' ? (
+        {start !== undefined && !onChips && !startOpen ? (
           // Set off the chips — a ruler drag, a typed time, a duration: the value and the way back.
           <div className="flex min-h-6.5 flex-wrap items-center gap-(--space-2)">
             <span className="text-row text-fg">{clock(start, timeZone)}</span>
@@ -505,11 +510,11 @@ function StartWindow({
               compact
               label={chips.length > 0 ? 'Another time' : 'A start time'}
               {...(start !== undefined && !onChips ? { tier: 'solid' as const } : {})}
-              onClick={() => setPicking((p) => (p === 'start' ? 'none' : 'start'))}
+              onClick={() => setStartOpen((open) => !open)}
             />
           </div>
         )}
-        {picking === 'start' && end ? (
+        {startOpen && end ? (
           <ClockInput
             aria-label="The minute you got on the ice"
             ms={start}
@@ -543,31 +548,34 @@ function StartWindow({
               setUnread(null);
               // One nobody could read isn't the length, and mustn't come back looking like it is.
               if (start === undefined) setDurationStr('');
-              setPicking((p) => (p === 'duration' ? 'none' : 'duration'));
+              setLengthOpen((open) => !open);
             }}
           />
           {/* Both controls wait on the end time: a duration resolves *back* from it. */}
-          {picking === 'duration' && end ? (
-            <Input
-              inputMode="numeric"
-              className="max-w-36"
-              placeholder="minutes, e.g. 90"
-              aria-label="How long you were on the ice, in minutes"
-              value={durationText}
-              {...(noLength !== null || trouble === 'too_long'
-                ? { 'aria-invalid': true, 'aria-describedby': errorId }
-                : {})}
-              onChange={(e) => {
-                const text = e.target.value;
-                setDurationStr(text);
-                if (text.trim() === '') {
-                  setUnread(null);
-                  dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
-                  return;
-                }
-                resolve({ durationMinutes: Number(text) });
-              }}
-            />
+          {lengthOpen && end ? (
+            // As tall as the chip, whatever the box is, so opening it doesn't nudge the chip down.
+            <span className="flex h-6.5 items-center in-data-phone:h-9 pointer-coarse:h-9">
+              <Input
+                inputMode="numeric"
+                className="max-w-36"
+                placeholder="minutes, e.g. 90"
+                aria-label="How long you were on the ice, in minutes"
+                value={durationText}
+                {...(noLength !== null || trouble === 'too_long'
+                  ? { 'aria-invalid': true, 'aria-describedby': errorId }
+                  : {})}
+                onChange={(e) => {
+                  const text = e.target.value;
+                  setDurationStr(text);
+                  if (text.trim() === '') {
+                    setUnread(null);
+                    dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
+                    return;
+                  }
+                  resolve({ durationMinutes: Number(text) });
+                }}
+              />
+            </span>
           ) : null}
         </div>
         {trouble === 'too_long' ? (
@@ -578,7 +586,7 @@ function StartWindow({
           <p id={errorId} className="m-0 text-assist text-warn">
             {noLength}
           </p>
-        ) : picking !== 'none' && !end ? (
+        ) : (startOpen || lengthOpen) && !end ? (
           <SheetHint>Say when you got off first — a start time is read back from it.</SheetHint>
         ) : null}
       </div>

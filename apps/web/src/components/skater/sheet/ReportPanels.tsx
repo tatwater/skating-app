@@ -70,6 +70,7 @@ import { ChipRow, SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
+import { useHoldStill } from './useHoldStill';
 import type { SheetBody } from './useSheetBody';
 import { type WhereCard, WhereCards } from './WhereCards';
 import { WritingNudges } from './WritingNudges';
@@ -136,8 +137,11 @@ export function ReportPanels({
   // Other skaters' recent reports on the body, as ghosts (§4.4 / D188) — offered once per body.
   usePeerGhosts(props, body);
 
+  const sections = useRef<HTMLDivElement>(null);
+  useHoldStill(sections);
+
   return (
-    <div data-slot="sheet-sections" className="flex flex-col">
+    <div ref={sections} data-slot="sheet-sections" className="flex flex-col">
       <HowWasIt {...props} />
       <AccidentPanel
         report={report}

@@ -1362,6 +1362,26 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
   });
 
+  it('after dark, the question is under the times, so it takes nothing out from over them as it goes', () => {
+    render(<Panel sunset={NOW - 3 * 3_600_000} />);
+    const chip = screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement;
+    const asked = screen.getByText(/It's after dark/);
+    expect(chip.compareDocumentPosition(asked)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(chip);
+    expect(screen.queryByText(/It's after dark/)).toBeNull();
+  });
+
+  it('opening How long leaves the start’s own box open', () => {
+    render(<Panel />);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' }).at(-1) as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    expect(screen.getByLabelText('The minute you got on the ice')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^How long you were/)).toBeInTheDocument();
+  });
+
   it('after dark, a skate from that morning is one of the times to press', () => {
     // Lit for the nine hours up to three hours ago.
     const sunset = NOW - 3 * 3_600_000;
@@ -1744,7 +1764,8 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       expect(box() !== null).toBe(open);
       expect(start()).toBe(typed);
     }
-    // *Reset* is what takes it off.
+    // *Reset* is what takes it off, once its own box is closed.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' }).at(-1) as HTMLElement);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset' }).at(-1) as HTMLElement);
     expect(start()).toBeUndefined();
   });
