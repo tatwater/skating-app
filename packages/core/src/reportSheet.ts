@@ -1456,7 +1456,7 @@ export function sectionSummary(
         s.putInId !== undefined && 'Put-in chosen',
         s.parkingAreaId !== undefined && 'Parking chosen',
         ...selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c]),
-        // With no launch or lot picked the line isn't sent (D617), so it isn't said as written.
+        // With no launch or lot picked the line isn't sent (D619), so it isn't said as written.
         (s.putInId !== undefined || s.parkingAreaId !== undefined) &&
           s.accessNote?.trim() &&
           'Note written',

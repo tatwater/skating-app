@@ -2335,7 +2335,7 @@ Not worth it for a band boundary until something demonstrates that it is.
 
 ## D73 — An access blocker is a decaying community alert, not a note (A06d)
 
-> **Amended by [D617](#d617--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
+> **Amended by [D619](#d619--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
 > note.
 
 **Decided (2026-07-30; founder call.)** *"Road closed south of the gate until repairs are done"* is the most
@@ -6280,7 +6280,7 @@ Jev has no TypeScript SDK (one REST endpoint); the engine lives in `packages/ext
 
 ## D197 — Access conditions ride the access alerts, with the Report as provenance (A10)
 
-> **Amended by [D617](#d617--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
+> **Amended by [D619](#d619--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
 
 **Decided (2026-09-18; amended 2026-09-19).** Per-visit shoreline conditions — `icy_lot`,
 `mud_at_launch`, `plank_needed`, `walk_in`, `plowed_trail`, `snowed_in` — are filed from the sheet
@@ -16462,7 +16462,7 @@ its author moved it, with the words for that place.
 
 **Related:** D558, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
 
-## D617 — A skater can say what they found getting on in their own words (B03; amends D73, D197)
+## D619 — A skater can say what they found getting on in their own words (B03; amends D73, D197)
 
 **Decided (2026-12-31; founder call, after a tester asked for it):** the line for the next skater was offered only once a
 chip was picked, so somebody whose finding was none of the six had nowhere to write it. "Access problem" in the list of
@@ -16482,4 +16482,4 @@ that runs out.
 
 **Not chosen:** more chips instead. A line that keeps being written is how we learn which chip is missing.
 
-**Related:** D70, D73, D197, D609, [`phase-B03`](./phases/B03-skater-web.md) §8.31.
+**Related:** D70, D73, D197, D609, [`phase-B03`](./phases/B03-skater-web.md) §8.33.

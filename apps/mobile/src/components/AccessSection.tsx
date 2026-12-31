@@ -168,7 +168,7 @@ export function AccessSection({
       {/* D73's entry point, the mobile half. One tap per reason rather than a picker: this is a
           thing you report standing at a locked gate with gloves on, so the interaction has to survive
           being cold and one-handed. A note is web's — one typed at a trailhead is one nobody types —
-          but for *Something else*, which says nothing without it (D617). */}
+          but for *Something else*, which says nothing without it (D619). */}
       {reporting ? (
         <YStack gap="1-5">
           {ACCESS_ALERT_REASONS.map((value) => (

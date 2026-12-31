@@ -52,7 +52,7 @@ import { useBayBehind } from './useBayBehind';
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note, which is enough by itself when no chip fits (D617). Never blockers: what is said here
+ * one-line note, which is enough by itself when no chip fits (D619). Never blockers: what is said here
  * is what to bring or expect, not that the launch is closed.
  * The lot itself goes on the report either way: nobody has to say it was clear for it to be kept.
  *

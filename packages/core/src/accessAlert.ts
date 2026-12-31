@@ -63,7 +63,7 @@ export const ACCESS_CONDITION_REASONS = [
 export type AccessConditionReason = (typeof ACCESS_CONDITION_REASONS)[number];
 
 /**
- * The conditions a skater taps, and the ones a reader of prose may suggest (D617). `other_condition` is
+ * The conditions a skater taps, and the ones a reader of prose may suggest (D619). `other_condition` is
  * neither: it's what a line written with nothing tapped is filed as, so the words alone are enough.
  */
 export const ACCESS_CONDITION_CHOICES = ACCESS_CONDITION_REASONS.filter(
@@ -77,7 +77,7 @@ export function isAccessConditionChoice(reason: string): reason is AccessConditi
 }
 
 /**
- * The two reasons that say nothing by themselves (D617): what they mean is all in the note, so one without
+ * The two reasons that say nothing by themselves (D619): what they mean is all in the note, so one without
  * a note is refused.
  */
 export function accessReasonNeedsNote(reason: string): boolean {
@@ -156,7 +156,7 @@ export const ACCESS_REASON_LABELS: Record<AccessReason, string> = {
 
 /**
  * What the picker calls each blocker. `other` is posted as "Access problem", which picks nothing out of a
- * list that is all access problems, so there it's "Something else" (D617).
+ * list that is all access problems, so there it's "Something else" (D619).
  */
 export const ACCESS_PROBLEM_CHOICE_LABELS: Record<AccessAlertReason, string> = {
   road_closed: ACCESS_REASON_LABELS.road_closed,

@@ -1617,7 +1617,7 @@ describe('what was found getting on, in an edit (D538)', () => {
     ).toEqual({ conditions: [] });
   });
 
-  it('a line with no condition opens as the line alone, and is changed or taken off like one (D617)', () => {
+  it('a line with no condition opens as the line alone, and is changed or taken off like one (D619)', () => {
     const post = opened({ conditions: ['other_condition'], note: 'Park on the left.' });
     const [report] = post.reports;
     expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([]);

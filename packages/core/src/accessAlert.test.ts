@@ -300,7 +300,7 @@ describe('deriveAccessAlertLifecycle, under any votes', () => {
   });
 });
 
-describe('what somebody writes in their own words (D617)', () => {
+describe('what somebody writes in their own words (D619)', () => {
   test('has a reason of its own among the conditions, with no chip', () => {
     expect(ACCESS_CONDITION_REASONS).toContain('other_condition');
     expect(ACCESS_CONDITION_CHOICES).toEqual(

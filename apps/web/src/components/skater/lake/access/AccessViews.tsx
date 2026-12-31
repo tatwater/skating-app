@@ -148,7 +148,7 @@ export function PostedLines({
  * What someone found at this launch or its lot, with the community's two answers. Confirming
  * resets its clock; two "It's open" resolve it — being wrong about a gate costs a drive either way.
  * "Walk in", "Plowed trail" and "Worth knowing" keep nobody out, so they are a plain note with answers that
- * fit (D609, D617).
+ * fit (D609, D619).
  * A moderator's pinned alert takes no votes, except its own author's "It's open".
  */
 export function AccessAlertBox({
@@ -471,7 +471,7 @@ export function DirectionsLink({
 /**
  * The quick path for an access problem: a popover from the card's corner button, to the right of
  * it (over the map). The reasons are the blocking kinds — core's `ACCESS_ALERT_REASONS`. None is picked
- * for them, so a note alone never posts "Not plowed", and *Something else* asks for the note (D617).
+ * for them, so a note alone never posts "Not plowed", and *Something else* asks for the note (D619).
  */
 export function AccessProblemPopover({
   putInName,

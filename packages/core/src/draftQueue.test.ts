@@ -876,7 +876,7 @@ describe('sheet-shaped Report drafts (A10-3)', () => {
 });
 
 describe('the condition alerts file after the Post (D197 / §7.2)', () => {
-  it('files a line written with no chip by itself, and never beside one (D617)', () => {
+  it('files a line written with no chip by itself, and never beside one (D619)', () => {
     const at = { observedAt: NOW - 60_000 };
     const written = observedSheet({ putInId: 'pi-1', accessNote: ' Park on the left. ' });
     expect(accessConditionFilings(written)).toEqual([

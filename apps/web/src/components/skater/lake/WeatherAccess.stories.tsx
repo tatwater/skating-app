@@ -340,7 +340,7 @@ export const GettingThere: Story = {
     post.mockClear();
     const quad = darkQuad(canvasElement);
     const q = within(quad);
-    // The board's open popover: a square panel, with no problem picked for them (D617).
+    // The board's open popover: a square panel, with no problem picked for them (D619).
     const dialog = await within(quad).findByRole('dialog');
     await expect(getComputedStyle(dialog).borderTopLeftRadius).toBe('0px');
     await expect(within(dialog).getByRole('button', { name: 'Post' })).toBeDisabled();

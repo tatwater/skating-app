@@ -2348,10 +2348,10 @@ With the first alone, and 5%, about one shoreline in 2,000 was still missed, whi
 fail, and core's run names the files still going (`docs/deployment-and-release.md`, *What CI runs*). A second property,
 in `hazardReshape.test.ts`, passed in 15 to 19 of its 20 seconds and failed CI four times that day; #379 fixed it.
 
-### 8.31 What you found getting on, in your own words (2026-12-31)
+### 8.33 What you found getting on, in your own words (2026-12-31)
 
 A tester wanted to say something about access that none of the choices said. On the sheet the line for the next skater
-came only with a chip, so with no chip that fit there was no line. D617 is what changed, and why.
+came only with a chip, so with no chip that fit there was no line. D619 is what changed, and why.
 
 **How it's built.** A line with no chip is filed as `other_condition`, one more `ACCESS_CONDITION_REASONS` value, so it
 runs out, is answered, moves with the report's day and is taken off in *Edit* as the others are. It's never a chip: the
