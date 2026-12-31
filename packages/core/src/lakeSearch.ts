@@ -146,7 +146,7 @@ export const OTHER_LAKES_LABEL = 'Other lakes';
 export const OTHER_INACTIVE_LAKES_LABEL = 'Other inactive lakes';
 
 /**
- * **A search's hits as its list shows them, from what was typed** (D620). The active lakes and the bays
+ * **A search's hits as its list shows them, from what was typed** (D621). The active lakes and the bays
  * lead and the dormant ones follow under their label, as {@link lakeHitsByStanding} has it, with one
  * exception: a dormant lake whose whole name was typed is never under one that isn't called that. Then
  * the lakes of that name come first, active and then dormant, and the rest after them the same way. The
@@ -214,7 +214,7 @@ const matchedTo = <T extends LakeHitListed>(hits: readonly T[], term: string): M
 };
 
 /**
- * **A search's hits, with the near ones first among those that match alike** (D620). `near` is where the
+ * **A search's hits, with the near ones first among those that match alike** (D621). `near` is where the
  * post's other lakes are: lakes looked at on one outing aren't far apart, and a common name has dozens.
  * Lakes of one standing that match what was typed as closely as each other trade places, the nearest to
  * any of them leading, and no other row moves. A guess keeps its place: how close a guess is isn't

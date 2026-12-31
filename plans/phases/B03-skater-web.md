@@ -2498,6 +2498,47 @@ that every side with water on it makes a hazard.
 **Not tried:** a report with every side of Winnipesaukee on a Convex backend. Nothing stored changes, and a report posted
 before this doesn't get its hazard.
 
+### 8.35 Many lakes in one post (2026-12-31)
+
+A tester played a scout who looks at fifteen ponds from the shore in one morning and posts a line for each. In the sheet
+that took over five hundred steps and two posts. This is what could be fixed without asking the founder; what's his is at
+the end. Decisions: D621, D622.
+
+**What was built.**
+- **The limit of ten is said before the eleventh.** From eight reports the row of lakes says how many are left. At ten,
+  the three ways to add one make room for a line: "A post holds 10 reports. The rest can go in another post." Photos that would open
+  an eleventh stay together and say so. A post that is over anyway is stopped before its photos go up.
+- **A look from the shore** is asked when they looked (D622).
+- **What each lake still needs** is on its tab from the start, as a count and never as a word that it's ready. After a
+  refused *Post* the marks turn amber, the line says how many lakes are short, and it's a button that goes to the first.
+- **The row of lakes** (`LakeTabs`) says "Report 4 of 10", fades under an arrow where more are hidden, and from three
+  lakes has *All lakes*, a menu of every one with its time and what it needs. It's one stop for Tab, with the arrow keys,
+  Home and End inside it, and Delete on a tab does what its × does. On a phone the count at the top opens the menu.
+- **A lake's exact name** comes first in a search (D621).
+- **Another lake opens at its top** at a desk, as it did on a phone.
+- **A report's card, read aloud,** says each of its warnings before its title.
+- **Small ones:** 3/8 is read back as 3/8, not 0.38; a closed *Snow* section says the depth and not "Snow" twice; the
+  lines after *Reset* go when they're no longer so, and none asks for a day already given; photos taken off are out of the
+  count that says where they went; a track dropped on the photo box is told where tracks go; a skate over midnight is
+  "Mon–Tue"; the space before "from your track", the tails of g and y on a closed section, and the map's round *i* under
+  *Add your GPS track*; and hours with no weather yet say it's looked up again after posting.
+
+**What the build found.**
+- **The search's own order was right; the list undid it.** The server ranks an exact name first whatever its standing.
+  D575 then drew the active lakes apart, above it.
+- **"Weather since this report" counts an hour that isn't since it.** An hour's sunshine is the hour *before* it, and the
+  window starts at the report's own hour, so up to an hour of sun, rain and snow from before the report is in the sum. The same window
+  feeds how fast a report's confidence fades. Left alone: moving it changes that for every report.
+- **A lot with no name can't be named.** The server sends a lot's name and not where it is, so a report can't say which
+  unnamed one was picked.
+- **The start of a shore report posted before this goes when it's edited**, since a look has none.
+
+**What it left**, on [the running list](./B04-skater-contributions.md#the-running-list): the phone app's half of the
+above, the hazard refusal's words, and the sum's first hour.
+
+**With the founder:** whether a post may hold more than ten; whether "How was it?" and "Who is it for?" stay required of
+someone who only looked; carrying answers from one lake to the next; keys to change lakes from anywhere on the page.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
