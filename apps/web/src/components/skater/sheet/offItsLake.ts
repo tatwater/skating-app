@@ -10,6 +10,7 @@ import {
   type SheetReport,
   selectedChips,
   selectedValues,
+  thicknessAnswerTyped,
   unplacedByTheApp,
   type Where,
 } from '@skating/core';
@@ -173,7 +174,8 @@ export function answersGiven(report: SheetReport): string[] {
     ],
     [
       'how thick it was',
-      readings.some(hasNumber) || Object.keys(sheet.typedThickness ?? {}).length > 0,
+      readings.some(hasNumber) ||
+        Object.values(sheet.typedThickness ?? {}).some(thicknessAnswerTyped),
     ],
     ['whether the ice held', readings.some((r) => r.supportable !== undefined)],
     ['your pole test', readings.some((r) => r.pokeCount !== undefined)],
