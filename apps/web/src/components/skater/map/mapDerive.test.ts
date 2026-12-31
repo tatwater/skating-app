@@ -445,20 +445,12 @@ describe('mergeHazards', () => {
 });
 
 describe('walkLabel', () => {
-  it('says the walk in tenths of a mile, or feet under a tenth', () => {
+  it('says the walk as the page does, or nothing with no length to say', () => {
     expect(walkLabel(483)).toBe('0.3 mi on foot');
-    expect(walkLabel(1609.344)).toBe('1.0 mi on foot');
-    expect(walkLabel(100)).toBe('330 ft on foot');
-    expect(walkLabel(1)).toBe('10 ft on foot');
+    expect(walkLabel(155)).toBe('500 ft on foot');
+    expect(walkLabel(483, 'metric')).toBe('500 m on foot');
     expect(walkLabel(undefined)).toBeUndefined();
     expect(walkLabel(0)).toBeUndefined();
-  });
-
-  it('or in meters, and tenths of a kilometer from one', () => {
-    expect(walkLabel(483, 'metric')).toBe('480 m on foot');
-    expect(walkLabel(1609.344, 'metric')).toBe('1.6 km on foot');
-    expect(walkLabel(996, 'metric')).toBe('1.0 km on foot');
-    expect(walkLabel(1, 'metric')).toBe('10 m on foot');
   });
 
   it('labels the walk lines that have a length, and leaves the rest as they were', () => {

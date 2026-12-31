@@ -322,10 +322,10 @@ describe('the lake, in metric', () => {
       ),
       'Park here, then about 1.1 km on foot, 30 m of climb.',
     );
-    // In the steps the map's own label takes.
+    // As the map's own label has it.
     said(
       describeApproach({ approachMeters: 483, approachKind: 'short_walk' } as never, 'metric'),
-      'Park here, then about 480 m on foot.',
+      'Park here, then about 500 m on foot.',
     );
   });
 

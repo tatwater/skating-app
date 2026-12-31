@@ -47,6 +47,11 @@ export const UNIT_RULES = {
   rain: { us: 2, metric: 0, metricUnderOne: 1 },
   /** Miles and kilometers. */
   distance: { us: 1, metric: 1 },
+  /**
+   * A walk, said as *about* so far: ten feet or ten meters at a time to a hundred, fifty to a thousand,
+   * then tenths of a mile or a kilometer.
+   */
+  walk: { step: 10, coarseFrom: 100, coarseStep: 50, longFrom: 1000 },
   /** How deep a lake is: whole feet, and a tenth of a meter in water under ten meters. */
   depth: { us: 0, metric: 0, metricUnderTen: 1 },
   /** Feet and meters up: an elevation, a climb. */
@@ -215,12 +220,6 @@ export const shownArea = (
   decimals: number = UNIT_RULES.area[units],
 ): number => roundTo(units === 'metric' ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm), decimals);
 
-/** A walk in metric: ten-meter steps, then tenths of a kilometer. The map and the lake page say the same one. */
-export const metricWalk = (meters: number): string =>
-  meters >= 995
-    ? `${(meters / 1000).toFixed(1)} km`
-    : `${Math.max(10, Math.round(meters / 10) * 10)} m`;
-
 /**
  * A plain number typed in a box, or `null`. A decimal comma is a point here: a phone set to a region that
  * writes one may offer no other. (A thickness box is stricter, since `3,5` there could be a range.)
@@ -296,6 +295,18 @@ export function lakeAreaWords(sqm: number, units: Units = 'us'): string {
   const n = lakeArea(sqm, units);
   const one = units === 'metric' ? 'hectare' : 'acre';
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+}
+
+/**
+ * How far a walk is, as somebody would say it: `450 ft`, `0.3 mi`, `150 m`, `1.1 km`. The map's label and
+ * the sentence on the page both say this one, and never that there is no walk.
+ */
+export function walkDistance(meters: number, units: Units = 'us'): string {
+  const { step, coarseFrom, coarseStep, longFrom } = UNIT_RULES.walk;
+  const n = units === 'metric' ? meters : metersToFeet(meters);
+  const to = n < coarseFrom ? step : coarseStep;
+  const short = Math.max(step, Math.round(n / to) * to);
+  return short >= longFrom ? formatDistance(meters, units) : `${short} ${HEIGHT_UNIT[units]}`;
 }
 
 /** The length of a shore or of a lake: `24.8 mi`, `40 km`. A tenth under a hundred, then whole. */

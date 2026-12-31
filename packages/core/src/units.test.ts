@@ -28,7 +28,6 @@ import {
   longDistance,
   metersToFeet,
   metersToMiles,
-  metricWalk,
   mmToInches,
   mphToKph,
   numberTyped,
@@ -40,6 +39,7 @@ import {
   UNITS,
   UNITS_LABELS,
   unitsOf,
+  walkDistance,
 } from './units';
 
 describe('temperature', () => {
@@ -245,15 +245,49 @@ describe('conversion round-trips (property)', () => {
   });
 });
 
-describe('a walk in metric', () => {
-  it('goes in ten-meter steps to a kilometer, then in tenths of one', () => {
-    expect([3, 483, 994, 995, 1100].map(metricWalk)).toEqual([
-      '10 m',
-      '480 m',
-      '990 m',
-      '1.0 km',
-      '1.1 km',
+describe('how far a walk is', () => {
+  it('is feet in tens, then in fifties, then tenths of a mile', () => {
+    const feet = [1, 34, 96, 121, 509, 940, 980, 1600, 5280, 6562].map((ft) => ft * 0.3048);
+    expect(feet.map((m) => walkDistance(m))).toEqual([
+      '10 ft',
+      '30 ft',
+      '100 ft',
+      '100 ft',
+      '500 ft',
+      '950 ft',
+      '0.2 mi',
+      '0.3 mi',
+      '1 mi',
+      '1.2 mi',
     ]);
+  });
+
+  it('is meters in the same steps, then tenths of a kilometer', () => {
+    expect([1, 37, 96, 155, 483, 994, 1100, 1609].map((m) => walkDistance(m, 'metric'))).toEqual([
+      '10 m',
+      '40 m',
+      '100 m',
+      '150 m',
+      '500 m',
+      '1 km',
+      '1.1 km',
+      '1.6 km',
+    ]);
+  });
+
+  it('is never nothing, and never shorter for a longer walk', () => {
+    const walk = fc.double({ min: 0.1, max: 30_000, noNaN: true });
+    const said = (m: number, units: 'us' | 'metric') => {
+      const [n, unit] = walkDistance(m, units).split(' ') as [string, string];
+      return Number(n) * ({ ft: 0.3048, m: 1, mi: 1609.344, km: 1000 }[unit] as number);
+    };
+    fc.assert(
+      fc.property(walk, walk, fc.constantFrom('us', 'metric'), (a, b, units) => {
+        const [near, far] = [said(Math.min(a, b), units), said(Math.max(a, b), units)];
+        expect(near).toBeGreaterThan(0);
+        expect(near).toBeLessThanOrEqual(far);
+      }),
+    );
   });
 });
 
