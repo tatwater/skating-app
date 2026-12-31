@@ -487,6 +487,60 @@ ${rangeKey}`,
 }
 
 /**
+ * **An index read passes over a row that can't be in it without the full check** (D617). `convex-test`
+ * has no indexes: each read tries every row of the table against each bound, taking the field's path
+ * apart and decoding the bound anew for every row, and reads each row's table out of its id again
+ * besides. That was most of the suite's time, and nearly all of a world of thousands of lakes. Here a
+ * row is passed over at once when a bound says a field equals a plain string, number or boolean and
+ * the row holds another of the same type, and an id's table is read once. Every other row goes through
+ * the full check as before, so what a read returns, and what it's charged, is the same
+ * (`harnessIndexReads.test.ts`).
+ */
+function quickIndexReads(): Plugin {
+  const SCAN = `                validateIndexRangeExpression(source, fields);
+                this._iterateDocs(tableName, (doc) => {
+                    if (source.range.every(`;
+  const TABLE = `function tableNameFromId(id) {
+    const match = `;
+  return {
+    name: 'convex-quick-index-reads',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/convex-test[\\/]dist[\\/]index\.js$/.test(id)) return null;
+      if (code.split(SCAN).length !== 2 || code.split(TABLE).length !== 2) {
+        throw new Error('convex-test changed: the quick index reads no longer apply; update them');
+      }
+      // Bounds as they're sent: a plain JSON value is itself, and anything else (an int64, a
+      // timestamp, `undefined`) is an object here, which is left to the full check.
+      return code
+        .replace(
+          SCAN,
+          `                validateIndexRangeExpression(source, fields);
+                const __plain = (v) => typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+                const __equals = source.range.filter((f) => f.type === "Eq" && !f.fieldPath.includes(".") && __plain(f.value));
+                this._iterateDocs(tableName, (doc) => {
+                    for (const { fieldPath, value } of __equals) {
+                        const held = doc[fieldPath];
+                        if (typeof held === typeof value && held !== value) return;
+                    }
+                    if (source.range.every(`,
+        )
+        .replace(
+          TABLE,
+          `const __TABLES = new Map();
+function tableNameFromId(id) {
+    let table = __TABLES.get(id);
+    if (table === undefined) __TABLES.set(id, (table = __tableNameFromId(id)));
+    return table;
+}
+function __tableNameFromId(id) {
+    const match = `,
+        );
+    },
+  };
+}
+
+/**
  * **CI runs this suite in shards** (`.github/workflows/ci.yml`: `test · Convex` is `vitest run
  * --shard=i/N --reporter=blob` on N runners, then `coverage · Convex` merges their blobs with
  * `vitest run --merge-reports --coverage`). Two things here exist for that.
@@ -537,7 +591,7 @@ class SlowestFirst extends BaseSequencer {
 }
 
 export default defineConfig({
-  plugins: [singlePaginatePerMutation(), realBackendCounts()],
+  plugins: [singlePaginatePerMutation(), realBackendCounts(), quickIndexReads()],
   test: {
     sequence: SHUFFLE ? {} : { sequencer: SlowestFirst },
     /**
