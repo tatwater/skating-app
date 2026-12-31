@@ -15,6 +15,7 @@ import { BOARD_NOW_NH } from '@/test/boardNow';
 import {
   calendarCaption,
   calendarDays,
+  chipsAt,
   dayIsLive,
   EDGE_GRACE_MS,
   earliestEndOn,
@@ -345,6 +346,27 @@ describe('startWithEnd — the start goes with the day', () => {
         },
       ),
     );
+  });
+});
+
+describe('chipsAt — now keeps time', () => {
+  const chips = [
+    { ms: BOARD_NOW, precision: 'minute' as const, pinned: true },
+    { ms: BOARD_NOW - 22 * MINUTE, precision: 'half_hour' as const, pinned: false },
+  ];
+  const later = BOARD_NOW + 9 * MINUTE + 12_345;
+
+  it('moves the one called now to this minute, and nothing else', () => {
+    expect(chipsAt(chips, BOARD_NOW + 59_999, undefined)).toEqual(chips);
+    expect(chipsAt(chips, later, undefined)).toEqual([
+      { ...chips[0], ms: BOARD_NOW + 9 * MINUTE },
+      chips[1],
+    ]);
+  });
+
+  it('leaves it the minute they gave while it is their answer, and calls it now no longer', () => {
+    expect(chipsAt(chips, later, BOARD_NOW)).toEqual([{ ...chips[0], pinned: false }, chips[1]]);
+    expect(chipsAt(chips, BOARD_NOW, BOARD_NOW)).toEqual(chips);
   });
 });
 

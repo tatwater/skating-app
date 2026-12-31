@@ -21,6 +21,7 @@ import { updateSheet } from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
 import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
@@ -32,7 +33,7 @@ import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPi
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
 import { placedSpots } from './placedSpots';
-import { ladderOnDay, offeredEndChips } from './reportCalendar';
+import { chipsAt, ladderOnDay, offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import { useArrivedAt } from './useArrivedAt';
 import { useBayBehind } from './useBayBehind';
@@ -82,7 +83,9 @@ export function InstrumentPane({
 
   const hours = useSkateWeather(body?.waterBodyId, endMs, timeZone);
   const windowHours = useSkateWindowHours(hours, endMs, startMs);
-  const [now] = useArrivedAt();
+  const [arrivedAt] = useArrivedAt();
+  // The ruler's *now* keeps time; what there is to tap on it was settled as they came to the sheet.
+  const now = Math.max(useMinuteNow(), arrivedAt);
   // The day they've said it was, before they say when: the ruler is that day's (`endDayMs`).
   const dayMs = endMs === undefined ? sheet.endDayMs : undefined;
   const sun = useMemo(() => body?.sunAt(endMs ?? dayMs ?? now) ?? null, [body, endMs, dayMs, now]);
@@ -92,18 +95,18 @@ export function InstrumentPane({
   const ladder = useMemo(() => {
     if (gps) return [];
     const row = endTimeRow({
-      openedAtMs: now,
+      openedAtMs: arrivedAt,
       nowMs: now,
       timeZone,
-      sun: body?.sunAt(now) ?? null,
+      sun: body?.sunAt(arrivedAt) ?? null,
     });
     const offered = offeredEndChips(row, mobile);
     const onDay =
       dayMs === undefined
         ? offered
         : ladderOnDay(offered, dayStartOf(dayMs, timeZone), now, timeZone);
-    return onDay.map((c) => ({ ms: c.ms, pinned: c.pinned }));
-  }, [gps, dayMs, now, timeZone, body, mobile]);
+    return chipsAt(onDay, now, endMs).map((c) => ({ ms: c.ms, pinned: c.pinned }));
+  }, [gps, dayMs, endMs, arrivedAt, now, timeZone, body, mobile]);
   const model = useMemo(() => {
     const others = ordered.flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);

@@ -18,6 +18,7 @@ import {
   type EndTimeRow,
   FRESHNESS_WINDOW_MS,
   floorToLocalHalfHour,
+  floorToMinute,
   freshnessRefusal,
   WHEN_CHIP_COUNT,
   zonedInstantOnDayOf,
@@ -41,6 +42,23 @@ export function offeredEndChips(
   const pinned = chips.filter((c) => c.pinned && coarsePointer);
   if (overTheDay !== undefined) return [...pinned, ...overTheDay];
   return [...pinned, ...chips.filter((c) => !c.pinned)].slice(0, WHEN_CHIP_COUNT);
+}
+
+/**
+ * The row at this minute. What's on offer was settled when they came to the sheet, and holds still under
+ * a finger; only the *now* in it says what time it is. While that one is the answer it's their answer
+ * and not the time: it stays the minute they gave, and stops being called *now* once it isn't.
+ */
+export function chipsAt(
+  chips: readonly EndTimeChip[],
+  nowMs: number,
+  chosenMs: number | undefined,
+): EndTimeChip[] {
+  const minute = floorToMinute(nowMs);
+  return chips.map((c) => {
+    if (!c.pinned || c.ms >= minute) return c;
+    return c.ms === chosenMs ? { ...c, pinned: false } : { ...c, ms: minute };
+  });
 }
 
 export interface CalendarDay {

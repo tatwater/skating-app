@@ -1155,6 +1155,37 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('under a finger, now keeps time while the sheet is open, and an answer given as now doesn’t', () => {
+    // On the minute, and in the dark, so nothing is guessed.
+    const from = Math.floor(NOW / 60_000) * 60_000;
+    vi.useFakeTimers({ now: from });
+    const pass = (minutes: number) => act(() => void vi.advanceTimersByTime(minutes * 60_000));
+    const row = () =>
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ }).map((b) => b.textContent);
+    coarsePointer();
+    render(<Panel sunset={from - 3 * 3_600_000} />);
+    const rest = row().slice(1);
+    pass(10);
+    expect(row()).toEqual([`${clockOf(from + 10 * 60_000)} · now`, ...rest]);
+    fireEvent.click(nowChip());
+    const given = from + 10 * 60_000;
+    expect(ends()).toEqual([given]);
+    pass(5);
+    // Still the minute they gave, in the same place, and nothing calls it now.
+    expect(ends()).toEqual([given]);
+    expect(row().slice(0, 4)).toEqual([clockOf(given), ...rest]);
+    expect(screen.getByRole('button', { name: clockOf(given) })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Pressed again it's what it says.
+    fireEvent.click(screen.getByRole('button', { name: clockOf(given) }));
+    expect(ends()).toEqual([given]);
+    // Another answer, and now is on offer again.
+    fireEvent.click(screen.getByRole('button', { name: rest[0] as string }));
+    expect(nowChip()).toHaveTextContent(`${clockOf(from + 15 * 60_000)} · now`);
+  });
+
   it('under a finger, coming back in the evening keeps the morning beside now and the guess', () => {
     coarsePointer();
     render(<Panel sunset={NOW + 3_600_000} />);
