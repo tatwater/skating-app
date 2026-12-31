@@ -52,7 +52,8 @@ export function PinChoices({
   const [looking, setLooking] = useState(false);
   const [search, setSearch] = useState('');
   const settledFor = `${resettle}|${pins.map((p) => p.id).join()}`;
-  // What the last render showed, which is what has to stay where it is in this one.
+  // What the last render showed, which is what has to stay where it is in this one. A search's finds are
+  // only over it, for as long as there are words in the box.
   const onScreen = useRef<string[]>([]);
   // Not when `near` alone changes: choosing one is what moves it.
   const [settled, setSettled] = useState(() => ({
@@ -72,8 +73,9 @@ export function PinChoices({
   // One further down that's here because it's chosen isn't among the rest.
   const rest = found.filter((p) => !shown.includes(p)).length;
   const words = WORDS[what];
+  const searching = looking && search.trim() !== '';
   useLayoutEffect(() => {
-    onScreen.current = shown.map((p) => p.id);
+    if (!searching) onScreen.current = shown.map((p) => p.id);
   });
   const phone = useSheetPhone();
   const field = useRef<HTMLInputElement>(null);
@@ -81,6 +83,10 @@ export function PinChoices({
   const aimedElsewhere = useAimedElsewhere(chips);
   /** What's on the screen stays on it, in its place, whatever is chosen or taken back, and so many more. */
   const keep = (more: number) => {
+    if (searching) {
+      setSettled({ ...settled, count: count + more });
+      return;
+    }
     const { ordered } = settlePins(settled.ordered, undefined, onScreen.current);
     setSettled({ for: settledFor, ordered, count: onScreen.current.length + more });
   };

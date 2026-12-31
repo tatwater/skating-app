@@ -65,6 +65,35 @@ it('keeps one from further down where it is when it’s taken back', () => {
   expect(names()).toEqual(before);
 });
 
+it('one chosen from a search leaves the ones there were before it', () => {
+  const { rerender } = render(choices({ n: 40 }));
+  fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+  const before = names();
+  const look = (value: string) =>
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+  look('Launch 33');
+  expect(names()).toEqual(['Launch 33']);
+  fireEvent.click(screen.getByRole('button', { name: 'Launch 33' }));
+  rerender(choices({ n: 40, chosenId: 'p33' }));
+  expect(names()).toEqual(['Launch 33']);
+  look('');
+  expect(names()).toEqual([...before, 'Launch 33']);
+  // And one that changes what's likely while there are words in the box.
+  look('Launch 2');
+  rerender(choices({ n: 40, chosenId: 'p33', resettle: 'bay' }));
+  look('');
+  expect(names().slice(0, before.length)).toEqual(before);
+});
+
+it('More in a search is more of what it found', () => {
+  render(choices({ n: 40 }));
+  fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Launch' } });
+  expect(names()).toHaveLength(18);
+  fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+  expect(names()).toHaveLength(30);
+});
+
 it('opens the search to be typed in, and a second press on More picks none of what’s there now', () => {
   const chosen: unknown[] = [];
   render(choices({ n: 40, onChoose: (id) => chosen.push(id) }));

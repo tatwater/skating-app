@@ -1,3 +1,4 @@
+import type { MultiPolygon, Polygon } from 'geojson';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
 import type { HazardShape } from './hazardGeometry';
@@ -69,14 +70,35 @@ const END_OFF = 0.02;
 const SIDES_OFF = 0.15;
 /** More corners than anybody draws by hand: from here one square end says it, since the other can be left round. */
 const DERIVED_CORNERS = 10;
+/** A band goes as far up the land as out on the ice, so about half of it is lake: this much, round a bend or in a cove. */
+const LAKE_LEAST = 0.2;
+const LAKE_MOST = 0.8;
+
+type XY = readonly [x: number, y: number];
+
+/** Twice the ground a ring goes round, whichever way it goes. */
+const twiceRound = (ring: readonly XY[]): number =>
+  Math.abs(
+    ring.reduce((sum, [ax, ay], i) => {
+      const [bx, by] = ring[(i + 1) % ring.length] as XY;
+      return sum + ax * by - bx * ay;
+    }, 0),
+  );
 
 /**
  * An area that was drawn as a stretch of shore, by its own outline: it stops square, as wide there as the band
- * is, which is one of the depths there are to pick, and it's that wide all along. `undefined` for any other area,
- * and for a stretch neither end of which could be cut square. (`shoreStretchOf` reads one back whole, but needs
- * the lake's outline to do it, which a list of hazards doesn't have.)
+ * is, which is one of the depths there are to pick, and it's that wide all along. And the shore runs down it, so
+ * what the lake left of it (`clippedFootprint`) is about half: a lead drawn out in the middle can be any shape,
+ * and is never called the shore. `undefined` for any other area, and for a stretch neither end of which could be
+ * cut square. (`shoreStretchOf` reads one back whole, but needs the lake's outline to do it, which a list of
+ * hazards doesn't have.)
  */
-export function drawnShore({ geometry }: HazardShape): DrawnShore | undefined {
+export function drawnShore(
+  { geometry }: HazardShape,
+  onLake: Polygon | MultiPolygon | undefined,
+): DrawnShore | undefined {
+  // All of it on the water, so there's no shore in it.
+  if (onLake === undefined) return undefined;
   if (geometry.type !== 'Polygon' || geometry.coordinates.length !== 1) return undefined;
   const ring = (geometry.coordinates[0] ?? []) as readonly number[][];
   const [origin] = ring;
@@ -84,20 +106,28 @@ export function drawnShore({ geometry }: HazardShape): DrawnShore | undefined {
   const M = 111_195;
   const [lng0 = 0, lat0 = 0] = origin;
   const cos = Math.cos((lat0 * Math.PI) / 180);
-  const flat = ring.map(
-    ([lng = 0, lat = 0]) => [(lng - lng0) * cos * M, (lat - lat0) * M] as const,
-  );
-  let [twice, round] = [0, 0];
+  const xy = ([lng = 0, lat = 0]: readonly number[]): XY => [
+    (lng - lng0) * cos * M,
+    (lat - lat0) * M,
+  ];
+  const flat = ring.map(xy);
+  const area = twiceRound(flat) / 2;
+  const parts = onLake.type === 'Polygon' ? [onLake.coordinates] : onLake.coordinates;
+  const lake = parts
+    .map((rings) =>
+      rings.reduce((sum, r, i) => sum + (i === 0 ? 1 : -1) * twiceRound(r.map(xy)), 0),
+    )
+    .reduce((sum, twice) => sum + twice / 2, 0);
+  if (lake < area * LAKE_LEAST || lake > area * LAKE_MOST) return undefined;
+  let round = 0;
   const sides: number[] = [];
   for (let i = 0; i + 1 < flat.length; i++) {
-    const [ax, ay] = flat[i] as readonly [number, number];
-    const [bx, by] = flat[i + 1] as readonly [number, number];
-    twice += ax * by - bx * ay;
+    const [ax, ay] = flat[i] as XY;
+    const [bx, by] = flat[i + 1] as XY;
     const side = Math.hypot(bx - ax, by - ay);
     round += side;
     sides.push(side);
   }
-  const area = Math.abs(twice) / 2;
   let best: (DrawnShore & { off: number }) | undefined;
   for (const outMeters of HAZARD_BUFFER_STEPS_M) {
     const wide = 2 * outMeters;

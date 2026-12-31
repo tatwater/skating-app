@@ -16262,7 +16262,8 @@ its author moved it, with the words for that place.
 - **`reports.movedSightings` names the drawings that have been moved off**, so the old one isn't drawn as a second hazard.
 - ***Edit* says so** to its author: "You’ve moved a hazard this put on the map. Your report says where it is now, not
   where you first put it."
-- **A hazard that's off the map says nothing of having moved.**
+- **A hazard that's off the map says nothing of having moved**, nor does one folded into somebody else's.
+- **An email to a skating group says it too**: "part of the lake", and its map draws the hazard where it is now.
 
 **Cost:** one moved before this shipped has no such entry, so its report still draws the first place as well.
 
@@ -16274,6 +16275,8 @@ its author moved it, with the words for that place.
 
 - **"A stretch of shore about 880 ft long, reaching about 80 ft out"**, or in meters, wherever a hazard's size is said.
 - **Read from the drawing's own outline**, so ones already up are said that way too, and nothing new is stored.
+- **Only where the shore runs through it**: about half of a stretch of shore is on land. A lead of that shape out on the
+  lake is an area, and nobody is sent to the shore to look for it.
 - **One too bent to read says "An area about 900 ft across"**, as before, sooner than a wrong number.
 
 **Related:** D558, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.

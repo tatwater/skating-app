@@ -554,6 +554,7 @@ async function sectionFor(
   const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(report.sightings !== undefined ? { sightings: report.sightings } : {}),
+    ...(report.movedSightings !== undefined ? { movedSightings: report.movedSightings } : {}),
     iceTypes: report.iceTypes,
     surfaceTags: report.surfaceTags,
     ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),

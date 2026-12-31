@@ -94,15 +94,21 @@ export const inReport = query({
     const answered = new Map<Id<'hazards'>, AnsweredHazard>();
     const add = async (
       { hazardId, verdict }: Pick<Doc<'hazardConfirmations'>, 'hazardId' | 'verdict'>,
-      again: boolean,
+      /** The row that holds this answer, when it still does. */
+      row?: Id<'hazardConfirmations'>,
     ) => {
       if (!own && !saysStillPresent(verdict)) return;
       const hazard = await resolveHazardSurvivor(ctx, hazardId);
       if (!isUserVisibleHazard(hazard) || answered.has(hazard._id)) return;
-      const since = again
-        ? await latestAnswer(ctx, report.authorId, new Set([hazardId, hazard._id]))
-        : undefined;
-      if (again && (since === undefined || (!own && !saysStillPresent(since.verdict)))) return;
+      // One that stands is the only one they have, unless it's on a pin that was folded into another since:
+      // they can have answered on that one too.
+      const latest =
+        row === undefined || hazard._id !== hazardId
+          ? await latestAnswer(ctx, report.authorId, new Set([hazardId, hazard._id]))
+          : undefined;
+      if (row === undefined && latest === undefined) return;
+      const since = latest?._id === row ? undefined : latest;
+      if (since !== undefined && !own && !saysStillPresent(since.verdict)) return;
       let near = landmarks.get(hazard.waterBodyId);
       if (near === undefined) {
         near = await liveLandmarksForBody(ctx, hazard.waterBodyId);
@@ -114,8 +120,8 @@ export const inReport = query({
         ...(since !== undefined ? { againAt: since.createdAt } : {}),
       });
     };
-    for (const vote of await answersIn(ctx, report)) await add(vote, false);
-    for (const answer of report.answeredAgain ?? []) await add(answer, true);
+    for (const vote of await answersIn(ctx, report)) await add(vote, vote._id);
+    for (const answer of report.answeredAgain ?? []) await add(answer);
     return [...answered.values()].sort((a, b) => a.firstReportedAt - b.firstReportedAt);
   },
 });

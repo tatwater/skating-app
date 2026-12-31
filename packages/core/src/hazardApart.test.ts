@@ -109,15 +109,25 @@ describe('tellHazardsApart', () => {
     expect(told('metric')).toBe('A stretch of shore about 270 m long, reaching about 25 m out');
     expect(told('us', 'ridge_crossing')).toBe('An area');
     // The same off the drawing itself, where that's what a list has.
-    const [east, north] = [268, 50];
-    const ring = [at(0, 0), at(east, 0), at(east, north), at(0, north), at(0, 0)];
-    const shape = {
-      geometryKind: 'polygon' as const,
-      geometry: { type: 'Polygon' as const, coordinates: [ring.map((p) => [p.lng, p.lat])] },
-    };
-    expect(tellHazardsApart([{ id: 'a', type: 'thin_ice', shape }]).get('a')?.drawn).toMatch(
+    const box = (south: number, north: number) => ({
+      type: 'Polygon' as const,
+      coordinates: [
+        [at(0, south), at(268, south), at(268, north), at(0, north), at(0, south)].map((p) => [
+          p.lng,
+          p.lat,
+        ]),
+      ],
+    });
+    const shape = { geometryKind: 'polygon' as const, geometry: box(-25, 25) };
+    const drawn = (clippedFootprint?: ReturnType<typeof box>) =>
+      tellHazardsApart([{ id: 'a', type: 'thin_ice', shape: { ...shape, clippedFootprint } }]).get(
+        'a',
+      )?.drawn;
+    expect(drawn(box(0, 25))).toMatch(
       /^A stretch of shore about 8[78]\d ft long, reaching about 80 ft out$/,
     );
+    // All of it out on the lake: a lead that shape, and no word of a shore to somebody looking for it.
+    expect(drawn()).toMatch(/^An area about \d+ ft across$/);
   });
 
   it('no two of a kind are ever called the same (property)', () => {

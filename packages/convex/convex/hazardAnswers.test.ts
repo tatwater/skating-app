@@ -12,6 +12,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -208,6 +209,31 @@ describe('inReport', () => {
       expect(await w.reader.as.query(api.hazardAnswers.inReport, { reportId })).toEqual([
         expect.objectContaining({ id: lead, verdict: 'still_there', againAt: mine?.at }),
       ]);
+    });
+
+    test('one folded into another since goes by what they say of that one', async () => {
+      for (const later of ['fully_healed', 'healing_unsafe'] as const) {
+        vi.setSystemTime(NOW);
+        const w = await world();
+        const [kept, lead] = [await w.draw(0, { seenAt: NOW - 6.5 * DAY }), await w.draw(5)];
+        const reportId = await post(w.author, w.lake, { ...PLAIN, idempotencyKey: KEY });
+        await say(w.author, lead, 'still_there', KEY);
+        expect(await foldTogether(w.t, kept, lead)).toBe(kept);
+        const read = (who: Person) => who.as.query(api.hazardAnswers.inReport, { reportId });
+        // Nothing more said, and the answer stands on the one it's part of.
+        const [stands] = await read(w.reader);
+        expect(stands).toMatchObject({ id: kept, verdict: 'still_there' });
+        expect(stands).not.toHaveProperty('againAt');
+        vi.setSystemTime(NOW_LATER);
+        await w.author.as.mutation(api.hazardConfirmations.confirm, {
+          hazardId: kept,
+          verdict: later,
+          via: 'app_open_nearby',
+        });
+        const told = [expect.objectContaining({ id: kept, againAt: NOW_LATER })];
+        expect(await read(w.author)).toEqual(told);
+        expect(await read(w.reader)).toEqual(later === 'fully_healed' ? [] : told);
+      }
     });
 
     test('nobody can leave word on somebody else’s report', async () => {

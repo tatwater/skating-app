@@ -2115,9 +2115,10 @@ crossing up. The other writes here add one short entry to a report, and don't gr
 - The sheet held a row still by its place in the page, and let go at the first scroll that wasn't its own. A phone
   scrolls by itself when a field takes the cursor. It holds the row that was pressed now, and only until the layout
   settles.
-- A stretch of shore is stored as an outline, with nothing to say which side is the shore. How long it is and how far
-  out it goes are read back from that outline. About 6 in 100 bands 25 m deep are too bent to read, and still say "An
-  area about 900 ft across".
+- A stretch of shore is stored as an outline, with nothing to say it is one. How long it is and how far out it goes are
+  read back from that, and only where about half of it is on land, as a stretch of shore's is: a lead out in the middle
+  can be drawn that shape too. On six real lakes, about 4 in 100 bands 25 m deep and 1 in 4 bands 60 m deep are too bent
+  to read, and still say "An area about 900 ft across".
 - *Remove point* gave up its place to the handle that moves the whole line. The handle gives way now, only when there's
   no other room, and comes back when the point is let go.
 

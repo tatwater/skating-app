@@ -77,24 +77,35 @@ describe('a report’s hazards', () => {
 
   test('say how much shore one follows and how far out, for one drawn as a stretch of it', async () => {
     const { lake, author, reader } = await world();
-    const [east, north] = [268 / 111_320, 50 / 111_320];
-    const corners = [
-      [0.5, 0.5],
-      [0.5 + east, 0.5],
-      [0.5 + east, 0.5 + north],
-      [0.5, 0.5 + north],
-      [0.5, 0.5],
-    ];
-    const band = pinArgs({
-      geometryKind: 'polygon',
-      geometry: { type: 'Polygon', coordinates: [corners] },
-      radiusMeters: undefined,
-    });
-    const reportId = await post(author, lake, { ...PLAIN, hazards: [band, pinArgs({}, 900)] });
-    const [stretch, spot] = await listed(reader, reportId);
+    const [east, out] = [268 / 111_320, 25 / 111_320];
+    // Its middle on the lake's south shore, or the same drawing out in the middle of it.
+    const band = (lat: number) =>
+      pinArgs({
+        geometryKind: 'polygon',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [0.5, lat - out],
+              [0.5 + east, lat - out],
+              [0.5 + east, lat + out],
+              [0.5, lat + out],
+              [0.5, lat - out],
+            ],
+          ],
+        },
+        radiusMeters: undefined,
+        bufferMeters: 0,
+      });
+    const hazards = [band(0), band(0.5), pinArgs({}, 900)];
+    const reportId = await post(author, lake, { ...PLAIN, hazards });
+    const rows = await listed(reader, reportId);
+    const south = rows.find((h) => h.coord.lat < 0.01);
+    const [stretch, ...others] = [south, ...rows.filter((h) => h !== south)];
+    expect(others).toHaveLength(2);
     expect(stretch?.shore).toEqual({ alongMeters: expect.any(Number), outMeters: 25 });
     expect(stretch?.shore?.alongMeters).toBeCloseTo(268, -1);
-    expect(spot).not.toHaveProperty('shore');
+    for (const h of others) expect(h).not.toHaveProperty('shore');
   });
 
   test('are kept from anyone who can’t read the report, and a mistyped link is none', async () => {
@@ -123,12 +134,18 @@ describe('a report’s hazards', () => {
     await t.run(async (ctx) => {
       await ctx.db.patch(hidden, { moderationStatus: 'hidden' });
       await ctx.db.patch(cleared, { status: 'archived' });
+      for (const { _id } of await ctx.db.query('hazards').collect())
+        await ctx.db.patch(_id, { movedAt: NOW, redrawnAt: NOW });
     });
+    expect((await listed(reader, reportId)).map((h) => h.movedAt)).toEqual([undefined, NOW]);
     vi.setSystemTime(NOW + 5 * DAY);
-    expect(await listed(reader, reportId)).toMatchObject([
+    const rows = await listed(reader, reportId);
+    expect(rows).toMatchObject([
       { type: 'open_water', retired: true, expired: false },
       { type: 'ridge_crossing', retired: false, expired: true },
     ]);
+    // Neither is on the map, so neither says it was moved there.
+    expect(rows.map((h) => h.movedAt ?? h.redrawnAt)).toEqual([undefined, undefined]);
   });
 
   test('one folded into someone else’s is theirs now, on the day this author saw it, once', async () => {
@@ -140,6 +157,10 @@ describe('a report’s hazards', () => {
     expect(await listed(author, reportId)).toMatchObject([
       { id: theirs, firstReportedAt: OFF_ICE, mayTakeBack: false },
     ]);
+    // Moved by whoever's it is, which on this report would read as its author.
+    await t.run((ctx) => ctx.db.patch(theirs, { movedAt: NOW, redrawnAt: NOW }));
+    const [row] = await listed(author, reportId);
+    expect([row?.movedAt, row?.redrawnAt]).toEqual([undefined, undefined]);
     // Theirs on the same list, older or newer than this one, never lends it their day.
     for (const createdAt of [NOW - DAY, NOW + DAY]) {
       const { hazardIdsCreated } = await reportOf(t, reportId);

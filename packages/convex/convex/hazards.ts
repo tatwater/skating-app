@@ -1236,11 +1236,23 @@ export async function listedHazard(
   near: Awaited<ReturnType<typeof liveLandmarksForBody>>,
   now: number,
   /** Whose sighting it's dated by, when that isn't the pin the map draws for it. */
-  seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt'> = live,
+  seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt' | 'createdByUserId'> = live,
 ): Promise<ListedHazard> {
   const placeLine = placeLineOf(live, near);
   const drawn = drawnShapeOf(live);
-  const [extentMeters, shore] = [drawnExtent(drawn), drawnShore(drawn)];
+  const [extentMeters, shore] = [
+    drawnExtent(drawn),
+    drawnShore(drawn, live.clippedFootprint as Polygon | MultiPolygon | undefined),
+  ];
+  const expired = isPassageExpired(live.type, live.lastConfirmedAt, now);
+  const noRidge = await ridgeGone(ctx, live);
+  // Off the map says nothing of having moved, and neither does one folded into somebody else's: it was
+  // theirs that was moved, and by them.
+  const told =
+    live.status === 'active' &&
+    !expired &&
+    !noRidge &&
+    live.createdByUserId === seen.createdByUserId;
   return {
     id: live._id,
     type: live.type,
@@ -1252,12 +1264,10 @@ export async function listedHazard(
     firstReportedAt: seen.firstReportedAt,
     createdAt: seen.createdAt,
     retired: live.status === 'archived',
-    expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
-    ...((await ridgeGone(ctx, live)) ? { ridgeGone: true as const } : {}),
-    ...(live.status === 'active' && live.movedAt !== undefined ? { movedAt: live.movedAt } : {}),
-    ...(live.status === 'active' && live.redrawnAt !== undefined
-      ? { redrawnAt: live.redrawnAt }
-      : {}),
+    expired,
+    ...(noRidge ? { ridgeGone: true as const } : {}),
+    ...(told && live.movedAt !== undefined ? { movedAt: live.movedAt } : {}),
+    ...(told && live.redrawnAt !== undefined ? { redrawnAt: live.redrawnAt } : {}),
   };
 }
 

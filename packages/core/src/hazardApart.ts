@@ -1,3 +1,4 @@
+import type { MultiPolygon, Polygon } from 'geojson';
 import { type DrawnShore, drawnExtent, drawnShore } from './drawnSize';
 import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
@@ -25,8 +26,8 @@ export interface HazardToTell {
   /** What it covers, or just the middle of that: where it's said to be, as the server's place line is. */
   bbox?: BBox | undefined;
   coord?: LatLng | undefined;
-  /** What was drawn, or just the kind and how big it is. */
-  shape?: HazardShape | undefined;
+  /** What was drawn, with what the lake left of it where some was on land, or just the kind and how big it is. */
+  shape?: (HazardShape & { clippedFootprint?: Polygon | MultiPolygon | undefined }) | undefined;
   geometryKind?: HazardShape['geometryKind'] | undefined;
   extentMeters?: number | undefined;
   /** For an area that was drawn as a stretch of shore. */
@@ -182,7 +183,7 @@ export function tellHazardsApart(
       : (hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape)));
     const shore = isPassageMarker(hazard.type)
       ? undefined
-      : (hazard.shore ?? (hazard.shape && drawnShore(hazard.shape)));
+      : (hazard.shore ?? (hazard.shape && drawnShore(hazard.shape, hazard.shape.clippedFootprint)));
     const label = hazardTypeLabel(hazard.type);
     told.set(hazard.id, {
       label,
