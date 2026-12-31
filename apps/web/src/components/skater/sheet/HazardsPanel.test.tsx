@@ -7,6 +7,7 @@ import {
   type SheetReport,
   sheetReducer,
   sheetSightingKey,
+  type Units,
 } from '@skating/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
@@ -40,6 +41,7 @@ vi.mock('./sheetSlots', () => ({
   ),
 }));
 
+const { UnitsProvider } = await import('@/lib/units');
 const { HazardsPanel } = await import('./HazardsPanel');
 const { ConsoleModeProvider, useConsoleMode } = await import('./ConsoleMode');
 const { forgetOfferedHazards } = await import('./useOfferedHazards');
@@ -86,6 +88,8 @@ function renderPanel(
     hazardIds?: string[];
     passedVerdicts?: SheetReport['sheet']['scalars']['passedVerdicts'];
     pre?: SheetAction[];
+    activityId?: string;
+    units?: Units;
   } = {},
 ) {
   let latest: SheetReport | undefined;
@@ -115,6 +119,7 @@ function renderPanel(
         keptPhotoIds: [],
         bundleCandidateIds: [],
         unbundledHazardIds: [],
+        ...(opts.activityId !== undefined ? { activityId: opts.activityId } : {}),
       };
     });
     latest = report;
@@ -135,10 +140,12 @@ function renderPanel(
     );
   }
   render(
-    <ConsoleModeProvider instrument={opts.instrument ?? true}>
-      <Wrapper />
-      <ModeProbe />
-    </ConsoleModeProvider>,
+    <UnitsProvider units={opts.units ?? 'us'}>
+      <ConsoleModeProvider instrument={opts.instrument ?? true}>
+        <Wrapper />
+        <ModeProbe />
+      </ConsoleModeProvider>
+    </UnitsProvider>,
   );
   return {
     verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {},
@@ -626,6 +633,35 @@ describe('HazardsPanel', () => {
       clientY: 500,
     });
     expect(p.verdicts()).toEqual({ south: 'still_there' });
+  });
+
+  it.each([
+    ['us', '60 ft off'],
+    ['metric', '20 m off'],
+  ] as const)('says how far off their track one was in their own units (%s)', (units, off) => {
+    // Eighteen meters from the edge of a five-meter spot.
+    const lng = -72.15 + 23 / (111_320 * Math.cos((43.901 * Math.PI) / 180));
+    fakes.queries.set('gpsActivities:listMine', [
+      {
+        activityId: 'a1',
+        startTime: NOW,
+        path: {
+          type: 'LineString',
+          coordinates: [
+            [lng, 43.9],
+            [lng, 43.901],
+            [lng, 43.902],
+          ],
+        },
+      },
+    ]);
+    const spot = hazard('h1', 'thin_ice', 43.901);
+    renderPanel(bodyWith([{ ...spot, shape: { ...spot.shape, radiusMeters: 5 } }]), {
+      activityId: 'a1',
+      units,
+    });
+    expect(screen.getByText('You skated past these')).toBeVisible();
+    expect(screen.getByRole('group')).toHaveTextContent(off);
   });
 
   it('lights the answer a sighting in this report gave, and theirs over it', () => {
