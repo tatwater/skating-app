@@ -2214,6 +2214,25 @@ the real MapLibre its WebGL2 in the real sheets, and fails without the boundary.
 **What it left.** What crashed the tester's graphics process isn't known, and it may have been our map. A map that loses
 its graphics after it has started is a different path, and this doesn't change it.
 
+### 8.30 A long stretch of shore, opened again (2026-12-31)
+
+CI's *everything else* job went 20 to 76 minutes six times in a day and was cancelled as hung. It wasn't: a property in
+`shoreStretch.test.ts` had found a real failure and was hunting for a smaller one, without a word, at ten seconds a try.
+
+**What it found.** A stretch marked most of the way round a lake sometimes opened as an area, with none of its two ends
+to drag: 7 of 2,400 random shorelines, on the first opening or after a few changes. Such a band is kept simpler than the
+shore to fit 500 corners. Two causes:
+- It's made simpler from the end it starts at, and the other way about it can keep other corners. Reading it back drew
+  it one way only. Now both, and the ends come back in the order that draws the same band.
+- A cut end counted as square within 2% of its width, and one a few degrees off is 2.3%. Now 5%.
+
+None of 4,400 (those and 2,100 more) is missed now. Nothing stored changes, and one drawn before this is read back too.
+
+**So that it isn't silent again:** a time limit on every job, core's properties stop shrinking 30 seconds after they
+fail, and core's run names the files still going (`docs/deployment-and-release.md`, *What CI runs*). A second property,
+in `hazardReshape.test.ts`, passed in 15 to 19 of its 20 seconds and failed CI four times that day; it drew the same 56
+bands over and over, and now draws each once.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

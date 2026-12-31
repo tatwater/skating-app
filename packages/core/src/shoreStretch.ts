@@ -40,6 +40,11 @@ const INSIDE_LEAST = 2;
 const RUNS_TRIED = 6;
 /** Pairs of ends drawn again to see if the same band comes out, which is the slow way to ask. */
 const DRAWN_AGAIN = 6;
+/**
+ * How far a square end may be from its band's own width. An end is cut square to the shore as it is, and a
+ * long band follows a simpler one, so the cut can be a few degrees off and that much longer.
+ */
+const SQUARE_SHARE = 0.05;
 
 const crossOf = (ax: number, ay: number, bx: number, by: number) => ax * by - ay * bx;
 
@@ -286,14 +291,21 @@ export function shoreStretchOf(
   }
 
   // A long stretch of a detailed shore is kept simpler than the shore is, so it's a way off it in places.
-  // Drawn again from the same two ends it comes out the same, which nothing else would.
-  return (
-    again.slice(0, DRAWN_AGAIN).find((stretch) => isDrawnFrom(body, stretch, band, xy)) ?? null
-  );
+  // Drawn again from the same two ends it comes out the same, which nothing else would. From the same one
+  // first, too: a shore is made simpler from the end it starts at, and the other way about it can keep other
+  // corners. Nothing says which was marked first, so both are drawn.
+  for (const stretch of again.slice(0, DRAWN_AGAIN)) {
+    const [one, other] = stretch.ends;
+    for (const ends of [[one, other] as const, [other, one] as const]) {
+      const drawn: ShoreStretch = { ...stretch, ends: [...ends] };
+      if (isDrawnFrom(body, drawn, band, xy)) return drawn;
+    }
+  }
+  return null;
 }
 
 const isSquare = ({ squareAt }: Crossing, halfWidth: number): boolean =>
-  squareAt !== null && Math.abs(squareAt - halfWidth) <= halfWidth * 0.02;
+  squareAt !== null && Math.abs(squareAt - halfWidth) <= halfWidth * SQUARE_SHARE;
 
 function isDrawnFrom(
   body: Polygon | MultiPolygon,

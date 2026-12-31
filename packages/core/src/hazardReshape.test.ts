@@ -396,13 +396,19 @@ describe('two drawings', () => {
       type: 'Polygon' as const,
       coordinates: [[pos(0, 0), pos(900, 0), pos(900, 900), pos(400, 780), pos(0, 900), pos(0, 0)]],
     };
+    // Each depth is drawn once: there are 56, and drawing one is most of what this costs.
+    const drawnAt = new Map<number, HazardShape | null>();
     const stretch = (halfWidthMeters: number): HazardShape | null => {
+      const already = drawnAt.get(halfWidthMeters);
+      if (already !== undefined) return already;
       const band = deriveShoreBand(lake, at(700, 0), at(300, 810), { halfWidthMeters });
-      return band.ok
+      const shape = band.ok
         ? area([
             [...band.band.vertices, band.band.vertices[0] as LatLng].map((p) => [p.lng, p.lat]),
           ])
         : null;
+      drawnAt.set(halfWidthMeters, shape);
+      return shape;
     };
     const depth = fc.integer({ min: 5, max: 60 });
     fc.assert(

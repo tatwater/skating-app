@@ -98,6 +98,46 @@ describe('a stretch of shore read back from its drawing', () => {
     );
   });
 
+  // Long ones, kept simpler than the shore to fit: each was found by the property above, or the one below.
+  it.each([
+    [
+      'the ends come off the shore the other way about, and the band from there keeps other corners',
+      {
+        corners: 521,
+        radius: 836,
+        rough: 0.09987497220375913,
+        first: 0,
+        last: 3,
+        halfWidthMeters: 2,
+      },
+    ],
+    [
+      'an end is cut a few degrees off square to its band',
+      {
+        corners: 813,
+        radius: 390,
+        rough: 0.09941371679649094,
+        first: 219,
+        last: 211,
+        halfWidthMeters: 2,
+      },
+    ],
+    [
+      'it’s twice as wide',
+      { corners: 1351, radius: 3512, rough: 0.1, first: 469, last: 536, halfWidthMeters: 4 },
+    ],
+  ] as const)('nearly all the way round a lake, when %s', (_, long) => {
+    const how = { ...long, seed: 0, along: 0, theOtherWay: true };
+    const { body, ends, band } = drawn(how);
+    const read = shoreStretchOf(body, band?.vertices ?? []);
+    expect(read).toMatchObject({ halfWidthMeters: how.halfWidthMeters, theOtherWay: true });
+    expect(endsApart(read?.ends ?? [], ends)).toBeLessThan(0.5);
+    // And from the ends in the order they're given, it's the same band to the corner.
+    const [a, b] = (read as ShoreStretch).ends;
+    const again = deriveShoreBand(body, a, b, how);
+    expect(again.ok && again.band.vertices.length).toBe(band?.vertices.length);
+  });
+
   it('is still one after any number of changes, and one that changes nothing moves nothing', {
     timeout: 120_000,
   }, () => {

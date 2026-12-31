@@ -19,6 +19,9 @@
  * guards alone, so every heavy job also honors the lane's skip, the guards-only job runs only in the
  * lane, and `CI`'s rule is `docs-lane.mjs gather` (the lane's own checks are `docsLane.test.ts`).
  *
+ * And every job has a time limit (2026-12-31), since a test that never lets go of its thread can't be
+ * stopped by Vitest's.
+ *
  * A lint over the workflow's text, not a run of GitHub Actions: the expressions are evaluated here
  * as GitHub would for the few operators they use.
  */
@@ -37,6 +40,7 @@ type Job = {
   needs?: string | string[];
   if?: string;
   'continue-on-error'?: unknown;
+  'timeout-minutes'?: unknown;
   strategy?: { matrix?: Record<string, unknown> };
   steps?: {
     name?: string;
@@ -91,6 +95,16 @@ test('the nightly and a manual run are never cancelled, and never share a push�
     expect(at(event).group, event).not.toBe(at('push').group);
   }
   expect(at('schedule').group).not.toBe(at('workflow_dispatch').group);
+});
+
+test('every job has a time limit, so a stuck one can’t run for GitHub’s six hours', () => {
+  for (const [id, job] of Object.entries(JOBS)) {
+    const minutes = job['timeout-minutes'];
+    expect(Number.isInteger(minutes), `${id} has timeout-minutes`).toBe(true);
+    // The slowest passes in under ten: one that needs more than this wants splitting, not more time.
+    expect(minutes, id).toBeGreaterThanOrEqual(5);
+    expect(minutes, id).toBeLessThanOrEqual(20);
+  }
 });
 
 /** Each job's block of text under `jobs:`, by its id. */
