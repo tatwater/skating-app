@@ -162,6 +162,7 @@ export const OnAPhone: StoryObj = {
     await expect(chosen.getBoundingClientRect().left).toBe(was.left);
     await expect(launches()).toEqual(before);
     more.click();
+    await expect(await c.findByRole('searchbox')).toHaveFocus();
     await expect(await c.findByRole('searchbox')).toBeVisible();
   },
 };

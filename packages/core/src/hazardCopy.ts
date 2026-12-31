@@ -224,6 +224,19 @@ export const healingBadge = (type: HazardType): string =>
 export const healingTag = (type: HazardType): string =>
   isPassageMarker(type) ? 'Dicey' : 'Healing';
 
+/** The state a hazard wears beside its name on any list of them, in the words of its page. */
+export function hazardTags(h: {
+  type: HazardType;
+  healingState?: 'none' | 'healing_unsafe' | 'disputed' | undefined;
+  provisional?: boolean | undefined;
+}): string[] {
+  const tags: string[] = [];
+  if (h.healingState === 'disputed') tags.push('Disputed');
+  if (h.healingState === 'healing_unsafe') tags.push(healingTag(h.type));
+  if (h.provisional) tags.push('Unconfirmed');
+  return tags;
+}
+
 /**
  * The report sheet's short answers about a hazard somebody else marked, as its chips say them. A crossing's
  * are its own, for the reason `verdictLabel`'s are.
@@ -268,14 +281,49 @@ export function reportAnswerWords(
   }
 }
 
+/**
+ * In place of what a report said of a hazard, once the skater who wrote it has answered about that hazard
+ * again somewhere else: theirs is the one answer a hazard has, so the report's no longer stands and isn't
+ * told as if it did (D614). Nothing of what the later one was.
+ */
+export function answeredAgainWords(day: string, { own }: { own: boolean }): string {
+  return own
+    ? `You answered about this one again ${onDay(day)}, and that answer is the one that stands`
+    : `They answered about this one again ${onDay(day)}`;
+}
+
+const onDay = (day: string) => (day === 'today' || day === 'yesterday' ? day : `on ${day}`);
+
 /** The answer a skater gave about a hazard before this report, in the list that asks again. */
 export function earlierAnswerLine(verdict: HazardVerdict, type: HazardType, day: string): string {
-  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
-  return `You answered “${verdictLabel(verdict, type)}” ${on}.`;
+  return `You answered “${verdictLabel(verdict, type)}” ${onDay(day)}.`;
+}
+
+/**
+ * Under an answer given in the report sheet's list: that it's given, where it goes, and how to take it back.
+ * One press gives an answer about somebody else's hazard, so one has to undo it, and a row says it has one.
+ */
+export function givenAnswerNote(
+  verdict: HazardVerdict | PassedVerdict,
+  /** `posted`: it's what the report being edited says already, which can be changed and not unsaid. */
+  { editing, posted }: { editing: boolean; posted: boolean },
+): string {
+  if (editing && posted) return 'Your report says this. Choose another to change it.';
+  const undo = 'Press it again to take it back.';
+  if (verdict === 'didnt_look') return `Nothing goes in about this one. ${undo}`;
+  return `Goes in ${editing ? 'when you save' : 'with your report'}. ${undo}`;
 }
 
 /** Why a hazard stays up though the skater who posted it would take it back. */
-export const STAYS_UP = ['confirmed', 'crossed', 'joined', 'feature', 'unknown'] as const;
+export const STAYS_UP = [
+  'confirmed',
+  'crossed',
+  'crossing_answered',
+  'crowded',
+  'joined',
+  'feature',
+  'unknown',
+] as const;
 export type StaysUp = (typeof STAYS_UP)[number];
 
 /** The answers that keep a hazard up: whoever gave one says there's still something there to warn about. */
@@ -292,7 +340,7 @@ export const holdingAnswers = (type: HazardType): readonly HoldingAnswer[] =>
  */
 export function staysUpLine(
   why: StaysUp,
-  { type, said }: { type: HazardType; said?: HoldingAnswer | undefined },
+  { type, said }: { type: HazardType; said?: HazardVerdict | undefined },
 ): string {
   switch (why) {
     case 'confirmed':
@@ -308,6 +356,13 @@ export function staysUpLine(
         : 'Another skater has answered on this one, so it stays on the map.';
     case 'crossed':
       return 'Another skater marked where they got across it, so it stays on the map.';
+    case 'crossing_answered':
+      // Never as an answer on the ridge, which nobody else has said anything of.
+      return said === undefined
+        ? 'Another skater has answered on the crossing you marked on this one, so it stays on the map.'
+        : `Another skater answered “${verdictLabel(said, 'ridge_crossing')}” on the crossing you marked on this one, so it stays on the map.`;
+    case 'crowded':
+      return 'You marked more crossings on this one than can be checked at once, so it stays on the map.';
     case 'joined':
       return 'It’s one with other marks of the same spot now, so it stays on the map.';
     case 'feature':

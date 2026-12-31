@@ -173,6 +173,9 @@ export function ReportPanelView({
                     <span className="text-assist text-fg1 [text-wrap:pretty]">{hazard.said}</span>
                   )}
                   <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.detail}</span>
+                  {hazard.moved !== undefined && (
+                    <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.moved}</span>
+                  )}
                 </li>
               ))}
             </ul>

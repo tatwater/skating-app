@@ -600,6 +600,50 @@ export const TheFrameStaysPut: Story = {
   },
 };
 
+/** *Where was it still open?* opened from a chip at the foot of what can be seen: all of it comes up. */
+function OpensAWhere() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="h-svh overflow-y-auto">
+      <div className="h-[85svh]" />
+      <button type="button" data-slot="the-chip" className="h-10" onClick={() => setOpen(true)}>
+        Still open
+      </button>
+      <WhereCards
+        cards={[
+          {
+            id: 'open',
+            label: 'Still open',
+            question: 'Where was it still open?',
+            where: undefined,
+            onChange: fn(),
+          },
+        ]}
+        body={LAKE}
+        open={open}
+        onClose={() => setOpen(false)}
+        activeId={null}
+        onActivate={fn()}
+      />
+      <div className="h-[50svh]" />
+    </div>
+  );
+}
+export const AWhereOpensInView: Story = {
+  render: () => <OpensAWhere />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await userEvent.click(slot('the-chip'));
+    const done = await waitFor(() => attr('sheet-question-done'));
+    const box = done.closest<HTMLElement>('.border-acc') as HTMLElement;
+    await expect(box.getBoundingClientRect().height).toBeLessThan(window.innerHeight / 2);
+    await waitFor(() =>
+      expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight + 1),
+    );
+    await expect(slot('the-chip').getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+  },
+};
+
 const KEPT: Tile = {
   photo: { id: 'ph', fullUri: '', thumbUri: '', placeOnMap: false },
   reportId: 'r0',

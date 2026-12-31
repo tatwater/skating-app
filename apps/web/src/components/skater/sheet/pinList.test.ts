@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { pinNames, pinsFrom, pinsNamed, pinsShown } from './pinList';
+import { PIN_HANDFUL, pinNames, pinsFrom, pinsNamed, pinsShown, settlePins } from './pinList';
 import { pinWords } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
@@ -51,6 +51,19 @@ describe('pinNames', () => {
     expect(names.get('wolfe')).toBe('State lot');
     for (const pin of PINS) expect(names.get(pin.id)).toBe(pinWords(pin, PINS, LAKE));
   });
+});
+
+it('never calls a launch near the place it’s named after, and still tells it from its namesakes', () => {
+  const pins = [
+    lot('beach', 43.7, 'Doe Point'),
+    lot('other', 43.42, 'Doe Point'),
+    lot('third', 43.6, 'Doe Point'),
+  ];
+  const said = pinNames(pins, LAKE);
+  expect(said.get('beach')).toBe('Doe Point');
+  expect(said.get('third')).toBe('Doe Point · near Wolfeboro');
+  expect([...said.values()].join()).not.toMatch(/Doe Point · near Doe Point/);
+  for (const each of pins) expect(said.get(each.id)).toBe(pinWords(each, pins, LAKE));
 });
 
 describe('pinsNamed', () => {
@@ -106,5 +119,35 @@ describe('pinsFrom', () => {
       'doe-2',
     ]);
     expect(pinsFrom(PINS, undefined)).toEqual(PINS);
+  });
+});
+
+describe('settlePins', () => {
+  const place = fc.record({
+    lat: fc.double({ min: 43, max: 44, noNaN: true }),
+    lng: fc.constant(-71),
+  });
+  it('never moves or drops one that’s on the screen, wherever they say they were next (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.record({ id: fc.string({ minLength: 1 }), coord: place }), {
+          selector: (p) => p.id,
+          minLength: 1,
+          maxLength: 40,
+        }),
+        fc.array(fc.option(place, { nil: undefined }), { minLength: 1, maxLength: 6 }),
+        (pins, nears) => {
+          let shown: string[] = [];
+          for (const near of nears) {
+            const { ordered, count } = settlePins(pins, near, shown);
+            const now = ordered.slice(0, count).map((p) => p.id);
+            expect(now.slice(0, shown.length)).toEqual(shown);
+            for (const p of pinsFrom(pins, near).slice(0, PIN_HANDFUL)) expect(now).toContain(p.id);
+            expect(new Set(ordered.map((p) => p.id)).size).toBe(pins.length);
+            shown = now;
+          }
+        },
+      ),
+    );
   });
 });

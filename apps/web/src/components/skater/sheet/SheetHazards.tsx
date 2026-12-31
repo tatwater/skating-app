@@ -123,6 +123,7 @@ export function SheetHazardsView({
   const units = useUnits();
   if (hazards.length === 0) return null;
   const lines = reportHazardLines(hazards, now, {
+    own: true,
     place: place ?? undefined,
     units,
     ...(lake !== undefined ? { lake } : {}),
@@ -146,6 +147,9 @@ export function SheetHazardsView({
               <span className="flex min-w-0 flex-col gap-(--space-1)">
                 <span className="font-medium text-fg text-row">{line.label}</span>
                 <span className="text-assist text-fg2 [text-wrap:pretty]">{line.detail}</span>
+                {line.moved !== undefined ? (
+                  <span className="text-assist text-fg2 [text-wrap:pretty]">{line.moved}</span>
+                ) : null}
               </span>
               <span className="flex flex-wrap items-center gap-(--space-2) empty:hidden">
                 {onTheMap(hazard, now) ? (

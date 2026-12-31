@@ -6,6 +6,7 @@ import {
   type SheetReport,
   selectedValues,
   sheetReducer,
+  sheetSightingKey,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
@@ -26,6 +27,7 @@ const h = vi.hoisted(() => ({
   onMap: null as null | ((map: unknown) => void),
 }));
 vi.mock('convex/react', () => ({
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQuery: (ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : h.queries.get(getFunctionName(ref as never)),
 }));
@@ -36,7 +38,6 @@ vi.mock('./InstrumentMap', () => ({
     onPick,
     onMap,
     input,
-    keyDim,
     children,
   }: {
     label: string;
@@ -49,7 +50,6 @@ vi.mock('./InstrumentMap', () => ({
       spots?: { said: string }[];
       chosen?: { lat: number; lng: number }[];
     };
-    keyDim?: boolean;
     children?: ReactNode;
   }) => {
     h.pick = onPick;
@@ -57,7 +57,6 @@ vi.mock('./InstrumentMap', () => ({
     return (
       <section
         aria-label={label}
-        data-key-dim={keyDim ? '' : undefined}
         data-healing={input.hazards.filter((x) => x.tone === 'healing').length}
         data-hazards={input.hazards.length}
         data-track={input.track?.length ?? 0}
@@ -167,7 +166,7 @@ beforeEach(() => {
 });
 
 describe('InstrumentPane (5.1)', () => {
-  it('names the lake and draws it with its hazards, the key at full strength', () => {
+  it('names the lake and draws it with its hazards', () => {
     renderPane();
     // The Report's own name for its lake leads; the body's is the fallback.
     expect(screen.getByRole('heading', { name: 'Morey' })).toBeInTheDocument();
@@ -175,7 +174,6 @@ describe('InstrumentPane (5.1)', () => {
     expect(map).toHaveAttribute('data-hazards', '1');
     // A healing hazard keeps its tone on the way to the marks.
     expect(map).toHaveAttribute('data-healing', '1');
-    expect(map).not.toHaveAttribute('data-key-dim');
   });
 
   it('says where the lake is under its name, out of the way while the map asks something', () => {
@@ -360,8 +358,6 @@ describe('InstrumentPane (5.1)', () => {
     const map = screen.getByRole('region', { name: /with your put-in/ });
     // They may be about to mark one that's up already.
     expect(map).toHaveAttribute('data-hazards', '1');
-    // The key steps back with the rest of the pane.
-    expect(map).toHaveAttribute('data-key-dim');
     act(() => h.pick?.({ lat: 43.65, lng: -72.15 }));
     expect(onChange).toHaveBeenCalledTimes(1);
     // A sub-mode is left by a click, never Esc.
@@ -399,7 +395,63 @@ describe('InstrumentPane (5.1)', () => {
       'Black ice; Rough; Still open; 3″; Didn’t hold; Thickness',
     );
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
-    expect(map).not.toHaveAttribute('data-spots');
+    expect(map.dataset.spots ?? '').toBe('');
+  });
+
+  it('leaves the places given already on the map while another is asked for, but not the one being moved', () => {
+    const at = (lat: number) => ({ point: { coord: { lat, lng: -72.15 }, radiusMeters: 75 } });
+    const post = openSheet();
+    const [report] = post.reports;
+    if (!report) throw new Error('a report');
+    const sheet = [at(43.65), at(43.64)].reduce(
+      (state, where, i) =>
+        sheetReducer(state, {
+          type: 'select',
+          field: 'sightings',
+          key: `open${i}`,
+          value: { type: 'open', where },
+        }),
+      report.sheet,
+    );
+    setSheet({ ...post, reports: [{ ...report, sheet }] });
+    renderPane();
+    const spots = () => screen.getByRole('region', { name: /with your put-in/ }).dataset.spots;
+    const ask = (where: ReturnType<typeof at> | undefined) =>
+      act(() => mode.set({ kind: 'where', label: 'Still open', where, onChange: vi.fn() }));
+    ask(undefined);
+    expect(spots()).toBe('Still open; Still open');
+    ask(at(43.64));
+    expect(spots()).toBe('Still open');
+  });
+
+  it('puts nothing where a sighting was once its hazard has been moved from there', () => {
+    const sighting = {
+      type: 'open',
+      where: { point: { coord: { lat: 43.65, lng: -72.15 }, radiusMeters: 75 } },
+    } as const;
+    const post = openSheet();
+    const [report] = post.reports;
+    if (!report) throw new Error('a report');
+    const sheet = sheetReducer(report.sheet, {
+      type: 'select',
+      field: 'sightings',
+      key: 'open',
+      value: sighting,
+    });
+    h.queries.set('reports:get', { movedSightings: [sheetSightingKey(sighting)] });
+    // Only of the report being edited: a new one's answers are where they were put.
+    setSheet({ ...post, reports: [{ ...report, sheet }] });
+    const view = renderPane();
+    const spots = () => screen.getByRole('region', { name: /with your put-in/ }).dataset.spots;
+    expect(spots()).toBe('Still open');
+    view.unmount();
+    setSheet({
+      ...post,
+      mode: { kind: 'edit', reportId: 'r1' } as never,
+      reports: [{ ...report, sheet }],
+    });
+    renderPane();
+    expect(spots()).toBe('');
   });
 
   it('hands the overlay the pin a chip is pointing at, mode or no mode', () => {

@@ -20,6 +20,7 @@ import {
   trackMiles,
 } from './groupShare';
 import { possessive } from './profile';
+import { sightingKey } from './sightingHazards';
 
 describe('the window and the day', () => {
   test('a share waits ten minutes', () => {
@@ -347,6 +348,22 @@ describe('where each chip was seen', () => {
     );
     expect(facts).toEqual([
       { label: 'Ice types', value: 'Black ice, north end of Malletts Bay; Snow ice' },
+    ]);
+  });
+
+  test('one whose hazard its author has moved doesn’t say where it was first', () => {
+    const south = { type: 'open' as const, where: { sector: 'S' as const } };
+    const north = { type: 'skim' as const, where: { sector: 'N' as const } };
+    const facts = (movedSightings?: string[]) =>
+      groupShareFacts({
+        sightings: [south, north],
+        ...(movedSightings !== undefined ? { movedSightings } : {}),
+      });
+    expect(facts()).toEqual([
+      { label: 'Saw', value: 'Still open, south end; Skim ice, north end' },
+    ]);
+    expect(facts([sightingKey(south)])).toEqual([
+      { label: 'Saw', value: 'Still open, part of the lake; Skim ice, north end' },
     ]);
   });
 

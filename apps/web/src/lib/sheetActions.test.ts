@@ -682,8 +682,43 @@ describe('postSheetOnWeb — a failure inside the server (B07)', () => {
       const outcome = await sending;
       expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
       expect(creates).toBe(3);
-      // Filed once, not again on the landing.
-      expect(find('hazardConfirmations:confirm')).toHaveLength(1);
+      // The same again once there's a Report to have it: one row to a skater, so it counts once.
+      const [first, landed, ...more] = find('hazardConfirmations:confirm');
+      expect(landed?.args).toEqual(first?.args);
+      expect(more).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['one that got through at first and not again isn’t lost', 1, undefined],
+    ['one that never got through is', 0, ANSWERS_LOST_WORDS],
+  ])('of the answers sent twice, %s', async (_, taken, notice) => {
+    vi.useFakeTimers();
+    try {
+      let [creates, votes] = [0, 0];
+      const { client } = recorder({
+        'posts:create': () => {
+          creates++;
+          if (creates < 2) throw serverError();
+          return { postId: 'post-1', reportIds: ['rep-1'] };
+        },
+        'hazardConfirmations:confirm': () => {
+          votes++;
+          if (votes > taken) throw new Error('Hazard not found');
+          return null;
+        },
+      });
+      const sending = postSheetOnWeb(client, ticked(), NOW);
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(await sending).toEqual({
+        kind: 'posted',
+        postId: 'post-1',
+        reportId: 'rep-1',
+        ...(notice !== undefined ? { notice } : {}),
+      });
+      expect(votes).toBe(2);
     } finally {
       vi.useRealTimers();
     }

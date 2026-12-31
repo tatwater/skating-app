@@ -243,6 +243,8 @@ export function MapMarksLayer({
   // A mark can be under the pointer, or focused, while the map moves: a drag or a wheel that began on
   // it is the map's. Its plate comes off for that, and is put back on it where the map stops.
   const lifted = useRef<Plate | null>(null);
+  /** A press took the map in closer from a mark: its plate stays away till something is pointed at again. */
+  const wentIn = useRef(false);
   useEffect(() => {
     if (hover === null || hover.held !== undefined) return;
     const lift = () => {
@@ -282,6 +284,7 @@ export function MapMarksLayer({
   ) => {
     const at = centers.current.get(key);
     lifted.current = null;
+    wentIn.current = false;
     if (at) setHover({ key, x: at.x, y: at.y, title, body, ...more });
   };
   /** The pointer or the focus has left the mark: its plate goes, whether it's up or waiting. */
@@ -347,6 +350,11 @@ export function MapMarksLayer({
       else pressOpened(event, where);
       if (crowd) {
         const at = where() ?? { x: event.clientX, y: event.clientY };
+        // What it said was of the map it's leaving. The mark keeps the focus, so nothing else would put it away.
+        if (goesIn(crowd)) {
+          hidePlate();
+          wentIn.current = true;
+        }
         onChooseHazard(crowd.ids, at, crowd.spread);
         return;
       }
@@ -441,9 +449,14 @@ export function MapMarksLayer({
 
   // A mark that has gone in with others hands on the focus it had, or the map's keys would stop there.
   useLayoutEffect(() => {
+    const away = wentIn.current;
     for (const [id, own] of within)
       if (markNodes.current.get(hazardKey(id)) === document.activeElement)
         markNodes.current.get(hazardKey(own))?.focus({ preventScroll: true });
+    if (!away) return;
+    lifted.current = null;
+    setHover(null);
+    wentIn.current = true;
   }, [within]);
 
   // Measure after every render that changed the set, then lay out; and again once the fonts land

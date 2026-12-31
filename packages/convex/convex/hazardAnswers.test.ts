@@ -12,6 +12,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -119,6 +120,135 @@ describe('inReport', () => {
     await say(author, lead, 'still_there', reportId);
     expect(await t.query(api.hazardAnswers.inReport, { reportId })).toEqual([]);
     expect(await author.as.query(api.hazardAnswers.inReport, { reportId: 'nonsense' })).toEqual([]);
+  });
+
+  describe('answered about again since, somewhere else', () => {
+    const NOW_LATER = NOW + 2 * DAY;
+    const again = async (
+      first: Parameters<typeof say>[2],
+      second: Parameters<typeof say>[2],
+      name?: (id: Id<'reports'>) => string,
+    ) => {
+      vi.setSystemTime(NOW);
+      const w = await world();
+      const lead = await w.draw(0);
+      const reportId = await post(w.author, w.lake, { ...PLAIN, idempotencyKey: KEY });
+      await say(w.author, lead, first, name?.(reportId) ?? KEY);
+      vi.setSystemTime(NOW_LATER);
+      await w.author.as.mutation(api.hazardConfirmations.confirm, {
+        hazardId: lead,
+        verdict: second,
+        via: 'app_open_nearby',
+      });
+      const read = (who: Person) => who.as.query(api.hazardAnswers.inReport, { reportId });
+      return { ...w, lead, reportId, read };
+    };
+
+    test.each([
+      ['its key', undefined],
+      ['its id', (id: Id<'reports'>) => id],
+    ] as const)(
+      'the report still lists the hazard, and when that was (sent by %s)',
+      async (_, name) => {
+        const w = await again('still_there', 'healing_unsafe', name);
+        for (const who of [w.author, w.reader])
+          expect(await w.read(who)).toEqual([
+            expect.objectContaining({ id: w.lead, verdict: 'still_there', againAt: NOW_LATER }),
+          ]);
+        // The hazard itself has the one answer, the later.
+        const mine = await w.author.as.query(api.hazardAnswers.mine, { hazardIds: [w.lead] });
+        expect(mine).toEqual([{ hazardId: w.lead, verdict: 'healing_unsafe', at: NOW_LATER }]);
+      },
+    );
+
+    test('nobody else is told of it when either answer says it’s gone', async () => {
+      for (const [first, second] of [
+        ['still_there', 'fully_healed'],
+        ['fully_healed', 'still_there'],
+        ['never_existed', 'never_existed'],
+      ] as const) {
+        const w = await again(first, second);
+        expect(await w.read(w.reader)).toEqual([]);
+        expect(await w.read(w.author)).toEqual([
+          expect.objectContaining({ id: w.lead, verdict: first, againAt: NOW_LATER }),
+        ]);
+        // Nor does the report's own row carry it to them.
+        const served = await w.reader.as.query(api.reports.get, { reportId: w.reportId });
+        expect(served).not.toBeNull();
+        expect(served).not.toHaveProperty('answeredAgain');
+      }
+    });
+
+    test('answered in the report again, it’s the report’s answer once more, and said once', async () => {
+      const w = await again('still_there', 'healing_unsafe');
+      await w.author.as.mutation(api.hazardConfirmations.confirm, {
+        hazardId: w.lead,
+        verdict: 'still_there',
+        via: 'report_flow',
+        observedAt: NOW_LATER,
+        fromReport: w.reportId,
+      });
+      const [only, ...more] = await w.read(w.reader);
+      expect(more).toEqual([]);
+      expect(only).toMatchObject({ id: w.lead, verdict: 'still_there' });
+      expect(only).not.toHaveProperty('againAt');
+    });
+
+    test('one written up after a newer look says the newer one stands, and the look is untouched', async () => {
+      const w = await world();
+      const lead = await w.draw(0);
+      await w.author.as.mutation(api.hazardConfirmations.confirm, {
+        hazardId: lead,
+        verdict: 'healing_unsafe',
+        via: 'app_open_nearby',
+      });
+      const reportId = await post(w.author, w.lake, { ...PLAIN, idempotencyKey: KEY });
+      await say(w.author, lead, 'still_there', KEY);
+      const [mine] = await w.author.as.query(api.hazardAnswers.mine, { hazardIds: [lead] });
+      expect(mine?.verdict).toBe('healing_unsafe');
+      expect(await w.reader.as.query(api.hazardAnswers.inReport, { reportId })).toEqual([
+        expect.objectContaining({ id: lead, verdict: 'still_there', againAt: mine?.at }),
+      ]);
+    });
+
+    test('one folded into another since goes by what they say of that one', async () => {
+      for (const later of ['fully_healed', 'healing_unsafe'] as const) {
+        vi.setSystemTime(NOW);
+        const w = await world();
+        const [kept, lead] = [await w.draw(0, { seenAt: NOW - 6.5 * DAY }), await w.draw(5)];
+        const reportId = await post(w.author, w.lake, { ...PLAIN, idempotencyKey: KEY });
+        await say(w.author, lead, 'still_there', KEY);
+        expect(await foldTogether(w.t, kept, lead)).toBe(kept);
+        const read = (who: Person) => who.as.query(api.hazardAnswers.inReport, { reportId });
+        // Nothing more said, and the answer stands on the one it's part of.
+        const [stands] = await read(w.reader);
+        expect(stands).toMatchObject({ id: kept, verdict: 'still_there' });
+        expect(stands).not.toHaveProperty('againAt');
+        vi.setSystemTime(NOW_LATER);
+        await w.author.as.mutation(api.hazardConfirmations.confirm, {
+          hazardId: kept,
+          verdict: later,
+          via: 'app_open_nearby',
+        });
+        const told = [expect.objectContaining({ id: kept, againAt: NOW_LATER })];
+        expect(await read(w.author)).toEqual(told);
+        expect(await read(w.reader)).toEqual(later === 'fully_healed' ? [] : told);
+      }
+    });
+
+    test('nobody can leave word on somebody else’s report', async () => {
+      const w = await world();
+      const lead = await w.draw(0);
+      const reportId = await post(w.author, w.lake, PLAIN);
+      await say(w.reader, lead, 'still_there', reportId);
+      vi.setSystemTime(NOW_LATER);
+      await w.reader.as.mutation(api.hazardConfirmations.confirm, {
+        hazardId: lead,
+        verdict: 'fully_healed',
+        via: 'app_open_nearby',
+      });
+      expect((await w.t.run((ctx) => ctx.db.get(reportId)))?.answeredAgain).toBeUndefined();
+    });
   });
 
   test('outlives the report: deleting it leaves the hazard’s answer as it was', async () => {

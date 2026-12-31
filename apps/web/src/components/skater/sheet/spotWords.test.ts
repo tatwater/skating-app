@@ -62,6 +62,22 @@ describe('pinWords', () => {
     expect(pinWords(a, [a, b], null)).toBe('Parking');
   });
 
+  it('never says a place is near itself', () => {
+    const beach = (dLat: number) => pin({ lat: BEACH.lat + dLat, lng: BEACH.lng }, 'Shakoma Beach');
+    const far = pin(NORTH, 'Shakoma Beach');
+    const one = [beach(0), far];
+    expect(one.map((p) => pinWords(p, one, body))).toEqual([
+      'Shakoma Beach',
+      'Shakoma Beach · toward the north',
+    ]);
+    const two = [beach(0.001), beach(-0.001), far];
+    expect(two.map((p) => pinWords(p, two, body))).toEqual([
+      'Shakoma Beach, the north one',
+      'Shakoma Beach, the south one',
+      'Shakoma Beach · toward the north',
+    ]);
+  });
+
   it('tells apart two of a name by the same beach', () => {
     const near = (dLat: number, dLng: number) =>
       pin({ lat: BEACH.lat + dLat, lng: BEACH.lng + dLng }, 'NE launch');

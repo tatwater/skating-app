@@ -33,11 +33,12 @@ import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
-import { placedSpots } from './placedSpots';
+import { placedSpots, spotsBeside } from './placedSpots';
 import { endChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import { useArrivedAt } from './useArrivedAt';
 import { useBayBehind } from './useBayBehind';
+import { useMovedSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
@@ -152,9 +153,11 @@ export function InstrumentPane({
 
   const units = useUnits();
   const bay = useBayBehind(body);
+  const moved = useMovedSightings();
   const input: InstrumentInput = useMemo(() => {
     const pins = [...(body?.putIns ?? []), ...(body?.parking ?? [])];
-    const spots = placedSpots(sheet, units);
+    const spots = placedSpots(sheet, units, moved);
+    const shown = spotsBeside(spots, mode);
     const { putInId, parkingAreaId, point } = sheet.scalars;
     const photos = report.photos.flatMap((p) =>
       p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
@@ -184,10 +187,9 @@ export function InstrumentPane({
       ...(body?.places ? { places: body.places } : {}),
       ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(point !== undefined ? { point } : {}),
-      // While a question has the map, only its own answer is on it.
-      ...(mode === null ? { spots } : {}),
+      ...(shown.length > 0 || mode === null ? { spots: shown } : {}),
     };
-  }, [body, bay, sheet, mode, report.photos, track, units]);
+  }, [body, bay, sheet, mode, report.photos, track, units, moved]);
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
   const onPick = (coord: LatLng) => {
@@ -257,7 +259,6 @@ export function InstrumentPane({
             onMap={setGlMap}
             aim={asking}
             suspended={held}
-            keyDim={mode !== null}
             headRoom={HEAD_ROOM_PX}
             {...(mode?.kind === 'where' && glMap !== null && silhouette !== null
               ? {

@@ -691,6 +691,14 @@ const hereMeansHere =
         expect.anything(),
         true,
       );
+      // What the number said goes with the press, and stays gone where the zoom stops.
+      const plate = () => canvasElement.querySelector('[data-slot="map-hover-plate"]');
+      await expect(plate()).toBeNull();
+      const stopped = new Promise((resolve) => map.once('moveend', resolve));
+      map.easeTo({ zoom: 9.6, duration: 120 });
+      await stopped;
+      await wait(50);
+      await expect(plate()).toBeNull();
     });
     await step('closer: the one a kilometer off is on its own ice', async () => {
       await look(12, [/^3 hazards in this part of the lake/, /^Hazard: Gas/]);
