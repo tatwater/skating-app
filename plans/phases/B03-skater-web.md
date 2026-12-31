@@ -2323,11 +2323,13 @@ the map come back with nothing on it.
 **What was built**, in the hook every map shares (`useMapCanvas`):
 - The map is let go of the moment its graphics go. Nothing writes to it, and a press on it puts nothing down.
 - When they return it is built again where it was, as a theme switch does it. What's drawn over it, a half-drawn hazard
-  included, was never the map's and is there again.
+  included, was never the map's and is there again. If the page's map was on its way to a lake, it is taken there.
 - After three seconds without them a skater's map gives way to the note (`MapBoundary`): the map stopped, what can still
-  be done here, and *Try again*. Only time with the page on screen counts.
+  be done here, and *Try again*. Only time with the page on screen counts. A hazard that isn't drawn yet waits for the
+  map, with no word of finding another device: trying again usually brings it back.
 - Losing them again within a minute of getting them back brings the note at once. Edge turns graphics off until it is
   opened again after a few crashes, and if our map is what crashes them, trying again by itself would get it there.
+  Not if the page was put away in between: a phone takes them then, and may say so only once the page is back.
 - Sentry hears how it ended, recovered or stopped, under the tag `map: graphics-lost`: once a page for each. Graphics lost
   and returned out of sight aren't reported.
 - The console's maps come back the same way, with no note. An outline that has been closed is kept; one still being

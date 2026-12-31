@@ -10,7 +10,11 @@ import { lakeMapSpec } from '../map/mapSpec';
 import type { InstrumentInput } from './instrumentFeatures';
 import type { SheetBody } from './useSheetBody';
 
-const h = vi.hoisted(() => ({ input: null as unknown, pick: null as unknown, without: '' }));
+const h = vi.hoisted(() => ({
+  input: null as unknown,
+  pick: null as unknown,
+  without: '' as unknown,
+}));
 vi.mock('./InstrumentMap', () => ({
   InstrumentMap: ({
     input,
@@ -20,7 +24,7 @@ vi.mock('./InstrumentMap', () => ({
   }: {
     input: unknown;
     onPick: unknown;
-    without: string;
+    without: unknown;
     onMap: (map: unknown) => void;
   }) => {
     h.input = input;
@@ -154,21 +158,30 @@ describe('the lake’s name', () => {
 });
 
 describe('what a hazard’s sheet says when its map can’t start', () => {
+  /** What it says of a map that never came, and of one that was up a moment ago. */
+  const said = () => h.without as { never: string; stopped: string };
+
   it('that it can’t be posted, until it’s one that was drawn already', () => {
     const { rerender } = render(sheet(null));
-    expect(h.without).toMatch(/can’t be posted from here.*describe it in your report/);
+    expect(said().never).toMatch(/can’t be posted from here.*describe it in your report/);
     rerender(sheet(drawn(null)));
-    expect(h.without).toMatch(/can’t be posted from here/);
+    expect(said().never).toMatch(/can’t be posted from here/);
     rerender(sheet(drawn(IN_BAY)));
     expect(h.without).toMatch(/you can still post it/);
     // A line's first point is drawn too, and is no hazard yet.
     rerender(sheet({ ...drawn(IN_BAY), postable: false }));
-    expect(h.without).toMatch(/can’t be posted from here/);
+    expect(said().never).toMatch(/can’t be posted from here/);
   });
 
   it('to describe it in a report, when it isn’t in one', () => {
     render(sheet(null, { stacked: false }));
-    expect(h.without).toMatch(/describe it in a report/);
+    expect(said().never).toMatch(/describe it in a report/);
+  });
+
+  it('to wait for a map that stopped, not to go and find another device', () => {
+    render(sheet(drawn(null)));
+    expect(said().stopped).toMatch(/waits for it to come back.*still here/);
+    expect(said().stopped).not.toMatch(/another browser/);
   });
 });
 

@@ -386,12 +386,17 @@ export default function SkaterMapCanvas() {
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
   const movedByHand = useRef(false);
+  /** The map last sent to a frame, which it may still be on its way to. */
+  const framing = useRef<maplibregl.Map | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
 
   useEffect(() => {
     const map = liveMap();
     if (!map) {
       appliedRef.current = null;
+      // Taken down on its way there, the map would come back wherever it had got to: the next frames it.
+      if (framing.current?.isMoving() && !movedByHand.current) lastFitKey.current = null;
+      framing.current = null;
       return;
     }
     const ops: MapSpecOp[] = diffMapSpec(appliedRef.current, spec);
@@ -479,6 +484,7 @@ export default function SkaterMapCanvas() {
       pendingFit.kind === 'body' && focusBody
         ? fitKey(bodyFit(focusBody._id, bayOnLake(pendingFit.subAreaId)?._id))
         : key;
+    framing.current = map;
     movedByHand.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, bayOnLake, liveMap, specRef]);

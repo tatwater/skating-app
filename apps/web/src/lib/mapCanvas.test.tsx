@@ -44,6 +44,9 @@ class FakeMap {
   on(event: string, handler: (e?: unknown) => void) {
     this.handlers.set(event, handler);
   }
+  off(event: string, handler: (e?: unknown) => void) {
+    if (this.handlers.get(event) === handler) this.handlers.delete(event);
+  }
   /** Frames asked for: MapLibre renders (and so fires `load`) only on a frame. */
   repaints = 0;
   triggerRepaint() {
@@ -122,10 +125,13 @@ class FakeMap {
     this.styleLoaded = false;
     act(() => this.handlers.get('webglcontextlost')?.({ originalEvent: { isTrusted } }));
   }
-  /** …and that they're back, with MapLibre's own copy of the style on it. */
+  /** …and that they're back, with MapLibre's own copy of the style on it. It measures itself first. */
   restoreGraphics() {
     this.styleLoaded = true;
-    act(() => this.handlers.get('webglcontextrestored')?.({}));
+    act(() => {
+      this.handlers.get('moveend')?.();
+      this.handlers.get('webglcontextrestored')?.({});
+    });
   }
 }
 
@@ -960,7 +966,7 @@ describe('a map that loses its graphics', () => {
     expect(now.stopped).toMatchObject({ name: 'MapStopped' });
     expect(sent()).toEqual([
       {
-        // The same object, which Sentry drops when the boundary sends it again.
+        // The one the boundary is handed, which it leaves to this report (`MapBoundary`).
         error: now.stopped,
         about: {
           tags: { map: 'graphics-lost', outcome: 'stopped' },
@@ -1008,6 +1014,19 @@ describe('a map that loses its graphics', () => {
     newest().loseGraphics();
     expect(now.stopped).not.toBeNull();
     expect(sent().at(-1)?.about.extra).toMatchObject({ outcome: 'stopped', again: true });
+  });
+
+  it('waits again when the page was put away in between, however soon that was', () => {
+    // A phone's word that it took them can come once the page is back, as if it had been in plain sight.
+    const { now } = show();
+    for (let trip = 0; trip < 3; trip++) {
+      newest().load();
+      setVisibility('hidden');
+      setVisibility('visible');
+      newest().loseGraphics();
+      expect(now.stopped).toBeNull();
+      newest().restoreGraphics();
+    }
   });
 
   it('goes back to waiting once it has kept them a while', () => {

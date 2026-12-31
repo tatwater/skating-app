@@ -14,6 +14,8 @@ type ReadBoundaryProps = {
   fallback: (retry: () => void, error: unknown) => ReactNode;
   /** Runs before the children are drawn again on *Try again* (re-runs their reads). */
   onRetry?: () => void;
+  /** Whether what was thrown is reported where it's thrown, so it isn't sent from here as well. */
+  reportedAlready?: (error: unknown) => boolean;
   children: ReactNode;
 };
 
@@ -25,7 +27,8 @@ type ReadBoundaryProps = {
  *
  * Whatever it catches still goes to Sentry (only with a DSN), as every crash boundary's does: it
  * catches anything thrown below it, not only a read, so a bug drawn as *couldn't be shown* is
- * never a bug nobody hears about. A new `resetKey` draws the children again.
+ * never a bug nobody hears about. Only what `reportedAlready` names is left out. A new `resetKey`
+ * draws the children again.
  */
 class ReadBoundary extends Component<
   ReadBoundaryProps,
@@ -48,7 +51,7 @@ class ReadBoundary extends Component<
   }
 
   override componentDidCatch(error: unknown): void {
-    if (isConfigured.sentry) Sentry.captureException(error);
+    if (isConfigured.sentry && !this.props.reportedAlready?.(error)) Sentry.captureException(error);
   }
 
   private readonly retry = () => {

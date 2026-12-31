@@ -282,7 +282,8 @@ export const GRAPHICS_WAIT_MS = 3_000;
 
 /**
  * Losing them again this soon after getting them back stops the map there and then. Chrome and Edge turn
- * graphics off for good after a few crashes, so a map that may be causing them doesn't keep trying.
+ * graphics off for good after a few crashes, so a map that may be causing them doesn't keep trying. Only
+ * while the page has stayed on screen: one that was put away in between lost them to that.
  */
 export const GRAPHICS_AGAIN_MS = 60_000;
 
@@ -410,6 +411,15 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
   const [recoveries, setRecoveries] = useState(0);
   /** When this hook last got back graphics it lost in plain sight, `performance.now()`. */
   const recoveredAtRef = useRef(Number.NEGATIVE_INFINITY);
+  // A phone that takes a hidden page's graphics may only say so once the page is shown again, so the loss
+  // reads as one in plain sight. Going back and forth between two apps would then stop the map.
+  useEffect(() => {
+    const forgetRecovery = () => {
+      if (document.visibilityState !== 'visible') recoveredAtRef.current = Number.NEGATIVE_INFINITY;
+    };
+    document.addEventListener('visibilitychange', forgetRecovery);
+    return () => document.removeEventListener('visibilitychange', forgetRecovery);
+  }, []);
   /** Maps this hook has built — past one, the live one is a re-create (a stuck map's report says). */
   const builtRef = useRef(0);
 
@@ -593,7 +603,7 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     let loss: { since: number; hidden: boolean; again: boolean; real: boolean } | null = null;
     let waitTimer: ReturnType<typeof setTimeout> | undefined;
     const reportLoss = (error: Error, outcome: LostGraphics['outcome']) => {
-      if (!loss?.real) return;
+      if (loss === null) return;
       const { since, hidden, again } = loss;
       reportLostGraphics(error, {
         outcome,
@@ -631,6 +641,9 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       styleLoadedRef.current = false;
       mapRef.current = null;
       setLoadedMap(null);
+      // MapLibre measures itself as they return, and says it moved. On a map that never came up that isn't
+      // a view anyone had, and the next one would open on it instead of on `fitBounds`.
+      map.off('moveend', syncViewport);
       // It would be a white sheet, and a press on it would land somewhere nobody can see.
       map.getCanvas().style.visibility = 'hidden';
       if (again) return giveUp();
@@ -640,8 +653,8 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     map.on('webglcontextrestored', () => {
       if (loss === null) return;
       stopWaiting();
-      if (!loss.hidden) {
-        if (loss.real) recoveredAtRef.current = performance.now();
+      if (loss.real && !loss.hidden) {
+        recoveredAtRef.current = performance.now();
         reportLoss(new Error('A map lost its graphics and got them back'), 'recovered');
       }
       if (live) {

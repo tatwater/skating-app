@@ -1,4 +1,5 @@
 import type { HazardFlowMapState } from '../actions/useHazardMap';
+import type { WithoutMap } from '../map/MapBoundary';
 import type { ConsoleMode } from './ConsoleMode';
 
 /**
@@ -22,14 +23,24 @@ export function withoutMapWords(mode: ConsoleMode | null): string {
 }
 
 /** A hazard drawn before the map stopped (a draft come back to) posts as it is: *Post* is lit for it. */
-export function hazardWithoutMap(mapState: HazardFlowMapState | null, inReport: boolean): string {
+export function hazardWithoutMap(
+  mapState: HazardFlowMapState | null,
+  inReport: boolean,
+): WithoutMap {
   return mapState?.postable
     ? 'What you drew is still here, and you can still post it. Changing where it is takes the map.'
-    : `Hazards are drawn on the map, so this one can’t be posted from here. Try another browser or device, or describe it in ${inReport ? 'your' : 'a'} report.`;
+    : {
+        never: `Hazards are drawn on the map, so this one can’t be posted from here. Try another browser or device, or describe it in ${inReport ? 'your' : 'a'} report.`,
+        stopped:
+          'Hazards are drawn on the map, so this one waits for it to come back. What you’ve put in so far is still here.',
+      };
 }
 
-export const MOVE_WITHOUT_MAP =
-  'Moving this takes the map, so for now it stays where it is. Another browser or device should do it.';
+export const MOVE_WITHOUT_MAP: WithoutMap = {
+  never:
+    'Moving this takes the map, so for now it stays where it is. Another browser or device should do it.',
+  stopped: 'Moving this takes the map, so for now it stays where it is.',
+};
 
 export const accidentWithoutMap = (placed: boolean): string =>
   placed

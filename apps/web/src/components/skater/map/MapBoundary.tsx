@@ -6,6 +6,15 @@ import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 
 /**
+ * What can still be done without the map. Apart, where a map that was up a moment ago leaves something else
+ * to say than one that never came: trying again usually brings it back.
+ */
+export type WithoutMap = string | { never: string; stopped: string };
+
+/** The map reports its own stop, with how it came about and once a page (`useMapCanvas`). */
+const reportedAlready = (error: unknown) => error instanceof MapStopped;
+
+/**
  * Around every map a skater sees: one that can't start, or stops, costs the page its map, never the page.
  * `without` says what can still be done there without it, since that differs from map to map.
  */
@@ -15,7 +24,7 @@ export function MapBoundary({
   className,
   children,
 }: {
-  without: string;
+  without: WithoutMap;
   /** Runs before the map is tried again: it may be the map's code that never arrived (`lazyAgain`). */
   onRetry: () => void;
   /** Where the note sits in the map's place. */
@@ -26,6 +35,7 @@ export function MapBoundary({
     <ReadBoundary
       resetKey="map"
       onRetry={onRetry}
+      reportedAlready={reportedAlready}
       fallback={(retry, error) => (
         <NoMap
           without={without}
@@ -47,7 +57,7 @@ export function NoMap({
   onRetry,
   className,
 }: {
-  without: string;
+  without: WithoutMap;
   /** What was thrown: it says whether the map ever came up, and what may bring it back. */
   error: unknown;
   onRetry: () => void;
@@ -55,6 +65,7 @@ export function NoMap({
 }) {
   const phone = useCoarsePointer();
   const stopped = error instanceof MapStopped;
+  const words = typeof without === 'string' ? without : without[stopped ? 'stopped' : 'never'];
   const advice = stopped
     ? 'If trying again doesn’t bring it back, closing the browser all the way and opening it again often does.'
     : isNoGraphics(error)
@@ -71,7 +82,7 @@ export function NoMap({
       )}
     >
       <p className="m-0 text-row leading-snug text-fg1 [text-wrap:pretty]">
-        {stopped ? 'The map stopped.' : 'The map couldn’t start in this browser.'} {without}
+        {stopped ? 'The map stopped.' : 'The map couldn’t start in this browser.'} {words}
       </p>
       {advice !== null ? (
         <p className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">{advice}</p>
