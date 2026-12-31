@@ -2975,8 +2975,9 @@ describe('waterBodies.searchByName: dormant namesakes and stray bays never hide 
       await searchByNameImpl(ctx, { query: 'long pond', limit: 20 });
       return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
     });
-    // Bodies, library rows and the bodies they name, survivors, bays and their parents.
-    expect(read).toBeLessThanOrEqual(4 * 20 + 64 + 20 + 8 + 2 * 4 * 20);
+    // Bodies, library rows and the bodies they name, survivors, bays and their parents; then the rows
+    // the words find as a town, the bodies those name, and a row for each dormant hit (D605).
+    expect(read).toBeLessThanOrEqual(4 * 20 + 64 + 20 + 8 + 2 * 4 * 20 + (3 * 32 + 2 * 20));
     expect(read).toBeGreaterThan(64);
   });
 });

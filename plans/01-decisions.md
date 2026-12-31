@@ -16195,8 +16195,8 @@ the person who reported it", because the middle of the drawing had shifted.
 
 **Why:** a town is typed to say which lake is meant, and the answer can't depend on whether anyone has reported there.
 
-**Cost:** more reads on a search with a place in it: 338 documents at the most in the test that crowds it, in under
-300 KB, where a search by name alone reads 274.
+**Cost:** a search reads more: 338 documents and 295 KB at the most in the test that crowds it, where it was 170 and
+146 KB.
 
 **Related:** D60, D573, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
 
