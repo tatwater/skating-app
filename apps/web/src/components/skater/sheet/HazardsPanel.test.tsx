@@ -7,7 +7,7 @@ import {
   sheetReducer,
   sheetSightingKey,
 } from '@skating/core';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,7 @@ vi.mock('./sheetSlots', () => ({
 
 const { HazardsPanel } = await import('./HazardsPanel');
 const { ConsoleModeProvider, useConsoleMode } = await import('./ConsoleMode');
+const { forgetOfferedHazards } = await import('./useOfferedHazards');
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 
@@ -88,6 +89,7 @@ function renderPanel(
 ) {
   let latest: SheetReport | undefined;
   const said: boolean[] = [];
+  let send: (action: SheetAction) => void = () => {};
   let mode: ConsoleMode | null = null;
   function ModeProbe() {
     mode = useConsoleMode().mode;
@@ -115,11 +117,12 @@ function renderPanel(
       };
     });
     latest = report;
+    send = (action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }));
     return (
       <HazardsPanel
         report={report}
         body={body}
-        dispatch={(action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))}
+        dispatch={send}
         setReport={(update, how) => {
           said.push(how?.quiet === true);
           setReport(update);
@@ -143,6 +146,7 @@ function renderPanel(
     /** Whether each change to the report was the sheet's own doing, and nothing of theirs to save. */
     quiet: () => said,
     mode: () => mode,
+    dispatch: (action: SheetAction) => send(action),
   };
 }
 
@@ -152,6 +156,7 @@ pinBoardClock();
 beforeEach(() => {
   resetFakes();
   resetSheetStoreForTests();
+  forgetOfferedHazards();
   toasts.toast.mockClear();
   fakes.queries.set('profiles:current', { _id: 'me' });
   fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 0 });
@@ -176,8 +181,10 @@ describe('an answer given somewhere else in the sheet', () => {
       passedVerdicts: { far: 'still_there', mine: 'still_there' },
     });
     expect(screen.getAllByText('Still there')).toHaveLength(10);
-    const [first] = screen.getAllByRole('button', { name: 'Fully healed' });
-    fireEvent.click(first as HTMLElement);
+    const row = screen
+      .getAllByRole('group')
+      .find((g) => g.querySelector('p')?.textContent?.startsWith('Pressure ridge'));
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Fully healed' }));
     expect(p.verdicts()).toMatchObject({ far: 'fully_healed', mine: 'still_there' });
   });
 });
@@ -544,9 +551,50 @@ describe('HazardsPanel', () => {
     expect(row).toHaveTextContent('1 other skater got across too, not yet confirmed by a second');
     expect(row).toHaveTextContent('You answered “Crossing looks dicey now” yesterday.');
     expect(row).not.toHaveTextContent(/heal/i);
-    // Answered here, what they say now is what stands.
+    // Answered here, the line stays: going, it would move the answers up from under the finger on one.
     fireEvent.click(screen.getByRole('button', { name: 'Crossed here' }));
-    expect(screen.queryByText(/^You answered/)).toBeNull();
+    expect(screen.getByText(/^You answered/)).toBeVisible();
+    expect(row).toHaveTextContent('Goes in with your report. Press it again to take it back.');
+  });
+
+  it('gives an answer in one press, says so, and takes it back in another', () => {
+    const p = renderPanel(bodyWith([hazard('h1', 'thin_ice', 43.901)]));
+    const healed = screen.getByRole('button', { name: 'Fully healed' });
+    const note = () => document.querySelector('[data-slot="answer-given"]')?.textContent;
+    expect(note()).toBeUndefined();
+    fireEvent.click(healed);
+    expect(p.verdicts()).toEqual({ h1: 'fully_healed' });
+    expect(note()).toBe('Goes in with your report. Press it again to take it back.');
+    fireEvent.click(healed);
+    expect(p.verdicts()).toEqual({});
+    expect(healed).toHaveAttribute('aria-pressed', 'false');
+    expect(note()).toBeUndefined();
+  });
+
+  it('keeps every row where it is when a launch is chosen, and answers nothing for a press meant for it', () => {
+    const p = renderPanel(
+      bodyWith([
+        hazard('south', 'thin_ice', 43.901),
+        hazard('north', 'open_water', 44.2),
+        ...Array.from({ length: 8 }, (_, i) => hazard(`far${i}`, 'overflow', 44.3 + i / 100)),
+      ]),
+    );
+    const order = () =>
+      [...document.querySelectorAll('p.font-semibold')].map((row) => row.textContent);
+    const before = order();
+    expect(before).toHaveLength(8);
+    act(() => p.dispatch({ type: 'setScalar', key: 'putInId', value: undefined }));
+    act(() => p.dispatch({ type: 'setScalar', key: 'point', value: { lat: 44.37, lng: -72.15 } }));
+    expect(order()).toEqual(before);
+    const at = { clientX: 100, clientY: 400, detail: 1 };
+    fireEvent.click(document.body, at);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Still there' })[0] as HTMLElement, at);
+    expect(p.verdicts()).toEqual({});
+    fireEvent.click(screen.getAllByRole('button', { name: 'Still there' })[0] as HTMLElement, {
+      ...at,
+      clientY: 500,
+    });
+    expect(p.verdicts()).toEqual({ south: 'still_there' });
   });
 
   it('lights the answer a sighting in this report gave, and theirs over it', () => {

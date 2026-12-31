@@ -1,10 +1,13 @@
 import type { LatLng } from '@skating/core';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/kit/button';
 import { Input } from '@/components/kit/input';
 import { PinChip } from './PinChip';
-import { PIN_HANDFUL, PINS_MORE, pinNames, pinsFrom, pinsNamed, pinsShown } from './pinList';
+import { PINS_MORE, pinNames, pinsNamed, pinsShown, settlePins } from './pinList';
 import { SheetHint } from './SheetPanel';
+import { useSheetPhone } from './sheetLayout';
+import { useAimedElsewhere } from './useAimedElsewhere';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
 const WORDS = {
@@ -16,9 +19,12 @@ const WORDS = {
  * A lake's launches or its lots, as chips: a handful by name, and the rest behind *More*, where they can be
  * looked for. A big lake has seventy, and all of them at once was several screens of names to get past.
  *
- * **Nothing here changes places under a finger.** The order is settled when the question comes up and kept:
- * choosing one doesn't make it the nearest to what's chosen. It's worked out again only for another lake's,
- * or when `near` is somewhere they've said since (`resettle`), which is another question's answer.
+ * **Nothing here changes places under a finger** (D612). The order is settled when the question comes up and
+ * kept: choosing one doesn't make it the nearest to what's chosen. When `near` is somewhere they've said since
+ * (`resettle`), which is another question's answer, the likeliest by that come in after what's there.
+ *
+ * *More* opens the search with the rest of them, so that's where it leaves them: the field in sight and
+ * typed into, with what it finds under it, and not the button, which is now a screen further down.
  */
 export function PinChoices({
   what,
@@ -43,15 +49,20 @@ export function PinChoices({
   /** Chips that go with them, after the handful. */
   children?: ReactNode;
 }) {
-  const [count, setCount] = useState(PIN_HANDFUL);
+  const [looking, setLooking] = useState(false);
   const [search, setSearch] = useState('');
   const settledFor = `${resettle}|${pins.map((p) => p.id).join()}`;
+  // What the last render showed, which is what has to stay where it is in this one.
+  const onScreen = useRef<string[]>([]);
   // Not when `near` alone changes: choosing one is what moves it.
-  const [settled, setSettled] = useState({ for: settledFor, near });
-  if (settled.for !== settledFor) setSettled({ for: settledFor, near });
-  const ordered = useMemo(() => pinsFrom(pins, settled.near), [pins, settled.near]);
+  const [settled, setSettled] = useState(() => ({
+    for: settledFor,
+    ...settlePins(pins, near, []),
+  }));
+  if (settled.for !== settledFor)
+    setSettled({ for: settledFor, ...settlePins(pins, near, onScreen.current) });
+  const { ordered, count } = settled;
   const names = useMemo(() => pinNames(pins, body), [pins, body]);
-  const looking = count > PIN_HANDFUL;
   const found = useMemo(
     () => (looking ? pinsNamed(ordered, names, body, search) : ordered),
     [looking, ordered, names, body, search],
@@ -61,10 +72,35 @@ export function PinChoices({
   // One further down that's here because it's chosen isn't among the rest.
   const rest = found.filter((p) => !shown.includes(p)).length;
   const words = WORDS[what];
+  useLayoutEffect(() => {
+    onScreen.current = shown.map((p) => p.id);
+  });
+  const phone = useSheetPhone();
+  const field = useRef<HTMLInputElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
+  const aimedElsewhere = useAimedElsewhere(chips);
+  /** What's on the screen stays on it, in its place, whatever is chosen or taken back, and so many more. */
+  const keep = (more: number) => {
+    const { ordered } = settlePins(settled.ordered, undefined, onScreen.current);
+    setSettled({ for: settledFor, ordered, count: onScreen.current.length + more });
+  };
+  const more = () => {
+    // Drawn before the press is over, or a phone won't bring its keyboard up for it.
+    flushSync(() => {
+      setLooking(true);
+      keep(PINS_MORE);
+    });
+    if (looking) return;
+    field.current?.focus({ preventScroll: true });
+    // A phone's keyboard takes the bottom of the screen, so the field goes to the top of it.
+    field.current?.scrollIntoView?.({ block: phone ? 'start' : 'nearest' });
+  };
   return (
-    <>
+    <div data-hold-box="" className="flex flex-col gap-2">
       {looking ? (
         <Input
+          ref={field}
+          className="scroll-mt-(--space-4)"
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -74,24 +110,31 @@ export function PinChoices({
         />
       ) : null}
       <div className="flex flex-wrap gap-1.5">
-        {shown.map((p) => (
-          <PinChip
-            key={p.id}
-            pinId={p.id}
-            pointable={pointable}
-            compact
-            label={names.get(p.id) ?? p.name}
-            {...(chosenId === p.id ? { tier: 'solid' as const } : {})}
-            onClick={() => onChoose(chosenId === p.id ? undefined : p.id)}
-          />
-        ))}
-        {children}
+        {/* A second press on *More* isn't one on the chip that's there now. */}
+        <div ref={chips} className="contents" {...aimedElsewhere}>
+          {shown.map((p) => (
+            <PinChip
+              key={p.id}
+              pinId={p.id}
+              pointable={pointable}
+              compact
+              label={names.get(p.id) ?? p.name}
+              {...(chosenId === p.id ? { tier: 'solid' as const } : {})}
+              onClick={() => {
+                keep(0);
+                onChoose(chosenId === p.id ? undefined : p.id);
+              }}
+            />
+          ))}
+          {children}
+        </div>
         {rest > 0 ? (
           <Button
             size="xs"
             className="self-center"
             data-attr={`${what}-more`}
-            onClick={() => setCount((n) => n + PINS_MORE)}
+            {...(looking ? {} : { 'data-holds-box': '' })}
+            onClick={more}
           >
             {`${words.more} · ${rest}`}
           </Button>
@@ -104,6 +147,6 @@ export function PinChoices({
             : 'No parking here by that name. Try a place near it, or choose it on the map.'}
         </SheetHint>
       ) : null}
-    </>
+    </div>
   );
 }

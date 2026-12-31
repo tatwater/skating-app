@@ -17,6 +17,7 @@ import {
   FOOTPRINT_IS_APPROXIMATE,
   FUTURE_HAZARD_MESSAGE,
   freshnessLabel,
+  givenAnswerNote,
   hazardDayRefusal,
   hazardTypeLabel,
   healingBadge,
@@ -786,5 +787,16 @@ describe('expiredCrossingNote', () => {
 
   it('tells the skater how to bring it back — a crossing revives on evidence', () => {
     expect(expiredCrossingNote()).toMatch(/comes back/i);
+  });
+});
+
+describe('givenAnswerNote', () => {
+  it.each([
+    ['still_there', false, false, 'Goes in with your report. Press it again to take it back.'],
+    ['fully_healed', true, false, 'Goes in when you save. Press it again to take it back.'],
+    ['didnt_look', false, false, 'Nothing goes in about this one. Press it again to take it back.'],
+    ['still_there', true, true, 'Your report says this. Choose another to change it.'],
+  ] as const)('%s, editing %s, posted %s', (verdict, editing, posted, words) => {
+    expect(givenAnswerNote(verdict, { editing, posted })).toBe(words);
   });
 });

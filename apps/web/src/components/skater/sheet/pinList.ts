@@ -1,4 +1,4 @@
-import { haversineMeters, type LatLng, whichOfAlike } from '@skating/core';
+import { haversineMeters, keepOrder, type LatLng, whichOfAlike } from '@skating/core';
 import { type LakePlaces, type NamedPin, spotWords } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
@@ -56,6 +56,27 @@ export function pinsFrom<T extends { coord: LatLng }>(
   if (near === undefined) return [...pins];
   const away = new Map(pins.map((p) => [p, haversineMeters(near, p.coord)]));
   return [...pins].sort((a, b) => (away.get(a) ?? 0) - (away.get(b) ?? 0));
+}
+
+/**
+ * The order to name them in, and how many: what's on the screen already where it is, then the rest, nearest
+ * first. The likeliest few by somewhere they've said since are named as well, after what was there: a lot
+ * that moved up when the launch was chosen would be under a finger that meant another.
+ */
+export function settlePins<T extends { id: string; coord: LatLng }>(
+  pins: readonly T[],
+  near: LatLng | undefined,
+  shown: readonly string[],
+): { ordered: T[]; count: number } {
+  const nearest = pinsFrom(pins, near);
+  const byId = new Map(nearest.map((p) => [p.id, p]));
+  const still = shown.filter((id) => byId.has(id));
+  const likely = nearest.slice(0, PIN_HANDFUL).map((p) => p.id);
+  const ordered = keepOrder(still, [...likely, ...byId.keys()]);
+  return {
+    ordered: ordered.flatMap((id) => byId.get(id) ?? []),
+    count: keepOrder(still, likely).length,
+  };
 }
 
 /** What `whichOfAlike` says when a direction tells them apart, and not a place in a row ("2 of 4"). */

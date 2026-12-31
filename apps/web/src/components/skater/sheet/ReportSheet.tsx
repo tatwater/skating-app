@@ -123,6 +123,7 @@ import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
 import { ArrivedAtProvider, useOwnArrivedAt } from './useArrivedAt';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
+import { forgetOfferedHazards } from './useOfferedHazards';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -371,6 +372,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // One long column on a phone: a lake picked at its foot, or another lake's tab, starts at the top,
   // where its name is, not wherever the last one was scrolled to.
   const column = useRef<HTMLDivElement>(null);
+  useEffect(() => forgetOfferedHazards, []);
   const showing = `${active?.id}:${active?.sheet.waterBodyId}`;
   const shown = useRef(showing);
   useEffect(() => {

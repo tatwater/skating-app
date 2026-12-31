@@ -274,6 +274,21 @@ export function earlierAnswerLine(verdict: HazardVerdict, type: HazardType, day:
   return `You answered “${verdictLabel(verdict, type)}” ${on}.`;
 }
 
+/**
+ * Under an answer given in the report sheet's list: that it's given, where it goes, and how to take it back.
+ * One press gives an answer about somebody else's hazard, so one has to undo it, and a row says it has one.
+ */
+export function givenAnswerNote(
+  verdict: HazardVerdict | PassedVerdict,
+  /** `posted`: it's what the report being edited says already, which can be changed and not unsaid. */
+  { editing, posted }: { editing: boolean; posted: boolean },
+): string {
+  if (editing && posted) return 'Your report says this. Choose another to change it.';
+  const undo = 'Press it again to take it back.';
+  if (verdict === 'didnt_look') return `Nothing goes in about this one. ${undo}`;
+  return `Goes in ${editing ? 'when you save' : 'with your report'}. ${undo}`;
+}
+
 /** Why a hazard stays up though the skater who posted it would take it back. */
 export const STAYS_UP = ['confirmed', 'crossed', 'joined', 'feature', 'unknown'] as const;
 export type StaysUp = (typeof STAYS_UP)[number];
