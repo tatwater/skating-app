@@ -12,15 +12,13 @@ function clock() {
 }
 
 const big = fc.integer({ min: 0, max: 1_000_000 });
-/** Shrinks one at a time from a million, so it'd go on for as long as it's let. */
-const slowly = fc.constant(1_000_000).chain((n) => fc.nat(n));
 
 describe('a property that fails', () => {
   it('stops looking for a smaller input once it has looked long enough, and still says what failed', () => {
     const { now, took } = clock();
     let runs = 0;
     const details = fc.check(
-      fc.property(slowly, (n) => {
+      fc.property(big, (n) => {
         runs++;
         took(10_000);
         return n < 10;
@@ -31,8 +29,9 @@ describe('a property that fails', () => {
     const [smallest] = details.counterexample as [number];
     expect(smallest).toBeGreaterThanOrEqual(10);
     expect(details.counterexamplePath).toEqual(expect.any(String));
-    // Those before the first failure, that one, and the three that fit in the limit after it.
-    expect(runs).toBeLessThanOrEqual(details.numRuns + 1 + 3);
+    // Those up to the first failure, and the three that fit in the limit after it. Shrunk all the way, as below,
+    // it's about twenty.
+    expect(runs).toBe(details.numRuns + 3);
   });
 
   it('is shrunk all the way when there’s time to', () => {
@@ -47,7 +46,7 @@ describe('a property that fails', () => {
   it('is limited the same when it awaits', async () => {
     const { now, took } = clock();
     const details = await fc.check(
-      fc.asyncProperty(slowly, async (n) => {
+      fc.asyncProperty(big, async (n) => {
         took(40_000);
         return n < 10;
       }),

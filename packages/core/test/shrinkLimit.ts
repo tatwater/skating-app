@@ -2,7 +2,7 @@
  * **A failed property is reported soon after it fails.** fast-check answers a failure by trying smaller and
  * smaller inputs, hundreds of them, and says nothing until it's done. Where one try takes ten seconds on CI's
  * runner that was 75 minutes of silence with the failure already found, which looked like a hang and was
- * cancelled as one, five times (2026-12-31).
+ * canceled as one, five times (2026-12-31).
  *
  * Vitest's own `testTimeout` can't help: a property that never awaits holds its thread, and the timer behind
  * the timeout only fires once it lets go.

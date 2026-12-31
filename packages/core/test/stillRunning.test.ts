@@ -23,14 +23,14 @@ describe('files that are still running', () => {
     vi.useRealTimers();
   });
 
-  it('are named with how long it’s been and the test they’re on, again and again', () => {
+  it('are named with how long it’s been and the last test heard of, again and again', () => {
     reporter.onTestModuleQueued(stuck);
     reporter.onTestCaseReady(test(stuck, 'a shore > is read back'));
     vi.advanceTimersByTime(STILL_RUNNING_EVERY_MS);
     vi.advanceTimersByTime(STILL_RUNNING_EVERY_MS);
     expect(said).toEqual([
-      'Still running after 2 min 0 s: src/stuck.test.ts > a shore > is read back',
-      'Still running after 4 min 0 s: src/stuck.test.ts > a shore > is read back',
+      'Still running after 2 min 0 s: src/stuck.test.ts (last heard of: a shore > is read back)',
+      'Still running after 4 min 0 s: src/stuck.test.ts (last heard of: a shore > is read back)',
     ]);
   });
 
@@ -52,7 +52,7 @@ describe('files that are still running', () => {
     reporter.onTestCaseReady(test(stuck, 'two'));
     reporter.onTestCaseResult(test(stuck, 'one'));
     vi.advanceTimersByTime(STILL_RUNNING_EVERY_MS);
-    expect(said).toEqual(['Still running after 2 min 0 s: src/stuck.test.ts > two']);
+    expect(said).toEqual(['Still running after 2 min 0 s: src/stuck.test.ts (last heard of: two)']);
   });
 
   it('aren’t the ones that finished, or have only just begun', () => {
@@ -71,6 +71,13 @@ describe('files that are still running', () => {
     expect(said).toEqual([]);
     vi.advanceTimersByTime(15_000);
     expect(said).toEqual(['Still running after 2 min 15 s: src/stuck.test.ts']);
+  });
+
+  it('are named once after the machine slept, not once for every two minutes of it', () => {
+    reporter.onTestModuleQueued(stuck);
+    vi.setSystemTime(Date.now() + STILL_RUNNING_EVERY_MS * 30);
+    vi.advanceTimersByTime(STILL_RUNNING_EVERY_MS / 2);
+    expect(said).toEqual(['Still running after 60 min 15 s: src/stuck.test.ts']);
   });
 
   it('aren’t named once the run is over', () => {

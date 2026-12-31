@@ -107,6 +107,12 @@ test('every job has a time limit, so a stuck one can’t run for GitHub’s six 
   }
 });
 
+test('core’s log is streamed, so one stopped at the time limit says which file it was stuck on', () => {
+  // Turbo's own choice on GitHub is to print a package's log once its task has ended.
+  const run = JOBS['test-rest']?.steps?.find((s) => s.run?.includes('turbo run test'));
+  expect(run?.env?.TURBO_LOG_ORDER).toBe('stream');
+});
+
 /** Each job's block of text under `jobs:`, by its id. */
 function jobs(): Map<string, string> {
   const body = CI.slice(CI.search(/^jobs:\n/m));

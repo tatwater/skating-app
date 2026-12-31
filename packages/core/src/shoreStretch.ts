@@ -38,13 +38,21 @@ const INSIDE_SHARE = 0.1;
 const INSIDE_LEAST = 2;
 /** Separate runs of shore inside one band that are tried: a wiggle leaves it and comes back. */
 const RUNS_TRIED = 6;
-/** Pairs of ends drawn again to see if the same band comes out, which is the slow way to ask. */
-const DRAWN_AGAIN = 6;
 /**
- * How far a square end may be from its band's own width. An end is cut square to the shore as it is, and a
- * long band follows a simpler one, so the cut can be a few degrees off and that much longer.
+ * Pairs of ends drawn again, each from both, to see if the same band comes out: the slow way to ask, a quarter of
+ * a second a pair on a long one, with the screen waiting. Of 500 read back this way it was always the first.
  */
-const SQUARE_SHARE = 0.05;
+const DRAWN_AGAIN = 2;
+/**
+ * How far a square end may be from its band's own width, and the shore from the middle of it. An end is cut
+ * square to the shore as it is, and a long band follows a simpler one, so the cut can be 20° off, and that much
+ * longer. Only one with a square corner either side is let be that far out: any side of a band can be about as
+ * long as it's wide.
+ */
+const SQUARE_SHARE = { cut: 0.1, any: 0.05 };
+const MIDDLE_SHARE = { cut: 0.05, any: 0.02 };
+/** The least a corner turns to be a square one, as the sine of it: 32° either way. */
+const SQUARE_CORNER = 0.85;
 
 const crossOf = (ax: number, ay: number, bx: number, by: number) => ax * by - ay * bx;
 
@@ -142,6 +150,20 @@ interface Crossing {
   place: number;
   /** Half the side it goes through, when it goes through the middle of it. */
   squareAt: number | null;
+  /** That side has a square corner at each end, both turning the same way, as where a band is cut. */
+  cut: boolean;
+}
+
+function isCut(band: readonly XY[], side: number): boolean {
+  const n = band.length;
+  const way = (i: number): XY => {
+    const [[ax, ay], [bx, by]] = [band[(i + n) % n] as XY, band[(i + 1 + n) % n] as XY];
+    const length = Math.hypot(bx - ax, by - ay);
+    return [(bx - ax) / length, (by - ay) / length];
+  };
+  const [before, along, after] = [way(side - 1), way(side), way(side + 1)];
+  const [into, out] = [crossOf(...before, ...along), crossOf(...along, ...after)];
+  return into * out > 0 && Math.min(Math.abs(into), Math.abs(out)) > SQUARE_CORNER;
 }
 
 /** The runs of a shoreline that are inside a band, in order round it. */
@@ -166,7 +188,9 @@ function runsInside(shore: Shore, band: readonly XY[]): { from: Crossing; to: Cr
       const u = crossOf(cx - ax, cy - ay, bx - ax, by - ay) / turn;
       if (t < 0 || t > 1 || u < 0 || u > 1) continue;
       const half = Math.hypot(dx - cx, dy - cy) / 2;
-      crossings.push({ place: i + t, squareAt: Math.abs(u - 0.5) < 0.02 ? half : null });
+      const cut = isCut(band, j);
+      const middle = Math.abs(u - 0.5) < MIDDLE_SHARE[cut ? 'cut' : 'any'];
+      crossings.push({ place: i + t, squareAt: middle ? half : null, cut });
     }
   }
   crossings.sort((a, b) => a.place - b.place);
@@ -233,7 +257,7 @@ export function shoreStretchOf(
     };
   };
 
-  const again: ShoreStretch[] = [];
+  const again: { stretch: ShoreStretch; cuts: number }[] = [];
   for (const { ring } of boundaryRings(body)) {
     const shore = new Shore(ring.map(xy));
     const runs = runsInside(shore, band);
@@ -263,7 +287,7 @@ export function shoreStretchOf(
       if (width === undefined) continue;
       const run = { from: from.place, to: to.place };
       if (follows(band, shore.between(run.from, run.to), width)) return known(shore, run, width);
-      again.push(known(shore, run, width));
+      again.push({ stretch: known(shore, run, width), cuts: Number(from.cut) + Number(to.cut) });
     }
 
     for (const { from, to } of tries.slice(0, RUNS_TRIED)) {
@@ -281,9 +305,15 @@ export function shoreStretchOf(
         for (const start of starts) {
           for (const stop of stops) {
             if (start === null || stop === null || stop <= start) continue;
+            const [atFrom, atTo] = [start === from.place, stop === to.place];
+            // Asked above.
+            if (atFrom && atTo && isSquare(from, step) && isSquare(to, step)) continue;
             const run = { from: start, to: stop };
             if (follows(band, shore.between(start, stop), step)) return known(shore, run, step);
-            again.push(known(shore, run, step));
+            again.push({
+              stretch: known(shore, run, step),
+              cuts: Number(from.cut && atFrom) + Number(to.cut && atTo),
+            });
           }
         }
       }
@@ -293,8 +323,10 @@ export function shoreStretchOf(
   // A long stretch of a detailed shore is kept simpler than the shore is, so it's a way off it in places.
   // Drawn again from the same two ends it comes out the same, which nothing else would. From the same one
   // first, too: a shore is made simpler from the end it starts at, and the other way about it can keep other
-  // corners. Nothing says which was marked first, so both are drawn.
-  for (const stretch of again.slice(0, DRAWN_AGAIN)) {
+  // corners. Nothing says which was marked first, so both are drawn. A shore that keeps leaving its band crosses
+  // it hundreds of times, so the pairs with the most cut ends go first: that's where a band stops.
+  again.sort((a, b) => b.cuts - a.cuts);
+  for (const { stretch } of again.slice(0, DRAWN_AGAIN)) {
     const [one, other] = stretch.ends;
     for (const ends of [[one, other] as const, [other, one] as const]) {
       const drawn: ShoreStretch = { ...stretch, ends: [...ends] };
@@ -304,8 +336,9 @@ export function shoreStretchOf(
   return null;
 }
 
-const isSquare = ({ squareAt }: Crossing, halfWidth: number): boolean =>
-  squareAt !== null && Math.abs(squareAt - halfWidth) <= halfWidth * SQUARE_SHARE;
+const isSquare = ({ squareAt, cut }: Crossing, halfWidth: number): boolean =>
+  squareAt !== null &&
+  Math.abs(squareAt - halfWidth) <= halfWidth * SQUARE_SHARE[cut ? 'cut' : 'any'];
 
 function isDrawnFrom(
   body: Polygon | MultiPolygon,

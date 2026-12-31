@@ -31,8 +31,8 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
-# Every job has a time limit, a little over twice the longest it took to pass in the 125 runs before
-# 2026-12-31 (GitHub's own is six hours). A job that reaches it is cancelled, which `CI` counts as a
+# Every job has a time limit, at least twice the longest it took to pass in the 125 runs before
+# 2026-12-31 (GitHub's own is six hours). A job that reaches it is canceled, which `CI` counts as a
 # failure, so a stuck test costs 20 minutes and a red check rather than an afternoon with neither.
 # packages/guards ciWorkflow.test holds that each job has one.
 jobs:
@@ -430,7 +430,12 @@ jobs:
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
 
+      # Streamed: on GitHub, Turbo keeps a package's log until its task ends, so a run stopped at the
+      # time limit had none of the log of the package it was stuck on. The cost is that each line
+      # starts with its package's name, so a failure here is in the log but not marked on the diff.
       - name: Test (with coverage)
+        env:
+          TURBO_LOG_ORDER: stream
         run: pnpm exec turbo run test --filter='!@skating/convex' --filter='!@skating/web'
 
       - name: Upload coverage

@@ -1,10 +1,13 @@
 /**
  * **Says which test files are still going, while they are.** Vitest names a file when it finishes, so one
- * that doesn't leaves a log that just stops, and a job cancelled at its time limit never says on what
+ * that doesn't leaves a log that just stops, and a job canceled at its time limit never says on what
  * (2026-12-31: six runs, and the file was found by reading what the others weren't).
  *
  * It runs in Vitest's own process and each file in a worker, so one that never lets go of its thread can't
- * keep this quiet. The test's own name is only as good as what the worker sent before it got stuck.
+ * keep this quiet. The test is only the last one the worker sent word of: it sends every tenth of a second, so
+ * one that holds the thread from its first line is never heard of, and the one before it may be named instead.
+ *
+ * On CI it needs the job to stream its log (`TURBO_LOG_ORDER` in `ci.yml`), or Turbo keeps these lines too.
  */
 
 import type { Reporter, TestCase, TestModule } from 'vitest/node';
@@ -17,7 +20,7 @@ const LOOKS = 8;
 interface Going {
   file: string;
   since: number;
-  /** How many times it's been named. */
+  /** How many whole waits had gone by when it was last named. */
   named: number;
   /** The last test it said it started, until it says that one ended. */
   test: string | null;
@@ -83,9 +86,12 @@ export default class StillRunning implements Reporter {
     const now = Date.now();
     for (const going of this.going.values()) {
       const { file, since, test } = going;
-      if (now - since < this.everyMs * (going.named + 1)) continue;
-      going.named++;
-      this.say(`Still running after ${took(now - since)}: ${file}${test ? ` > ${test}` : ''}`);
+      // Counted from the clock, or a laptop that slept would be told once for every wait it slept through.
+      const waits = Math.floor((now - since) / this.everyMs);
+      if (waits <= going.named) continue;
+      going.named = waits;
+      const last = test ? ` (last heard of: ${test})` : '';
+      this.say(`Still running after ${took(now - since)}: ${file}${last}`);
     }
   }
 }

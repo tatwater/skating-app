@@ -650,13 +650,17 @@ if they disagree. The Convex coverage thresholds hold over the whole package, ne
 re-running only the failed jobs of a run older than that has no reports to merge: use "Re-run all
 jobs" instead.
 
-Every job has a time limit (`timeout-minutes`, 5 to 20), and one that reaches it is cancelled, which
+Every job has a time limit (`timeout-minutes`, 5 to 20), and one that reaches it is canceled, which
 `CI` counts as a failure. Vitest's own `testTimeout` can't stop a test that never awaits: its timer
 is in the thread the test holds. So a log that just stops is read this way (2026-12-31, when six runs
 of `test · everything else` went 20–76 minutes and looked hung):
 
 - `@skating/core` names every file still running each two minutes (*Still running after …*,
-  `packages/core/test/stillRunning.ts`). Another package's is the file missing from its log.
+  `packages/core/test/stillRunning.ts`), and the last test it heard of, which may be the one before the
+  one it's stuck on. Another package's in that job is the file missing from its log.
+- The Convex and web jobs have no log to read: on GitHub, Turbo prints a package's only once its tests
+  end. `test · everything else` streams its own (`TURBO_LOG_ORDER`), and the same line on the job in
+  question shows it on the next run.
 - It may not be stuck at all. fast-check says nothing about a failed property until it's done looking
   for a smaller input, which at ten seconds a try was over an hour. Core stops looking 30 seconds
   after the failure (`packages/core/test/shrinkLimit.ts`) and prints the seed and path to go on from.
