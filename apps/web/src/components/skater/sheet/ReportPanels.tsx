@@ -100,7 +100,7 @@ export function ReportPanels({
   editing: boolean;
   accessKept?: SectionProps['accessKept'];
   /** What the accident section needs from the sheet around it (D503). */
-  accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'canPin'>;
+  accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'canPin' | 'movePin'>;
   photoEnd?: SectionProps['photoEnd'];
 }) {
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

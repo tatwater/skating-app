@@ -18,6 +18,7 @@ import {
   spotOf,
   spotTime,
   withFiledSpots,
+  withMovedSpot,
   withSpot,
 } from './accidentSpot';
 
@@ -54,6 +55,17 @@ describe('the spot on the sheet', () => {
   it('stays where it is once it’s on the map', () => {
     const out = withSpot(report(), { coord: HERE, key: 'k-out', hazardId: 'h1' });
     expect(placeSpot(out, THERE, mint)).toBe(out);
+  });
+
+  it('that was moved on the map says where it is now, and is the same spot', () => {
+    const out = withSpot(report(), { coord: HERE, key: 'k-out', hazardId: 'h1' });
+    expect(spotOf(withMovedSpot(out, THERE))).toEqual({
+      coord: THERE,
+      key: 'k-out',
+      hazardId: 'h1',
+    });
+    const none = report();
+    expect(withMovedSpot(none, THERE)).toBe(none);
   });
 
   it('goes with the section while nobody has seen it, and is remembered once they have', () => {

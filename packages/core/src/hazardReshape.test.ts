@@ -7,6 +7,7 @@ import type { HazardShape } from './hazardGeometry';
 import {
   CROSSING_REACH_M,
   CROSSING_RIDGE_GONE_WORDS,
+  closedWords,
   crossingAfter,
   crossingOnto,
   movedLine,
@@ -17,6 +18,8 @@ import {
   reshapeClosed,
   reshapeEnded,
   reshapeUntil,
+  SPOT_CLOSED_WORDS,
+  SPOT_MOVES_ONLY_WORDS,
   sameDrawing,
 } from './hazardReshape';
 import { hazardOnWater } from './pinPlacement';
@@ -25,13 +28,12 @@ const POSTED = Date.UTC(2027, 0, 16, 17);
 const OPEN: ReshapeFacts = {
   postedAt: POSTED,
   offMap: false,
-  accident: false,
   answered: false,
   joined: false,
   moderated: false,
   crowded: false,
 };
-const FLAGS = ['offMap', 'accident', 'moderated', 'joined', 'answered', 'crowded'] as const;
+const FLAGS = ['offMap', 'moderated', 'joined', 'answered', 'crowded'] as const;
 const flags = fc.record(
   Object.fromEntries(FLAGS.map((flag) => [flag, fc.boolean()])) as Record<
     (typeof FLAGS)[number],
@@ -82,6 +84,20 @@ describe('how long a hazard’s drawing can change', () => {
       CROSSING_RIDGE_GONE_WORDS,
     ])
       expect(words).not.toMatch(/safe|skateable|good to go|all clear|D\d|§/i);
+  });
+
+  it('on the spot where someone went through, says only that it stays, and never who or whose fault', () => {
+    expect(Object.keys(SPOT_CLOSED_WORDS).sort()).toEqual([...RESHAPE_CLOSED].sort());
+    for (const why of RESHAPE_CLOSED) {
+      expect(closedWords(why, true)).toBe(SPOT_CLOSED_WORDS[why]);
+      expect(closedWords(why, false)).toBe(RESHAPE_CLOSED_WORDS[why]);
+    }
+    for (const words of [...Object.values(SPOT_CLOSED_WORDS), SPOT_MOVES_ONLY_WORDS]) {
+      expect(words).toMatch(/spot/i);
+      expect(words).not.toMatch(
+        /safe|skateable|good to go|all clear|wrong|mistake|fault|sorry|!|\bice\b|D\d|§/i,
+      );
+    }
   });
 
   it('knows a no about the hazard from any other', () => {

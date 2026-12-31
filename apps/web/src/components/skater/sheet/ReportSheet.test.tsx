@@ -15,6 +15,7 @@ import {
   type PostSheet,
   reportEndMs,
   type SheetReport,
+  SPOT_CLOSED_WORDS,
   STALE_HAZARD_MESSAGE,
   sheetReducer,
   updateReport,
@@ -2328,6 +2329,37 @@ describe('someone went through the ice (D503)', () => {
       save();
       await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
       expect(h.save.mock.calls[0]?.[2]).toEqual(['h-2']);
+    });
+
+    it('a spot that’s on the map can be moved from here while it’s open, and stays with its line after', async () => {
+      const start = edit({ who: ['me'] });
+      const [r, ...rest] = start.reports;
+      const up = withSpot(r as PostSheet['reports'][number], {
+        coord: { lat: 43.65, lng: -72.15 },
+        key: 'k-up',
+        hazardId: 'h-9',
+      });
+      setSheet({ ...start, reports: [up, ...rest] });
+      const drawing = {
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72.15, 43.65] },
+        radiusMeters: 40,
+      };
+      h.queries.set('hazardReshape:offer', {
+        open: true,
+        spot: true,
+        until: Date.now() + 3_600_000,
+        drawing,
+        basedOn: null,
+        crossings: [],
+      });
+      const { rerender } = render(<Connected />);
+      expect(screen.getByText(ACCIDENT_QUESTIONS.pinned)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeEnabled();
+      h.queries.set('hazardReshape:offer', { open: false, spot: true, why: 'answered' });
+      rerender(<Connected />);
+      expect(screen.queryByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeNull();
+      expect(screen.getByText(SPOT_CLOSED_WORDS.answered)).toBeInTheDocument();
     });
 
     it('a refused spot is said, and the words are saved all the same', async () => {

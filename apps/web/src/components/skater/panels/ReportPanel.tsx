@@ -34,6 +34,8 @@ import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { useRole } from '../../../lib/useRole';
 import { AccidentStaffActions } from '../../admin/accident/AccidentStaffActions';
+import { ACCIDENT_ADMIN_WORDS } from '../../admin/accident/accidentAdminWords';
+import { SpotMoves } from '../../admin/accident/SpotMoves';
 import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
@@ -424,7 +426,8 @@ function ModeratorTools({
 
 /**
  * Staff's levers on an accident report (D503), here because this is where one is read when nobody has
- * flagged it. The buttons alone: how everyone is stays on the console, unless they show it to everyone.
+ * flagged it. The buttons, and where the author has moved the spot: how everyone is stays on the console,
+ * unless they show it to everyone.
  */
 function AccidentTools({ reportId }: { reportId: string }) {
   const { canModerate } = useRole();
@@ -434,6 +437,14 @@ function AccidentTools({ reportId }: { reportId: string }) {
   );
   if (!canModerate || !told) return null;
   return (
-    <AccidentStaffActions reportId={reportId} accident={told.accident} canStrip={told.inStrip} />
+    <>
+      {told.spotMoves.length > 0 && (
+        <div className="flex flex-col gap-(--space-0_5) text-assist text-fg1">
+          <span className="text-fg2">{ACCIDENT_ADMIN_WORDS.spotMoved}</span>
+          <SpotMoves moves={told.spotMoves} />
+        </div>
+      )}
+      <AccidentStaffActions reportId={reportId} accident={told.accident} canStrip={told.inStrip} />
+    </>
   );
 }

@@ -638,13 +638,6 @@ describe('when a hazard can’t be changed anymore', () => {
     await expectClosed(w, crossing, 'off_map');
   });
 
-  test('it’s where someone went through', async () => {
-    const w = await world();
-    const id = await w.draw(w.author, pinArgs());
-    await w.t.run((ctx) => ctx.db.patch(id, { wentThroughAt: NOW }));
-    await expectClosed(w, id, 'accident');
-  });
-
   test('more crossings are marked on it than could follow', async () => {
     const w = await world();
     const ridge = await w.draw(w.author, ridgeArgs());

@@ -12,7 +12,9 @@
  * asks again in its own transaction: an answer that lands while someone is dragging a corner wins.
  *
  * **Nobody is told.** A hazard being posted tells nobody either; what does send something is another
- * skater's answer on it, and a drawing with one of those can't be changed.
+ * skater's answer on it, and a drawing with one of those can't be changed. The spot where someone went
+ * through is no different (D563): its report is what alerts people and mails staff, when it's posted and when
+ * its answers change, and moving the spot writes nothing to the report and schedules nothing.
  *
  * **It never joins one hazard to another.** Posting folds a drawing into one it lands on; an edit doesn't, so
  * a correction can't be absorbed into somebody else's mark. Two that stand on each other afterwards are drawn
@@ -24,6 +26,7 @@
 import {
   CROSSINGS_CHANGED_WORDS,
   type CrossingMark,
+  closedWords,
   clusterDuplicates,
   crossingAfter,
   describeSighting,
@@ -33,7 +36,6 @@ import {
   isPassageExpired,
   isPassageMarker,
   type LatLng,
-  RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
   type ReshapeFacts,
@@ -43,6 +45,7 @@ import {
   SAME_PLACE_M,
   SIGHTING_HAZARD_TYPE,
   type Sighting,
+  SPOT_MOVES_ONLY_WORDS,
   sameDrawing,
   smallestContainingSubArea,
 } from '@skating/core';
@@ -165,7 +168,6 @@ async function reshapeFacts(
       hazard.status !== 'active' ||
       isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
       (await ridgeGone(ctx, hazard)),
-    accident: hazard.wentThroughAt !== undefined,
     answered: answered || (await othersCross(ctx, hazard)),
     joined: await joinedWithAnother(ctx, hazard),
     moderated,
@@ -174,11 +176,21 @@ async function reshapeFacts(
   };
 }
 
+/**
+ * Is it where someone went through the ice (D503)? Its author can move it for as long as any hazard (D563:
+ * "in case the author needs to make a quick revision when emotions calm down"), and only move it: how big a
+ * spot it warns of isn't a thing to correct on a map. Staff reading its report, or acting on the report,
+ * closes nothing here; what they do to the spot itself does, as on any hazard.
+ */
+const isAccidentSpot = (hazard: Doc<'hazards'>): boolean => hazard.wentThroughAt !== undefined;
+
 /** What a card says to a hazard's author about changing its drawing, and what the editor starts from. */
 export type ReshapeOffer =
-  | { open: false; why: ReshapeClosed }
+  /** `spot`: it's where someone went through, so it's told and moved as one. */
+  | { open: false; why: ReshapeClosed; spot?: true }
   | {
       open: true;
+      spot?: true;
       /** When the time to change it runs out. The page asks its own clock: this answer can sit there past it. */
       until: number;
       /** The drawing as it stands, and the stamp a save of a new one is checked against. */
@@ -205,12 +217,14 @@ export const offer = query({
     if (profile.canPostHazards === false || isMinor(profile.dateOfBirth, now)) return null;
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
-    if (why !== null) return { open: false, why };
+    const spot = isAccidentSpot(hazard) ? { spot: true as const } : {};
+    if (why !== null) return { open: false, why, ...spot };
     // The one it's folded into, once it is: what the map shows for it.
     const ridge =
       hazard.crossesHazardId && (await resolveHazardSurvivor(ctx, hazard.crossesHazardId));
     return {
       open: true,
+      ...spot,
       until: reshapeUntil(hazard.createdAt),
       drawing: drawnShapeOf(hazard),
       basedOn: hazard.reshapedAt ?? null,
@@ -387,9 +401,15 @@ export const reshape = mutation({
 
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
-    if (why !== null) throw refusal('reshape_closed', RESHAPE_CLOSED_WORDS[why]);
+    const spot = isAccidentSpot(hazard);
+    if (why !== null) throw refusal('reshape_closed', closedWords(why, spot));
     if (args.basedOn !== (hazard.reshapedAt ?? null))
       throw refusal('reshape_overtaken', RESHAPE_OVERTAKEN_WORDS);
+    if (
+      spot &&
+      (args.geometryKind !== hazard.geometryKind || args.radiusMeters !== hazard.radiusMeters)
+    )
+      throw new ConvexError(SPOT_MOVES_ONLY_WORDS);
     // Marked or moved on another screen since: nothing comes off the map that they weren't told would. The
     // editor has it by now and says so, and the same save goes through. One gone since isn't news.
     const { crossings: told } = args;

@@ -974,7 +974,18 @@ describe('a report of someone going through (D503)', () => {
   it('gives a moderator the levers here too, and still not how anyone is', async () => {
     seedAccident({ ...told, rescue }, 'u2', 'moderator');
     fakes.queries.set('revisions:listForTarget', []);
-    fakes.queries.set('accidents:forStaff', { accident: { ...told, rescue }, inStrip: true });
+    fakes.queries.set('accidents:forStaff', {
+      accident: { ...told, rescue },
+      inStrip: true,
+      spotMoves: [
+        {
+          at: Date.UTC(2027, 0, 16, 19, 5),
+          from: { lat: 43.65, lng: -72.15 },
+          to: { lat: 43.6509, lng: -72.15 },
+          meters: 100,
+        },
+      ],
+    });
     renderPanel();
     const tools = await waitFor(() => {
       const node = document.querySelector<HTMLElement>('[data-slot="accident-staff-actions"]');
@@ -982,6 +993,9 @@ describe('a report of someone going through (D503)', () => {
       return node;
     });
     expect(within(tools).getAllByRole('button')).toHaveLength(3);
+    expect(document.querySelector('[data-slot="accident-spot-moves"]')).toHaveTextContent(
+      /· about 330 ftFrom 43\.65000, -72\.15000 to 43\.65090, -72\.15000$/,
+    );
     for (const said of Object.values(ACCIDENT_OUTCOME_LABELS))
       expect(document.body.textContent).not.toContain(said);
   });

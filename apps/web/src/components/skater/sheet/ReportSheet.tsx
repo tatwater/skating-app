@@ -3,6 +3,7 @@ import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  accidentPinType,
   DELETE_WITH_PINS_WORDS,
   type DraftPhoto,
   findPhoto,
@@ -38,7 +39,12 @@ import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
 import { toast } from '@/components/kit/toast';
 import { INK_PRIMARY } from '@/components/skater/styles';
-import { fileSpotWithReport, hasSpotToSend, withFiledSpots } from '@/lib/accidentSpot';
+import {
+  fileSpotWithReport,
+  hasSpotToSend,
+  withFiledSpots,
+  withMovedSpot,
+} from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
@@ -68,6 +74,7 @@ import { useConnection } from '@/lib/useConnection';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
+import { ReshapeHazard } from '../panels/ReshapeHazard';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
@@ -552,6 +559,24 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const finishing = post.reports.find((r) => r.id === finishingOn)?.sheet.waterBodyId;
   const unfinished = findUnfinished(asksAbout?.sheet.waterBodyId);
   const spotFor = post.reports.find((r) => r.id === spot.pickingFor);
+  // Saved as it's moved, whatever becomes of the rest of the form: it's a warning, and it's up already.
+  const movePin = (hazardId: string) =>
+    active.sheet.waterBodyId === undefined ? null : (
+      <ReshapeHazard
+        key={hazardId}
+        hazardId={hazardId}
+        waterBodyId={active.sheet.waterBodyId}
+        type={accidentPinType(active.sheet.scalars.accident)}
+        within={{
+          container,
+          onMoved: (coord) =>
+            updateSheet(
+              (p) => updateReport(p, active.id, (r) => withMovedSpot(r, coord), { quiet: true }),
+              { quiet: true },
+            ),
+        }}
+      />
+    );
   const waitingForLake = active.sheet.waterBodyId === undefined && active.coord === undefined;
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
@@ -680,6 +705,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                       spot,
                       canPin,
                       needsWho: needsAccidentWho(refusals, active.id),
+                      movePin,
                     }}
                   />
                 </div>

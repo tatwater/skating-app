@@ -25,8 +25,6 @@ export interface ReshapeFacts {
   postedAt: number;
   /** Off the map: taken back, cleared, hidden, or a crossing past its time or without its ridge. */
   offMap: boolean;
-  /** The spot where someone went through, which its report tells. */
-  accident: boolean;
   /** Another skater answered on it, or marked a crossing on it. */
   answered: boolean;
   /** Joined with another mark, or counted as one with somebody else's. */
@@ -40,7 +38,6 @@ export interface ReshapeFacts {
 /** Why a hazard's drawing can't change anymore. */
 export const RESHAPE_CLOSED = [
   'off_map',
-  'accident',
   'moderated',
   'joined',
   'answered',
@@ -59,7 +56,6 @@ export const reshapeUntil = (postedAt: number): number =>
  */
 export function reshapeClosed(facts: ReshapeFacts, now: number): ReshapeClosed | null {
   if (facts.offMap) return 'off_map';
-  if (facts.accident) return 'accident';
   if (facts.moderated) return 'moderated';
   if (facts.joined) return 'joined';
   if (facts.answered) return 'answered';
@@ -73,13 +69,32 @@ const windowWords = (hours: number): string =>
 /** Said on the card in place of the button, and in a toast when it closed while they were drawing. */
 export const RESHAPE_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
   off_map: 'This one isn’t on the map anymore, so there’s nothing to move.',
-  accident: 'This is where someone went through, so it stays where it was marked.',
   moderated: 'A moderator has looked at this one, so its shape stays put.',
   joined: 'This one has been joined with another mark here, so its shape stays put.',
   answered: 'Someone else has answered on this one, so its shape stays put.',
   crowded: 'There are a lot of crossings marked on this one, so its shape stays put.',
   time: `It’s been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so its shape stays put.`,
 };
+
+/**
+ * The same, on the spot where someone went through the ice (D503, D563). It's read by the person it
+ * happened to, so it says what can't be changed and nothing else, and never who.
+ */
+export const SPOT_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
+  off_map: 'This spot isn’t on the map anymore, so there’s nothing to move.',
+  moderated: 'A moderator has made a decision on this spot, so it stays where it is.',
+  joined: 'This spot has been joined with another mark here, so it stays where it is.',
+  answered: 'Someone else has answered on this spot, so it stays where it is.',
+  crowded: 'A lot has been marked on this spot, so it stays where it is.',
+  time: `This spot has been up for more than ${windowWords(HAZARD_RESHAPE_WINDOW_H)}, so it stays where it is.`,
+};
+
+/** Why it can't change anymore, in the words for what it is. */
+export const closedWords = (why: ReshapeClosed, spot: boolean): string =>
+  (spot ? SPOT_CLOSED_WORDS : RESHAPE_CLOSED_WORDS)[why];
+
+/** The no to redrawing a spot where someone went through as anything but the same spot, moved. */
+export const SPOT_MOVES_ONLY_WORDS = 'Only where the spot is can change here.';
 
 /** Who's reading the line about a move: the one who made it reads it as theirs. */
 export interface MovedLineFor {

@@ -6,6 +6,8 @@ export const ACCIDENT_ADMIN_WORDS = {
   companion: 'Someone in their group',
   both: 'The author and someone in their group',
   when: 'When',
+  /** The author moved it after it went on the map. */
+  spotMoved: 'Spot moved',
   /** Said outright, so nobody repeats it to a reader. */
   outcomeStaffOnly: 'Readers don’t see this answer.',
   outcomeShown: 'Readers see this on the report.',

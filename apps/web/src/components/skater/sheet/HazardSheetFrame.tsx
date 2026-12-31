@@ -191,6 +191,8 @@ export function HazardMapSheet({
   body,
   subAreaId,
   title = 'Report a hazard',
+  asideLabel,
+  mapLabel = 'where the hazard is',
   stacked = false,
   container,
   ownsAddress = !stacked,
@@ -205,6 +207,9 @@ export function HazardMapSheet({
   subAreaId?: string;
   /** What the sheet is for: its name, and what's written at its top left. */
   title?: string;
+  /** What the pane beside the map is about, and what the map shows, for someone hearing them. */
+  asideLabel?: string;
+  mapLabel?: string;
   stacked?: boolean;
   container?: HTMLElement | null;
   /** The address opened it, or what's in it answers Back by itself: the kit leaves Back alone. */
@@ -282,6 +287,7 @@ export function HazardMapSheet({
         <HazardSheetChrome
           name={name}
           title={title}
+          {...(asideLabel !== undefined ? { asideLabel } : {})}
           placing={placing}
           onClose={onExit}
           map={
@@ -291,7 +297,7 @@ export function HazardMapSheet({
                 onPick={onPick}
                 onMap={setGlMap}
                 aim={mapState?.capturing === true}
-                label={`${name}: where the hazard is`}
+                label={`${name}: ${mapLabel}`}
                 className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
               >
                 <InstrumentOverlay
@@ -299,7 +305,13 @@ export function HazardMapSheet({
                   mode={null}
                   silhouette={null}
                   marks={input}
-                  draft={mapState?.draft ? footprintsOf(mapState.draft.data) : null}
+                  draft={
+                    mapState?.draft
+                      ? mapState.drawing === null
+                        ? mapState.draft.data
+                        : footprintsOf(mapState.draft.data)
+                      : null
+                  }
                 />
                 {mapState?.drawing ? <DrawingEditor map={glMap} {...mapState.drawing} /> : null}
                 {mapState?.mode ? (
@@ -332,7 +344,7 @@ export function HazardMapSheet({
   );
 }
 
-/** The draft's shading alone: its points are the handles' to draw. */
+/** The draft's shading alone: its points are the handles' to draw, where it has any. */
 function footprintsOf(data: FeatureCollection): FeatureCollection {
   return { ...data, features: data.features.filter((f) => f.geometry.type !== 'Point') };
 }

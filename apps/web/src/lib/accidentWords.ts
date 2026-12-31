@@ -10,6 +10,12 @@ export const ACCIDENT_WEB_WORDS = {
   pickSpot: 'Pick the spot',
   moveSpot: 'Move it',
   spotDone: 'Done',
+  /** Moving one that's on the map already: what that does, before they do it. */
+  moveQuiet:
+    'No alert goes out when you move it. It keeps the time it happened, and its page will say it was moved.',
+  movePicked: 'Got the new spot.',
+  moved: 'Saved. The spot is where you put it now.',
+  moveFailed: 'That didn’t save. Check your connection and try again.',
   /** A pin outlives the section that made it. */
   pinStays: 'The spot you put on the map stays there.',
   pinFailed: 'That spot didn’t reach the map. Check your connection and try again.',

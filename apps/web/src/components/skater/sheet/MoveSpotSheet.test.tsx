@@ -1,0 +1,231 @@
+import { RESHAPE_CLOSED_WORDS, SPOT_CLOSED_WORDS } from '@skating/core';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConvexError } from 'convex/values';
+import { useEffect } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { convexReact, fakes, resetFakes } from '../testMocks';
+
+vi.mock('convex/react', () => convexReact);
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
+}));
+type At = { lat: number; lng: number };
+const map = vi.hoisted(() => ({
+  pick: null as null | ((at: At) => void),
+  label: '',
+  hazards: [] as string[],
+}));
+vi.mock('./InstrumentMap', () => ({
+  InstrumentMap: (props: {
+    input: { hazards: { id: string }[] };
+    onPick: (at: At) => void;
+    onMap: (map: unknown) => void;
+    label: string;
+  }) => {
+    map.pick = props.onPick;
+    map.label = props.label;
+    map.hazards = props.input.hazards.map((h) => h.id);
+    const { onMap } = props;
+    useEffect(() => {
+      onMap({
+        project: ([lng, lat]: [number, number]) => ({ x: lng * 1e5, y: lat * 1e5 }),
+        unproject: ([x, y]: [number, number]) => ({ lng: x / 1e5, lat: y / 1e5 }),
+        getContainer: () => ({ clientWidth: 600, clientHeight: 400 }),
+        getZoom: () => 14,
+        getCenter: () => ({ lat: 43.63, lng: -72.15 }),
+        doubleClickZoom: { enable: () => {}, disable: () => {} },
+      });
+    }, [onMap]);
+    return null;
+  },
+}));
+
+import { ACCIDENT_WEB_WORDS as W } from '@/lib/accidentWords';
+import { ReshapeHazard } from '../panels/ReshapeHazard';
+import { closeTopSheetLayer } from './sheetLayers';
+
+const HERE: At = { lat: 43.63, lng: -72.15 };
+const THERE: At = { lat: 43.631, lng: -72.149 };
+const DRAWING = {
+  geometryKind: 'point_radius',
+  geometry: { type: 'Point', coordinates: [HERE.lng, HERE.lat] },
+  radiusMeters: 40,
+};
+const OFFER = {
+  open: true,
+  spot: true,
+  until: Date.now() + 3_600_000,
+  drawing: DRAWING,
+  basedOn: null,
+  crossings: [],
+};
+const pin = (id: string) => ({
+  _id: id,
+  status: 'active',
+  type: 'thin_ice',
+  bbox: { minLat: 43.63, maxLat: 43.63, minLng: -72.15, maxLng: -72.15 },
+  ...DRAWING,
+});
+const offer = (answer: unknown) => fakes.queries.set('hazardReshape:offer', answer);
+const saves = (fn: () => Promise<unknown>) => {
+  const spy = vi.fn(fn);
+  fakes.mutations.set('hazardReshape:reshape', spy);
+  return spy;
+};
+
+beforeEach(() => {
+  resetFakes();
+  toasts.toast.mockClear();
+  map.pick = null;
+  fakes.queries.set('waterBodies:get', {
+    available: true,
+    body: {
+      _id: 'w1',
+      name: 'Mascoma Lake',
+      polygon: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-72.16, 43.62],
+            [-72.14, 43.62],
+            [-72.14, 43.64],
+            [-72.16, 43.64],
+            [-72.16, 43.62],
+          ],
+        ],
+      },
+      interiorPoint: HERE,
+    },
+  });
+  fakes.queries.set('hazards:listForBody', [pin('h1'), pin('h2')]);
+  offer(OFFER);
+});
+
+const onMoved = vi.fn();
+const page = (within = false) => (
+  <ReshapeHazard
+    hazardId="h1"
+    waterBodyId="w1"
+    type="thin_ice"
+    {...(within ? { within: { container: null, onMoved } } : {})}
+  />
+);
+const open = async () => {
+  fireEvent.click(screen.getByRole('button', { name: W.moveSpot }));
+  const sheet = await screen.findByRole('dialog', { name: 'Where was it?' });
+  await waitFor(() => expect(map.pick).not.toBeNull());
+  return within(sheet);
+};
+const tap = (at: At) => act(() => map.pick?.(at));
+
+describe('moving the spot where someone went through (D563)', () => {
+  it('is one tap on the lake and Save, with its own mark taken up', async () => {
+    const save = saves(async () => ({ changed: true, crossings: { moved: 0, removed: 0 } }));
+    render(page());
+    const sheet = await open();
+    expect(map.label).toBe('Mascoma Lake: where someone went through');
+    await waitFor(() => expect(map.hazards).toEqual(['h2']));
+    // Nothing of the drawing tools, the kind or the size.
+    expect(sheet.queryByText('Thin ice')).toBeNull();
+    expect(sheet.queryByRole('button', { name: /Wider|Larger|Line|Area/ })).toBeNull();
+    expect(sheet.getByText(W.moveQuiet)).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
+    tap(THERE);
+    expect(sheet.getByRole('status')).toHaveTextContent(W.movePicked);
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      hazardId: 'h1',
+      ...DRAWING,
+      geometry: { type: 'Point', coordinates: [THERE.lng, THERE.lat] },
+      basedOn: null,
+    });
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: W.moved });
+  });
+
+  it('off the lake isn’t taken, and back where it was there’s nothing to save', async () => {
+    render(page());
+    const sheet = await open();
+    tap({ lat: 43.7, lng: -72.15 });
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+      title: expect.stringMatching(/off the lake/),
+    });
+    expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
+    tap(THERE);
+    expect(sheet.getByRole('button', { name: 'Save' })).toBeEnabled();
+    tap(HERE);
+    expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('leaves it where it was on Cancel, asking nothing', async () => {
+    const save = saves(async () => null);
+    render(page());
+    const sheet = await open();
+    tap(THERE);
+    fireEvent.click(sheet.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(save).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('button', { name: W.moveSpot })).toHaveFocus());
+  });
+
+  it('from the report’s form, tells the form where it is now, and Back closes this alone', async () => {
+    saves(async () => ({ changed: true, crossings: { moved: 0, removed: 0 } }));
+    render(page(true));
+    await open();
+    act(() => void closeTopSheetLayer());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(closeTopSheetLayer()).toBe(false);
+    const sheet = await open();
+    tap(THERE);
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onMoved).toHaveBeenCalledExactlyOnceWith(THERE));
+  });
+
+  it('a save that didn’t get there keeps what they picked; a no for good closes it', async () => {
+    const save = saves(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    render(page());
+    const sheet = await open();
+    tap(THERE);
+    const press = () => fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    press();
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenLastCalledWith({ title: W.moveFailed, tone: 'bad' }),
+    );
+    expect(sheet.getByRole('button', { name: 'Save' })).toBeEnabled();
+    save.mockRejectedValue(
+      new ConvexError({ code: 'reshape_closed', message: SPOT_CLOSED_WORDS.moderated }),
+    );
+    press();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: SPOT_CLOSED_WORDS.moderated,
+      tone: 'bad',
+    });
+  });
+
+  it('says why it stays in words for what it is, and at once when that changes', async () => {
+    const { rerender } = render(page());
+    await open();
+    offer({ open: false, why: 'answered', spot: true });
+    rerender(page());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+      title: SPOT_CLOSED_WORDS.answered,
+      tone: 'bad',
+    });
+    expect(screen.getByText(SPOT_CLOSED_WORDS.answered)).toBeInTheDocument();
+    expect(screen.queryByText(RESHAPE_CLOSED_WORDS.answered)).toBeNull();
+  });
+
+  it('on the form, isn’t offered for a mark the server didn’t keep', () => {
+    const { spot: _spot, ...plain } = OFFER;
+    offer(plain);
+    const { container } = render(page(true));
+    expect(container).toBeEmptyDOMElement();
+  });
+});
