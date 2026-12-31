@@ -470,8 +470,8 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
   });
 
-  it('says the town and state of each, so two lakes of one name can be told apart', async () => {
-    const pond = (id: string, towns: string[], states: string[]) => ({
+  it('says where each is, so two lakes of one name can be told apart', async () => {
+    const pond = (id: string, towns: string[], states: string[], counties: string[] = []) => ({
       kind: 'body',
       _id: id,
       waterBodyId: id,
@@ -479,6 +479,7 @@ describe('LakeNameSearch — the keyboard path', () => {
       type: 'lake',
       states,
       towns,
+      counties,
     });
     let asked: unknown;
     h.queries.set('waterBodies:searchByName', (args: unknown) => {
@@ -489,6 +490,7 @@ describe('LakeNameSearch — the keyboard path', () => {
         pond('b3', [], ['NH', 'VT']),
         { ...pond('b4', ['Northwood'], []), kind: 'subArea', name: 'Long Cove', parentName: 'Big' },
         pond('b5', [], []),
+        pond('b6', ['Belgrade', 'Rome', 'Mount Vernon'], ['ME'], ['Kennebec County']),
       ];
     });
     render(<LakeNameSearch onPick={vi.fn()} />);
@@ -501,6 +503,7 @@ describe('LakeNameSearch — the keyboard path', () => {
       'Long PondNH, VT',
       'Long CoveBig· Northwood',
       'Long Pond',
+      'Long PondKennebec County, ME',
     ]);
   });
 

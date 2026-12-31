@@ -524,6 +524,22 @@ export const Search: Story = {
     await expect(getComputedStyle(input).fontSize).toBe('16px');
     const rows = panel.querySelectorAll<HTMLElement>('[data-slot="global-search-row"]');
     await expect(must(rows[0]).getBoundingClientRect().height).toBe(56);
+    // A lake says where it is and how big; what it is waits for a plate with room. Beside "3
+    // reports today" the line doesn't fit at 390 px: the towns are cut short, and the state and
+    // the size stay whole, inside the row.
+    const towns = s.getByText('Enfield and Lebanon');
+    const keep = must(panel.querySelector<HTMLElement>('[data-slot="global-search-sub-keep"]'));
+    await expect(keep).toHaveTextContent(', NH · 1,143 acres');
+    await expect(keep).toBeVisible();
+    await expect(keep.scrollWidth).toBeLessThanOrEqual(keep.clientWidth);
+    await expect(towns.scrollWidth).toBeGreaterThan(towns.clientWidth);
+    const meta = must(must(rows[0]).querySelector<HTMLElement>('[data-slot="global-search-meta"]'));
+    await expect(keep.getBoundingClientRect().right).toBeLessThanOrEqual(
+      meta.getBoundingClientRect().left,
+    );
+    await expect(
+      must(panel.querySelector<HTMLElement>('[data-slot="global-search-sub-wide"]')),
+    ).not.toBeVisible();
     await userEvent.keyboard('{ArrowDown}');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(picked).toHaveBeenCalled());
@@ -548,6 +564,14 @@ export const SearchOneLetter: Story = {
     for (const panel of canvasElement.querySelectorAll('[data-slot="phone-search"]')) {
       const rows = [...panel.querySelectorAll('[data-slot="global-search-row"]')];
       await expect(rows.length).toBeGreaterThan(1);
+      // A lake with no town to say keeps its states and size whole, beside its report count.
+      const keep = within(panel as HTMLElement).getByText('NY, VT · 271,000 acres');
+      await expect(keep).toHaveAttribute('data-slot', 'global-search-sub-keep');
+      await expect(keep.scrollWidth).toBeLessThanOrEqual(keep.clientWidth);
+      const line = must(keep.parentElement);
+      await expect(keep.getBoundingClientRect().right).toBeLessThanOrEqual(
+        line.getBoundingClientRect().right,
+      );
       await expect(new Set(rows.map((r) => getComputedStyle(r).backgroundColor)).size).toBe(1);
       await expect(panel.querySelector('input')).not.toHaveAttribute('aria-activedescendant');
     }

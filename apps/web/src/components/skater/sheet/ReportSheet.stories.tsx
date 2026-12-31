@@ -118,6 +118,7 @@ const hitsFor = (query: string) => {
       type: 'bay',
       states: ['ME', 'NH'],
       towns: ['Lovell', 'Stoneham', 'Stow'],
+      counties: ['Oxford County', 'Carroll County'],
     })),
   ];
 };
@@ -1037,12 +1038,16 @@ export const AddATrackOnAPhone: Story = {
 };
 
 /**
- * The chosen lake on the narrowest phone: the town and state under its name, and *Change lake* beside
+ * The chosen lake on the narrowest phone: where it is under its name, and *Change lake* beside
  * it; or, for the lake a GPS track is on, no way to change it and why, with *Remove track* for a file's.
  */
 const LAKE_BODY = {
   name: 'Upper Kezar and Massabesic Reservoir',
-  place: lakePlace(['Lovell', 'Stoneham', 'Stow'], ['ME', 'NH']),
+  place: lakePlace(
+    ['Lovell', 'Stoneham', 'Stow'],
+    ['ME', 'NH'],
+    ['Oxford County', 'Carroll County'],
+  ),
   silhouette: null,
   timeZone: NH,
   sunAt: () => null,
@@ -1068,7 +1073,7 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const q = within(quad);
-      await expect(q.getByText('Lovell and 2 more towns, ME, NH')).toBeVisible();
+      await expect(q.getByText('Oxford and Carroll counties, ME, NH')).toBeVisible();
       await expect(q.queryAllByRole('button', { name: 'Change lake' })).toHaveLength(
         onChange ? 1 : 0,
       );

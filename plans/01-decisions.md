@@ -16048,3 +16048,32 @@ out makes people doubt the rest.
 - ***Experienced only* is as it was**: under 2″, with nothing thicker beside it. So is what is recommended.
 
 **Related:** D3, D502, D542, D561, [`phase-B03`](./phases/B03-skater-web.md) §8.23.
+
+## D573 — A lake in a search says where it is, in at most two names (B03; extends D60, D266)
+
+**Decided 2026-12-30 (founder).** A search for "Long Pond" listed five in Maine, told apart only by their acres. 45%
+of named waters share their name with another in their state.
+
+- **A lake's row leads with its place, then its size**: "Lincoln, ME · 715 acres". What it is ("Reservoir") comes
+  last, and only on the desk's plate, which has room. A phone's row leaves it out.
+- **On a row too narrow for the line, the towns are cut short.** The state and the size never are.
+- **The place is at most two of anything** (`lakePlace`). One town or two by name, the one holding the most shore
+  first. Past two towns, the county or the two counties. Past two counties, the states alone: Lake Champlain is "NY,
+  VT". A lake whose towns aren't on file says its county the same way.
+- **A county is never guessed.** Three or more towns with no county on file read "Alton and 3 more towns".
+- **One wording everywhere a lake is picked by name.** The place (`lakePlace`) reads the same on the search plate, its
+  recents, the phone app's search box, and the report sheet's search and chosen lake; the sheet used to count towns
+  past the first. The size follows it (`lakeHitWords`) everywhere but the sheet, which says the place alone.
+- **Typing a town already finds its lakes** (B03 §8.23), by any town the lake touches, shown or not.
+
+**Why towns and not a compass grid.** Measured on the merged corpus, over the six largest of each shared name, which is
+one plate: acres that differ enough to notice tell 70% of rows apart, a 3×3 grid over the state 50%, the county 65%,
+the towns 92%, and the towns with the acres 98%. Lakes cluster, so a grid puts most of New York's in two cells, and
+its words fight local usage: it calls the Belgrade Lakes "western Maine". Which rung of the ladder is used barely
+moves the figure (97% of those rows are in one town or two), so the rungs were chosen to read well.
+
+**Cost:** one more document a hit, the lake's stored geometry facts, on each search and each recent lake. In Maine's
+unorganized territories the "town" is a census unit ("Northeast Piscataquis"), and two ponds of one name in one of
+them are told apart by their acres alone.
+
+**Related:** D3, D60, D266, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.24.

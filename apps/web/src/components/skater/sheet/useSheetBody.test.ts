@@ -42,7 +42,10 @@ function answerAll() {
     },
   });
   fakes.queries.set('waterBodies:timeZone', 'America/New_York');
-  fakes.queries.set('waterBodies:townsOf', ['Enfield', 'Lebanon']);
+  fakes.queries.set('waterBodies:placeOf', {
+    towns: ['Enfield', 'Lebanon'],
+    counties: ['Grafton County'],
+  });
   fakes.queries.set('subAreas:listForBody', [
     {
       _id: 'north',
@@ -108,7 +111,7 @@ describe('useSheetBody', () => {
     expect(body).not.toBeNull();
     if (body === null) return;
     expect(body.name).toBe('Mascoma Lake');
-    expect(body.place).toEqual({ towns: 'Enfield and Lebanon', states: 'NH' });
+    expect(body.place).toEqual({ where: 'Enfield and Lebanon', states: 'NH' });
     expect(body.polygon).toEqual(POLY);
     expect(body.frame).not.toBeNull();
     expect(body.silhouette?.origin).toEqual(body.frame?.origin);

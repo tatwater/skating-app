@@ -257,19 +257,58 @@ describe('every namesake loaded: exactly the labels before B01-3p', () => {
 });
 
 describe('lakePlace', () => {
-  const line = (towns: string[], states: string[]) => lakePlaceLine(lakePlace(towns, states));
+  const line = (towns: string[], states: string[], counties?: string[]) =>
+    lakePlaceLine(lakePlace(towns, states, counties));
 
-  it('names one town or two, and counts the rest', () => {
-    expect(line(['Fairlee'], ['VT'])).toBe('Fairlee, VT');
-    expect(line(['Fairlee', 'West Fairlee'], ['VT'])).toBe('Fairlee and West Fairlee, VT');
-    expect(line(['Alton', 'Gilford', 'Laconia', 'Meredith'], ['NH'])).toBe(
-      'Alton and 3 more towns, NH',
+  it('names one town or two', () => {
+    expect(line(['Fairlee'], ['VT'], ['Orange County'])).toBe('Fairlee, VT');
+    expect(line(['Fairlee', 'West Fairlee'], ['VT'], ['Orange County'])).toBe(
+      'Fairlee and West Fairlee, VT',
     );
     expect(line(['Derby'], ['NH', 'VT'])).toBe('Derby, NH, VT');
   });
 
+  it('names the county or two counties past two towns', () => {
+    expect(line(['Belgrade', 'Rome', 'Mount Vernon'], ['ME'], ['Kennebec County'])).toBe(
+      'Kennebec County, ME',
+    );
+    expect(
+      line(
+        ['Alton', 'Gilford', 'Laconia', 'Meredith'],
+        ['NH'],
+        ['Belknap County', 'Carroll County'],
+      ),
+    ).toBe('Belknap and Carroll counties, NH');
+  });
+
+  it('writes two counties in full when one is not a "County"', () => {
+    expect(line(['A', 'B', 'C'], ['LA'], ['Caddo Parish', 'Bossier Parish'])).toBe(
+      'Caddo Parish and Bossier Parish, LA',
+    );
+    expect(line(['A', 'B', 'C'], ['VA'], ['Fairfax County', 'Alexandria city'])).toBe(
+      'Fairfax County and Alexandria city, VA',
+    );
+  });
+
+  it('says the states alone past two counties', () => {
+    const towns = ['Burlington', 'Plattsburgh', 'Colchester', 'Shelburne'];
+    const counties = ['Chittenden County', 'Clinton County', 'Essex County', 'Grand Isle County'];
+    expect(lakePlace(towns, ['NY', 'VT'], counties)).toEqual({ where: null, states: 'NY, VT' });
+    expect(line(towns, ['NY', 'VT'], counties)).toBe('NY, VT');
+  });
+
+  it('says the county of a lake whose towns are not on file', () => {
+    expect(line([], ['ME'], ['Piscataquis County'])).toBe('Piscataquis County, ME');
+  });
+
+  it('counts the towns past the first when no county is on file, and never guesses one', () => {
+    expect(line(['Alton', 'Gilford', 'Laconia', 'Meredith'], ['NH'])).toBe(
+      'Alton and 3 more towns, NH',
+    );
+  });
+
   it('says what it has when a half is missing', () => {
-    expect(lakePlace([], ['NH'])).toEqual({ towns: null, states: 'NH' });
+    expect(lakePlace([], ['NH'])).toEqual({ where: null, states: 'NH' });
     expect(line([], ['NH'])).toBe('NH');
     expect(line(['Fairlee'], [])).toBe('Fairlee');
     expect(line([], [])).toBe('');
