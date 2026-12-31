@@ -16,7 +16,9 @@ import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import { DEMO_PMTILES_URL, INITIAL_CENTER, INITIAL_ZOOM, MAP_FLAVORS } from '@/lib/waterMap';
 import { InstrumentDock } from './InstrumentDock';
 import {
+  boxHolds,
   EMPTY,
+  framedBounds,
   type InstrumentInput,
   lakeBounds,
   lakeFeatures,
@@ -66,13 +68,7 @@ export default function InstrumentMapCanvas({
   const flavor = resolvedTheme === 'light' ? MAP_FLAVORS.light : MAP_FLAVORS.dark;
   const palette = useMemo(() => mapPalette(flavor), [flavor]);
   const lakeBox = lakeBounds(input.polygon);
-  const bounds: typeof lakeBox =
-    input.frame && lakeBox
-      ? [
-          [input.frame.minLng, input.frame.minLat],
-          [input.frame.maxLng, input.frame.maxLat],
-        ]
-      : lakeBox;
+  const chosen = input.chosen ?? [];
   // Whose hand the camera is in: a frame that lands late (a slow bay) never takes the map from under it.
   const moved = useRef(false);
   // The latest pick handler, without re-binding the map's click on every render.
@@ -138,7 +134,6 @@ export default function InstrumentMapCanvas({
   const lake = useMemo(() => lakeFeatures(input.polygon), [input.polygon]);
   const track = useMemo(() => trackFeatures(input.track), [input.track]);
   const { hazardShapes, places } = input;
-  const boundsKey = JSON.stringify(bounds);
 
   useEffect(() => {
     const map = liveMap();
@@ -158,18 +153,36 @@ export default function InstrumentMapCanvas({
   }, [liveMap]);
 
   // A lake picked after the map loaded: frame it. Its bay, landing after it, only where nobody has
-  // moved the map since.
+  // moved the map since. What was just chosen comes into view wherever the map was, and a choice
+  // that's in view already (a click on the map itself) moves nothing.
   const lakeKey = JSON.stringify(lakeBox);
-  const framedLake = useRef<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: bounds compare by their serialized key.
+  const frameKey = JSON.stringify(input.frame);
+  const chosenKey = JSON.stringify(chosen);
+  const framed = useRef<{ lake: string; frame: string | undefined; chosen: Set<string> } | null>(
+    null,
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: boxes and choices compare by their serialized keys.
   useEffect(() => {
     const map = liveMap();
+    const bounds = framedBounds(lakeBox, input.frame, chosen);
     if (map === null || bounds === null) return;
-    if (framedLake.current === lakeKey && moved.current) return;
-    framedLake.current = lakeKey;
-    moved.current = false;
-    map.fitBounds(bounds, { padding: FIT_PADDING, animate: false });
-  }, [liveMap, boundsKey, lakeKey]);
+    const was = framed.current;
+    framed.current = {
+      lake: lakeKey,
+      frame: frameKey,
+      chosen: new Set(chosen.map((at) => JSON.stringify(at))),
+    };
+    const reframe = () => {
+      moved.current = false;
+      map.fitBounds(bounds, { padding: FIT_PADDING, animate: false });
+    };
+    if (was === null || was.lake !== lakeKey) return reframe();
+    const fresh = chosen.filter((at) => !was.chosen.has(JSON.stringify(at)));
+    if (was.frame !== frameKey && !moved.current) return reframe();
+    if (fresh.length === 0) return;
+    const seen = map.getBounds().toArray();
+    if (!fresh.every((at) => boxHolds(seen, at))) reframe();
+  }, [liveMap, lakeKey, frameKey, chosenKey]);
 
   return (
     <>

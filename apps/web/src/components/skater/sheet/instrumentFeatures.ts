@@ -58,6 +58,8 @@ export interface InstrumentInput {
   places?: PlaceNames;
   /** The part of it to open on, when it's opened from a bay's page: the lake's bounds otherwise. */
   frame?: BBox;
+  /** What the report has chosen, anywhere on the lake: each comes into view as it's chosen. */
+  chosen?: readonly LatLng[];
 }
 
 /** The names on a lake, as label points: its landmarks, and its bays with the way each one runs. */
@@ -195,10 +197,39 @@ export function trackFeatures(track: InstrumentInput['track']): FeatureCollectio
   };
 }
 
-/** The lake's bounds, `[[w, s], [e, n]]`, or `null` with no outline. */
-export function lakeBounds(
-  polygon: Polygon | MultiPolygon | null,
-): [[number, number], [number, number]] | null {
+/** `[[w, s], [e, n]]`. */
+export type LngLatBox = [[number, number], [number, number]];
+
+/** Whether a spot is inside a box, its edge included. */
+export const boxHolds = ([[w, s], [e, n]]: LngLatBox, { lat, lng }: LatLng): boolean =>
+  lng >= w && lng <= e && lat >= s && lat <= n;
+
+/**
+ * What the map shows of its lake: the bay it was opened from, while everything the report has chosen is
+ * in it, and otherwise the whole lake with room for a choice off its water (a lot up the road).
+ */
+export function framedBounds(
+  lake: LngLatBox | null,
+  frame: BBox | undefined,
+  chosen: readonly LatLng[],
+): LngLatBox | null {
+  if (lake === null) return null;
+  if (frame !== undefined) {
+    const bay: LngLatBox = [
+      [frame.minLng, frame.minLat],
+      [frame.maxLng, frame.maxLat],
+    ];
+    if (chosen.every((at) => boxHolds(bay, at))) return bay;
+  }
+  const [[w, s], [e, n]] = lake;
+  return [
+    [Math.min(w, ...chosen.map((c) => c.lng)), Math.min(s, ...chosen.map((c) => c.lat))],
+    [Math.max(e, ...chosen.map((c) => c.lng)), Math.max(n, ...chosen.map((c) => c.lat))],
+  ];
+}
+
+/** The lake's bounds, or `null` with no outline. */
+export function lakeBounds(polygon: Polygon | MultiPolygon | null): LngLatBox | null {
   if (polygon === null) return null;
   const rings = polygon.type === 'Polygon' ? polygon.coordinates : polygon.coordinates.flat();
   let w = Infinity;
