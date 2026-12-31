@@ -17,6 +17,7 @@ import {
   TEMPERATURE_BANDS,
   type TimelineDayInput,
   type TimelineHour,
+  temperatureBandLabels,
   temperatureBandOf,
   temperatureGradientStops,
   temperatureWindowF,
@@ -101,6 +102,23 @@ describe('temperatureBandOf', () => {
     expect(temperatureBandOf(32)).toBe('thaw');
     expect(temperatureBandOf(39.9)).toBe('thaw');
     expect(temperatureBandOf(40)).toBe('warm');
+  });
+});
+
+describe('temperatureBandLabels', () => {
+  it('names the bands in the units the axis is in', () => {
+    expect(Object.values(temperatureBandLabels())).toEqual([
+      'Below 20°',
+      '20–32°',
+      '32–40°',
+      'Above 40°',
+    ]);
+    expect(Object.values(temperatureBandLabels('metric'))).toEqual([
+      'Below -7°',
+      '-7 to 0°',
+      '0–4°',
+      'Above 4°',
+    ]);
   });
 });
 

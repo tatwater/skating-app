@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { UnitsProvider } from '@/lib/units';
 import { PastWeatherChart, TimelineSlider } from './PastWeatherChart';
 import { deriveForecast } from './useWeatherData';
 import { AcrossTheLakeView, ForecastPlanner, ForecastView, PastWeatherView } from './WeatherViews';
@@ -263,6 +264,28 @@ describe('the views', () => {
     expect(screen.getByText('Rain on Jan 8')).toBeTruthy();
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.getByRole('button', { name: 'Last 10 days' })).toBeTruthy();
+  });
+
+  it('PastWeatherView: the color key is in the units the chart is in', () => {
+    const view = (
+      <PastWeatherView
+        loading={false}
+        refreshing={false}
+        headline={[]}
+        timeline={timelineDays()}
+        largeBody={false}
+        coarse={false}
+      />
+    );
+    const key = () =>
+      within(screen.getByRole('list', { name: 'Temperature colors' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent);
+    const { unmount } = render(view);
+    expect(key()).toEqual(['Below 20°', '20–32°', '32–40°', 'Above 40°']);
+    unmount();
+    render(<UnitsProvider units="metric">{view}</UnitsProvider>);
+    expect(key()).toEqual(['Below -7°', '-7 to 0°', '0–4°', 'Above 4°']);
   });
 
   it('AcrossTheLakeView: the one-liner when the bays agree, and the rankings', () => {
