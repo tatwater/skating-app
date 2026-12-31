@@ -330,6 +330,26 @@ describe('is that the one you mean?', () => {
     expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
   });
 
+  it('read out when it comes up, and not again for a draft that’s opened with it', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    renderPanel([seen()], { body });
+    const said = () => document.querySelector('[data-slot="same-hazard-asked"]');
+    expect(said()).toHaveAttribute('role', 'status');
+    expect(said()).toBeEmptyDOMElement();
+    const skim = { type: 'skim' as const };
+    asks(
+      { sighting: KEY, hazardId: 'h1' },
+      { sighting: sheetSightingKey(skim) as string, hazardId: 'h1' },
+    );
+    fireEvent.click(chip('Skim ice'));
+    expect(said()).toHaveTextContent(/^Skim ice\. .*Is that the one you mean\?$/);
+    // Answered, there's nothing left to say.
+    fireEvent.click(
+      screen.getAllByRole('button', { name: SAME_HAZARD_WORDS.no }).at(-1) as Element,
+    );
+    expect(said()).toBeEmptyDOMElement();
+  });
+
   it('two at once each say what was seen', () => {
     const other = { type: 'skim' as const, where: { point } };
     asks(

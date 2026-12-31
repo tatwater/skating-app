@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { Button } from '@/components/kit/button';
 import { SkaterPair } from '../storySupport';
 import { SAME_HAZARD_WORDS, type SameHazardQuestion, SameHazardView } from './SameHazard';
 
@@ -45,6 +46,7 @@ function Asked({ questions }: { questions: SameHazardQuestion[] }) {
     <div className="flex w-90 flex-col gap-(--space-2_5) p-(--space-3)">
       <SameHazardView
         questions={questions}
+        before={new Set(questions.map((q) => q.sighting))}
         answers={answers}
         onAnswer={(sighting, id) => setAnswers((was) => ({ ...was, [sighting]: id }))}
         now={NOW}
@@ -70,9 +72,11 @@ export const One: Story = {
     await document.fonts.ready;
     const no = q.getByRole('button', { name: SAME_HAZARD_WORDS.no });
     const top = no.getBoundingClientRect().top;
+    const { height } = (first as HTMLElement).getBoundingClientRect();
     await userEvent.click(q.getByRole('button', { name: SAME_HAZARD_WORDS.yes }));
     await expect(q.getByText(SAME_HAZARD_WORDS.same)).toBeVisible();
     await expect(no.getBoundingClientRect().top).toBe(top);
+    await expect((first as HTMLElement).getBoundingClientRect().height).toBe(height);
     await userEvent.click(q.getByRole('button', { name: /See on map/ }));
     await expect(onLook).toHaveBeenCalledWith(expect.objectContaining({ id: 'h1' }));
   },
@@ -84,5 +88,56 @@ export const Two: Story = {
   play: async ({ canvasElement }) => {
     const [first] = canvasElement.querySelectorAll<HTMLElement>('[data-slot="same-hazard"]');
     await expect(within(first as HTMLElement).getByText(/by the narrows/)).toBeVisible();
+  },
+};
+
+const answer = fn();
+/** A phone's column, scrolled to the spot's *Done*, with the rest of the form under the fold. */
+function MarkedLow() {
+  const [asked, setAsked] = useState(false);
+  return (
+    <div data-slot="column" className="relative h-90 w-90 overflow-y-auto bg-bg p-(--space-3)">
+      <div className="h-180" />
+      <Button data-attr="mark" onClick={() => setAsked(true)}>
+        Done
+      </Button>
+      <SameHazardView
+        questions={asked ? QUESTIONS.slice(0, 1) : []}
+        answers={{}}
+        onAnswer={answer}
+        now={NOW}
+        onLook={onLook}
+      />
+      <div className="h-180" />
+    </div>
+  );
+}
+
+/** One that comes up under the fold is brought into view, and read out. */
+export const ComesUpBelowTheFold: Story = {
+  render: () => <MarkedLow />,
+  play: async ({ canvasElement }) => {
+    answer.mockClear();
+    const column = canvasElement.querySelector('[data-slot="column"]') as HTMLElement;
+    const q = within(column);
+    const done = q.getByRole('button', { name: 'Done' });
+    done.scrollIntoView({ block: 'end' });
+    const { top } = done.getBoundingClientRect();
+    await userEvent.click(done);
+    const question = await q.findByRole('group', { name: /Is that the one you mean/ });
+    // Nothing moves under the press that brought it.
+    await expect(done.getBoundingClientRect().top).toBe(top);
+    await waitFor(() => {
+      const [box, room] = [question, column].map((el) => el.getBoundingClientRect());
+      expect((box as DOMRect).bottom).toBeLessThanOrEqual((room as DOMRect).bottom + 0.5);
+    });
+    await expect(q.getByRole('status')).toHaveTextContent(/Is that the one you mean\?$/);
+    // A press straight after was on its way to something else.
+    const yes = q.getByRole('button', { name: SAME_HAZARD_WORDS.yes });
+    await userEvent.click(yes);
+    await expect(answer).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await userEvent.click(yes);
+    await expect(answer).toHaveBeenCalledWith('a', 'h1');
   },
 };

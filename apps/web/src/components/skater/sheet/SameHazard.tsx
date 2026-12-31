@@ -20,16 +20,18 @@ import {
 } from '@skating/core';
 import { type RequestForQueries, useQueries } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { useMemo } from 'react';
+import { type MouseEvent, type RefObject, useMemo, useRef, useState } from 'react';
 import { useSignedInQueries } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
 import { useHeldRead } from '@/lib/useHeldRead';
+import { cn } from '@/lib/utils';
 import { dayInSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { SheetHint } from './SheetPanel';
 import { tellSheetHazards } from './tellSheetHazards';
+import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody, SheetHazard } from './useSheetBody';
 
 /** What each answer does, said under it; the first is what happens if they answer nothing. */
@@ -70,9 +72,14 @@ export function SameHazard({
 }) {
   const questions = useSameHazardQuestions(report, body, editing);
   const { look } = useConsoleMode();
+  // A draft opened again, or this section, has its questions where they were left.
+  const [before] = useState<ReadonlySet<string | null>>(
+    () => new Set(selectedValues(report.sheet, 'sightings').map(sheetSightingKey)),
+  );
   return (
     <SameHazardView
       questions={questions}
+      before={before}
       answers={report.sheet.scalars.sameAs ?? {}}
       onAnswer={(sighting, hazardId) => dispatch({ type: 'answerSame', sighting, hazardId })}
       now={Date.now()}
@@ -169,78 +176,147 @@ function useSameHazardQuestions(
   });
 }
 
+const wordsOf = ({ said, hazard }: SameHazardQuestion, now: number) =>
+  `${said}. ${duplicateNudge(hazard.type, {
+    reportedAgo:
+      hazard.seen === undefined ? 'earlier' : dayInSentence(hazard.seen.firstReportedAt, now),
+  })} ${SAME_HAZARD_WORDS.ask}`;
+
+const NONE: ReadonlySet<string | null> = new Set();
+
 export function SameHazardView({
   questions,
+  before = NONE,
   answers,
   onAnswer,
   now,
   onLook,
 }: {
   questions: readonly SameHazardQuestion[];
+  /** The sightings that were on the sheet when it came up: what's asked of those is nothing new. */
+  before?: ReadonlySet<string | null>;
   /** By the sighting: the hazard they meant, `null` for a different one, absent for no answer. */
   answers: Readonly<Record<string, string | null>>;
   onAnswer: (sighting: string, hazardId: string | null) => void;
   now: number;
   onLook: (hazard: SameHazardQuestion['hazard']) => void;
 }) {
-  return questions.map(({ sighting, said, hazard, told }) => {
-    const answer = answers[sighting];
-    // An answer about another hazard, one since taken down, isn't an answer to this.
-    const same = answer === hazard.id;
-    const different = answer === null;
-    return (
-      <fieldset
-        key={sighting}
-        data-slot="same-hazard"
-        aria-label={`${said}: ${SAME_HAZARD_WORDS.ask}`}
-        className="m-0 flex min-w-0 flex-col gap-(--space-2) border border-line2 border-solid bg-panel p-(--space-3)"
-      >
-        <p className="m-0 text-assist leading-body text-fg1 [text-wrap:pretty]">
-          <strong className="font-semibold">{`${said}. `}</strong>
-          {duplicateNudge(hazard.type, {
-            reportedAgo:
-              hazard.seen === undefined
-                ? 'earlier'
-                : dayInSentence(hazard.seen.firstReportedAt, now),
-          })}{' '}
-          {SAME_HAZARD_WORDS.ask}
-        </p>
-        {told?.where !== undefined || told?.drawn !== undefined ? (
-          <p data-slot="same-hazard-which" className="m-0 text-assist text-fg2 [text-wrap:pretty]">
-            {`The one on the map: ${hazardDetailLine(told)}`}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-(--space-1_5)">
-          <SheetChip
-            compact
-            label={SAME_HAZARD_WORDS.yes}
-            {...(same ? { tier: 'solid' as const } : {})}
-            onClick={() => onAnswer(sighting, hazard.id)}
-          />
-          <SheetChip
-            compact
-            label={SAME_HAZARD_WORDS.no}
-            {...(different ? { tier: 'solid' as const } : {})}
-            onClick={() => onAnswer(sighting, null)}
-          />
-          <MapButton
-            size="xs"
-            className="self-auto"
-            data-attr="same-hazard-on-map"
-            aria-label={`See on map: ${told?.called ?? hazardTypeLabel(hazard.type)}`}
-            onClick={() => onLook(hazard)}
-          >
-            See on map
-          </MapButton>
-        </div>
-        <SheetHint>
-          {same
-            ? SAME_HAZARD_WORDS.same
-            : different
-              ? SAME_HAZARD_WORDS.different
-              : SAME_HAZARD_WORDS.unanswered}
-        </SheetHint>
-      </fieldset>
-    );
+  const came = useNewlyAsked(questions.filter(({ sighting }) => !before.has(sighting)));
+  const waiting = questions.filter(
+    (q) => came.includes(idOf(q)) && answers[q.sighting] === undefined,
+  );
+  const box = useRef<HTMLFieldSetElement>(null);
+  const notYet = useComesIntoView(box, came.join() || null);
+  return (
+    <>
+      {/* Always here, so that what it comes to say is read out. */}
+      <p role="status" data-slot="same-hazard-asked" className="sr-only">
+        {waiting.map((q) => wordsOf(q, now)).join(' ')}
+      </p>
+      {questions.map((question) => (
+        <Question
+          key={question.sighting}
+          question={question}
+          answer={answers[question.sighting]}
+          onAnswer={onAnswer}
+          now={now}
+          onLook={onLook}
+          {...(idOf(question) === came[0] ? { box } : {})}
+          {...(came.includes(idOf(question)) ? { onClickCapture: notYet } : {})}
+        />
+      ))}
+    </>
+  );
+}
+
+const idOf = ({ sighting, hazard }: SameHazardQuestion) => `${sighting}:${hazard.id}`;
+
+/** The questions that came up last, by {@link idOf}: more than one when one press brought them. */
+function useNewlyAsked(questions: readonly SameHazardQuestion[]): readonly string[] {
+  const [asked, setAsked] = useState<{ ids: readonly string[]; came: readonly string[] }>({
+    ids: [],
+    came: [],
   });
+  const ids = questions.map(idOf);
+  if (ids.join() === asked.ids.join()) return asked.came;
+  const added = ids.filter((id) => !asked.ids.includes(id));
+  const came = added.length > 0 ? added : asked.came.filter((id) => ids.includes(id));
+  setAsked({ ids, came });
+  return came;
+}
+
+function Question({
+  question,
+  answer,
+  onAnswer,
+  now,
+  onLook,
+  box,
+  onClickCapture,
+}: {
+  question: SameHazardQuestion;
+  answer: string | null | undefined;
+  onAnswer: (sighting: string, hazardId: string | null) => void;
+  now: number;
+  onLook: (hazard: SameHazardQuestion['hazard']) => void;
+  box?: RefObject<HTMLFieldSetElement | null>;
+  onClickCapture?: (e: MouseEvent) => void;
+}) {
+  const { sighting, said, hazard, told } = question;
+  // An answer about another hazard, one since taken down, isn't an answer to this.
+  const same = answer === hazard.id;
+  const different = answer === null;
+  return (
+    <fieldset
+      ref={box}
+      onClickCapture={onClickCapture}
+      data-slot="same-hazard"
+      aria-label={`${said}: ${SAME_HAZARD_WORDS.ask}`}
+      className="m-0 flex min-w-0 flex-col gap-(--space-2) border border-line2 border-solid bg-panel p-(--space-3)"
+    >
+      <p className="m-0 text-assist leading-body text-fg1 [text-wrap:pretty]">
+        <strong className="font-semibold">{`${said}. `}</strong>
+        {wordsOf(question, now).slice(said.length + 2)}
+      </p>
+      {told?.where !== undefined || told?.drawn !== undefined ? (
+        <p data-slot="same-hazard-which" className="m-0 text-assist text-fg2 [text-wrap:pretty]">
+          {`The one on the map: ${hazardDetailLine(told)}`}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-(--space-1_5)">
+        <SheetChip
+          compact
+          label={SAME_HAZARD_WORDS.yes}
+          {...(same ? { tier: 'solid' as const } : {})}
+          onClick={() => onAnswer(sighting, hazard.id)}
+        />
+        <SheetChip
+          compact
+          label={SAME_HAZARD_WORDS.no}
+          {...(different ? { tier: 'solid' as const } : {})}
+          onClick={() => onAnswer(sighting, null)}
+        />
+        <MapButton
+          size="xs"
+          className="self-auto"
+          data-attr="same-hazard-on-map"
+          aria-label={`See on map: ${told?.called ?? hazardTypeLabel(hazard.type)}`}
+          onClick={() => onLook(hazard)}
+        >
+          See on map
+        </MapButton>
+      </div>
+      {/* Room for the longest of them, so an answer moves nothing under it. */}
+      <div className="grid *:[grid-area:1/1]">
+        {(['unanswered', 'same', 'different'] as const).map((each) => {
+          const on = each === (same ? 'same' : different ? 'different' : 'unanswered');
+          return (
+            <div key={each} className={cn(!on && 'invisible')} aria-hidden={!on}>
+              <SheetHint>{SAME_HAZARD_WORDS[each]}</SheetHint>
+            </div>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
 }
