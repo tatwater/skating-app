@@ -172,12 +172,12 @@ describe('thinIceOf', () => {
 });
 
 describe('who it is for', () => {
-  it('is held to Experienced only under 2″, stated or not, and Don’t go always stands', () => {
+  it('is held to Experienced only under 2″, stated or not, for one who was out there, and Don’t go always stands', () => {
     const thin = { readings: [inches(1.5)] };
     expect(audienceChoices(thin)).toEqual(['dont_go', 'experienced_only']);
     expect(audienceFor('beginner_friendly', thin)).toBe('experienced_only');
     expect(audienceFor('not_for_beginners', thin)).toBe('experienced_only');
-    expect(audienceFor(undefined, thin)).toBe('experienced_only');
+    expect(audienceFor(undefined, thin, { observedFrom: 'on_ice' })).toBe('experienced_only');
     expect(audienceFor('dont_go', thin)).toBe('dont_go');
   });
 
@@ -202,7 +202,8 @@ describe('who it is for', () => {
 
 describe('why who it’s for is held', () => {
   const HELD = 'so we’ve set this to Experienced only. You can make it Don’t go.';
-  const why = (...readings: ThicknessReadingInput[]) => thinAudienceReason({ readings }, undefined);
+  const why = (...readings: ThicknessReadingInput[]) =>
+    thinAudienceReason({ readings }, undefined, 'us', { observedFrom: 'on_ice' });
 
   it('says what is true of what was typed: a number, a range, a floor, a poke test', () => {
     expect(why(inches(1.5))).toBe(`The thinnest you found was under 2″, ${HELD}`);
@@ -746,7 +747,7 @@ describe('for somebody who reads in centimeters', () => {
 
   it('says why the audience is held, true of a typed 5 as well', () => {
     const why = (...readings: ThicknessReadingInput[]) =>
-      thinAudienceReason({ readings }, undefined, 'metric');
+      thinAudienceReason({ readings }, undefined, 'metric', { observedFrom: 'on_ice' });
     expect(why(cm(5))).toMatch(/^The thinnest you found was 5 cm or less, so we’ve set/);
     expect(why({ method: 'told', valueCm: 5 })).toMatch(/^The thinnest you were told of was 5 cm/);
     expect(why(range(1))).toMatch(/^At least 3 cm could still be 5 cm or less, so/);

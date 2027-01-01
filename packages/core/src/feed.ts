@@ -21,7 +21,7 @@ import {
 import type { TrustClass } from './reputationConfig';
 import { describeSightings } from './sightingHazards';
 import { type ThicknessFound, thicknessLabels } from './thicknessFound';
-import { type ThinIce, thinIceMark } from './thinIce';
+import { shownAudience, type ThinIce, thinIceMark } from './thinIce';
 import type {
   IceType,
   ObservedFrom,
@@ -619,6 +619,7 @@ export function buildFeedCardView(
     bodyName: data.bodyName,
     ...(data.place !== undefined ? { place: data.place } : {}),
   });
+  const audience = shownAudience(data);
   return {
     reportId: data.reportId,
     waterBodyId: data.waterBodyId,
@@ -631,14 +632,14 @@ export function buildFeedCardView(
     edited: data.edited === true,
     durationLabel: timeOnIce(data),
     qualityLabel: data.skateQuality ? SKATE_QUALITY_LABELS[data.skateQuality] : null,
-    suitabilityLabel: data.suitability ? SUITABILITY_LABELS[data.suitability] : null,
+    suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
     vantageLabel:
       data.observedFrom && data.observedFrom !== 'on_ice'
         ? OBSERVED_FROM_LABELS[data.observedFrom]
         : null,
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: describeSightings(data),
-    isDontGo: data.suitability === 'dont_go',
+    isDontGo: audience === 'dont_go',
     thinIceLabel: data.thinIce ? thinIceMark(data.thinIce, units) : null,
     // Said once: a report with the warning has its thinnest there, and nothing softer beside it.
     thicknessLabels: data.thinIce ? [] : thicknessLabels(data.thicknessFound, units),

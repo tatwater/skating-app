@@ -565,6 +565,7 @@ describe('ReportPanel', () => {
 
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {
     seed({
+      observedFrom: 'on_ice',
       suitability: 'beginner_friendly',
       iceThickness: {
         readings: [
@@ -578,6 +579,17 @@ describe('ReportPanel', () => {
     expect(screen.getByText('Beginner-friendly')).toBeInTheDocument();
     expect(screen.getByText('5″ (measured)')).toBeInTheDocument();
     expect(screen.getByText('1″ (measured), north end')).toBeInTheDocument();
+  });
+
+  it('shows no audience but Don’t go on one seen from shore, kept from before that was so', async () => {
+    seed({ observedFrom: 'shore', suitability: 'experienced_only' });
+    renderPanel();
+    expect(await screen.findByText('From shore')).toBeInTheDocument();
+    expect(screen.queryByText('Experienced only')).toBeNull();
+    cleanup();
+    seed({ observedFrom: 'shore', suitability: 'dont_go' });
+    renderPanel();
+    expect(await screen.findByText("Don't go")).toBeInTheDocument();
   });
 
   it('has no warning on a thicker reading, and says nothing in its place', async () => {

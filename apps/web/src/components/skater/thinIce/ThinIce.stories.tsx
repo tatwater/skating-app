@@ -343,6 +343,7 @@ const UNDER_TWO: SheetAction[] = [
     key: 'beginner_friendly',
     value: 'beginner_friendly',
   },
+  { type: 'select', field: 'observedFrom', key: 'on_ice', value: 'on_ice' },
   { type: 'selectThicknessBand', band: 'under_2' },
   { type: 'setHeld', key: 'band:under_2', held: true },
   {
@@ -377,6 +378,40 @@ export const SheetUnderTwo: Story = {
     );
     await expect(q.getByRole('button', { name: 'Great' })).toHaveAttribute('aria-pressed', 'true');
     await expect(q.getByRole('region', { name: THIN_ICE_QUESTIONS.title })).toBeVisible();
+  },
+};
+
+/** Looked at from shore: *Don't go* is the one that's offered, with what was taken off said under it. */
+export const SheetFromShore: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair>
+      {(mode) => (
+        <Sheet>
+          <ThinIceSheet
+            id={`from-shore-${mode}`}
+            start={[
+              ...UNDER_TWO,
+              { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+            ]}
+          />
+        </Sheet>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = within(must(pairQuads(canvasElement)[0]));
+    await expect(q.getByRole('button', { name: "Don't go" })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    for (const name of ['Experienced only', 'Not for beginners', 'Beginner-friendly'])
+      await expect(q.queryByRole('button', { name })).toBeNull();
+    await expect(
+      q.getByText(
+        'You looked from shore, so we’ve taken off Beginner-friendly. You can pick Don’t go, or leave it blank.',
+      ),
+    ).toBeVisible();
   },
 };
 

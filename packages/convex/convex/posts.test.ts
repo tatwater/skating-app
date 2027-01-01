@@ -488,6 +488,9 @@ describe('posts.create (A10-2 §2.4 / D186) — one transaction, every rule', ()
     expect(
       await gapsOf({ suitability: 'dont_go', observedFrom: 'shore', sighting: 'open' }),
     ).toEqual([]);
+    // Nobody skated what was seen from shore, so nobody is asked how it was.
+    expect(await gapsOf({ observedFrom: 'shore', sighting: 'open' })).toEqual([]);
+    expect(await gapsOf({ observedFrom: 'shore' })).toEqual(['observation']);
   });
 
   test('the freshness window (D199): a week is inside, a week and a minute is not, the future is not', async () => {

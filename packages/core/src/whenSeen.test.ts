@@ -101,7 +101,8 @@ describe('the time a report is of', () => {
     // On the ice the two are backward, and refused; for a look there's only the one.
     const backward = (from: ObservedFrom) =>
       postRefusals(sheet(from, NOW - 2 * HOUR, NOW - HOUR), NOW).flatMap((r) => r.gaps);
-    expect(backward('shore')).toEqual(backward('on_ice'));
+    // All but how it was, which nobody is asked of a look.
+    expect(backward('shore')).toEqual(backward('on_ice').filter((g) => g !== 'howWasIt'));
     expect(backward('shore')).not.toContain('endTime');
   });
 

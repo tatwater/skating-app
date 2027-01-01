@@ -34,6 +34,7 @@ import {
   sanitizeFeedFilters,
   seasonOf,
   sectorOrigin,
+  shownAudience,
   silhouettePath,
   silhouetteRings,
   standingOf,
@@ -258,6 +259,7 @@ export async function toFeedCard(
   const thickness = thicknessSummaryOf(r.iceThickness);
   const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
+  const audience = shownAudience(r);
   return {
     reportId: r._id,
     waterBodyId: r.waterBodyId,
@@ -277,7 +279,7 @@ export async function toFeedCard(
     ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
     // The A10 axes a reader needs at a glance (§12.1): how they saw it, who it is for, and what the
     // author saw rather than skated (D210). Absent means unstated, and the card says nothing.
-    ...(r.suitability !== undefined ? { suitability: r.suitability } : {}),
+    ...(audience !== undefined ? { suitability: audience } : {}),
     ...(r.observedFrom !== undefined ? { observedFrom: r.observedFrom } : {}),
     ...(r.sightings !== undefined ? { sightings: r.sightings } : {}),
     ...(r.movedSightings !== undefined ? { movedSightings: r.movedSightings } : {}),

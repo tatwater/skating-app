@@ -171,6 +171,74 @@ describe('the audience is held on every way in', () => {
   });
 });
 
+describe('a report that wasn’t made on the ice', () => {
+  const { skateQuality: _quality, suitability: _audience, ...LOOKED } = OLDER;
+
+  test.each(['shore', 'secondhand'] as const)(
+    'from %s is taken with no answer to how it was, and given none',
+    async (observedFrom) => {
+      const { lake, author, stored } = await world();
+      const { reportIds } = await author.as.mutation(api.posts.create, {
+        reports: [
+          { ...LOOKED, waterBodyId: lake, observedFrom, iceThickness: measured(1.5) },
+          {
+            ...LOOKED,
+            waterBodyId: lake,
+            skateEndTime: NOW - 5 * HOUR,
+            observedFrom,
+            suitability: 'dont_go',
+            iceThickness: measured(1.5),
+          },
+        ],
+      });
+      const [bare, dontGo] = await Promise.all((reportIds as Id<'reports'>[]).map(stored));
+      expect(bare).not.toHaveProperty('suitability');
+      expect(bare).not.toHaveProperty('skateQuality');
+      expect(dontGo?.suitability).toBe('dont_go');
+    },
+  );
+
+  test('loses an audience an older app sends, on the way in and on an edit', async () => {
+    const { lake, author, stored } = await world();
+    const id = await author.as.mutation(api.reports.create, {
+      ...OLDER,
+      waterBodyId: lake,
+      observedFrom: 'shore',
+      iceThickness: measured(1.5),
+    });
+    expect(await stored(id)).not.toHaveProperty('suitability');
+    await author.as.mutation(api.reports.update, {
+      ...OLDER,
+      reportId: id,
+      observedFrom: 'on_ice',
+      iceThickness: measured(5),
+    });
+    expect((await stored(id)).suitability).toBe('beginner_friendly');
+    await author.as.mutation(api.reports.update, { ...OLDER, reportId: id, observedFrom: 'shore' });
+    expect(await stored(id)).not.toHaveProperty('suitability');
+  });
+
+  test('from before the rule keeps what it has, and is read without it', async () => {
+    const { t, lake, author, stored } = await world();
+    const id = await author.as.mutation(api.reports.create, {
+      ...OLDER,
+      waterBodyId: lake,
+      observedFrom: 'shore',
+    });
+    await t.run((ctx) => ctx.db.patch(id, { suitability: 'experienced_only' }));
+    const read = async () => {
+      const cards = await author.as.query(api.reports.recentCardsForBodies, {
+        waterBodyIds: [lake],
+      });
+      return cards.find((card) => card.reportId === id);
+    };
+    expect(await read()).not.toHaveProperty('suitability');
+    await t.run((ctx) => ctx.db.patch(id, { suitability: 'dont_go' }));
+    expect((await read())?.suitability).toBe('dont_go');
+    expect((await stored(id)).observedFrom).toBe('shore');
+  });
+});
+
 describe('a thickness as it was typed', () => {
   test('is kept beside the centimeters, and an older phone’s report has none', async () => {
     const { lake, author, stored } = await world();

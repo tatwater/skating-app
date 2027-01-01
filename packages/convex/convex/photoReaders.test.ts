@@ -371,6 +371,7 @@ describe('recommended counts visible photos only', () => {
       skateQuality: 'great' as const,
       iceTypes: [{ type: 'black_ice' as const }],
       iceThickness: undefined,
+      observedFrom: undefined,
       photoCount,
       corroborationCount: 9,
       authorTrust: 'expert' as const,

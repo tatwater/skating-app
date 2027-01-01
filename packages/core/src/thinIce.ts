@@ -29,6 +29,7 @@
 import type { LakeAxis } from './lakeParts';
 import {
   formatThicknessReading,
+  SUITABILITY_LABELS,
   THICKNESS_METHOD_LABELS,
   type ThicknessReading,
 } from './reportView';
@@ -42,8 +43,9 @@ import {
   type ThicknessFigure,
   thicknessInches,
 } from './thicknessShown';
-import { SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
+import { type ObservedFrom, SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
 import { inchesToCm, type Units } from './units';
+import { seenOffIce } from './whenSeen';
 import { describeWhere, type Where, whereCoversBody } from './where';
 
 /** The most pokes that still read as thin. */
@@ -186,36 +188,99 @@ function thinFigureOf(reading: ThicknessReading): ThinFigure {
 
 // ── Who it is for ───────────────────────────────────────────────────────────────────────────────
 
+/** What a report says of whether its author was on the ice. */
+export interface OutThere {
+  observedFrom?: ObservedFrom | undefined;
+  skateStartTime?: number | undefined;
+  accident?: { who: readonly string[] } | null | undefined;
+}
+
 /**
- * The audiences an author may pick for these readings: all four, or, thin throughout, *Experienced
- * only* and *Don't go*. *Don't go* stays because it is the more careful of the two, and a report that
- * says it is never refused or softened (D3, D190).
+ * Does it say they went on the ice themselves: in so many words, by when they started, or by having gone
+ * through it? Not saying is no proof that they did, so nothing that could invite somebody rests on it
+ * (D629). Everything else about the time reads silence as on the ice (`seenOffIce`).
+ */
+function saysOnTheIce({ observedFrom, skateStartTime, accident }: OutThere): boolean {
+  if (observedFrom !== undefined) return observedFrom === 'on_ice';
+  return skateStartTime !== undefined || accident?.who.includes('me') === true;
+}
+
+/**
+ * **The audience a report may show** (D629): off the ice, *Don't go* or none. The other three say
+ * somebody could be out there, and from shore nobody was. A report kept before the rule is shown by it
+ * and isn't rewritten.
+ */
+export function shownAudience(report: {
+  suitability?: Suitability | undefined;
+  observedFrom?: ObservedFrom | undefined;
+}): Suitability | undefined {
+  return seenOffIce(report.observedFrom) && report.suitability !== 'dont_go'
+    ? undefined
+    : report.suitability;
+}
+
+/**
+ * The audiences an author may pick: all four, or, thin throughout, *Experienced only* and *Don't go*.
+ * *Don't go* stays because it is the more careful of the two, and a report that says it is never refused
+ * or softened (D3, D190). Seen from off the ice it's the only one ({@link shownAudience}).
  *
  * After someone went through (D503) *Beginner friendly* is the one taken away: the rest of the lake may
  * have been thick, so the strictest label isn't forced.
  */
 export function audienceChoices(
   iceThickness: Readings,
-  wentThrough = false,
+  out: OutThere = {},
 ): readonly Suitability[] {
+  if (seenOffIce(out.observedFrom)) return ['dont_go'];
   if (thinIceOf(iceThickness)?.throughout) return ['dont_go', 'experienced_only'];
-  return wentThrough ? SUITABILITIES.filter((s) => s !== 'beginner_friendly') : SUITABILITIES;
+  return out.accident ? SUITABILITIES.filter((s) => s !== 'beginner_friendly') : SUITABILITIES;
 }
 
 /**
  * The audience a report is kept with: the author's own, or *Experienced only* where the readings hold
- * it there, stated or not. The server applies it as it validates, so an older phone's *Beginner
- * friendly* on 1.5″ is posted, held to *Experienced only*, rather than refused: we take every report.
- * After an accident a *Beginner friendly* is kept as *Not for beginners*, and silence stays silence.
+ * it there. The server applies it as it validates, so an older phone's *Beginner friendly* on 1.5″ is
+ * posted, held to *Experienced only*, rather than refused: we take every report. With none picked we add
+ * it only for somebody who says they went out there ({@link saysOnTheIce}). After an accident a
+ * *Beginner friendly* is kept as *Not for beginners*, and silence stays silence.
  */
 export function audienceFor(
   chosen: Suitability | undefined,
   iceThickness: Readings,
-  wentThrough = false,
+  out: OutThere = {},
 ): Suitability | undefined {
+  const own = shownAudience({ suitability: chosen, observedFrom: out.observedFrom });
+  if (seenOffIce(out.observedFrom) || own === 'dont_go') return own;
   if (thinIceOf(iceThickness)?.throughout)
-    return chosen === 'dont_go' ? chosen : 'experienced_only';
-  return wentThrough && chosen === 'beginner_friendly' ? 'not_for_beginners' : chosen;
+    return own !== undefined || saysOnTheIce(out) ? 'experienced_only' : undefined;
+  return out.accident && own === 'beginner_friendly' ? 'not_for_beginners' : own;
+}
+
+const FROM_OFF_THE_ICE: Record<Exclude<ObservedFrom, 'on_ice'>, string> = {
+  shore: 'You looked from shore',
+  secondhand: 'Somebody told you about this one',
+};
+
+/**
+ * Why the row has *Don't go* alone, and which answer of theirs that took off, for the audience and for
+ * *How did you see it?*, where the answer that took it off was given. `null` for a report from the ice.
+ */
+export function offIceAudienceReason(
+  chosen: Suitability | undefined,
+  observedFrom: ObservedFrom | undefined,
+): { row: string; moved: string | null } | null {
+  if (observedFrom === undefined || observedFrom === 'on_ice') return null;
+  const why = FROM_OFF_THE_ICE[observedFrom];
+  if (shownAudience({ suitability: chosen, observedFrom }) !== chosen && chosen !== undefined) {
+    const label = SUITABILITY_LABELS[chosen];
+    return {
+      row: `${why}, so we’ve taken off ${label}. You can pick Don’t go, or leave it blank.`,
+      moved: `Who is it for? no longer says ${label}, since you weren’t out on the ice.`,
+    };
+  }
+  return {
+    row: `${why}, so Don’t go is the only one to pick here. You can leave it blank.`,
+    moved: null,
+  };
 }
 
 /** Strictly under the line, as each reader is told it. *Under 5 cm* would be untrue of a typed 5. */
@@ -234,6 +299,7 @@ export function thinAudienceReason(
   iceThickness: Readings,
   chosen: Suitability | undefined,
   units: Units = 'us',
+  out: OutThere = {},
 ): string | null {
   const thin = thinIceOf(iceThickness);
   if (thin === null || !thin.throughout) return null;
@@ -252,7 +318,10 @@ export function thinAudienceReason(
     : under.length > 0
       ? `${words.charAt(0).toUpperCase()}${words.slice(1)} could still be ${line}`
       : `It went ${words}`;
-  return chosen === 'dont_go' || chosen === 'experienced_only'
+  const kept = audienceFor(chosen, iceThickness, out);
+  if (kept === undefined)
+    return `${found}, so the two to pick from are Experienced only and Don’t go.`;
+  return kept === chosen
     ? `${found}, so this goes out for experienced skaters, or as Don’t go.`
     : `${found}, so we’ve set this to Experienced only. You can make it Don’t go.`;
 }

@@ -12,6 +12,7 @@ import {
   seenOffIce,
   selectedChips,
   selectedValues,
+  sheetAudience,
   thicknessAnswerTyped,
   unplacedByTheApp,
   type Where,
@@ -156,7 +157,7 @@ export function answersGiven(report: SheetReport): string[] {
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
   const [from] = selectedValues(sheet, 'observedFrom');
   return only([
-    ['how it was', has('quality', 'suitability')],
+    ['how it was', has('quality') || (has('suitability') && sheetAudience(sheet) !== undefined)],
     ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
     [from === 'on_ice' ? 'what you saw but didn’t skate' : 'what you saw', has('sightings')],
     [
