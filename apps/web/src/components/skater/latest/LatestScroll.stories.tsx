@@ -388,6 +388,16 @@ export const HeadComesBackAtTheTop: Story = {
     await waitFor(() => expect(head()).toBe(was + 100));
     await realPointer().wheel({ x: 700, y: 400 }, 40);
     await waitFor(() => expect(head()).toBe(was + 60));
+    // Over the top bar, a wheel that takes the page to its top moves the filters no further than it.
+    await startOver();
+    page.scrollTop = 50;
+    await frame();
+    await frame();
+    was = head();
+    await realPointer().wheel({ x: 700, y: 20 }, -100);
+    await waitFor(() => expect(page.scrollTop).toBe(0));
+    await frame();
+    await expect(head()).toBe(was + 50);
     // The page's own keys, and what the keyboard's focus reaches over the top.
     await startOver();
     await realPointer().press(within(canvasElement).getByText(/^A report missing a detail/));
@@ -492,6 +502,37 @@ export const PhoneColumns: Story = {
     await expect(Number.parseFloat(getComputedStyle(page).scrollPaddingTop)).toBeGreaterThanOrEqual(
       bar.getBoundingClientRect().height,
     );
+  },
+};
+
+/** A phone turned on its side halfway through a filter: what was typed is still there, and so is the caret. */
+export const TurnedWhileTyping: Story = {
+  args: {} as never,
+  render: PhoneColumns.render,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const q = within(canvasElement);
+    await userEvent.click(await q.findByRole('button', { name: /^Filters/ }));
+    const box = await q.findByRole<HTMLInputElement>('textbox', { name: 'Thickness at least' });
+    box.focus();
+    await realKeyboard().press('4');
+    for (const [width, height] of [
+      [844, 390],
+      [390, 844],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => expect(window.innerWidth).toBe(width));
+      await frame();
+      await expect(box).toHaveFocus();
+      await expect(box.value).toBe('4');
+      // As tall as what's in it either way, and never under the phone's bar.
+      const column = must(box.closest<HTMLElement>('[data-slot="held-column-content"]'));
+      const held = getComputedStyle(column).position === 'sticky';
+      await expect(held).toBe(width === 844);
+      await expect(must(column.closest('aside')).offsetHeight).toBeGreaterThanOrEqual(
+        column.offsetHeight,
+      );
+    }
   },
 };
 

@@ -16,8 +16,11 @@ import { holdAt, movedOffset } from './columnHold';
  * Only the reader moves it. A list that starts over, runs short or grows leaves it where it is, so a
  * filter is still under the pointer that pressed it. That can leave its head out of view with the page at
  * its top: scrolling up there brings it back, and so does the keyboard's focus reaching it.
+ *
+ * `held` off, it's a plain block in the page, for a phone, which shows one column at a time. The same
+ * elements either way: a phone turned on its side keeps what was being typed.
  */
-export function HeldColumn({ children }: { children: ReactNode }) {
+export function HeldColumn({ held, children }: { held: boolean; children: ReactNode }) {
   const area = usePageArea();
   const scroller = area?.scroller;
   // The frame draws after what's in it, so on the first page of a visit its scroller isn't there yet.
@@ -28,7 +31,7 @@ export function HeldColumn({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const page = drawn ? scroller?.current : null;
     const [trackEl, leadEl, el] = [track.current, lead.current, column.current];
-    if (!page || !trackEl || !leadEl || !el) return;
+    if (!held || !page || !trackEl || !leadEl || !el) return;
     // Past either end (a rubber band) is still the end.
     const scrolledNow = () =>
       Math.min(Math.max(0, page.scrollTop), Math.max(0, page.scrollHeight - page.clientHeight));
@@ -88,14 +91,15 @@ export function HeldColumn({ children }: { children: ReactNode }) {
       el.removeEventListener('focusin', onFocus);
       unheard();
       sized.disconnect();
+      for (const box of [trackEl, leadEl, el]) box.removeAttribute('style');
     };
-  }, [scroller, drawn]);
+  }, [scroller, drawn, held]);
 
   return (
-    <div ref={track} data-slot="held-column" className="relative h-full">
-      <div className="absolute inset-0">
+    <div ref={track} data-slot="held-column" className={held ? 'relative h-full' : undefined}>
+      <div className={held ? 'absolute inset-0' : undefined}>
         <div ref={lead} aria-hidden="true" />
-        <div ref={column} data-slot="held-column-content" className="sticky">
+        <div ref={column} data-slot="held-column-content" className={held ? 'sticky' : undefined}>
           {children}
         </div>
       </div>
@@ -134,13 +138,14 @@ function onPastTop(page: HTMLElement, move: (by: number) => void): () => void {
     }
     finger = now;
   };
-  window.addEventListener('wheel', onWheel, { passive: true });
+  // Ahead of the page's own, which moves it for a wheel over a bar: where it was is what counts here.
+  window.addEventListener('wheel', onWheel, { passive: true, capture: true });
   window.addEventListener('keydown', onKey);
   for (const type of ['touchstart', 'touchmove', 'touchend'] as const) {
     window.addEventListener(type, onTouch, { passive: true });
   }
   return () => {
-    window.removeEventListener('wheel', onWheel);
+    window.removeEventListener('wheel', onWheel, true);
     window.removeEventListener('keydown', onKey);
     for (const type of ['touchstart', 'touchmove', 'touchend'] as const) {
       window.removeEventListener(type, onTouch);

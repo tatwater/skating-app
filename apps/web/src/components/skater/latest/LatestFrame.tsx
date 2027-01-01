@@ -79,10 +79,11 @@ export function LatestFrame({
   }, [open]);
   usePanePlaces(pane, listing, refiltered);
   useKeptPost();
-  const side = (children: ReactNode) => {
-    const column = <div className={SIDE_COLUMN}>{children}</div>;
-    return phone ? column : <HeldColumn>{column}</HeldColumn>;
-  };
+  const side = (children: ReactNode) => (
+    <HeldColumn held={!phone}>
+      <div className={SIDE_COLUMN}>{children}</div>
+    </HeldColumn>
+  );
   return (
     <PanelDrawerHost className="flex min-h-full flex-col" drawer={open ? report : undefined}>
       <div
