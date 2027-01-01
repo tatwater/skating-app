@@ -1,5 +1,12 @@
 import { SIGN_IN_FAILED_COPY } from '@skating/core';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 // In the code itself: some of these are drawn with no network to fetch a picture over.
 import logoBlack from '@/assets/gli-black-duotone.svg?inline';
@@ -76,11 +83,39 @@ export interface SystemMessageProps {
   lede: ReactNode;
   /** A ruled strip between the words and the buttons (an address, a last try). */
   strip?: ReactNode;
+  /** Something they sent hasn't been answered, and would go with the page. */
+  unsent?: boolean;
+  /** There's no connection, whatever the browser thinks. */
+  offline?: boolean;
   actions: ReactNode;
 }
 
+/** On the screens that take the place of the page, where the thing's own line can't be seen. */
+export const UNSENT_WORDS = {
+  offline:
+    'Something you sent hasn’t gone through yet. Keep Gli open and it’ll send when you’re back online.',
+  online: 'Something you sent hasn’t gone through yet. Keep Gli open until it does.',
+} as const;
+
+function Unsent({ offline }: { offline: boolean }) {
+  return (
+    <p data-slot="unsent" className="m-0 text-row leading-body text-pretty text-fg1">
+      {UNSENT_WORDS[offline ? 'offline' : 'online']}
+    </p>
+  );
+}
+
 /** The message card: one plain column, centered, no fields. */
-export function SystemMessage({ kicker, title, lede, strip, actions }: SystemMessageProps) {
+export function SystemMessage({
+  kicker,
+  title,
+  lede,
+  strip,
+  unsent = false,
+  offline = false,
+  actions,
+}: SystemMessageProps) {
+  const online = useBrowserOnline();
   return (
     <section
       aria-labelledby="system-message-title"
@@ -98,6 +133,9 @@ export function SystemMessage({ kicker, title, lede, strip, actions }: SystemMes
           {title}
         </h1>
         <p className="m-0 text-row leading-body text-pretty text-fg2">{lede}</p>
+      </div>
+      <div role="status" className="contents">
+        {unsent && <Unsent offline={offline || !online} />}
       </div>
       {strip}
       {/* Side by side while both labels fit; on the narrowest phones each takes its own line. */}
@@ -155,17 +193,19 @@ export function NotFoundView({ backdrop, address, onBack }: NotFoundViewProps) {
 
 export interface CrashViewProps {
   backdrop: ReactNode;
+  unsent?: boolean;
   onRetry: () => void;
   onReload: () => void;
 }
 
-export function CrashView({ backdrop, onRetry, onReload }: CrashViewProps) {
+export function CrashView({ backdrop, unsent = false, onRetry, onReload }: CrashViewProps) {
   return (
     <SystemStage backdrop={backdrop}>
       <SystemMessage
         kicker="Error"
         title="Something broke"
         lede="The app hit an unexpected error. It’s been reported — try again, and if it keeps happening, reload the page."
+        unsent={unsent}
         actions={
           <>
             <Button variant="primary" className={INK_PRIMARY} onClick={onRetry}>
@@ -282,17 +322,21 @@ export interface OfflineViewProps {
   backdrop: ReactNode;
   /** When the screen last stamped a try. */
   lastTriedAt: number | null;
-  onRetry: () => void;
+  unsent?: boolean;
+  /** `false` when there was no network to try. */
+  onRetry: () => boolean;
 }
 
 /** Only for a first load that never reached the server; mid-session it's the plate (8.13). */
-export function OfflineView({ backdrop, lastTriedAt, onRetry }: OfflineViewProps) {
+export function OfflineView({ backdrop, lastTriedAt, unsent = false, onRetry }: OfflineViewProps) {
   return (
     <SystemStage backdrop={backdrop}>
       <SystemMessage
         kicker="Offline"
         title="You’re offline"
         lede="Gli can’t reach the internet, so no reports or hazards can load. A blank map while you’re offline says nothing about the ice."
+        unsent={unsent}
+        offline
         strip={
           <Strip label="Last tried">
             <span className={cn(MONO_VALUE, 'text-fg2')}>
@@ -301,11 +345,53 @@ export function OfflineView({ backdrop, lastTriedAt, onRetry }: OfflineViewProps
             <span className="ml-auto text-assist leading-none text-fg2">Retrying every 30 s</span>
           </Strip>
         }
-        actions={
-          <Button variant="primary" className={INK_PRIMARY} onClick={onRetry}>
-            Try again
-          </Button>
-        }
+        actions={<TryAgain variant="primary" className={INK_PRIMARY} onRetry={onRetry} />}
+      />
+    </SystemStage>
+  );
+}
+
+/** How long a press of *Try again* shows that it's trying, when the page stays. */
+export const TRYING_MS = 3_000;
+
+/** *Try again*, where a press may leave the page as it is: it says that it's trying. */
+function TryAgain({
+  onRetry,
+  ...button
+}: Omit<ComponentProps<typeof Button>, 'onClick' | 'loading' | 'children'> & {
+  onRetry: () => boolean;
+}) {
+  const [trying, setTrying] = useState(false);
+  useEffect(() => {
+    if (!trying) return;
+    const timer = window.setTimeout(() => setTrying(false), TRYING_MS);
+    return () => window.clearTimeout(timer);
+  }, [trying]);
+  return (
+    <Button {...button} loading={trying} onClick={() => setTrying(onRetry())}>
+      Try again
+    </Button>
+  );
+}
+
+// ── A page that won't open ───────────────────────────────────────────────────────────────────
+
+export interface StillOpeningViewProps {
+  backdrop: ReactNode;
+  unsent?: boolean;
+  onRetry: () => boolean;
+}
+
+/** The page has held for too long, and it isn't known why: the server answers, or hasn't said no. */
+export function StillOpeningView({ backdrop, unsent = false, onRetry }: StillOpeningViewProps) {
+  return (
+    <SystemStage backdrop={backdrop}>
+      <SystemMessage
+        kicker="Loading"
+        title="Still opening"
+        lede="This is taking longer than it should. You can wait, or try again."
+        unsent={unsent}
+        actions={<TryAgain variant="primary" className={INK_PRIMARY} onRetry={onRetry} />}
       />
     </SystemStage>
   );
@@ -387,9 +473,15 @@ export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
           New reports and hazards can’t reach you until you’re back online.
         </span>
       </div>
-      <Button size="sm" className="ml-auto shrink-0" onClick={() => setTriedWithNone(!onRetry())}>
-        Try again
-      </Button>
+      <TryAgain
+        size="sm"
+        className="ml-auto shrink-0"
+        onRetry={() => {
+          const tried = onRetry();
+          setTriedWithNone(!tried);
+          return tried;
+        }}
+      />
     </div>
   );
 }

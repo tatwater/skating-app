@@ -2,12 +2,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ hold: vi.fn() }));
 vi.mock('./OfflineBoundary', () => ({
-  FirstLoadHold: ({ children }: { children: ReactNode }) => {
-    m.hold();
-    return children;
-  },
+  FirstLoadHold: ({ children, late }: { children: ReactNode; late: ReactNode }) => (
+    <>
+      <div data-testid="at-first">{children}</div>
+      {late}
+    </>
+  ),
 }));
 vi.mock('../Splash', () => ({ Splash: () => <p>splash</p> }));
 vi.mock('./RegionBackdrop', () => ({ RegionBackdrop: () => <i data-testid="region" /> }));
@@ -108,13 +109,9 @@ describe('LeavingPage', () => {
 });
 
 describe('SignOutUnsure', () => {
-  it('only holds for a while, then says what isn’t known and has something to press', async () => {
+  it('holds, and if that’s for long says what isn’t known and has something to press', async () => {
     render(<SignOutUnsure />);
-    pass(SIGNED_OUT_BY_MS - 1);
-    expect(screen.getByText('splash')).toBeInTheDocument();
-    expect(title()).toBeNull();
-    pass(1);
-    expect(screen.queryByText('splash')).toBeNull();
+    expect(screen.getByTestId('at-first')).toHaveTextContent(/^splash$/);
     expect(title()).toBe('Checking whether you’re signed out');
     expect(screen.getByText(/you may still be signed in/)).toBeInTheDocument();
     answers.mockResolvedValueOnce(false);
@@ -122,7 +119,5 @@ describe('SignOutUnsure', () => {
     expect(reload).not.toHaveBeenCalled();
     await press();
     expect(reload).toHaveBeenCalledOnce();
-    // The first load's own offline screen comes before either.
-    expect(m.hold).toHaveBeenCalled();
   });
 });

@@ -46,22 +46,17 @@ export function LeavingPage({ why, children }: { why: Leaving; children: ReactNo
  * network can let everything through but Clerk.
  */
 export function SignOutUnsure() {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setLate(true), SIGNED_OUT_BY_MS);
-    return () => window.clearTimeout(timer);
-  }, []);
   return (
-    <FirstLoadHold>
-      {late ? (
+    <FirstLoadHold
+      late={
         <LeavingView
           backdrop={<RegionBackdrop className={BACKDROP_FILL} />}
           why="unsure"
           onReload={reloadIfThere}
         />
-      ) : (
-        <Splash />
-      )}
+      }
+    >
+      <Splash />
     </FirstLoadHold>
   );
 }

@@ -17706,8 +17706,10 @@ open report covered the one notice that said why.
   it is, and never "failed" while it waits.
 - **"Keep Gli open" is the whole of the promise.** A waiting write, and the words of it, are in the page's memory. They
   outlast a move to another page of the app, and are lost when the tab is closed or reloaded. So the browser asks before
-  that (*Try again* reloads too), where it can: a phone that ends the tab by itself asks nobody. It asks for those
+  that, on any page, a crash's too, where it can: a phone that ends the tab by itself asks nobody. It asks for those
   writes only, never for the small ones the app makes by itself.
+- ***Try again* never loads the page over something that's waiting** (2027-01-01). It tries the connection again instead, and
+  loads the page only when nothing is. The offline screen and the crash screen say that something hasn't gone through yet.
 - **It goes out as the person who sent it.** A sign-in lasts a minute, and Convex took "no new one, there's no network" for a
   sign-out: after a longer gap it sent everything as nobody, and the server refused it. Once a page has had a sign-in, only
   Clerk's own word ends it (nobody signed in, the session over, the person refused), and anything else is asked again: with

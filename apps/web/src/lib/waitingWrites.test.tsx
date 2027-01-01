@@ -108,7 +108,7 @@ const { anythingSending, sending } = await import('./sends');
 const { heldClients, holdClient, providersWereUp } = await import('./convexClient');
 const { useSignOut } = await import('./sheetOwner');
 const afresh = await import('./startAfresh');
-const { useConnection } = await import('./useConnection');
+const { retryConnection, useConnection } = await import('./useConnection');
 
 let minted = 0;
 function token(sub: string): string {
@@ -417,6 +417,31 @@ describe('a write sent with no signal', () => {
       await pass(1000);
       expect(Socket.ranAs).toEqual(['kate', 'kate']);
       expect(reload).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    'Try again on the offline notice or screen sends it at once, and loads nothing, after a crash: %s',
+    async (crashed) => {
+      await open();
+      signal(false, false);
+      send();
+      if (crashed) {
+        crash();
+        mount();
+      }
+      await pass(40_000);
+      expect(read.connection).toBe('offline');
+      // Back, and the browser never knew that it was gone: Convex would wait out its own time.
+      signal(true, false);
+      const pressed = vi.fn();
+      act(() => void retryConnection(navigator.onLine, pressed));
+      await pass(200, 50);
+      expect(Socket.ranAs).toEqual(['kate']);
+      expect(anythingSending()).toBe(false);
+      expect(pressed).not.toHaveBeenCalled();
+      await pass(5000);
+      expect(read.connection).toBe('online');
     },
   );
 

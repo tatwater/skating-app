@@ -12,6 +12,8 @@ import {
   OfflineView,
   SignInFailedView,
   SplashView,
+  StillOpeningView,
+  UNSENT_WORDS,
 } from './SystemScreens';
 import { SkaterPair, StoryRegion } from './storySupport';
 
@@ -155,12 +157,33 @@ export const OfflineFirstLoad: Story = {
   args: {} as never,
   render: () => (
     <SkaterPair height="40rem">
-      {() => <OfflineView backdrop={fill} lastTriedAt={AT} onRetry={() => {}} />}
+      {() => <OfflineView backdrop={fill} lastTriedAt={AT} unsent onRetry={() => true} />}
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
     await cardChecks(canvasElement);
     await expect(within(canvasElement).getAllByText(/says nothing about the ice/)).toHaveLength(2);
+    await expect(within(canvasElement).getAllByText(UNSENT_WORDS.offline)).toHaveLength(2);
+  },
+};
+
+/** The page has held for too long, with a connection: the sign-in can't be reached, say. */
+export const StillOpening: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="40rem">
+      {() => <StillOpeningView backdrop={fill} unsent onRetry={() => true} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    await cardChecks(canvasElement);
+    const q = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    const card = within(q);
+    await expect(card.getByRole('heading', { name: 'Still opening' })).toBeInTheDocument();
+    await expect(card.getByText(UNSENT_WORDS.online)).toBeInTheDocument();
+    // The page may stay as it is, so the button says that it's trying.
+    await userEvent.click(card.getByRole('button', { name: 'Try again' }));
+    await expect(card.getByRole('button', { name: /Try again/ })).toHaveAttribute('aria-busy');
   },
 };
 

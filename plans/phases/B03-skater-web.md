@@ -3290,6 +3290,11 @@ is one again, though something sent during the gap is slow to be answered.
 | ***Sign out* on the way in, and on "We couldn't sign you in"** | lost what was waiting without a word | asks first |
 | **A browser that's wrong about having no network** | the page waited after a sign-out, and *Reload* did nothing | it loads |
 | **An answer on a hazard, waiting** | didn't say which | "You answered “Still here”." |
+| ***Try again* on the offline notice and the offline screen, with something waiting** | loaded the page again; the full screen didn't ask, and what was waiting was lost | tries the connection again, and nothing is loaded |
+| **Something waiting, on the offline screen and the crash screen** | not a word | "Something you sent hasn't gone through yet. Keep Gli open and it'll send when you're back online." |
+| ***Reload the page* on the crash screen** | lost what was waiting without a word | the browser asks first |
+| **Clerk out of reach as the page opens, or after a crash** | gray blocks, or an empty page, for as long as it lasted | after ten seconds "Still opening", with *Try again* |
+| **A crash or offline screen's picture that can't be fetched** | a broken-picture icon | nothing |
 
 **A crash's *Try again* gets a connection of its own.** Going on with the one before was built first. But once Convex's server has
 turned a sign-in down, Convex's client stops until it's given another, and a new start of the sign-in doesn't count as one: a page that
@@ -3312,7 +3317,7 @@ sign-out waits for Clerk's own.
 - *Sign out* asks the other tabs about a draft, and not about something they've sent that's waiting.
 - An edit with new photos sends them one at a time: a signal that goes again in the middle fails it, and a toast says it wasn't
   saved. With its form closed by then, the changes are gone.
-- *Reload* on the crash screen loses what's waiting without asking.
+- *Try again* with something waiting can't help where only a new page would. The browser's own reload does, and asks first.
 - The same report edited in two places: the last edit to arrive is the one that stands.
 - A setting chosen with no signal, then a crash, then *Try again* and another choice as the signal returns: each goes by its own
   connection, and the first can arrive last and stand. Whatever's drawn is what was stored. What a report, a hazard or a rating
@@ -3335,7 +3340,8 @@ sign-out waits for Clerk's own.
 
 **Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
 a rating, a comment and a flag each landed once, as the person who sent them. Then, for the second look: an edit, one closed while it
-waited, one with a photo and a hazard's move, each landed once. **Not tried:** on a real phone; a line or an area redrawn with
+waited, one with a photo and a hazard's move, each landed once; and after a crash and *Try again*, and after two in a row, nothing
+was lost or sent twice. The last five rows of the table came after that. **Not tried:** on a real phone; a line or an area redrawn with
 no signal, outside the tests.
 
 ### 8.51 Report sheet leftovers (2027-01-01)

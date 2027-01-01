@@ -11,10 +11,21 @@ import { useSyncExternalStore } from 'react';
 const out = new Map<string, number>();
 const listeners = new Set<() => void>();
 
+/**
+ * The browser's own question before the page goes while something's waiting, whatever's on the page: a crash
+ * and a first load that never connected have it too. Convex asks it only of what had already left. Read as
+ * the page goes, so a page that leaves the moment its own write lands isn't asked.
+ */
+function askFirst(event: BeforeUnloadEvent): void {
+  if (anythingSending()) event.preventDefault();
+}
+
 function count(what: string, by: number) {
   const now = (out.get(what) ?? 0) + by;
   if (now > 0) out.set(what, now);
   else out.delete(what);
+  if (out.size > 0) window.addEventListener('beforeunload', askFirst);
+  else window.removeEventListener('beforeunload', askFirst);
   for (const onChange of listeners) onChange();
 }
 
