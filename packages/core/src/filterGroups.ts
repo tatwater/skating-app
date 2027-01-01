@@ -11,6 +11,7 @@ import type { FeedCardData, LeftOutReport, PostCardData } from './feed';
 import type { FeedFilters, FilterableReading, FilterableReport } from './feedFilters';
 import { type LakeAxis, partNoun } from './lakeParts';
 import { iceTypeKeys, surfaceTagKeys } from './reportFields';
+import { thinIceLabel } from './reportHazards';
 import { humanizeEnum, SKATE_QUALITY_LABELS, THICKNESS_METHOD_LABELS } from './reportView';
 import { THICKNESS_BOX_UNIT } from './thicknessEntry';
 import {
@@ -290,7 +291,8 @@ export const elsewhereLabel = (count: number): string | null =>
 const WARNINGS: readonly { is: (r: LeftOutReport) => boolean; words: string }[] = [
   { is: (r) => r.wentThrough === true, words: 'someone through the ice' },
   { is: (r) => r.suitability === 'dont_go', words: 'Don’t go' },
-  { is: (r) => r.thinIce !== undefined, words: 'thin ice' },
+  // A reading of it, or its author's mark on the map (D655): a card says both.
+  { is: (r) => thinIceLabel(r) !== null, words: 'thin ice' },
 ];
 
 /** The reports here that warn of something, and of what, in words; `null` with none. */

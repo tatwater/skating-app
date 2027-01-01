@@ -387,7 +387,7 @@ export interface PostCardData {
 /** A report a page read past because none of its readings reaches the thickness asked for, and its warnings. */
 export type LeftOutReport = Pick<
   FeedCardData,
-  'reportId' | 'suitability' | 'thinIce' | 'wentThrough'
+  'reportId' | 'suitability' | 'thinIce' | 'thinIceMarked' | 'wentThrough'
 >;
 
 /**

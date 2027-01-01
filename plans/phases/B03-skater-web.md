@@ -3035,7 +3035,8 @@ the filters, which an older server reads past. An older page or phone app never 
 - *Show more* in one group, pressed while another's page was coming, took that page from it.
 - On the phone, a page asked for before the first scroll went in above the reader.
 - A page of posts with readings in dozens of bays each read every one of them, past Convex's limit. It's one a report now, and
-  the largest page a feed can have (20 posts of 10 lakes) reads about 1,300 ranges of 4,096, where with no filter it reads 1,100.
+  the largest page a feed can have (20 posts of 10 lakes, hazards marked on each) reads about 1,600 ranges of 4,096, as many as
+  with no filter.
 - The phone's map measured a drive time from home while they were traveling.
 
 **What it left:**

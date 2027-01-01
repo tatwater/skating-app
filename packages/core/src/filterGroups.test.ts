@@ -423,6 +423,10 @@ describe('warningsBelow', () => {
     ).toBe(
       '2 reports further down have a warning: someone through the ice, Don’t go and thin ice.',
     );
+    // Thin ice its author only marked on the map is thin ice here too (D655).
+    expect(warningsBelow([card('a', { thinIceMarked: true })])?.line).toBe(
+      '1 report further down has a warning: thin ice.',
+    );
   });
 });
 

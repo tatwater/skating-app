@@ -239,6 +239,13 @@ async function weatherMatchedFor(
   return matched;
 }
 
+/** What a whole page may read of hazards, one allowance however its reports are used, with this lake in hand. */
+function marksFor(caches: FeedCardCaches, r: Doc<'reports'>, body: BodyInfo): MarksCache {
+  caches.marks ??= marksCache();
+  caches.marks.lakes.set(r.waterBodyId, body.doc ?? null);
+  return caches.marks;
+}
+
 /**
  * Shape one visible report into a `FeedCardData` — the single source of truth for the feed-card
  * payload, shared by the global `listFeed` and the offline-cache `recentCardsForBodies` so the two
@@ -252,9 +259,8 @@ export async function toFeedCard(
   sets: { blocked: Set<string>; favorites: ViewerFavorites },
   now: number,
 ): Promise<FeedCardData> {
-  if (!caches.marks) caches.marks = marksCache();
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
-  caches.marks.lakes.set(r.waterBodyId, body.doc ?? null);
+  const marks = marksFor(caches, r, body);
   const thickness = thicknessSummaryOf(r.iceThickness);
   const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
@@ -297,7 +303,7 @@ export async function toFeedCard(
     ...(thickness ? { thickness } : {}),
     ...(thicknessFound.length > 0 ? { thicknessFound } : {}),
     // From the readings as stored, so a report from before the warning carries it too (D502).
-    ...(await rowMarks(ctx, r, caches.marks)),
+    ...(await rowMarks(ctx, r, marks)),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),
     ...(await putInNameFor(ctx, r, body, caches)),
@@ -536,10 +542,15 @@ export async function reportMatchesFeed(
   };
   if (matchesFilters(report, viewer.filters, context)) return true;
   if (viewer.leftOut && leftOutByThickness(report, viewer.filters, context)) {
+    // Out of the same room as the page's cards: it has no card of its own (D655).
+    const marks = marksFor(viewer.caches, r, body);
+    const { thinIce, thinIceMarked, wentThrough } = await rowMarks(ctx, r, marks);
     viewer.leftOut.push({
       reportId: r._id,
       ...(r.suitability !== undefined ? { suitability: r.suitability } : {}),
-      ...markFields(r),
+      ...(thinIce ? { thinIce } : {}),
+      ...(thinIceMarked ? { thinIceMarked } : {}),
+      ...(wentThrough ? { wentThrough } : {}),
     });
   }
   return false;
