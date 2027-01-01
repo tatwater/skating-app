@@ -16748,11 +16748,13 @@ scroll action by the user anywhere should scroll the feed in the middle regardle
 page".
 
 - **The page scrolls, not its columns.** The bar is at the window's right edge. A wheel over the margins, the gaps, a
-  side column or the top bar moves the feed. A wheel over the bars does so on every page, since every page has the one
-  scroller.
+  side column or the top bar moves the feed. A wheel over the bars, the offline notice or a toast does so on every page,
+  since every page has the one scroller.
 - **A side column never gets a bar of its own.** One that fits stays put. One taller than the window goes with the page
-  until its end shows, holds there, and comes back as soon as the reader turns round, from wherever they are.
+  until its end shows, holds there, and comes back as soon as the reader turns round, from wherever they are. Only the
+  reader moves it: a filter pressed is still under the pointer, whatever the list does because of it.
 - **Nothing moves the page sideways**, whatever is put in it. Only a row of photos does, inside itself.
+- **A changed filter starts the list at its top**, clearing them too, as a search does. More of the same list moves nothing.
 - **Each list keeps its own place**, as before: a search, one skater's posts, and everything. A phone's three columns
   share the page and each opens where it was left.
 - **A new width keeps the post at the top of the view there**, whatever steps in or out over the feed.
@@ -16764,7 +16766,7 @@ did nothing.
 
 **Not chosen:** side columns that scroll away with the feed. The filters are what a reader comes back to.
 
-**Related:** D50, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
+**Related:** D50, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
 
 ---
 
@@ -16775,13 +16777,17 @@ sheet's own now, at both sizes.
 
 - **Closing is done when it's pressed.** The address, the page, the focus and Back are there at once. The card on its way
   out keeps its words, takes no press, and can be opened again before it has gone.
-- **A page opened at a report's address shows it in place**, and so does one report opened from another.
+- **The press that opened it never closes it.** A double tap opens the report and leaves it open. The same goes for every
+  sheet, drawer and question: a finger's press outside in the first half second is nothing, nor is a double click's second.
+  Escape and Back work at once.
+- **A page opened at a report's address shows it in place**, and so does one report opened from another. Closed, it leaves
+  the list at that report's card.
 - **With less motion asked for, there is none.**
 
 **Not in this:** the card beside a lake, which still appears and goes at once. Each of its pages is its own route, so
 what keeps it while it leaves would have to sit above them, over the lake.
 
-**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
+**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
 
 ---
 
@@ -16797,7 +16803,9 @@ on the report beside it didn't close it. The rule is the kit's, so every questio
 - **It stands between the top bar and the window's foot**, with room around it, and its words scroll inside.
 - **The console follows the same rule**, and has the whole window to stand in.
 
-**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
+**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
 
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 

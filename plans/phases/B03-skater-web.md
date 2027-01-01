@@ -2718,7 +2718,8 @@ its own inside it. Latest uses the frame's now. `pageArea` lends it to the page,
 box around it, where the report's sheet goes: in the page it would be as tall as the page, and scroll away with it.
 
 **How a side column holds.** The browser does it (`position: sticky`), so the column never trails the page. A script
-changes what it sticks to only when the reader turns round (`columnHold`, tested over random scrolls).
+changes what it sticks to only when the reader turns round (`columnHold`, tested over random scrolls). A list that starts
+over puts the page at its top with the column's head still over it; scrolling up there brings the head back.
 
 **What the build found.**
 - The feed's sideways pixels came from the photo row, which reaches past its card, and the filters' from the corner dots
@@ -2726,6 +2727,15 @@ changes what it sticks to only when the reader turns round (`columnHold`, tested
 - A dialog opened from another has no backdrop in Base UI, and a press counts as outside only on a backdrop. Each of our
   overlays had made up for it in its own way, and the sheet's let a press do nothing.
 - Base UI plays no entrance for a sheet that mounts already open, which one opened by an address always does.
+
+**What a check of the build in a browser found**, all since fixed:
+- A double tap on a card opened its report and closed it again: the second tap fell on the scrim while the sheet was on
+  its way.
+- A filter pressed far down the page could be thrown off screen. While the new list loads the page is short, the browser
+  cuts its place to fit, and the filters took that for the reader turning round.
+- Where the feed landed after that was the browser's own doing. It starts at its top now.
+- Closing a report loaded at its address went to its card and then back to the top.
+- A wheel over the offline notice moved nothing, nor over a toast.
 
 **What it left:**
 - **A side column's place isn't kept through Back.** Far down the page it opens with its end showing.
