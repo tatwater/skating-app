@@ -54,6 +54,7 @@ import { Textarea } from '@/components/kit/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { cn } from '@/lib/utils';
 
+import type { FlagPhoto } from '../../panels/FlagDialog';
 import { usePhotoViewer } from '../../usePhotoViewer';
 import { TermList } from '../AboutTab';
 import type {
@@ -291,6 +292,8 @@ export function TakeBackAccess({
 
 export interface AccessPhotoModel {
   id: string;
+  /** The photo's own id, for flagging it: `id` is its place at this launch. */
+  photoId?: string;
   thumbUrl: string | null;
   /** The full photo; `null` when only its thumbnail is left. */
   url: string | null;
@@ -315,6 +318,7 @@ export function AccessPhotoStrip({
   error,
   onAdd,
   onRemove,
+  flag,
 }: {
   name: string;
   photos: readonly AccessPhotoModel[];
@@ -322,6 +326,8 @@ export function AccessPhotoStrip({
   error: string | null;
   onAdd: ((files: FileList) => void) | null;
   onRemove: ((id: string) => void) | null;
+  /** Flags one they can't take down themselves, from the viewer. Absent signed out. */
+  flag?: FlagPhoto | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const room = photos.length < MAX_ACCESS_PHOTOS;
@@ -329,7 +335,17 @@ export function AccessPhotoStrip({
   const shown = photos.flatMap((photo) =>
     photo.thumbUrl === null
       ? []
-      : [{ id: photo.id, thumb: photo.thumbUrl, src: photo.url ?? photo.thumbUrl, caption: name }],
+      : [
+          {
+            id: photo.id,
+            thumb: photo.thumbUrl,
+            src: photo.url ?? photo.thumbUrl,
+            caption: name,
+            ...(flag !== undefined && photo.photoId !== undefined && !photo.canRemove
+              ? { action: flag(photo.photoId) }
+              : {}),
+          },
+        ],
   );
   const { open, viewer } = usePhotoViewer(shown);
   return (

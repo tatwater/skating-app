@@ -12,6 +12,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { ONLY_A_PHOTO } from './contentFlags';
 import { FLAG_REASONS } from './lib/enums';
 import { PERSON_OPEN_FLAGS_MAX } from './lib/openFlags';
 import schema from './schema';
@@ -206,6 +207,35 @@ describe('another reason is another flag', () => {
     expect(await say('no_public_access')).toBe(access);
     expect(await t.query(api.waterBodies.pendingAccessReportCount, { waterBodyId })).toBe(1);
     expect(await ana.as.query(api.contentFlags.myAccessFlags, {})).toEqual([waterBodyId]);
+  });
+
+  test('somebody else’s picture is a reason for a photo, and for nothing else', async () => {
+    const { t, author, ana, mod, flag } = await world();
+    const photoId = await t.run((ctx) =>
+      ctx.db.insert('photos', {
+        uploaderId: author.id,
+        storageId: 's1',
+        thumbStorageId: 's2',
+        placeOnMap: false,
+        moderationStatus: 'visible',
+        createdAt: 1,
+      }),
+    );
+    const id = await ana.as.mutation(api.contentFlags.flag, {
+      targetType: 'photo',
+      targetId: photoId,
+      reason: 'not_their_photo',
+      note: 'I took this one.',
+    });
+    // The staff's side has it: an ordinary content flag, on its photo, with its reason.
+    expect(await itemOf(t, id)).toMatchObject({ lane: 'contentFlags', status: 'open' });
+    const { rows } = await mod.as.query(api.inbox.listPage, { lane: 'contentFlags', pageSize: 10 });
+    expect(rows).toMatchObject([
+      { kind: 'flag', reasons: ['not_their_photo'], target: { targetType: 'photo' } },
+    ]);
+    expect(await staffEmails(t)).toEqual([]);
+    await expect(flag(ana, 'not_their_photo')).rejects.toThrow(ONLY_A_PHOTO);
+    expect(await flags(t)).toHaveLength(1);
   });
 
   test('an automatic flag that names them never stands in for one they file', async () => {

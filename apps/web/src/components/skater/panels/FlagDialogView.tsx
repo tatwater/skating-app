@@ -15,6 +15,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../kit/dialog';
+import { PHOTO_CONTROL } from '../../kit/photo-viewer';
 import { RadioGroup, RadioRow } from '../../kit/radio';
 import { Textarea } from '../../kit/textarea';
 import { CharactersLeft } from '../feedback/CharactersLeft';
@@ -23,17 +24,28 @@ import { type UnsentFlag, useOwnFlag } from './unsentFlag';
 import { useCaretAtEnd } from './useCaretAtEnd';
 
 /** Flag targets and reasons mirror the server's enums (`FLAG_TARGET_TYPES`, `FLAG_REASONS`). */
-export type FlagTarget = 'report' | 'comment' | 'hazard';
-export type FlagReason = 'unsafe_false_report' | 'spam' | 'harassment' | 'inappropriate' | 'other';
+export type FlagTarget = 'report' | 'comment' | 'hazard' | 'photo';
+export type FlagReason =
+  | 'unsafe_false_report'
+  | 'not_their_photo'
+  | 'spam'
+  | 'harassment'
+  | 'inappropriate'
+  | 'other';
 
 /** A dangerously false report leads: it's a safety issue (D3), the rest are manners. */
-export const FLAG_REASONS: ReadonlyArray<{ value: FlagReason; label: string }> = [
+const FLAG_REASONS: ReadonlyArray<{ value: FlagReason; label: string; only?: FlagTarget }> = [
   { value: 'unsafe_false_report', label: 'Dangerously false ice report' },
+  { value: 'not_their_photo', label: 'Not their photo', only: 'photo' },
   { value: 'spam', label: 'Spam' },
   { value: 'harassment', label: 'Harassment' },
   { value: 'inappropriate', label: 'Inappropriate' },
   { value: 'other', label: 'Other' },
 ];
+
+/** The reasons for flagging one kind of thing: somebody else's picture is a reason for a photo only. */
+export const flagReasons = (target: FlagTarget) =>
+  FLAG_REASONS.filter(({ only }) => only === undefined || only === target);
 
 export interface FlagDialogViewProps {
   target: FlagTarget;
@@ -44,6 +56,8 @@ export interface FlagDialogViewProps {
   container?: HTMLElement | null;
   /** The trigger's size: `sm` in a foot, `xs` under a comment. */
   size?: 'sm' | 'xs';
+  /** The trigger is one of the photo viewer's own controls, the bare icon. */
+  inViewer?: boolean;
   /** What's picked and typed, kept past this box. Without it, the box's own to forget. */
   unsent?: UnsentFlag;
 }
@@ -59,6 +73,7 @@ export function FlagDialogView({
   onSubmit,
   container,
   size = 'sm',
+  inViewer = false,
   unsent,
 }: FlagDialogViewProps) {
   const own = useOwnFlag();
@@ -97,11 +112,21 @@ export function FlagDialogView({
     >
       <DialogTrigger
         data-attr={`flag-${target}`}
-        render={<Button size={size} className="text-fg2" />}
+        render={
+          inViewer ? (
+            <Button variant="bare" size="icon" className={PHOTO_CONTROL} />
+          ) : (
+            <Button size={size} className="text-fg2" />
+          )
+        }
       >
-        <FontAwesomeIcon icon={faFlag} aria-hidden="true" className="h-[0.8125rem]" />
+        <FontAwesomeIcon
+          icon={faFlag}
+          aria-hidden="true"
+          className={inViewer ? 'h-5' : 'h-[0.8125rem]'}
+        />
         {/* A narrow card's foot (`CARD_FOOT`) keeps the flag and drops the word. */}
-        <span className="@max-[24rem]/card-foot:sr-only">{label}</span>
+        <span className={inViewer ? 'sr-only' : '@max-[24rem]/card-foot:sr-only'}>{label}</span>
       </DialogTrigger>
       <DialogContent {...(container !== undefined ? { container } : {})}>
         <DialogHeader>
@@ -121,7 +146,7 @@ export function FlagDialogView({
                 value={reason}
                 onValueChange={(value) => flag.write({ reason: value as FlagReason })}
               >
-                {FLAG_REASONS.map((r) => (
+                {flagReasons(target).map((r) => (
                   <RadioRow key={r.value} value={r.value} label={r.label} />
                 ))}
               </RadioGroup>

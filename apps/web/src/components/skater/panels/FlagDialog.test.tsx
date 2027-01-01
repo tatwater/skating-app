@@ -16,7 +16,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { FlagDialog } from './FlagDialog';
-import { FLAG_REASONS, FlagDialogView } from './FlagDialogView';
+import { FlagDialogView, type FlagTarget, flagReasons } from './FlagDialogView';
 
 beforeEach(() => {
   resetFakes();
@@ -24,9 +24,14 @@ beforeEach(() => {
 });
 
 describe('FlagDialog', () => {
-  it('leads with the safety reason', () => {
-    expect(FLAG_REASONS[0]?.value).toBe('unsafe_false_report');
-  });
+  it.each(['report', 'comment', 'hazard', 'photo'] as const)(
+    'leads with the safety reason for a %s, and has “Not their photo” only for a photo',
+    (target: FlagTarget) => {
+      const reasons = flagReasons(target).map((r) => r.value);
+      expect(reasons[0]).toBe('unsafe_false_report');
+      expect(reasons.includes('not_their_photo')).toBe(target === 'photo');
+    },
+  );
 
   it('asks for a reason, sends it with the note, then thanks', async () => {
     render(<FlagDialog target="report" targetId="r1" />);

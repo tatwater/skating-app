@@ -14,6 +14,7 @@ import { useUnits } from '@/lib/units';
 import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
+import { flagPhoto } from '../panels/FlagDialog';
 import { pinNames } from '../sheet/pinList';
 import {
   AccessAlertBox,
@@ -349,6 +350,7 @@ function ConnectedPhotos({
 }) {
   const id = putInId as Id<'putIns'>;
   const photos = useQuery(api.accessPoints.listPhotos, { targetType: 'put_in', putInId: id });
+  const me = useQuery(api.profiles.current, {});
   const attach = useMutation(api.accessPoints.attachPhoto);
   const detach = useMutation(api.accessPoints.detachPhoto);
   const drafts = usePhotoDrafts();
@@ -408,6 +410,7 @@ function ConnectedPhotos({
       name={name}
       photos={photos.map((p) => ({
         id: String(p.accessPhotoId),
+        photoId: p.photoId,
         thumbUrl: p.thumbUrl ?? null,
         url: p.url,
         canRemove: p.canRemove,
@@ -415,6 +418,7 @@ function ConnectedPhotos({
       uploading={uploading}
       error={error ?? drafts.error}
       onAdd={add}
+      flag={me ? flagPhoto : undefined}
       onRemove={(accessPhotoId) =>
         // The server says who may (`canRemove`), and can still say no: a photo flagged meanwhile.
         void detach({ accessPhotoId: accessPhotoId as Id<'accessPhotos'> }).catch(

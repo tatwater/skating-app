@@ -44,6 +44,9 @@ export const FLAGGING_RESTRICTED = 'Your flagging has been restricted';
  */
 export const NOTHING_TO_FLAG = 'That isn’t here any more, so there’s nothing to flag.';
 
+/** What's said when *Not their photo* is given for something that isn't one (D670). */
+export const ONLY_A_PHOTO = 'Only a photo can be flagged as not theirs.';
+
 /** The table each flag target type refers to — used to validate the target actually exists. */
 const TARGET_TABLE: Record<(typeof FLAG_TARGET_TYPES)[number], TableNames> = {
   report: 'reports',
@@ -85,6 +88,10 @@ export const flag = mutation({
     // Capped at the write, so a flag row has a known worst case for every read of it.
     const noteTooLong = tooLongMessage('The note', args.note, FLAG_NOTE_MAX_CHARS);
     if (noteTooLong !== null) throw new ConvexError(noteTooLong);
+
+    if (args.reason === 'not_their_photo' && args.targetType !== 'photo') {
+      throw new ConvexError(ONLY_A_PHOTO);
+    }
 
     // Validate the target exists (and that targetId is a real id for its table).
     const table = TARGET_TABLE[args.targetType];

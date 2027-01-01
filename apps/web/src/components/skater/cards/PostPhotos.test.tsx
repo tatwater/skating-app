@@ -7,6 +7,7 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 
 import { PostPhotoHost, PostThumbs } from './PostPhotos';
 
@@ -73,6 +74,37 @@ describe('a post’s photos', () => {
     // Not left to the browser: Safari never focused the thumbnail that was pressed.
     expect(screen.getByRole('button', { name: 'Open photo 2 of 3' })).toHaveFocus();
     expect(fakes.unstableQueries).toBe(0);
+  });
+
+  it('can be flagged one at a time, unless it’s their own post', async () => {
+    answers({ r1: [full(1), full(2), full(3)] });
+    fakes.queries.set('profiles:current', { username: 'someone' });
+    const open = () => {
+      const view = render(
+        <PostPhotoHost>
+          <PostThumbs post={ONE} />
+        </PostPhotoHost>,
+      );
+      press('Open photo 2 of 3');
+      return view;
+    };
+    const theirs = open();
+    fireEvent.click(within(await viewer()).getByRole('button', { name: 'Flag this photo' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Flag this photo' }));
+    fireEvent.click(box.getByRole('radio', { name: 'Not their photo' }));
+    fireEvent.click(box.getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(fakes.mutations.get('contentFlags:flag')).toHaveBeenCalledWith({
+        targetType: 'photo',
+        targetId: 'p2',
+        reason: 'not_their_photo',
+      }),
+    );
+    theirs.unmount();
+
+    fakes.queries.set('profiles:current', { username: 'kdonovan' });
+    open();
+    expect(within(await viewer()).queryByRole('button', { name: /Flag/ })).toBeNull();
   });
 
   it('stays on the photo it closed on while it fades, though its post has been let go', async () => {
