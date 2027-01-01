@@ -16,6 +16,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
+import { takeWaterBodyOpenSource } from '../lake/openSource';
 import { PANEL_LOADING_SPEC } from '../map/mapSpec';
 import { fakes, resetFakes } from '../testMocks';
 import {
@@ -379,6 +380,35 @@ describe('ReportPanel', () => {
     });
   });
 
+  it('leads on to its lake: by its name, and by a row of what’s there', async () => {
+    const bay = { subAreaId: 's1', subAreaName: 'Mascoma South' };
+    seed(bay);
+    const one = renderPanel();
+    const name = await screen.findByRole('link', { name: 'Mascoma South · Mascoma Lake' });
+    expect(name).toHaveAttribute('href', '/water/w1');
+    expect(name).toHaveAttribute('data-search', '{"sub":"s1"}');
+    const row = () => screen.getByRole('navigation', { name: 'More about this lake' });
+    const links = () => within(row()).getAllByRole('link');
+    expect(links().map((a) => [a.textContent, a.dataset.search])).toEqual([
+      ['More reports', '{"tab":"reports","sub":"s1"}'],
+      ['Weather', '{"tab":"weather","sub":"s1"}'],
+      ['Getting there', '{"tab":"access","sub":"s1"}'],
+    ]);
+    await userEvent.click(within(row()).getByRole('link', { name: 'Weather' }));
+    expect(takeWaterBodyOpenSource('/water/w1')).toBe('report');
+    one.unmount();
+
+    // In two bays, it's about neither: the whole lake.
+    seed({ ...bay, subAreaIds: ['s1', 's2'], subAreaNames: ['Mascoma South', 'Mascoma North'] });
+    renderPanel();
+    await screen.findByRole('navigation', { name: 'More about this lake' });
+    expect(links().map((a) => a.dataset.search)).toEqual([
+      '{"tab":"reports"}',
+      '{"tab":"weather"}',
+      '{"tab":"access"}',
+    ]);
+  });
+
   it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
     const held = {
       focus: { bodyId: 'w1' },
@@ -497,10 +527,9 @@ describe('ReportPanel', () => {
     renderPanel();
     await screen.findByRole('dialog', { name: 'Unnamed water' });
     expect(screen.getByRole('button', { name: 'Back to Unnamed water' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Unnamed water' })).toHaveAttribute(
-      'href',
-      '/report/r9',
-    );
+    expect(
+      screen.getAllByRole('link', { name: 'Unnamed water' }).map((a) => a.getAttribute('href')),
+    ).toEqual(['/water/w1', '/report/r9']);
   });
 
   it('on a phone, frames the track and the pins once everything is read, else the lake', async () => {

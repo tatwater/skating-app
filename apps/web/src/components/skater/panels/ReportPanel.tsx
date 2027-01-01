@@ -309,6 +309,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           atLeast: around.onLakeCapped === true,
           lakeName: named,
         });
+  // Skated in several, it's about no one of them, and its links open the whole lake.
+  const reportBay = (report.subAreaIds?.length ?? 0) > 1 ? undefined : report.subAreaId;
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -375,6 +377,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         ? null
         : {
             bodyId,
+            ...(reportBay !== undefined ? { subAreaId: reportBay } : {}),
             others,
             accident:
               around?.accident === undefined

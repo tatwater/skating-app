@@ -15,7 +15,7 @@ import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { type CardPhoto, CardPhotos } from './CardPhotos';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
-import { ReportLake, type ReportLakeData } from './ReportLake';
+import { ReportLake, type ReportLakeData, ToReportLake } from './ReportLake';
 import type { ReportHazardLine } from './reportHazards';
 
 /**
@@ -115,7 +115,23 @@ export function ReportPanelView({
   const also = data.hazards.filter((hazard) => hazard.also);
   return (
     <>
-      <CardHead kind="Report" title={data.title} where={<span>{data.when}</span>} />
+      <CardHead
+        kind="Report"
+        title={
+          data.lake == null ? (
+            data.title
+          ) : (
+            <ToReportLake
+              lake={data.lake}
+              attr="report-lake-name"
+              className="text-inherit underline decoration-line2 decoration-1 underline-offset-4 outline-none hover:decoration-fg focus-visible:shadow-focus"
+            >
+              {data.title}
+            </ToReportLake>
+          )
+        }
+        where={<span>{data.when}</span>}
+      />
       {data.lake != null && <ReportLake lake={data.lake} />}
       {data.author !== null && (
         <div

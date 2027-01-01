@@ -16825,3 +16825,16 @@ Cards, a bounty's candidates, digest emails and the open report take this from o
 brings the warning as well. The founder expects to trim it if it becomes too much.
 
 **Related:** D3, D32, D55, D502, D503, D546.
+
+## D656 — An open report leads on to its lake (B03; amends D240)
+
+**Decided (2026-12-31, the founder):** a report named its lake and went nowhere: there was no way from it to the lake's other
+reports, its weather or how to get there.
+
+- **The name in the head is a link** to the lake's page.
+- **One quiet row under the head** leads to the page's own tabs: *More reports · Weather · Getting there*.
+- **A report about one bay opens that bay**, and a skate through several opens the whole lake.
+- **The row is there over the lake as well as over Latest**: the open report covers the lake's own tabs.
+- Each step is an entry of its own, so Back comes to the report again, and then to the feed where it was left.
+
+`water_body_opened` counts these as `report`.
