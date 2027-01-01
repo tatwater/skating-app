@@ -16875,3 +16875,16 @@ Noreen on Dec 23** for a spot with no figure. *Didn't hold* says the same: **did
   someone* and no day, since neither is known.
 - **The group email says it too**, by the first name it uses already.
 - The thin ice warning, the sheet, which is its author's, and the staff console keep the words alone.
+
+## D660 — *Conflicting reports* says what conflicts, and is on the cards (B03; amends D56)
+
+**Decided (2027-01-01, the founder):** the mark said nothing of what conflicted, did nothing when pressed, and wasn't on a
+card, so six testers each guessed. Pressed on an open report it now says: **Someone else rated this lake very differently
+within a week of this report, and the weather doesn't explain it. Their report has this mark too. We can't tell you which is
+closer.**
+
+- **It takes no side.** D56 marks every report in a disagreement on purpose, and the words keep to that. They don't say who
+  the other person was, or link there.
+- **A card has the mark, plain.** The whole card is one link, so a press opens the report, where the mark explains itself.
+- What makes two reports conflict doesn't change: ratings at least two steps apart within seven days, no kind of ice in
+  common, and weather that doesn't account for it.

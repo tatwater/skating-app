@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
-import { buildFeedCardView, type FeedCardData } from '@skating/core';
+import { buildFeedCardView, CONFLICTING_LABEL, type FeedCardData } from '@skating/core';
 import { Image, ScrollView } from 'react-native';
 import { Text, useTheme, XStack, YStack } from 'tamagui';
 import { useUnits } from '../lib/unitsStore';
@@ -133,6 +133,7 @@ export function FeedCard({
       card.qualityLabel ||
       card.vantageLabel ||
       card.sightingLabels.length > 0 ||
+      card.conflicting ||
       chips.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
           {/* Someone went through (D503): first, whatever else the report says. */}
@@ -155,6 +156,7 @@ export function FeedCard({
           {card.sightingLabels.map((label) => (
             <Badge key={label}>{label}</Badge>
           ))}
+          {card.conflicting ? <Badge>{CONFLICTING_LABEL}</Badge> : null}
           {chips.map((chip) => (
             <Badge key={chip}>{chip}</Badge>
           ))}

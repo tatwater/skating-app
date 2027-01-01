@@ -30,6 +30,7 @@ export * from './coldChain';
 export * from './comment';
 export * from './compassRing';
 export * from './confidence';
+export * from './conflictingReports';
 export * from './consentRecord';
 export * from './consoleCounts';
 export * from './contentRevision';

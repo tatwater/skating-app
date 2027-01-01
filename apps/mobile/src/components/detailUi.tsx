@@ -1,5 +1,5 @@
 import { humanizeEnum } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { H4, Paragraph, Spinner, Text, XStack, YStack } from 'tamagui';
 
 /**
@@ -46,9 +46,12 @@ export function Section({ label, children }: { label: string; children: ReactNod
 export function Badge({
   children,
   tone = 'outline',
+  dotted = false,
 }: {
   children: ReactNode;
   tone?: 'outline' | 'solid' | 'danger' | 'warning';
+  /** A dotted rule under the words: pressed, they say more. */
+  dotted?: boolean;
 }) {
   const fill = {
     outline: 'transparent',
@@ -72,7 +75,13 @@ export function Badge({
       paddingVertical="1"
       alignSelf="flex-start"
     >
-      <Text color={text[tone]} fontSize={12}>
+      <Text
+        color={text[tone]}
+        fontSize={12}
+        {...(dotted
+          ? { textDecorationLine: 'underline' as const, textDecorationStyle: 'dotted' as const }
+          : {})}
+      >
         {children}
       </Text>
     </XStack>
@@ -87,5 +96,50 @@ export function Chips({ values, humanize = true }: { values: string[]; humanize?
         <Badge key={value}>{humanize ? humanizeEnum(value) : value}</Badge>
       ))}
     </XStack>
+  );
+}
+
+/**
+ * Chips that can say what they mean: a tap on one with a `meaning` puts it under the row, and a second tap
+ * takes it away. One without reads as an ordinary chip. The dotted rule marks the difference.
+ */
+export function ExplainedChips({
+  chips,
+}: {
+  chips: readonly { text: string; meaning?: string | undefined }[];
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const meaning = chips.find((chip) => chip.text === open)?.meaning;
+  return (
+    <YStack gap="1-5">
+      <XStack gap="1-5" flexWrap="wrap">
+        {chips.map(({ text, meaning }) =>
+          meaning === undefined ? (
+            <Badge key={text}>{text}</Badge>
+          ) : (
+            <YStack
+              key={text}
+              onPress={() => setOpen(open === text ? null : text)}
+              hitSlop={8}
+              accessible
+              accessibilityRole="button"
+              accessibilityState={{ expanded: open === text }}
+            >
+              <Badge dotted>{text}</Badge>
+            </YStack>
+          ),
+        )}
+      </XStack>
+      {meaning !== undefined ? (
+        <Paragraph
+          color="foreground"
+          fontSize={14}
+          lineHeight="20px"
+          accessibilityLiveRegion="polite"
+        >
+          {meaning}
+        </Paragraph>
+      ) : null}
+    </YStack>
   );
 }

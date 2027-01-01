@@ -153,7 +153,7 @@ export function ReportPanelView({
           {data.authorBlocked && <Badge variant="outline">Blocked</Badge>}
         </div>
       )}
-      <ClaimBadges claims={data.claims} />
+      <ClaimBadges claims={data.claims} explain />
       {data.thinIce !== null && (
         <ThinIceBanner
           thin={data.thinIce}

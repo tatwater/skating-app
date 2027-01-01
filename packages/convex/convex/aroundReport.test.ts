@@ -99,6 +99,17 @@ describe('the hazards its author marked apart from it', () => {
     expect(await cardOf(reader, elsewhere, quiet)).not.toHaveProperty('hazardTypes');
   });
 
+  test('a card says its report conflicts with another, and nothing where none does (D660)', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = await post(author, lake, PLAIN);
+    expect(await cardOf(reader, lake, reportId)).not.toHaveProperty('conflicting');
+    await t.run((ctx) => ctx.db.patch(reportId, { conflicting: true }));
+    expect(await cardOf(reader, lake, reportId)).toMatchObject({ conflicting: true });
+    // Settled since: the flag is written false, never taken off the row.
+    await t.run((ctx) => ctx.db.patch(reportId, { conflicting: false }));
+    expect(await cardOf(reader, lake, reportId)).not.toHaveProperty('conflicting');
+  });
+
   test('one filed with it brings the warning as well, and is never listed twice', async () => {
     const { lake, author, reader } = await world();
     const reportId = await post(author, lake, { ...PLAIN, hazards: [pinArgs()] });

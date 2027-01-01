@@ -227,6 +227,8 @@ export interface FeedCardData {
   silhouette?: SilhouetteData;
   /** The author changed this after posting (A10-3): the card says *edited*; the history is a moderator's. */
   edited?: true;
+  /** Somebody rated the lake very differently that week, and the weather doesn't explain it (D56, D660). */
+  conflicting?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
   /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
@@ -471,6 +473,8 @@ export interface FeedCardView {
   locationSecondary: string | null;
   skateEndTime: number;
   relativeTime: string;
+  /** Another report of that week disagrees (`CONFLICTING_LABEL`, D660). */
+  conflicting: boolean;
   /** Edited after posting (A10-3). */
   edited: boolean;
   durationLabel: string | null;
@@ -645,6 +649,7 @@ export function buildFeedCardView(
     thinIceLabel: thinIceLabel(data, units),
     hazardLabels: cardHazardLabels(data.hazardTypes),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
+    conflicting: data.conflicting === true,
     chips,
     photoThumbUrls: data.photoThumbUrls,
     author: data.author,

@@ -2,6 +2,8 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
+  CONFLICTING_LABEL,
+  CONFLICTING_WHY,
   conditionsSourceLine,
   describeLocatedChip,
   describeSightings,
@@ -46,7 +48,7 @@ import {
   useAccidentTimeZone,
 } from './AccidentStory';
 import { Comments } from './CommentThread';
-import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
+import { Badge, Chips, DetailLoading, ExplainedChips, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
 import { ReportHazards } from './ReportHazards';
@@ -275,8 +277,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       report.suitability ||
       report.skateQuality ||
       (report.observedFrom && report.observedFrom !== 'on_ice') ||
-      sightingLines.length > 0 ||
-      report.conflicting ? (
+      sightingLines.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
           {/* Someone went through (D503): ahead of all of it. */}
           {accident ? <AccidentMark /> : null}
@@ -294,8 +295,12 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           {sightingLines.map((line) => (
             <Badge key={line}>{line}</Badge>
           ))}
-          {report.conflicting ? <Badge>Conflicting reports</Badge> : null}
         </XStack>
+      ) : null}
+
+      {/* On its own line, so what it means opens right under it (D660). */}
+      {report.conflicting ? (
+        <ExplainedChips chips={[{ text: CONFLICTING_LABEL, meaning: CONFLICTING_WHY }]} />
       ) : null}
 
       {accident ? (

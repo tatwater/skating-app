@@ -598,7 +598,7 @@ describe('ReportPanel', () => {
     expect(head).not.toHaveTextContent('off the ice');
     expect(head).not.toHaveTextContent('on the ice');
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
-    expect(screen.getByText('Conflicting reports')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conflicting reports' })).toBeInTheDocument();
     expect(screen.getByText('From shore')).toBeInTheDocument();
     // Two sightings that read the same are said once.
     expect(screen.getAllByText('Open water')).toHaveLength(1);

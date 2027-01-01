@@ -87,6 +87,20 @@ describe('ReportCard', () => {
     expect(marks()).toEqual(['Open water / lead', 'Gas hole', '2 more hazards']);
   });
 
+  it('says its report conflicts with another, in the link’s name too, and isn’t a press of its own (D660)', () => {
+    render(
+      <ReportCard
+        report={{ ...CARD_PAT, conflicting: true }}
+        now={now}
+        href="/report/r1"
+        onOpen={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole('link', { name: /\. Conflicting reports/ });
+    expect(within(card).getByText('Conflicting reports')).toBeInTheDocument();
+    expect(within(card).queryByRole('button')).toBeNull();
+  });
+
   it('says someone went through before anything else, Don’t go included (D503)', () => {
     render(<ReportCard report={CARD_ACCIDENT} now={now} href="/report/r9" onOpen={vi.fn()} />);
     const card = screen.getByRole('link', {

@@ -1,8 +1,10 @@
+import { CONFLICTING_LABEL, CONFLICTING_WHY } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { Badge } from '../../kit/badge';
+import { InfoTip } from '../../kit/info-tip';
 
 /**
  * What a report claims and what it saw, shared by the card and the open report so the two can't
@@ -36,7 +38,16 @@ export interface ReportClaims {
  * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
  * what else they marked, how it was, how it was seen.
  */
-export function ClaimBadges({ claims, className }: { claims: ReportClaims; className?: string }) {
+export function ClaimBadges({
+  claims,
+  explain = false,
+  className,
+}: {
+  claims: ReportClaims;
+  /** *Conflicting reports* can be pressed for what it means. Not on a card, which is one link already. */
+  explain?: boolean;
+  className?: string;
+}) {
   const any =
     claims.accidentLabel != null ||
     claims.suitabilityLabel !== null ||
@@ -72,7 +83,21 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
           {label}
         </Badge>
       ))}
-      {claims.conflicting === true && <Badge variant="outline">{CONFLICTING}</Badge>}
+      {claims.conflicting === true &&
+        (explain ? (
+          <InfoTip
+            title={CONFLICTING_LABEL}
+            content={CONFLICTING_WHY}
+            data-attr="conflicting-reports"
+            className="inline-flex"
+          >
+            <Badge variant="outline" className={MORE_HERE}>
+              {CONFLICTING_LABEL}
+            </Badge>
+          </InfoTip>
+        ) : (
+          <Badge variant="outline">{CONFLICTING_LABEL}</Badge>
+        ))}
     </div>
   );
 }
@@ -87,11 +112,12 @@ export function warningsSaid(claims: ReportClaims, beginnersToo: boolean): strin
     beginnersToo ? null : claims.suitabilityLabel,
     claims.thinIceLabel,
     claims.hazardLabels,
-    claims.conflicting === true ? CONFLICTING : null,
+    claims.conflicting === true ? CONFLICTING_LABEL : null,
   ].flatMap((said) => said ?? []);
 }
 
-const CONFLICTING = 'Conflicting reports';
+/** The dotted rule under words that say more when pressed: the kit's own hint, inside a box. */
+const MORE_HERE = 'underline decoration-dotted decoration-fg3 underline-offset-[3px]';
 
 /**
  * The thin-ice mark on a compact row (D502): solid amber, second only to *Don't go*'s red. Its words
