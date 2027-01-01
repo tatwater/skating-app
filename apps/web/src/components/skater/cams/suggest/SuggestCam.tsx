@@ -8,6 +8,8 @@ import { useId, useState } from 'react';
 
 import { toastServerRefusal } from '@/lib/limitToast';
 import { sending } from '@/lib/sends';
+import { useIsPhone } from '@/lib/usePhoneLayout';
+import { useChromeStore } from '@/stores/chromeStore';
 import { Button } from '../../../kit/button';
 import { Field, FieldLabel, Input, InputGroup, InputGroupIcon } from '../../../kit/input';
 import { Textarea } from '../../../kit/textarea';
@@ -56,6 +58,9 @@ export function SuggestCam({ waterBodyId, another, onShow, onClose }: SuggestCam
   const open = useOpen();
   const mapUp = useMapInstance().map !== null;
   const formId = useId();
+  // Somebody typing on a phone has the sheet over all of the map, the pin with it.
+  const phone = useIsPhone();
+  const covered = useChromeStore((s) => s.phoneDrawerSnap === 'full') && phone;
 
   const lake = body?.available ? body.body : null;
   const start = lake === null ? null : (lake.interiorPoint ?? lake.centroid);
@@ -169,6 +174,16 @@ export function SuggestCam({ waterBodyId, another, onShow, onClose }: SuggestCam
                   {W.where}
                 </span>
                 <p className="m-0 text-body leading-snug text-fg1">{W.whereHelp}</p>
+                {covered && (
+                  <Button
+                    size="sm"
+                    className="self-start"
+                    data-attr="cam-suggest-map"
+                    onClick={() => useChromeStore.getState().setPhoneDrawerSnap('half')}
+                  >
+                    {W.showMap}
+                  </Button>
+                )}
                 <PinOnMap
                   waterBodyId={waterBodyId}
                   place={fields}

@@ -1,3 +1,4 @@
+import { DEFAULT_VIEW_WIDTH_DEG } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import { kindOf } from '../../body/tabs/cams/camDraft';
@@ -154,6 +155,11 @@ describe('where they put it', () => {
     expect(placementToSend(placementAsked(PAGE))).toBeUndefined();
     expect(placementToSend(placementAsked({ placed: pin }))).toEqual(pin);
     expect(placementToSend(placementAsked(LIVE))).toEqual(LIVE.placed);
+    expect(placementAsked({ placed: { ...pin, bearingDeg: 90 } })).toEqual({
+      ...pin,
+      bearingDeg: 90,
+      widthDeg: DEFAULT_VIEW_WIDTH_DEG,
+    });
     expect(placementToSend({ ...pin, bearingDeg: null, widthDeg: 40 })).toEqual(pin);
   });
 });

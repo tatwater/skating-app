@@ -1,5 +1,6 @@
 import type { api } from '@skating/convex/api';
 import {
+  DEFAULT_VIEW_WIDTH_DEG,
   foldCameraText,
   MAX_CAMERA_NAME_CHARS,
   parseYouTubeAddress,
@@ -144,10 +145,11 @@ export function placedByWords(s: Pick<Suggestion, 'placed'>, asker: string | nul
     : `${who} placed the pin and turned it`;
 }
 
+/** What the map opens on. A skater only turns it, so it has the usual width, as it's drawn. */
 export const placementAsked = ({ placed }: Pick<Suggestion, 'placed'>): Placement => ({
   point: placed?.point ?? null,
   bearingDeg: placed?.bearingDeg ?? null,
-  widthDeg: placed?.widthDeg ?? null,
+  widthDeg: placed?.widthDeg ?? (placed?.bearingDeg === undefined ? null : DEFAULT_VIEW_WIDTH_DEG),
 });
 
 /** The placement as it's sent: no pin, nothing to send. */

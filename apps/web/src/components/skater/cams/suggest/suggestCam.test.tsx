@@ -2,13 +2,14 @@ import { d3Banned } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { stillSurface } from '@/lib/mapSurface';
+import { useChromeStore } from '@/stores/chromeStore';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { lakeMapSpec } from '../../map/mapSpec';
 import { activeMapHandlers, publishMapInstance } from '../../map/useMapSpec';
-import { panelRouter, polyfillAnimate } from '../../panels/panelTestMocks';
+import { panelRouter, polyfillAnimate, stubPhone } from '../../panels/panelTestMocks';
 import { convexReact, fakes, resetFakes } from '../../testMocks';
 
 const m = vi.hoisted(() => ({ toast: vi.fn(), check: vi.fn() }));
@@ -305,6 +306,17 @@ describe('where it is', () => {
     await send();
     await waitFor(() => expect(suggest).toHaveBeenCalled());
     expect(suggest).toHaveBeenCalledWith({ waterBodyId: 'mascoma', address: LINK });
+  });
+
+  it('a phone’s sheet over the map has a way back to it', async () => {
+    onTestFinished(stubPhone());
+    mapUp();
+    show();
+    await type(LINK);
+    act(() => useChromeStore.getState().setPhoneDrawerSnap('full'));
+    await userEvent.click(screen.getByRole('button', { name: W.showMap }));
+    expect(useChromeStore.getState().phoneDrawerSnap).toBe('half');
+    expect(screen.queryByRole('button', { name: W.showMap })).toBeNull();
   });
 
   it('goes with the camera we have', async () => {

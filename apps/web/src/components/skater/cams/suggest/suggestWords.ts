@@ -21,6 +21,7 @@ export const SUGGEST = {
   close: 'Close',
   send: 'Send it in',
   show: 'Show me',
+  showMap: 'Show the map',
   turnTip: 'Drag to turn',
   pin: 'Where the camera is',
   turn: 'Which way it looks',

@@ -762,6 +762,17 @@ has none (D735).
 
 One look by a person stays: does the picture show the lake, and not somebody's yard?
 
+**As built (2027-01-01):**
+
+- **Only a pin somebody moved is sent,** by dragging it or pressing the map. Left alone it says nothing,
+  and staff read *left the spot to us*. The direction goes with a moved pin, never alone.
+- **On a phone the sheet covers the map while somebody types,** so the form has *Show the map*.
+- **One press of *Approve* is enough** for a live stream whose title names the lake, a stream that may not
+  play here (it goes up as a link to its channel), and a page (a link). Anything else opens the camera form,
+  filled in. A picture always does: somebody has to have read its site's `robots.txt`.
+- **A camera we have is found even on another lake,** and *Show me* goes there. A page or a channel counts
+  only on the same lake, since one can hold several.
+
 ## §8 — The whole-map switch
 
 ### §8.1 — The switch
