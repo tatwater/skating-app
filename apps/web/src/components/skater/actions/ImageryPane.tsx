@@ -39,6 +39,7 @@ import {
   offeredBands,
   selectedStopFor,
 } from './imageryTicks';
+import { SnowIndexCard } from './SnowIndexCard';
 
 /**
  * Latest imagery (boards 3.14/3.15): the lake's freeze-up timeline — Sentinel-2 in true color, false
@@ -90,6 +91,8 @@ export interface ImageryViewProps {
   onClose?: () => void;
   /** The zone a pass is dated in: the viewer's own when omitted (a test or story pins one). */
   timeZone?: string;
+  /** What staff also see of the pass on the map, above the credit. */
+  staff?: ReactNode;
 }
 
 export function ImageryView({
@@ -101,6 +104,7 @@ export function ImageryView({
   onSelect,
   onClose,
   timeZone,
+  staff,
 }: ImageryViewProps) {
   let body: ReactNode;
   switch (state.kind) {
@@ -202,6 +206,7 @@ export function ImageryView({
           </span>
         </div>
       )}
+      {staff}
       {season !== null && (
         <span className="border-0 border-t border-solid border-line pt-(--space-2_5) text-assist text-fg3">
           {copernicusCredit(season)}
@@ -333,12 +338,24 @@ export function ImageryPane({
               : { kind: 'empty' }
             : { kind: 'ready', axis: buildImageryAxis(stops, band, timeZone), stops, selected };
 
+  const shown = selected === null ? undefined : stops?.[selected]?.frame;
+
   return (
     <ImageryView
       band={band}
       bands={offeredBands(published, band)}
       season={timeline.season}
       state={state}
+      staff={
+        // Radar has no snow index, so its card would only ever say so.
+        band !== 'vh' && shown && timeline.season !== null ? (
+          <SnowIndexCard
+            waterBodyId={waterBodyId}
+            season={timeline.season}
+            granuleId={shown.granuleId}
+          />
+        ) : null
+      }
       onBand={(next) => {
         if (next === band) return;
         capture('imagery_opened', { band: next });

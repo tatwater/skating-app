@@ -19,6 +19,8 @@ const hooks = vi.hoisted(() => ({
   seams: [] as unknown[],
   env: { imageryArchiveUrl: 'https://archive.example' },
   prefetch: vi.fn(async () => {}),
+  /** The passes' own files, by granule. */
+  manifests: {} as Record<string, unknown>,
 }));
 
 vi.mock('convex/react', () => convexReact);
@@ -37,6 +39,7 @@ vi.mock('../../useFreezeUpSeam', () => ({
 vi.mock('@skating/core', async (load) => ({
   ...(await load<typeof import('@skating/core')>()),
   prefetchFrames: hooks.prefetch,
+  statsLookup: () => (granuleId: string) => hooks.manifests[granuleId],
 }));
 
 import { ImageryPane } from './ImageryPane';
@@ -77,6 +80,7 @@ beforeEach(() => {
     index: null,
   };
   hooks.frames = [];
+  hooks.manifests = {};
   hooks.prefetch.mockClear();
   fakes.queries.set('waterBodies:get', {
     available: true,
@@ -317,5 +321,76 @@ describe('the track’s geometry', () => {
       frame: { ...stop(1, true).frame, cloudCoverPct: null },
     } as TimelineStop;
     expect(captionOf(clear, TZ)).toEqual({ date: 'Nov 17, 2026', rest: 'Sentinel-2 true color' });
+  });
+});
+
+describe('the snow index, for staff only (D751)', () => {
+  const manifest = (
+    ndsiMean: number | null,
+    bands = ['visual', 'scl', 'falsecolor', 'shortwave'],
+  ) => ({
+    granuleId: 'g12',
+    bands,
+    bodies: [
+      {
+        waterBodyId: 'mascoma',
+        coveragePct: 1,
+        pixels: 200,
+        ndsiMean,
+        ndsiPixels: 200,
+        ndsiHist: Array.from({ length: 40 }, (_, i) => (i === 5 ? 150 : i === 35 ? 50 : 0)),
+      },
+    ],
+  });
+  const card = () => screen.queryByRole('region', { name: 'Snow index (NDSI)' });
+  const as = (role: string | null) =>
+    fakes.queries.set('profiles:current', role === null ? null : { _id: 'p1', role });
+
+  it.each(['moderator', 'admin'])('a %s sees the pass’s number, with what it can’t say', (role) => {
+    as(role);
+    hooks.manifests = { g12: manifest(-0.384) };
+    mount();
+    expect(card()).toHaveTextContent('−0.38');
+    expect(card()).toHaveTextContent('25% of the lake reads as snow');
+    expect(card()).toHaveTextContent('a low number says nothing about ice');
+  });
+
+  it.each(['member', null])('⚠ a skater (%s) never does', (role) => {
+    as(role);
+    hooks.manifests = { g12: manifest(0.6) };
+    mount();
+    expect(screen.getByRole('slider')).toBeInTheDocument();
+    expect(card()).toBeNull();
+  });
+
+  it('⚠ a pass cut before the fix shows no number', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(0.99, ['visual', 'scl']) };
+    mount();
+    expect(card()).toHaveTextContent('before a mistake in the index was fixed');
+    expect(card()).not.toHaveTextContent('0.99');
+  });
+
+  it('a lake with no reading says so', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(null) };
+    mount();
+    expect(card()).toHaveTextContent('No reading of this lake from this pass.');
+  });
+
+  it('follows the pass chosen, waits for its file, and stays off radar', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(0.6), g4: manifest(-0.001) };
+    const { rerender, onSearch } = mount();
+    expect(card()).toHaveTextContent('0.60');
+    const at = (props: object) =>
+      rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} {...props} />);
+    at({ frame: '2026-11-20' });
+    expect(card()).toHaveTextContent(/NDSI\).*0\.00/);
+    expect(card()).not.toHaveTextContent('−0.00');
+    at({ frame: '2026-11-17' });
+    expect(card()).toBeNull();
+    at({ band: 'vh' });
+    expect(card()).toBeNull();
   });
 });

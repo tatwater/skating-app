@@ -18291,7 +18291,25 @@ Copernicus Browser and send each other links to it.
   this names them `falsecolor` and `shortwave`.
 
 **Found on the way:** the snow index (NDSI) stored with each pass took ESA's brightness offset off twice, so every one
-stored before today is wrong. Nothing shows them. This season's are made right by the new cut; winter 2025–26's stay wrong
+stored before today is wrong. No skater sees them (staff do, D751). This season's are made right by the new cut; winter 2025–26's stay wrong
 until it's cut again.
 
 **Related:** D3, D146, D147, D150, D242, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
+
+---
+
+## D751 — Staff see the snow index of the pass on the map; skaters don't (A06e, B03; extends D750)
+
+**Decided 2027-01-01 (founder).** A staff-only card in the lake's imagery panel gives the snow index (NDSI) of the
+pass being looked at. Moderators and admins alike.
+
+**The rest is the builder's calls, which the founder can change:**
+- **Two numbers:** the lake's average, and how much of the lake reads as snow (0.4 and up).
+- **It says what it can't tell.** Open water and clear ice can land anywhere on the scale, so a low number says
+  nothing about ice.
+- **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.
+- **It's under the picture, not on About,** because the number belongs to one pass. Radar has none, so no card.
+- **Web only for now.** The phone app can get it if staff want it there.
+- **Hidden, not secret.** The number is in the archive's public file for the pass, as it always was.
+
+**Related:** D3, D147, D750, [`phase-A06e`](./phases/A06e-satellite-imagery.md).

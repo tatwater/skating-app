@@ -1254,6 +1254,7 @@ cloud. How they're made is in `scripts/imagery/README.md`, *The infrared picture
 
 It also found NDSI's offset taken off twice since the day it was built, so the NDSI of every cut made before this one
 is unusable. Winter 2025-26 needs its own re-cut before PR 4 or A06g reads it.
+Staff read it on the web, in a card under the lake's picture, from the cuts made since (D751).
 
 ## Open questions
 

@@ -35,6 +35,7 @@ import {
 import { RequestLakeView } from './RequestLakeView';
 import { ReshapeFlowView } from './ReshapeFlowView';
 import { type CrossingsAfter, NO_CROSSINGS, NOTHING_CHANGED } from './reshapeModel';
+import { SnowIndexCardView } from './SnowIndexCard';
 import { useDrawing } from './useDrawing';
 import { WhenSeen } from './WhenSeen';
 
@@ -693,7 +694,7 @@ export const RequestALake: Story = {
 
 // ── Imagery (3.14 / 3.15) ─────────────────────────────────────────────────────────────────────
 
-function ImageryStory({ band }: { band: ImageryUrlBand }) {
+function ImageryStory({ band, staff }: { band: ImageryUrlBand; staff?: ReactNode }) {
   const stops = band === 'vh' ? VH : band === 'tc' ? TC : TC.map(asBand(ARCHIVE_BAND[band]));
   const [selected, setSelected] = useState(
     selectedStopFor(stops, band === 'vh' ? undefined : '2026-12-22'),
@@ -707,6 +708,7 @@ function ImageryStory({ band }: { band: ImageryUrlBand }) {
           state={{ kind: 'ready', axis: buildImageryAxis(stops, band), stops, selected }}
           onBand={fn()}
           onSelect={setSelected}
+          staff={staff}
         />
       </ActionPane>
     </SidebarFrame>
@@ -757,6 +759,26 @@ export const ImageryShortwave: Story = {
     await expect(
       within(darkQuad(canvasElement)).getByText(/Sentinel-2 shortwave infrared/),
     ).toBeVisible();
+  },
+};
+
+/** What staff also see: the pass's snow index, in the dashed card. Northwood Lake, 17 December 2026. */
+export const ImagerySnowIndex: Story = {
+  render: () =>
+    pair(() => (
+      <ImageryStory
+        band="sw"
+        staff={
+          <SnowIndexCardView
+            reading={{ kind: 'measured', mean: -0.0384, pixels: 23640, snowPct: 0.12 }}
+          />
+        }
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    const card = within(darkQuad(canvasElement)).getByRole('region', { name: 'Snow index (NDSI)' });
+    await expect(card).toHaveTextContent('−0.04');
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   },
 };
 

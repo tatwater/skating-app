@@ -14,6 +14,7 @@ import {
   type SeasonIndex,
   seasonIndexKeyFor,
   snowIceFractionOf,
+  snowIndexOf,
 } from './imageryArchive';
 
 const frame = (over: Partial<IndexedFrame> = {}): IndexedFrame => ({
@@ -234,5 +235,51 @@ describe('copernicusCredit — a winter spans two calendar years', () => {
     // A wrong year is worse than none, and an unparseable season is not a reason to omit a credit a
     // license compels — unlike NAIP's, which is courtesy only.
     expect(copernicusCredit('not-a-season')).toBe('Copernicus Sentinel data');
+  });
+});
+
+describe('snowIndexOf — the staff-only snow index (D750)', () => {
+  const hist = (bins: Record<number, number>) => Array.from({ length: 40 }, (_, i) => bins[i] ?? 0);
+  const cut = (over: Partial<FrameBodyStats>, bands?: string[]) => ({
+    ...(bands && { bands }),
+    bodies: [{ waterBodyId: 'mascoma', coveragePct: 1, pixels: 100, ...over }],
+  });
+  const FIXED = ['visual', 'scl', 'falsecolor', 'shortwave'];
+
+  it('hands over the average, and the share of the lake at 0.4 and up', () => {
+    // Bin 27 ends at 0.4 and bin 28 starts there.
+    const frame = cut(
+      { ndsiMean: 0.31, ndsiPixels: 100, ndsiHist: hist({ 27: 75, 28: 20, 39: 5 }) },
+      FIXED,
+    );
+    expect(snowIndexOf(frame, 'mascoma')).toEqual({
+      kind: 'measured',
+      mean: 0.31,
+      pixels: 100,
+      snowPct: 0.25,
+    });
+  });
+
+  it('⚠ never hands over a number cut before the fix', () => {
+    const row = { ndsiMean: 0.99, ndsiPixels: 100, ndsiHist: hist({ 39: 100 }) };
+    expect(snowIndexOf(cut(row, ['visual', 'scl']), 'mascoma')).toEqual({ kind: 'stale' });
+    expect(snowIndexOf(cut(row), 'mascoma')).toEqual({ kind: 'stale' });
+  });
+
+  it('has none for radar, an unmeasured lake, or a lake the pass missed', () => {
+    expect(snowIndexOf(cut({ vhDb: -21 }, ['vh']), 'mascoma')).toEqual({ kind: 'none' });
+    expect(snowIndexOf(cut({ ndsiMean: null, ndsiPixels: 0 }, FIXED), 'mascoma')).toEqual({
+      kind: 'none',
+    });
+    expect(snowIndexOf(cut({ ndsiMean: 0.5 }, FIXED), 'sunapee')).toEqual({ kind: 'none' });
+  });
+
+  it('a zero average is a reading, and a missing spread leaves the share out', () => {
+    expect(snowIndexOf(cut({ ndsiMean: 0 }, FIXED), 'mascoma')).toEqual({
+      kind: 'measured',
+      mean: 0,
+      pixels: 0,
+      snowPct: null,
+    });
   });
 });

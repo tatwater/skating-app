@@ -1,0 +1,63 @@
+import { type SnowIndexReading, snowIndexOf, statsLookup } from '@skating/core';
+
+import { env } from '@/lib/env';
+import { useRole } from '@/lib/useRole';
+
+import { ModeratorFrame } from '../lake/ModeratorCard';
+
+/**
+ * The snow index (NDSI) of the pass on the map, for staff only (D751): a dashed card under the imagery
+ * timeline. ⚠ **It is a snow index, never an ice one** (D3, D147): open water and clear ice both read low
+ * or jump about, so the card says a low number means nothing about ice. Staff-only is what this page draws,
+ * not a secret: the number sits in the archive's public file for the pass.
+ */
+export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
+  return (
+    <ModeratorFrame title="Snow index (NDSI)">
+      {reading.kind === 'measured' ? (
+        <>
+          <p className="m-0 flex flex-wrap items-baseline gap-x-(--space-2_5) text-assist text-fg2">
+            <span className="font-(family-name:--family-mono) text-fg">{signed(reading.mean)}</span>
+            <span>
+              on average, from −1 to 1
+              {reading.snowPct !== null &&
+                `. ${Math.round(reading.snowPct * 100)}% of the lake reads as snow (0.4 and up)`}
+            </span>
+          </p>
+          <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
+            High means snow, and low can mean cloud. Open water and clear ice can land anywhere, so
+            a low number says nothing about ice.
+          </p>
+        </>
+      ) : (
+        <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
+          {reading.kind === 'stale'
+            ? 'This pass was measured before a mistake in the index was fixed. Its number shows here once the pass is processed again.'
+            : 'No reading of this lake from this pass.'}
+        </p>
+      )}
+    </ModeratorFrame>
+  );
+}
+
+/** Two decimals with a true minus, and no "−0.00". */
+function signed(value: number): string {
+  const text = Math.abs(value).toFixed(2);
+  return value < 0 && text !== '0.00' ? `−${text}` : text;
+}
+
+/** Nothing for a skater, and nothing until the pass's own file has landed. */
+export function SnowIndexCard({
+  waterBodyId,
+  season,
+  granuleId,
+}: {
+  waterBodyId: string;
+  season: string;
+  granuleId: string;
+}) {
+  const { isModerator } = useRole();
+  if (!isModerator || !env.imageryArchiveUrl) return null;
+  const frame = statsLookup(env.imageryArchiveUrl, season)(granuleId);
+  return frame ? <SnowIndexCardView reading={snowIndexOf(frame, waterBodyId)} /> : null;
+}
