@@ -53,6 +53,7 @@ import {
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
 import { useUnits } from '../../src/lib/unitsStore';
+import { useMinuteTick } from '../../src/lib/useMinuteTick';
 
 /** The strip above the list (D503), through `useQueries`: a failed read shows none and costs no feed. */
 const STRIP_QUERY = { strip: { query: api.accidents.strip, args: {} } };
@@ -111,7 +112,8 @@ export default function NewsfeedScreen() {
     { initialNumItems: PAGE_SIZE },
   );
   const { posts: results, leftOut } = useMemo(() => splitLeftOut(items), [items]);
-  const now = Date.now();
+  // Moves by itself, so a screen left open over midnight has its headings right (D678).
+  const now = useMinuteTick();
   const units = useUnits();
   const asksGroups = filtersGroup(filters.value);
   // A drive time with nowhere to start leaves nothing out, and the filters say so (D677).
