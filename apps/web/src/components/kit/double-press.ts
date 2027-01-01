@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect } from 'react';
 
 /** Two presses this close in time and in place are one double press: ms, and px. The system's own are near these. */
 export const DOUBLE_PRESS_MS = 500;
@@ -17,8 +17,8 @@ interface Press {
 
 /** The last press on the page. `null` once a key has been pressed since, or a finger's has become a scroll. */
 let last: Press | null = null;
-/** The press that opened the newest sheet or question that's still open. `null` when none did. */
-let opener: Press | null = null;
+/** The press by which a sheet or a question last opened or closed. `null` when it wasn't by one. */
+let turner: Press | null = null;
 /** What has come up inside an open drawer since it opened, and the press before it came. */
 const broughtBy = new WeakMap<Node, Press>();
 
@@ -34,8 +34,8 @@ function pressBehind(event: MouseEvent): Press | null {
   return late ? null : last;
 }
 
-function openedUnder(press: Press, target: EventTarget | null): boolean {
-  if (opener !== null && isSecondOf(press, opener)) return true;
+function broughtUnder(press: Press, target: EventTarget | null): boolean {
+  if (turner !== null && isSecondOf(press, turner)) return true;
   for (let el = target as Node | null; el instanceof Element; el = el.parentNode) {
     const by = broughtBy.get(el);
     if (by !== undefined && isSecondOf(press, by)) return true;
@@ -45,9 +45,10 @@ function openedUnder(press: Press, target: EventTarget | null): boolean {
 
 /**
  * **A double press is one press.** A double tap on a card opens its report, and the second tap lands on
- * whatever has come up under the finger: the scrim, which closed it again, or a button nobody had read. So
- * a press close behind the one that opened something, in time and in place, is nothing, whatever it's on.
- * Anything else works at once: a press anywhere else in what has opened, a key, a screen reader's press.
+ * whatever has come up under the finger: the scrim, which closed it again, or a button nobody had read. One
+ * on the scrim closes it, and the second lands on the page that was under it. So a press close behind the one
+ * that opened or closed something, in time and in place, is nothing, whatever it's on. Anything else works at
+ * once: a press anywhere else, a key, a screen reader's press.
  *
  * Heard here before anything else on the page hears it, so there's one rule for the scrim, a button and a
  * link. Only the press: a finger's drag is a drag from the start. It's told by the presses' own times, since
@@ -74,7 +75,7 @@ if (typeof document !== 'undefined') {
   );
   const hold = (event: MouseEvent) => {
     const press = pressBehind(event);
-    if (press === null || !openedUnder(press, event.target)) return;
+    if (press === null || !broughtUnder(press, event.target)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
@@ -88,29 +89,24 @@ interface Opens {
   onOpenChange?: ((open: boolean, details: any) => void) | undefined;
 }
 
-/** Around the props of a sheet's or a question's root: remembers the press it opened by, while it's open. */
-export function useOpeningPress<Props extends Opens>(props: Props): Props {
+const turned = () => {
+  turner = last;
+};
+
+/** Around the props of a sheet's or a question's root: notes the press it opens by, and the one it closes by. */
+export function useDoublePress<Props extends Opens>(props: Props): Props {
   const { open, onOpenChange } = props;
-  const by = useRef<Press | null>(null);
-  const came = useCallback(() => {
-    by.current = last;
-    opener = last;
-  }, []);
-  const went = useCallback(() => {
-    if (opener === by.current) opener = null;
-  }, []);
   useLayoutEffect(() => {
     if (!open) return;
-    came();
-    return went;
-  }, [open, came, went]);
+    turned();
+    return turned;
+  }, [open]);
   if (open !== undefined) return props;
   // One nobody holds open says so itself.
   return {
     ...props,
     onOpenChange: (next: boolean, details: unknown) => {
-      if (next) came();
-      else went();
+      turned();
       onOpenChange?.(next, details);
     },
   };

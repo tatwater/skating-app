@@ -2,7 +2,7 @@ import { act, createEvent, fireEvent, render, screen } from '@testing-library/re
 import { type ReactNode, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DOUBLE_PRESS_MS, DOUBLE_PRESS_PX, useArrivals, useOpeningPress } from './double-press';
+import { DOUBLE_PRESS_MS, DOUBLE_PRESS_PX, useArrivals, useDoublePress } from './double-press';
 
 /** The browser's clock, in the test's hands: what each event says of itself, whenever it's heard. */
 let clock = 10_000;
@@ -35,7 +35,7 @@ const heard = vi.fn();
 beforeEach(() => heard.mockClear());
 
 function Root({ open, children }: { open: boolean; children?: ReactNode }) {
-  useOpeningPress({ open });
+  useDoublePress({ open });
   return open ? <div>{children}</div> : null;
 }
 
@@ -81,6 +81,33 @@ describe('a double press', () => {
     expect(heard).toHaveBeenCalledTimes(4);
   });
 
+  it('is one press when the first closes something, too', () => {
+    render(
+      <>
+        <Page />
+        <button type="button" onClick={heard} onMouseDown={heard}>
+          under it
+        </button>
+      </>,
+    );
+    press(button('card'));
+    press(button('Close'), { at: 5000 });
+    expect(press(button('under it'), { at: 5000 + DOUBLE_PRESS_MS - 1, x: 110 })).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+    press(button('under it'), { at: 5200, x: 100 + DOUBLE_PRESS_PX });
+    expect(heard).toHaveBeenCalledTimes(2);
+    press(button('under it'), { at: 5000 + DOUBLE_PRESS_MS });
+    expect(heard).toHaveBeenCalledTimes(4);
+  });
+
+  it('is two where a key closed it', () => {
+    const { rerender } = render(<Root open />);
+    press(document.body);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    rerender(<Root open={false} />);
+    expect(press(document.body, { at: 100 })).toBe(true);
+  });
+
   it('is told by when it was made, on a phone too slow to hear it then', () => {
     render(<Page />);
     press(button('card'));
@@ -106,7 +133,7 @@ describe('a double press', () => {
     expect(heard).not.toHaveBeenCalled();
   });
 
-  it('needs something to have opened, and it to be open still', () => {
+  it('needs something to have opened or closed by it', () => {
     render(<Page />);
     press(document.body);
     expect(press(document.body, { at: 100 })).toBe(true);
@@ -153,7 +180,7 @@ describe('a double press', () => {
     const onOpenChange = vi.fn();
     let say: ((open: boolean, details: unknown) => void) | undefined;
     function Own() {
-      say = useOpeningPress<{ onOpenChange: (open: boolean, details: unknown) => void }>({
+      say = useDoublePress<{ onOpenChange: (open: boolean, details: unknown) => void }>({
         onOpenChange,
       }).onOpenChange;
       return null;
@@ -167,7 +194,9 @@ describe('a double press', () => {
       [true, 'pressed'],
       [false, 'gone'],
     ]);
-    expect(press(document.body, { at: 200 })).toBe(true);
+    // It went by the press at 100.
+    expect(press(document.body, { at: 200 })).toBe(false);
+    expect(press(document.body, { at: 100 + DOUBLE_PRESS_MS })).toBe(true);
   });
 });
 

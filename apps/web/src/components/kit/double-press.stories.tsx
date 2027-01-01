@@ -15,7 +15,7 @@ import {
 } from './storyKit';
 
 /**
- * A double press, by a real finger and a real mouse, on what opens a question or a sheet: the browser's
+ * A double press, by a real finger and a real mouse, on what opens or closes a question or a sheet: the browser's
  * own events, with its own times on them (`double-press`).
  */
 const meta = {
@@ -161,4 +161,57 @@ export const OntoASheet: Story = {
       await expect(String(getSelection())).toBe('');
     }
   },
+};
+
+const under = fn();
+
+/** A double press on the scrim closes the sheet, and presses nothing of the page that's under it. */
+const closesOnly =
+  (screen: () => Promise<void>, by: 'finger' | 'mouse'): NonNullable<Story['play']> =>
+  async () => {
+    await screen();
+    for (const apart of [60, 200, 400]) {
+      under.mockClear();
+      await realPointer().press(body.getByRole('button', { name: 'The page' }));
+      await body.findByRole('dialog', { name: 'A report' });
+      await expect(under).toHaveBeenCalledOnce();
+      await wait(700);
+      await realPair()({ x: 30, y: 400 }, { by, apart });
+      await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+      await wait(600);
+      await expect(body.queryByRole('dialog'), `${apart} ms`).toBeNull();
+      await expect(under, `${apart} ms`).toHaveBeenCalledOnce();
+    }
+  };
+
+function OverAPage() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="h-dvh w-full"
+        onClick={() => {
+          under();
+          setOpen(true);
+        }}
+      >
+        The page
+      </button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent className="w-[calc(100%-60px)]">
+          <SheetTitle>A report</SheetTitle>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+export const OnTheScrim: Story = {
+  render: () => <OverAPage />,
+  play: closesOnly(() => laptopScreen(1280, 700), 'mouse'),
+};
+export const OnTheScrimByAFinger: Story = {
+  render: () => <OverAPage />,
+  play: closesOnly(() => phoneScreen(390, 844), 'finger'),
 };

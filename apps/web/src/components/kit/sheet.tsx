@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 import { Button } from './button';
 import { DialogFooter, type DialogFooterProps, OverlayBusy } from './dialog';
-import { useOpeningPress } from './double-press';
+import { useDoublePress } from './double-press';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
@@ -29,7 +29,7 @@ import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
  */
 
 function Sheet(props: SheetPrimitive.Root.Props & OverlayBackProps) {
-  const { root, scope } = useOverlayBack(useOpeningPress(props));
+  const { root, scope } = useOverlayBack(useDoublePress(props));
   return scope(
     <OverlayRoot kind="sheet">
       <SheetPrimitive.Root data-slot="sheet" {...root} />

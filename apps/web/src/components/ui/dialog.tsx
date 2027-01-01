@@ -2,14 +2,14 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import type * as React from 'react';
-import { useOpeningPress } from '@/components/kit/double-press';
+import { useDoublePress } from '@/components/kit/double-press';
 import { useOverlayBack } from '@/components/kit/overlay-back';
 import { OverlayRoot, useNestedScrim } from '@/components/kit/overlay-nesting';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 function Dialog(props: DialogPrimitive.Root.Props) {
-  const { root, scope } = useOverlayBack(useOpeningPress(props));
+  const { root, scope } = useOverlayBack(useDoublePress(props));
   return scope(
     <OverlayRoot kind="dialog">
       <DialogPrimitive.Root data-slot="dialog" {...root} />

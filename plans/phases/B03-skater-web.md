@@ -2745,12 +2745,13 @@ over puts the page at its top with the column's head still over it; scrolling up
 - With a question open over a report, Back left the question up and working while the report slid away.
 - A delete answered as the report slid out, or a second quick Esc, went back a page past Latest.
 - A phone turned on its side lost a half-typed filter.
+- A double press on the scrim closed the sheet and pressed what was under it, since the page is live at once. The rule
+  about a double press counts the press that closes something too.
 - The map opened from a hazard beside its lake had the page bright round its edge.
 
 **What it left:**
 - **A side column's place isn't kept through Back.** Far down the page it opens with its end showing. Nor is a phone's
   *Reports*, when Latest was left from *Filters* or *Wanted*.
-- **A double press on the scrim closes the sheet and presses what's under it**, since the page is live at once.
 - **No ring round the card when a report is closed with a mouse or a finger on its own button.** The focus is there; the
   browser draws its ring for a keyboard.
 - **The card beside a lake has no motion** (D641).

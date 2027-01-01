@@ -24,7 +24,7 @@ import {
   POPUP_FACE,
   place,
 } from './dialog';
-import { useOpeningPress } from './double-press';
+import { useDoublePress } from './double-press';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered, useNestedScrim } from './overlay-nesting';
@@ -87,7 +87,7 @@ const isConfirmChord = (event: KeyboardEvent) =>
   event.key === 'Enter' && (event.metaKey || event.ctrlKey);
 
 function AlertDialog(props: AlertDialogPrimitive.Root.Props & OverlayBackProps) {
-  const { root, scope } = useOverlayBack(useOpeningPress(props));
+  const { root, scope } = useOverlayBack(useDoublePress(props));
   return scope(
     <OverlayRoot kind="dialog">
       <AlertDialogPrimitive.Root data-slot="alert-dialog" {...root} />

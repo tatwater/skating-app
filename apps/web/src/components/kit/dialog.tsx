@@ -4,7 +4,7 @@ import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
-import { useOpeningPress } from './double-press';
+import { useDoublePress } from './double-press';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered, useNestedScrim } from './overlay-nesting';
 
@@ -56,7 +56,7 @@ const place = (container: unknown) =>
   container != null ? 'absolute [--overlay-top:0px]' : 'fixed';
 
 function Dialog(props: DialogPrimitive.Root.Props & OverlayBackProps) {
-  const { root, scope } = useOverlayBack(useOpeningPress(props));
+  const { root, scope } = useOverlayBack(useDoublePress(props));
   return scope(
     <OverlayRoot kind="dialog">
       <DialogPrimitive.Root data-slot="dialog" {...root} />
