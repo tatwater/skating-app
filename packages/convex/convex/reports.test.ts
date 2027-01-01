@@ -146,7 +146,11 @@ const POLYGON = {
 };
 
 /** Seed a canonical water body and return its id + centroid. */
-async function seedBody(t: ReturnType<typeof convexTest>, externalId = 'osm/1') {
+async function seedBody(
+  t: ReturnType<typeof convexTest>,
+  externalId = 'osm/1',
+  name = 'Lake Morey',
+) {
   await t.mutation(internal.waterBodies.importCanonical, {
     bodies: [
       {
@@ -154,7 +158,7 @@ async function seedBody(t: ReturnType<typeof convexTest>, externalId = 'osm/1') 
         states: ['VT'],
         externalId,
         osmId: externalId,
-        name: 'Lake Morey',
+        name,
         type: 'lakePond',
         polygon: POLYGON,
         bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
@@ -372,7 +376,7 @@ describe('reports.create', () => {
         type: 'open_water',
         geometryKind: 'polygon',
         originReportId: reportId,
-        description: 'Seen, not skated: Still open, south end',
+        description: 'Seen, not skated: Open water, south end',
       });
       const report = await t.run((ctx) => ctx.db.get(reportId));
       expect(report?.hazardIdsCreated).toEqual([hazards[0]?._id]);
@@ -3239,5 +3243,59 @@ describe('signed out, reports, their photos and people’s names read as nothing
     expect(await t.query(api.profiles.searchProfiles, { query: 'clerk' })).toEqual([]);
     expect(await t.query(api.bounties.listForBody, { waterBodyId: id })).toEqual([]);
     expect(await t.query(api.bounties.listOpen, {})).toEqual([]);
+  });
+});
+
+describe('reports.lakeOfLink: what a report’s link says to somebody signed out (D672)', () => {
+  async function seedLinked() {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    const reportId = await asUser.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: id,
+      skateEndTime: SKATE_TIME,
+      notes: 'glassy',
+    });
+    return { t, lakeId: id, reportId, ask: () => t.query(api.reports.lakeOfLink, { reportId }) };
+  }
+
+  test('the lake’s name, and only that', async () => {
+    const { ask } = await seedLinked();
+    // The whole answer: a string has nowhere to put an author, a day or what it said.
+    expect(await ask()).toBe('Lake Morey');
+  });
+
+  test('hidden, removed, gone and mistyped are one answer', async () => {
+    const { t, reportId, ask } = await seedLinked();
+    for (const moderationStatus of ['hidden', 'removed'] as const) {
+      await t.run((ctx) => ctx.db.patch(reportId, { moderationStatus }));
+      expect(await ask()).toBeNull();
+    }
+    await t.run((ctx) => ctx.db.delete(reportId));
+    expect(await ask()).toBeNull();
+    expect(await t.query(api.reports.lakeOfLink, { reportId: 'no-such-report' })).toBeNull();
+  });
+
+  test('another table’s id is nobody’s report', async () => {
+    const { t, lakeId } = await seedLinked();
+    expect(await t.query(api.reports.lakeOfLink, { reportId: lakeId })).toBeNull();
+  });
+
+  test('a merged lake is named as the one it became', async () => {
+    const { t, lakeId, ask } = await seedLinked();
+    const { id: survivorId } = await seedBody(t, 'osm/2', 'Lake Fairlee');
+    await t.run((ctx) =>
+      patchBody(ctx, lakeId, { mergedIntoId: survivorId, dedupStatus: 'merged' }),
+    );
+    expect(await ask()).toBe('Lake Fairlee');
+  });
+
+  test('a lake with no name, or not on the map, is not said', async () => {
+    const { t, lakeId, ask } = await seedLinked();
+    await t.run((ctx) => patchBody(ctx, lakeId, { name: '' }));
+    expect(await ask()).toBeNull();
+    await t.run((ctx) => patchBody(ctx, lakeId, { name: 'Lake Morey', reviewStatus: 'rejected' }));
+    expect(await ask()).toBeNull();
   });
 });

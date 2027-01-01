@@ -506,7 +506,7 @@ export const WhatThePointerIsOnStays: StoryObj = {
     say({ type: 'setScalar', key: 'hazardIds', value: ['own-1'] });
     await answer('hazards:listOwn', { hazards: [], takenBack: [] });
     await waitFor(() => expect(rows()).toHaveLength(8));
-    const chip = c.getByRole('button', { name: /^Still open/ });
+    const chip = c.getByRole('button', { name: /^Open water/ });
     const inSight = async () => {
       column().scrollTop += chip.getBoundingClientRect().top - 8;
       await drawn();
@@ -717,7 +717,7 @@ export const WhereItWasComesUp: StoryObj = {
     const c = within(canvasElement);
     say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
     say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
-    const open = await c.findByRole('button', { name: /^Still open/ });
+    const open = await c.findByRole('button', { name: /^Open water/ });
     const line = () => canvasElement.querySelector('[data-slot="where-line"]');
     await waitFor(() => expect(rows()).toHaveLength(8));
     must(open.closest<HTMLElement>('[data-slot="sheet-section"]')).style.marginTop = '60rem';
@@ -906,7 +906,7 @@ async function oneBegunAndLeft(canvas: HTMLElement, by: 'mouse' | 'finger', inSi
   say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
   say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
   await waitFor(() => expect(rows()).toHaveLength(8));
-  c.getByRole('button', { name: /^Still open/ }).click();
+  c.getByRole('button', { name: /^Open water/ }).click();
   (await c.findByRole('button', { name: /to answer$/ })).click();
   const done = await c.findByRole('button', { name: 'Done' });
   await later(A_WHILE);

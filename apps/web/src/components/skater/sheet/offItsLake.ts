@@ -53,6 +53,7 @@ export function withoutLake(report: SheetReport, idempotencyKey: string): SheetR
     bayId: _bay,
     coord: _coord,
     savedHazardRefs: _refs,
+    savedWithoutUnticks: _unticks,
     sentPins: _pins,
     sentPinIds: _pinIds,
     ...rest

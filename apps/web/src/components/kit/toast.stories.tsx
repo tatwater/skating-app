@@ -12,7 +12,7 @@ import {
   resolvePx,
   sameColor,
 } from './measure';
-import { must, openWith } from './storyKit';
+import { must, openWith, phoneScreen } from './storyKit';
 import {
   createToastManager,
   Toaster,
@@ -451,6 +451,30 @@ export const DockedAtTheEdge: Story = {
     const gutter = resolvePx(dock, 'var(--gap-gutter)');
     await expect(box.left).toBeCloseTo(gutter, 1);
     await expect(window.innerHeight - box.bottom).toBeCloseTo(gutter, 1);
+  },
+};
+
+/**
+ * The same dock on a phone with its keyboard up (D673): along the top, sliding down into place, clear of
+ * whatever's at the foot. It goes back down with the keyboard.
+ */
+export const AtTheTopOverAKeyboard: Story = {
+  tags: ['!dev'],
+  render: () => <DockedToaster placement="edge" />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 480);
+    await openWith(canvasElement, 'Save the bay');
+    const dock = await waitFor(() =>
+      must(document.querySelector<HTMLElement>('[data-dock="top"]')),
+    );
+    const plate = () => must(toastIn(dock)).getBoundingClientRect();
+    // Measured outside the wait: measuring changes the page, and a change is what the wait waits for.
+    const gap = resolvePx(dock, 'var(--space-3)');
+    await waitFor(() => expect(plate().top).toBeCloseTo(gap, 0));
+    await expect(plate().bottom).toBeLessThan(window.innerHeight / 3);
+    await phoneScreen(390, 844);
+    await waitFor(() => expect(dock).toHaveAttribute('data-dock', 'foot'));
+    await waitFor(() => expect(plate().top).toBeGreaterThan(window.innerHeight / 2));
   },
 };
 

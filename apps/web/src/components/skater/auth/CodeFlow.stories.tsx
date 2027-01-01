@@ -346,7 +346,7 @@ export const SignInLastUsedBetweenLight: Story = {
 /** Someone a shared report sent here, on the narrowest phone: what's waiting for them, first. */
 export const SignInFromALink: Story = {
   globals: stageGlobals('light'),
-  args: { phone: fakePhoneClient(), methods: fakeAuthMethods(), goingTo: 'report' },
+  args: { phone: fakePhoneClient(), methods: fakeAuthMethods(), goingTo: { kind: 'report' } },
   render: (args) => (
     <div data-slot="phone" className="w-[20rem]">
       <SystemStage corner={about} home={<a href="#story" />}>
@@ -360,6 +360,29 @@ export const SignInFromALink: Story = {
     // The logo, home, a thumb tall.
     const home = c.getByRole('link', { name: /^Gli/ }).getBoundingClientRect();
     await expect(home.height).toBeGreaterThanOrEqual(44);
+    await expectNoSidewaysScroll(
+      canvasElement.querySelector<HTMLElement>('[data-slot="phone"]') as HTMLElement,
+    );
+  },
+};
+
+/**
+ * The same, once its lake is known (D672), at the longest name a lake has on the map: the line wraps and
+ * nothing scrolls sideways.
+ */
+export const SignInFromAReportsLink: Story = {
+  ...SignInFromALink,
+  args: {
+    ...SignInFromALink.args,
+    goingTo: { kind: 'report', lake: 'Lake Chargoggagogmanchauggagogchaubunagungamaugg' },
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.getByText(
+        'Sign in or create an account to see this report about Lake Chargoggagogmanchauggagogchaubunagungamaugg.',
+      ),
+    ).toBeVisible();
     await expectNoSidewaysScroll(
       canvasElement.querySelector<HTMLElement>('[data-slot="phone"]') as HTMLElement,
     );

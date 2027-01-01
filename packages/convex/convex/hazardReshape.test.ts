@@ -405,7 +405,7 @@ describe('moving a hazard you posted', () => {
       accident: undefined,
       hazards: [
         pinArgs({
-          description: 'Seen, not skated: Still open, north end',
+          description: 'Seen, not skated: Open water, north end',
           type: 'open_water',
         }),
         pinArgs({ description: 'By the big rock' }, 900),
@@ -415,10 +415,10 @@ describe('moving a hazard you posted', () => {
     await w.t.run((ctx) => ctx.db.patch(said, { fromSighting: 'open_water:N' }));
     // Only its size: it's still where the answer said.
     await w.reshape(said, spot(0, { radiusMeters: 25 }));
-    expect((await w.row(said)).description).toBe('Seen, not skated: Still open, north end');
+    expect((await w.row(said)).description).toBe('Seen, not skated: Open water, north end');
     await w.reshape(said, spot(-300));
     await w.reshape(wrote, spot(700));
-    expect((await w.row(said)).description).toBe('Seen, not skated: Still open');
+    expect((await w.row(said)).description).toBe('Seen, not skated: Open water');
     expect((await w.row(wrote)).description).toBe('By the big rock');
     expect((await w.row(said)).originReportId).toBe(reportId);
   });
@@ -556,10 +556,13 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
     const theirs = {
       report: await read(w.other),
       hazards: await w.other.as.query(api.hazards.listForReport, { reportId }),
+      around: await w.other.as.query(api.hazards.aroundReport, { reportId }),
     };
     expect(theirs.report).not.toHaveProperty('movedThenTakenBack');
     expect(theirs.report?.hazardIdsCreated).toEqual([]);
     expect(theirs.hazards).toEqual([]);
+    // Nor what its author marked there that day, apart from it or not.
+    expect(theirs.around).toMatchObject({ also: [], markedToo: [], onLake: [] });
     expect(JSON.stringify(theirs)).not.toMatch(/drawn:|pressure_ridge|big rock/);
 
     await edit(w.author, reportId, { observedFrom: 'shore', sightings: [south] });

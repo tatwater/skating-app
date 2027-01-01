@@ -507,7 +507,7 @@ super-property (§1.0).
 
    | Area | Events (props) |
    |---|---|
-   | Navigation | `water_body_opened` (`source`: map, list, search, notification, latest, deep_link) · `water_body_tab_viewed` (`tab`) · `report_viewed` / `hazard_viewed` / `bounty_viewed` (`source`) |
+   | Navigation | `water_body_opened` (`source`: map, list, search, notification, latest, report, deep_link) · `water_body_tab_viewed` (`tab`) · `report_viewed` / `hazard_viewed` / `bounty_viewed` (`source`) |
    | Search | `search_opened` (`surface`: top_bar, phone, hotkey) · `search_result_opened` (`result_kind`: water_body, sub_area, skater; `rank` 1–6; `query_length_bucket`: 1-2, 3-5, 6-11, 12+, or `recent` for a pick from Recent with no query) · `search_no_results` (`query_length_bucket`, never `recent`) |
    | Latest | `latest_filter_changed` (`filter`: drive_time, posted, quality, ice_type, thickness, weather_match, snow_cover) · `latest_report_opened` · `wanted_bounty_opened` |
    | Report flow | `report_sheet_opened` (`entry`: top_bar, water_body, notification, phone_tab, edit, recorded_skate, deep_link) · `report_sheet_refused` (`missing_count`) · `report_sheet_abandoned` (`sections_answered`; fired on `pagehide` plus next-open reconciliation — `beforeunload` is unreliable) · `report_draft_restored` · `report_post_retried` (`offline`) · `report_photos_added` (`source`: device, google_photos; `count`) · `gpx_import_started` / `gpx_import_completed` (`point_count_bucket`) — `report_posted` / `report_updated` exist already |
@@ -2877,7 +2877,58 @@ looked for once its reporter has answered that it's gone, and the page still say
 
 ### 8.44 An opened report and its lake (2027-01-01)
 
-*Built, and in review (PR #403).*
+From reading reports in a browser as somebody deciding where to skate. Web, the phone app, core and the server; one
+optional field (`reports.hazardIdsLeftOut`), nothing to run. Decisions: D655 to D661.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard its author marked from the lake's page, and not in the report** | the report said nothing of it | under *Also marked by*, with the thin ice warning if it's thin ice |
+| **A hazard two people marked** | named neither beyond its page | *Noreen marked it too* |
+| **Everybody else's hazards on the lake** | not said | *4 more known hazards on Lake Morey*, which leads there; with none, nothing |
+| **Somebody went through the ice there this week** | on the lake's page alone | on every report of the lake, naming nobody |
+| **From a report to its lake** | no way | its name, and *More reports · Weather · Getting there* |
+| **A card of a report with an open lead** | looked like one with nothing marked | names the worst two and counts the rest, in every list |
+| **"1.5″ (measured), held"** | read as ice that holds people | *held Noreen on Dec 23* |
+| ***Conflicting reports*** | said nothing when pressed, and wasn't on a card | says what conflicts, and is |
+| ***Candled ice*** | a word | a press says what it is |
+| ***Still open*** | read as open to people | *Open water* |
+| **A draft opened again** | unticked every hazard marked since it was saved | keeps what was unticked, and nothing else |
+
+**What the build found.**
+- **A hazard drawn wide carries the shore it covers**: 160 KB for one 5 km across on a shore of 8,000 points, where an ordinary one is
+  half a KB. Forty of those and a page of cards was past the 16 MiB a read may take, so counting hazards wasn't a limit. A read
+  now stops by what it has weighed, and says what it didn't get to (D655).
+- **Time runs out before weight does.** At 4 MiB of hazards a page of cards was mostly stopped at 1 s; the limit is 2 MiB, and 4 for
+  the open report.
+- **One person could have used up a page's read**, and left the thin ice others marked unsaid on their cards. Nobody can now.
+- **A page can be newer than its server**, as a pull request's preview is, and the one new read took the whole report down with
+  it. The report now shows without it, and says there may be more hazards.
+
+**Proved on a throwaway local backend** (localhost only, on a busy machine), against limits of 16 MiB and 4,096 index ranges read and
+1 s of the function's own time:
+
+| | read | index ranges | function time |
+| --- | --- | --- | --- |
+| twenty cards, no hazards | 0.02 MB | 319 | 230 to 330 ms |
+| twenty cards, their author's forty hazards at 160 KB each | 2.27 MB | 302 | 474 to 944 ms |
+| what's around a report, on a lake with over 300 ordinary hazards | 0.17 MB | | 80 to 190 ms |
+| what's around a report, on a lake with as many of the widest | 4.34 MB | 92 | 410 to 800 ms |
+
+Measured before one author's hazards were held to a quarter of a page's read, which came of the review of the pull request: the
+second row now takes several such authors, where it took one. The first calls after new code was loaded were sometimes stopped at 1 s, and went through on another try. Each report on a
+card adds two index ranges, so a page of Latest reaches the ceiling in §8.39 about a tenth sooner.
+
+**What it left**, on [the running list](./B04-skater-contributions.md#the-running-list): the phone app's links to the lake, and
+the group email's warning.
+
+**With the founder:** the questions are in the pull request.
+
+**Checked in a browser** (2027-01-01), signed in, at a phone's size and a laptop's, against a server without the new read: twelve
+reports opened in full and said there may be more hazards. An ice word's explanation lay over the way back and let the report
+show through it; it opens under the word now, on a solid ground.
+
+**Not tried:** a real phone, the phone app, or what needs the new server: *Also marked by*, the count of other hazards, the
+accident's line, a card's hazards, and posting with one unticked.
 
 ### 8.45 Latest's filter groups (2027-01-01)
 
@@ -2885,7 +2936,39 @@ looked for once its reporter has answered that it's gone, and the page still say
 
 ### 8.46 Photo flags, and taking a flag back (2027-01-01)
 
-*Built, and in review.*
+From the same look at reading reports as §8.38. Built for the web and the server; one new flag reason, nothing to run.
+Decisions: D670, D671 and D672 are the founder's yes, and in D674 that somebody blocked is never told is his; the rest are
+the builder's calls.
+
+| | Before | Now |
+| --- | --- | --- |
+| **One photo that's wrong** | only the whole report could be flagged | *Flag* is in the photo viewer, beside the × |
+| **A picture that's somebody else's** | no reason fit | "Not their photo", for photos only (D670) |
+| **Pressing *Flag* on what you've flagged** | the empty form, as if you hadn't | what you sent and when, each with *Take it back* until a moderator decides (D671) |
+| **Adding to a flag's note** | counted down from 1,000, then was refused | counts what's really left, and says what to do once it's full (D673) |
+| **Why a flag was refused, with a phone's keyboard up** | a toast over *Send* | along the top, clear of it (D673) |
+| **A report's link, signed out** | "see this report" | "see this report about Joe's Pond", and nothing else of it (D672) |
+| **Flagging a person** | a form of its own, with other words and another promise | the one everything else has (D674) |
+| **Blocking somebody** | didn't say whether they'd know, or can still comment | says both (D674) |
+| **The page of somebody you blocked** | "doesn't exist or isn't visible to you" | "You blocked …", with *Unblock* (D674) |
+
+**What the build found.** Taking back a flag on a lake left the lake's row in the console counting it; that row is worked out
+again now. A live flag inside a feed's card brought the sign-in library into every story with a card in it, which then
+couldn't load, so the page hands the flag to the viewer.
+
+**What the review before the pull request found.** The flag box waited for the list of what had been sent before. With no
+signal it waited for good, and where the server couldn't give that list it took the page down with it. The form doesn't
+depend on it now, and nor does the page of somebody who isn't available on the list of blocks. A flag was offered on
+somebody's own photo. Taking one back said nobody would look into it, which isn't so with another reason or somebody else's
+flag still standing. And the toast was only clear of the keyboard on short phones.
+
+**What it left.** The phone app can't flag one photo or take a flag back, which is on
+[the running list](./B04-skater-contributions.md#the-running-list). A link's preview and its tab's title say nothing of the
+report, as before. A hazard's link and a bounty's say only what they are. In the Inbox, a flag on a hazard's photo or a
+launch's doesn't name its lake: that is on the running list too.
+
+**Not tried:** a flag sent or taken back in a signed-in app, which needs the server first; a real phone; a screen reader.
+The rest was checked in a browser before it merged.
 
 ### 8.47 What a moderator and a writer are told (2027-01-01)
 

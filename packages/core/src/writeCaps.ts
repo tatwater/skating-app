@@ -64,11 +64,19 @@ export type AddedNote =
   | { kind: 'added'; note: string }
   | { kind: 'full'; message: string };
 
+/** How many characters can still be added to a flag's note, past the blank line that goes between. */
+export function flagNoteRoom(held: string | undefined): number {
+  const note = held?.trim() ?? '';
+  return note === ''
+    ? FLAG_NOTE_MAX_CHARS
+    : Math.max(0, FLAG_NOTE_MAX_CHARS - note.length - NOTE_BREAK.length);
+}
+
 /**
  * A flag's note with what its person says when they flag the same thing for the same reason again:
  * under what it says, so a moderator reads both. Words it already has add nothing (a second press,
  * or a phone trying again). The whole note keeps to one note's cap, and words that don't fit are
- * refused rather than cut, with how much room there is.
+ * refused rather than cut, with how much room there is, and where the rest can go.
  */
 export function addToFlagNote(held: string | undefined, more: string | undefined): AddedNote {
   const words = more?.trim() ?? '';
@@ -78,10 +86,10 @@ export function addToFlagNote(held: string | undefined, more: string | undefined
   if (words === '' || has) return { kind: 'same' };
   const whole = note === '' ? words : `${note}${NOTE_BREAK}${words}`;
   if (whole.length <= FLAG_NOTE_MAX_CHARS) return { kind: 'added', note: whole };
-  const room = Math.max(0, FLAG_NOTE_MAX_CHARS - note.length - NOTE_BREAK.length);
+  const room = flagNoteRoom(held);
   const left =
     room === 0
-      ? 'there’s no room for more'
+      ? 'there’s no room for more. You can say the rest under another reason'
       : `there’s room for ${room.toLocaleString('en-US')} more ${room === 1 ? 'character' : 'characters'}`;
   return {
     kind: 'full',

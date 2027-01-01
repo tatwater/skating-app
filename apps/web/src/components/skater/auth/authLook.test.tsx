@@ -122,7 +122,7 @@ describe('with no look provided, today’s markup', () => {
         phone={client()}
         methods={{ social: async () => ok, passkey: async () => ok }}
         lastUsed="email_code"
-        goingTo="report"
+        goingTo={{ kind: 'report' }}
         initialFailure="ticket"
         otherLink={<a href="/sign-up">Create an account</a>}
       />,

@@ -22,6 +22,8 @@ import { fakes, resetFakes } from './testMocks';
 
 const BAD = 'nonsense';
 const FIRST = new Set(['waterBodies:get', 'reports:get', 'hazards:get', 'bounties:getDetail']);
+/** Takes any id too, and answers a bad one with nothing. Its page shows without it, so it's asked at once. */
+const ANY_ID = 'hazards:aroundReport';
 
 vi.mock('convex/react', () => ({
   ...convexWithActions,
@@ -140,7 +142,9 @@ describe.each(PAGES)('%s with an id that isn’t one', (_path, first, title, pag
     fakes.queries.set(first, null);
     rerender(tree());
     expect(await screen.findByText(title)).toBeInTheDocument();
-    const asked = fakes.calls.filter((c) => JSON.stringify(c.args).includes(BAD));
+    const asked = fakes.calls.filter(
+      (c) => JSON.stringify(c.args).includes(BAD) && c.name !== ANY_ID,
+    );
     expect(new Set(asked.map((c) => c.name))).toEqual(new Set([first]));
   });
 });

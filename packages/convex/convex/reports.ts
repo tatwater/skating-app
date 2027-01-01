@@ -83,6 +83,7 @@ import {
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
 import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
+import { marksCache, type RowMarks, rowMarks } from './lib/reportMarks';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
 import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
@@ -188,12 +189,16 @@ export const listByWaterBody = query({
     if (await signedOut(ctx)) return NO_PAGE;
     const viewer = await getCurrentProfile(ctx);
     const result = await pageBodyReports(ctx, args);
+    const marks = marksCache();
     // Served docs honor the put-in opt-out and keep an accident's staff answer back (`servedReport`);
     // the rows themselves are untouched.
-    return {
-      ...result,
-      page: await Promise.all(result.page.map((r) => servedReport(ctx, r, viewer))),
-    };
+    const served = await Promise.all(result.page.map((r) => servedReport(ctx, r, viewer)));
+    // What each author marked comes beside them, as a card has it (D657). The phone's list is this one.
+    const page: ((typeof served)[number] & RowMarks)[] = [];
+    for (const [i, r] of result.page.entries()) {
+      page.push({ ...(served[i] as (typeof served)[number]), ...(await rowMarks(ctx, r, marks)) });
+    }
+    return { ...result, page };
   },
 });
 
@@ -348,6 +353,27 @@ export const get = query({
       ? report.photoIds
       : await shownPhotoIds(ctx, report.photoIds);
     return { ...shown, photoIds, bayNames };
+  },
+});
+
+/**
+ * **The lake a report's link is about, for somebody signed out** (D672): its name, and nothing else of
+ * the report. The sign-in card says it, so a person sent a link knows what they're signing in to see.
+ *
+ * `null` for a report nobody may read, for an id that is no report's, and for a lake with no name to
+ * give, all alike: the card then says what it says for a mistyped link, and can't be used to find out
+ * that a report was hidden. Never add a field here; who, when and what it said are for signed-in people.
+ */
+export const lakeOfLink = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    if (reportId === null) return null;
+    const report = await getViewableReport(ctx, reportId);
+    if (report === null) return null;
+    const lake = await resolveSurvivor(ctx, report.waterBodyId);
+    if (lake === null || !isListed(lake)) return null;
+    return lake.name.trim() || null;
   },
 });
 

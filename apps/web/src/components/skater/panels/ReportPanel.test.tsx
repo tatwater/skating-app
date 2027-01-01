@@ -17,6 +17,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished,
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
+import { takeWaterBodyOpenSource } from '../lake/openSource';
 import { PANEL_LOADING_SPEC } from '../map/mapSpec';
 import { activeMapHandlers, publishMapInstance } from '../map/useMapSpec';
 import { fakes, resetFakes } from '../testMocks';
@@ -56,6 +57,12 @@ import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
 
 const HOUR = 3_600_000;
 const end = Date.now() - 8 * HOUR;
+/** The skate's day on its lake's clock. */
+const DAY_THERE = new Date(end).toLocaleDateString('en-US', {
+  timeZone: 'America/New_York',
+  month: 'short',
+  day: 'numeric',
+});
 const REPORT = {
   _id: 'r1',
   waterBodyId: 'w-stale',
@@ -221,7 +228,7 @@ describe('ReportPanel', () => {
         role,
       });
       renderPanel();
-      expect(await screen.findByText('Still open, part of the lake')).toBeInTheDocument();
+      expect(await screen.findByText('Open water, part of the lake')).toBeInTheDocument();
       expect(document.body).not.toHaveTextContent(/north end/i);
       if (viewer !== 'u1') {
         expect(document.querySelector('[data-slot="report-hazards"]')).toBeNull();
@@ -276,6 +283,200 @@ describe('ReportPanel', () => {
     renderPanel();
     expect(await screen.findByText(/About 1,650 ft south of Fox Point/)).toBeInTheDocument();
     expect(loads()).toBe(false);
+  });
+
+  describe('what its lake has besides what it filed', () => {
+    const mark = (id: string, over: object = {}) => ({
+      id,
+      type: 'pressure_ridge',
+      placeLine: 'The Narrows',
+      firstReportedAt: Date.now(),
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+      mayTakeBack: false,
+      ...over,
+    });
+    const around = (over: object = {}) =>
+      fakes.queries.set('hazards:aroundReport', {
+        also: [],
+        thinIceMarked: false,
+        markedToo: [],
+        onLake: [],
+        ...over,
+      });
+    const viewer = (id: string) =>
+      fakes.queries.set('profiles:current', {
+        _id: id,
+        status: 'active',
+        displayName: 'Sam',
+        role: 'member',
+      });
+    const section = (slot: string) => document.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
+    beforeEach(() => {
+      seed({ iceThickness: undefined });
+      viewer('u2');
+      fakes.queries.set('blocks:blockedUserIds', []);
+      fakes.queries.set('hazards:listForReport', [mark('h1')]);
+    });
+
+    it('lists what its author marked there that day, apart, under their name', async () => {
+      around({
+        also: [
+          mark('h1'),
+          mark('h2', {
+            type: 'thin_ice',
+            placeLine: undefined,
+            fromLandmark: { name: 'Fox Point', meters: 499, way: 'south' },
+          }),
+        ],
+        thinIceMarked: true,
+        markedToo: [{ hazardId: 'h2', names: ['Noreen'], others: 0 }],
+        onLake: ['h1', 'h2', 'h3', 'h4'],
+      });
+      renderPanel();
+      await screen.findByRole('heading', { name: 'Also marked by Pat Lacasse' });
+      const also = section('report-also-marked') as HTMLElement;
+      // Once, under the first of the lists it's on.
+      expect(
+        within(also)
+          .getAllByRole('link')
+          .map((a) => a.getAttribute('href')),
+      ).toEqual(['/hazard/h2']);
+      expect(also).toHaveTextContent('Noreen marked it too');
+      // Where it is comes with it, and the lake's named places aren't loaded to say it.
+      expect(also).toHaveTextContent('About 1,650 ft south of Fox Point');
+      expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody')).toBe(false);
+      expect(screen.getByText('Thin ice marked by Pat Lacasse.')).toBeInTheDocument();
+      expect(document.querySelector('[data-attr="thin-ice-banner"]')).not.toHaveTextContent(/\d/);
+
+      // The rest are the lake's, in a place of their own, and lead there.
+      const lake = section('report-lake') as HTMLElement;
+      expect(
+        within(lake).getByRole('link', { name: '2 more known hazards on Mascoma Lake' }),
+      ).toHaveAttribute('href', '/water/w1');
+      expect(lake).not.toHaveTextContent('Pat');
+    });
+
+    it('shows the report when what’s around it can’t be read, and never as if the lake had no more', async () => {
+      seed({
+        iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
+      });
+      fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+      fakes.queries.set('profiles:current', null);
+      fakes.queries.set('hazards:listForReport', [mark('h1', { type: 'pressure_ridge' })]);
+      fakes.queries.set('hazardAnswers:inReport', []);
+      // As from a server that doesn't have it yet.
+      fakes.queries.set('hazards:aroundReport', new Error('Could not find public function'));
+      renderPanel();
+      expect(await screen.findByText('Black ice to the islands')).toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+      expect(section('report-hazards')).toHaveTextContent('Pressure ridge');
+      expect(screen.getByText(`1.5″ (measured), held Pat on ${DAY_THERE}`)).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: 'There may be more known hazards on Mascoma Lake' }),
+      ).toHaveAttribute('href', '/water/w1');
+      expect(section('report-also-marked')).toBeNull();
+      expect(fakes.unstableQueries).toBe(0);
+    });
+
+    it('says “you” to its author, and no name across a block or for an account that’s gone', async () => {
+      around({ also: [mark('h2', { type: 'thin_ice' })], thinIceMarked: true });
+      viewer('u1');
+      const own = renderPanel();
+      expect(await screen.findByText('Also marked by you')).toBeInTheDocument();
+      expect(screen.getByText('Thin ice marked by you.')).toBeInTheDocument();
+      own.unmount();
+
+      viewer('u2');
+      fakes.queries.delete('blocks:blockedUserIds');
+      // Not before it's known who may be named.
+      const early = renderPanel();
+      await screen.findByText('Ice types');
+      expect(screen.queryByText(/^Also marked/)).toBeNull();
+      early.unmount();
+
+      fakes.queries.set('blocks:blockedUserIds', ['u1']);
+      const blocked = renderPanel();
+      expect(await screen.findByText('Also marked that day')).toBeInTheDocument();
+      expect(screen.getByText('Thin ice marked that day.')).toBeInTheDocument();
+      blocked.unmount();
+
+      fakes.queries.set('blocks:blockedUserIds', []);
+      fakes.queries.set('profiles:publicByIds', {
+        u1: { displayName: 'Deleted skater', username: '', deleted: true },
+      });
+      renderPanel();
+      expect(await screen.findByText('Also marked that day')).toBeInTheDocument();
+    });
+
+    it('leads with the reading where there is one', async () => {
+      seed({ iceThickness: { readings: [{ valueCm: 3.81, method: 'measured' }] } });
+      around({ also: [mark('h2', { type: 'thin_ice' })], thinIceMarked: true });
+      renderPanel();
+      await screen.findByText('Also marked by Pat Lacasse');
+      expect(screen.getByText(/^Thin ice reported/)).toHaveTextContent('1.5″');
+      expect(screen.queryByText(/^Thin ice marked/)).toBeNull();
+    });
+
+    it('tells of an accident there, without a name, and leads to it', async () => {
+      around({
+        accident: {
+          reportId: 'r7',
+          skateEndTime: Date.now() - HOUR,
+          timeZone: 'America/New_York',
+        },
+      });
+      renderPanel();
+      const line = await screen.findByText(/^Someone went through the ice on Mascoma Lake on /);
+      const note = line.closest('[role="note"]') as HTMLElement;
+      expect(within(note).getByRole('link', { name: 'Read what happened' })).toHaveAttribute(
+        'href',
+        '/report/r7',
+      );
+    });
+
+    it('with none, says nothing at all, and nothing while it’s being read', async () => {
+      fakes.queries.set('hazards:listForReport', []);
+      const { unmount } = renderPanel();
+      await screen.findByText('Ice types');
+      expect(document.body).not.toHaveTextContent(/hazard/i);
+      unmount();
+      around();
+      renderPanel();
+      await screen.findByText('Ice types');
+      expect(document.body).not.toHaveTextContent(/hazard/i);
+      expect(document.body).not.toHaveTextContent(/thin ice/i);
+    });
+  });
+
+  it('leads on to its lake: by its name, and by a row of what’s there', async () => {
+    const bay = { subAreaId: 's1', subAreaName: 'Mascoma South' };
+    seed(bay);
+    const one = renderPanel();
+    const name = await screen.findByRole('link', { name: 'Mascoma South · Mascoma Lake' });
+    expect(name).toHaveAttribute('href', '/water/w1');
+    expect(name).toHaveAttribute('data-search', '{"sub":"s1"}');
+    const row = () => screen.getByRole('navigation', { name: 'More about this lake' });
+    const links = () => within(row()).getAllByRole('link');
+    expect(links().map((a) => [a.textContent, a.dataset.search])).toEqual([
+      ['More reports', '{"tab":"reports","sub":"s1"}'],
+      ['Weather', '{"tab":"weather","sub":"s1"}'],
+      ['Getting there', '{"tab":"access","sub":"s1"}'],
+    ]);
+    await userEvent.click(within(row()).getByRole('link', { name: 'Weather' }));
+    expect(takeWaterBodyOpenSource('/water/w1')).toBe('report');
+    one.unmount();
+
+    // In two bays, it's about neither: the whole lake.
+    seed({ ...bay, subAreaIds: ['s1', 's2'], subAreaNames: ['Mascoma South', 'Mascoma North'] });
+    renderPanel();
+    await screen.findByRole('navigation', { name: 'More about this lake' });
+    expect(links().map((a) => a.dataset.search)).toEqual([
+      '{"tab":"reports"}',
+      '{"tab":"weather"}',
+      '{"tab":"access"}',
+    ]);
   });
 
   it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
@@ -391,15 +592,24 @@ describe('ReportPanel', () => {
 
   it('says a pond has no name, in its title, its way back and a sibling’s: never a blank', async () => {
     seed({ subAreaName: undefined });
+    fakes.queries.set('hazards:aroundReport', {
+      also: [],
+      thinIceMarked: false,
+      markedToo: [],
+      onLake: ['h7'],
+    });
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('hazardAnswers:inReport', []);
     fakes.queries.set('waterBodies:get', { available: true, body: { _id: 'w1', name: '' } });
     fakes.queries.set('posts:getForReport', { siblings: [{ reportId: 'r9', bodyName: '' }] });
     renderPanel();
     await screen.findByRole('dialog', { name: 'Unnamed water' });
     expect(screen.getByRole('button', { name: 'Back to Unnamed water' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Unnamed water' })).toHaveAttribute(
-      'href',
-      '/report/r9',
-    );
+    expect(
+      screen.getAllByRole('link', { name: 'Unnamed water' }).map((a) => a.getAttribute('href')),
+    ).toEqual(['/water/w1', '/report/r9']);
+    // In a sentence it's *this lake*, as it is on the phone.
+    expect(screen.getByRole('link', { name: /known hazard on this lake$/ })).toBeInTheDocument();
   });
 
   it('on a phone, frames the track and the pins once everything is read, else the lake', async () => {
@@ -462,10 +672,13 @@ describe('ReportPanel', () => {
     expect(head).not.toHaveTextContent('off the ice');
     expect(head).not.toHaveTextContent('on the ice');
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
-    expect(screen.getByText('Conflicting reports')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conflicting reports' })).toBeInTheDocument();
+    // A word that needs it can be pressed for what it means (D661); *Smooth* explains itself.
+    expect(screen.getByRole('button', { name: 'Black ice' })).toBeInTheDocument();
+    expect(screen.getByText('Smooth').closest('button')).toBeNull();
     expect(screen.getByText('From shore')).toBeInTheDocument();
     // Two sightings that read the same are said once.
-    expect(screen.getAllByText('Still open')).toHaveLength(1);
+    expect(screen.getAllByText('Open water')).toHaveLength(1);
     expect(screen.getByText(/hidden: the skater didn’t share their put-in/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Mascoma North' })).toHaveAttribute(
       'href',
@@ -485,6 +698,34 @@ describe('ReportPanel', () => {
     const foot = document.querySelector('[data-slot="inset-card-foot"]') as HTMLElement;
     expect(within(foot).getByRole('button', { name: /Helpful/ })).toBeInTheDocument();
     expect(within(foot).getByRole('button', { name: 'Flag' })).toBeInTheDocument();
+  });
+
+  it('can be flagged, and so can its photos, though what was sent before can’t be read', async () => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    renderPanel();
+    const foot = document.querySelector('[data-slot="inset-card-foot"]') as HTMLElement;
+    await userEvent.click(within(foot).getByRole('button', { name: 'Flag' }));
+    expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open photo 2 of 2/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Flag this photo' }));
+    expect(screen.getByRole('radio', { name: 'Not their photo' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['somebody else’s report', 'u2', true],
+    ['their own', 'u1', false],
+  ])('a photo on %s can be flagged by itself: %s is %s', async (_, me, can) => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: me, status: 'active', displayName: 'Kate' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Open photo 2 of 2/ }));
+    await screen.findByRole('button', { name: 'Close photo' });
+    expect(screen.queryByRole('button', { name: 'Flag this photo' }) !== null).toBe(can);
   });
 
   it('is read in the reader’s own units, and as it was typed by an author who shares them', async () => {
@@ -521,19 +762,71 @@ describe('ReportPanel', () => {
       },
       thinIceContext: { reach: 'near_shore', company: 'with_others' },
     });
+    fakes.queries.set('profiles:current', null);
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
     renderPanel();
     const banner = await screen.findByRole('note');
     expect(banner).toHaveTextContent(/^Thin ice reported: 1\.25″/);
     const words = screen.getByText('Black ice to the islands');
     expect(banner.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText('1.25″ (measured), north end')).toBeInTheDocument();
-    expect(screen.getByText('Didn’t hold, part of the lake')).toBeInTheDocument();
+    expect(
+      screen.getByText(`Didn’t hold Pat on ${DAY_THERE}, part of the lake`),
+    ).toBeInTheDocument();
     expect(document.querySelector('[data-slot="thickness-tested"]')).toHaveTextContent(
       /^2 readings/,
     );
     expect(document.querySelector('[data-slot="thin-ice-context"]')).toHaveTextContent(
       'Stayed near shore · with others',
     );
+  });
+
+  it('says whom a spot held and when: “you” to its author, no name across a block, and nothing early', async () => {
+    seed({
+      iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
+    });
+    const viewer = (id: string) =>
+      fakes.queries.set('profiles:current', {
+        _id: id,
+        status: 'active',
+        displayName: 'Sam',
+        role: 'member',
+      });
+    viewer('u2');
+    fakes.queries.set('blocks:blockedUserIds', ['u1']);
+    // The lake's clock is still being read.
+    const early = renderPanel();
+    await screen.findByText('Ice types');
+    expect(screen.queryByText(/^1\.5″/)).toBeNull();
+    expect(screen.getByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+    early.unmount();
+
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    const blocked = renderPanel();
+    expect(
+      await screen.findByText(`1.5″ (measured), held the skater on ${DAY_THERE}`),
+    ).toBeInTheDocument();
+    blocked.unmount();
+
+    viewer('u1');
+    renderPanel();
+    expect(
+      await screen.findByText(`1.5″ (measured), held you on ${DAY_THERE}`),
+    ).toBeInTheDocument();
+  });
+
+  it('tells the day it held them by the server’s clock, never the reader’s, where the lake’s isn’t known', async () => {
+    // 3 AM UTC on the 24th: still the 23rd at the lake, and in the group email.
+    seed({
+      skateEndTime: Date.UTC(2025, 11, 24, 3),
+      iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
+    });
+    fakes.queries.set('profiles:current', null);
+    fakes.queries.set('waterBodies:timeZone', null);
+    renderPanel();
+    expect(
+      await screen.findByText('1.5″ (measured), held Pat on Dec 23, 2025'),
+    ).toBeInTheDocument();
   });
 
   it('says what was found at the lot, and nothing about it when nothing was said', async () => {

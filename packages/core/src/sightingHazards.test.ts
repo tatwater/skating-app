@@ -16,6 +16,7 @@ import {
   drawnHazardKey,
   drawnHazardOf,
   fitToVertexCap,
+  hazardWordsNow,
   landmarkPointsOf,
   mayBeSameHazard,
   pinGroundOf,
@@ -536,7 +537,12 @@ describe('describeSightings', () => {
   });
 
   it('is told from a hazard somebody wrote on, by what it says where nothing else does', () => {
-    const description = answerPinWords('Still open, north end');
+    expect(hazardWordsNow('Seen, not skated: Still open, north end')).toBe(
+      'Seen, not skated: Open water, north end',
+    );
+    // Somebody's own words are theirs.
+    expect(hazardWordsNow('Still open by the bridge')).toBe('Still open by the bridge');
+    const description = answerPinWords('Open water, north end');
     expect(wroteOnHazard({ description })).toBeUndefined();
     expect(wroteOnHazard({ description: 'Anything', fromSighting: 'open' })).toBeUndefined();
     expect(wroteOnHazard({ description: '' })).toBeUndefined();
@@ -582,7 +588,7 @@ describe('describeSightings', () => {
   it('says no place for one whose hazard was moved since, and still never the whole lake', () => {
     const movedSightings = [sightingKey(at('open', 'N'))];
     expect(describeSightings({ sightings: seen, movedSightings })).toEqual([
-      'Still open, part of the lake',
+      'Open water, part of the lake',
       plain[1],
     ]);
   });
@@ -707,14 +713,14 @@ describe('what the sheet says will be on the map', () => {
     const off = (label: string) =>
       `“${label}” won’t be on the map yet. Mark the water to put it there.`;
     expect(sightingPinHints([yes], ground)).toEqual([SIGHTING_PIN_HINT]);
-    expect(sightingPinHints([no], ground)).toEqual([off('Still open')]);
+    expect(sightingPinHints([no], ground)).toEqual([off('Open water')]);
     expect(sightingPinHints([yes, skim], ground)).toEqual([SIGHTING_PIN_HINT, off('Skim ice')]);
     expect(sightingPinHints([yes, no], ground)).toEqual([
       SIGHTING_PIN_HINT,
-      '1 of your 2 places for “Still open” won’t be on the map yet. Mark the water to put it there.',
+      '1 of your 2 places for “Open water” won’t be on the map yet. Mark the water to put it there.',
     ]);
     expect(sightingPinHints([yes], pinGroundOf(null))).toEqual([SIGHTING_PIN_UNSURE_HINT]);
-    expect(sightingPinHints([{ type: 'open' }], ground)).toEqual([off('Still open')]);
+    expect(sightingPinHints([{ type: 'open' }], ground)).toEqual([off('Open water')]);
     // Someone who can't post hazards is promised none, wherever it was.
     expect(sightingPinHints([yes, skim], ground, false)).toEqual([SIGHTING_PIN_REFUSED_HINT]);
     expect(sightingPinHints([{ type: 'frozen' }], ground, false)).toEqual([]);
@@ -758,7 +764,7 @@ describe('what the sheet says will be on the map', () => {
     expect(hints({ sector: 'N' })).toEqual([SIGHTING_PIN_HINT]);
     // One that can't go up whole is off the map, as it was.
     expect(hints({ ...byName, subAreaId: 'dry' })).toEqual([
-      '“Still open” won’t be on the map yet. Mark the water to put it there.',
+      '“Open water” won’t be on the map yet. Mark the water to put it there.',
     ]);
   });
 

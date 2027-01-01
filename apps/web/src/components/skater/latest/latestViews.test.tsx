@@ -531,6 +531,30 @@ describe('RecommendedStrip', () => {
     expect(screen.getAllByRole('link')).toHaveLength(2);
   });
 
+  it('names the hazards marked there on the card, on each other report, and to a screen reader', () => {
+    render(
+      <RecommendedStrip
+        bundles={[
+          {
+            waterBodyId: 'wb1',
+            cards: [
+              { ...REPORT, hazardTypes: ['open_water'] },
+              { ...REPORT, reportId: 'rep2', hazardTypes: ['wet_crack'] },
+            ],
+          },
+        ]}
+        now={NOW}
+        reportHref={String}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole('link', { name: /^Recommended.*Open water \/ lead/ });
+    expect(within(card).getByText('Open water / lead')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /^Also from.*Wet \/ working crack/ }),
+    ).toBeInTheDocument();
+  });
+
   it('marks thin ice on the card and on each of the lake’s other reports', () => {
     const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
     render(

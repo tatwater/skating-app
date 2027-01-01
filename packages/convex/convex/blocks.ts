@@ -8,7 +8,7 @@
  * `loadBlockedAuthorIds` (`lib/reportVisibility.ts`); this module owns the writes + the settings list.
  */
 
-import { canBlock } from '@skating/core';
+import { canBlock, isLeaving } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { mutation, query } from './_generated/server';
 import { requireProfile } from './lib/auth';
@@ -81,6 +81,8 @@ export const myBlocks = query({
       profileImageUrl?: string;
       /** When the caller blocked them (B03 §11) — the settings list says "Blocked Jan 5". */
       blockedAt: number;
+      /** They've asked to be deleted, so their own page is nobody's to find. */
+      leaving?: true;
     }[] = [];
     for (const row of rows) {
       const target = await ctx.db.get(row.blockedId);
@@ -93,6 +95,7 @@ export const myBlocks = query({
           ? { profileImageUrl: target.profileImageUrl }
           : {}),
         blockedAt: row.createdAt,
+        ...(isLeaving(target) ? { leaving: true as const } : {}),
       });
     }
     return result;

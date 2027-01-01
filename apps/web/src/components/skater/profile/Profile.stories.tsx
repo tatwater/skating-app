@@ -7,7 +7,7 @@ import { Button } from '../../kit/button';
 import { must, phoneScreen } from '../../kit/storyKit';
 import { SkaterPair } from '../storySupport';
 import { ModeratorToolsView } from './ModeratorTools';
-import { BlockDialog, FlagDialog } from './ProfileDialogs';
+import { BlockDialog } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
 import { bountyCards } from './profileModel';
 import { YourBounties } from './YourBounties';
@@ -283,26 +283,26 @@ export const Block: Story = {
   },
 };
 
-/** 6.5: Flag, with its reason and note. */
-export const Flag: Story = {
+/** The page of somebody you blocked, for you: what that does, and the way back. */
+export const YouBlockedThem: Story = {
   args: {} as never,
   render: () => (
-    <SkaterPair height="44rem">
-      {(_mode, c) => (
-        <>
-          <ProfileView model={PAT} now={NOW} onNavigate={() => {}} />
-          <FlagDialog open state="idle" onOpenChange={() => {}} onSubmit={() => {}} container={c} />
-        </>
+    <SkaterPair height="30rem">
+      {() => (
+        <ProfileView
+          model={{ kind: 'blocked', name: 'Pat Lacasse', unblocking: false, onUnblock: () => {} }}
+          now={NOW}
+          onNavigate={() => {}}
+        />
       )}
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
-      const dialog = await waitFor(() => must(q.querySelector<HTMLElement>('[role="dialog"]')));
-      await expect(within(dialog).getByText('Flag this profile')).toBeInTheDocument();
-      await expect(
-        within(dialog).getByRole('button', { name: 'Submit flag', hidden: true }),
-      ).toHaveAttribute('data-disabled');
+      await expect(within(q).getByRole('heading', { level: 1 })).toHaveTextContent(
+        'You blocked Pat Lacasse',
+      );
+      await expect(within(q).getByRole('button', { name: 'Unblock' })).toBeVisible();
     }
   },
 };

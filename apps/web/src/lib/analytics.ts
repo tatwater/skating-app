@@ -188,7 +188,15 @@ export type FavoriteTargetType = 'water_body' | 'sub_area';
  * these — one source for the type, the test, and any UI that switches over them.
  */
 export const ANALYTICS_ENUMS = {
-  water_body_opened_source: ['map', 'list', 'search', 'notification', 'latest', 'deep_link'],
+  water_body_opened_source: [
+    'map',
+    'list',
+    'search',
+    'notification',
+    'latest',
+    'report',
+    'deep_link',
+  ],
   water_body_tab: ['reports', 'weather', 'access', 'about'],
   panel_view_source: [
     'map',

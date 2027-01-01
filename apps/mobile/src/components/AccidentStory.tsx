@@ -12,6 +12,7 @@ import {
   flushErrorMessage,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
@@ -27,15 +28,16 @@ import { useToast } from './Toast';
 
 /** The lake's own zone for an accident's day (D503), from the phone's copy when there is no signal. */
 export function useAccidentTimeZone(waterBodyId: string | undefined): string {
+  return useLakeTimeZone(waterBodyId) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** The lake's own, `null` for one whose isn't known, and `undefined` until that's been asked. */
+export function useLakeTimeZone(waterBodyId: string | undefined): string | null | undefined {
   const live = useQuery(
     api.waterBodies.timeZone,
     waterBodyId !== undefined ? { waterBodyId: waterBodyId as Id<'waterBodies'> } : 'skip',
   );
-  return (
-    live ??
-    (waterBodyId !== undefined ? cachedBodyTimeZone(waterBodyId) : null) ??
-    Intl.DateTimeFormat().resolvedOptions().timeZone
-  );
+  return live ?? (waterBodyId !== undefined ? cachedBodyTimeZone(waterBodyId) : null) ?? live;
 }
 
 /** The first mark on a card or a row, ahead of *Don't go* (D503). */
@@ -184,15 +186,25 @@ export function AccidentStripCard({
 
 /** The lake page's line about a recent one. With none it says nothing at all (D3). */
 export function AccidentHere({ waterBodyId }: { waterBodyId: string }) {
-  const router = useRouter();
   const accident = useQuery(api.accidents.forBody, {
     waterBodyId: waterBodyId as Id<'waterBodies'>,
   });
-  if (!accident) return null;
+  return accident ? <AccidentLine accident={accident} /> : null;
+}
+
+/** That someone went through, when, and the way to their report. `where` is for one read off its lake's page. */
+export function AccidentLine({
+  accident,
+  where,
+}: {
+  accident: NonNullable<FunctionReturnType<typeof api.accidents.forBody>>;
+  where?: string;
+}) {
+  const router = useRouter();
   return (
     <YStack gap="1" padding="3" borderWidth={1} borderColor="danger" borderRadius="4">
       <Text color="foreground" fontWeight="600">
-        {accidentHereLine(accident, accident.timeZone, Date.now())}
+        {accidentHereLine(accident, accident.timeZone, Date.now(), where)}
       </Text>
       <ReadLink
         onPress={() =>

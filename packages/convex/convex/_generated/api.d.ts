@@ -274,6 +274,7 @@ import type * as lib_recordRules from "../lib/recordRules.js";
 import type * as lib_recurrence from "../lib/recurrence.js";
 import type * as lib_recurringWork from "../lib/recurringWork.js";
 import type * as lib_reportAccess from "../lib/reportAccess.js";
+import type * as lib_reportMarks from "../lib/reportMarks.js";
 import type * as lib_reportPins from "../lib/reportPins.js";
 import type * as lib_reportSubAreas from "../lib/reportSubAreas.js";
 import type * as lib_reportVisibility from "../lib/reportVisibility.js";
@@ -697,6 +698,7 @@ declare const fullApi: ApiFromModules<{
   "lib/recurrence": typeof lib_recurrence;
   "lib/recurringWork": typeof lib_recurringWork;
   "lib/reportAccess": typeof lib_reportAccess;
+  "lib/reportMarks": typeof lib_reportMarks;
   "lib/reportPins": typeof lib_reportPins;
   "lib/reportSubAreas": typeof lib_reportSubAreas;
   "lib/reportVisibility": typeof lib_reportVisibility;

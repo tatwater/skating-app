@@ -8,6 +8,7 @@
   "src/components/admin/inbox/handlers/Flag/useFlagServer.test.ts",
   "src/components/admin/inbox/handlers/Flag/useStillHere.test.ts",
   "src/components/admin/reads/readArgs.test.ts",
+  "src/components/skater/auth/goingTo.dom.test.ts",
   "src/components/skater/lake/lakeRouting.test.ts",
   "src/components/skater/settings/useAutosave.test.ts",
   "src/components/skater/sheet/instrumentModes.test.ts",

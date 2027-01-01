@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   buildLakeCaption,
+  CONFLICTING_LABEL,
   contourBodyKey,
   describeLakeDepth,
   describeSubAreaHeader,
@@ -51,7 +52,7 @@ import { RequestButtons } from './RequestLake';
 import { SeasonEmptyState, SeasonFilter, useResetBrowseSeason } from './SeasonFilter';
 import { StandingNotice } from './StandingNotice';
 import { SubAreaSpread } from './SubAreaSpread';
-import { ThinIceMark } from './ThinIce';
+import { HazardMarks, ThinIceMark } from './ThinIce';
 import { WeatherPlacePicker } from './WeatherPlacePicker';
 import { WindExposure } from './WindExposure';
 
@@ -493,6 +494,12 @@ export function WaterBodyDetail({
   );
 }
 
+/** How it was, if they were on it to say (`shownQuality`). */
+function QualityBadge({ report }: { report: Parameters<typeof shownQuality>[0] }) {
+  const quality = shownQuality(report);
+  return quality ? <Badge tone="solid">{SKATE_QUALITY_LABELS[quality]}</Badge> : null;
+}
+
 /** How many per-body reports to fetch per infinite-scroll page. */
 const REPORTS_PAGE_SIZE = 20;
 
@@ -586,41 +593,40 @@ function ReportFeed({
       {bayFilter}
       <Section label="Reports">
         <YStack gap="2">
-          {results.map((report) => {
-            const quality = shownQuality(report);
-            return (
-              <YStack
-                key={report._id}
-                gap="2"
-                padding="3"
-                borderWidth={1}
-                borderColor="border"
-                borderRadius="4"
-                backgroundColor="surfaceMuted"
-                opacity="press:0.7"
-                onPress={() =>
-                  router.navigate({ pathname: '/report/[id]', params: { id: report._id } })
-                }
-              >
-                <XStack justifyContent="space-between" alignItems="center" gap="2">
-                  <Text color="foreground">{formatSkateTime(report.skateEndTime)}</Text>
-                  {quality ? <Badge tone="solid">{SKATE_QUALITY_LABELS[quality]}</Badge> : null}
+          {results.map((report) => (
+            <YStack
+              key={report._id}
+              gap="2"
+              padding="3"
+              borderWidth={1}
+              borderColor="border"
+              borderRadius="4"
+              backgroundColor="surfaceMuted"
+              opacity="press:0.7"
+              onPress={() =>
+                router.navigate({ pathname: '/report/[id]', params: { id: report._id } })
+              }
+            >
+              <XStack justifyContent="space-between" alignItems="center" gap="2">
+                <Text color="foreground">{formatSkateTime(report.skateEndTime)}</Text>
+                <QualityBadge report={report} />
+              </XStack>
+              {report.accident ? <AccidentMark /> : null}
+              <ThinIceMark row={report} />
+              <HazardMarks row={report} />
+              {report.conflicting ? <Badge>{CONFLICTING_LABEL}</Badge> : null}
+              {report.iceTypes.length > 0 ? (
+                <XStack gap="1-5" flexWrap="wrap">
+                  {iceTypeKeys(report.iceTypes).map((iceType) => (
+                    <Badge key={iceType}>{humanizeEnum(iceType)}</Badge>
+                  ))}
                 </XStack>
-                {report.accident ? <AccidentMark /> : null}
-                <ThinIceMark row={report} />
-                {report.iceTypes.length > 0 ? (
-                  <XStack gap="1-5" flexWrap="wrap">
-                    {iceTypeKeys(report.iceTypes).map((iceType) => (
-                      <Badge key={iceType}>{humanizeEnum(iceType)}</Badge>
-                    ))}
-                  </XStack>
-                ) : null}
-                <Text color="foregroundMuted" fontSize={12}>
-                  by {authors?.[report.authorId]?.displayName ?? '…'}
-                </Text>
-              </YStack>
-            );
-          })}
+              ) : null}
+              <Text color="foregroundMuted" fontSize={12}>
+                by {authors?.[report.authorId]?.displayName ?? '…'}
+              </Text>
+            </YStack>
+          ))}
           {status === 'CanLoadMore' ? (
             <Button size="md" variant="outlined" onPress={() => loadMore(REPORTS_PAGE_SIZE)}>
               Load more

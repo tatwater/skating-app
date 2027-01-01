@@ -38,6 +38,7 @@ import {
   groupShareFacts,
   groupShareSubject,
   type HazardType,
+  heldWords,
   holdsShareSlot,
   isMinor,
   isWatchMaker,
@@ -67,6 +68,7 @@ import { ridgeGone } from './crossingTies';
 import { isProduction } from './deployment';
 import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
+import { lakeClock } from './lakeTimeZone';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { resolvePhotoUrls } from './photoAccess';
 import { photoNamesFile } from './photoFiles';
@@ -482,6 +484,8 @@ type SectionRefusal = Extract<GroupShareFailedWhy, 'flagged'>;
 async function sectionFor(
   ctx: MutationCtx,
   report: Doc<'reports'>,
+  author: Doc<'profiles'>,
+  now: number,
   cache: Map<string, BodyInfo>,
 ): Promise<ClaimedSection | SectionRefusal> {
   if (await hasOpenFlag(ctx, 'report', report._id)) return 'flagged';
@@ -555,6 +559,10 @@ async function sectionFor(
     if (name) putIn = place !== null ? `${name}, ${place}` : name;
   }
   const thinIce = thinIceOf(report.iceThickness);
+  // The lake's own day, as its page tells it, and the first name the email's links use.
+  const held = (report.iceThickness?.readings ?? []).some((r) => r.supportable !== undefined)
+    ? heldWords(report, { author, timeZone: await lakeClock(ctx, body.doc ?? null), now })
+    : undefined;
   const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(report.sightings !== undefined ? { sightings: report.sightings } : {}),
@@ -562,6 +570,7 @@ async function sectionFor(
     iceTypes: report.iceTypes,
     surfaceTags: report.surfaceTags,
     ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),
+    ...(held !== undefined ? { held } : {}),
     ...(report.thinIceContext !== undefined ? { thinIceContext: report.thinIceContext } : {}),
     ...(report.snow !== undefined ? { snow: report.snow } : {}),
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
@@ -674,7 +683,7 @@ export async function claimShare(
   if (groups.length === 0) return await failAtClaim(ctx, shareId, 'noGroups');
   const sections: ClaimedSection[] = [];
   for (const report of reports) {
-    const section = await sectionFor(ctx, report, cache);
+    const section = await sectionFor(ctx, report, author, now, cache);
     if (typeof section === 'string') return await failAtClaim(ctx, shareId, section);
     sections.push(section);
   }

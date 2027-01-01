@@ -354,7 +354,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   everyone's (D518).*
 - **2026-12-29 · found by** the same build — **a hazard unticked in a reopened draft** can come back ticked when
   the end time changes, on both apps: the list is asked for again, and the draft's saved choices are applied to
-  it a second time. *Not yet planned.*
+  it a second time. *Done 2027-01-01, on both (B03 §8.44).*
 - **2026-12-29 · owed from** the build of B03 §8.13 — nobody has seen the phone's changed screens on a device: the
   thickness boxes, and the day and time picker on Android. *Planned:* the founder's next phone pass.
 - **2026-12-29 · asked for by** the founder, on what B03 §8.13 left (D522) — **Remove track**. The lake a GPS track
@@ -416,8 +416,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the build of B03 §8.15 — **the phone's hazard form** doesn't ask when it was seen, still
   shows its *is that the one?* above the form in the old words, and says nothing once it's posted (D531). *Not yet
   planned.*
-- **2026-12-30 · found by** the same build — **the phone's reports** don't name the hazards filed with them, and
-  *Edit* there can't add one or take one back (D530). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's reports** don't name the hazards filed with them (*done
+  2027-01-01, B03 §8.44*), and *Edit* there can't add one or take one back (D530). *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone's answers about other skaters' hazards** are dated by the
   report when it posts, and don't move if its day is corrected; *Confirm that one* there is still sent at once and
   dated by the tap (D530). *Not yet planned.*
@@ -616,7 +616,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   loaded (the Census publishes one with the boundaries already used). The founder is fine with shore order for now.
   *Not yet planned.*
 - **2026-12-31 · left by** the build of B03 §8.28 — **the phone app** says on a report neither that a hazard was moved nor
-  that its author has answered about one again since (D614, D615). It does say "Still open, part of the lake" where the
+  that its author has answered about one again since (D614, D615). It does say "Open water, part of the lake" where the
   first place was. Core has the words (`movedLine`, `answeredAgainWords`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **a ridge marked with more than 25 crossings by its own author** can't be taken
   back until some are, and the count includes ones past their 72 hours, which the map doesn't show (D613). *Not yet
@@ -665,8 +665,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   the way to put it away. The accident's spot does the same. *Not yet planned.*
 - **2026-12-31 · left by** the same build — **words the reading of a skater's writing put in for a place** still ask to be
   answered, and there's no "keep as is". Neither app reads writing yet, so nobody sees it. *Waits on that reading.*
-- **2026-12-31 · left by** the build of B03 §8.36 — **the phone app's report page** shows neither what its author wrote on
-  a hazard nor, to its author, that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
+- **2026-12-31 · left by** the build of B03 §8.36 — **the phone app's report page** doesn't show what its author wrote on
+  a hazard (*done 2027-01-01, B03 §8.44*), nor tell its author that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
   by the track (`howFarOff`, in core); and **its *Edit*** keeps something to save after a change is put back (`editUndone`,
   in core). *Not yet planned.*
 - **2026-12-31 · asked for by** the founder, on the same build — **staff should know that a hazard was moved before its
@@ -685,6 +685,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2027-01-01 · left by** the same build — **a rating of somebody with a very long history fails** (about 700 reports and 700
   hazards): their badges are counted afresh from all of it in the write that saves the rating (`computeBadgeStats`). A count
   kept as it changes, or a write of its own, would end that. *Not yet planned.*
+- **2027-01-01 · left by** the build of B03 §8.46 — **the phone app can't flag one photo, or take a flag back** (D670, D671): it
+  has no photo viewer, and *Flag* there opens the empty form on something flagged before. The server has both
+  (`contentFlags.mine`, `contentFlags.retract`). *Not yet planned.*
+- **2027-01-01 · left by** the same build — **a flag on a hazard's photo or a launch's names no lake in the Inbox**: a photo
+  points back only to a report (`lib/openFlags.flagBodyId`), and a hazard's has no way back at all. *Not yet planned.*
 
 ---
 - **2026-12-31 · left by** the build of B03 §8.39 — **the phone app's cards don't say how thick the ice was found** (D628). Core has the
@@ -695,6 +700,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   (`nearestFirst`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **an answer carried from the lake before would outrank what's read out of their writing**
   ("looked at B from shore"), once a sheet reads writing at all (`applyExtraction`, D627). *Not yet planned.*
+- **2027-01-01 · left by** the build of B03 §8.44 — **the phone app's report** has no row of links to its lake's reports, weather
+  and getting there (D656). Its line about the lake's other hazards leads there, when there are any. *Not yet planned.*
+- **2027-01-01 · left by** the same build — **the email to the skating groups** gives the thin ice warning for a reading and not
+  for its author's mark on the map (D655). It does list a hazard filed with the report. *Not yet planned.*
+- **2027-01-01 · left by** the same build — **a hazard 5 km wide on a shore of thousands of points** can fail to be put up on a
+  slow moment: drawing it takes most of the second a write may run. Nobody has been seen to draw one. *Not yet planned.*
 
 
 ## §1 — What exists today

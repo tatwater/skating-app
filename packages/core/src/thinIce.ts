@@ -26,6 +26,7 @@
  * thick enough, and {@link THIN_ICE_NOT_ALL_CLEAR} says so wherever the long text is shown.
  */
 
+import type { HeldWords } from './heldWords';
 import type { LakeAxis } from './lakeParts';
 import {
   formatThicknessReading,
@@ -428,7 +429,7 @@ export function thinIceContextLine(
 // ── How much was tested ─────────────────────────────────────────────────────────────────────────
 
 /**
- * One reading in words, with where it was: `1.5″ (measured), held, north end`. A spot marked only
+ * One reading in words, with where it was: `1.5″ (measured), held Noreen on Dec 23, north end`. A spot marked only
  * *held* or *didn't hold* is nothing without its place, so one that can't be named still says how much
  * of the lake it speaks for: a tapped point is `measured once` or `one record`, anything wider is part of the
  * lake. `null` for
@@ -439,8 +440,9 @@ export function thicknessReadingLine(
   bayNames?: Readonly<Record<string, string>>,
   units: Units = 'us',
   axisDeg?: LakeAxis,
+  held?: HeldWords,
 ): string | null {
-  const words = formatThicknessReading(reading, units);
+  const words = formatThicknessReading(reading, units, held);
   if (words === null || reading.where === undefined) return words;
   const place = describeWhere(reading.where, bayNames, axisDeg);
   if (place) return `${words}, ${place}`;

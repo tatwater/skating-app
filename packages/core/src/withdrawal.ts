@@ -53,13 +53,13 @@ export function nextEraseAt(item: {
 
 /** What a filer is told when their retraction comes too late, or there is nothing to retract. */
 export const RETRACT_REFUSALS = {
-  decided: 'A moderator has already acted on this, so it can no longer be retracted.',
+  decided: 'A moderator has already acted on this, so it can’t be taken back now.',
   confirmed:
     'A moderator confirmed this, so it can no longer be retracted. If it has cleared, mark it open.',
   closed: 'This is already closed, so there is nothing to retract.',
   notYours: 'Only the person who filed this can retract it.',
   sharedFlag:
-    'Others have reported the same thing since, so this stays with the moderators. It can no longer be retracted.',
+    'Others have reported the same thing since, so this stays with the moderators. It can’t be taken back now.',
   historyTooLong:
     "This alert's history is too long to check whether a moderator acted on it, so it can't be retracted. If it has cleared, mark it open.",
 } as const;

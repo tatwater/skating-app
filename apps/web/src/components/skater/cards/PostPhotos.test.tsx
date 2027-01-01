@@ -7,7 +7,9 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 
+import { flagPhoto } from '../panels/FlagDialog';
 import { PostPhotoHost, PostThumbs } from './PostPhotos';
 
 const thumb = (n: number) => `https://img/${n}-t.jpg`;
@@ -49,7 +51,7 @@ describe('a post’s photos', () => {
   it('asks for the full photos only once one is opened, and shows that one', async () => {
     answers({ r1: [full(1), full(2, 'The islands'), full(3)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -75,10 +77,55 @@ describe('a post’s photos', () => {
     expect(fakes.unstableQueries).toBe(0);
   });
 
+  it('can be flagged one at a time, unless it’s their own post', async () => {
+    answers({ r1: [full(1), full(2), full(3)] });
+    fakes.queries.set('profiles:current', { username: 'someone' });
+    fakes.queries.set('contentFlags:mine', []);
+    const open = () => {
+      const view = render(
+        <PostPhotoHost flag={flagPhoto}>
+          <PostThumbs post={ONE} />
+        </PostPhotoHost>,
+      );
+      press('Open photo 2 of 3');
+      return view;
+    };
+    const theirs = open();
+    fireEvent.click(within(await viewer()).getByRole('button', { name: 'Flag this photo' }));
+    const box = within(await screen.findByRole('dialog', { name: 'Flag this photo' }));
+    fireEvent.click(box.getByRole('radio', { name: 'Not their photo' }));
+    fireEvent.click(box.getByRole('button', { name: 'Send' }));
+    await waitFor(() =>
+      expect(fakes.mutations.get('contentFlags:flag')).toHaveBeenCalledWith({
+        targetType: 'photo',
+        targetId: 'p2',
+        reason: 'not_their_photo',
+      }),
+    );
+    theirs.unmount();
+
+    fakes.queries.set('profiles:current', { username: 'kdonovan' });
+    open();
+    expect(within(await viewer()).queryByRole('button', { name: /Flag/ })).toBeNull();
+  });
+
+  it('can’t be flagged by somebody leaving on a post with no name, which could be theirs', async () => {
+    answers({ r1: [full(1), full(2), full(3)] });
+    fakes.queries.set('profiles:current', { username: 'kdonovan', deletionRequestedAt: 1 });
+    const nameless = { ...ONE, author: { ...ONE.author, username: '', deleted: true as const } };
+    render(
+      <PostPhotoHost flag={flagPhoto}>
+        <PostThumbs post={nameless} />
+      </PostPhotoHost>,
+    );
+    press('Open photo 2 of 3');
+    expect(within(await viewer()).queryByRole('button', { name: /Flag/ })).toBeNull();
+  });
+
   it('stays on the photo it closed on while it fades, though its post has been let go', async () => {
     answers({ r1: [full(1), full(2, 'The islands'), full(3)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -101,7 +148,7 @@ describe('a post’s photos', () => {
   it('leaves out one taken down since, and still opens the one that was pressed', async () => {
     answers({ r1: [full(2), full(3)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -113,7 +160,7 @@ describe('a post’s photos', () => {
   it('goes to the nearest when the one pressed is the one taken down', async () => {
     answers({ r1: [full(1), full(2)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -125,7 +172,7 @@ describe('a post’s photos', () => {
   it('opens nothing when every one has been taken down', () => {
     answers({ r1: [] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -136,7 +183,7 @@ describe('a post’s photos', () => {
   it('keeps the thumbnail of a report whose read failed, and names the lake over several', async () => {
     answers({ r1: new Error('no'), r2: [full(2)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs
           post={post([
             { id: 'r1', body: 'Mascoma Lake', thumbs: [1] },

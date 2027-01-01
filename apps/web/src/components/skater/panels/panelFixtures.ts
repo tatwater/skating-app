@@ -4,6 +4,7 @@ import {
   healingBadge,
   healingNote,
   type PostCardData,
+  wordChip,
 } from '@skating/core';
 
 import { BOARD_NOON } from '@/test/boardNow';
@@ -101,8 +102,11 @@ export const REPORT_PAT: ReportPanelData = {
     },
   ],
   takenBack: [],
-  iceTypes: ['Black ice', 'Snow ice'],
-  surfaceTags: ['Smooth', 'Snow covered'],
+  iceTypes: [
+    wordChip({ type: 'black_ice', where: { sector: 'N' } }),
+    wordChip({ type: 'snow_ice' }),
+  ],
+  surfaceTags: [wordChip({ type: 'smooth' }), wordChip({ type: 'snow_covered' })],
   thickness: ['5″ (measured), near the beach', '4″ (measured), near the islands'],
   thicknessTested: '2 readings, near the beach and near the islands',
   thinIceContext: null,
@@ -148,12 +152,12 @@ export const REPORT_THIN: ReportPanelData = {
     'Smooth, clear and singing the whole time. We kept to the shallow end and turned back where it got thinner by the inlet.',
   hazards: [],
   takenBack: [],
-  iceTypes: ['Black ice'],
-  surfaceTags: ['Glass'],
+  iceTypes: [wordChip({ type: 'black_ice' })],
+  surfaceTags: [wordChip({ type: 'glass' })],
   thickness: [
     '1.25″ (measured), near shore',
     '1.75″ (measured), south end',
-    'Didn’t hold, north end',
+    'Didn’t hold Ana on Jan 15, north end',
   ],
   thicknessTested: '3 readings, 3 places',
   thinIceContext: 'Stayed near shore · with others · had ice claws, throw rope',

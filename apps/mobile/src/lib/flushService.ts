@@ -80,9 +80,11 @@ function toReportArgs(
     photoIds: string[];
     activityId?: string;
     attachHazardIds?: string[];
+    leaveOutHazardIds?: string[];
   },
 ) {
-  const { waterBodyId, photoIds, activityId, attachHazardIds, ...content } = input;
+  const { waterBodyId, photoIds, activityId, attachHazardIds, leaveOutHazardIds, ...content } =
+    input;
   return {
     ...content,
     waterBodyId: waterBodyId as Id<'waterBodies'>,
@@ -90,6 +92,9 @@ function toReportArgs(
     ...(activityId !== undefined ? { activityId: activityId as Id<'gpsActivities'> } : {}),
     ...(attachHazardIds !== undefined
       ? { attachHazardIds: attachHazardIds as Id<'hazards'>[] }
+      : {}),
+    ...(leaveOutHazardIds !== undefined
+      ? { leaveOutHazardIds: leaveOutHazardIds as Id<'hazards'>[] }
       : {}),
   };
 }

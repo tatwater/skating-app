@@ -345,7 +345,7 @@ describe('buildFeedCardView', () => {
     expect(shore.suitabilityLabel).toBe("Don't go");
     expect(shore.isDontGo).toBe(true);
     expect(shore.vantageLabel).toBe('From shore');
-    expect(shore.sightingLabels).toEqual(['Still open']);
+    expect(shore.sightingLabels).toEqual(['Open water']);
     const located = buildFeedCardView(
       {
         ...CARD,
@@ -357,7 +357,7 @@ describe('buildFeedCardView', () => {
       },
       now,
     );
-    expect(located.sightingLabels).toEqual(['Still open, south end', 'Frozen over, large areas']);
+    expect(located.sightingLabels).toEqual(['Open water, south end', 'Frozen over, large areas']);
     // The card carries no bay names: a bay is still a part of the lake, and two read as one line.
     const bays = buildFeedCardView(
       {

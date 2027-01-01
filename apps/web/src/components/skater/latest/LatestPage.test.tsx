@@ -619,6 +619,13 @@ describe('Went through the ice, above the rest (D503)', () => {
     expect(lastNavigation()).toMatchObject({ to: '/latest', search: { report: 'rep1' } });
   });
 
+  it('names the other hazards its author marked there, and to a screen reader', () => {
+    fakes.queries.set('accidents:strip', [{ ...ACCIDENT_CARD, hazardTypes: ['open_water'] }]);
+    page();
+    const card = screen.getByRole('link', { name: /^Went through.*Open water \/ lead/ });
+    expect(within(card).getByText('Open water / lead')).toBeInTheDocument();
+  });
+
   it('hidden, it’s out of the strip on this device and back in its place in the list', () => {
     fakes.queries.set('accidents:strip', [ACCIDENT_CARD]);
     const { unmount } = page();

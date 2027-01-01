@@ -4,8 +4,8 @@ import type { WaterBodyOpenSource } from '@/lib/analytics';
  * Which surface opened a lake, for `water_body_opened` (D240).
  *
  * A navigator that knows why it is going to `/water/$id` says so, and where, just before it goes —
- * the In view list (`list`), search (`search`), the bell (`notification`) and Latest (`latest`) —
- * and the lake page takes the mark on arrival. A mark is single-use and short-lived: it names the
+ * the In view list (`list`), search (`search`), the bell (`notification`), Latest (`latest`) and an
+ * open report (`report`) — and the lake page takes the mark on arrival. A mark is single-use and short-lived: it names the
  * path it is for, counts only an arrival at that path within a few seconds, and is spent by the
  * next arrival whatever it says. So a mark left by a navigation that went somewhere else (a skater
  * picked in search, a hazard opened from the bell) or never landed can't label a later open.

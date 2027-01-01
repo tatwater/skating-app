@@ -1,4 +1,4 @@
-import { MOVED_THEN_TAKEN_BACK, type ThinIce } from '@skating/core';
+import { MOVED_THEN_TAKEN_BACK, type ThinIceWarning, type WordChip } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, Ref } from 'react';
 
@@ -9,12 +9,14 @@ import { PersonName } from '../../PersonName';
 import { AccessFoundList } from '../AccessFoundList';
 import type { AccessFound } from '../accessFound';
 import { AccidentStory, type AccidentStoryData } from '../accident/AccidentStory';
-import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
+import { ClaimBadges, ExplainedChips, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { type CardPhoto, CardPhotos, type OpenCardPhoto } from './CardPhotos';
+import type { FlagPhoto } from './FlagDialog';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
+import { ReportLake, type ReportLakeData, ToReportLake } from './ReportLake';
 import type { ReportHazardLine } from './reportHazards';
 
 /**
@@ -41,17 +43,23 @@ export interface ReportPanelData {
   claims: ReportClaims;
   /** *What happened*, when someone went through (D503); `null` when the report doesn't say so. */
   accident?: AccidentStoryData | null;
-  /** The warning this report's own readings carry (`thinIceOf`), or `null`: which says nothing (D3). */
-  thinIce: ThinIce | null;
+  /** The warning its own readings carry (`thinIceOf`), else its author's mark on the map (D655), or `null`:
+   *  which says nothing (D3). */
+  thinIce: ThinIceWarning | null;
   /** The post's words (A10 / D186): the author's, over the data. */
   postTitle?: string;
   postBody?: string;
-  /** The hazards it filed. None says nothing about the ice, so nothing is said (D3). */
+  /** The hazards it filed or answered about, and the ones its author marked apart from it (`also`). None says
+   *  nothing about the ice, so nothing is said (D3). */
   hazards: readonly ReportHazardLine[];
+  /** Over the ones marked apart from it: "Also marked by Noreen". */
+  alsoMarked?: string;
+  /** What the lake has now, which is ours to say and not the author's. `null` while it isn't known. */
+  lake?: ReportLakeData | null;
   /** The ones an answer of its put up, which its author moved and then took off the map: theirs alone to read. */
   takenBack: readonly { key: string; label: string }[];
-  iceTypes: readonly string[];
-  surfaceTags: readonly string[];
+  iceTypes: readonly WordChip[];
+  surfaceTags: readonly WordChip[];
   /** "5″ (measured), north end", one line per reading. */
   thickness: readonly string[];
   /** How many readings that is, and where: "2 readings, north end and south end". */
@@ -91,6 +99,7 @@ export const ACCESS_KEPT_BACK =
 export function ReportPanelView({
   data,
   weather,
+  flagPhoto,
   share,
   comments,
   onSaveRescue,
@@ -99,6 +108,8 @@ export function ReportPanelView({
   data: ReportPanelData;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
   weather?: ReactNode;
+  /** Flags one of its photos; absent on their own report, and signed out. */
+  flagPhoto?: FlagPhoto | undefined;
   /** The author's "Share to a skating group" block, above the comments. */
   share?: ReactNode;
   comments?: ReactNode;
@@ -107,9 +118,28 @@ export function ReportPanelView({
   /** Filled with the way to open one of its photos from its pin on the map. */
   photoOpener?: Ref<OpenCardPhoto>;
 }) {
+  const filed = data.hazards.filter((hazard) => !hazard.also);
+  const also = data.hazards.filter((hazard) => hazard.also);
   return (
     <>
-      <CardHead kind="Report" title={data.title} where={<span>{data.when}</span>} />
+      <CardHead
+        kind="Report"
+        title={
+          data.lake == null ? (
+            data.title
+          ) : (
+            <ToReportLake
+              lake={data.lake}
+              attr="report-lake-name"
+              className="text-inherit underline decoration-line2 decoration-1 underline-offset-4 outline-none hover:decoration-fg focus-visible:shadow-focus"
+            >
+              {data.title}
+            </ToReportLake>
+          )
+        }
+        where={<span>{data.when}</span>}
+      />
+      {data.lake != null && <ReportLake lake={data.lake} />}
       {data.author !== null && (
         <div
           data-slot="report-byline"
@@ -130,7 +160,7 @@ export function ReportPanelView({
           {data.authorBlocked && <Badge variant="outline">Blocked</Badge>}
         </div>
       )}
-      <ClaimBadges claims={data.claims} />
+      <ClaimBadges claims={data.claims} explain />
       {data.thinIce !== null && (
         <ThinIceBanner
           thin={data.thinIce}
@@ -159,62 +189,39 @@ export function ReportPanelView({
       <div className="flex flex-col gap-(--space-4_5)">
         {data.hazards.length + data.takenBack.length > 0 && (
           <CardSection label="Hazards">
-            <ul
-              data-slot="report-hazards"
-              className="m-0 flex list-none flex-col gap-(--space-2) p-0"
-            >
-              {data.hazards.map((hazard) => (
-                <li key={hazard.id} className="flex flex-col gap-(--space-0_5)">
-                  <Link
-                    to="/hazard/$id"
-                    params={{ id: hazard.id }}
-                    data-attr="report-hazard-link"
-                    {...panelTriggerProps('hazard', hazard.id)}
-                    className="self-start text-row text-fg1 underline decoration-line2 underline-offset-[3px] hover:decoration-fg2"
+            {filed.length + data.takenBack.length > 0 && (
+              <HazardList hazards={filed}>
+                {/* There's no page left to open. */}
+                {data.takenBack.map((one) => (
+                  <li
+                    key={one.key}
+                    data-slot="hazard-taken-back"
+                    className="flex flex-col gap-(--space-0_5)"
                   >
-                    {hazard.label}
-                  </Link>
-                  {hazard.said !== undefined && (
-                    <span className="text-assist text-fg1 [text-wrap:pretty]">{hazard.said}</span>
-                  )}
-                  <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.detail}</span>
-                  {hazard.words !== undefined && (
-                    <p
-                      data-slot="hazard-words"
-                      className="m-0 whitespace-pre-wrap text-row leading-body text-fg1 [text-wrap:pretty]"
-                    >
-                      {hazard.words}
-                    </p>
-                  )}
-                  {hazard.moved !== undefined && (
-                    <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.moved}</span>
-                  )}
-                </li>
-              ))}
-              {/* There's no page left to open. */}
-              {data.takenBack.map((one) => (
-                <li
-                  key={one.key}
-                  data-slot="hazard-taken-back"
-                  className="flex flex-col gap-(--space-0_5)"
-                >
-                  <span className="text-row text-fg1">{one.label}</span>
-                  <span className="text-assist text-fg2 [text-wrap:pretty]">
-                    {MOVED_THEN_TAKEN_BACK}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                    <span className="text-row text-fg1">{one.label}</span>
+                    <span className="text-assist text-fg2 [text-wrap:pretty]">
+                      {MOVED_THEN_TAKEN_BACK}
+                    </span>
+                  </li>
+                ))}
+              </HazardList>
+            )}
+            {also.length > 0 && (
+              <div data-slot="report-also-marked" className="flex flex-col gap-(--space-2)">
+                <h4 className="m-0 text-assist font-medium text-fg2">{data.alsoMarked}</h4>
+                <HazardList hazards={also} />
+              </div>
+            )}
           </CardSection>
         )}
         {data.iceTypes.length > 0 && (
           <CardSection label="Ice types">
-            <Chips values={data.iceTypes} />
+            <ExplainedChips chips={data.iceTypes} />
           </CardSection>
         )}
         {data.surfaceTags.length > 0 && (
           <CardSection label="Surface">
-            <Chips values={data.surfaceTags} />
+            <ExplainedChips chips={data.surfaceTags} />
           </CardSection>
         )}
         {data.thickness.length > 0 && (
@@ -302,6 +309,7 @@ export function ReportPanelView({
           photos={data.photos}
           by={data.author?.displayName}
           opener={photoOpener}
+          flag={flagPhoto}
           data-attr="report-photo"
         />
         {data.trackClipped && (
@@ -327,6 +335,52 @@ export function ReportPanelView({
         </>
       )}
     </>
+  );
+}
+
+/** A report's hazards, each the way to its own page. */
+function HazardList({
+  hazards,
+  children,
+}: {
+  hazards: readonly ReportHazardLine[];
+  children?: ReactNode;
+}) {
+  return (
+    <ul data-slot="report-hazards" className="m-0 flex list-none flex-col gap-(--space-2) p-0">
+      {hazards.map((hazard) => (
+        <li key={hazard.id} className="flex flex-col gap-(--space-0_5)">
+          <Link
+            to="/hazard/$id"
+            params={{ id: hazard.id }}
+            data-attr="report-hazard-link"
+            {...panelTriggerProps('hazard', hazard.id)}
+            className="self-start text-row text-fg1 underline decoration-line2 underline-offset-[3px] hover:decoration-fg2"
+          >
+            {hazard.label}
+          </Link>
+          {hazard.said !== undefined && (
+            <span className="text-assist text-fg1 [text-wrap:pretty]">{hazard.said}</span>
+          )}
+          <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.detail}</span>
+          {hazard.words !== undefined && (
+            <p
+              data-slot="hazard-words"
+              className="m-0 whitespace-pre-wrap text-row leading-body text-fg1 [text-wrap:pretty]"
+            >
+              {hazard.words}
+            </p>
+          )}
+          {hazard.too !== undefined && (
+            <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.too}</span>
+          )}
+          {hazard.moved !== undefined && (
+            <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.moved}</span>
+          )}
+        </li>
+      ))}
+      {children}
+    </ul>
   );
 }
 

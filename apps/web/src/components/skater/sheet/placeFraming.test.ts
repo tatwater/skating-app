@@ -121,7 +121,7 @@ describe('boxCamera', () => {
 });
 
 describe('usePlaceFraming', () => {
-  const where = (w?: Where, label = 'Still open'): ConsoleMode => ({
+  const where = (w?: Where, label = 'Open water'): ConsoleMode => ({
     kind: 'where',
     label,
     where: w,

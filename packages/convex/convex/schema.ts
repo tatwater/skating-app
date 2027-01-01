@@ -3673,6 +3673,12 @@ export default defineSchema({
     contradiction: v.optional(v.boolean()),
     hazardIdsCreated: v.array(v.id('hazards')),
     /**
+     * Hazards its author had marked that day and unticked as they wrote this (D655): the report doesn't say
+     * *Also marked by* of them. Absent on a report from before anyone was asked, which leaves none out. The
+     * author's and staff's only (`servedReport`).
+     */
+    hazardIdsLeftOut: v.optional(v.array(v.id('hazards'))),
+    /**
      * Hazards this report answered about whose author has answered about them again since, somewhere else:
      * a skater has one answer on a hazard, so the later one took this one's place (`hazardConfirmations`).
      * Kept so the report's page says that, and never looks as if it had said nothing. `verdict` is what it
@@ -4100,7 +4106,7 @@ export default defineSchema({
      */
     drawnInReport: v.optional(v.string()),
     /**
-     * The answer this pin was made from (`sightingKey`): *Still open*, south end. Taking that answer off
+     * The answer this pin was made from (`sightingKey`): *Open water*, south end. Taking that answer off
      * the report takes the pin with it. Absent on one a person drew. Compared, never looked up by.
      */
     fromSighting: v.optional(v.string()),

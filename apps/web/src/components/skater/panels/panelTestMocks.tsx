@@ -64,7 +64,7 @@ export const panelRouter = {
     to,
     params,
     children,
-    search: _search,
+    search,
     state: _state,
     ...rest
   }: {
@@ -74,7 +74,11 @@ export const panelRouter = {
     state?: unknown;
     children?: ReactNode;
   }) => (
-    <a href={fill(to, params)} {...rest}>
+    <a
+      href={fill(to, params)}
+      {...(search !== undefined ? { 'data-search': JSON.stringify(search) } : {})}
+      {...rest}
+    >
       {children}
     </a>
   ),
