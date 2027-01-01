@@ -173,12 +173,14 @@ export function FlagCard({ cam, onDone, onClose, onMine }: CamAskProps & { onMin
         {/* One of the things it may be, and the one that isn't a flag: it goes to the owner's own form. */}
         <Button
           variant="bare"
-          className="h-auto min-h-td w-full border-0 border-t border-dotted border-line px-0 text-body text-fg1 [&>[data-slot=label]]:flex-1 max-md:min-h-11"
+          className="m-0 h-auto min-h-td w-full border-0 border-t border-dotted border-line px-0 text-body text-fg1 [&>[data-slot=label]]:flex-1 [&>[data-slot=label]]:gap-0 max-md:min-h-11"
           data-attr="cam-its-mine"
           disabled={busy === 'send'}
           onClick={onMine}
         >
-          <span className="ps-[calc(var(--type-kick)+var(--space-2_5))]">{W.mine}</span>
+          {/* Where a reason has its circle, so the words line up. */}
+          <span aria-hidden="true" className="me-(--space-2_5) w-(--type-kick) shrink-0" />
+          <span>{W.mine}</span>
           <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" className="ms-auto h-3" />
         </Button>
       </div>
