@@ -47,6 +47,17 @@ describe('reportHazardsView', () => {
     expect(view?.others).toBe('2 more known hazards on Lake Morey');
   });
 
+  it('lists its own when the rest couldn’t be read, and says there may be more', () => {
+    const failed = new Error('Could not find public function');
+    const view = reportHazardsView([mark('a')], failed, { name: 'Pat' }, IN);
+    expect(view?.filed.map((row) => row.id)).toEqual(['a']);
+    expect(view?.also).toEqual([]);
+    expect(view?.others).toBe('There may be more known hazards on Lake Morey');
+    expect(reportHazardsView([], failed, { name: null }, { ...IN, lakeName: '' })?.others).toBe(
+      'There may be known hazards on this lake',
+    );
+  });
+
   it('says nothing with none, or before it’s all in', () => {
     expect(reportHazardsView([], around(), { name: null }, IN)?.others).toBeNull();
     expect(reportHazardsView(undefined, around(), { name: null }, IN)).toBeNull();

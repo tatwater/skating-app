@@ -30,16 +30,21 @@ import {
   timeOnIce,
   wordChip,
 } from '@skating/core';
-import { useMutation, useQuery } from 'convex/react';
+import { useMutation, useQueries, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { accidentStory } from '../lib/accidentView';
-import { markedByFor, reportHazardsView, reportThinIce } from '../lib/reportHazardsView';
+import {
+  type AroundReport,
+  markedByFor,
+  reportHazardsView,
+  reportThinIce,
+} from '../lib/reportHazardsView';
 import { doorHref } from '../lib/sheetDoors';
-import { useSignedInArgs } from '../lib/signedInArgs';
+import { useSignedInArgs, useSignedInQueries } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { useUnits } from '../lib/unitsStore';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
@@ -101,7 +106,13 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const found = report ? { reportId: report._id } : 'skip';
   const filed = useQuery(api.hazards.listForReport, useSignedInArgs(found));
   // Asked with the report, so a warning is there when its words are.
-  const around = useQuery(api.hazards.aroundReport, useSignedInArgs({ reportId }));
+  // The report shows in full without it: `useQueries` hands back a failure, where `useQuery` throws it.
+  const extra = useMemo(
+    () => ({ around: { query: api.hazards.aroundReport, args: { reportId } } }),
+    [reportId],
+  );
+  const aroundRead: AroundReport | Error | undefined = useQueries(useSignedInQueries(extra)).around;
+  const around = aroundRead instanceof Error ? undefined : aroundRead;
   const { setHighlightWaterBodyId, setFocus, setPhotoPins, setTrackPath } = useMapSelection();
 
   // The recorded GPS path behind this report (Phase 08), when there is one — most reports have none
@@ -187,7 +198,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,
           now: Date.now(),
         });
-  const hazards = reportHazardsView(filed, around, markedBy, { lakeName: bodyName, units });
+  const hazards = reportHazardsView(filed, aroundRead, markedBy, { lakeName: bodyName, units });
   // This report's own only: a Post over several lakes warns on the one that was thin.
   const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
   const audience = shownAudience(report);

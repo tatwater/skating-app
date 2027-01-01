@@ -10,6 +10,7 @@ import {
   THIN_ICE_MARKED,
   thinIceLabel,
   thinIceWarningLead,
+  unreadHazardsLine,
 } from './reportHazards';
 import { thinIceOf } from './thinIce';
 import { HAZARD_TYPES } from './types';
@@ -112,6 +113,13 @@ describe('otherHazardsLine', () => {
   it('says nothing with none: not that there are none (D3)', () => {
     expect(line([], [])).toBeNull();
     expect(line(['a'], ['a'])).toBeNull();
+  });
+});
+
+describe('unreadHazardsLine', () => {
+  it('says there may be some, never how many or that there are none', () => {
+    expect(unreadHazardsLine(0, 'Lake Morey')).toBe('There may be known hazards on Lake Morey');
+    expect(unreadHazardsLine(2)).toBe('There may be more known hazards on this lake');
   });
 });
 

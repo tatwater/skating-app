@@ -316,6 +316,28 @@ describe('ReportPanel', () => {
       expect(lake).not.toHaveTextContent('Pat');
     });
 
+    it('shows the report when what’s around it can’t be read, and never as if the lake had no more', async () => {
+      seed({
+        iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
+      });
+      fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+      fakes.queries.set('profiles:current', null);
+      fakes.queries.set('hazards:listForReport', [mark('h1', { type: 'pressure_ridge' })]);
+      fakes.queries.set('hazardAnswers:inReport', []);
+      // As from a server that doesn't have it yet.
+      fakes.queries.set('hazards:aroundReport', new Error('Could not find public function'));
+      renderPanel();
+      expect(await screen.findByText('Black ice to the islands')).toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+      expect(section('report-hazards')).toHaveTextContent('Pressure ridge');
+      expect(screen.getByText(`1.5″ (measured), held Pat on ${DAY_THERE}`)).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: 'There may be more known hazards on Mascoma Lake' }),
+      ).toHaveAttribute('href', '/water/w1');
+      expect(section('report-also-marked')).toBeNull();
+      expect(fakes.unstableQueries).toBe(0);
+    });
+
     it('says “you” to its author, and no name across a block or for an account that’s gone', async () => {
       around({ also: [mark('h2', { type: 'thin_ice' })], thinIceMarked: true });
       viewer('u1');

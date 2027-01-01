@@ -16938,6 +16938,8 @@ thin ice from the lake's page and then wrote their report left readers of the re
 - **What couldn't be read is said**, never taken for none (D3). A hazard drawn 5 km wide is stored with all the shore it
   covers, so one read has a limit of weight, far past any real lake's. Past it a card says *May have hazards*, or *May have
   more hazards* beside the ones it names, an email the first of those, and a report *Known hazards on* its lake with no count.
+  Where a report's page can't read what's around it at all, as from a server older than the app, it shows the rest in full and
+  says *There may be more known hazards on* its lake.
 
 Cards, a bounty's candidates, digest emails and the open report take this from one read (`lib/reportMarks.ts`). The email to
 the skating groups still gives its thin ice warning for a reading alone.

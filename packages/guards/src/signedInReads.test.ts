@@ -175,6 +175,16 @@ describe('the clients wait for sign-in before reading a gated query', () => {
     expect(
       clientProblems('a.tsx', 'useQuery(api.reports.get, useSignedInArgs({ reportId }))', one),
     ).toEqual([]);
+    expect(
+      clientProblems(
+        'a.tsx',
+        'useSpareRead(api.reports.get, { reportId }); useSignedInQueries(q)',
+        one,
+      ),
+    ).toHaveLength(1);
+    expect(
+      clientProblems('a.tsx', 'useSpareRead(api.reports.get, useSignedInArgs({ reportId }))', one),
+    ).toEqual([]);
     expect(clientProblems('a.tsx', '{ query: api.reports.get, args }', one)).toHaveLength(1);
     expect(
       clientProblems('a.tsx', '{ query: api.reports.get }; useQueries(useSignedInQueries(q))', one),
@@ -233,6 +243,8 @@ describe('a gated read the clients default draws no claim (B07-2)', () => {
       'a.tsx#nodes',
     ]);
     expect(clientDefaults('a.tsx', `${read} draw(nodes);`, one)).toEqual([]);
+    const spare = read.replace('useQuery', 'useSpareRead');
+    expect(clientDefaults('a.tsx', `${spare} draw(nodes ?? []);`, one)).toEqual(['a.tsx#nodes']);
     expect(clientDefaults('a.tsx', 'const n = useQuery(api.x.y, {}); n ?? [];', one)).toEqual([]);
   });
 

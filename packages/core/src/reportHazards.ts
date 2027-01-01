@@ -172,3 +172,11 @@ export function otherHazardsLine({
   const hazards = others === 1 && !atLeast ? 'hazard' : 'hazards';
   return `${count} ${listed.length > 0 ? 'more ' : ''}known ${hazards} ${on}`;
 }
+
+/**
+ * In that line's place where what's around the report couldn't be read: a server older than the app, a read
+ * that ran out of time. A report with no line would read as a lake with nothing else on it (D3).
+ */
+export function unreadHazardsLine(listed: number, lakeName?: string): string {
+  return `There may be ${listed > 0 ? 'more ' : ''}known hazards on ${lakeName ?? 'this lake'}`;
+}

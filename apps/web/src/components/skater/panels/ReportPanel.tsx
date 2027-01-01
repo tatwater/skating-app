@@ -32,6 +32,7 @@ import {
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
+  unreadHazardsLine,
   waterBodyDisplayName,
   wordChip,
 } from '@skating/core';
@@ -70,6 +71,7 @@ import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
 import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { answerOf, useSpareRead } from './useSpareRead';
 import { WeatherSince } from './WeatherSince';
 
 /**
@@ -125,8 +127,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // What it said of hazards that were already on the map.
   const answers = useQuery(api.hazardAnswers.inReport, useSignedInArgs(found));
   // And what its lake has besides: the author's other marks that day, everybody's now, an accident (D655).
-  // Asked with the report and not after it, so a warning is there when the words are. It takes any id.
-  const around = useQuery(api.hazards.aroundReport, useSignedInArgs({ reportId }));
+  // Asked with the report and not after it, so a warning is there when the words are. It takes any id, and
+  // the report shows in full without it.
+  const aroundRead = useSpareRead(api.hazards.aroundReport, useSignedInArgs({ reportId }));
+  const around = answerOf(aroundRead);
   // Only where one isn't by anything: then it's said by how far off the nearest named place is.
   const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
   const lots = useQuery(
@@ -346,14 +350,18 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const named = (body?.available && body.body.name) || 'this lake';
   // Counted only once everything this report lists is in, or the number would drop as it's read.
   const others =
-    around === undefined || hazards === undefined || answers === undefined
+    hazards === undefined || answers === undefined
       ? null
-      : otherHazardsLine({
-          onLake: around.onLake,
-          listed: [...hazards, ...answers, ...around.also].map((hazard) => hazard.id),
-          atLeast: around.onLakeCapped === true,
-          lakeName: named,
-        });
+      : aroundRead instanceof Error
+        ? unreadHazardsLine(lines.length, named)
+        : around === undefined
+          ? null
+          : otherHazardsLine({
+              onLake: around.onLake,
+              listed: [...hazards, ...answers, ...around.also].map((hazard) => hazard.id),
+              atLeast: around.onLakeCapped === true,
+              lakeName: named,
+            });
   // Skated in several, it's about no one of them, and its links open the whole lake.
   const reportBay = (report.subAreaIds?.length ?? 0) > 1 ? undefined : report.subAreaId;
   const audience = shownAudience(report);

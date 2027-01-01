@@ -16,6 +16,7 @@ import {
   type ThinIceWarning,
   tellHazardsApart,
   type Units,
+  unreadHazardsLine,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
@@ -23,7 +24,7 @@ import type { FunctionReturnType } from 'convex/server';
 const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 type Filed = FunctionReturnType<typeof api.hazards.listForReport>;
-type Around = FunctionReturnType<typeof api.hazards.aroundReport>;
+export type AroundReport = FunctionReturnType<typeof api.hazards.aroundReport>;
 
 export interface ReportHazardRow {
   id: string;
@@ -44,14 +45,19 @@ export interface ReportHazardsView {
   others: string | null;
 }
 
-/** Nothing until all of it is in, or a name or a count would change as it's read. */
+/**
+ * Nothing until all of it is in, or a name or a count would change as it's read. What's around the report
+ * may fail to be read: then it lists its own, and says there may be more.
+ */
 export function reportHazardsView(
   filed: Filed | undefined,
-  around: Around | undefined,
+  read: AroundReport | Error | undefined,
   by: MarkedBy | null,
   { lakeName, units }: { lakeName: string | undefined; units: Units },
 ): ReportHazardsView | null {
-  if (filed === undefined || around === undefined || by === null) return null;
+  if (filed === undefined || read === undefined || by === null) return null;
+  const failed = read instanceof Error;
+  const around = failed ? { also: [], markedToo: [], onLake: [] } : read;
   const its = new Set(filed.map((hazard) => hazard.id));
   const also = around.also.filter((hazard) => !its.has(hazard.id));
   const listed = [...filed, ...also];
@@ -78,13 +84,15 @@ export function reportHazardsView(
     filed: filed.map(row),
     alsoLabel: alsoMarkedLabel(by),
     also: also.map(row),
-    others: otherHazardsLine({
-      onLake: around.onLake,
-      listed: listed.map((hazard) => hazard.id),
-      atLeast: around.onLakeCapped === true,
-      // Thousands of ponds have no name, stored empty.
-      lakeName: lakeName || undefined,
-    }),
+    // Thousands of ponds have no name, stored empty.
+    others: failed
+      ? unreadHazardsLine(listed.length, lakeName || undefined)
+      : otherHazardsLine({
+          onLake: read.onLake,
+          listed: listed.map((hazard) => hazard.id),
+          atLeast: read.onLakeCapped === true,
+          lakeName: lakeName || undefined,
+        }),
   };
 }
 
@@ -110,7 +118,7 @@ export function markedByFor(
 /** The report's warning: its own reading, else its author's mark, which has no figure. */
 export function reportThinIce(
   reading: ThinIceWarning | null,
-  around: Pick<Around, 'thinIceMarked'> | undefined,
+  around: Pick<AroundReport, 'thinIceMarked'> | undefined,
   by: MarkedBy | null,
 ): ThinIceWarning | null {
   return reading ?? (around?.thinIceMarked && by !== null ? { markedBy: by } : null);

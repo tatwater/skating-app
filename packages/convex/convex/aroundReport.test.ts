@@ -413,6 +413,11 @@ describe('who may read it', () => {
     expect(await around(reader, reportId)).toEqual(nothing);
   });
 
+  test('an id that isn’t one is answered with nothing, not refused: the page asks before it knows', async () => {
+    const { reader } = await world();
+    expect(await around(reader, 'nonsense')).toMatchObject({ also: [], onLake: [] });
+  });
+
   test('somebody its author has a block with still gets every hazard (D3)', async () => {
     const { lake, author, reader } = await world();
     const loose = await draw(author, lake, { seenAt: OFF_ICE });
