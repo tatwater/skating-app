@@ -2754,6 +2754,52 @@ of someone's writing against an answer carried from the lake before.
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
+### 8.40 A report and its lake (2027-01-01)
+
+From reading reports in a browser as somebody deciding where to skate. Web, the phone app, core and the server; one
+optional field (`reports.hazardIdsLeftOut`), nothing to run. Decisions: D655 to D661.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard its author marked from the lake's page, and not in the report** | the report said nothing of it | under *Also marked by*, with the thin ice warning if it's thin ice |
+| **A hazard two people marked** | named neither beyond its page | *Noreen marked it too* |
+| **Everybody else's hazards on the lake** | not said | *4 more known hazards on Lake Morey*, which leads there; with none, nothing |
+| **Somebody went through the ice there this week** | on the lake's page alone | on every report of the lake, naming nobody |
+| **From a report to its lake** | no way | its name, and *More reports · Weather · Getting there* |
+| **A card of a report with an open lead** | looked like one with nothing marked | names the worst two and counts the rest, in every list |
+| **"1.5″ (measured), held"** | read as ice that holds people | *held Noreen on Dec 23* |
+| ***Conflicting reports*** | said nothing when pressed, and wasn't on a card | says what conflicts, and is |
+| ***Candled ice*** | a word | a press says what it is |
+| ***Still open*** | read as open to people | *Open water* |
+| **A draft opened again** | unticked every hazard marked since it was saved | keeps what was unticked, and nothing else |
+
+**What the build found.**
+- **A hazard drawn wide carries the shore it covers**: 160 KB for one 5 km across on a shore of 8,000 points, where an ordinary one is
+  half a KB. Forty of those and a page of cards was past the 16 MiB a read may take, so counting hazards wasn't a limit. A read
+  now stops by what it has weighed, and says what it didn't get to (D655).
+- **Time runs out before weight does.** At 4 MiB of hazards a page of cards was mostly stopped at 1 s; the limit is 2 MiB, and 4 for
+  the open report.
+
+**Proved on a throwaway local backend** (localhost only, on a busy machine), against limits of 16 MiB and 4,096 index ranges read and
+1 s of the function's own time:
+
+| | read | index ranges | function time |
+| --- | --- | --- | --- |
+| twenty cards, no hazards | 0.02 MB | 319 | 230 to 330 ms |
+| twenty cards, their author's forty hazards at 160 KB each | 2.27 MB | 302 | 474 to 944 ms |
+| what's around a report, on a lake with over 300 ordinary hazards | 0.17 MB | | 80 to 190 ms |
+| what's around a report, on a lake with as many of the widest | 4.34 MB | 92 | 410 to 800 ms |
+
+The first calls after new code was loaded were sometimes stopped at 1 s, and went through on another try. Each report on a
+card adds two index ranges, so a page of Latest reaches the ceiling in §8.39 about a tenth sooner.
+
+**What it left**, on [the running list](./B04-skater-contributions.md#the-running-list): the phone app's links to the lake, and
+the group email's warning.
+
+**With the founder:** the questions are in the pull request.
+
+**Not tried:** any of it in a signed-in app or on a phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
