@@ -159,6 +159,23 @@ describe('a report’s hazards', () => {
     expect(await listed(reader, reportId)).toEqual([]);
   });
 
+  test('are told to staff on a hidden report too, and to nobody else that way', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = (await post(author, lake, {
+      ...PLAIN,
+      hazards: [pinArgs({ description: 'Soft by the inlet' })],
+    })) as Id<'reports'>;
+    await t.run((ctx) => ctx.db.patch(reportId, { moderationStatus: 'hidden' }));
+    const asStaff = (who: Person) => who.as.query(api.hazards.listForReportAsStaff, { reportId });
+    await expect(asStaff(reader)).rejects.toThrow();
+    await expect(asStaff(author)).rejects.toThrow();
+    await expect(t.query(api.hazards.listForReportAsStaff, { reportId })).rejects.toThrow();
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    expect(await asStaff(reader)).toMatchObject([
+      { type: 'thin_ice', words: 'Soft by the inlet', retired: false },
+    ]);
+  });
+
   test('leave out one taken down, and still say one that was cleared or has aged off', async () => {
     const { t, lake, author, reader } = await world();
     const reportId = await post(author, lake, {

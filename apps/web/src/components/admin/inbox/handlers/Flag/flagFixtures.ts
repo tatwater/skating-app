@@ -13,6 +13,7 @@ import type {
   PersonLockupData,
   ReportSubjectData,
 } from './flagTypes';
+import type { MarkedHazard } from './ReportHazards';
 
 /**
  * Boards 2.1 (Safety · Unsafe report, its drawer) and 2.6 (Content flags · Access alert), as data,
@@ -197,6 +198,28 @@ export const SAFETY_ITEM: FlagItem = {
   flags: [SARAH_FLAG],
   author: ROB_AUTHOR,
 };
+
+/** {@link SAFETY_ITEM} as posted under a title. */
+export const TITLED_ITEM: FlagItem = {
+  ...SAFETY_ITEM,
+  target: {
+    ...(SAFETY_ITEM.target as Extract<FlagItem['target'], { targetType: 'report'; exists: true }>),
+    postTitle: 'North end before the wind picked up',
+  },
+};
+
+/** What that report marked: one with words, and one the map no longer shows. */
+export const MARKED_HAZARDS: readonly MarkedHazard[] = [
+  {
+    id: id<'hazards'>('h_island'),
+    type: 'open_water',
+    placeLine: 'South end, past the island',
+    words: 'Open from the point to the island.',
+    retired: false,
+    expired: false,
+  },
+  { id: id<'hazards'>('h_ridge'), type: 'pressure_ridge', retired: true, expired: false },
+];
 
 export const WEATHER: ClaimWeatherData = {
   dayMs: Date.UTC(2026, 9, 9),

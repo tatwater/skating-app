@@ -19,6 +19,7 @@ import {
   ERASED_COMMENT_ITEM,
   GONE_ITEM,
   HAZARD_AUTO_ITEM,
+  MARKED_HAZARDS,
   OWN_FILING_ELSEWHERE_ITEM,
   OWN_ITEM,
   PERSON_ITEM,
@@ -29,6 +30,7 @@ import {
   SAFETY_ITEM,
   SAFETY_MANY,
   SAFETY_WITH_CLOSED,
+  TITLED_ITEM,
   UNPINNED_ALERT_ITEM,
   UNREADABLE_ITEM,
   UNVOTED_HAZARD_ITEM,
@@ -75,6 +77,42 @@ const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')
 const sheet = () => document.querySelector<HTMLElement>('[data-slot="around-sheet"]');
 
 const SAFETY_ARGS = { item: SAFETY_ITEM, weather: WEATHER, around: AROUND };
+
+/** A complaint about a report: its title, the hazards it marked, and the way to it in the app. */
+export const TitleHazardsAndLink: Story = {
+  args: { ...SAFETY_ARGS, item: TITLED_ITEM, hazards: MARKED_HAZARDS },
+  render: (args) => (
+    <div style={{ width: 360 }}>
+      <FlagBoard {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'post-title')).toHaveTextContent(
+      'North end before the wind picked up',
+    );
+    await expect(slots(canvasElement, 'report-hazard').map((h) => h.textContent)).toEqual([
+      'Open water / lead · South end, past the islandOpen from the point to the island.',
+      'Pressure ridge · Off the map now',
+    ]);
+    const link = within(slot(canvasElement, 'flag-subject')).getByRole('link', {
+      name: /Open in the app/,
+    });
+    await expect(link).toHaveAttribute('href', '/report/r_black_ice');
+    await expect(link).toHaveAttribute('target', '_blank');
+    const pane = slot(canvasElement, 'flag-subject');
+    await expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
+  },
+};
+
+/** One that marked none says so. */
+export const NoHazards: Story = {
+  args: { ...SAFETY_ARGS, hazards: [] },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'report-hazards')).toHaveTextContent(
+      'No hazards from it on the map',
+    );
+  },
+};
 
 /**
  * Board 2.1 at 360 px: the Stefan estimate's *How it is calculated* link stays inside its cell (it
@@ -499,11 +537,15 @@ export const KeyboardUnpin: Story = {
 
 /** A content flag on a Post: its reports as 2.1's blocks; two reasons, each over its flag. */
 export const PostFlag: Story = {
-  args: { item: POST_ITEM },
+  args: { item: POST_ITEM, hazards: MARKED_HAZARDS },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'flag-head')).toHaveTextContent('Flag on a Post');
     await expect(slot(canvasElement, 'flag-head-sub')).toHaveTextContent('Spam · Harassment ·');
     await expect(slots(canvasElement, 'post-report')).toHaveLength(2);
+    await expect(slots(canvasElement, 'report-hazards')).toHaveLength(2);
+    await expect(
+      within(canvasElement).getAllByRole('link', { name: /Open in the app/ }),
+    ).toHaveLength(2);
     await expect(slots(canvasElement, 'flag-reason').map((r) => r.textContent)).toEqual([
       'Spam',
       'Harassment',
@@ -626,6 +668,8 @@ export const DownWithNoNotes: Story = {
   args: { ...SAFETY_ARGS, item: DOWN_NO_NOTES_ITEM },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByText('No notes on this report')).toBeVisible();
+    // Its page in the app shows nothing of it while it's down.
+    await expect(within(canvasElement).queryByRole('link', { name: /Open in the app/ })).toBeNull();
     await expect(canvasElement.querySelector('[data-slot="words-hidden"]')).toBeNull();
   },
 };

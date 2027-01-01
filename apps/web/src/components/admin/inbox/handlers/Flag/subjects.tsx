@@ -92,6 +92,12 @@ export type ReportSubjectProps = {
   /** *Try again* for a failed weather or *Around it* read. */
   retry?: Retry;
   map?: ReactNode;
+  /** The title it was posted under. */
+  postTitle?: string | undefined;
+  /** Skaters can open it, so staff can too: its page shows nothing of one that is down or withdrawn. */
+  open?: boolean;
+  /** The hazards it marked. */
+  hazards?: ReactNode;
   /** *What happened*, for a report that someone went through (D503); empty for any other. */
   accident?: ReactNode;
   timeZone?: string;
@@ -110,12 +116,22 @@ export function ReportSubject({
   onCompare,
   retry,
   map,
+  postTitle,
+  open = false,
+  hazards,
   accident,
   timeZone,
 }: ReportSubjectProps) {
   return (
     <SubjectRow map={map} data-subject="report">
-      <ReportCore report={report} safety={safety} timeZone={timeZone} />
+      <ReportCore
+        report={report}
+        safety={safety}
+        timeZone={timeZone}
+        postTitle={postTitle}
+        open={open}
+      />
+      {hazards}
       {accident}
       {weather !== undefined && <ClaimWeather weather={weather} {...retry} />}
       {around !== undefined && (
@@ -135,11 +151,16 @@ export function ReportCore({
   report,
   safety,
   timeZone,
+  postTitle,
+  open = false,
   compact = false,
 }: {
   report: ReportSubjectData;
   safety: boolean;
   timeZone?: string | undefined;
+  postTitle?: string | undefined;
+  /** {@link ReportSubjectProps.open} */
+  open?: boolean;
   /** A Post's member: the body's name stays in the kicker, not as a title. */
   compact?: boolean;
 }) {
@@ -155,6 +176,11 @@ export function ReportCore({
       ) : (
         <SubjectTitle kicker={reportKicker(report, timeZone)} title={report.body.name} />
       )}
+      {postTitle !== undefined && (
+        <SubjectText data-slot="post-title" className="font-medium break-words text-fg">
+          {postTitle}
+        </SubjectText>
+      )}
       {report.notes !== null && report.notes.trim() !== '' ? (
         <SubjectText>{report.notes}</SubjectText>
       ) : report.wordsHeld ? (
@@ -163,7 +189,26 @@ export function ReportCore({
         <SubjectText className="text-fg3">{W.noNotes}</SubjectText>
       )}
       <ClaimChips chips={claimChips(report.claims, safety)} />
+      {open && <OpenInApp reportId={report.reportId} className="self-start" />}
     </>
+  );
+}
+
+/** The report's own page in the skating app, in a tab of its own. */
+function OpenInApp({ reportId, className }: { reportId: string; className?: string }) {
+  return (
+    <Button
+      variant="link"
+      size="xs"
+      external
+      nativeButton={false}
+      // Base UI would call it a button, and it goes somewhere.
+      role="link"
+      className={className}
+      render={<a href={`/report/${reportId}`} target="_blank" rel="noopener noreferrer" />}
+    >
+      {W.openInApp}
+    </Button>
   );
 }
 
@@ -174,10 +219,16 @@ export function PostSubject({
   post,
   safety,
   wordsHeld = false,
+  withdrawn = false,
+  hazardsOf,
   accidentOf,
   timeZone,
 }: {
   post: PostSubjectData;
+  /** Its author withdrew it, and its reports with it. */
+  withdrawn?: boolean;
+  /** The hazards each of its reports marked. */
+  hazardsOf?: (reportId: string) => ReactNode;
   /** *What happened*, for each of its reports (D503). */
   accidentOf?: (reportId: string) => ReactNode;
   safety: boolean;
@@ -201,7 +252,14 @@ export function PostSubject({
             data-slot="post-report"
             className="flex flex-col gap-(--space-2) border-0 border-s-(length:--stroke-hair) border-solid border-line ps-(--space-3)"
           >
-            <ReportCore report={r} safety={safety} timeZone={timeZone} compact />
+            <ReportCore
+              report={r}
+              safety={safety}
+              timeZone={timeZone}
+              open={!withdrawn && r.moderationStatus === 'visible'}
+              compact
+            />
+            {hazardsOf?.(r.reportId)}
             {accidentOf?.(r.reportId)}
           </li>
         ))}
@@ -573,17 +631,7 @@ export function ContradictedReports({
                 .filter((x): x is string => x !== null)
                 .join(' · ')}
             </span>
-            <Button
-              variant="link"
-              size="xs"
-              external
-              nativeButton={false}
-              render={
-                <a href={`/report/${r.reportId}`} target="_blank" rel="noopener noreferrer" />
-              }
-            >
-              {W.openInApp}
-            </Button>
+            <OpenInApp reportId={r.reportId} />
           </li>
         ))}
       </ol>

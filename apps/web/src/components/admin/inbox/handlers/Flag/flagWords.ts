@@ -78,6 +78,11 @@ export const FLAG_WORDS = {
   postReports: (n: number) => (n === 1 ? '1 report in this Post' : `${n} reports in this Post`),
   untitledPost: 'Untitled Post',
   noNotes: 'No notes on this report',
+  /** What the report put on the map, as its readers see it there now. */
+  hazards: 'Hazards it marked',
+  hazardsNone: 'No hazards from it on the map',
+  hazardOff: 'Off the map now',
+  hazardsFailed: 'Couldn’t load the hazards it marked.',
   wordsHidden: 'Its words are shown only to staff who can read hidden content',
   withdrawn: (day: string) => `Withdrawn on ${day}`,
   /** Which withdrawal it was (the view's `withdrawal`): the author's delete, or the 30-day erasure. */

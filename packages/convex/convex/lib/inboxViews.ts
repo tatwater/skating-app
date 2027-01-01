@@ -766,7 +766,12 @@ async function flagTargetView(
           view: { targetType, targetId, exists: false },
           facts: { targetType, targetStatus: null },
         };
-      return { view: { ...base, targetType, report }, facts };
+      const post = await r.get<'posts'>('post', (doc as Doc<'reports'>).postId);
+      const postTitle = post && r.text(post, post.title);
+      return {
+        view: { ...base, targetType, report, ...(postTitle ? { postTitle } : {}) },
+        facts,
+      };
     }
     case 'post': {
       const post = doc as Doc<'posts'>;

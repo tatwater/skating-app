@@ -409,7 +409,12 @@ export type FlagTargetView =
        */
       withdrawal: 'deleted' | 'erased' | null;
     } & (
-      | { targetType: 'report'; report: ReportSubjectView }
+      | {
+          targetType: 'report';
+          report: ReportSubjectView;
+          /** The title it was posted under; absent when it has none, or its words are held back. */
+          postTitle?: string;
+        }
       | {
           targetType: 'post';
           post: {

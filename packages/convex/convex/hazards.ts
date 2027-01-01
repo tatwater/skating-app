@@ -1337,20 +1337,37 @@ export const listForReport = query({
     if (await signedOut(ctx)) return [];
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
-    if (report === null) return [];
-    const pins = new Map<Id<'hazards'>, Doc<'hazards'>>();
-    const mine = await ctx.db
-      .query('hazards')
-      .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
-      .take(PINS_READ);
-    for (const pin of mine) pins.set(pin._id, pin);
-    for (const id of report.hazardIdsCreated.slice(0, PINS_READ)) {
-      const pin = pins.has(id) ? null : await ctx.db.get(id);
-      if (pin !== null) pins.set(pin._id, pin);
-    }
-    return reportHazards(ctx, [...pins.values()], (await getCurrentProfile(ctx))?._id, report._id);
+    return report === null ? [] : hazardsFiledBy(ctx, report);
   },
 });
+
+/**
+ * The same list for staff deciding a complaint about the report, on one hidden or removed too: its hazards
+ * are their own rows and stay on the map when it goes (D687).
+ */
+export const listForReportAsStaff = query({
+  args: { reportId: v.id('reports') },
+  handler: async (ctx, { reportId }): Promise<ReportHazard[]> => {
+    await requireCapability(ctx, 'content.read');
+    const report = await ctx.db.get(reportId);
+    return report === null ? [] : hazardsFiledBy(ctx, report);
+  },
+});
+
+/** Every hazard `report` filed or had attached, as a reader sees them now. Who may ask is the caller's. */
+async function hazardsFiledBy(ctx: QueryCtx, report: Doc<'reports'>): Promise<ReportHazard[]> {
+  const pins = new Map<Id<'hazards'>, Doc<'hazards'>>();
+  const mine = await ctx.db
+    .query('hazards')
+    .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
+    .take(PINS_READ);
+  for (const pin of mine) pins.set(pin._id, pin);
+  for (const id of report.hazardIdsCreated.slice(0, PINS_READ)) {
+    const pin = pins.has(id) ? null : await ctx.db.get(id);
+    if (pin !== null) pins.set(pin._id, pin);
+  }
+  return reportHazards(ctx, [...pins.values()], (await getCurrentProfile(ctx))?._id, report._id);
+}
 
 /**
  * What the caller put on the map among `hazardIds`: the hazards of a report still being written. The ids
