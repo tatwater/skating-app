@@ -3280,13 +3280,21 @@ is one again, though something sent during the gap is slow to be answered.
 | **Closing a report's edit while it's being sent** | "Your changes will be gone. The report stays as it was", and then it was sent | "Close before it's saved?", and that Gli will still try to send the changes, and say how it went |
 | **That edit, waiting** | a spinner, in the form and nowhere else | says so in the form and on the report's page; a reload and *Sign out* ask first |
 | **A hazard moved or redrawn with no signal** | a spinner | says so in the form and on the hazard's page |
+| **That edit's form, opened again while it waits** (the browser's Forward) | started from the words before it; saved, it put them back | waits, and opens on what was saved |
 | **An edit opened with no signal** | "Opening the report", for ever | says it opens once they're back online |
 | **The page crashed with something waiting** | it went out as nobody, and was refused | it goes out as the person who sent it |
+| **The page crashed with an edit being saved** | its form came back ready to save again | its form comes back still saving |
 | **"You're still signed in"** | stayed up after the sign-out had landed after all, or the signal was back | goes |
-| **The page after a sign-out cut short** | their own home, or a visitor's, until Clerk answered | a plain hold |
+| **The page after a sign-out cut short** | their own home, or a visitor's, until Clerk answered | a plain hold, and after ten seconds "Checking whether you're signed out", with *Reload the page* |
 | ***Sign out* on the way in, and on "We couldn't sign you in"** | lost what was waiting without a word | asks first |
 | **A browser that's wrong about having no network** | the page waited after a sign-out, and *Reload* did nothing | it loads |
 | **An answer on a hazard, waiting** | didn't say which | "You answered “Still here”." |
+
+**A crash's *Try again* gets a connection of its own.** Going on with the one before was built first. But once Convex's server has
+turned a sign-in down, Convex's client stops until it's given another, and a new start of the sign-in doesn't count as one: a page that
+crashed in that gap never connected again, 60 times in 60. So the one before goes on by itself, with the sign-in it had, and sends
+what's in it; the new one is the page's. It stays until the page goes, as an edit's save can have more to send.
+`waitingWrites.test.tsx` runs forty seeded orders of crashes, lost lines and Clerk out of reach.
 
 On the page after a sign-out the server's word comes first, read off the request, and can be a moment old. So what's said of the
 sign-out waits for Clerk's own.
@@ -3297,6 +3305,10 @@ sign-out waits for Clerk's own.
 - An edit with new photos sends them one at a time: a signal that goes again in the middle fails it, and a toast says it wasn't
   saved. With its form closed by then, the changes are gone.
 - *Reload* on the crash screen loses what's waiting without asking.
+- The same report edited in two places, or again after a crash: the last edit to arrive is the one that stands.
+- A photo's upload has no time limit of its own, so an edit can wait on one for as long as the line hangs.
+- *Sign out* in the old shell's header gives no warning of what's waiting.
+- "You're still signed in" comes up over the page's own line about what's waiting, until it goes.
 - A session ended elsewhere takes what's waiting with it, and nobody's asked: there's nobody left to send it as. A new report's
   draft stays on the device for its author, as before. An edit, and a half-written comment, were in the page's memory and go,
   as before.
@@ -3311,7 +3323,9 @@ sign-out waits for Clerk's own.
 - One press on a report in Latest did nothing, two seconds after another was closed with no signal. Seen once.
 
 **Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
-a rating, a comment and a flag each landed once, as the person who sent them. **Not tried:** on a real phone.
+a rating, a comment and a flag each landed once, as the person who sent them. Then, for the second look: an edit, one closed while it
+waited, one with a photo and a hazard's move, each landed once. **Not tried:** on a real phone; a line or an area redrawn with
+no signal, outside the tests.
 
 ### 8.51 Report sheet leftovers (2027-01-01)
 

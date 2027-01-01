@@ -17733,15 +17733,17 @@ open report covered the one notice that said why.
   open, and that they're lost with the tab; the hazard's just closes. It doesn't promise that they'll arrive: new photos go one at
   a time, and a signal that drops again can fail them. The report's or the hazard's own page then says that they haven't been saved yet, and a second edit waits for the first. A
   toast says how it ended, and nothing they've opened since is touched.
-- **Neither is a crash a sign-out.** The page's one connection, with what's waiting in it, outlasts the crash and its *Try
-  again*.
+  Opened again before then, by the browser's Forward say, the edit's form waits for the first to end: it would start from the
+  words before it, and saving those would put them back.
+- **Neither is a crash a sign-out.** The page's connection, with what's waiting in it and the sign-in it had, outlasts the crash.
+  *Try again* opens another beside it, and a leaving closes them all.
 - **The browser can be wrong about having no network**, so a page waiting to load after somebody has left asks the site itself.
 - **One no from Clerk isn't enough** to take somebody who's listed as signed in off the page: it's asked again, and a second one is.
 - **Refused when it arrives** (the thing deleted, the person blocked, a daily limit), a toast says so.
 - **The flag form says when it can't check** whether they've flagged this already, and can still be sent. A blank one says
   that they haven't.
-- **A flag or a delete on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
-  switched off meanwhile, as it was.
+- **A flag, a delete, a report's edit or a hazard's move on its way has *Close*, not *Cancel*.** It can't be called back, and still
+  goes. A reply's or a comment's edit's *Cancel* stays switched off meanwhile, as it was.
 
 ---
 
