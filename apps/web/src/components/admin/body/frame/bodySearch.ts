@@ -11,7 +11,7 @@ import {
  * keep — which tab is open, which item is lit, and where ⇧⏎ (and the place control) go back to.
  *
  * Validated, never trusted:
- * - **`tab`** — one of the nine; Shape is the default and is written as no param, so
+ * - **`tab`** — one of the ten; Shape is the default and is written as no param, so
  *   `/admin/body/<id>` is Shape. An unknown tab reads as Shape.
  * - **`lit`** — the addressable highlight (`?lit=ask:<id>`, `bay:<id>`, `landmark:<id>`): a kind,
  *   a colon, an id. Anything else is dropped rather than drawn.
@@ -41,6 +41,7 @@ export const BODY_TABS = [
   'hazards',
   'standing',
   'links',
+  'cams',
 ] as const;
 export type BodyTabKey = (typeof BODY_TABS)[number];
 
