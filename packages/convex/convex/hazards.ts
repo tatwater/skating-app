@@ -1451,13 +1451,16 @@ const NOTHING_AROUND: AroundReport = { also: [], thinIceMarked: false, markedToo
 
 /**
  * What each person is called where a report's page names whose hazard it is, for this reader: `null` across a
- * block either way (D32), and for an account that's gone or going. Nobody is read twice.
+ * block either way (D32), except to staff, as the hazard's own page has it (D37); and for an account that's
+ * gone or going. Nobody is read twice.
  */
 export async function hazardReporterNames(
   ctx: QueryCtx,
-  viewerId: Id<'profiles'> | undefined,
+  viewer: Doc<'profiles'> | null,
 ): Promise<(id: Id<'profiles'>) => Promise<string | null>> {
-  const blocked = await loadBlockedAuthorIds(ctx, viewerId ?? '');
+  const blocked = hasCapability(viewer, 'content.read')
+    ? new Set<string>()
+    : await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
   const names = new Map<Id<'profiles'>, string | null>();
   return async (id) => {
     let name = names.get(id);
@@ -1476,10 +1479,10 @@ async function markedTooOf(
   ctx: QueryCtx,
   hazards: readonly Doc<'hazards'>[],
   authorId: Id<'profiles'>,
-  viewerId: Id<'profiles'> | undefined,
+  viewer: Doc<'profiles'> | null,
   budget: MarksBudget,
 ): Promise<MarkedToo[]> {
-  const nameOf = await hazardReporterNames(ctx, viewerId);
+  const nameOf = await hazardReporterNames(ctx, viewer);
   const out: MarkedToo[] = [];
   for (const live of hazards) {
     // Names are the one thing here a reader can do without: the hazard is listed all the same.
@@ -1493,7 +1496,7 @@ async function markedTooOf(
     if (people.size === 0) continue;
     const row: MarkedToo = { hazardId: live._id, names: [], others: 0 };
     for (const id of people) {
-      if (id === viewerId) row.you = true;
+      if (id === viewer?._id) row.you = true;
       else {
         const name = await nameOf(id);
         if (name === null) row.others++;
@@ -1520,7 +1523,7 @@ export const aroundReport = query({
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return NOTHING_AROUND;
     const now = Date.now();
-    const viewerId = (await getCurrentProfile(ctx))?._id;
+    const viewer = await getCurrentProfile(ctx);
     const lake = await resolveSurvivor(ctx, report.waterBodyId);
     const cache = oneReportCache(AROUND_BYTES);
     cache.lakes.set(report.waterBodyId, lake);
@@ -1528,14 +1531,14 @@ export const aroundReport = query({
     const also = await reportHazards(
       ctx,
       marks.also.map(({ pin }) => pin),
-      viewerId,
+      viewer?._id,
     );
     const listed = new Map([...marks.filed, ...marks.also].map(({ live }) => [live._id, live]));
     const markedToo = await markedTooOf(
       ctx,
       [...listed.values()],
       report.authorId,
-      viewerId,
+      viewer,
       cache.budget,
     );
     const onLake =

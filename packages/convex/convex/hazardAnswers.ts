@@ -118,7 +118,7 @@ export const inReport = query({
       if (reporter === report.authorId) return undefined;
       if (reporter === viewerId) return { own: true };
       // Most reports answered nothing, and need nobody's blocks.
-      nameOf ??= await hazardReporterNames(ctx, viewerId);
+      nameOf ??= await hazardReporterNames(ctx, viewer);
       return { name: await nameOf(reporter) };
     };
     const add = async (
