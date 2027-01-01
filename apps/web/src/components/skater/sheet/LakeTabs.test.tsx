@@ -1,7 +1,7 @@
 import { emptySheet, type SheetReport, sheetReducer } from '@skating/core';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LakeTabs, openOf, topWords } from './LakeTabs';
+import { AllLakes, LakeTabs, openOf, topWords } from './LakeTabs';
 
 const NOW = new Date(2027, 0, 20, 12, 0).getTime();
 const at = (day: number, hour: number) => new Date(2027, 0, day, hour, 0).getTime();
@@ -60,6 +60,37 @@ describe('what a tab says of its time', () => {
   it('no start that can’t stand beside its end', () => {
     expect(row([report('a', at(20, 9), at(20, 11))])[0]).toMatch(/Mascoma Lake9:00 AM/);
   });
+});
+
+it('all lakes says the day of one that has no time yet', async () => {
+  const untimed = (id: string, day?: number): SheetReport =>
+    ({
+      id,
+      bodyName: id,
+      photos: [],
+      sheet: sheetReducer(emptySheet(NOW, 'b1'), {
+        type: 'pickEndDay',
+        ...(day ? { ms: day } : {}),
+      }),
+    }) as unknown as SheetReport;
+  render(
+    <AllLakes
+      phone={false}
+      words="3 reports"
+      limit={null}
+      ordered={[untimed('Carried', at(20, 12)), untimed('Before', at(18, 12)), untimed('Blank')]}
+      activeId="Carried"
+      refusals={[]}
+      standing={[]}
+      inert={false}
+      onSelect={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'All lakes' }));
+  const said = (await screen.findAllByRole('menuitem')).map((r) => r.textContent);
+  expect(said[0]).toContain('Today · no time yet');
+  expect(said[1]).toContain('Mon · no time yet');
+  expect(said[2]).toContain('No time yet');
 });
 
 describe('the words at the head', () => {

@@ -116,10 +116,18 @@ export function PhoneInstrumentStrip({
   );
 }
 
-/** "Today · 9:30–11:30 AM", "Yesterday · 4:10 PM", or the line that says it isn't set yet. */
+/**
+ * "Today · 9:30–11:30 AM", "Yesterday · 4:10 PM", "Today · time not set yet" with the day alone, or the line
+ * that says none of it is set yet.
+ */
 export function whenLine(report: SheetReport, timeZone: string, now: number): string {
   const end = reportEndMs(report);
-  if (end === undefined) return 'When: not set yet';
+  if (end === undefined) {
+    const { endDayMs } = report.sheet;
+    return endDayMs === undefined
+      ? 'When: not set yet'
+      : `${dayLabel(endDayMs, now, timeZone)} · time not set yet`;
+  }
   const start = sheetSkateStart(report.sheet);
   const clock = (ms: number) =>
     new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);

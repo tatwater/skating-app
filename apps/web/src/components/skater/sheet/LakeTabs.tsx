@@ -419,6 +419,10 @@ export const LimitNote = ({ note }: { note: NonNullable<ReturnType<typeof limitN
   <TwoLines slot="limit-note" lines={note} />
 );
 
+/** What *All lakes* says where there's no time yet: the day all the same, when they've given one. */
+const noTimeYet = ({ sheet: { endDayMs } }: SheetReport, now: number): string =>
+  endDayMs === undefined ? 'No time yet' : `${cornerDay(endDayMs, now)} · no time yet`;
+
 /**
  * *All lakes*: every lake in the post, in the tabs' order, with when it's about and what it still needs.
  * On a desk it's at the end of the row. On a phone it's the count at the head of the sheet that opens
@@ -505,7 +509,7 @@ export function AllLakes({
                     {name}
                   </span>
                   <span className="font-(family-name:--family-mono) text-mono-sm leading-snug font-regular text-fg2">
-                    {said === null ? 'No time yet' : `${said.day} · ${said.hours}`}
+                    {said !== null ? `${said.day} · ${said.hours}` : noTimeYet(report, now)}
                   </span>
                 </span>
                 {short > 0 ? (
