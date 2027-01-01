@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { useChromeStore } from '@/stores/chromeStore';
 import { DOUBLE_PRESS_MS } from '../../kit/double-press';
@@ -174,10 +174,19 @@ export const DoubleTap: Story = {
     for (const gap of [50, 150, 300]) {
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(body.queryByRole('button', { name: 'Post a bounty' })).toBeNull());
-      await finger([there]);
-      await wait(gap);
-      await finger([there]);
-      await wait(100);
+      // The page's clock moves by the gap and no more: a busy machine can take longer over two taps than
+      // the whole half second, and the second would be late.
+      const at = performance.now();
+      const clock = spyOn(performance, 'now').mockReturnValue(at);
+      try {
+        await finger([there]);
+        await wait(gap);
+        clock.mockReturnValue(at + gap);
+        await finger([there]);
+        await wait(100);
+      } finally {
+        clock.mockRestore();
+      }
       await expect(bounty()).toBeInTheDocument();
       await expect(pressed).not.toHaveBeenCalled();
     }
@@ -503,7 +512,12 @@ export const TurnAReport: Story = {
         ),
       );
     };
+    // More than once: what loses the focus on the way back does it about every other time.
     for (const [width, height] of [
+      [844, 390],
+      [390, 844],
+      [844, 390],
+      [390, 844],
       [844, 390],
       [390, 844],
     ] as const) {

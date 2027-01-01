@@ -10,12 +10,13 @@ import {
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
+import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { toast } from '../../kit/toast';
 
 /**
@@ -24,7 +25,8 @@ import { toast } from '../../kit/toast';
  * would be a pillory. These are a person's opinion of a report, never a reading of the ice.
  *
  * Props only. `canRate` is false for the author, the signed-out and a leaving account; the counts
- * still show. `compact` drops the words (a bounty's candidate rows).
+ * still show. `compact` drops the words (a bounty's candidate rows). Each is a toggle: pressed while it's
+ * yours, and a press then takes it back (D665).
  */
 export interface RatingsRowViewProps {
   helpful: number;
@@ -50,6 +52,8 @@ export function RatingsRowView({
   onRate,
 }: RatingsRowViewProps) {
   const inert = !canRate || pending || loading;
+  // Held while a press is on its way, the button keeps focus, so what it became is read out.
+  const held = { disabled: inert, focusableWhenDisabled: pending };
   return (
     <div data-slot="ratings-row" className="flex items-center gap-(--space-2)">
       <Button
@@ -57,7 +61,7 @@ export function RatingsRowView({
         data-attr="rate-helpful"
         aria-pressed={mine === 'helpful'}
         aria-label={`Helpful, ${helpful}`}
-        disabled={inert}
+        {...held}
         className={cn(mine === 'helpful' && 'text-fg inset-ring-fg')}
         onClick={() => onRate('helpful')}
       >
@@ -73,7 +77,7 @@ export function RatingsRowView({
           data-attr="rate-unhelpful"
           aria-pressed={mine === 'unhelpful'}
           aria-label="Not helpful"
-          disabled={inert}
+          {...held}
           className={cn(mine === 'unhelpful' && 'text-fg inset-ring-fg')}
           onClick={() => onRate('unhelpful')}
         >
@@ -96,8 +100,17 @@ export function writeError(err: unknown, fallback: string): string {
 }
 
 /**
- * The live thumbs: `ratings.summaryForTarget` for the counts, `ratings.rate` to cast. With a
- * `bountyId`, a helpful thumb from the bounty's requester also fulfills it (D47 decisions 10–11).
+ * A second press on the same one this soon is the other half of a double tap, and not somebody changing
+ * their mind. Counted from when the first one landed: on a slow connection nothing has happened until then,
+ * and somebody pressing again wants it more, not less.
+ */
+export const DOUBLE_TAP_MS = DOUBLE_PRESS_MS;
+
+/**
+ * The live thumbs: `ratings.summaryForTarget` for the counts, `ratings.rate` to cast, `ratings.takeBack`
+ * for a press on the one that's already yours. With a `bountyId`, a helpful thumb from the bounty's
+ * requester also fulfills it (D47 decisions 10–11), one they gave before seeing the bounty included: there
+ * a press on *Helpful* always casts.
  */
 export function RatingsRow({
   targetType,
@@ -116,6 +129,8 @@ export function RatingsRow({
 }) {
   const summary = useQuery(api.ratings.summaryForTarget, { targetType, targetId });
   const rate = useMutation(api.ratings.rate);
+  const takeBack = useMutation(api.ratings.takeBack);
+  const pressed = useRef<{ verdict: string; at: number } | null>(null);
   const [pending, setPending] = useState(false);
   // The server doesn't take a thumbs-down on somebody you blocked, so it isn't offered (D647). One
   // from before the block still shows as yours.
@@ -123,15 +138,26 @@ export function RatingsRow({
     withUnhelpful !== false && (summary?.blockedByYou !== true || summary.mine === 'unhelpful');
 
   const onRate = async (verdict: 'helpful' | 'unhelpful') => {
+    const at = performance.now();
+    const last = pressed.current;
+    pressed.current = { verdict, at };
+    if (last?.verdict === verdict && at - last.at < DOUBLE_TAP_MS) return;
     setPending(true);
     try {
-      await rate({
-        targetType,
-        targetId,
-        verdict,
-        ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
-      });
+      if (summary?.mine === verdict && !(verdict === 'helpful' && bountyId !== undefined)) {
+        await takeBack({ targetType, targetId, verdict });
+      } else {
+        await rate({
+          targetType,
+          targetId,
+          verdict,
+          ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
+        });
+      }
+      pressed.current = { verdict, at: performance.now() };
     } catch (err) {
+      // Nothing landed, so the next press is another try, however soon.
+      pressed.current = null;
       // A toast, never words in the foot: there they'd push the buttons off a narrow card.
       if (!toastServerRefusal(err)) {
         toast({ title: 'Not saved. Check your connection and try again.', tone: 'bad' });

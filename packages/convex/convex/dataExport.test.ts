@@ -166,6 +166,34 @@ describe('collect — what a bundle carries', () => {
     expect(data.profile.homeCoord).toEqual({ lat: 44.5, lng: -73.2 });
   });
 
+  test('a rating of theirs travels without the automatic flag it was counted on (D665)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    await t.run(async (ctx) => {
+      const countedFlagId = await ctx.db.insert('contentFlags', {
+        flaggerId: user.id,
+        targetType: 'report',
+        targetId: 'r1',
+        reason: 'auto_low_quality',
+        status: 'open',
+        origin: 'auto',
+        createdAt: T0,
+      });
+      await ctx.db.insert('reportRatings', {
+        targetType: 'report',
+        targetId: 'r1',
+        raterId: user.id,
+        verdict: 'unhelpful',
+        countedFlagId,
+        createdAt: T0,
+      });
+    });
+    const { reportRatings } = await t.query(internal.dataExport.collect, { userId: user.id });
+    expect(reportRatings).toHaveLength(1);
+    expect(reportRatings[0]).toMatchObject({ targetId: 'r1', verdict: 'unhelpful' });
+    expect(reportRatings[0]).not.toHaveProperty('countedFlagId');
+  });
+
   /**
    * The gaps B07-4 closed: every table that holds this person's own record now reaches the bundle,
    * each without what isn't theirs to carry — a push token (a live capability), a share's reply

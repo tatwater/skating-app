@@ -11,7 +11,7 @@ import { SkaterFrame } from '../SkaterFrame';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { CancelBounty } from './BountyPanel';
 import { DeleteComment } from './CommentThread';
-import { FlagDialogView } from './FlagDialog';
+import { FlagDialogView } from './FlagDialogView';
 import { CardHead, InsetCard, PanelColumn } from './InsetCard';
 import { OwnActions } from './OwnActions';
 import { PanelDrawer } from './PanelDrawer';

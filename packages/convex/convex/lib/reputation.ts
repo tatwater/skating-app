@@ -87,9 +87,9 @@ export async function bumpBountyPoints(
  * `bounty_fulfilled` has no fixed weight — it's valued per-bounty, so the caller **must** pass `delta`
  * (`bounties.rewardPoints`), and it routes to `bountyPoints` rather than `reputationPoints`.
  *
- * An explicit `delta` overrides the default even for a trust reason — used to **honestly reverse** an
- * award (a retracted helpful thumb writes a compensating negative `helpful_thumb` row). The ledger stays
- * append-only; `backfillReputation` recomputes from the net sum, so compensations replay correctly.
+ * An explicit `delta` overrides the default even for a trust reason. `backfillReputation` recomputes from
+ * the net sum, so a negative row (what a retracted helpful thumb wrote before {@link takeBackHelpful}) replays
+ * correctly.
  */
 export async function awardPointEvent(
   ctx: MutationCtx,
@@ -110,6 +110,48 @@ export async function awardPointEvent(
   });
   if (trust) await bumpReputation(ctx, args.userId, delta);
   else await bumpBountyPoints(ctx, args.userId, delta);
+}
+
+/**
+ * A helpful thumb taken back or switched: **its award's row goes**, and the points with it.
+ *
+ * It used to add a negative row, two for each time around, and what reads a thing's ledger rows stops at a
+ * cap or doesn't stop at all (the recommended strip, *Corroborations* in the Inbox, an author's badges). So one person
+ * pressing on and off could bury what other people had said about a report. Given and taken back any number
+ * of times, it leaves nothing now.
+ *
+ * Awards don't say whose thumb they were for, so it is the newest one on this target. With none to find, the
+ * points go by a negative row, as before.
+ */
+export async function takeBackHelpful(
+  ctx: MutationCtx,
+  authorId: Id<'profiles'>,
+  targetId: string,
+): Promise<void> {
+  const award = await ctx.db
+    .query('pointEvents')
+    .withIndex('by_ref', (q) => q.eq('refId', targetId))
+    .order('desc')
+    .filter((q) =>
+      q.and(
+        q.eq(q.field('reason'), 'helpful_thumb'),
+        q.eq(q.field('userId'), authorId),
+        q.gt(q.field('delta'), 0),
+      ),
+    )
+    .first();
+  if (award === null) {
+    const delta = -POINT_WEIGHTS.helpful_thumb;
+    await awardPointEvent(ctx, {
+      userId: authorId,
+      reason: 'helpful_thumb',
+      refId: targetId,
+      delta,
+    });
+    return;
+  }
+  await ctx.db.delete(award._id);
+  await bumpReputation(ctx, authorId, -award.delta);
 }
 
 /** Helpful / unhelpful thumb counts for one polymorphic rating target (reports + hazards, decision 4). */
@@ -162,8 +204,8 @@ export async function computeBadgeStats(
   let measuredReports = 0;
   let bountiesFulfilled = 0;
   for (const e of events) {
-    // Count **net** events, not rows. A retracted helpful writes a *compensating* negative-delta
-    // `helpful_thumb` ledger row (see `ratings.rate`), so a given-then-retracted thumb must net to zero
+    // Count **net** events, not rows. A retracted helpful once wrote a *compensating* negative-delta
+    // `helpful_thumb` ledger row (`takeBackHelpful`), so a given-then-retracted thumb must net to zero
     // — counting rows would tally it as two and inflate the `Appreciated` badge (and the backfill,
     // which shares this fn). The other reasons never carry a negative delta today, so `unit` is a no-op
     // for them, but it keeps every family correct if reversals are added later.
