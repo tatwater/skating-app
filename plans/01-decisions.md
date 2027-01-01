@@ -16551,3 +16551,38 @@ help it." And no GitHub Pro: if the free plan's runners aren't enough, CI moves 
   and a manual run add.
 
 **Related:** D40, D235, D236, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §12.4.
+
+---
+
+## D621 — A track coming in, or going, moves none of the hazards a report asks about (B03; extends D617)
+
+**Decided (2026-12-31, the builder's call):** D617 held the rows against what comes in over them. A GPS track still moved
+them: its card is above them, its words went into them, and what was pressed last was held instead.
+
+- **What the track says of a hazard has its own line**, under *See on map*, there before the track is.
+- **A press beside the list, or in the form over it, holds nothing in the list.** The rows are held then, where they are
+  on the screen. A press in the list holds what was pressed for a second, as before.
+- **The track changes who's in the list only at its end** (D612): those it went past that weren't asked about are added.
+- **Nearer than 5 m, "you were right by it".** A phone doesn't know where it is any better, so "0 m off" said too much.
+
+**Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
+
+**Related:** D3, D558, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
+
+---
+
+## D622 — A report says what its author wrote on its hazards, and when one was moved and then taken off (B03; extends D615)
+
+**Decided (the founder, 2026-12-31, on one moved and then taken off; the rest is the builder's):** the report said only
+that it was "part of the lake".
+
+- **"You moved this one, and then took it off the map"** to its author, and "They moved this one, and then took it off the
+  map" to anybody else, under what it was, with the report's hazards. It has no page to open.
+- **Never where it was.** Its author said the first place was wrong, and nothing is at the second.
+- **It's about the mark, never the ice** (D3). It doesn't say the hazard has gone.
+- **What its author wrote on a hazard is under its name on the report's page.** One made from an answer has no words of
+  theirs, so it shows none.
+
+**Cost:** one moved and taken off before this shipped still says only "part of the lake".
+
+**Related:** D3, D529, D615, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
