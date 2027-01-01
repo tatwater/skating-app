@@ -18,6 +18,7 @@ import { PROVISIONAL_DASH_ARRAY } from '@/lib/hazardMap';
 
 import type { MapTrackKey } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
+import { ReadingMarks } from '../map/ReadingTags';
 import { TrackKey } from '../map/TrackKey';
 import { pictureLinkState } from './panelNavigation';
 import {
@@ -261,12 +262,13 @@ function Drawing({ picture, width, height }: { picture: Picture; width: number; 
           />
         ))}
       </svg>
-      {/* Photos under every hazard, as on the lake's map. */}
+      {/* Photos and then readings, under every hazard, as on the lake's map. */}
       {picture.photos.map(({ n, x, y, stacked }) => (
         <Mark key={n} x={x} y={y}>
           <PhotoPin n={n} stacked={stacked} />
         </Mark>
       ))}
+      <ReadingMarks {...picture.readings} />
       {picture.hazards.map(({ id, x, y, ...mark }) => (
         <Mark key={id} x={x} y={y}>
           <HazardMark {...mark} />

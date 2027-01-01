@@ -86,6 +86,7 @@ const specArb: fc.Arbitrary<MapSpec> = fc.record({
   overlays: fc.record({
     track: overlayArb,
     photos: overlayArb,
+    readings: overlayArb,
     draft: overlayArb,
     samples: overlayArb,
   }),
@@ -265,7 +266,7 @@ describe('defineMapSpec', () => {
       },
       interactions: { pan: true, zoom: true, select: true, requestLake: false, click: 'navigate' },
       fit: null,
-      overlays: { track: null, photos: null, draft: null, samples: null },
+      overlays: { track: null, photos: null, readings: null, draft: null, samples: null },
       trackKey: null,
       mode: null,
       dock: { zoom: false, layers: false, locate: false, imagery: false, legend: false },

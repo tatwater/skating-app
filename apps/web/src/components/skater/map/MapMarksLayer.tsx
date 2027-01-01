@@ -34,6 +34,8 @@ import { focusedByKey, mouseLiesStill, pageArrived, watchTouch, wentThere } from
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
 import { forgetPress, isSecondPress, pressOpened } from './openedPress';
 import type { PhotoPinModel } from './photoPins';
+import { ReadingTags } from './ReadingTags';
+import { boxAround, type PlacedTag, type ReadingModel } from './readingSpots';
 import { MARK_FACE, onceStill, showOnMap } from './showOnMap';
 
 /**
@@ -112,6 +114,8 @@ export interface MapMarksLayerProps {
   photos?: readonly PhotoPinModel[];
   /** Opens one, and hands the focus back to `pin` after. */
   onOpenPhoto?: ((photoId: string, pin: HTMLElement) => void) | undefined;
+  /** Its thickness readings that have a spot. They take no press. */
+  readings?: readonly ReadingModel[];
   /** Screen boxes no label may cover beyond the marks (the dock), in map px. */
   reserved?: () => readonly Rect[];
   /** Everything that lies over the map, in map px: what a mark somebody goes to is shown clear of. */
@@ -125,11 +129,14 @@ export interface MapMarksLayerProps {
    * starts on one is the map's), so a finger's press on one is found by where it landed.
    */
   placedLabels?: RefObject<ReadonlyMap<string, LabelPlacement>>;
+  /** And the readings' plates, which take none either. */
+  placedReadings?: RefObject<readonly PlacedTag[]>;
 }
 
 const HALF = MARK_BOX / 2;
 const NOTHING_OVER = (): readonly Rect[] => [];
 const NO_PHOTOS: readonly PhotoPinModel[] = [];
+const NO_READINGS: readonly ReadingModel[] = [];
 /** Two pins nearer than this are in one place to whoever presses them. */
 const SAME_SPOT_PX = 4;
 /** What's drawn of one mark for several, px from its point: the second edge behind it, or the ring around it. */
@@ -212,12 +219,16 @@ export function MapMarksLayer({
   onOpenPutIn,
   photos = NO_PHOTOS,
   onOpenPhoto,
+  readings = NO_READINGS,
   reserved,
   covers = reserved ?? NOTHING_OVER,
   page,
   imagery = false,
   placedLabels,
+  placedReadings: placedReadingsRef,
 }: MapMarksLayerProps) {
+  const ownPlacedReadings = useRef<readonly PlacedTag[]>([]);
+  const placedReadings = placedReadingsRef ?? ownPlacedReadings;
   const labelNodes = useRef(new Map<string, HTMLDivElement>());
   const lockupNodes = useRef(new Map<string, HTMLDivElement>());
   const markNodes = useRef(new Map<string, HTMLElement>());
@@ -561,6 +572,16 @@ export function MapMarksLayer({
     for (const [id, node] of lockupNodes.current) widths.current.set(id, node.offsetWidth);
   }, []);
 
+  /** What's drawn over a report's readings, for their plates to be out from under. */
+  const overReadings = useCallback(
+    () =>
+      [
+        ...placeHazards((at) => map.project(at), hazards, selectedHazardId),
+        ...putIns.map(({ lng, lat }) => map.project([lng, lat])),
+      ].map((at) => boxAround(at, MARK_FACE)),
+    [map, hazards, selectedHazardId, putIns],
+  );
+
   const frame = useCallback(() => {
     const container = map.getContainer();
     const size = { width: container.clientWidth, height: container.clientHeight };
@@ -589,6 +610,8 @@ export function MapMarksLayer({
       place(hazardKey(p.id), p);
       marks.push(markObstacle(p.x, p.y));
     }
+
+    for (const { box } of placedReadings.current) obstacles.push(box);
 
     const candidates = labels.map((label) => ({
       id: label.id,
@@ -622,7 +645,17 @@ export function MapMarksLayer({
         lockup.style.alignItems = mirrored ? 'flex-end' : 'flex-start';
       }
     }
-  }, [map, labels, putIns, photos, hazards, selectedHazardId, reserved, placedLabels]);
+  }, [
+    map,
+    labels,
+    putIns,
+    photos,
+    placedReadings,
+    hazards,
+    selectedHazardId,
+    reserved,
+    placedLabels,
+  ]);
 
   // A mark that has gone in with others hands on the focus it had, or the map's keys would stop there.
   useLayoutEffect(() => {
@@ -723,6 +756,9 @@ export function MapMarksLayer({
             );
           })}
         </div>
+      )}
+      {readings.length > 0 && (
+        <ReadingTags map={map} readings={readings} clearOf={overReadings} placed={placedReadings} />
       )}
       {putIns.map((m) => {
         const key = putInKey(m.id);

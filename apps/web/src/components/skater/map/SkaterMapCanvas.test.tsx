@@ -1926,6 +1926,22 @@ describe('clicks', () => {
       expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'crystal' } });
     });
 
+    it('so does one on a thickness reading, and a hazard under it still opens', async () => {
+      const readings = {
+        key: 'r',
+        data: feature(
+          { type: 'Point', coordinates: [-72, 43.6] },
+          { letter: 'A', text: '4″', said: '4″ (measured)', thin: false },
+        ),
+      };
+      await mount(panelMapSpec('mascoma', { readings }));
+      expect(screen.getByRole('img', { name: /^Thickness reading A/ })).toBeInTheDocument();
+      press(500);
+      expect(navigate).not.toHaveBeenCalled();
+      press(500, [{ layer: { id: 'hazard-fill' }, properties: { hazardId: 'h9' } }, LAKE_HIT]);
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { id: 'h9' } }));
+    });
+
     it('so does one on its track, but a hazard there still opens', async () => {
       const line: GeoJSON.LineString = { type: 'LineString', coordinates: [] };
       await mount(panelMapSpec('mascoma', { track: { key: 't', data: feature(line) } }));

@@ -5,6 +5,7 @@ import type { ReactNode, Ref } from 'react';
 import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
+import { ReadingLetter, type ReadingRow } from '../../kit/reading-tag';
 import { PersonName } from '../../PersonName';
 import { AccessFoundList } from '../AccessFoundList';
 import type { AccessFound } from '../accessFound';
@@ -60,8 +61,8 @@ export interface ReportPanelData {
   takenBack: readonly { key: string; label: string }[];
   iceTypes: readonly WordChip[];
   surfaceTags: readonly WordChip[];
-  /** "5″ (measured), north end", one line per reading. */
-  thickness: readonly string[];
+  /** One line per reading. */
+  thickness: readonly ReadingLine[];
   /** How few readings that is: "Measured once", "1 measurement, 1 estimate" (`thicknessCountLine`). */
   thicknessTested: string | null;
   /** How the author was out there, when they said (D502): "Stayed near shore · with others". */
@@ -95,6 +96,16 @@ export interface ReportPanelData {
 /** What an author reads on a report that keeps its put-in back (`showPutIn`). Moderators still see it. */
 export const ACCESS_KEPT_BACK =
   'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
+
+/** A reading with no spot of its own, said only beside a map that shows the others'. */
+export const NOT_PLACED = 'not placed on the map';
+
+/** A thickness reading in words: "5″ (measured), north end". */
+export interface ReadingLine {
+  words: string;
+  /** Its mark on the report's map, and `null` for one with no spot there. Left out where there's no map. */
+  mark?: Pick<ReadingRow, 'letter' | 'thin'> | null;
+}
 
 export function ReportPanelView({
   data,
@@ -238,7 +249,9 @@ export function ReportPanelView({
                   key={i}
                   className="border-0 border-b border-dotted border-line py-(--space-1_5) text-assist text-fg1 last:border-b-0"
                 >
-                  {line}
+                  {line.mark && <ReadingLetter {...line.mark} />}
+                  {line.words}
+                  {line.mark === null && <span className="text-fg2"> · {NOT_PLACED}</span>}
                 </li>
               ))}
             </ul>

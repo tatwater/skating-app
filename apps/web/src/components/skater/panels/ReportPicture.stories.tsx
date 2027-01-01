@@ -9,12 +9,13 @@ import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
 import {
   PICTURE_DRAWN,
   PICTURE_HAZARDS,
+  PICTURE_READ,
   PICTURE_WATER,
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { type ReportPictureProps, ReportPictureView } from './ReportPicture';
+import { ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -139,6 +140,45 @@ export const GoneInClose: Story = {
   },
 };
 
+const READ: ReportPanelData = {
+  ...PAT,
+  thinIce: { underTwo: true, throughout: false, found: '1.5″' },
+  thickness: [
+    { words: '4″ (measured), north end', mark: { letter: 'A', thin: false } },
+    { words: '1.5″ (measured), near the inlet', mark: { letter: 'B', thin: true } },
+    { words: '3″ (estimated), near the inlet', mark: { letter: 'C', thin: false } },
+    { words: '5″+ (measured)', mark: { letter: 'D', thin: false } },
+    { words: '6″ (told by someone else), the east side', mark: null },
+  ],
+  thicknessTested: '5 readings',
+};
+
+/** Where the ice was measured: a plate at each spot, two taken at one hole on one, the thin one in the warning's color. */
+export const WhereItWasMeasured: Story = {
+  render: () => (
+    <SkaterPair height="76rem">{() => <Open data={READ} drawn={PICTURE_READ} />}</SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(picture).toHaveAccessibleName(/3 photos, 4 thickness readings,/);
+      const box = must(
+        picture.querySelector('[data-slot="report-picture-map"]'),
+      ).getBoundingClientRect();
+      // Whole, as they're drawn and not only as they were worked out.
+      for (const plate of picture.querySelectorAll('[data-slot="reading-tag"] > span')) {
+        const { left, right, top, bottom } = plate.getBoundingClientRect();
+        await expect(left >= box.left && right <= box.right).toBe(true);
+        await expect(top >= box.top && bottom <= box.bottom).toBe(true);
+      }
+      // A hazard is over a plate wherever they meet.
+      const plates = must([...picture.querySelectorAll('[data-slot="reading-tag"]')].at(-1));
+      const hazard = must(picture.querySelector('[data-slot="hazard-mark"]'));
+      await expect(plates.compareDocumentPosition(hazard)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  },
+};
+
 /** Nothing drawn: the lake, and its hazards. */
 export const TheLakeAlone: Story = {
   render: () => (
@@ -200,7 +240,7 @@ export const LinkAlone: Story = {
 const SLOW_MS = 400;
 
 /** Everything it draws comes late, as on a slow phone. */
-function Slow(props: Partial<ReportPictureProps>) {
+function Slow(props: Parameters<typeof Open>[0]) {
   const [known, setKnown] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setKnown(true), SLOW_MS);
@@ -210,12 +250,12 @@ function Slow(props: Partial<ReportPictureProps>) {
 }
 
 /** What's under it is where it will stay from the first frame, and a phone's finger over it scrolls the report. */
-function onPhone(width: number, height: number): Story {
+function onPhone(width: number, height: number, props: Parameters<typeof Open>[0] = {}): Story {
   return {
     tags: ['!dev'],
     render: () => (
       <div className="h-dvh w-full">
-        <Slow />
+        <Slow {...props} />
       </div>
     ),
     play: async ({ canvasElement }) => {
@@ -242,6 +282,7 @@ function onPhone(width: number, height: number): Story {
 }
 export const Phone390: Story = onPhone(390, 844);
 export const Phone360: Story = onPhone(360, 640);
+export const MeasuredPhone390: Story = onPhone(390, 844, { data: READ, drawn: PICTURE_READ });
 
 /** A mouse over it: the hand, the lit words, and a wheel that's the report's. */
 export const Pointed: Story = {

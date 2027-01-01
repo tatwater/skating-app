@@ -1607,6 +1607,34 @@ describe('its map as a picture, over Latest', () => {
     });
   });
 
+  it('letters a reading with a spot as its mark is, and says which has none', async () => {
+    withLake({
+      iceThickness: {
+        readings: [
+          { valueCm: 12.7, method: 'measured', where: { sector: 'N' } },
+          { valueCm: 3.81, method: 'measured', coord: { lat: 43.6095, lng: -72.1262 } },
+        ],
+      },
+    });
+    overLatest();
+    const line = async (words: RegExp) => (await screen.findByText(words)).closest('li');
+    expect(await line(/^5″ \(measured\), north end/)).toHaveTextContent(
+      '5″ (measured), north end · not placed on the map',
+    );
+    const placed = (await line(/^1\.5″ \(measured\)/)) as HTMLElement;
+    expect(within(placed).getByRole('img', { name: 'A on the map' })).toBeInTheDocument();
+    expect(placed).not.toHaveTextContent('not placed');
+    await waitFor(async () => expect(await picture()).toHaveAccessibleName(/1 thickness reading/));
+  });
+
+  it('says nothing of where a reading is with no map beside it', async () => {
+    withLake();
+    fakes.queries.set('waterBodies:get', { available: false });
+    overLatest();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/not placed on the map/)).toBeNull();
+  });
+
   it('isn’t over the report’s own map', async () => {
     withLake();
     renderPanel();

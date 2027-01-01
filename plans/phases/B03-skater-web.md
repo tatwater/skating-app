@@ -3168,13 +3168,14 @@ was refused.
 
 ### 8.48 A report's map over Latest (2027-01-01)
 
-The founder's call after the same look. Built for the web only: nothing on the server, nothing to run. Decisions: D690.
+The founder's call after the same look. Built for the web only: nothing on the server, nothing to run. Decisions: D690, D691.
 
 | | Before | Now |
 | --- | --- | --- |
 | **A report opened from Latest** | no map | its map as a picture, under the way to its lake |
 | **Hazards the report doesn't mention** | a count, in words | on the picture, where they are |
 | **Its photos' numbers** | only over its lake | here too, on the picture and on each photo |
+| **Where the ice was measured** | in words, where its author gave them | a plate with the figure at each spot, on this picture and on the map over the lake; a reading without one says so |
 | **Back on the full map, opened from the picture** | | the report over Latest again |
 
 **What it costs**, on a desktop slowed six times to stand for a slow phone: 5 ms to work out for Mascoma, and about 50 ms for

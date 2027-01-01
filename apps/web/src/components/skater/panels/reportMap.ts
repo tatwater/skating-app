@@ -1,9 +1,18 @@
-import type { LatLng } from '@skating/core';
+import {
+  type LatLng,
+  readingMark,
+  readingSpot,
+  type ThicknessReading,
+  type Units,
+  type Where,
+} from '@skating/core';
 import type { MapOverlay } from '../map/mapSpec';
+import type { ReadingModel } from '../map/readingSpots';
 
 /**
  * What an open report draws on the region map (board 2.4): its own path over the lake, when it has
- * one, and its placed photos as numbered pins, which open them and are numbered the same in the card.
+ * one, its placed photos as numbered pins, which open them and are numbered the same in the card, and its thickness
+ * readings that have a spot, lettered the same.
  * Keyed by what they draw, so the map re-sources only when the drawing changes.
  */
 
@@ -57,6 +66,44 @@ export function photosOverlay(
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [coord.lng, coord.lat] },
         properties: { photoId, n },
+      })),
+    },
+  };
+}
+
+/** A, B … Z, then AA: what ties a reading's mark to its line in the report. */
+function letterOf(i: number): string {
+  const own = String.fromCharCode(65 + (i % 26));
+  return i < 26 ? own : `${letterOf(Math.floor(i / 26) - 1)}${own}`;
+}
+
+/** Each of the report's readings as its map has it, in the report's order; `null` for one with no spot marked. */
+export function placedReadings(
+  readings: readonly (ThicknessReading & { where?: Where; coord?: LatLng })[] | undefined,
+  units: Units,
+): (ReadingModel | null)[] {
+  let n = 0;
+  return (readings ?? []).map((reading) => {
+    const spot = readingSpot(reading);
+    const mark = readingMark(reading, units);
+    return spot && mark && { letter: letterOf(n++), ...mark, lng: spot.lng, lat: spot.lat };
+  });
+}
+
+export function readingsOverlay(
+  reportId: string,
+  readings: readonly (ReadingModel | null)[],
+): MapOverlay | null {
+  const placed = readings.filter((reading) => reading !== null);
+  if (placed.length === 0) return null;
+  return {
+    key: `readings:${reportId}:${placed.map((r) => [r.text, r.lng, r.lat].join()).join(';')}`,
+    data: {
+      type: 'FeatureCollection',
+      features: placed.map(({ lng, lat, ...properties }) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [lng, lat] },
+        properties,
       })),
     },
   };

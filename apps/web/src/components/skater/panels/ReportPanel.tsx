@@ -80,7 +80,15 @@ import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { type PictureDrawn, ReportPicture } from './ReportPicture';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
-import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import {
+  photoNumbers,
+  photosOverlay,
+  placedReadings,
+  readingsOverlay,
+  spotOverlay,
+  trackKeyTitle,
+  trackOverlay,
+} from './reportMap';
 import { answerOf, useSpareRead } from './useSpareRead';
 import { WeatherSince } from './WeatherSince';
 
@@ -184,6 +192,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
+  const readings = useMemo(
+    () => placedReadings(report?.iceThickness?.readings, units),
+    [report, units],
+  );
+  const readings$ = useMemo(() => readingsOverlay(reportId, readings), [reportId, readings]);
   // Over Latest there's no map, and the report has a picture of it instead.
   const water =
     body === undefined ? undefined : body?.available ? waterOf(body.body.polygon) : null;
@@ -225,9 +238,23 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     const skated = overlaysBox(track$, photos$);
     // Where someone went through is in the frame too. Alone it isn't one: the lake says where it is.
     const box =
-      skated === null ? null : overlaysBox(track$, photos$, spotOverlay(reportId, spot?.coord));
+      skated === null
+        ? null
+        : overlaysBox(track$, photos$, readings$, spotOverlay(reportId, spot?.coord));
     return cardFit(`report:${reportId}`, box ?? bodyBbox);
-  }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$, spot, awaitingSpot]);
+  }, [
+    reportId,
+    track,
+    photos,
+    hasPhotos,
+    body,
+    bodyBbox,
+    track$,
+    photos$,
+    readings$,
+    spot,
+    awaitingSpot,
+  ]);
   const listed = useMemo(
     () => new Set<string>([...(hazards ?? []), ...(around?.also ?? [])].map(({ id }) => id)),
     [hazards, around],
@@ -246,6 +273,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         ? {
             track: track$,
             photos: photos$,
+            readings: readings$,
             spot: spotOverlay(reportId, spot?.coord),
             openHazardId: spot?.drawn ? spot.story.hazardId : null,
             listed,
@@ -255,7 +283,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                 : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
           }
         : undefined,
-    [pictureKnown, track$, photos$, reportId, spot, listed, keyTitle, credit],
+    [pictureKnown, track$, photos$, readings$, reportId, spot, listed, keyTitle, credit],
   );
   const loading = usePanelLoadingSpec();
   const { behind, source } = usePanelDoor(loading.focus);
@@ -274,6 +302,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               ...(spot?.drawn ? { hazardId: spot.story.hazardId } : {}),
               track: track$,
               photos: photos$,
+              readings: readings$,
               ...(phone && phoneFit !== undefined ? { fit: phoneFit } : {}),
               trackKey:
                 keyTitle === null
@@ -289,6 +318,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       spot,
       track$,
       photos$,
+      readings$,
       keyTitle,
       credit,
       phone,
@@ -514,11 +544,20 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
-    thickness: (saysHeld && held === undefined ? [] : (report.iceThickness?.readings ?? []))
-      .map((reading) =>
-        thicknessReadingLine(reading, report.bayNames, units, undefined, held, host?.askedCm),
-      )
-      .filter((line): line is string => !!line),
+    thickness: (saysHeld && held === undefined
+      ? []
+      : (report.iceThickness?.readings ?? [])
+    ).flatMap((reading, i) => {
+      const words = thicknessReadingLine(
+        reading,
+        report.bayNames,
+        units,
+        undefined,
+        held,
+        host?.askedCm,
+      );
+      return words ? [{ words, ...(mapUp ? { mark: readings[i] ?? null } : {}) }] : [];
+    }),
     thicknessTested: thicknessCountLine(report.iceThickness, report.bayNames),
     thinIceContext: thinIceContextLine(
       shownThinIceContext(report.thinIceContext, report.observedFrom),

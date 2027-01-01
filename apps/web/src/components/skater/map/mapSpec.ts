@@ -95,11 +95,12 @@ export interface MapOverlay {
 /**
  * - `track`: one report's own path, over the lake's aggregate (a line).
  * - `photos`: a report's photo pins (points).
+ * - `readings`: a report's thickness readings that have a spot (points).
  * - `draft`: the hazard being authored — `hazardDraftToFeatureCollection`'s shape.
  * - `samples`: the lake's weather sample points on its Weather tab (board 1.7) — points with a
  *   `name` and `lit` (the one being read).
  */
-export const MAP_OVERLAYS = ['track', 'photos', 'draft', 'samples'] as const;
+export const MAP_OVERLAYS = ['track', 'photos', 'readings', 'draft', 'samples'] as const;
 export type MapOverlayName = (typeof MAP_OVERLAYS)[number];
 export type MapOverlays = Readonly<Record<MapOverlayName, MapOverlay | null>>;
 
@@ -157,7 +158,13 @@ const NO_LAYERS: SpecLayers = {
   favorites: false,
 };
 
-const NO_OVERLAYS: MapOverlays = { track: null, photos: null, draft: null, samples: null };
+const NO_OVERLAYS: MapOverlays = {
+  track: null,
+  photos: null,
+  readings: null,
+  draft: null,
+  samples: null,
+};
 
 const DEFAULT_INTERACTIONS: MapInteractions = {
   pan: true,
@@ -307,6 +314,7 @@ export function panelMapSpec(
     /** The track's words in the key, once the view knows whose it is. */
     trackKey?: MapTrackKey | null;
     photos?: MapOverlay | null;
+    readings?: MapOverlay | null;
     /**
      * Frame something other than the lake, or **`null` to frame nothing yet**.
      *
@@ -327,6 +335,7 @@ export function panelMapSpec(
     track = null,
     trackKey = null,
     photos = null,
+    readings = null,
     fit,
   } = options;
   return defineMapSpec({
@@ -339,7 +348,7 @@ export function panelMapSpec(
     },
     layers: ALL_LAYERS,
     fit: fit === undefined ? bodyFit(bodyId, subAreaId) : fit,
-    overlays: { track, photos },
+    overlays: { track, photos, readings },
     // Nothing to key without a line.
     trackKey: track === null ? null : trackKey,
     dock: { zoom: true, layers: true, imagery: true, legend: true },

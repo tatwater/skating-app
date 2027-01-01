@@ -91,6 +91,7 @@ import {
 } from './mapSpec';
 import { forgetPress, pressOpened } from './openedPress';
 import { photoPinsOf } from './photoPins';
+import { onReading, type PlacedTag, readingsOf } from './readingSpots';
 import { onceStill, showOnMap } from './showOnMap';
 import { activeMapHandlers, publishMapInstance, useLatest } from './useMapSpec';
 import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
@@ -182,6 +183,7 @@ export default function SkaterMapCanvas() {
   const contourCreditLine = useSkaterMapStore((s) => s.contourCredit);
 
   const placedLabels = useRef<ReadonlyMap<string, LabelPlacement>>(new Map());
+  const placedReadings = useRef<readonly PlacedTag[]>([]);
   const initialCamera = useSkaterMapStore.getState().camera;
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zoomBounds, setZoomBounds] = useState({ atMax: false, atMin: false });
@@ -320,11 +322,12 @@ export default function SkaterMapCanvas() {
       const isWater = (at: { x: number; y: number }) => isUnlistedWater(hitsAt([at.x, at.y]));
       return near && waterBetween(point, near.shore, isWater) ? near.id : undefined;
     };
-    // On or beside a pin or the track the view draws for itself, by what's pressing.
+    // On or beside a pin, a reading or the track the view draws for itself, by what's pressing.
     const onReportsOwn = (at: { x: number; y: number }): boolean => {
       const { photos, track } = specRef.current.overlays;
       const finger = window.matchMedia('(pointer: coarse)').matches;
       const pin = finger ? 2 * TOUCH_SLOP : TOUCH_SLOP;
+      if (onReading(placedReadings.current, at, pin)) return true;
       const near = photoPinsOf(photos).some(({ lng, lat }) => {
         const { x, y } = map.project([lng, lat]);
         return Math.hypot(x - at.x, y - at.y) <= pin;
@@ -516,8 +519,8 @@ export default function SkaterMapCanvas() {
           break;
         }
         case 'overlay': {
-          // A report's photos are marks to press, drawn by the React tree below.
-          if (op.name === 'photos') break;
+          // A report's photos and readings are marks, drawn by the React tree below.
+          if (op.name === 'photos' || op.name === 'readings') break;
           const source = map.getSource(OVERLAY_SOURCES[op.name]) as
             | maplibregl.GeoJSONSource
             | undefined;
@@ -882,6 +885,7 @@ export default function SkaterMapCanvas() {
   const frame = useLakeSides(focusBody);
   const map = mapRef.current;
   const photoPins = useMemo(() => photoPinsOf(spec.overlays.photos), [spec.overlays.photos]);
+  const readings = useMemo(() => readingsOf(spec.overlays.readings), [spec.overlays.readings]);
   const handlers = activeMapHandlers();
   const focusId = spec.focus?.bodyId;
   const focusSub = spec.focus?.subAreaId;
@@ -899,6 +903,7 @@ export default function SkaterMapCanvas() {
             labels={data.labels}
             putIns={spec.layers.putIns ? data.putInMarks : []}
             photos={photoPins}
+            readings={readings}
             onOpenPhoto={(id, pin) => activeMapHandlers().onOpenPhoto?.(id, pin)}
             hazards={data.hazardMarks}
             selectedHazardId={spec.focus?.hazardId ?? null}
@@ -924,6 +929,7 @@ export default function SkaterMapCanvas() {
             page={pathname}
             imagery={imageryOn}
             placedLabels={placedLabels}
+            placedReadings={placedReadings}
           />
         )}
         {map && loaded && spec.visible && (

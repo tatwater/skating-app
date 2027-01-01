@@ -93,7 +93,7 @@ function ReadIn({ units }: { units: Units }) {
   const data: ReportPanelData = {
     ...REPORT_THIN,
     thinIce: thinIceOf({ readings: TYPED }),
-    thickness: TYPED.map((r) => thicknessReadingLine(r, undefined, units) ?? ''),
+    thickness: TYPED.map((r) => ({ words: thicknessReadingLine(r, undefined, units) ?? '' })),
     thicknessTested: thicknessCountLine({ readings: TYPED }),
     conditions: formatConditions(
       { airTempC: -9, windSpeedKph: 14, windDir: 'NW', source: 'user' },

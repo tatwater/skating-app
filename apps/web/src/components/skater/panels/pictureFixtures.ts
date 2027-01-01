@@ -1,11 +1,11 @@
-import type { LngLat } from '@skating/core';
+import { inchesToCm, type LngLat, type ThicknessReading } from '@skating/core';
 import { BOARD_NOON } from '@/test/boardNow';
 
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { MASCOMA_HAZARDS, MASCOMA_TRACK } from '../map/mapStoryDepth';
 import type { PictureHazard, PictureInput } from './pictureModel';
 import type { PictureDrawn } from './ReportPicture';
-import { photosOverlay, trackOverlay } from './reportMap';
+import { photosOverlay, placedReadings, readingsOverlay, trackOverlay } from './reportMap';
 
 /** Story and test fixtures for a report's picture of its lake (`ReportPicture`), on the dev outline of one. */
 
@@ -74,6 +74,20 @@ export const PICTURE_DRAWN: PictureDrawn = {
   track: trackOverlay('r1', { path: { type: 'LineString', coordinates: ring(MASCOMA_TRACK) } }),
   photos: photosOverlay('r1', PICTURE_PHOTOS),
   trackKey: { title: 'Pat’s track', credit: 'Garmin fēnix 8' },
+};
+
+const at = (lng: number, lat: number) => ({ point: { coord: { lat, lng }, radiusMeters: 20 } });
+/** One of every kind: two at one hole, a guess, at least, and one somebody else gave. */
+export const PICTURE_READINGS: readonly (ThicknessReading & { where: ReturnType<typeof at> })[] = [
+  { valueCm: inchesToCm(4), method: 'measured', where: at(-72.1665, 43.6455) },
+  { valueCm: inchesToCm(1.5), method: 'measured', where: at(-72.1262, 43.6095) },
+  { valueCm: inchesToCm(3), method: 'estimated', where: at(-72.1262, 43.6095) },
+  { minCm: inchesToCm(5), method: 'measured', where: at(-72.1435, 43.6325) },
+];
+
+export const PICTURE_READ: PictureDrawn = {
+  ...PICTURE_DRAWN,
+  readings: readingsOverlay('r1', placedReadings(PICTURE_READINGS, 'us')),
 };
 
 /** All a picture is drawn from, for a test of what it comes to. */

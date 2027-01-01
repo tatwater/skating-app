@@ -813,6 +813,64 @@ describe('MapMarksLayer', () => {
     expect(faded()).toEqual([]);
   });
 
+  describe('a report’s thickness readings', () => {
+    const readings = [
+      { letter: 'A', text: '4″', said: '4″ (measured)', thin: false, lng: 5, lat: 5 },
+      { letter: 'B', text: '1.5″', said: '1.5″ (estimated)', thin: true, lng: 7, lat: 5 },
+    ];
+    const draw = (over: Partial<Parameters<typeof MapMarksLayer>[0]> = {}) => {
+      const { map, handlers } = fakeMap();
+      const view = render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[]}
+          readings={readings}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+          {...over}
+        />,
+      );
+      return { map, handlers, ...view };
+    };
+    const tag = (name: string) => screen.getByRole('img', { name });
+
+    it('are plates on their spots, in full to whoever hears them, and nothing to press', () => {
+      const { map } = draw();
+      const a = tag('Thickness reading A: 4″ (measured)');
+      expect(a.style.transform).toBe('translate(500px, 500px)');
+      expect(a).toHaveTextContent('A4″');
+      expect(
+        tag('Thickness reading B: 1.5″ (estimated)').querySelector('[data-thin]'),
+      ).not.toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(a.closest('.pointer-events-auto')).toBeNull();
+      act(() => map.pan(50));
+      expect(a.style.transform).toBe('translate(550px, 500px)');
+    });
+
+    it('lie under every hazard and put-in', () => {
+      draw({ hazards: [hazard({ id: 'h1' })], putIns: [{ id: 'p', lng: 5, lat: 5 }] });
+      const plates = document.querySelector('[data-slot="reading-tags"]') as HTMLElement;
+      for (const slot of ['hazard', 'put-in'])
+        expect(
+          plates.compareDocumentPosition(
+            document.querySelector(`[data-slot="${slot}"]`) as HTMLElement,
+          ),
+        ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('keep a lake’s name off them, and leave nothing listening', () => {
+      const { handlers, unmount } = draw({
+        labels: [label({ id: 'Covering', anchor: { lng: 5, lat: 4.8 } })],
+      });
+      expect(node('Covering').style.visibility).toBe('hidden');
+      unmount();
+      expect([...handlers.values()].every((heard) => heard.size === 0)).toBe(true);
+    });
+  });
+
   describe('a report’s photos', () => {
     const pins = [
       { id: 'f1', n: 1, lng: 5, lat: 5, also: [2] },

@@ -206,6 +206,7 @@ export * from './putInPrivacy';
 export * from './putInSnap';
 export * from './rateLimits';
 export * from './reactions';
+export * from './readingMark';
 export * from './recommended';
 export * from './reconcile';
 export * from './referenceLinks';

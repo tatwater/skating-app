@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PICTURE_HAZARDS,
   PICTURE_INPUT,
+  PICTURE_READ,
   PICTURE_WATER,
   pictureHazard,
   spotAt,
@@ -55,6 +56,34 @@ describe('a report’s picture', () => {
     // Old, it's faded and still there.
     expect(shape('inlet')?.opacity).toBe(0.18);
     expect(shape('crossing')?.tone).toBe('passage');
+  });
+
+  it('has each reading on its spot, two at one hole on one plate, and says how many there are', () => {
+    const picture = drawPicture({ ...PICTURE_INPUT, readings: PICTURE_READ.readings ?? null });
+    expect(picture.readings.dots.map(({ letter }) => letter)).toEqual(['A', 'B', 'C', 'D']);
+    const shared = picture.readings.tags.find(({ rows }) => rows.length > 1);
+    expect(shared?.rows.map(({ letter, text, thin }) => [letter, text, thin])).toEqual([
+      ['B', '1.5″', true],
+      ['C', '~3″', false],
+    ]);
+    for (const { box } of picture.readings.tags) {
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(PICTURE_INPUT.width);
+      expect(box.bottom).toBeLessThanOrEqual(PICTURE_INPUT.height);
+    }
+    expect(pictureWords('Lake Morey', picture, { trackTitle: null, photos: 3 })).toBe(
+      'Map of Lake Morey: 4 known hazards, 3 photos, 4 thickness readings. Open the full map',
+    );
+  });
+
+  it('keeps a reading in the frame', () => {
+    const far = {
+      ...ALONE,
+      photos: photoAt(43.6435, -72.1735),
+      readings: PICTURE_READ.readings ?? null,
+    };
+    expect(pictureFrame(far).maxLng).toBeGreaterThanOrEqual(-72.1262);
   });
 
   it('counts what it leaves out, one that can’t be drawn at all among them', () => {

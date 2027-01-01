@@ -72,8 +72,8 @@ export const SOURCES = {
   samples: 'weather-samples',
 } as const;
 
-/** A view's overlays, by the source each one feeds. A report's photos have none: they're marks to press (`MapMarksLayer`). */
-export const OVERLAY_SOURCES: Record<Exclude<MapOverlayName, 'photos'>, string> = {
+/** A view's overlays, by the source each one feeds. A report's photos and readings have none: they're marks (`MapMarksLayer`). */
+export const OVERLAY_SOURCES: Record<Exclude<MapOverlayName, 'photos' | 'readings'>, string> = {
   track: SOURCES.track,
   draft: SOURCES.draft,
   samples: SOURCES.samples,

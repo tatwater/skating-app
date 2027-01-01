@@ -17685,6 +17685,29 @@ report's track with its credit, and its photos by number.
 
 **Related:** D3, D6, D651, D655, D656, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
 
+## D691 — A report's map has where the ice was measured (B03; extends D651, D690)
+
+**Decided (2027-01-01, the founder):** a mark with the figure for each reading that has a spot, and *not placed* for one
+that hasn't. It's on the report's map over its lake, and on the picture over Latest.
+
+- **A small plate on a stem from a dot on the spot**: it can't be taken for a hazard's square or a photo's round number. It has a
+  letter, and the reading's line in the report has the same one. The lines without a spot end *not placed on the map*, where
+  there's a map.
+- **What it says**: *4″*, *2–4″*, *3″+* for at least, *~3″* for a guess, *3″ told* for somebody else's, and a poke test's pokes
+  without the inches guessed beside them. A spot that gave way says *didn't hold* beside any figure.
+- **That it held isn't said beside a figure**: that was one person on one day (D659), and the line says so. With nothing else to
+  say it's *Held that day*.
+- **The warning's color is the thin-ice warning's own rule** (D502), so the two never disagree: 2″ or less, one or two pokes,
+  or a spot that gave way.
+- **A landmark picked by name is a place in words**, and isn't drawn: nobody drilled at its label. Nor is a bay, a side, or the
+  author's own words.
+- **Several at one spot share a plate**, a row each, thin ones first, and so do any there's no room to part. Past four rows the
+  rest are counted.
+- **It takes no press.** A hazard has every press on it. Anywhere else a press on a plate does nothing, like one beside a
+  photo's pin, so that the report isn't put away by it. A plate hangs on the side where no hazard covers it.
+
+**Related:** D3, D502, D659, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
+
 ---
 
 ## D695 — Open water can be the whole lake, said outright (B03; amends D193, D210, D658)

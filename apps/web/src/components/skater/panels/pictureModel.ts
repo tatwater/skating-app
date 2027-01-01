@@ -27,6 +27,7 @@ import { placeHazards, standsFor, TONE_RANK, worstTone } from '../map/hazardCrow
 import { type HazardMarkRow, hazardMarksFrom } from '../map/mapDerive';
 import type { MapOverlay } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
+import { boxAround, type PlacedTag, placeReadings, readingsOf } from '../map/readingSpots';
 import { overlaysBox } from './panelPhoneFit';
 
 /**
@@ -48,6 +49,8 @@ export interface PictureInput {
   hazards: readonly PictureHazard[];
   track: MapOverlay | null;
   photos: MapOverlay | null;
+  /** Its thickness readings that have a spot. */
+  readings?: MapOverlay | null;
   /** Where someone went through, to keep in the frame. */
   spot?: MapOverlay | null;
   /** Its hazard, to pick out as the lake's map does. */
@@ -87,6 +90,11 @@ export interface PicturePhoto extends At {
   stacked: boolean;
 }
 
+export interface PictureDot extends At {
+  letter: string;
+  thin: boolean;
+}
+
 export interface Picture {
   water: string;
   track: string | null;
@@ -94,6 +102,7 @@ export interface Picture {
   /** The one to draw last, and so on top, is last. */
   hazards: PictureHazardMark[];
   photos: PicturePhoto[];
+  readings: { tags: PlacedTag[]; dots: PictureDot[] };
   /** The known hazards it shows, and the ones it doesn't. */
   shown: number;
   outside: number;
@@ -135,9 +144,10 @@ function grown(box: BBox): BBox {
 
 /** What the picture is fitted to: what the report drew, or the lake when that's nothing, or nearly the lake. */
 export function pictureFrame(input: PictureInput): BBox {
-  const { water, hazards, track, photos, spot = null, listed, width, height } = input;
+  const { water, hazards, track, photos, readings = null, spot = null, listed } = input;
+  const { width, height } = input;
   const lake = polygonBBox(water);
-  const drawn = overlaysBox(track, photos, spot);
+  const drawn = overlaysBox(track, photos, readings, spot);
   // Hazards alone don't make a frame: the lake is what says where they are.
   if (drawn === null) return lake;
   const own = hazards.reduce(
@@ -240,6 +250,8 @@ function drawOver(input: PictureInput, foot: number): Picture {
     else photos.push({ n, ...pin, stacked: false });
   }
 
+  const readings = readingsOf(input.readings ?? null);
+
   return {
     water: ringsToPath(shareMapRings(input.water, view, 0.5 / p.pxPerMeter), p),
     track: trackPath(track, 0.5 / p.pxPerMeter, p),
@@ -262,6 +274,16 @@ function drawOver(input: PictureInput, foot: number): Picture {
     hazards,
     // The lowest number is the one on top.
     photos: photos.reverse(),
+    readings: {
+      tags: placeReadings(
+        ([lng, lat]) => at(lng, lat),
+        readings,
+        // Out from under every hazard, and off the photos where that can be.
+        [...hazards, ...photos].map((mark) => boxAround(mark, FACE_PX)),
+        { width, height },
+      ),
+      dots: readings.map(({ letter, thin, lng, lat }) => ({ letter, thin, ...at(lng, lat) })),
+    },
     shown,
     outside: input.hazards.length - shown,
   };
@@ -307,6 +329,9 @@ export function pictureWords(
       ? [counted(picture.shown, 'known hazard', 'known hazards')]
       : []),
     ...(picture && photos > 0 ? [counted(photos, 'photo', 'photos')] : []),
+    ...(picture && picture.readings.dots.length > 0
+      ? [counted(picture.readings.dots.length, 'thickness reading', 'thickness readings')]
+      : []),
     ...(picture?.track && trackTitle !== null ? [trackTitle] : []),
   ];
   const outside = picture && outsideLine(picture);

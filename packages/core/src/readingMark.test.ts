@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+
+import { readingMark, readingSpot } from './readingMark';
+import type { ThicknessReading } from './reportView';
+import { inchesToCm } from './units';
+
+const SPOT = { lat: 43.6, lng: -72.1 };
+const inches = (n: number, over: Partial<ThicknessReading> = {}): ThicknessReading => ({
+  valueCm: inchesToCm(n),
+  method: 'measured',
+  ...over,
+});
+
+describe('where a reading is on the map', () => {
+  it('is the spot its author marked, in either place a report keeps one', () => {
+    expect(readingSpot({ where: { point: { coord: SPOT, radiusMeters: 30 } } })).toEqual(SPOT);
+    expect(readingSpot({ coord: SPOT })).toEqual(SPOT);
+    // A tap that took a landmark's name is still the tap.
+    expect(
+      readingSpot({
+        where: {
+          point: { coord: SPOT, radiusMeters: 30, name: 'near the ramp', landmarkId: 'l1' },
+        },
+      }),
+    ).toEqual(SPOT);
+  });
+
+  it('is nowhere for a place in words, a part of the lake, or a landmark picked by name', () => {
+    expect(readingSpot({})).toBeNull();
+    expect(readingSpot({ where: { words: 'off the red barn' } })).toBeNull();
+    expect(readingSpot({ where: { sector: 'N', subAreaId: 's1' } })).toBeNull();
+    expect(
+      readingSpot({
+        where: {
+          point: {
+            coord: SPOT,
+            radiusMeters: 30,
+            name: 'the ramp',
+            landmarkId: 'l1',
+            byName: true,
+          },
+        },
+        // And not by its other field either.
+        coord: SPOT,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('what its mark says', () => {
+  const said = (reading: ThicknessReading, units?: 'us' | 'metric') =>
+    readingMark(reading, units)?.text ?? null;
+
+  it('is the figure, and how sure it is', () => {
+    expect(said(inches(4))).toBe('4″');
+    expect(said(inches(4), 'metric')).toBe('10 cm');
+    expect(said({ minCm: inchesToCm(2), maxCm: inchesToCm(4), method: 'measured' })).toBe('2–4″');
+    expect(said({ minCm: inchesToCm(3), method: 'measured' })).toBe('3″+');
+    expect(said(inches(3, { method: 'estimated' }))).toBe('~3″');
+    expect(said(inches(3, { method: 'told' }))).toBe('3″ told');
+  });
+
+  it('is a poke test’s pokes, never the inches guessed beside them', () => {
+    expect(said(inches(4, { method: 'poke', pokeCount: 5 }))).toBe('5 pokes');
+    expect(said({ method: 'poke', pokeCount: 1 })).toBe('1 poke');
+    expect(said(inches(4, { method: 'poke' }))).toBe('~4″');
+  });
+
+  it('says a spot gave way beside any figure, and that it held only where that’s all there is', () => {
+    expect(said(inches(4, { supportable: false }))).toBe('4″, didn’t hold');
+    expect(said(inches(4, { supportable: true }))).toBe('4″');
+    expect(said({ method: 'measured', supportable: false })).toBe('Didn’t hold');
+    expect(said({ method: 'measured', supportable: true })).toBe('Held that day');
+    expect(said({ method: 'told', supportable: true })).toBe('Told it held');
+    expect(said({ method: 'told', supportable: false })).toBe('Told it didn’t hold');
+    expect(readingMark({ method: 'measured' })).toBeNull();
+  });
+
+  it('says it in full to whoever hears it, and still not that it held beside a figure', () => {
+    expect(readingMark(inches(3, { method: 'estimated' }))?.said).toBe('3″ (estimated)');
+    expect(readingMark(inches(4, { supportable: true }))?.said).toBe('4″ (measured)');
+    expect(readingMark(inches(4, { supportable: false }))?.said).toBe('4″ (measured), didn’t hold');
+    expect(readingMark({ method: 'measured', supportable: true })?.said).toBe('Held that day');
+  });
+
+  it('is thin by the warning’s own rule', () => {
+    expect(readingMark(inches(1.5))?.thin).toBe(true);
+    expect(readingMark(inches(2))?.thin).toBe(true);
+    expect(readingMark(inches(2.25))?.thin).toBe(false);
+    expect(readingMark(inches(6, { supportable: false }))?.thin).toBe(true);
+    expect(readingMark({ method: 'poke', pokeCount: 2 })?.thin).toBe(true);
+    expect(readingMark({ method: 'measured', supportable: true })?.thin).toBe(false);
+  });
+});

@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { readingsOf } from '../map/readingSpots';
+import {
+  photoNumbers,
+  photosOverlay,
+  placedReadings,
+  readingsOverlay,
+  spotOverlay,
+  trackKeyTitle,
+  trackOverlay,
+} from './reportMap';
 
 const path: GeoJSON.LineString = {
   type: 'LineString',
@@ -24,6 +33,40 @@ describe('reportMap', () => {
       { geometry: { type: 'Point', coordinates: [-72.33, 43.65] } },
     ]);
     expect(spotOverlay('r1', undefined)).toBeNull();
+  });
+
+  it('letters only the readings with a spot, in the report’s order, and the map has the same', () => {
+    const spot = (lng: number) => ({ point: { coord: { lat: 43.65, lng }, radiusMeters: 20 } });
+    const placed = placedReadings(
+      [
+        { valueCm: 2.54 * 4, method: 'measured', where: spot(-72.33) },
+        { valueCm: 2.54 * 5, method: 'measured', where: { sector: 'N' } },
+        { valueCm: 2.54, method: 'estimated', where: spot(-72.32) },
+        // Nothing to say, so nothing to draw.
+        { method: 'measured', where: spot(-72.31) },
+      ],
+      'us',
+    );
+    expect(placed.map((r) => r && [r.letter, r.text, r.thin])).toEqual([
+      ['A', '4″', false],
+      null,
+      ['B', '~1″', true],
+      null,
+    ]);
+    const overlay = readingsOverlay('r1', placed);
+    expect(readingsOf(overlay)).toEqual(placed.filter((r) => r !== null));
+    expect(readingsOverlay('r1', [null])).toBeNull();
+    expect(placedReadings(undefined, 'us')).toEqual([]);
+  });
+
+  it('goes on past Z', () => {
+    const readings = Array.from({ length: 28 }, () => ({
+      valueCm: 10,
+      method: 'measured' as const,
+      coord: { lat: 43.65, lng: -72.33 },
+    }));
+    const letters = placedReadings(readings, 'us').map((r) => r?.letter);
+    expect(letters.slice(25)).toEqual(['Z', 'AA', 'AB']);
   });
 
   it('pins only the placed photos, numbered from 1, and the card’s the same', () => {
