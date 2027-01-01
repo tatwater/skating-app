@@ -111,6 +111,7 @@ export * from './hazardWeatherDecay';
 export * from './healthFamilies';
 export * from './healthState';
 export * from './historyFilter';
+export * from './howItWas';
 export * from './iceThickness';
 export * from './imageClean';
 export * from './imageryArchive';

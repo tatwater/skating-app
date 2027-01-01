@@ -22,6 +22,7 @@
 
 import { ACCIDENT_SUBJECT_PREFIX } from './accident';
 import { haversineMeters } from './geometry';
+import { shownQuality } from './howItWas';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
 import {
@@ -419,11 +420,10 @@ export function groupShareCalls(report: {
   observedFrom?: ObservedFrom;
 }): { who?: string; rating?: string } {
   const who = shownAudience(report);
+  const quality = shownQuality(report);
   return {
     ...(who !== undefined ? { who: SUITABILITY_LABELS[who] } : {}),
-    ...(report.skateQuality !== undefined
-      ? { rating: SKATE_QUALITY_LABELS[report.skateQuality] }
-      : {}),
+    ...(quality !== undefined ? { rating: SKATE_QUALITY_LABELS[quality] } : {}),
   };
 }
 

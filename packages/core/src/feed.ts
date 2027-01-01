@@ -10,6 +10,7 @@
 
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
+import { shownQuality } from './howItWas';
 import type { ChipInput } from './reportFields';
 import {
   humanizeEnum,
@@ -620,6 +621,7 @@ export function buildFeedCardView(
     ...(data.place !== undefined ? { place: data.place } : {}),
   });
   const audience = shownAudience(data);
+  const quality = shownQuality(data);
   return {
     reportId: data.reportId,
     waterBodyId: data.waterBodyId,
@@ -631,7 +633,7 @@ export function buildFeedCardView(
     relativeTime: formatRelativeTime(data.skateEndTime, now),
     edited: data.edited === true,
     durationLabel: timeOnIce(data),
-    qualityLabel: data.skateQuality ? SKATE_QUALITY_LABELS[data.skateQuality] : null,
+    qualityLabel: quality ? SKATE_QUALITY_LABELS[quality] : null,
     suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
     vantageLabel:
       data.observedFrom && data.observedFrom !== 'on_ice'

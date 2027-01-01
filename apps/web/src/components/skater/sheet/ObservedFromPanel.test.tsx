@@ -18,7 +18,7 @@ import {
   validateReportInput,
   type Where,
 } from '@skating/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet } from '@/lib/sheetStore';
@@ -30,7 +30,7 @@ import type { SheetBody } from './useSheetBody';
 vi.mock('convex/react', () => convexReact);
 
 const { ConsoleModeProvider, useConsoleMode } = await import('./ConsoleMode');
-const { ObservedFromPanel } = await import('./ReportPanels');
+const { HowWasIt, ObservedFromPanel } = await import('./ReportPanels');
 const { SAME_HAZARD_WORDS } = await import('./SameHazard');
 
 const NOW = Date.UTC(2026, 0, 10, 20);
@@ -171,6 +171,47 @@ it('says what it took off Who is it for?, where it was answered, and takes the w
   expect(screen.queryByText(words)).toBeNull();
   const skated = post(get());
   expect(skated.ok && skated.normalized.suitability).toBe('not_for_beginners');
+});
+
+it('says what it took off How was it? with it, and that row offers Poor alone', () => {
+  const get = renderPanel([
+    { type: 'select', field: 'quality', key: 'great', value: 'great' },
+    {
+      type: 'select',
+      field: 'suitability',
+      key: 'beginner_friendly',
+      value: 'beginner_friendly',
+    },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(
+    screen.getByText(
+      'How was it? no longer says Great, and Who is it for? no longer says Beginner-friendly, since you weren’t out on the ice.',
+    ),
+  ).toBeVisible();
+  const row = render(
+    <HowWasIt
+      report={get()}
+      body={null}
+      dispatch={vi.fn()}
+      setReport={vi.fn()}
+      gaps={new Set()}
+      editing={false}
+      timeZone="America/New_York"
+    />,
+  );
+  const inRow = within(row.container);
+  for (const name of ['Great', 'Good', 'Fair'])
+    expect(inRow.queryByRole('button', { name })).toBeNull();
+  expect(inRow.getByRole('button', { name: 'Poor' })).toHaveAttribute('aria-pressed', 'false');
+  expect(
+    inRow.getByText(
+      'We’ve taken off Great, since you weren’t out on the ice. You can pick Poor, or leave it blank.',
+    ),
+  ).toBeVisible();
+  row.unmount();
+  fireEvent.click(screen.getByRole('button', { name: 'On the ice' }));
+  expect(toReportInput(get().sheet).skateQuality).toBe('great');
 });
 
 it('how it was seen taken back leaves what was seen in view, and says what’s wanted', () => {

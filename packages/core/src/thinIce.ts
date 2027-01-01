@@ -261,8 +261,8 @@ const FROM_OFF_THE_ICE: Record<Exclude<ObservedFrom, 'on_ice'>, string> = {
 };
 
 /**
- * Why the row has *Don't go* alone, and which answer of theirs that took off, for the audience and for
- * *How did you see it?*, where the answer that took it off was given. `null` for a report from the ice.
+ * Why the row has *Don't go* alone, and which answer of theirs that took off (`moved`). `null` for a report
+ * from the ice.
  */
 export function offIceAudienceReason(
   chosen: Suitability | undefined,
@@ -274,7 +274,7 @@ export function offIceAudienceReason(
     const label = SUITABILITY_LABELS[chosen];
     return {
       row: `${why}, so we’ve taken off ${label}. You can pick Don’t go, or leave it blank.`,
-      moved: `Who is it for? no longer says ${label}, since you weren’t out on the ice.`,
+      moved: label,
     };
   }
   return {

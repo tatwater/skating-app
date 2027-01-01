@@ -177,6 +177,32 @@ describe('contradictions.settleContradictions', () => {
     expect((await t.run((ctx) => ctx.db.get(b)))?.contradictionCount ?? 0).toBe(0);
   });
 
+  test('marks nothing on the word of somebody who only looked, unless what they said warns', async () => {
+    const t = harness();
+    const bodyId = await seedBody(t);
+    const looked = await seedProfile(t, 'a');
+    const skated = await seedProfile(t, 'b');
+    const newSkate = Date.now() - DAY_MS;
+    const look = await seedReport(t, bodyId, looked, newSkate - DAY_MS, 'great', ['black_ice']);
+    const skate = await seedReport(t, bodyId, skated, newSkate, 'poor', ['snow_ice']);
+    await t.run((ctx) => ctx.db.patch(look, { observedFrom: 'shore' }));
+    vi.stubGlobal('fetch', quietWeather(newSkate));
+    const marked = async () =>
+      Promise.all(
+        [look, skate].map((id) =>
+          t.run(async (ctx) => (await ctx.db.get(id))?.conflicting === true),
+        ),
+      );
+
+    await t.action(internal.contradictions.settleContradictions, { reportId: skate });
+    expect(await marked()).toEqual([false, false]);
+
+    await t.run((ctx) => ctx.db.patch(look, { skateQuality: 'poor' }));
+    await t.run((ctx) => ctx.db.patch(skate, { skateQuality: 'great' }));
+    await t.action(internal.contradictions.settleContradictions, { reportId: skate });
+    expect(await marked()).toEqual([true, true]);
+  });
+
   test('escalates the un-corroborated minority, NOT the corroborated report (order-independent)', async () => {
     const t = harness();
     const bodyId = await seedBody(t);

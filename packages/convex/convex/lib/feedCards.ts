@@ -35,6 +35,7 @@ import {
   seasonOf,
   sectorOrigin,
   shownAudience,
+  shownQuality,
   silhouettePath,
   silhouetteRings,
   standingOf,
@@ -260,6 +261,7 @@ export async function toFeedCard(
   const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
   const audience = shownAudience(r);
+  const quality = shownQuality(r);
   return {
     reportId: r._id,
     waterBodyId: r.waterBodyId,
@@ -276,7 +278,7 @@ export async function toFeedCard(
     // The card wants the keys; the located shape is a §12.2 read enhancement, later.
     iceTypes: iceTypeKeys(r.iceTypes),
     surfaceTags: surfaceTagKeys(r.surfaceTags),
-    ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
+    ...(quality !== undefined ? { skateQuality: quality } : {}),
     // The A10 axes a reader needs at a glance (§12.1): how they saw it, who it is for, and what the
     // author saw rather than skated (D210). Absent means unstated, and the card says nothing.
     ...(audience !== undefined ? { suitability: audience } : {}),
@@ -521,10 +523,11 @@ export async function reportMatchesFeed(
     viewer.filters.weather === undefined
       ? undefined
       : await weatherMatchedFor(ctx, r, body, viewer.filters.weather, viewer.weatherCaches);
+  const quality = shownQuality(r);
   return matchesFilters(
     {
       skateEndTime: r.skateEndTime,
-      ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
+      ...(quality !== undefined ? { skateQuality: quality } : {}),
       iceTypes: iceTypeKeys(r.iceTypes),
       surfaceTags: surfaceTagKeys(r.surfaceTags),
       ...(r.iceThickness !== undefined ? { iceThickness: r.iceThickness } : {}),

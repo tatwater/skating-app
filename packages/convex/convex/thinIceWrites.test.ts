@@ -198,7 +198,7 @@ describe('a report that wasn’t made on the ice', () => {
     },
   );
 
-  test('loses an audience an older app sends, on the way in and on an edit', async () => {
+  test('loses an audience and a good word an older app sends, on the way in and on an edit', async () => {
     const { lake, author, stored } = await world();
     const id = await author.as.mutation(api.reports.create, {
       ...OLDER,
@@ -207,15 +207,28 @@ describe('a report that wasn’t made on the ice', () => {
       iceThickness: measured(1.5),
     });
     expect(await stored(id)).not.toHaveProperty('suitability');
+    expect(await stored(id)).not.toHaveProperty('skateQuality');
     await author.as.mutation(api.reports.update, {
       ...OLDER,
       reportId: id,
       observedFrom: 'on_ice',
       iceThickness: measured(5),
     });
-    expect((await stored(id)).suitability).toBe('beginner_friendly');
+    expect(await stored(id)).toMatchObject({
+      suitability: 'beginner_friendly',
+      skateQuality: 'great',
+    });
     await author.as.mutation(api.reports.update, { ...OLDER, reportId: id, observedFrom: 'shore' });
     expect(await stored(id)).not.toHaveProperty('suitability');
+    expect(await stored(id)).not.toHaveProperty('skateQuality');
+    // A word that only warns is theirs to say from anywhere.
+    await author.as.mutation(api.reports.update, {
+      ...OLDER,
+      reportId: id,
+      observedFrom: 'shore',
+      skateQuality: 'poor',
+    });
+    expect((await stored(id)).skateQuality).toBe('poor');
   });
 
   test('from before the rule keeps what it has, and is read without it', async () => {
@@ -225,7 +238,9 @@ describe('a report that wasn’t made on the ice', () => {
       waterBodyId: lake,
       observedFrom: 'shore',
     });
-    await t.run((ctx) => ctx.db.patch(id, { suitability: 'experienced_only' }));
+    await t.run((ctx) =>
+      ctx.db.patch(id, { suitability: 'experienced_only', skateQuality: 'great' }),
+    );
     const read = async () => {
       const cards = await author.as.query(api.reports.recentCardsForBodies, {
         waterBodyIds: [lake],
@@ -233,8 +248,10 @@ describe('a report that wasn’t made on the ice', () => {
       return cards.find((card) => card.reportId === id);
     };
     expect(await read()).not.toHaveProperty('suitability');
-    await t.run((ctx) => ctx.db.patch(id, { suitability: 'dont_go' }));
-    expect((await read())?.suitability).toBe('dont_go');
+    expect(await read()).not.toHaveProperty('skateQuality');
+    expect((await stored(id)).skateQuality).toBe('great');
+    await t.run((ctx) => ctx.db.patch(id, { suitability: 'dont_go', skateQuality: 'poor' }));
+    expect(await read()).toMatchObject({ suitability: 'dont_go', skateQuality: 'poor' });
     expect((await stored(id)).observedFrom).toBe('shore');
   });
 });

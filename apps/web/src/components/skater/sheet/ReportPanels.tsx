@@ -25,7 +25,6 @@ import {
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
-  SKATE_QUALITIES,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
   SNOW_COVERAGE_LABELS,
@@ -52,12 +51,14 @@ import {
   sheetAudienceChoices,
   sheetAudienceReason,
   sheetAudienceSet,
-  sheetAudienceTakenOff,
   sheetAudienceUnpicked,
+  sheetQualityChoices,
+  sheetQualityReason,
   sheetReducer,
   sheetSeenOffIce,
   sheetSightingKey,
   sheetSkateStart,
+  sheetTakenOffByVantage,
   sightingAllowedFrom,
   sightingPinHints,
   TAKEN_BACK_SIGHTING_HINT,
@@ -199,6 +200,7 @@ export function ReportPanels({
 
 export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
+  const qualityReason = sheetQualityReason(sheet);
   return (
     <SheetPanel
       id="section-how"
@@ -217,11 +219,12 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
       <ChipRow<'quality', SkateQuality>
         sheet={sheet}
         field="quality"
-        options={SKATE_QUALITIES}
+        options={sheetQualityChoices(sheet)}
         label={(q) => SKATE_QUALITY_LABELS[q]}
         onSelect={(q) => dispatch({ type: 'select', field: 'quality', key: q, value: q })}
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
       />
+      {qualityReason !== null ? <SheetHint>{qualityReason}</SheetHint> : null}
       <SubLabel>Who is it for?</SubLabel>
       <Audience sheet={sheet} dispatch={dispatch} />
     </SheetPanel>
@@ -233,8 +236,8 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
  * someone went through it is anything but *Beginner friendly* (D503): the rest are drawn unavailable
  * with the reason under them, and what will be posted is what is lit. The author's own answer stays
  * in the sheet, so correcting the reading (or taking the section off) gives it back. Somebody who wasn't
- * on the ice is offered *Don't go* alone (D629). *How good it
- * was* is theirs whatever the ice did.
+ * on the ice is offered *Don't go* alone (D629). *How good it was* is theirs whatever the ice did, if they
+ * were out on it (D650).
  */
 function Audience({
   sheet,
@@ -346,7 +349,7 @@ export function ObservedFromPanel({
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
-  const takenOff = sheetAudienceTakenOff(sheet);
+  const takenOff = sheetTakenOffByVantage(sheet);
   return (
     <SheetPanel
       id="section-seen"

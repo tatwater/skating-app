@@ -27,6 +27,7 @@ import {
   type IceType,
   iceTypeKeys,
   reportsContradict,
+  shownQuality,
   weatherExplainsIceChange,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -117,7 +118,9 @@ export const contradictionCluster = internalQuery({
     const isSeed = (authorId: Id<'profiles'>) => side.isSeed(authorId);
     const anchorSeed = await isSeed(anchor.authorId);
     for (const r of inWindow) {
-      if (r.skateQuality === undefined) continue;
+      // Nor is one that only looked any word against somebody who was out there (`shownQuality`).
+      const skateQuality = shownQuality(r);
+      if (skateQuality === undefined) continue;
       if ((await isSeed(r.authorId)) !== anchorSeed) continue;
       const events = await takeCapped(
         ctx.db.query('pointEvents').withIndex('by_ref', (q) => q.eq('refId', r._id)),
@@ -128,7 +131,7 @@ export const contradictionCluster = internalQuery({
         id: r._id,
         authorId: r.authorId,
         skateEndTime: r.skateEndTime,
-        skateQuality: r.skateQuality,
+        skateQuality,
         iceTypes: iceTypeKeys(r.iceTypes),
         corroborations: events.filter((e) => e.reason === 'report_corroborated').length,
         conflicting: r.conflicting ?? false,

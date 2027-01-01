@@ -13,6 +13,7 @@ import {
   selectedChips,
   selectedValues,
   sheetAudience,
+  sheetQuality,
   thicknessAnswerTyped,
   unplacedByTheApp,
   type Where,
@@ -161,7 +162,8 @@ export function answersGiven(report: SheetReport): string[] {
   return only([
     [
       'how it was',
-      has('quality') || (has('suitability') && sheetAudience(report.sheet) !== undefined),
+      (has('quality') && sheetQuality(report.sheet) !== undefined) ||
+        (has('suitability') && sheetAudience(report.sheet) !== undefined),
     ],
     ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
     [from === 'on_ice' ? 'what you saw but didn’t skate' : 'what you saw', has('sightings')],

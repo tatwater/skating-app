@@ -21,6 +21,7 @@ import {
   sectorFrame,
   seenOffIce,
   shownAudience,
+  shownQuality,
   sightingsTakenBack,
   thicknessReadingLine,
   thicknessTestedLine,
@@ -311,6 +312,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
   const audience = shownAudience(report);
+  const quality = shownQuality(report);
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -347,7 +349,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       accidentLabel: report.accident !== undefined ? ACCIDENT_MARK : null,
       suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
       isDontGo: audience === 'dont_go',
-      qualityLabel: report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
+      qualityLabel: quality ? SKATE_QUALITY_LABELS[quality] : null,
       vantageLabel:
         report.observedFrom && report.observedFrom !== 'on_ice'
           ? OBSERVED_FROM_LABELS[report.observedFrom]

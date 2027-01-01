@@ -24,7 +24,6 @@ import {
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
-  SKATE_QUALITIES,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
   SNOW_COVERAGE_LABELS,
@@ -44,8 +43,10 @@ import {
   sectionSummary,
   selectedChips,
   selectedValues,
-  sheetAudienceTakenOff,
+  sheetQualityChoices,
+  sheetQualityReason,
   sheetReducer,
+  sheetTakenOffByVantage,
   sightingAllowedFrom,
   sightingPinHints,
   updateReport,
@@ -133,6 +134,7 @@ export function ReportSections({
 function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
   const reason = audienceReason(sheet, useUnits());
+  const qualityReason = sheetQualityReason(sheet);
   return (
     <SheetSection
       label="How was it?"
@@ -150,11 +152,12 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
       <ChipRow<'quality', SkateQuality>
         sheet={sheet}
         field="quality"
-        options={SKATE_QUALITIES}
+        options={sheetQualityChoices(sheet)}
         label={(q) => SKATE_QUALITY_LABELS[q]}
         onSelect={(q) => dispatch({ type: 'select', field: 'quality', key: q, value: q })}
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
       />
+      {qualityReason !== null ? <SheetHint>{qualityReason}</SheetHint> : null}
       <SubLabel>Who is it for?</SubLabel>
       <XStack gap={6} flexWrap="wrap">
         {audienceOptions(sheet).map((option) => (
@@ -201,7 +204,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
   const unanswered = cards.filter(toAnswer).length;
-  const takenOff = sheetAudienceTakenOff(sheet);
+  const takenOff = sheetTakenOffByVantage(sheet);
   return (
     <SheetSection
       label="How did you see it?"

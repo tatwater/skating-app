@@ -15,6 +15,7 @@ import {
   resolveWeatherSubArea,
   revealEmptySections,
   SKATE_QUALITY_LABELS,
+  shownQuality,
   waterBodyClassLabel,
 } from '@skating/core';
 import { usePaginatedQuery, useQuery } from 'convex/react';
@@ -585,40 +586,41 @@ function ReportFeed({
       {bayFilter}
       <Section label="Reports">
         <YStack gap="2">
-          {results.map((report) => (
-            <YStack
-              key={report._id}
-              gap="2"
-              padding="3"
-              borderWidth={1}
-              borderColor="border"
-              borderRadius="4"
-              backgroundColor="surfaceMuted"
-              opacity="press:0.7"
-              onPress={() =>
-                router.navigate({ pathname: '/report/[id]', params: { id: report._id } })
-              }
-            >
-              <XStack justifyContent="space-between" alignItems="center" gap="2">
-                <Text color="foreground">{formatSkateTime(report.skateEndTime)}</Text>
-                {report.skateQuality ? (
-                  <Badge tone="solid">{SKATE_QUALITY_LABELS[report.skateQuality]}</Badge>
-                ) : null}
-              </XStack>
-              {report.accident ? <AccidentMark /> : null}
-              <ThinIceMark row={report} />
-              {report.iceTypes.length > 0 ? (
-                <XStack gap="1-5" flexWrap="wrap">
-                  {iceTypeKeys(report.iceTypes).map((iceType) => (
-                    <Badge key={iceType}>{humanizeEnum(iceType)}</Badge>
-                  ))}
+          {results.map((report) => {
+            const quality = shownQuality(report);
+            return (
+              <YStack
+                key={report._id}
+                gap="2"
+                padding="3"
+                borderWidth={1}
+                borderColor="border"
+                borderRadius="4"
+                backgroundColor="surfaceMuted"
+                opacity="press:0.7"
+                onPress={() =>
+                  router.navigate({ pathname: '/report/[id]', params: { id: report._id } })
+                }
+              >
+                <XStack justifyContent="space-between" alignItems="center" gap="2">
+                  <Text color="foreground">{formatSkateTime(report.skateEndTime)}</Text>
+                  {quality ? <Badge tone="solid">{SKATE_QUALITY_LABELS[quality]}</Badge> : null}
                 </XStack>
-              ) : null}
-              <Text color="foregroundMuted" fontSize={12}>
-                by {authors?.[report.authorId]?.displayName ?? '…'}
-              </Text>
-            </YStack>
-          ))}
+                {report.accident ? <AccidentMark /> : null}
+                <ThinIceMark row={report} />
+                {report.iceTypes.length > 0 ? (
+                  <XStack gap="1-5" flexWrap="wrap">
+                    {iceTypeKeys(report.iceTypes).map((iceType) => (
+                      <Badge key={iceType}>{humanizeEnum(iceType)}</Badge>
+                    ))}
+                  </XStack>
+                ) : null}
+                <Text color="foregroundMuted" fontSize={12}>
+                  by {authors?.[report.authorId]?.displayName ?? '…'}
+                </Text>
+              </YStack>
+            );
+          })}
           {status === 'CanLoadMore' ? (
             <Button size="md" variant="outlined" onPress={() => loadMore(REPORTS_PAGE_SIZE)}>
               Load more

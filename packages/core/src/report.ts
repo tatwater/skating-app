@@ -24,6 +24,7 @@
 
 import { type AccidentInput, validateAccident } from './accident';
 import { isValidCoord, type LatLng } from './geometry';
+import { shownQuality } from './howItWas';
 import { landmarkAsksAreSamePlace } from './landmarks';
 import {
   type ChipInput,
@@ -918,7 +919,9 @@ export function validateReportInput(
   if (input.skateEndPrecision !== undefined) normalized.skateEndPrecision = input.skateEndPrecision;
   if (input.observedFrom !== undefined) normalized.observedFrom = input.observedFrom;
   if (sightings.length > 0) normalized.sightings = sightings;
-  if (input.skateQuality !== undefined) normalized.skateQuality = input.skateQuality;
+  // Left off rather than refused, so an older phone's *Great* from shore still posts (D650).
+  const quality = shownQuality(input);
+  if (quality !== undefined) normalized.skateQuality = quality;
   const readingsKept = { readings: normalizedReadings };
   const audience = audienceFor(input.suitability, readingsKept, {
     observedFrom: input.observedFrom,
