@@ -99,7 +99,7 @@ async function world(seesTheOther: 'blocked them' | 'was blocked by them' | 'no 
   };
   await block(reporter.id);
   await block(confirmer.id);
-  return { t, reader, reporter, confirmer, privately, hazardId, waterBodyId, mark };
+  return { t, reader, reporter, confirmer, privately, hazardId, waterBodyId, mark, person };
 }
 
 describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s', (how) => {
@@ -121,7 +121,7 @@ describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s
   });
 
   test('nor does their own answer about it: that the reporter gave one, and not who they are', async () => {
-    const { t, reader, reporter, confirmer, hazardId } = await world(how);
+    const { t, reader, reporter, hazardId } = await world(how);
     await answer(reporter, hazardId);
     const read = async () => {
       const votes = await reader.as.query(api.hazardConfirmations.listForHazard, { hazardId });
@@ -134,12 +134,44 @@ describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s
     expect(theirs[0]).not.toHaveProperty('displayName');
     expect(theirs[0]).not.toHaveProperty('userId');
     expect(JSON.stringify(votes)).not.toContain(reporter.id);
-    expect(votes.find((vote) => vote.userId === confirmer.id)?.displayName).toBe('The confirmer');
     // Staff still see who it is.
     await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
     expect((await read()).theirs).toMatchObject([
       { userId: reporter.id, displayName: 'The reporter' },
     ]);
+  });
+
+  test('somebody who confirmed it is counted, and not named or given by id', async () => {
+    const { t, reader, confirmer, hazardId, person } = await world(how);
+    const other = await person('other');
+    await answer(other, hazardId);
+    const read = () => reader.as.query(api.hazardConfirmations.listForHazard, { hazardId });
+    const votes = await read();
+    expect(votes.map((vote) => vote.verdict)).toEqual(Array(3).fill('still_there'));
+    expect(JSON.stringify(votes)).not.toContain(confirmer.id);
+    // Only the one with no block between them: "Confirmed by The other and 2 others".
+    expect(votes.flatMap((vote) => vote.displayName ?? [])).toEqual(['The other']);
+    expect((await reader.as.query(api.hazards.get, { hazardId }))?.confirmCount).toBe(3);
+    // Nobody else's page changes, and staff still see who it is.
+    const named = { userId: confirmer.id, displayName: 'The confirmer' };
+    const others = await other.as.query(api.hazardConfirmations.listForHazard, { hazardId });
+    expect(others).toContainEqual(expect.objectContaining(named));
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    expect(await read()).toContainEqual(expect.objectContaining(named));
+  });
+
+  test('nor on a pin another was folded into', async () => {
+    const { t, reader, confirmer, hazardId, person, mark } = await world(how);
+    const other = await person('other');
+    const second = await mark(other);
+    await answer(confirmer, second);
+    const survivor = await foldTogether(t, hazardId, second);
+    for (const id of [hazardId, second, survivor]) {
+      const votes = await reader.as.query(api.hazardConfirmations.listForHazard, { hazardId: id });
+      expect(votes.length).toBeGreaterThan(0);
+      expect(JSON.stringify(votes)).not.toContain(confirmer.id);
+      expect(JSON.stringify(votes)).not.toContain('The confirmer');
+    }
   });
 
   test('a list and the map have the hazard, and not whose it is', async () => {

@@ -537,9 +537,9 @@ export type ConfirmationView = Omit<
  * named**. Reusing that flag beats inventing a per-confirmation consent, and minors are forced private
  * (D41), so they are never named by construction.
  *
- * A blocked confirmer's name is *not* specially suppressed here: blocks hide profiles and comments, never
- * safety content (D3), and a confirmation is safety content. The count is what the pin is judged on
- * either way.
+ * **Across a block, either way, a confirmer is counted and not named too** (D719), without their id, as the
+ * reporter is (`hazards.get`, D32). The answer itself stays: a block never takes safety content away (D3),
+ * and the count is what the pin is judged on. Staff who read content still see who.
  *
  * **The hazard's own author is named but flagged `isAuthor`**, because the drawer must not list them
  * among the confirmers: `confirmCount` excludes the author by construction (D54 — vouching for your
@@ -576,10 +576,10 @@ export const listForHazard = query({
     }
     const viewer = await getCurrentProfile(ctx);
     const names = new Map<Id<'profiles'>, string | undefined>();
-    // The reporter's own answer says no more of who they are than the hazard does (`hazards.get`, D32).
     if (!hasCapability(viewer, 'content.read')) {
-      const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
-      if (blocked.has(hazard.createdByUserId)) names.set(hazard.createdByUserId, undefined);
+      for (const id of await loadBlockedAuthorIds(ctx, viewer?._id ?? '')) {
+        names.set(id as Id<'profiles'>, undefined);
+      }
     }
     const named = await Promise.all(
       votes
