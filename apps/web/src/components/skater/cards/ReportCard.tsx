@@ -21,7 +21,7 @@ import { navLinkProps } from '../chrome';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { skateWhen, whenLabel } from '../panels/panelTime';
-import { Chips, ClaimBadges, warningsSaid } from './ReportChips';
+import { anyClaims, Chips, ClaimBadges, warningsSaid } from './ReportChips';
 
 /**
  * One report, as a list shows it (boards 1.2, 4.1, 6.1): the shared row that Explore's Reports tab,
@@ -134,7 +134,8 @@ export function ReportCard({
               'flex flex-col gap-(--space-2_5) border-0 border-b border-dotted border-line2 py-(--space-4) hover:bg-lift-03',
               last && 'border-b-0',
             ]
-          : 'flex gap-(--space-4) border border-solid border-line bg-panel py-(--space-3_5) pr-(--space-3_5) pl-(--space-4) hover:border-line2',
+          : // Two columns, the claims and chips under the name in the first. On a phone they take the width of both.
+            'grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr] gap-x-(--space-4) gap-y-(--space-2_5) border border-solid border-line bg-panel py-(--space-3_5) pr-(--space-3_5) pl-(--space-4) hover:border-line2 max-md:gap-x-(--space-3) max-md:px-(--space-3) max-md:py-(--space-3)',
         selected && 'bg-lift-05 shadow-[inset_2px_0_0_var(--fg)]',
       )}
     >
@@ -324,9 +325,11 @@ function BlockBody({
   const when = skateWhen({ start, end }, now);
   // One that ran past midnight says its two days whatever the head says.
   const dayKnown = dayShown !== undefined && when.day === skateWhen({ end: dayShown }, now).day;
+  const chips = card.chips.slice(0, MAX_CHIPS);
+  const more = chips.length > 0 || card.thicknessSpread !== null || anyClaims(card);
   return (
     <>
-      <span className="flex min-w-0 flex-1 flex-col gap-(--space-2_5)">
+      <span className="flex min-w-0 flex-col gap-(--space-2_5)">
         {/* The finer place drops under the lake's name before either is squeezed to a sliver. */}
         <span className="flex flex-wrap items-baseline gap-x-(--space-2) gap-y-(--space-1)">
           {card.isFavorite && <FavoriteStar />}
@@ -355,16 +358,16 @@ function BlockBody({
             <DeviceCredit credit={credit} lead="recordedOn" />
           </span>
         )}
-        <ClaimBadges claims={card} />
-        {card.thicknessSpread !== null && (
-          <span data-slot="report-thickness-spread" className="text-assist leading-body text-fg1">
-            {card.thicknessSpread}
-          </span>
-        )}
-        <Chips values={card.chips.slice(0, MAX_CHIPS)} />
       </span>
-      <span className="flex w-[6.5rem] shrink-0 flex-col items-center gap-(--space-1_5)">
-        {report.silhouette !== undefined && <BodySilhouette data={report.silhouette} size={64} />}
+      <span
+        className={cn(
+          'flex w-[6.5rem] flex-col items-center gap-(--space-1_5)',
+          more && 'md:row-span-2',
+        )}
+      >
+        {report.silhouette !== undefined && (
+          <BodySilhouette data={report.silhouette} size={64} className="max-md:size-12" />
+        )}
         <span
           data-slot="report-when"
           className="flex flex-col items-center gap-(--space-1) text-center font-(family-name:--family-mono) text-[0.65625rem] font-medium whitespace-nowrap text-fg3"
@@ -373,6 +376,20 @@ function BlockBody({
           <Range words={when.hours} />
         </span>
       </span>
+      {more && (
+        <span
+          data-slot="report-claims"
+          className="flex min-w-0 flex-col gap-(--space-2_5) max-md:col-span-2 md:col-start-1 md:row-start-2"
+        >
+          <ClaimBadges claims={card} />
+          {card.thicknessSpread !== null && (
+            <span data-slot="report-thickness-spread" className="text-assist leading-body text-fg1">
+              {card.thicknessSpread}
+            </span>
+          )}
+          <Chips values={chips} />
+        </span>
+      )}
     </>
   );
 }

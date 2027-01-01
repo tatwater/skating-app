@@ -408,7 +408,7 @@ const MARKED: FeedCardData[] = [
     ...CARD_PAT,
     reportId: 'r21',
     hazardTypes: ['pressure_ridge', 'open_water'],
-    thicknessFound: thicknessFoundOf({
+    thicknessFound: thicknessForCard({
       readings: [
         { valueCm: 7.62, method: 'measured' },
         { valueCm: 4.445, method: 'measured' },

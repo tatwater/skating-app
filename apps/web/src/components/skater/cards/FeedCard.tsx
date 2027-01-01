@@ -137,9 +137,11 @@ export function FeedCard({
       )}
       <ol
         className={cn(
-          'm-0 flex list-none flex-col gap-(--space-2_5) p-0',
+          // On a phone a card runs out past the words above it, near the screen's edge, so what's in it starts
+          // about where a lake's page starts its own.
+          'm-0 flex list-none flex-col gap-(--space-2_5) p-0 max-md:-mx-(--space-2)',
           sequence &&
-            'relative pl-[1.125rem] before:absolute before:top-2 before:bottom-2 before:left-1 before:w-px before:bg-line2',
+            'relative pl-[1.125rem] before:absolute before:top-2 before:bottom-2 before:left-1 before:w-px before:bg-line2 max-md:pl-(--space-3_5)',
         )}
       >
         {post.reports.map((report, i) => (
@@ -148,7 +150,7 @@ export function FeedCard({
             className={cn(
               'relative',
               sequence &&
-                'before:absolute before:top-5 before:-left-[1.125rem] before:size-[0.5625rem] before:bg-fg2',
+                'before:absolute before:top-5 before:-left-[1.125rem] before:size-[0.5625rem] before:bg-fg2 max-md:before:-left-(--space-3_5)',
             )}
           >
             <ReportCard
