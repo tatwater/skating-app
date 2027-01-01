@@ -1,11 +1,20 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const m = vi.hoisted(() => ({ hold: vi.fn() }));
+vi.mock('./OfflineBoundary', () => ({
+  FirstLoadHold: ({ children }: { children: ReactNode }) => {
+    m.hold();
+    return children;
+  },
+}));
+vi.mock('../Splash', () => ({ Splash: () => <p>splash</p> }));
 vi.mock('./RegionBackdrop', () => ({ RegionBackdrop: () => <i data-testid="region" /> }));
 
 import { page } from '@/lib/startAfresh';
 
-import { GONE_BY_MS, LeavingPage, SIGNED_OUT_BY_MS } from './LeavingPage';
+import { GONE_BY_MS, LeavingPage, SIGNED_OUT_BY_MS, SignOutUnsure } from './LeavingPage';
 
 const reload = vi.spyOn(page, 'reload').mockImplementation(() => {});
 const answers = vi.spyOn(page, 'answers').mockImplementation(async () => navigator.onLine);
@@ -95,5 +104,25 @@ describe('LeavingPage', () => {
     render(<LeavingPage why="refused">hold</LeavingPage>);
     pass(GONE_BY_MS);
     expect(title()).toBe('Reload the page to go on');
+  });
+});
+
+describe('SignOutUnsure', () => {
+  it('only holds for a while, then says what isn’t known and has something to press', async () => {
+    render(<SignOutUnsure />);
+    pass(SIGNED_OUT_BY_MS - 1);
+    expect(screen.getByText('splash')).toBeInTheDocument();
+    expect(title()).toBeNull();
+    pass(1);
+    expect(screen.queryByText('splash')).toBeNull();
+    expect(title()).toBe('Checking whether you’re signed out');
+    expect(screen.getByText(/you may still be signed in/)).toBeInTheDocument();
+    answers.mockResolvedValueOnce(false);
+    await press();
+    expect(reload).not.toHaveBeenCalled();
+    await press();
+    expect(reload).toHaveBeenCalledOnce();
+    // The first load's own offline screen comes before either.
+    expect(m.hold).toHaveBeenCalled();
   });
 });

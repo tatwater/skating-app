@@ -220,6 +220,11 @@ const LEAVING_WORDS = {
     title: 'Still signing you out',
     lede: 'This is taking longer than it should. You can wait, or reload the page to see whether you’re still signed in.',
   },
+  unsure: {
+    kicker: 'Signing out',
+    title: 'Checking whether you’re signed out',
+    lede: 'This is taking longer than it should, and you may still be signed in. You can wait, or reload the page to check again.',
+  },
   signedOut: {
     kicker: 'Signing out',
     title: 'Reload the page to finish',
@@ -249,7 +254,7 @@ const LEAVING_WORDS = {
 
 export interface LeavingViewProps {
   backdrop: ReactNode;
-  why: Leaving | 'offline' | 'signedOutOffline';
+  why: Leaving | 'offline' | 'signedOutOffline' | 'unsure';
   onReload: () => void;
 }
 

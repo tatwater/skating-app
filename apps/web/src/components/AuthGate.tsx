@@ -42,7 +42,7 @@ import { SignedOutStage } from './public/stage/SignedOutStage';
 import { onStage, stageStateAt } from './public/stage/stageState';
 import { Splash } from './Splash';
 import { BootScreen } from './skater/BootScreen';
-import { LeavingPage } from './skater/LeavingPage';
+import { LeavingPage, SignOutUnsure } from './skater/LeavingPage';
 import { FirstLoadHold, FirstLoadSplash } from './skater/OfflineBoundary';
 import { SignInFailedScreen } from './skater/SignInFailedScreen';
 
@@ -352,7 +352,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   if (bare) return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
   // They pressed *Sign out* and it isn't known whether it worked: neither home would be true yet.
-  if (signOutPending && !clerkAnswered && !OPEN_PATHS.has(pathname)) return <FirstLoadSplash />;
+  if (signOutPending && !clerkAnswered && !OPEN_PATHS.has(pathname)) return <SignOutUnsure />;
   // The signed-out stage around a page of its own. One shape every time (the ground, a page while
   // the session loads, the page after), so React keeps the stage between them.
   const onTheStage = (drawnPage: ReactNode, cover?: ReactNode) => (

@@ -73,6 +73,7 @@ vi.mock('./skater/LeavingPage', () => ({
   LeavingPage: ({ why, children }: { why: string; children: ReactNode }) => (
     <div data-testid={`leaving-${why}`}>{children}</div>
   ),
+  SignOutUnsure: () => <p>splash</p>,
 }));
 vi.mock('./AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div data-testid="shell">{children}</div>,
