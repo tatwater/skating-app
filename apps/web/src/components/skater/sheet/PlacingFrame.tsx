@@ -34,6 +34,7 @@ import { type InstrumentInput, type InstrumentSpot, instrumentHazards } from './
 import { holdInstrument } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
+import { putInPins } from './pinList';
 import { placedSpots, spotsBeside } from './placedSpots';
 import { SheetChip } from './SheetChip';
 import { SpotSize } from './SpotSize';
@@ -81,9 +82,7 @@ function pickedPlace(mode: ConsoleMode, body: SheetBody | null): LatLng | 'lake'
   if (where?.sector !== undefined && where.subAreaId === undefined) return 'lake';
   if (placed === null) return null;
   if ('coord' in placed) return placed.coord;
-  const pin = [...(body?.putIns ?? []), ...(body?.parking ?? [])].find(
-    (p) => p.id === placed.pinId,
-  );
+  const pin = [...putInPins(body), ...(body?.parking ?? [])].find((p) => p.id === placed.pinId);
   return pin?.coord ?? null;
 }
 
@@ -132,7 +131,7 @@ function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null
   }
   const placed = pending.placed;
   if (placed === null || !('pinId' in placed) || body === null) return SPOT_PICKED;
-  const among = mode.kind === 'lot' ? body.parking : body.putIns;
+  const among = mode.kind === 'lot' ? body.parking : putInPins(body);
   const pin = among.find((p) => p.id === placed.pinId);
   return pin === undefined ? SPOT_PICKED : pinWords(pin, among, body);
 }
@@ -160,8 +159,8 @@ function marksFor(
       mode.kind === 'lot'
         ? (body?.parking ?? [])
         : mode.kind === 'putIn'
-          ? (body?.putIns ?? [])
-          : [...(body?.putIns ?? []), ...(body?.parking ?? [])],
+          ? putInPins(body)
+          : [...putInPins(body), ...(body?.parking ?? [])],
     ...(placed !== null && 'pinId' in placed ? { chosenPinId: placed.pinId } : {}),
     // Whatever's being placed: they may be about to mark one that's up already.
     hazards: instrumentHazards(body?.hazards),

@@ -89,6 +89,7 @@ export async function openWebDoor(
         ...(report.pointPlaced === true ? { point: report.point } : {}),
         ...(report.putInId !== undefined ? { putInId: report.putInId } : {}),
         ...(report.parkingAreaId !== undefined ? { parkingAreaId: report.parkingAreaId } : {}),
+        ...(report.gettingOnNote !== undefined ? { gettingOnNote: report.gettingOnNote } : {}),
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
         photoIds: report.photoIds,
         hazardIds: report.hazardIdsCreated,

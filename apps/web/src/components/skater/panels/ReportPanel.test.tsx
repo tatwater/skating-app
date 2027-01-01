@@ -1,4 +1,5 @@
 import {
+  ACCESS_KEPT_BACK,
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
   ACCIDENT_OUTCOME_LABELS,
@@ -53,7 +54,7 @@ import { REPORT_PAT } from './panelFixtures';
 import { panelLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 import { ReportPanel } from './ReportPanel';
-import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
+import { ReportPanelView } from './ReportPanelView';
 
 const HOUR = 3_600_000;
 const end = Date.now() - 8 * HOUR;
@@ -981,6 +982,14 @@ describe('ReportPanel', () => {
       /^Got on at State launchState launch: Plank neededThe skater keeps this off their report\. Only staff see it\.$/,
     );
     gotOn.unmount();
+    // A spot they placed themselves: their own line, and nothing it stands at (D742).
+    fakes.queries.set('accessAlerts:forReport', { places: [], notes: ['Park at the bend.'] });
+    const placed = renderPanel();
+    await screen.findByText('Park at the bend.');
+    expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
+      /^Park at the bend\.$/,
+    );
+    placed.unmount();
     fakes.queries.set('accessAlerts:forReport', null);
     renderPanel();
     await screen.findByText('Black ice to the islands');

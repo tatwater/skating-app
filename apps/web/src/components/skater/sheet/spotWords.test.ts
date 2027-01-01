@@ -2,7 +2,7 @@ import { sectorFrame } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { pinNames } from './pinList';
 import { SMALL_PONDS } from './smallPondsFixtures';
-import { lotSpot, pinWords, spotWords } from './spotWords';
+import { lotSpot, pinSpot, pinWords, spotWords } from './spotWords';
 import type { SheetBody } from './useSheetBody';
 
 const SQUARE = {
@@ -84,21 +84,30 @@ describe('pinWords', () => {
     ]);
   });
 
+  it('never says again what a launch nobody named is already called by', () => {
+    const at = (coord: { lat: number; lng: number }, name: string) =>
+      pinSpot(pin(coord, name), body);
+    expect(at(BEACH, 'Shakoma Beach launch')).toBe('');
+    expect(at(NORTH, 'North side launch')).toBe('');
+    // Another side's name still says where it is.
+    expect(at(NORTH, 'West side launch')).toBe('toward the north');
+  });
+
   it('tells apart two of a name by the same beach', () => {
     const near = (dLat: number, dLng: number) =>
-      pin({ lat: BEACH.lat + dLat, lng: BEACH.lng + dLng }, 'NE launch');
+      pin({ lat: BEACH.lat + dLat, lng: BEACH.lng + dLng }, 'Northeast side launch');
     const [north, south, west] = [near(0.001, 0), near(-0.001, 0), near(0, -0.002)];
-    const far = pin(NORTH, 'NE launch');
+    const far = pin(NORTH, 'Northeast side launch');
     const words = (all: ReturnType<typeof pin>[]) => all.map((p) => pinWords(p, all, body));
     expect(words([north, south, far])).toEqual([
-      'NE launch · near Shakoma Beach, the north one',
-      'NE launch · near Shakoma Beach, the south one',
-      'NE launch · toward the north',
+      'Northeast side launch · near Shakoma Beach, the north one',
+      'Northeast side launch · near Shakoma Beach, the south one',
+      'Northeast side launch · toward the north',
     ]);
     expect(new Set(words([north, south, west])).size).toBe(3);
     // Four in a row lie only two ways from their middle: their place in it, north to south.
     const row = [0.0009, 0.0003, -0.0003, -0.0009].map((d) => near(d, 0));
-    expect(words(row)[1]).toBe('NE launch · near Shakoma Beach, 2 of 4');
+    expect(words(row)[1]).toBe('Northeast side launch · near Shakoma Beach, 2 of 4');
     // Two on the very same spot are still two chips.
     expect(new Set(words([near(0, 0), near(0, 0)])).size).toBe(2);
     expect(new Set(words(row)).size).toBe(4);

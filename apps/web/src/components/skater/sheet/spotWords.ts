@@ -31,11 +31,17 @@ export type NamedPin = { name: string; coord: LatLng };
 
 /**
  * Where a launch or lot is, beside its own name. `''` where that would only be its name again: the beach a
- * launch is named after is where the launch is, and "Brewster Beach · near Brewster Beach" says nothing.
+ * launch is named after is where the launch is, and "Brewster Beach · near Brewster Beach" says nothing. Nor
+ * does it of one nobody named, which is called by where it stands (`resolvePutInName`): "Brewster Beach
+ * launch", or "South side launch".
  */
 export function pinSpot(pin: NamedPin, body: LakePlaces | null): string | null {
   const spot = spotWords(pin.coord, body);
-  return spot?.toLowerCase() === `near ${pin.name.trim().toLowerCase()}` ? '' : spot;
+  const name = pin.name.trim().toLowerCase();
+  const again = [`near ${name}`, `near ${name.replace(/ launch$/, '')}`];
+  const side = /^(\w+) side launch$/.exec(name)?.[1];
+  if (side !== undefined) again.push(`toward the ${side}`);
+  return spot !== null && again.includes(spot.toLowerCase()) ? '' : spot;
 }
 
 /** Its name with where it is, and with which of several said alike it is. */

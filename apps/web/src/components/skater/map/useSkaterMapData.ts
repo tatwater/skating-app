@@ -27,6 +27,7 @@ import { useOutlines } from '@/lib/outlineCache';
 import { useUnits } from '@/lib/units';
 import { mapRowsToFeatureCollection } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { hasPutInCard } from '../lake/access/putInAsked';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
   bayFeatures,
@@ -185,7 +186,16 @@ export function useSkaterMapData({
         : lakeBays && (lakeBays.find((b) => b._id === id && !b.removed) ?? null),
     [lakeBays],
   );
-  const chosenBay = bayOnLake(spec.focus?.subAreaId) ?? null;
+  const openBay = bayOnLake(spec.focus?.subAreaId);
+  const chosenBay = openBay ?? null;
+  // What Getting there has a card for, asked as that tab asks it, so a put-in never offers to open one that
+  // isn't there.
+  const access = useQuery(
+    api.accessPoints.accessForBody,
+    foundArgs === 'skip' || openBay === undefined
+      ? 'skip'
+      : { ...foundArgs, ...(openBay !== null ? { subAreaId: openBay._id } : {}) },
+  );
   const subAreaFeatures = useMemo(
     () => withBayAngles(bayFeatures(subAreas ?? [], chosenBay, focusBodyId ?? '')),
     [subAreas, chosenBay, focusBodyId],
@@ -230,15 +240,17 @@ export function useSkaterMapData({
   const putInMarks = useMemo<PutInMarkModel[]>(
     () =>
       (focusId ? (putIns ?? []) : []).map((p, i) => {
-        const name = resolvePutInName(p.name, p.coord, putInInterior);
+        const name = resolvePutInName(p.name, p.coord, putInInterior, landmarks ?? []);
         return {
           id: `${i}:${p.coord.lat},${p.coord.lng}`,
           lng: p.coord.lng,
           lat: p.coord.lat,
           ...(name ? { name } : {}),
+          opens: hasPutInCard(access, p),
+          ...(p.cluster === true ? { fromReports: true } : {}),
         };
       }),
-    [focusId, putIns, interiorKey],
+    [focusId, putIns, interiorKey, landmarks, access],
   );
   const landmarkFeatures = useMemo(
     () => (focusId && landmarks ? landmarkLabelFeatures(landmarks, putIns ?? []) : EMPTY_FEATURES),

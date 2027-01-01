@@ -112,6 +112,33 @@ describe('openWebDoor', () => {
     expect(post?.mode).toHaveProperty('access');
   });
 
+  it('an edit door opens with the line about a spot they placed (D742)', async () => {
+    let asked = 0;
+    const convex = {
+      query: async () => {
+        asked += 1;
+        if (asked === 1)
+          return {
+            _id: 'rep-1',
+            waterBodyId: 'wb1',
+            skateEndTime: NOW,
+            iceTypes: [],
+            surfaceTags: [],
+            photoIds: [],
+            hazardIdsCreated: [],
+            point: { lat: 43.9, lng: -72.1 },
+            pointPlaced: true,
+            gettingOnNote: 'I parked at the bend.',
+          };
+        return asked === 4 ? { conditions: [] } : null;
+      },
+    } as unknown as ConvexReactClient;
+    const post = await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW);
+    expect(post?.reports[0]?.sheet.scalars.accessNote).toBe('I parked at the bend.');
+    // Left alone, nothing of it is sent as found at a launch.
+    expect(post && editedAccess(post)).toBeUndefined();
+  });
+
   it('an edit door that can’t read what was filed at the launch opens, and leaves that alone', async () => {
     let asked = 0;
     const convex = {

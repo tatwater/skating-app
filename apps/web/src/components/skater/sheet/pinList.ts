@@ -18,6 +18,14 @@ export const PINS_MORE = 12;
 const NEAR_TOWN_M = 8000;
 const NEAR_PLACE_M = 2000;
 
+/**
+ * Everywhere on a lake a report can say somebody got on: its launches, then the spots it has no launch at
+ * (`unlistedPutIns`). The list, the map beside it and the map over it all read this, so none of them offers
+ * what the others leave out.
+ */
+export const putInPins = (body: Pick<SheetBody, 'putIns' | 'spots'> | null): SheetAccessPoint[] =>
+  body === null ? [] : [...body.putIns, ...(body.spots ?? [])];
+
 function by<T, K>(items: readonly T[], of: (item: T) => K): Map<K, T[]> {
   const groups = new Map<K, T[]>();
   for (const item of items) {

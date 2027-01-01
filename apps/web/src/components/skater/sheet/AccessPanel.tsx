@@ -1,11 +1,16 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
-  ACCESS_CONDITION_CHOICES,
+  ACCESS_FINDINGS_NEED_PLACE,
   ACCESS_LINE_MAX_CHARS,
   ACCESS_LINE_NEEDS_PLACE,
   ACCESS_REASON_LABELS,
-  type AccessConditionChoice,
+  ACCESS_REPORT_CHOICES,
+  type AccessReportChoice,
+  GETTING_ON_NOTE_HINT,
+  GETTING_ON_NOTE_KEPT_BACK,
+  gotOnByHand,
+  isUnlistedPutIn,
   type LatLng,
   roomLeft,
   SHOW_PUT_IN_LABEL,
@@ -13,6 +18,7 @@ import {
   sectionSummary,
   selectedValues,
   showPutInExplainer,
+  unlistedAt,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -27,6 +33,7 @@ import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { PinChip } from './PinChip';
 import { PinChoices } from './PinChoices';
+import { putInPins } from './pinList';
 import { SheetChip } from './SheetChip';
 import { QuestionBlock, SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
@@ -52,8 +59,14 @@ import { useComesIntoView } from './useComesIntoView';
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note, which is enough by itself when no chip fits (D620). Never blockers: what is said here
- * is what to bring or expect, not that the launch is closed.
+ * one-line note, which is enough by itself when no chip fits (D620). A locked gate, a lot nobody plowed and
+ * a full one are here too, and work as they do on the lake's page (D743); a closed road and a private launch
+ * are still said there alone.
+ *
+ * A spot they placed by hand has no launch or lot to say any of that of, so there it's the line by itself,
+ * kept on the report (D742). Some spots have a name already: what the lake's map marks from skaters' reports,
+ * and a lot at the shore (D745). Choosing one places the spot, and no launch.
+ *
  * The lot itself goes on the report either way: nobody has to say it was clear for it to be kept.
  *
  * **On a phone** there is no lake beside the questions: *Choose on the map* opens it over the sheet
@@ -84,7 +97,14 @@ export function AccessPanel({
   const inBay = useNearBay(body);
   const gotOn = nearestTo(body, sheet.scalars, inBay);
   const byBay = nearestTo(body, {}, inBay);
+  const putIns = putInPins(body);
+  /** The named spot they're at, when where they got on is one the lake has no launch at. */
+  const spot = putInId === undefined ? unlistedAt(body?.spots ?? [], point) : undefined;
   const choosePutIn = (id: string | undefined) => {
+    if (id === undefined && putInId === undefined) {
+      clearPutIn();
+      return;
+    }
     if (id === undefined) {
       // Un-choosing the launch un-places the pin with it: the point *was* the launch's coordinate,
       // and left behind it would read as *Somewhere else · set* and post as a nameless proposal for
@@ -99,11 +119,16 @@ export function AccessPanel({
       if (atLaunch) dispatch({ type: 'setScalar', key: 'point', value: undefined });
       return;
     }
-    dispatch({ type: 'setScalar', key: 'putInId', value: id });
+    // One of those is a place and no launch of the lake's, so its id is nothing to put on a report.
+    dispatch({
+      type: 'setScalar',
+      key: 'putInId',
+      value: isUnlistedPutIn(id) ? undefined : id,
+    });
     dispatch({
       type: 'setScalar',
       key: 'point',
-      value: body?.putIns.find((p) => p.id === id)?.coord,
+      value: putIns.find((p) => p.id === id)?.coord,
     });
     setPlacing(false);
   };
@@ -120,12 +145,13 @@ export function AccessPanel({
     dispatch({ type: 'setScalar', key: 'point', value: undefined });
   };
 
+  const chosenPutIn = putInId ?? spot?.id;
   // A phone opens the lake over the sheet for the one question, and the answer there is the chips'.
   const askOnMap = () =>
     setMode({
       kind: 'putIn',
-      ...(putInId !== undefined
-        ? { placed: { pinId: putInId } }
+      ...(chosenPutIn !== undefined
+        ? { placed: { pinId: chosenPutIn } }
         : point !== undefined
           ? { placed: { coord: point } }
           : {}),
@@ -161,7 +187,7 @@ export function AccessPanel({
   // Asked near the foot of the column, all there was to see of the launches was the question's name.
   const question = useRef<HTMLDivElement>(null);
   const notYet = useComesIntoView(question, asking ? 'open' : null);
-  const elsewhereSet = putInId === undefined && point !== undefined;
+  const elsewhereSet = chosenPutIn === undefined && point !== undefined;
 
   // An edit that couldn't read what was filed leaves it alone: it shows it, or the author would take
   // it for lost.
@@ -174,10 +200,11 @@ export function AccessPanel({
   const conditions = selectedValues(sheet, 'accessConditions');
   const line = Boolean(sheet.scalars.accessNote?.trim());
   const target = putInId !== undefined || parkingAreaId !== undefined;
-  const chosenPin = body?.putIns.find((p) => p.id === putInId);
+  const byHand = gotOnByHand(sheet);
+  const chosenPin = putIns.find((p) => p.id === chosenPutIn);
   const chosenName =
-    putInId !== undefined
-      ? chosenPin && pinWords(chosenPin, body?.putIns ?? [], body)
+    chosenPutIn !== undefined
+      ? chosenPin && pinWords(chosenPin, putIns, body)
       : point !== undefined
         ? 'Somewhere else'
         : undefined;
@@ -228,13 +255,13 @@ export function AccessPanel({
           )}
           <PinChoices
             what="launch"
-            pins={body?.putIns ?? []}
+            pins={putIns}
             body={body}
             by={byBay ?? gotOn}
             says={byBay !== undefined}
             // The bay can come in after the launches do.
             resettle={spotKey(inBay)}
-            chosenId={putInId}
+            chosenId={chosenPutIn}
             onChoose={choosePutIn}
             pointable={pointable}
           >
@@ -299,7 +326,9 @@ export function AccessPanel({
 
       <div className="flex flex-col gap-1.5">
         <SubLabel>What did you find there?</SubLabel>
-        {readOnly ? (
+        {byHand ? (
+          <ByHand sheet={sheet} editing={editing} dispatch={dispatch} />
+        ) : readOnly ? (
           filed &&
           filedFound.length > 0 && (
             <>
@@ -313,7 +342,7 @@ export function AccessPanel({
         ) : target ? (
           <>
             <div className="flex flex-wrap gap-1.5">
-              {ACCESS_CONDITION_CHOICES.map((reason) => {
+              {ACCESS_REPORT_CHOICES.map((reason) => {
                 const selected = conditions.includes(reason);
                 return (
                   <SheetChip
@@ -328,7 +357,7 @@ export function AccessPanel({
                               type: 'select',
                               field: 'accessConditions',
                               key: reason,
-                              value: reason as AccessConditionChoice,
+                              value: reason,
                             },
                       )
                     }
@@ -336,7 +365,9 @@ export function AccessPanel({
                 );
               })}
             </div>
-            <NextSkaterLine
+            <AccessLine
+              placeholder="One line for the next skater — where the plank is, where to park"
+              label="A line about what you found at the launch"
               value={sheet.scalars.accessNote ?? ''}
               onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
             />
@@ -372,7 +403,9 @@ export function AccessPanel({
         </div>
       )}
       {/* Printed on a desk too: a tip is easy to miss, and this is what off doesn't do. */}
-      {sheet.scalars.showPutIn === false ? <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint> : null}
+      {sheet.scalars.showPutIn === false && !byHand ? (
+        <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint>
+      ) : null}
     </SheetPanel>
   );
 }
@@ -380,16 +413,58 @@ export function AccessPanel({
 const spotKey = (at: LatLng | undefined) => (at === undefined ? '' : `${at.lat},${at.lng}`);
 
 /** The conditions they picked, in a sentence: "icy lot and plank needed". */
-const found = (conditions: readonly AccessConditionChoice[]) =>
+const found = (conditions: readonly AccessReportChoice[]) =>
   new Intl.ListFormat('en-US').format(
     conditions.map((reason) => ACCESS_REASON_LABELS[reason].toLowerCase()),
   );
 
 /**
+ * What they'd say of a spot they placed themselves (D742). It holds no alert, since nothing stands there for
+ * one to be about, so it's their own words, and the form says how far they go.
+ */
+function ByHand({
+  sheet,
+  editing,
+  dispatch,
+}: Pick<SectionProps, 'editing' | 'dispatch'> & { sheet: SectionProps['report']['sheet'] }) {
+  const conditions = selectedValues(sheet, 'accessConditions');
+  return (
+    <>
+      <AccessLine
+        placeholder="Anything worth saying about that spot, like where you parked"
+        label="A line about where you got on"
+        value={sheet.scalars.accessNote ?? ''}
+        onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
+      />
+      <SheetHint>
+        {sheet.scalars.showPutIn === false ? GETTING_ON_NOTE_KEPT_BACK : GETTING_ON_NOTE_HINT}
+      </SheetHint>
+      {conditions.length > 0 ? (
+        <SheetHint>
+          {editing
+            ? `Saving takes ${found(conditions)} off this report and the lake’s page. Pick a launch or lot from the list to keep it.`
+            : ACCESS_FINDINGS_NEED_PLACE}
+        </SheetHint>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * The line that goes with what they found, or says all of it. Nothing typed or pasted is ever cut: the room
  * left is said as it runs out, and past it the line stays whole, says by how much, and holds the *Post*.
  */
-function NextSkaterLine({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+function AccessLine({
+  placeholder,
+  label,
+  value,
+  onChange,
+}: {
+  placeholder: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
   const id = useId();
   const room = roomLeft(value, ACCESS_LINE_MAX_CHARS);
   return (
@@ -397,8 +472,8 @@ function NextSkaterLine({ value, onChange }: { value: string; onChange: (value: 
       <Textarea
         rows={2}
         className={TOUCH_FIELD}
-        placeholder="One line for the next skater — where the plank is, where to park"
-        aria-label="A line about what you found at the launch"
+        placeholder={placeholder}
+        aria-label={label}
         aria-describedby={id}
         value={value}
         {...(room?.over ? { 'aria-invalid': true, 'data-too-long': '' } : {})}

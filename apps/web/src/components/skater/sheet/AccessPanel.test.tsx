@@ -1,14 +1,18 @@
 import {
+  ACCESS_FINDINGS_NEED_PLACE,
   ACCESS_LINE_MAX_CHARS,
   ACCESS_LINE_NEEDS_PLACE,
   accessConditionFilings,
   emptySheet,
+  GETTING_ON_NOTE_HINT,
+  GETTING_ON_NOTE_KEPT_BACK,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_NOTE,
   type SheetAction,
   type SheetReport,
   sheetReducer,
   showPutInExplainer,
+  toReportInput,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
@@ -375,6 +379,36 @@ describe('the conditions (§7.2 / D197)', () => {
     expect(screen.getByRole('button', { name: 'Plank needed' })).toBeInTheDocument();
   });
 
+  it('are every chip a report may file, the three problems with them, and no praise (D743)', () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    for (const label of ['Lot plowed', 'Not plowed', 'Lot full', 'Gate locked'])
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    for (const label of ['Road closed', 'Private, no access', /easy/i])
+      expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
+  });
+
+  it('pressing Lot plowed lets go of Not plowed, and the other way about (D743)', () => {
+    const { get } = renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const on = () =>
+      screen
+        .getAllByRole('button', { pressed: true })
+        .map((b) => b.textContent)
+        .filter((name) => name !== 'Town lot');
+    press('Snowed in');
+    press('Not plowed');
+    press('Lot plowed');
+    expect(on()).toEqual(['Lot plowed', 'Snowed in']);
+    press('Not plowed');
+    expect(on()).toEqual(['Not plowed', 'Snowed in']);
+    expect(accessConditionFilings(get().sheet).map((f) => f.reason)).toEqual([
+      'snowed_in',
+      'not_plowed',
+    ]);
+  });
+
   it('the line is there with a place chosen and nothing else, and says so if the place goes (D620)', () => {
     const { get } = renderPanel();
     expect(screen.queryByLabelText(/what you found at the launch/i)).not.toBeInTheDocument();
@@ -479,6 +513,83 @@ describe('the conditions (§7.2 / D197)', () => {
   it('are not asked for on a new report', () => {
     renderPanel();
     expect(fakes.calls).toEqual([]);
+  });
+});
+
+describe('a spot they placed by hand (D742)', () => {
+  const SHORE = { lat: 43.905, lng: -72.15 };
+  const line = () => screen.getByLabelText('A line about where you got on');
+
+  it('takes a line in their own words, says how far it goes, and keeps it on the report', () => {
+    const { get } = renderPanel({ point: SHORE });
+    // No launch or lot, so nothing to file a condition against.
+    expect(screen.queryByRole('button', { name: 'Plank needed' })).not.toBeInTheDocument();
+    expect(screen.getByText(GETTING_ON_NOTE_HINT)).toBeInTheDocument();
+    fireEvent.change(line(), { target: { value: 'I parked at the bend.' } });
+    expect(toReportInput(get().sheet).gettingOnNote).toBe('I parked at the bend.');
+    expect(accessConditionFilings(get().sheet)).toEqual([]);
+    fireEvent.change(line(), { target: { value: 'x'.repeat(ACCESS_LINE_MAX_CHARS + 1) } });
+    expect(line()).toBeInvalid();
+  });
+
+  it('says it’s kept back with the put-in', () => {
+    renderPanel({ point: SHORE });
+    fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));
+    expect(screen.getByText(GETTING_ON_NOTE_KEPT_BACK)).toBeInTheDocument();
+    expect(screen.queryByText(GETTING_ON_NOTE_HINT)).toBeNull();
+    // That one is about what goes on the lake's page, and nothing here does.
+    expect(screen.queryByText(SHOW_PUT_IN_OFF_NOTE)).toBeNull();
+  });
+
+  it.each([
+    [false, ACCESS_FINDINGS_NEED_PLACE],
+    [
+      true,
+      'Saving takes icy lot and plank needed off this report and the lake’s page. Pick a launch or lot from the list to keep it.',
+    ],
+  ])('says what becomes of chips picked for a lot since let go (editing: %s)', (editing, words) => {
+    renderPanel({ point: SHORE, editing });
+    const lot = () => fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    lot();
+    fireEvent.click(screen.getByRole('button', { name: 'Icy lot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Plank needed' }));
+    lot();
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+});
+
+describe('somewhere people get on that the lake has no launch at (D745)', () => {
+  const SPOT = { lat: 43.91, lng: -72.15 };
+  const withSpot: SheetBody = {
+    ...body,
+    spots: [{ id: 'unlisted:43.91,-72.15', coord: SPOT, name: 'North side launch', kind: 'putIn' }],
+  };
+
+  it('is chosen like a launch, and goes on the report as a place and no launch', () => {
+    const { get } = renderPanel({ body: withSpot });
+    openPutIn();
+    fireEvent.click(screen.getByRole('button', { name: 'State launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'North side launch' }));
+    expect(get().sheet.scalars.point).toEqual(SPOT);
+    expect(get().sheet.scalars.putInId).toBeUndefined();
+    // It reads as itself, not as *Somewhere else*, and it's theirs to say a line about.
+    expect(screen.getByRole('button', { name: 'Somewhere else' })).toBeInTheDocument();
+    expect(screen.getByLabelText('A line about where you got on')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'North side launch' }));
+    expect(get().sheet.scalars.point).toBeUndefined();
+  });
+
+  it('is on the map a phone opens, chosen there by its pin', () => {
+    const { get } = renderPanel({ body: withSpot, instrument: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the map' }));
+    const mode = modeNow();
+    if (mode?.kind !== 'putIn') throw new Error('not asking');
+    act(() => mode.onPickPin('unlisted:43.91,-72.15', 'putIn'));
+    expect(get().sheet.scalars).toMatchObject({ point: SPOT });
+    expect(get().sheet.scalars.putInId).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the map' }));
+    expect(modeNow()).toMatchObject({ placed: { pinId: 'unlisted:43.91,-72.15' } });
   });
 });
 

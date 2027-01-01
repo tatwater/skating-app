@@ -13,6 +13,7 @@ import {
   startForEnd,
   timelineFraction,
   timelineModel,
+  unlistedAt,
   updateReport,
   waterMeant,
 } from '@skating/core';
@@ -39,6 +40,7 @@ import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
+import { putInPins } from './pinList';
 import { placedSpots, spotsBeside } from './placedSpots';
 import { endChips } from './reportCalendar';
 import { Timeline } from './Timeline';
@@ -177,10 +179,11 @@ export function InstrumentPane({
   const bay = useBayBehind(body);
   const moved = useMovedSightings();
   const input: InstrumentInput = useMemo(() => {
-    const pins = [...(body?.putIns ?? []), ...(body?.parking ?? [])];
+    const pins = [...putInPins(body), ...(body?.parking ?? [])];
     const spots = placedSpots(sheet, units, moved);
     const shown = spotsBeside(spots, mode);
     const { putInId, parkingAreaId, point } = sheet.scalars;
+    const chosenPinId = putInId ?? unlistedAt(body?.spots ?? [], point)?.id ?? parkingAreaId;
     const photos = report.photos.flatMap((p) =>
       p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
     );
@@ -199,9 +202,7 @@ export function InstrumentPane({
         ),
       ],
       pins,
-      ...(putInId !== undefined || parkingAreaId !== undefined
-        ? { chosenPinId: putInId ?? parkingAreaId }
-        : {}),
+      ...(chosenPinId !== undefined ? { chosenPinId } : {}),
       // Whatever's being asked: they may be about to mark one that's up already.
       hazards: instrumentHazards(body?.hazards),
       photos,
