@@ -1,4 +1,11 @@
-import { type LetGo, landmarkLetGo, type Where } from '@skating/core';
+import {
+  type LetGo,
+  type LocatedFieldKey,
+  landmarkLetGo,
+  placeBefore,
+  samePlaceAs,
+  type Where,
+} from '@skating/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
@@ -21,9 +28,16 @@ export interface WhereCard {
   marksWater?: boolean;
   /** Is *The whole lake* one of the answers (core `whereCardsFor`)? */
   offersWholeLake?: boolean;
+  /** Where a thickness was measured: one place, and no amount of the lake. */
+  measures?: boolean;
+  /** Which of the sheet's chips it's about, and what was seen: its cards share the two. */
+  field?: LocatedFieldKey;
+  type?: string;
   onChange: (where: Where | undefined) => void;
-  /** Say it of one more place — returns the new card's id (core `whereCardsFor`). */
-  onAnotherPlace?: () => string;
+  /** *Skip*, on the card as it stood when its question opened (core `whereCardsFor`). */
+  putBack?: () => void;
+  /** Say it of one more place, or of the one the last press took too: the new card's id (core `whereCardsFor`). */
+  onAnotherPlace?: (took?: Where) => string;
 }
 
 /** Is this card's place still to say? */
@@ -33,7 +47,8 @@ export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.wh
  * The where cards (A10-6, founder call 2026-09-23): one card per selected ice or surface chip,
  * as a **carousel with its peers visible** — a row of card tabs above the open card, a dot on any
  * card that has no answer yet, *Skip* and *Done*. Any order (D187 is not a wizard); the row shows
- * what is still unanswered. While the block is open the console is in where-mode: the instrument
+ * what is still unanswered. *Skip* leaves the card as its question found it, and the tabs and *Done* keep what
+ * was pressed (D721). While the block is open the console is in where-mode: the instrument
  * draws the ring and takes the click for the open card, and everything else dims.
  *
  * The stack the founder also offered (answer the top card to reach the next) is a layout change
@@ -62,6 +77,16 @@ export function WhereCards({
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
   );
+  /** The card as it stood when its question opened, for *Skip* to go back to. */
+  const [opened, setOpened] = useState<WhereCard | null>(null);
+  /** The place this card had before the last press, for as long as the one that took it stands. */
+  const [took, setTook] = useState<Where | null>(null);
+  const asked = open ? active : null;
+  if (opened?.id !== asked?.id) {
+    setOpened(asked);
+    setTook(null);
+    setPlacing(false);
+  }
   const index = active ? cards.findIndex((c) => c.id === active.id) : -1;
 
   // The mode follows the open card: the instrument's ring lights this card's sector and a click
@@ -81,6 +106,7 @@ export function WhereCards({
     if (active === null) return;
     const gone = landmarkLetGo(active.where, next, letGo);
     setLost(gone && { card: active.id, letGo: gone });
+    setTook(placeBefore(active.where, next, took));
     active.onChange(next);
   };
   const handlers = useRef({ onChange: change, onClose });
@@ -139,6 +165,16 @@ export function WhereCards({
     if (after && cards.length > 1) onActivate(after.id);
     else onClose();
   };
+  const skip = () => {
+    if (opened?.putBack) opened.putBack();
+    else if (opened !== null && opened.where !== active.where) active.onChange(opened.where);
+    next();
+  };
+  const { onAnotherPlace } = active;
+  const another = (kept?: Where) => {
+    const id = onAnotherPlace?.(kept);
+    if (id) onActivate(id);
+  };
 
   return (
     <QuestionBlock
@@ -156,7 +192,7 @@ export function WhereCards({
           <button
             type="button"
             data-attr="where-skip"
-            onClick={next}
+            onClick={skip}
             className="h-btn-xs cursor-pointer rounded-control border border-solid border-line2 bg-transparent px-(--space-2_5) text-kick font-semibold tracking-head text-fg1 uppercase outline-none hover:text-fg focus-visible:shadow-focus"
           >
             Skip
@@ -168,7 +204,7 @@ export function WhereCards({
         <div
           role="tablist"
           aria-label="The chips with a where to answer"
-          className="flex gap-(--space-1) border-0 border-b border-solid border-line"
+          className="flex flex-wrap gap-(--space-1) border-0 border-b border-solid border-line"
         >
           {cards.map((card) => {
             const on = card.id === active.id;
@@ -206,23 +242,14 @@ export function WhereCards({
         onChange={change}
         marksWater={activeMarks}
         offersWholeLake={active.offersWholeLake === true}
+        measures={active.measures === true}
         letGo={letGo?.name ?? null}
+        same={samePlaceAs(cards, active.id, body)}
+        {...(onAnotherPlace ? { onAnotherPlace: () => another() } : {})}
+        took={onAnotherPlace && took ? { where: took, onKeepBoth: () => another(took) } : null}
         {...(instrument ? { placing, onPlacing: setPlacing } : { onOpenMap: openMap })}
       />
       {instrument && placing ? <SheetHint>Click the water where you mean.</SheetHint> : null}
-      {active.onAnotherPlace && active.where !== undefined ? (
-        <button
-          type="button"
-          onClick={() => {
-            const id = active.onAnotherPlace?.();
-            if (id) onActivate(id);
-          }}
-          data-attr="where-another-place"
-          className="h-btn-xs cursor-pointer self-start rounded-control border border-dashed border-line2 bg-transparent px-(--space-2_5) text-kick font-semibold tracking-head text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus"
-        >
-          + Another place
-        </button>
-      ) : null}
     </QuestionBlock>
   );
 }

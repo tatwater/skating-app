@@ -44,7 +44,7 @@ import { type BodyInfo, bodyInfoFor, type FeedCardCaches, toFeedCard } from './l
 import { lakeTimeZone } from './lib/lakeTimeZone';
 import { photoCaptionsOf } from './lib/photoOnBoth';
 import { PINS_READ } from './lib/reportPins';
-import { loadBlockedAuthorIds } from './lib/reportVisibility';
+import { loadBlockSets } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -83,8 +83,8 @@ export const strip = query({
     const viewer = await getCurrentProfile(ctx);
     if (!viewer) return [];
     const now = Date.now();
-    const blocked = await loadBlockedAuthorIds(ctx, viewer._id);
-    const promoted = await promotedAccidents(ctx, now, (r) => !blocked.has(r.authorId));
+    const blocks = await loadBlockSets(ctx, viewer._id);
+    const promoted = await promotedAccidents(ctx, now, (r) => !blocks.blocked.has(r.authorId));
     if (promoted.length === 0) return [];
     const favorites = await loadFavorites(ctx, viewer._id);
     const caches: FeedCardCaches = { bodyInfo: new Map(), authors: new Map(), viewer };
@@ -105,7 +105,7 @@ export const strip = query({
     }
     const cards: FeedCardData[] = [];
     for (const { report } of accidentStrip(rows)) {
-      cards.push(await toFeedCard(ctx, report, caches, { blocked, favorites }, now));
+      cards.push(await toFeedCard(ctx, report, caches, { ...blocks, favorites }, now));
     }
     return cards;
   },

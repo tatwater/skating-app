@@ -31,7 +31,13 @@ import {
   instrumentMarks,
   pointedPinId,
 } from './instrumentFeatures';
-import { instrumentRing, lakeReachPx, RING_CLEAR_PX, RING_LABEL_OFFSET_PX } from './instrumentPick';
+import {
+  atKnownBay,
+  instrumentRing,
+  lakeReachPx,
+  RING_CLEAR_PX,
+  RING_LABEL_OFFSET_PX,
+} from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
 import { usePlaceFraming } from './placeFraming';
 
@@ -195,7 +201,7 @@ export function useMapProjection(map: OverlayMap | null): Projection | null {
  *   several); the part it names washed on the water; the point the author placed, with its radius.
  *   The arcs take a click (the chips beside are the keyboard's way); the water passes through to
  *   the map, where a click is a point. A lake too long for its parts has no ring: the map goes to the
- *   place they name instead (`usePlaceFraming`).
+ *   place they name instead (`usePlaceFraming`), as it does on any lake for a bay.
  * - **put-in**, **lot**: every launch and lot at full strength, the chosen one bracketed and named.
  * - **look**: the hazard being asked about, bracketed, the rest stepped back.
  * - **draft**: the hazard being drawn — its footprint and its corners.
@@ -235,7 +241,17 @@ export function InstrumentOverlay({
   const projection = useMapProjection(map);
   const clipId = useId();
   useRingFraming(map, silhouette, mode?.kind === 'where' && !asksForPlace(lake), headRoom);
-  usePlaceFraming(map, lake, mode, headRoom);
+  usePlaceFraming(
+    map,
+    lake,
+    mode,
+    headRoom,
+    silhouette && {
+      shown: (on) => ringFramedAt.has(on),
+      show: (on) => frameRing(on, silhouette, headRoom),
+      of: silhouette,
+    },
+  );
   if (projection === null) return null;
   const where = mode?.kind === 'where' ? mode : null;
   const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
@@ -462,7 +478,8 @@ function WhereLayer({
   keyed: boolean;
   onSector: (sector: NonNullable<Where['sector']>) => void;
 }) {
-  const ring = asksForPlace(lake) ? null : instrumentRing(projection, silhouette);
+  const unringed = asksForPlace(lake) || atKnownBay(lake?.bays, where);
+  const ring = unringed ? null : instrumentRing(projection, silhouette);
   const offered = partsToOffer(lake ?? { ...NO_PLACES, silhouette });
   const outline = ringsToPath(silhouette.rings, projection);
   const sector = where?.sector;

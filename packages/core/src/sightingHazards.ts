@@ -52,6 +52,7 @@ import {
   describeWhere,
   isWholeLakeOpen,
   onlyInWords,
+  unnamedSpot,
   type Where,
   type WherePoint,
 } from './where';
@@ -155,15 +156,23 @@ export function describeSightings(
   bayNames?: Readonly<Record<string, string>>,
 ): string[] {
   const moved = new Set(report.movedSightings);
-  return [
-    ...new Set(
-      sightingsOf(report).map((s) =>
-        moved.has(sightingKey(s))
-          ? `${SIGHTING_LABELS[s.type]}, part of the lake`
-          : describeSighting(s, bayNames),
-      ),
-    ),
-  ];
+  /** Each line, with the spots it's for: two marked in one bay are one line, and never "at one spot". */
+  const lines = new Map<
+    string,
+    { said: ReturnType<typeof sightingsOf>[number]; spots: Set<string> }
+  >();
+  for (const said of sightingsOf(report)) {
+    const key = sightingKey(said);
+    const line = moved.has(key)
+      ? `${SIGHTING_LABELS[said.type]}, part of the lake`
+      : describeSighting(said, bayNames);
+    const one = lines.get(line) ?? { said, spots: new Set() };
+    if (!moved.has(key) && unnamedSpot(said.where) !== undefined) one.spots.add(key);
+    lines.set(line, one);
+  }
+  return [...lines].map(([line, { said, spots }]) =>
+    spots.size < 2 ? line : describeSighting(said, bayNames, undefined, spots.size),
+  );
 }
 
 /** How a hazard made from an answer describes itself: with the answer, which is nothing anybody wrote. */

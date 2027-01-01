@@ -1,27 +1,35 @@
+import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { silhouetteRings } from './bodySilhouette';
 import { landmarkPoint, type SheetLandmark } from './landmarkWhere';
 import { SECTORS } from './types';
-import { WHERE_POINT_RADIUS_MAX_M, type Where } from './where';
+import { WHERE_POINT_RADIUS_MAX_M, WHERE_SPOT_RADIUS_M, type Where } from './where';
 import {
+  answerSoFar,
   asksForPlace,
+  bayRingOf,
   landmarkLetGo,
   landmarkLetGoWords,
   markSpot,
+  movedFromWords,
+  NO_PLACE_YET,
   partsToOffer,
   patchPart,
   patchWhere,
   patchWords,
+  placeBefore,
   placeBox,
+  placeOnly,
+  placeSwapped,
   placesTooLong,
   pressBay,
   pressLandmark,
   pressSpot,
   resizeSpot,
+  samePlaceSaid,
   searchPlaces,
   spotSizeWords,
-  WHERE_SPOT_RADIUS_M,
   type WhereLake,
   waterMeant,
   waterUnmarked,
@@ -404,11 +412,11 @@ describe('a press on the lake', () => {
   });
 });
 
-describe('where a map goes for an answer on a long lake', () => {
+describe('where a map goes for an answer', () => {
   const across = (box: ReturnType<typeof placeBox>) =>
     box === null ? 0 : (box.maxLat - box.minLat) * 111_320;
 
-  it('to a landmark with the water near it, a bay, or round a spot', () => {
+  it('on a long lake, to a landmark with the water near it, a bay, or round a spot', () => {
     const lake = lakeOf(60);
     expect(across(placeBox(lake, { point: landmarkPoint(POINT, 75) }))).toBeCloseTo(4_000, -2);
     const bay = placeBox(lake, { subAreaId: 'small' });
@@ -423,11 +431,143 @@ describe('where a map goes for an answer on a long lake', () => {
     expect(across(placeBox(lake, { subAreaId: 'small', point: spot }))).toBeCloseTo(2_000, -2);
   });
 
-  it('nowhere for a lake shown whole, or an answer with no place in it', () => {
-    expect(placeBox(lakeOf(9), { subAreaId: 'small' })).toBeNull();
+  it('on a lake shown whole, to a bay, with whatever is marked in it; the rest is in sight already', () => {
+    const spot = { coord: { lat: 44.01, lng: -73 }, radiusMeters: 75 };
+    expect(across(placeBox(lakeOf(9), { subAreaId: 'small' }))).toBeCloseTo(6_000, -2);
+    expect(across(placeBox(lakeOf(9), { subAreaId: 'small', point: spot }))).toBeCloseTo(6_000, -2);
+    expect(placeBox(lakeOf(9), { point: spot })).toBeNull();
+    expect(placeBox(lakeOf(9), { point: landmarkPoint(POINT, 75) })).toBeNull();
+    expect(placeBox(lakeOf(9), { sector: 'N' })).toBeNull();
+  });
+
+  it('nowhere for an answer with no place in it, or one nobody has the shape of', () => {
     expect(placeBox(null, { subAreaId: 'small' })).toBeNull();
     expect(placeBox(lakeOf(60), undefined)).toBeNull();
     expect(placeBox(lakeOf(60), { words: 'by the barn' })).toBeNull();
     expect(placeBox(lakeOf(60), { subAreaId: 'unseen' })).toBeNull();
+  });
+});
+
+describe('one place where another was', () => {
+  const lake = lakeOf(9);
+  const spot = (lat: number): Where => ({
+    point: { coord: { lat, lng: -72.99 }, radiusMeters: 75 },
+  });
+  const byName: Where = { point: landmarkPoint(POINT, 75) };
+
+  it('a part for a part, a bay for a bay, a spot for either, and a spot for a spot', () => {
+    for (const [before, after] of [
+      [{ sector: 'N' }, { sector: 'S' }],
+      [{ subAreaId: 'small' }, { subAreaId: 'long' }],
+      [{ sector: 'N' }, spot(44.01)],
+      [spot(44.01), { sector: 'N' }],
+      [spot(44.01), spot(44.05)],
+      [
+        { subAreaId: 'small', sector: 'N' },
+        { subAreaId: 'long', sector: 'N' },
+      ],
+      [{ subAreaId: 'small' }, byName],
+    ] satisfies [Where, Where][])
+      expect(placeSwapped(before, after)).toBe(true);
+  });
+
+  it('isn’t one said more closely, let go of, resized, named, or said how much of', () => {
+    const marked = spot(44.01);
+    for (const [before, after] of [
+      [undefined, { sector: 'N' }],
+      [{ sector: 'N' }, undefined],
+      [{ subAreaId: 'small' }, { subAreaId: 'small', sector: 'N' }],
+      [{ subAreaId: 'small', sector: 'N' }, { sector: 'N' }],
+      [{ subAreaId: 'small' }, { subAreaId: 'small', ...marked }],
+      // The water off the landmark they chose, and the part that goes with its name.
+      [byName, marked],
+      [{ ...byName, sector: 'N' }, marked],
+      [marked, resizeSpot(marked, 1)],
+      [marked, { point: { ...(marked.point as never as object), name: 'The spring' } } as Where],
+      [{ sector: 'N' }, { sector: 'N', extent: 'patches' }],
+      [{ words: 'by the barn' }, { words: 'by the barn', sector: 'N' }],
+      [{ extent: 'whole' }, { sector: 'N' }],
+    ] as [Where | undefined, Where | undefined][])
+      expect(placeSwapped(before, after)).toBe(false);
+  });
+
+  it('what it was is kept while the new one stands, and is the last one that went', () => {
+    const north = patchPart(undefined, 'N');
+    const south = patchPart(north, 'S');
+    const was = placeBefore(north, south);
+    expect(was).toEqual({ sector: 'N' });
+    const some = patchWhere(south, { extent: 'patches' });
+    expect(placeBefore(south, some, was)).toBe(was);
+    expect(placeBefore(some, patchPart(some, 'E'), was)).toEqual(some);
+    expect(placeBefore(some, patchPart(some, undefined), was)).toBeNull();
+    expect(placeBefore(undefined, north)).toBeNull();
+  });
+
+  it('says which it was, by the closest thing said of it', () => {
+    const bays = Object.fromEntries(lake.bays.map((b) => [b.id, b.name]));
+    const said = (was: Where) => movedFromWords(was, bays, 0);
+    expect(said({ sector: 'N', extent: 'patches' })).toBe('Moved from the north end. Want both?');
+    expect(said({ sector: 'NW' })).toBe('Moved from the northwest corner. Want both?');
+    expect(said({ sector: 'middle' })).toBe('Moved from the middle. Want both?');
+    expect(said({ sector: 'near_shore' })).toBe('Moved from near shore. Want both?');
+    expect(said({ subAreaId: 'small' })).toBe('Moved from Malletts Bay. Want both?');
+    expect(said({ subAreaId: 'small', sector: 'head' })).toBe(
+      'Moved from the head of Malletts Bay. Want both?',
+    );
+    expect(said({ subAreaId: 'gone', sector: 'N' })).toBe(
+      'Moved from the north end of that bay. Want both?',
+    );
+    expect(said(byName)).toBe('Moved from Thompsons Point. Want both?');
+    expect(said(spot(44.01))).toBe('Moved from the other spot. Want both?');
+  });
+
+  it('the answer so far is never more of the lake than was said', () => {
+    const bays = Object.fromEntries(lake.bays.map((b) => [b.id, b.name]));
+    const said = (where?: Where) => answerSoFar(where, bays, 0);
+    expect(said()).toBe(NO_PLACE_YET);
+    expect(said({ extent: 'whole' })).toBe('The whole lake');
+    expect(said({ subAreaId: 'small', sector: 'N' })).toBe('North end of Malletts Bay');
+    expect(said(spot(44.01))).toBe('At one spot');
+    expect(said({ words: 'by the barn' })).toBe('Part of the lake: “by the barn”');
+    // One that says nothing at all, which an older draft can hold.
+    expect(said({})).toBe('Part of the lake');
+  });
+
+  it('the bay lit on a small drawing of the lake is the one chosen, where its shape is known', () => {
+    expect(bayRingOf(lake, { subAreaId: 'small' })?.length).toBeGreaterThan(3);
+    for (const where of [
+      undefined,
+      { sector: 'N' as const },
+      { subAreaId: 'unseen' },
+      { subAreaId: 'gone' },
+    ])
+      expect(bayRingOf(lake, where)).toBeUndefined();
+    expect(bayRingOf(null, { subAreaId: 'small' })).toBeUndefined();
+  });
+
+  it('a place is its place: never how much of it, nor the whole lake', () => {
+    fc.assert(
+      fc.property(
+        fc.record(
+          {
+            extent: fc.constantFrom('whole' as const, 'mostly' as const, 'patches' as const),
+            subAreaId: fc.constantFrom('small', 'long'),
+            sector: fc.constantFrom(...SECTORS),
+            words: fc.constantFrom('by the barn'),
+          },
+          { requiredKeys: [] },
+        ),
+        (where) => {
+          const place = placeOnly(where);
+          const { extent: _how, ...rest } = where;
+          expect(place ?? {}).toEqual(rest);
+        },
+      ),
+    );
+    expect(placeOnly({ extent: 'whole' })).toBeUndefined();
+    expect(placeOnly(undefined)).toBeUndefined();
+    expect(samePlaceSaid({ sector: 'N', extent: 'patches' }, { sector: 'N' })).toBe(true);
+    expect(samePlaceSaid(undefined, { sector: 'N' })).toBe(false);
+    expect(samePlaceSaid(spot(44.01), spot(44.02))).toBe(false);
   });
 });

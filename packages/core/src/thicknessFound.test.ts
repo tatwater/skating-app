@@ -336,6 +336,36 @@ describe('what stands under a report’s readings', () => {
     ).toEqual(['1.5″ (measured), north end', '4″ (measured), south end', '2 measurements']);
   });
 
+  it('a mark in a bay is said to be one spot by its own line, and never again under it', () => {
+    const names = { mill: 'Mill Cove' };
+    const mill = (lat: number): Where => ({
+      subAreaId: 'mill',
+      point: { coord: { lat, lng: -72 }, radiusMeters: 75 },
+    });
+    const inMill = (readings: Placed[]) => [
+      ...readings.flatMap((r) => thicknessReadingLine(r, names) ?? []),
+      thicknessCountLine({ readings }, names),
+    ];
+    expect(inMill([{ ...inches(3), where: mill(44) }])).toEqual([
+      '3″ (measured), Mill Cove, at one spot',
+      'Measured once',
+    ]);
+    expect(
+      inMill([
+        { ...inches(3), where: mill(44) },
+        { ...inches(4), where: mill(44.01) },
+      ]),
+    ).toEqual([
+      '3″ (measured), Mill Cove, at one spot',
+      '4″ (measured), Mill Cove, at one spot',
+      '2 measurements',
+    ]);
+    expect(inMill([spot(true, mill(44))])).toEqual(['Held, Mill Cove, at one spot', null]);
+    expect(inMill([spot(true, mill(44)), spot(false, mill(44.01))]).at(-1)).toBe('2 spots');
+    // The bay alone doesn't say it, so the line under it still does.
+    expect(inMill([spot(true, { subAreaId: 'mill' })])).toEqual(['Held, Mill Cove', 'One spot']);
+  });
+
   it('counts a spot that held or didn’t as a spot, never as a guess at a thickness', () => {
     expect(block([spot(false, tap)])).toEqual(['Didn’t hold', 'One spot']);
     expect(block([inches(5), spot(true), spot(false)]).at(-1)).toBe('1 measurement, 2 spots');

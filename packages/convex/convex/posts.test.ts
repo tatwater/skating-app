@@ -1924,7 +1924,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       ).toEqual([]);
     });
 
-    test('a block never hides a report (D3): found both ways, and marked', async () => {
+    test('a block never hides a report (D3): found both ways, and marked for the blocker alone (D719)', async () => {
       const t = convexTest(schema, modules);
       const author = await seedUser(t, 'clerk_author');
       const blocker = await seedUser(t, 'clerk_blocker');
@@ -1936,7 +1936,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       for (const viewer of [blocker, blocked]) {
         const found = await viewer.as.query(api.posts.searchFeed, { query: 'narrows', ...FIRST });
         expect(ids(found)).toEqual([postId]);
-        expect(found.page[0]?.blocked).toBe(true);
+        expect(found.page[0]?.blocked).toBe(viewer === blocker);
       }
     });
 
@@ -2178,7 +2178,7 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
 
     test('a block, in either direction, and the reports stay on the feed marked (D3)', async () => {
       const t = convexTest(schema, modules);
-      const { ada, bob, adas } = await twoSkaters(t);
+      const { ada, bob, adas, bobs } = await twoSkaters(t);
       await bob.as.mutation(api.blocks.block, { targetUserId: ada.id });
       for (const [viewer, skater] of [
         [bob, 'ada'],
@@ -2190,6 +2190,11 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
       }
       const feed = await bob.as.query(api.posts.listFeed, FIRST);
       expect(feed.page.find((p) => p.postId === adas)?.blocked).toBe(true);
+      // And nothing on hers tells Ada that Bob blocked her.
+      const hers = await ada.as.query(api.posts.listFeed, FIRST);
+      expect(ids(hers)).toContain(bobs);
+      for (const p of hers.page)
+        expect([p.blocked, ...p.reports.map((r) => r.blocked)]).not.toContain(true);
     });
 
     test('a skater who has left or asked to leave', async () => {

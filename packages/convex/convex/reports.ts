@@ -87,7 +87,7 @@ import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
 import { marksCache, type RowMarks, rowMarks } from './lib/reportMarks';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
-import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
+import { getViewableReport, loadBlockSets, servedReport } from './lib/reportVisibility';
 import {
   assertLocatedSubAreas,
   assertPutInOfBody,
@@ -225,13 +225,7 @@ export const listCardsByWaterBody = query({
     // One post's reports of the lake (a morning and an afternoon) are one read.
     const titles = new Map<Id<'posts'>, string | undefined>();
     for (const r of result.page) {
-      const card = await toFeedCard(
-        ctx,
-        r,
-        viewer.caches,
-        { blocked: viewer.blocked, favorites: viewer.favorites },
-        viewer.now,
-      );
+      const card = await toFeedCard(ctx, r, viewer.caches, viewer, viewer.now);
       if (r.postId !== undefined && !titles.has(r.postId)) {
         titles.set(r.postId, postTitleOf(await ctx.db.get(r.postId)));
       }
@@ -433,8 +427,8 @@ export const recentCardsForBodies = query({
     if (await signedOut(ctx)) return [];
     const viewer = await getCurrentProfile(ctx);
     const viewerId = viewer?._id ?? '';
-    const [blocked, favorites] = await Promise.all([
-      loadBlockedAuthorIds(ctx, viewerId),
+    const [blocks, favorites] = await Promise.all([
+      loadBlockSets(ctx, viewerId),
       loadFavorites(ctx, viewerId),
     ]);
     const now = Date.now();
@@ -456,7 +450,7 @@ export const recentCardsForBodies = query({
         .order('desc')
         .take(OFFLINE_CACHE_MAX_PER_BODY);
       for (const r of recent) {
-        cards.push(await toFeedCard(ctx, r, caches, { blocked, favorites }, now));
+        cards.push(await toFeedCard(ctx, r, caches, { ...blocks, favorites }, now));
       }
     }
     return cards;
@@ -549,7 +543,7 @@ export const recommended = query({
     if (!viewer) return [];
     const now = Date.now();
     const cutoff = now - RECOMMENDED_RECENCY_HOURS * 60 * 60 * 1000;
-    const blocked = await loadBlockedAuthorIds(ctx, viewer._id);
+    const blocks = await loadBlockSets(ctx, viewer._id);
 
     // Recent visible reports, **newest first** and hard-capped — the recency floor bounds the window in
     // the index, but a busy 48h across every lake could still be large, so we `.take()` a ceiling rather
@@ -582,7 +576,7 @@ export const recommended = query({
       if (r.accident !== undefined || accidentLakes.has(r.waterBodyId)) continue;
       // Cheap mandatory gates first (each also re-checked by `isRecommendable`): never break blocks (D3),
       // then the exact quality / ice / photo bar — so we only pay for trust + corroboration on survivors.
-      if (blocked.has(r.authorId)) continue;
+      if (blocks.blocked.has(r.authorId)) continue;
       if (r.skateQuality !== 'great' || seenOffIce(r.observedFrom)) continue;
       if (!iceTypeKeys(r.iceTypes).includes('black_ice')) continue;
       if (r.photoIds.length < RECOMMENDED_MIN_PHOTOS) continue;
@@ -639,7 +633,9 @@ export const recommended = query({
       for (const reportId of card.reportIds) {
         const r = recentById.get(reportId);
         if (r)
-          cardData.push(await toFeedCard(ctx, r, caches, { blocked, favorites: noFavorites }, now));
+          cardData.push(
+            await toFeedCard(ctx, r, caches, { ...blocks, favorites: noFavorites }, now),
+          );
       }
       if (cardData.length > 0) result.push({ waterBodyId: card.waterBodyId, cards: cardData });
     }

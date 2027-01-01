@@ -3098,7 +3098,7 @@ the builder's calls.
 | **Why a flag was refused, with a phone's keyboard up** | a toast over *Send* | along the top, clear of it (D673) |
 | **A report's link, signed out** | "see this report" | "see this report about Joe's Pond", and nothing else of it (D672) |
 | **Flagging a person** | a form of its own, with other words and another promise | the one everything else has (D674) |
-| **Blocking somebody** | didn't say whether they'd know, or can still comment | says both (D674) |
+| **Blocking somebody** | didn't say whether they'd know, or can still comment | says both (D674, D719) |
 | **The page of somebody you blocked** | "doesn't exist or isn't visible to you" | "You blocked …", with *Unblock* (D674) |
 
 **What the build found.** Taking back a flag on a lake left the lake's row in the console counting it; that row is worked out
@@ -3454,6 +3454,62 @@ above. Before that it opens on the whole region, where a small lake's mark is on
 - The console's own searches (the bodies list, the corpus lanes) read a short word as it's typed.
 
 **With the founder:** the two lines on a phone, and the names' new places on the map.
+
+**Not tried:** a signed-in app, or a real phone.
+
+### 8.55 A block tells nobody (2027-01-01)
+
+The founder's two rulings on blocks. Web and server, with the phone app following the server; nothing stored changes and nothing to
+run. Decision: D719.
+
+| | Whoever did the blocking | Whoever was blocked |
+| --- | --- | --- |
+| **The other's report**: a card, Latest, search, its own page | the name dimmed, with "Blocked" | an ordinary report |
+| **The other's confirmation of a hazard**, on its page | counted, not named | counted, not named |
+| **The same, on the other's report** | not listed | not listed |
+| **The other's comments, profile and notices** | left out | left out, with no word of why |
+| ***Not helpful* on the other's report** | not offered on the web (D647) | as D647 has it |
+
+**What was looked at.** Every place the web app, the phone app, the server, the emails and a person's own data export read a block.
+A profile across a block reads like one that isn't there, and so do search and Latest's skater filter. A comment left out
+reads like one a moderator hid. A comment is never refused over a block. The export lists only the people its owner blocked.
+
+**What it left.** What somebody who was blocked should see on pressing *Not helpful* is still D647's open question.
+
+**Not tried:** a real phone.
+
+### 8.57 Saying where (2027-01-01)
+
+Eight things the scouts ran into where the report sheet asks where on the lake something was. Web, core and the phone app; nothing
+stored, nothing on the server, nothing to run. Decisions: D720, D721, D722, D723. 8.56 is another thread's.
+
+| | Before | Now |
+| --- | --- | --- |
+| **What a card asks first, on an ordinary lake** | how much of it | a search, the bays, the landmarks, a point; then the part; then how much |
+| **A thickness's card** | how much of the lake, first | the spot, then the part, and no amounts |
+| **Skip, with a place just pressed** | kept it, and open water went on the map | the card as it was when it opened |
+| **A second place opened by mistake** | an empty card that couldn't be taken off | Skip takes it off |
+| **One place pressed after another** | the first was gone, and nothing said so | "Moved from the north end. Want both?" and *Keep both* |
+| ***+ Another place*** | at the foot of the card | beside the answer |
+| **The same place as the last answer** | found all over again | "Same place as the black ice", in a press |
+| **A bay picked on an ordinary lake** | the map stayed where it was | the map goes to it, and comes back |
+| **A spot in a bay, to a reader** | "Open water, Mill Cove" | "Open water, Mill Cove, at one spot" |
+| ***Name this spot*, before anything's typed** | nothing | who checks the name first, and the other way to say it |
+| **A search that finds no place** | nothing, but on a long lake | that there's none by that name, and what else to do |
+
+**What the build found.**
+- **A question's point could be armed on one card and land on the next**: pressing *A point on the lake* and then another card left
+  the map waiting for the second.
+- **The cards' row of names ran off the side** of a phone with four or more. It wraps now.
+- **The box for somebody's own words opened under everything else.** It opens where its chip was.
+- **A thickness marked in a bay says it once**: "3″ (measured), Mill Cove, at one spot", with "Measured once" under it. A spot that
+  only held, or didn't, has no "One spot" under it where its own line has said so (D715).
+
+**The phone app has all of it but one.** Its little lake can't be zoomed, so a bay that's picked is lit there, and the real
+map goes to it when it's opened. It says what moved in the answer's own line, with *Keep both* in place of *+ Another place*: nothing there
+holds a chip still under a finger while the rows over it grow.
+
+**With the founder:** the order, the new lines of words, and "at one spot".
 
 **Not tried:** a signed-in app, or a real phone.
 
