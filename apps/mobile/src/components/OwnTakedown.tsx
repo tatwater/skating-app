@@ -1,5 +1,11 @@
 import { api } from '@skating/convex/api';
-import { formatSkateTime, HIDDEN_BY_MODERATOR, REMOVED_BY_MODERATOR } from '@skating/core';
+import {
+  formatSkateTime,
+  HIDDEN_BY_MODERATOR,
+  OWN_REPORT_WORDS,
+  ownPostWords,
+  REMOVED_BY_MODERATOR,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import { H4, Paragraph, YStack } from 'tamagui';
 import { useSignedInArgs } from '../lib/signedInArgs';
@@ -15,6 +21,9 @@ export function OwnTakedown({
   told: NonNullable<FunctionReturnType<typeof api.moderation.ownReportTakedown>>;
 }) {
   const hidden = told.status === 'hidden';
+  // What was typed in the sheet's main box is the whole post's; absent from a server before it was sent.
+  const post = told.post;
+  const shared = post !== undefined && post.reports > 1;
   return (
     <YStack gap="2" padding="2">
       <H4 color="foreground">{`A moderator ${hidden ? 'hid' : 'removed'} this report`}</H4>
@@ -26,7 +35,12 @@ export function OwnTakedown({
           .filter((part) => part !== null)
           .join(' · ')}
       </Paragraph>
+      {shared && <Paragraph color="foregroundMuted">{ownPostWords(post.reports)}</Paragraph>}
       {told.title !== null && <Paragraph color="foreground">{told.title}</Paragraph>}
+      {post?.body && <Paragraph color="foreground">{post.body}</Paragraph>}
+      {shared && told.notes !== null && (
+        <Paragraph color="foregroundMuted">{OWN_REPORT_WORDS}</Paragraph>
+      )}
       {told.notes !== null && <Paragraph color="foreground">{told.notes}</Paragraph>}
     </YStack>
   );

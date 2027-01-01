@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BOARD_NOON } from '@/test/boardNow';
@@ -112,6 +112,23 @@ describe('a report that isn’t there', () => {
       expect(screen.queryByText(TODAY)).toBeNull();
     },
   );
+
+  it('shows what they typed in the main box, and which words were the whole post’s', async () => {
+    as('member');
+    fakes.queries.set('moderation:reportTakedown', null);
+    const post = { title: 'Two lakes', body: 'Gray ice past the point', reports: 2 };
+    fakes.queries.set('moderation:ownReportTakedown', { ...MINE, title: 'Two lakes', post });
+    draw();
+    expect(await screen.findByText('Gray ice past the point')).toBeInTheDocument();
+    expect(screen.getAllByText('Two lakes')).toHaveLength(1);
+    expect(screen.getByText('What you wrote for the whole post, 2 reports')).toBeInTheDocument();
+    expect(screen.getByText('What you wrote for this one')).toBeInTheDocument();
+    cleanup();
+    fakes.queries.set('moderation:ownReportTakedown', { ...MINE, post: { ...post, reports: 1 } });
+    draw();
+    expect(await screen.findByText('Gray ice past the point')).toBeInTheDocument();
+    expect(screen.queryByText(/^What you wrote/)).toBeNull();
+  });
 
   it('tells them it was removed, and that they can’t see it now', async () => {
     as('member');

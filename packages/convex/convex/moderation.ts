@@ -63,7 +63,7 @@ import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { closeFlagsOnTakedown } from './lib/inboxFlags';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
-import { enqueueModeratorDecision } from './lib/notificationQueue';
+import { enqueueModeratorDecision, owesComments } from './lib/notificationQueue';
 import { readOpenFlags } from './lib/openFlags';
 import { ownContentRefusal } from './lib/ownContent';
 import { sentMetadata, withoutOwnFlagRows } from './lib/ownFlags';
@@ -174,6 +174,14 @@ async function applyReportStatus(
     'reportCount',
     visibleDelta(report.moderationStatus, status),
   );
+  if (status === 'visible' && report.moderationStatus !== 'visible') {
+    // Its comments are on a page again: what their authors weren't told while it was down.
+    if (await owesComments(ctx, report._id)) {
+      await ctx.scheduler.runAfter(0, internal.notifications.tellOwedComments, {
+        reportId: report._id,
+      });
+    }
+  }
   if (move === undefined) await recomputeBodySummary(ctx, report.waterBodyId);
   else move.lakes.add(report.waterBodyId);
   await mirrorReportSubAreas(ctx, { ...report, moderationStatus: status });

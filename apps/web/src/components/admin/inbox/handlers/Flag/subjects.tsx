@@ -26,6 +26,8 @@ import { ALERT_WORDS as A, FLAG_WORDS as W } from './flagWords';
 import {
   ClaimChips,
   ClaimWeather,
+  type PostWords,
+  ReportWords,
   type Retry,
   SubHead,
   SubjectText,
@@ -92,8 +94,8 @@ export type ReportSubjectProps = {
   /** *Try again* for a failed weather or *Around it* read. */
   retry?: Retry;
   map?: ReactNode;
-  /** The title it was posted under. */
-  postTitle?: string | undefined;
+  /** What was written for its whole post: the report sheet's main box. */
+  postWords?: PostWords | null;
   /** Skaters can open it, so staff can too: its page shows nothing of one that is down or withdrawn. */
   open?: boolean;
   /** The hazards it marked. */
@@ -116,7 +118,7 @@ export function ReportSubject({
   onCompare,
   retry,
   map,
-  postTitle,
+  postWords,
   open = false,
   hazards,
   accident,
@@ -128,7 +130,7 @@ export function ReportSubject({
         report={report}
         safety={safety}
         timeZone={timeZone}
-        postTitle={postTitle}
+        postWords={postWords}
         open={open}
       />
       {hazards}
@@ -151,19 +153,23 @@ export function ReportCore({
   report,
   safety,
   timeZone,
-  postTitle,
+  postWords,
   open = false,
   compact = false,
+  wordsAbove = false,
 }: {
   report: ReportSubjectData;
   safety: boolean;
   timeZone?: string | undefined;
-  postTitle?: string | undefined;
+  postWords?: PostWords | null | undefined;
   /** {@link ReportSubjectProps.open} */
   open?: boolean;
   /** A Post's member: the body's name stays in the kicker, not as a title. */
   compact?: boolean;
+  /** A Post's member whose Post's words are above it: then it isn't said to have no notes. */
+  wordsAbove?: boolean;
 }) {
+  const bare = (report.notes?.trim() ?? '') === '' && postWords == null;
   return (
     <>
       {compact ? (
@@ -176,18 +182,13 @@ export function ReportCore({
       ) : (
         <SubjectTitle kicker={reportKicker(report, timeZone)} title={report.body.name} />
       )}
-      {postTitle !== undefined && (
-        <SubjectText data-slot="post-title" className="font-medium break-words text-fg">
-          {postTitle}
-        </SubjectText>
-      )}
-      {report.notes !== null && report.notes.trim() !== '' ? (
-        <SubjectText>{report.notes}</SubjectText>
-      ) : report.wordsHeld ? (
-        <WordsHidden />
-      ) : (
-        <SubjectText className="text-fg3">{W.noNotes}</SubjectText>
-      )}
+      <ReportWords notes={report.notes} post={postWords ?? null} />
+      {bare &&
+        (report.wordsHeld ? (
+          <WordsHidden />
+        ) : (
+          !wordsAbove && <SubjectText className="text-fg3">{W.noNotes}</SubjectText>
+        ))}
       <ClaimChips chips={claimChips(report.claims, safety)} />
       {open && <OpenInApp reportId={report.reportId} className="self-start" />}
     </>
@@ -240,7 +241,7 @@ export function PostSubject({
     <SubjectRow data-subject="post">
       <SubjectTitle kicker={W.postKicker} title={post.title ?? W.untitledPost} />
       {post.body !== null && post.body.trim() !== '' ? (
-        <SubjectText>{post.body}</SubjectText>
+        <SubjectText className="break-words whitespace-pre-wrap">{post.body}</SubjectText>
       ) : (
         wordsHeld && <WordsHidden />
       )}
@@ -258,6 +259,7 @@ export function PostSubject({
               timeZone={timeZone}
               open={!withdrawn && r.moderationStatus === 'visible'}
               compact
+              wordsAbove={(post.title?.trim() || post.body?.trim() || '') !== ''}
             />
             {hazardsOf?.(r.reportId)}
             {accidentOf?.(r.reportId)}

@@ -859,6 +859,14 @@ export const HIDDEN_BY_MODERATOR = 'Only you and the moderators can see it.';
 /** The same of one they removed, which its author can't see either. */
 export const REMOVED_BY_MODERATOR = 'Only the moderators can see it now.';
 
+/**
+ * Over their own words in that copy, when the post holds several reports: what they typed for the whole of
+ * it, which may be about another of its lakes, and what they wrote about this one.
+ */
+export const ownPostWords = (reports: number): string =>
+  `What you wrote for the whole post, ${reports} reports`;
+export const OWN_REPORT_WORDS = 'What you wrote for this one';
+
 /** A person's own report or comment, hidden, removed or brought back: what happened, and never why (D689). */
 function describeTakedown(
   view: ModeratorDecisionView,

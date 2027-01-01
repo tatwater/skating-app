@@ -57,6 +57,53 @@ export function SubjectText({ className, ...props }: ComponentProps<'p'>) {
   );
 }
 
+/** What was written for a report's whole post (`lib/reportWords`), as the reads send it. */
+export type PostWords = { title: string | null; body: string | null; reports: number };
+
+/** A small label over some of a subject's words, saying what they were written for. */
+const WordsFor = (props: ComponentProps<'span'>) => (
+  <span
+    data-slot="words-for"
+    className="text-kick leading-none font-semibold tracking-kick text-fg3 uppercase"
+    {...props}
+  />
+);
+
+/**
+ * **A report's words, all of them**: what was written for its whole post, which is where the report sheet
+ * keeps its main box, then its own notes. A post of one report needs no labels; past one, each says what it
+ * was written for. Nothing when neither holds a word: what that means is the caller's to say.
+ */
+export function ReportWords({ notes, post }: { notes: string | null; post?: PostWords | null }) {
+  const own = notes?.trim() ? notes : null;
+  const shared = (post?.reports ?? 1) > 1;
+  return (
+    <>
+      {post != null && (
+        <div data-slot="post-words" className="flex min-w-0 flex-col gap-(--space-1_5)">
+          {shared && <WordsFor>{W.wholePost(post.reports)}</WordsFor>}
+          {post.title !== null && (
+            <SubjectText data-slot="post-title" className="font-medium break-words text-fg">
+              {post.title}
+            </SubjectText>
+          )}
+          {post.body !== null && (
+            <SubjectText data-slot="post-body" className="break-words whitespace-pre-wrap">
+              {post.body}
+            </SubjectText>
+          )}
+        </div>
+      )}
+      {own !== null && (
+        <div data-slot="report-notes" className="flex min-w-0 flex-col gap-(--space-1_5)">
+          {shared && <WordsFor>{W.thisReport}</WordsFor>}
+          <SubjectText className="break-words whitespace-pre-wrap">{own}</SubjectText>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The claims as the report states them — hairline chips, the claim under question in red. */
 export function ClaimChips({ chips }: { chips: readonly ClaimChipData[] }) {
   if (chips.length === 0) return null;

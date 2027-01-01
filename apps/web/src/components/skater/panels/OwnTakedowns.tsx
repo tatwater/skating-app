@@ -1,5 +1,10 @@
 import { api } from '@skating/convex/api';
-import { HIDDEN_BY_MODERATOR, REMOVED_BY_MODERATOR } from '@skating/core';
+import {
+  HIDDEN_BY_MODERATOR,
+  OWN_REPORT_WORDS,
+  ownPostWords,
+  REMOVED_BY_MODERATOR,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { useSignedInArgs } from '@/lib/signedInArgs';
@@ -20,14 +25,26 @@ export function OwnReportTakedown({
   told: NonNullable<FunctionReturnType<typeof api.moderation.ownReportTakedown>>;
   now: number;
 }) {
+  // What was typed in the sheet's main box is the whole post's; absent from a server before it was sent.
+  const post = told.post;
+  const shared = post !== undefined && post.reports > 1;
   const from = [told.lake, dayLabel(told.skateEndTime, now)].filter((part) => part !== null);
   return (
     <>
       {told.status === 'hidden' ? HIDDEN_BY_MODERATOR : REMOVED_BY_MODERATOR}
       <span data-slot="own-takedown-copy" className="mt-(--space-4) flex flex-col gap-(--space-2)">
         <span className="text-assist text-fg3">{from.join(' · ')}</span>
+        {shared && <span className="text-assist text-fg3">{ownPostWords(post.reports)}</span>}
         {told.title !== null && (
           <span className="ph-no-capture font-medium break-words text-fg">{told.title}</span>
+        )}
+        {post?.body && (
+          <span className="ph-no-capture break-words whitespace-pre-wrap text-fg1">
+            {post.body}
+          </span>
+        )}
+        {shared && told.notes !== null && (
+          <span className="text-assist text-fg3">{OWN_REPORT_WORDS}</span>
         )}
         {told.notes !== null && (
           <span className="ph-no-capture break-words whitespace-pre-wrap text-fg1">

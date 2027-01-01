@@ -19,7 +19,9 @@ import {
   ERASED_COMMENT_ITEM,
   GONE_ITEM,
   HAZARD_AUTO_ITEM,
+  MAIN_BOX_ITEM,
   MARKED_HAZARDS,
+  ONE_OF_THREE_ITEM,
   OWN_FILING_ELSEWHERE_ITEM,
   OWN_ITEM,
   PERSON_ITEM,
@@ -101,6 +103,32 @@ export const TitleHazardsAndLink: Story = {
     await expect(link).toHaveAttribute('target', '_blank');
     const pane = slot(canvasElement, 'flag-subject');
     await expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
+  },
+};
+
+/** What was typed in the sheet's main box is the post's: it is here, and the report isn't said to have none. */
+export const WordsFromTheMainBox: Story = {
+  args: { ...SAFETY_ARGS, item: MAIN_BOX_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'post-body')).toHaveTextContent(
+      'Gray ice to the island. Wet by the inlet.',
+    );
+    await expect(within(canvasElement).queryByText('No notes on this report')).toBeNull();
+    // A post of one report: there is nothing to tell apart.
+    await expect(canvasElement.querySelector('[data-slot="words-for"]')).toBeNull();
+  },
+};
+
+/** One of three: which words are the whole post's, and which are this report's. */
+export const OneOfThreeReports: Story = {
+  args: { ...SAFETY_ARGS, item: ONE_OF_THREE_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'post-words').textContent).toBe(
+      'Written for its whole Post, 3 reportsThree lakes on SaturdayStarted at the north end and worked south.',
+    );
+    await expect(slot(canvasElement, 'report-notes').textContent).toBe(
+      'Written for this reportThis one was the thinnest.',
+    );
   },
 };
 

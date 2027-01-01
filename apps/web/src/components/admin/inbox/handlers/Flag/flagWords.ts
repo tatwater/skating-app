@@ -79,6 +79,9 @@ export const FLAG_WORDS = {
   postReports: (n: number) => (n === 1 ? '1 report in this Post' : `${n} reports in this Post`),
   untitledPost: 'Untitled Post',
   noNotes: 'No notes on this report',
+  /** Over words written for a post of several lakes, and over what was written about this one alone. */
+  wholePost: (reports: number) => `Written for its whole Post, ${reports} reports`,
+  thisReport: 'Written for this report',
   /** What the report put on the map, as its readers see it there now. */
   hazards: 'Hazards it marked',
   hazardsNone: 'No hazards from it on the map',

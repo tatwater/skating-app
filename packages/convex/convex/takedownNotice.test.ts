@@ -7,6 +7,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { OWED_COMMENTS } from './lib/notificationQueue';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -105,6 +106,14 @@ async function flushAllDue(t: ReturnType<typeof convexTest>, after = 61 * SECOND
   wait(after);
   await t.mutation(internal.notifications.flushNotificationQueue, {});
   return t.run((ctx) => ctx.db.query('notifications').collect());
+}
+
+/** What a write left to run at once, and what that left in turn. */
+async function scheduled(t: ReturnType<typeof convexTest>) {
+  for (let i = 0; i < 3; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await t.finishInProgressScheduledFunctions();
+  }
 }
 
 const withPost = async (t: ReturnType<typeof convexTest>, authorId: Id<'profiles'>, n: number) => {
@@ -344,6 +353,81 @@ describe('the notice', () => {
     await w.set('report', reportId, 'hidden');
     await w.set('comment', commentId, 'visible');
     expect(await w.told()).toHaveLength(1);
+  });
+
+  test('and told once the report is back, if it is still news then', async () => {
+    const w = await world();
+    const reportId = await seedReport(w.t, w.other.id);
+    const commentId = await w.comment(reportId);
+    const other = await w.comment(reportId, 'Another');
+    await w.set('comment', commentId, 'hidden');
+    await w.set('comment', other, 'hidden');
+    expect(await w.told()).toHaveLength(2);
+    await w.set('report', reportId, 'hidden');
+    await w.set('comment', commentId, 'visible');
+    await w.set('comment', other, 'visible');
+    // Silent while it is down, and while the press that brought it back can still be undone.
+    expect(await w.told()).toHaveLength(2);
+    const back = await w.set('report', reportId, 'visible');
+    await scheduled(w.t);
+    await w.undo(back.actionId);
+    expect(await w.told()).toHaveLength(2);
+    // Back for good, with one of them hidden again meanwhile: its author knows that one as hidden.
+    await w.set('comment', other, 'hidden');
+    await w.told();
+    await w.set('report', reportId, 'visible');
+    await scheduled(w.t);
+    const notices = await w.told();
+    expect(notices).toHaveLength(3);
+    expect(notices[0]?.title).toBe(
+      'A moderator brought back your comment on a report on Lake Morey',
+    );
+    const owed = await w.t.run((ctx) => ctx.db.query('comments').collect());
+    expect(owed.map((c) => c.noticeOwedAt)).toEqual([undefined, undefined]);
+    // Once, however often the report comes and goes.
+    await w.set('report', reportId, 'hidden');
+    await w.set('report', reportId, 'visible');
+    await scheduled(w.t);
+    expect(await w.told()).toHaveLength(3);
+  });
+
+  test('a comment hidden while its report is down is told of when the whole post is back', async () => {
+    const w = await world();
+    const { postId, reportIds } = await withPost(w.t, w.other.id, 2);
+    const commentId = await w.comment(reportIds[0] as Id<'reports'>);
+    await w.set('post', postId, 'hidden');
+    await w.set('comment', commentId, 'hidden');
+    expect(await w.told()).toEqual([]);
+    await w.set('post', postId, 'visible');
+    await scheduled(w.t);
+    expect((await w.told()).map((n) => n.title)).toEqual([
+      'A moderator hid your comment on a report on Lake Morey',
+    ]);
+  });
+
+  test('more owed than one transaction tells are told in the next', async () => {
+    const w = await world();
+    const reportId = await seedReport(w.t, w.other.id);
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < OWED_COMMENTS + 1; i++) {
+        await ctx.db.insert('comments', {
+          reportId,
+          authorId: w.writer.id,
+          body: `c${i}`,
+          source: 'native',
+          moderationStatus: 'visible',
+          noticeOwedAt: Date.now(),
+          createdAt: Date.now(),
+        });
+      }
+    });
+    await w.t.mutation(internal.notifications.tellOwedComments, { reportId });
+    await scheduled(w.t);
+    expect(await w.t.run((ctx) => ctx.db.query('notificationQueue').collect())).toHaveLength(
+      OWED_COMMENTS + 1,
+    );
+    // Each stands where its author knows it, so none is said.
+    expect(await w.told()).toEqual([]);
   });
 
   test('obeys the switch for a moderator’s decisions, and says nothing of their own delete', async () => {

@@ -57,6 +57,7 @@ import {
   standingWords,
   tabCounts,
   titleOf,
+  titleText,
   withRestored,
 } from './recordModel';
 import { kindCount, RECORD_WORDS } from './recordWords';
@@ -175,6 +176,16 @@ describe('titles', () => {
       text: 'Opening',
     });
     expect(titleOf('post', { at: 0, title: null, text: 'body' })).toMatchObject({ text: 'body' });
+  });
+
+  it('names a report by its post’s words when it has none of its own, and says whose they are past one report', () => {
+    const post = { title: 'Saturday', body: 'Gray ice', reports: 1 };
+    const named = (over: object) => titleText(titleOf('report', { at: 0, text: null, ...over }));
+    expect(named({ post })).toBe('“Gray ice”');
+    expect(named({ post: { ...post, body: null } })).toBe('“Saturday”');
+    expect(named({ post: { ...post, reports: 2 } })).toBe('From its Post: “Gray ice”');
+    expect(named({ text: 'Its own', post: { ...post, reports: 2 } })).toBe('“Its own”');
+    expect(named({})).toBe('Nothing written');
   });
 
   it('names a hazard or an alert by its type when nothing was written', () => {
@@ -603,6 +614,15 @@ describe('the item', () => {
       'dashed',
       null,
     ]);
+  });
+
+  it('a report’s plate holds its post’s words beside its own', () => {
+    const post = { title: null, body: 'Gray ice to the island', reports: 2 };
+    const plate = (text: string | null) =>
+      view({ ...ITEM_HIDDEN, content: { at: at(10, 4), text, post } }).plate;
+    expect(plate(null)).toMatchObject({ kind: 'words', text: null, post });
+    expect(plate('This one')).toMatchObject({ text: { text: 'This one' }, post });
+    expect(view(ITEM_HIDDEN).plate).toMatchObject({ post: null });
   });
 
   it('a kept alert reads kept, and its retraction is the author’s', () => {

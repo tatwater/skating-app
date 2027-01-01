@@ -103,6 +103,8 @@ export const RECORD_WORDS = {
   /** Words that are gone, or were never written. */
   wordsErased: 'The words were erased',
   noWords: 'Nothing written',
+  /** Before words written for a Post of several Reports, where one Report is named by them. */
+  fromItsPost: 'From its Post',
   onReportOf: (who: string) => `On ${who}’s report`,
   onAReport: 'On a report',
   reportsInPost: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'report' : 'reports'}`,
