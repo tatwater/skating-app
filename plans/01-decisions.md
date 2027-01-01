@@ -16741,6 +16741,30 @@ warned of a whole shore that nobody meant.
 
 ---
 
+## D640 — Latest is one page with one scroll bar, and its side columns stay in view (B03; reverses "each column scrolls on its own")
+
+**Decided (the founder, 2026-12-31):** "the scrollbar for this page should be to the far right edge of the screen, and a
+scroll action by the user anywhere should scroll the feed in the middle regardless of the location of the cursor on the
+page".
+
+- **The page scrolls, not its columns.** The bar is at the window's right edge. A wheel over the margins, the gaps, a
+  side column or the top bar moves the feed. A wheel over the bars does so on every page, since every page has the one
+  scroller.
+- **A side column never gets a bar of its own.** One that fits stays put. One taller than the window goes with the page
+  until its end shows, holds there, and comes back as soon as the reader turns round, from wherever they are.
+- **Nothing moves the page sideways**, whatever is put in it. Only a row of photos does, inside itself.
+- **Each list keeps its own place**, as before: a search, one skater's posts, and everything. A phone's three columns
+  share the page and each opens where it was left.
+- **A key moves the page only when nobody is typing.** On a Mac, Home and End in the search move its caret.
+- **The page under an open report doesn't move**, by a wheel over the scrim or over the bar.
+
+**Why:** three scroll bars were three places to be, one of them drawn over the posts, and a wheel over a short column
+did nothing.
+
+**Not chosen:** side columns that scroll away with the feed. The filters are what a reader comes back to.
+
+**Related:** D50, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who

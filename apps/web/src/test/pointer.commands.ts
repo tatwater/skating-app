@@ -31,7 +31,7 @@ type CommandContext = {
   provider: { name: string };
   frame: () => Promise<{
     frameElement: () => Promise<{
-      boundingBox: () => Promise<{ x: number; y: number } | null>;
+      boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null>;
     }>;
   }>;
   page: {
@@ -39,6 +39,7 @@ type CommandContext = {
       move: (x: number, y: number) => Promise<void>;
       down: (how: { clickCount: number }) => Promise<void>;
       up: (how: { clickCount: number }) => Promise<void>;
+      wheel: (x: number, y: number) => Promise<void>;
     };
     context: () => { newCDPSession: (page: never) => Promise<CdpSession> };
   };
@@ -52,6 +53,17 @@ export const parkPointer = async (ctx: CommandContext, stuck = false): Promise<v
   if (stuck) await ctx.page.mouse.move(1, 1);
   // Well outside the page: no element is under it, so nothing is hovered.
   await ctx.page.mouse.move(-1000, -1000);
+};
+
+/** `x` and `y` are how far across the story's window and down it, 0 to 1; `by` is in px, down. */
+export type Wheel = { x: number; y: number; by: number };
+
+/** A real wheel, over a point of the story: the browser picks what it scrolls. */
+export const wheel = async (ctx: CommandContext, { x, y, by }: Wheel): Promise<void> => {
+  const frame = await (await (await ctx.frame()).frameElement()).boundingBox();
+  if (frame === null) throw new Error('The story’s frame isn’t on the page.');
+  await ctx.page.mouse.move(frame.x + x * frame.width, frame.y + y * frame.height);
+  await ctx.page.mouse.wheel(0, by);
 };
 
 /** One session per page: what it emulates lasts only as long as it does. */

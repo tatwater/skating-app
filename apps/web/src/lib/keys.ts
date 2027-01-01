@@ -178,9 +178,12 @@ export function assertBindable(hotkey: string, scope: KeyScope): void {
 
 // ── Platform ─────────────────────────────────────────────────────────────────────────────────
 
+/** Whether the keys are a Mac's. */
+export const onMac = (): boolean => detectPlatform() === 'mac';
+
 /** The modifier `Mod` means here: ⌘ on a Mac, Ctrl elsewhere — as a `KeyboardEvent.key` name. */
 export function modKey(): 'Meta' | 'Control' {
-  return detectPlatform() === 'mac' ? 'Meta' : 'Control';
+  return onMac() ? 'Meta' : 'Control';
 }
 
 // ── Focus that owns the key ──────────────────────────────────────────────────────────────────

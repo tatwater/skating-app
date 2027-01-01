@@ -13,6 +13,7 @@ import {
   stubPhone,
 } from '../panels/panelTestMocks';
 
+import { SkaterFrame } from '../SkaterFrame';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 const m = vi.hoisted(() => ({
@@ -92,6 +93,12 @@ function lastNavigation(prev: Record<string, unknown> = {}) {
 }
 
 const page = (search: Record<string, unknown> = {}) => render(<LatestPage search={search} />);
+/** The page in the frame that scrolls it. */
+const inFrame = (search: Record<string, unknown>) => (
+  <SkaterFrame topBar={null} page="/latest">
+    <LatestPage search={search} />
+  </SkaterFrame>
+);
 
 describe('LatestPage', () => {
   it('draws the three columns: filters, the feed, Recommended and Wanted (4.1, 4.16)', () => {
@@ -163,32 +170,34 @@ describe('LatestPage', () => {
   });
 
   it('keeps the feed’s scroll under the open report, and closes back to it with Esc', () => {
-    const { rerender } = page();
-    const scroller = document.querySelector('[data-slot="latest-feed-scroll"]') as HTMLElement;
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
+    const feed = screen.getByRole('region', { name: 'Latest' });
     scroller.scrollTop = 640;
 
-    rerender(<LatestPage search={{ report: 'rep1' }} />);
+    rerender(inFrame({ report: 'rep1' }));
     expect(m.hosts.at(-1)).toMatchObject({ reportId: 'rep1', host: { backTo: 'Latest' } });
-    expect(document.querySelector('[data-slot="latest-feed-scroll"]')).toBe(scroller);
-    expect(scroller).toHaveAttribute('inert');
+    expect(screen.getByLabelText('Latest')).toBe(feed);
+    expect(feed).toHaveAttribute('inert');
+    expect(scroller.scrollTop).toBe(640);
     // The report is the page's drawer, beside the columns rather than over the center one.
     const opened = screen.getByRole('button', { name: 'Back to Latest' });
     expect(opened.closest('[data-slot="panel-drawer-host"]')).not.toBeNull();
-    expect(opened.closest('main')).toBeNull();
+    expect(opened.closest('[data-slot="latest-page"]')).toBeNull();
     // The selected report is marked in the feed under the card.
     expect(document.querySelector('[aria-current="true"]')).not.toBeNull();
 
     // Opened from the feed: Back is one step back in history.
     panelFakes.state = { panelSource: 'latest' };
     panelFakes.canGoBack = true;
-    rerender(<LatestPage search={{ report: 'rep1' }} />);
+    rerender(inFrame({ report: 'rep1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
     expect(panelFakes.back).toHaveBeenCalledTimes(1);
 
-    rerender(<LatestPage search={{}} />);
-    expect(document.querySelector('[data-slot="latest-feed-scroll"]')).toBe(scroller);
+    rerender(inFrame({}));
+    expect(screen.getByLabelText('Latest')).toBe(feed);
     expect(scroller.scrollTop).toBe(640);
-    expect(scroller).not.toHaveAttribute('inert');
+    expect(feed).not.toHaveAttribute('inert');
   });
 
   it('closes a deep-linked report by dropping the param with replace', () => {
@@ -457,11 +466,11 @@ describe('LatestPage · text search (latest-text-search)', () => {
   it('starts what it lists at the top: a search, one skater’s posts, and everything again', () => {
     m.flags['latest-text-search'] = true;
     m.flags['latest-skater-filter'] = true;
-    const { rerender } = page();
-    const scroller = document.querySelector('[data-slot="latest-feed-scroll"]') as HTMLElement;
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
     for (const search of [{ q: 'narrows' }, { q: 'narrows', skater: 'u1' }, { skater: 'u1' }, {}]) {
       scroller.scrollTop = 640;
-      rerender(<LatestPage search={search as never} />);
+      rerender(inFrame(search));
       expect(scroller.scrollTop).toBe(0);
     }
   });

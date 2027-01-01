@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useContext, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 import { Sheet, SheetContent, SheetHeader } from '../../kit/sheet';
+import { usePageArea } from '../pageArea';
 import {
   CARD_FOOT,
   CardEscapeProvider,
@@ -13,8 +14,9 @@ import {
 
 /**
  * Latest's open report (boards 4.5–4.7): the card a page hosts away from its lake, as a drawer from
- * the right over a scrim on the whole page — the kit Sheet at `md`, portaled into the page under the
- * top bar (`PanelDrawerHost`), so the bar stays lit and the page beneath stays mounted with its scroll.
+ * the right over a scrim on the whole page — the kit Sheet at `md`, portaled over the page's scroller
+ * under the top bar (`PanelDrawerHost`), so the bar stays lit and the page beneath stays mounted, where
+ * it was.
  *
  * Same contract and mechanics as the inset card (`useCardMechanics`): focus moves in on open and
  * back to the row on close, Esc disarms an armed confirm before it closes, and every close calls
@@ -27,9 +29,9 @@ import {
 const DrawerTargetContext = createContext<HTMLElement | null>(null);
 
 /**
- * The page a drawer covers: a positioned box around it, so the scrim and the drawer sit inside —
- * beside the page, never in its layout (a flex row would count the portal as a column). `drawer`
- * is the drawer itself, rendered once the box has mounted.
+ * The page a drawer covers. In the skater frame the drawer lies over the frame's scroller, beside the
+ * page and never in it, or it would be as tall as the page and scroll away; a page on its own is its
+ * own box. `drawer` is the drawer itself, drawn once there's a box to draw it in.
  */
 export function PanelDrawerHost({
   className,
@@ -40,12 +42,14 @@ export function PanelDrawerHost({
   drawer?: ReactNode;
   children: ReactNode;
 }) {
-  const [el, setEl] = useState<HTMLElement | null>(null);
+  const area = usePageArea();
+  const [own, setOwn] = useState<HTMLElement | null>(null);
+  const target = area === null ? own : area.box;
   return (
-    <div ref={setEl} data-slot="panel-drawer-host" className={cn('relative', className)}>
+    <div ref={setOwn} data-slot="panel-drawer-host" className={cn('relative', className)}>
       {children}
-      <DrawerTargetContext.Provider value={el}>
-        {el !== null && drawer}
+      <DrawerTargetContext.Provider value={target}>
+        {target !== null && drawer}
       </DrawerTargetContext.Provider>
     </div>
   );
@@ -86,7 +90,7 @@ export function PanelDrawer({
             <div
               data-slot="panel-drawer-body"
               // Report text, names and comments: never autocaptured (D240).
-              className="ph-no-capture flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--card-pad) pb-(--space-14) text-body leading-body text-fg1 [--card-pad:var(--gap-gutter)]"
+              className="ph-no-capture flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto overscroll-contain px-(--card-pad) pb-(--space-14) text-body leading-body text-fg1 [--card-pad:var(--gap-gutter)]"
             >
               {children}
             </div>

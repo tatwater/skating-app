@@ -156,20 +156,19 @@ describe('a page’s place', () => {
 
   it('is the list’s own: a search starts at its top, and Back finds the last list where it was', async () => {
     await go('/listing');
-    const list = () => document.querySelector<HTMLElement>('[data-slot="latest-feed-scroll"]');
-    scroll(list(), 700);
+    scroll(main(), 700);
     // Something else in the address lists the same posts, and moves nothing.
     await go('/listing?report=r1');
-    expect(list()?.scrollTop).toBe(700);
+    expect(main().scrollTop).toBe(700);
     await go('/listing?q=ice');
-    expect(list()?.scrollTop).toBe(0);
-    scroll(list(), 250);
+    expect(main().scrollTop).toBe(0);
+    scroll(main(), 250);
     await go('/listing?q=snow');
-    expect(list()?.scrollTop).toBe(0);
+    expect(main().scrollTop).toBe(0);
     await step(-1);
-    expect(list()?.scrollTop).toBe(250);
+    expect(main().scrollTop).toBe(250);
     await step(-1);
-    expect(list()?.scrollTop).toBe(700);
+    expect(main().scrollTop).toBe(700);
   });
 
   it('stays put while the next page is still loading', async () => {
