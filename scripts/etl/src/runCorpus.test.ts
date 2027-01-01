@@ -691,7 +691,7 @@ describe('run-corpus.sh', () => {
       );
       const groups = groupsOf(h.dir);
       expect(groups).toHaveLength(1);
-      for (const group of groups) expect(alive(group), `group ${group}`).toBe(false);
+      for (const group of groups) expect(await gone(group), `group ${group}`).toBe(true);
     }, 30_000);
 
     it('keeps the row of an open given up after its id was printed, and closes it', async () => {
@@ -704,7 +704,7 @@ describe('run-corpus.sh', () => {
       expect(run.log).not.toContain('could not be opened');
       for (const e of run.envs) expect(e).toMatch(/parent=run123$/);
       expect(run.campaign.at(-1)).toBe('close run123 --exit=0 --last-pass=backfill-cells');
-      for (const group of groupsOf(h.dir)) expect(alive(group), `group ${group}`).toBe(false);
+      for (const group of groupsOf(h.dir)) expect(await gone(group), `group ${group}`).toBe(true);
     }, 30_000);
 
     it('ends the command the CLI’s tee started in a group of its own, when it gives the close up', async () => {
@@ -732,7 +732,7 @@ describe('run-corpus.sh', () => {
       expect(passes(run.calls)).toEqual(['build-region', 'merge', 'load', 'backfill-cells']);
       // No row, so nothing is beaten or closed.
       expect(run.campaign).toHaveLength(1);
-      for (const group of groupsOf(h.dir)) expect(alive(group), `group ${group}`).toBe(false);
+      for (const group of groupsOf(h.dir)) expect(await gone(group), `group ${group}`).toBe(true);
     }, 30_000);
   });
 });
