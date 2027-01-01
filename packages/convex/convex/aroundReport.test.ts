@@ -427,6 +427,75 @@ describe('a recent accident there', () => {
   });
 });
 
+describe('hidden by a moderator, and brought back', () => {
+  const moderated = async () => {
+    const w = await world();
+    const mod = await seedPerson(w.t, 'Mo', {}, { role: 'moderator' });
+    const set = (
+      targetType: 'hazard' | 'report',
+      targetId: string,
+      status: 'hidden' | 'removed' | 'visible',
+    ) =>
+      mod.as.mutation(api.moderation.setModerationStatus, {
+        targetType,
+        targetId,
+        status,
+        ...(status === 'visible' ? {} : { reason: 'Spam' }),
+      });
+    return { ...w, mod, set };
+  };
+
+  for (const status of ['hidden', 'removed'] as const) {
+    test(`a hazard ${status} leaves the report, its card and the rest of the lake, until it’s restored`, async () => {
+      const { lake, author, reader, set } = await moderated();
+      const thin = await draw(author, lake, { seenAt: OFF_ICE });
+      const reportId = await post(author, lake, PLAIN);
+      const said = async () => {
+        const page = await around(reader, reportId);
+        const card = await cardOf(reader, lake, reportId);
+        return {
+          also: page.also.map((h) => h.id),
+          warns: page.thinIceMarked,
+          onLake: page.onLake,
+          card: card !== undefined && 'thinIceMarked' in card,
+        };
+      };
+      const up = { also: [thin], warns: true, onLake: [thin], card: true };
+      expect(await said()).toEqual(up);
+      await set('hazard', thin, status);
+      expect(await said()).toEqual({ also: [], warns: false, onLake: [], card: false });
+      await set('hazard', thin, 'visible');
+      expect(await said()).toEqual(up);
+    });
+
+    test(`an accident’s report ${status} leaves its page, the cards and the lake’s line, until it’s restored`, async () => {
+      const { lake, author, reader, mod, set } = await moderated();
+      const plain = await post(reader, lake, PLAIN);
+      const reportId = await post(author, lake, { accident: { who: ['me'], at: OFF_ICE - HOUR } });
+      const said = async () => ({
+        page: (await reader.as.query(api.reports.get, { reportId })) !== null,
+        card: (await cardOf(reader, lake, reportId)) !== undefined,
+        strip: (await reader.as.query(api.accidents.forBody, { waterBodyId: lake }))?.reportId,
+        beside: (await around(reader, plain)).accident?.reportId,
+        // Its own page's read says nothing either, while it's down.
+        around: (await around(reader, reportId)).onLake.length > 0,
+      });
+      const up = { page: true, card: true, strip: reportId, beside: reportId, around: true };
+      const down = { page: false, card: false, strip: undefined, beside: undefined, around: false };
+      await draw(author, lake, { type: 'open_water', seenAt: OFF_ICE }, 900);
+      expect(await said()).toEqual(up);
+      const { actionId } = await set('report', reportId, status);
+      expect(await said()).toEqual(down);
+      await mod.as.mutation(api.undo.run, { actionId });
+      expect(await said()).toEqual(up);
+      await set('report', reportId, status);
+      expect(await said()).toEqual(down);
+      await set('report', reportId, 'visible');
+      expect(await said()).toEqual(up);
+    });
+  }
+});
+
 describe('who may read it', () => {
   test('whoever can read the report: nobody signed out, and none of a hidden one', async () => {
     const { t, lake, author, reader } = await world();

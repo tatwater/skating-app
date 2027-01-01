@@ -3036,7 +3036,50 @@ The rest was checked in a browser before it merged.
 
 ### 8.47 What a moderator and a writer are told (2027-01-01)
 
-*Built, and in review.*
+A moderator who hides something gets a receipt with Undo, and sees who hid it. Its writer is told, never why or by whom.
+Hiding closes its open flags, except the moderator's own. Staff learn only that a flag about them waits. Web, server and
+phone app; an index and one kind of notice, nothing to run.
+
+Decisions: D688, D689 and the closing of flags (D685) are the founder's; the rest of D685, D686 and D687 the builder's calls.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Hiding a report from its own page** | the page turned into "may have been removed", and nothing said it worked | the box says first what goes and what stays; then a receipt with Undo, and the page says who hid it (D685) |
+| **The flags on it, when it's hidden there** | stayed open in the inbox | close, and whoever sent them is told. The moderator's own stays open |
+| **A hidden report, to a moderator who flagged it** | no Restore, and no reason | the reason, where the buttons would be (D686) |
+| **A complaint about a report** | its notes | its title, its hazards and a way to open it (D687) |
+| **A flag about a moderator, to them** | who sent it, why, and their words | "A flag about you is waiting for another moderator." (D688) |
+| **A writer whose report or comment was hidden** | "isn't available", or nothing | a notice after a minute, and its own words on its own page (D689) |
+
+**What the review before the pull request found.** Two presses on one report shared a minute, so the second could be told
+seconds after it was pressed. A comment brought back on a report that was itself down was said to be back where others could
+see it. The inbox's list asked a different question once the first flag about its reader came in, and a real backend refuses
+the page after that. A flag about a staff member could still be made out from Machinery's record of the alert, from a
+colleague's totals, and from an undone hide. The page named whoever undid a removal as the one who hid the report. And on a
+phone the notice about a comment led to a page that said nothing of it. All are fixed.
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with six times the work it
+has cores for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time. Each
+flag had the longest note it can hold, and its own sender to tell:
+
+| | read | documents read | written | reads | |
+| --- | --- | --- | --- | --- | --- |
+| hiding a report with 300 flags | 4.3 MB | 3,108 | 1,228 | 1,788 | lands |
+| hiding a post of 20 reports with 300 | 5.3 MB | 3,552 | 1,277 | 1,822 | lands |
+| undoing that | 2.8 MB | 2,359 | 997 | 1,847 | lands |
+| hiding that post with 500 | 7.9 MB | 5,754 | 2,097 | 2,823 | around 1 s: of 10 tries at it or the report, 2 landed |
+
+500 is the most one takedown closes, in the inbox as on the page, and the cost is the same in both. The inbox's own list, on
+the same backend, kept its place when a flag about its reader came in between two pages, where the question as first built
+was refused.
+
+**What it left.**
+- **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
+- While a report is down, nothing is said of a comment on it that is hidden or brought back.
+- On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
+- A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
+
+**Not tried:** a real phone, and the notice itself on a phone or in an email.
 
 ### 8.48 A report's own map (2027-01-01)
 

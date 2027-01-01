@@ -92,6 +92,7 @@ beforeAll(polyfillAnimate);
 beforeEach(() => {
   resetFakes();
   resetPanelFakes();
+  fakes.queries.set('moderation:ownReportTakedown', null);
   useSkaterMapStore.setState({ specs: { view: null, flow: null } });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -553,6 +554,7 @@ describe('ReportPanel', () => {
   });
 
   it('says so inside the card when the report isn’t there, and goes back to Explore', async () => {
+    fakes.queries.set('profiles:current', null);
     fakes.queries.set('reports:get', null);
     renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Report not available' })).toBeInTheDocument();

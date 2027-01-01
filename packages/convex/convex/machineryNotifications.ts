@@ -16,7 +16,8 @@
  * - **`today({ day })`** — that day's rows live, summed (it is patched by every delivering run, so paced).
  * - **`staffMail({ day })`** — the *To staff* tab (N6 (b)): the staff email records of the 30 days
  *   ending with `day` (`staffEmails.by_sent`, newest first, at most {@link STAFF_MAIL_LISTED} + 1).
- *   Kind, time, counts, a reference: never a body, an address or a name. Rare rows; not paced.
+ *   Kind, time, counts, a reference: never a body, an address or a name. Rare rows; not paced. An
+ *   alert about the viewer is left out, here and in the REF box ({@link notAboutViewer}).
  * - **`lookupEmailRef({ code })`** — the REF box (B08, D443): a pasted REF to its row on either send
  *   log (`sentEmails` / `staffEmails`, `by_ref_code`, a few rows each at most). Kind, time, outcome
  *   or counts, Resend's id, the person's profile id for a link: never a body, a subject or an
@@ -87,6 +88,7 @@ import {
 } from './lib/expoPush';
 import { renderForSend, sendRendered } from './lib/hudMail';
 import { dayTotalsOf, notificationDayOf } from './lib/notificationDays';
+import { refAbout } from './lib/ownFlags';
 import { recordStaffEmail, staffEmailCount } from './lib/staffEmails';
 import { literals } from './lib/validators';
 import { atSupportAddress, SUPPORT_ADDRESS_SKIPPED_LOG } from './operatorAlerts';
@@ -272,11 +274,24 @@ const staffEmailViewOf = (row: Doc<'staffEmails'>) => ({
   pending: row.pending === true,
 });
 
+/**
+ * `rows` without the alerts about the viewer (D688): "Safety flag" beside a time would say why
+ * somebody flagged them, and when, where the email itself says only that a flag waits.
+ */
+async function notAboutViewer(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'>,
+  rows: Doc<'staffEmails'>[],
+): Promise<Doc<'staffEmails'>[]> {
+  const own = await Promise.all(rows.map((row) => refAbout(ctx, row.ref, viewer._id)));
+  return rows.filter((_, i) => !own[i]);
+}
+
 export const staffMail = query({
   args: { day: v.number() },
   returns: staffMailView,
   handler: async (ctx, args) => {
-    await requireCapability(ctx, 'machinery.read');
+    const viewer = await requireCapability(ctx, 'machinery.read');
     const day = pageDayOf(args.day);
     const from = day - WINDOW_DAYS_BEFORE * DAY_MS;
     // The 30 days ending with the asked one, both ends bounded: a later day's mail never takes a
@@ -287,7 +302,9 @@ export const staffMail = query({
       .order('desc')
       .take(STAFF_MAIL_LISTED + 1);
     return {
-      mail: rows.slice(0, STAFF_MAIL_LISTED).map(staffEmailViewOf),
+      mail: (await notAboutViewer(ctx, viewer, rows.slice(0, STAFF_MAIL_LISTED))).map(
+        staffEmailViewOf,
+      ),
       more: rows.length > STAFF_MAIL_LISTED,
     };
   },
@@ -303,10 +320,11 @@ export const staffMailRecord = query({
   args: { id: v.string() },
   returns: v.union(staffEmailView, v.null()),
   handler: async (ctx, { id }) => {
-    await requireCapability(ctx, 'machinery.read');
+    const viewer = await requireCapability(ctx, 'machinery.read');
     const key = ctx.db.normalizeId('staffEmails', id);
-    const row = key === null ? null : await ctx.db.get(key);
-    return row === null ? null : staffEmailViewOf(row);
+    const found = key === null ? null : await ctx.db.get(key);
+    const [row] = await notAboutViewer(ctx, viewer, found === null ? [] : [found]);
+    return row === undefined ? null : staffEmailViewOf(row);
   },
 });
 
@@ -366,7 +384,7 @@ export const lookupEmailRef = query({
   args: { code: v.string() },
   returns: emailRefLookupView,
   handler: async (ctx, args) => {
-    await requireCapability(ctx, 'machinery.read');
+    const viewer = await requireCapability(ctx, 'machinery.read');
     const code = args.code.length > REF_INPUT_MAX ? null : normalizeRefCode(args.code);
     if (code === null) return { code: null, matches: [] };
     const sent = await ctx.db
@@ -389,7 +407,10 @@ export const lookupEmailRef = query({
         profileId: await liveProfileOf(ctx, row.profileId),
       })),
     );
-    const toStaff = staff.map((row) => ({ log: 'staff' as const, ...staffEmailViewOf(row) }));
+    const toStaff = (await notAboutViewer(ctx, viewer, staff)).map((row) => ({
+      log: 'staff' as const,
+      ...staffEmailViewOf(row),
+    }));
     return { code, matches: [...people, ...toStaff].sort((a, b) => b.sentAt - a.sentAt) };
   },
 });

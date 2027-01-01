@@ -50,6 +50,27 @@ const rows = (block: HTMLElement, slot: string) => [
   ...block.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`),
 ];
 
+describe('the viewer’s own page, with a flag about them open', () => {
+  const own = (over: Partial<PersonRead>) => {
+    const person = { ...ROB, open: { ...ROB.open, flags: [], appeals: [] }, ...over };
+    const { container } = render(<OpenAbout person={person} now={NOW} linkTo={defaultLinkTo} />);
+    return container;
+  };
+
+  it('says one waits for somebody else, with no figure, no row and nothing to press', () => {
+    const block = own({ flagAboutYou: true });
+    expect(block.querySelector('[data-slot="open-about-you"]')).toHaveTextContent(
+      'A flag about you is waiting for another moderator.',
+    );
+    expect(block.querySelector('a, button, [data-slot="open-flag"]')).toBeNull();
+    expect(block.textContent).not.toMatch(/\d/);
+  });
+
+  it('draws no block when none waits', () => {
+    expect(own({}).querySelector('[data-slot="open-about"]')).toBeNull();
+  });
+});
+
 describe('a flag', () => {
   it('names the body it is on, after what it is on', () => {
     const block = draw({ flags: [flag({ targetLabel: 'Mascoma Lake' })] });

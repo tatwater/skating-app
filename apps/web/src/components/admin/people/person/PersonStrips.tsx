@@ -132,7 +132,9 @@ export function SkaterStrip({
 }) {
   const strip = useStripFits();
   const points = person.strip.trustPoints;
-  const cells = points === null ? 3 : 4;
+  // None on the viewer's own page: a flag about them is another moderator's to read.
+  const openFlags = person.strip.openFlags;
+  const cells = 2 + (openFlags === null ? 0 : 1) + (points === null ? 0 : 1);
   const trendValue = trend === undefined || isFailed(trend) || trend === null ? null : trend;
   return (
     <div ref={strip.ref} data-slot="skater-strip" className="flex flex-col gap-(--space-2)">
@@ -147,12 +149,14 @@ export function SkaterStrip({
           label="Contradictions"
           fact={contradictionsFact(person.strip.contradictions)}
         />
-        <FactTile
-          key="flags"
-          slot="open-flags"
-          label="Open flags"
-          fact={openFlagsFact(person.strip.openFlags, person.pending.includes('flagSubjects'))}
-        />
+        {openFlags !== null && (
+          <FactTile
+            key="flags"
+            slot="open-flags"
+            label="Open flags"
+            fact={openFlagsFact(openFlags, person.pending.includes('flagSubjects'))}
+          />
+        )}
         <FactTile key="reports" slot="reports" label="Reports" fact={factOf(trend, reportsFact)} />
         {points !== null && (
           <FactTile

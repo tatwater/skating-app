@@ -248,6 +248,7 @@ import type * as lib_openMeteo from "../lib/openMeteo.js";
 import type * as lib_openMeteoHourly from "../lib/openMeteoHourly.js";
 import type * as lib_outline from "../lib/outline.js";
 import type * as lib_ownContent from "../lib/ownContent.js";
+import type * as lib_ownFlags from "../lib/ownFlags.js";
 import type * as lib_peopleCan from "../lib/peopleCan.js";
 import type * as lib_peopleFigures from "../lib/peopleFigures.js";
 import type * as lib_peopleRows from "../lib/peopleRows.js";
@@ -672,6 +673,7 @@ declare const fullApi: ApiFromModules<{
   "lib/openMeteoHourly": typeof lib_openMeteoHourly;
   "lib/outline": typeof lib_outline;
   "lib/ownContent": typeof lib_ownContent;
+  "lib/ownFlags": typeof lib_ownFlags;
   "lib/peopleCan": typeof lib_peopleCan;
   "lib/peopleFigures": typeof lib_peopleFigures;
   "lib/peopleRows": typeof lib_peopleRows;

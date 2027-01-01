@@ -508,6 +508,22 @@ export const notificationTrigger = v.union(
     accessAlertId: v.id('accessAlerts'),
     actionId: v.id('moderationActions'),
   }),
+  /**
+   * A moderator hid, removed or brought back this person's reports (the ones of a Post that one press
+   * moved together) or a comment of theirs (D689), `at` that instant. No outcome: the settle reads where
+   * each stands against what its author was last told, and leaves what moved again since to that decision.
+   */
+  v.object({
+    kind: v.literal('content_moderated'),
+    at: v.number(),
+    content: v.union(
+      v.object({
+        type: v.literal('report'),
+        ids: v.array(v.id('reports')),
+      }),
+      v.object({ type: v.literal('comment'), ids: v.array(v.id('comments')) }),
+    ),
+  }),
 );
 
 /**

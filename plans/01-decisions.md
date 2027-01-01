@@ -17420,7 +17420,96 @@ their sighting (D518), and the count by their latest answer.
 
 ---
 
-*D685 to D689 are held for §8.47 of [`phase-B03`](./phases/B03-skater-web.md), what a moderator and a writer are told: built and in review.*
+## D685 — Hiding or removing something where it stands says so, with an Undo (B03; extends D226, D268)
+
+**Decided (2027-01-01, the builder's call):** a moderator who hid a report from its own page saw the page turn into
+"This report may have been removed, or it isn't visible to you", with nothing to say it worked and no way back from there.
+
+- **The box says what goes and what stays** before either button: who stops seeing it, what its link says, that hazards stay
+  on the map, and how many reports go with a whole post.
+- **Once it lands, the console's own receipt says so, with its Undo**, over the skating app's pages as over the console's.
+- **The report's page then says who took it down**, "You hid this report" for your own, with the way to its author's page,
+  where it can be restored after the receipt has gone.
+- **Whoever undid a removal is never named as the one who hid it.** Undoing one puts a hidden report back to hidden.
+- **Only staff who can read hidden content are told who.** Everybody else reads the words they always did. Its writer is
+  told what D689 says, staff or not.
+- **It closes the flags on it, as Hide in the inbox does** (the founder's call): every open flag on the thing, in every
+  lane, with whoever sent them told. One the moderator sent themselves stays open for another moderator (D289). The Undo
+  opens them again and stops the notices; one somebody else decided in between stays decided. Flags on a post's own reports
+  aren't the post's, and stay open.
+
+**Related:** D32, D37, D226, D268.
+
+---
+
+## D686 — Where a flag isn't yours to decide, it says why (B03; extends D217)
+
+**Decided (2027-01-01, the builder's call):** a button the server would refuse isn't drawn (D217), so somebody who had sent
+the flag themselves found a hidden report with no Restore and no reason.
+
+- **The server's sentence stands where the buttons would be**, when a whole group of them is missing. A group that still
+  offers something says nothing more.
+- **Content its author took back says nothing here**, since its own note already does.
+
+**Related:** D217, D269, D289.
+
+---
+
+## D687 — A complaint about a report shows its title, its hazards and a way to open it (B03; extends D289)
+
+**Decided (2027-01-01, the builder's call):** staff decided on a report from its notes alone.
+
+- **The title it was posted under, and every hazard it marked**, as the report's own page lists them: what each is, where,
+  the words on it, and that one is off the map now. A hidden report's are shown too, since hazards stay up when it goes.
+- **"Open in the app" opens it in a new tab, while skaters can see it.** One that is down has nothing on its page, so there
+  is no link. "Open in Reports" still says it's coming.
+- **A list that couldn't be read says so**, and one still loading says nothing: never "no hazards" before it's known (D3).
+- **Hidden content says only what always holds:** that skaters don't see it, and that its words were kept back when they
+  were.
+
+**Related:** D3, D205, D225, D289.
+
+---
+
+## D688 — A flag about somebody on staff isn't theirs to read (B03; extends D269)
+
+**Decided (2027-01-01, the founder):** a moderator or an admin who is flagged, or wrote the thing flagged, could read who sent
+it, why, and what they said. Knowing that is a good reason not to complain about a moderator.
+
+- **They see one line: "A flag about you is waiting for another moderator."** It stands over every list in the inbox, on
+  their own person page, and where a link to the flag would have opened it. No number, lane or time goes with it, since any
+  of those could say which post it is.
+- **The server leaves the rest out**, open or decided: the lists and their filters, the item, its map, the counts and ages,
+  the day's chart, the Overview, Metrics, People, the record of what they wrote, every history, and a colleague's
+  decisions with their totals. Their figures leave it out too, so a lane's count is the rows under it.
+- **The alert's own record is left out as well**, under Machinery and in the box that finds an email by its code: "Safety
+  flag" beside a time says why and when.
+- **On the thing's own record nothing is said at all.** There, "one waits" would say on what.
+- **The safety emails go to one address, which may be theirs.** About somebody on staff they say only that one waits.
+- **Who may decide hasn't changed.** With one person on staff, a flag about them waits until there is another.
+- **What they can still work out:** when the line came and went.
+
+**Related:** D217, D227, D269, D289.
+
+---
+
+## D689 — Whoever wrote it is told when a moderator hides, removes or brings it back (B03; extends D248)
+
+**Decided (2027-01-01, the founder):** a report or comment that a moderator took down left its writer with "isn't available",
+or nothing at all.
+
+- **Its own place says so**, to them alone: "A moderator hid this. Only you and the moderators can see it", and for one
+  removed, that only the moderators can see it now.
+- **They get a notice**, by the same road as an access alert a moderator took down: with their settings for it, by email and
+  push. It doesn't say who or why.
+- **Each press waits a minute of its own.** Undone by then, nobody hears of it. Brought back later, a second notice says so,
+  and only if the first was sent. Each says only what still holds when it goes, so the last one read is true.
+- **Every report a post takes with it is one notice**, unless one press leaves some hidden and some removed: who can still
+  see them isn't the same. A hazard's sends none.
+- **A comment's notice opens its report, where its writer finds it**, on the phone too. While that report is down itself,
+  nothing is said of the comment: it isn't back where others can see it, and the report's own notice says what happened.
+
+**Related:** D32, D37, D169, D248.
 
 ---
 

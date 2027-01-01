@@ -16,6 +16,7 @@ import { flagSlots } from './FlagView';
 import type { AroundItData, ClaimWeatherData, FlagItem } from './flagTypes';
 import type { WeatherState } from './parts';
 import { LivePhotoReveal } from './photoReveal';
+import { ReportHazards } from './ReportHazards';
 import { useFlagServer, useFlagWrites } from './useFlagWrites';
 import { useStillHere } from './useStillHere';
 
@@ -91,6 +92,7 @@ function FlagInspector({
     onCompare: () => setOpen(true),
     retry: { onRetry: retry, retrying: pending },
     ...(map !== undefined && { map }),
+    hazardsOf: (id) => <ReportHazards key={id} reportId={id} />,
     accidentOf: (id) => <AccidentForStaff key={id} reportId={id} now={now} />,
     onWrite,
     pane,

@@ -19,7 +19,7 @@ import { SkeletonRow } from '@/components/kit/skeleton';
 import { personNameClass } from '@/components/PersonName';
 import { ageInWords } from '@/lib/ages';
 import { cn } from '@/lib/utils';
-import { FLAG_WORDS } from '../../bodies/askWords';
+import { FLAG_ABOUT_YOU, FLAG_WORDS } from '../../bodies/askWords';
 import {
   HistoryFilterButton,
   HistoryFilterPanel,
@@ -176,7 +176,8 @@ export function OpenAbout({
   const capped = flagsCapped || appealsCapped;
   // Left out only for a complete, genuinely empty answer — never for a floor or a figure still
   // being prepared, which may hide what is open (the oldest appeals, the flags on their content).
-  if (settledEmpty({ count, capped, pending })) return null;
+  const aboutYou = person.flagAboutYou === true;
+  if (!aboutYou && settledEmpty({ count, capped, pending })) return null;
   return (
     <Section
       level={level}
@@ -251,6 +252,8 @@ export function OpenAbout({
           ))}
         </GridList>
       )}
+      {/* On the viewer's own page: that one waits, in place of the flag. */}
+      {aboutYou && <Note data-slot="open-about-you">{FLAG_ABOUT_YOU}</Note>}
       {pending && <Note data-slot="open-pending">{WORDS.flagsPending}</Note>}
       {capped && <Note data-slot="open-capped">{WORDS.openCapped}</Note>}
       {/* Only when a flag drawn here is left unnamed for it: a flag on the person past the cap
