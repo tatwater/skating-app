@@ -21,6 +21,7 @@ import {
 } from './groupShare';
 import { possessive } from './profile';
 import type { ThicknessReadingInput } from './report';
+import { MAY_HAVE_HAZARDS, MAY_HAVE_MORE_HAZARDS } from './reportHazards';
 import { sightingKey } from './sightingHazards';
 import type { Where } from './where';
 
@@ -242,6 +243,18 @@ describe('a report’s words', () => {
     expect(facts.find((f) => f.label === 'Thickness')?.value.split('\n')).toHaveLength(2);
     expect(facts.find((f) => f.label === 'Weather')?.value).toMatch(/°F, wind .* NW, overcast$/);
     expect(facts.find((f) => f.label === 'Hazards')?.value).not.toContain(',');
+  });
+
+  test('says there may be hazards where not all could be read, after any it names', () => {
+    const hazards = (words: Partial<Parameters<typeof groupShareFacts>[0]>) =>
+      groupShareFacts({ iceTypes: [], surfaceTags: [], ...words }).find(
+        (f) => f.label === 'Hazards',
+      )?.value;
+    expect(hazards({})).toBeUndefined();
+    expect(hazards({ hazardsUnread: MAY_HAVE_HAZARDS })).toBe('May have hazards');
+    expect(hazards({ hazardTypes: ['pressure_ridge'], hazardsUnread: MAY_HAVE_MORE_HAZARDS })).toBe(
+      'Pressure ridge, May have more hazards',
+    );
   });
 
   test('from the ice is said by leaving it out; empty chips and blank snow leave nothing', () => {

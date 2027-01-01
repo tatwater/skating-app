@@ -3479,10 +3479,11 @@ reads like one a moderator hid. A comment is never refused over a block. The exp
 
 **Not tried:** a real phone.
 
-### 8.56 Hide at once (2027-01-01)
+### 8.56 Hide at once, and thin ice in the groups' email (2027-01-01)
 
 Hiding something with hundreds of flags could fail on a busy server and hide nothing (§8.47). The hide goes first now, and the
-flags follow. Server and web, nothing stored that needs a backfill, nothing to run. Decision: D717, the founder's.
+flags follow. And the email to the skating groups warns for a thin ice mark, not only for a reading. Server, web and email, nothing
+stored that needs a backfill, nothing to run. Decisions: D717 and D718, both the founder's.
 
 | | Before | Now |
 | --- | --- | --- |
@@ -3492,6 +3493,8 @@ flags follow. Server and web, nothing stored that needs a backfill, nothing to r
 | **The flag's page meanwhile** | | says they're closing; *Restore* and *Undo* work, and *Dismiss* says why it has to wait |
 | **Undoing a hide that closed more than 1,000** | the first 1,000 opened again | all of them |
 | **Undoing that undo** | hidden again, its flags left open | hidden again, and its flags close again |
+| **The groups' email, for thin ice marked on the map and not measured** | no warning | "Thin ice marked by Pat.", and the long part about it |
+| **The same, with more on that lake's map than could be read** | | "May have hazards", among the facts |
 
 **Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with up to twelve times the work it has cores
 for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time. Each flag
@@ -3502,12 +3505,13 @@ had the longest note it can hold, and its own sender to tell:
 | hiding a report with 1,000 flags | 0.1 MB | 78 | 27 | 266 | under 0.01 s |
 | hiding a post of 20 reports with 1,000 | 1.0 MB | 351 | 103 | 337 | 0.01 s |
 | closing 50 of them, the most one goes at | 0.9 MB | 1,015 | 205 | | 0.2 s, and 0.55 s at the slowest |
-| undoing it part-way, or after | 1.1 MB | 825 | 156 | | 0.1 s |
+| undoing it part-way or after, or undoing that | 1.5 MB | 416 | 74 | | 0.2 s |
+| opening 50 again, the most one goes at | 0.9 MB | 1,477 | 155 | | 0.25 s, and 0.6 s at the slowest |
 | restoring it from the Inbox part-way | 1.4 MB | 860 | 72 | | 0.1 s |
 | its writer deleting it | 0.1 MB | 51 | 26 | | 0.04 s |
 
 All 1,000 had closed after 22 s, and each sender was told once, by then or after the minute. Undone part-way, all 1,000 were open
-again and nobody was told.
+again and nobody was told. Hidden again part-way through an undo, and an undo undone part-way, all 1,000 ended closed.
 
 **What the measuring found.** With nothing between one go and the next, an undo pressed while the flags were closing lost to them
 five times running and failed. They leave each other a second now, and the undo leaves the flags to the background as the hide does.
@@ -3516,9 +3520,13 @@ five times running and failed. They leave each other a second now, and the undo 
 - Restoring and dismissing from the Inbox still takes the 500 flags its page shows at a time. More than that stay, and are shown.
 - A hide undone and pressed again inside a minute can tell the senders sooner than a minute after the second.
 - *Dismiss* undone while it was still closing flags, and then that undo undone, leaves open the flags it hadn't got to.
+- One go at the flags that runs past its second isn't tried again, and the rest wait where they are. It happened twice, with
+  the machine so busy that jobs with nothing to do ran out of time too. After a hide, what's left can be dismissed ten minutes later.
+  After an undo of more than 50, what's left stays closed on something that's back up, and nothing says so.
 - If the closing ever stopped part-way, a flag page that was already open keeps saying they're closing until it's reloaded.
+- The sheet doesn't know of a thin ice mark put up apart from the report, so the note about the email shows once it's posted.
 
-**Not tried:** a real deployment.
+**Not tried:** a real deployment, and no email went to a group: the tests read the one that would have.
 
 ### 8.57 Saying where (2027-01-01)
 

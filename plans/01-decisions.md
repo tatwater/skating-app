@@ -17956,6 +17956,27 @@ of them could fail to hide at all. That is the report that most needs to come do
 
 ---
 
+## D718 — The group's email warns for a thin ice mark too (B03; extends D502, D655)
+
+**Decided (2027-01-01, the founder):** the email to the skating groups warned of thin ice only where a reading was thin. Somebody
+who marked thin ice on the map and measured nothing sent the groups an email with no warning, where the report's own page had one.
+
+- **The page's rule, and no other**: a thin ice mark in the report, or one its author put on that lake that day apart from it. One
+  that has healed since still counts, as it does there (D655). Somebody else's mark doesn't.
+- **"Thin ice marked by Pat."**, under the lake's name, with no figure, since a mark has none. Where there's a thin reading too, the
+  reading is the one said. The inbox preview leads with it, and the long part about thin ice comes once, as before.
+- **With neither, the email says nothing about it** (D3). It never says that none was marked. Where not every mark could be read, it
+  says "May have hazards", as a card does (D657).
+- **The author is told before it goes**, on the report's page and in the sheet, in the words they already read for a reading. The
+  sheet can't see a mark they put up apart from the report, so for that one it's the report's page that says so, in the ten minutes
+  before the email goes.
+- **A flag that waits on a mark put up apart from the report doesn't hold the email or the warning.** Nothing of the mark's own words
+  goes out. A flag on a hazard the report filed still stops the email, as before.
+
+**Related:** D3, D446, D502, D655, [`phase-B03`](./phases/B03-skater-web.md) §8.56.
+
+---
+
 ## D719 — A block tells nobody (B03; amends D32, D674)
 
 **Decided (the founder, 2027-01-01):** whoever was blocked isn't shown that they were (*"A for sure!"*), and a hazard's page counts

@@ -126,7 +126,9 @@ export const HAZARD_TYPES_WORST_FIRST = [
 export const CARD_HAZARD_NAMES = 2;
 
 /** On a row whose report's hazards couldn't all be read, in place of a silence that reads as none (D3). */
-export const MAY_HAVE_HAZARDS = 'May have hazards';
+export const MAY_HAVE_HAZARDS = 'May have hazards' as const;
+/** The same, beside some that were. */
+export const MAY_HAVE_MORE_HAZARDS = 'May have more hazards' as const;
 
 /**
  * The hazards a card names: `Open water / lead`, `Pressure ridge`, and `3 more hazards`. The worst come
@@ -142,7 +144,7 @@ export function cardHazardLabels(types: readonly HazardType[] = [], unread = fal
   return [
     ...named.map((type) => HAZARD_TYPE_LABELS[type]),
     ...(rest > 0 ? [`${rest} more ${rest === 1 ? 'hazard' : 'hazards'}`] : []),
-    ...(unread ? [told.length > 0 ? 'May have more hazards' : MAY_HAVE_HAZARDS] : []),
+    ...(unread ? [told.length > 0 ? MAY_HAVE_MORE_HAZARDS : MAY_HAVE_HAZARDS] : []),
   ];
 }
 
