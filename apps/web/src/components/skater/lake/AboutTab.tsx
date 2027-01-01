@@ -20,6 +20,7 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Textarea } from '@/components/kit/textarea';
+import { sending } from '@/lib/sends';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { toastServerRefusal } from '../../../lib/limitToast';
@@ -304,12 +305,15 @@ export function AboutTab({
           leaving || mine === undefined
             ? null
             : (note) =>
-                flag({
-                  targetType: 'waterbody',
-                  targetId: body._id,
-                  reason: 'no_public_access',
-                  ...(note ? { note } : {}),
-                })
+                sending(
+                  'flag',
+                  flag({
+                    targetType: 'waterbody',
+                    targetId: body._id,
+                    reason: 'no_public_access',
+                    ...(note ? { note } : {}),
+                  }),
+                )
         }
         moderator={
           <AccessRulingCard

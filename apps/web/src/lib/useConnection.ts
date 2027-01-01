@@ -1,6 +1,8 @@
 import { useConvexConnectionState } from 'convex/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { heldClient } from './convexClient';
+
 /**
  * Whether the app can reach the server, for the offline states (B03 §1.6: boards 8.12, 8.13 and
  * 8.17). Two signals, because neither is enough alone:
@@ -26,6 +28,13 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 export const RECONNECT_GRACE_MS = 5_000;
 /** The first load gets longer: Clerk and the socket are both still starting up. */
 export const FIRST_LOAD_GRACE_MS = 10_000;
+/**
+ * How long a socket has to stay up to count as live though not all it was asked is answered: one slow
+ * answer isn't an outage. A server that won't have our sign-in hangs up well within this.
+ */
+export const STAYED_UP_MS = 3_000;
+/** How often Convex is asked whether it's still connected: it doesn't say when it hangs up itself. */
+export const STILL_THERE_MS = 5_000;
 /** How often the offline screens stamp "Last tried" — the cadence their copy promises. */
 export const RETRY_STAMP_MS = 30_000;
 
@@ -35,6 +44,10 @@ export interface ConnectionInputs {
   browserOnline: boolean;
   socketConnected: boolean;
   hasEverConnected: boolean;
+  /** The socket has only just come up, and what it was asked as it did isn't answered yet. */
+  catchingUp: boolean;
+  /** It reads as offline already. */
+  wasOffline: boolean;
   /** How long the socket has been down (or, before the first connect, how long the page has waited). */
   downForMs: number;
 }
@@ -44,10 +57,13 @@ export function connectionStatus({
   browserOnline,
   socketConnected,
   hasEverConnected,
+  catchingUp,
+  wasOffline,
   downForMs,
 }: ConnectionInputs): ConnectionStatus {
-  // A live socket is the strongest evidence there is; the browser's flag can lag it.
-  if (socketConnected) return 'online';
+  // A live socket is the strongest evidence there is; the browser's flag can lag it. One that the
+  // server hangs up on each time (a sign-in that's run out, with no way to a new one) isn't live.
+  if (socketConnected && !(catchingUp && wasOffline)) return 'online';
   if (!browserOnline) return 'offline';
   const grace = hasEverConnected ? RECONNECT_GRACE_MS : FIRST_LOAD_GRACE_MS;
   return downForMs >= grace ? 'offline' : 'connecting';
@@ -88,36 +104,65 @@ export function useBrowserOnline(): boolean {
  */
 export function useConnection(): Connection {
   const browserOnline = useBrowserOnline();
-  const { isWebSocketConnected, hasEverConnected } = useConvexConnectionState();
+  const { hasEverConnected, connectionRetries, ...said } = useConvexConnectionState();
+  // Told that a sign-in has run out, its client hangs up until it's given another, and tells nobody.
+  const [hungUp, setHungUp] = useState(false);
+  useEffect(() => {
+    if (!said.isWebSocketConnected) return;
+    const look = () => setHungUp(heldClient()?.connectionState().isWebSocketConnected === false);
+    const id = window.setInterval(look, STILL_THERE_MS);
+    return () => {
+      window.clearInterval(id);
+      setHungUp(false);
+    };
+  }, [said.isWebSocketConnected]);
+  const isWebSocketConnected = said.isWebSocketConnected && !hungUp;
+  // Convex counts its tries until the server has answered all it was asked, not until the socket opens.
+  const unanswered = isWebSocketConnected && connectionRetries > 0;
+  const [stayedUp, setStayedUp] = useState(false);
+  useEffect(() => {
+    if (!unanswered) return;
+    const id = window.setTimeout(() => setStayedUp(true), STAYED_UP_MS);
+    return () => {
+      window.clearTimeout(id);
+      setStayedUp(false);
+    };
+  }, [unanswered]);
+  const catchingUp = unanswered && !stayedUp;
 
   // When the socket went down (or, before the first connect, when the page started waiting).
   const [downSince, setDownSince] = useState<number>(() => Date.now());
   const [lastConnectedAt, setLastConnectedAt] = useState<number | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
   const wasConnected = useRef(isWebSocketConnected);
+  const [wasOffline, setWasOffline] = useState(false);
 
   useEffect(() => {
+    if (catchingUp) return;
     if (isWebSocketConnected) {
       wasConnected.current = true;
       setLastConnectedAt(Date.now());
       return;
     }
+    const at = Date.now();
+    setNow(at);
     if (wasConnected.current) {
       wasConnected.current = false;
-      const at = Date.now();
       setDownSince(at);
-      setNow(at);
       setLastConnectedAt(at);
     }
-  }, [isWebSocketConnected]);
+  }, [isWebSocketConnected, catchingUp]);
 
-  const downForMs = isWebSocketConnected ? 0 : Math.max(0, now - downSince);
+  const downForMs = isWebSocketConnected && !catchingUp ? 0 : Math.max(0, now - downSince);
   const status = connectionStatus({
     browserOnline,
     socketConnected: isWebSocketConnected,
     hasEverConnected,
+    catchingUp,
+    wasOffline,
     downForMs,
   });
+  useEffect(() => setWasOffline(status === 'offline'), [status]);
 
   // While the socket is down and the grace hasn't run out, wake once when it does.
   useEffect(() => {

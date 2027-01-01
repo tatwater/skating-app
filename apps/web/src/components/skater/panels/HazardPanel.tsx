@@ -32,6 +32,7 @@ import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { sending, useSending } from '../../../lib/sends';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
@@ -96,7 +97,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   );
   const units = useUnits();
   const confirm = useMutation(api.hazardConfirmations.confirm);
-  const [confirming, setConfirming] = useState(false);
+  // Not this panel's own: closed and opened again, the answer is still on its way.
+  const answering = `hazard:${hazardId}`;
+  const confirming = useSending(answering);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // Taken back here, it's off the map before the server's answer is in and this page has closed.
   const [takingBack, setTakingBack] = useState(false);
@@ -306,10 +309,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   };
 
   const onVerdict = async (verdict: HazardVerdict) => {
-    setConfirming(true);
     setConfirmError(null);
     try {
-      await confirm({ hazardId: hid, verdict, via: 'app_open_nearby' });
+      await sending(answering, confirm({ hazardId: hid, verdict, via: 'app_open_nearby' }));
       analytics.capture('hazard_verdict_submitted', { verdict: VERDICT_EVENT[verdict] });
     } catch (err) {
       // Web has no offline queue: a vote that didn't land must say so, or the skater walks away
@@ -317,8 +319,6 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
       if (!toastServerRefusal(err)) {
         setConfirmError('Not sent. Check your connection and try again.');
       }
-    } finally {
-      setConfirming(false);
     }
   };
 

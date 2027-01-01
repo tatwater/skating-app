@@ -36,6 +36,23 @@ export function dropSignedOut(): void {
   toastManager.close(TOAST_ID);
 }
 
+export const STILL_SIGNED_IN = {
+  title: 'You’re still signed in',
+  offline: 'There’s no connection to sign you out. Try again when you’re back online.',
+  after: 'The sign-out didn’t go through.',
+} as const;
+
+/** *Sign out* was pressed and they aren't: `offline`, it never began; `after`, as the next page finds out. */
+export function sayStillSignedIn(why: 'offline' | 'after'): void {
+  toast({
+    title: STILL_SIGNED_IN.title,
+    description: STILL_SIGNED_IN[why],
+    id: 'still-signed-in',
+    tone: 'bad',
+    timeout: 0,
+  });
+}
+
 const CHANNEL = 'gli-signing-out';
 type Message = { type: 'leaving' | 'stayed'; session: string };
 

@@ -5,6 +5,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { passEarlyKeys } from './early-keys';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 
@@ -34,8 +35,14 @@ function DropdownMenu(props: MenuPrimitive.Root.Props & OverlayBackProps) {
 }
 
 /** The control that opens the menu. Pass `render={<Button … />}` for the button look. */
-function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
-  return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
+function DropdownMenuTrigger({ onKeyDown, ...props }: MenuPrimitive.Trigger.Props) {
+  return (
+    <MenuPrimitive.Trigger
+      data-slot="dropdown-menu-trigger"
+      onKeyDown={passEarlyKeys(onKeyDown)}
+      {...props}
+    />
+  );
 }
 
 /** A menu button's caret: the angle-down, a kicker tall, in the trigger's own ink. */

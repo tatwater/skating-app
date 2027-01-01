@@ -266,6 +266,55 @@ export const Keyboard: Story = {
   },
 };
 
+/**
+ * Arrows pressed right behind the one that opens the list all count. Focus goes into the list a
+ * frame after it opens, and on a slow machine the next keys arrive before that, at the trigger.
+ */
+export const ArrowsRightBehindOpening: Story = {
+  render: () => <KindSelect defaultValue="camp" onValueChange={changed} />,
+  beforeEach: () => changed.mockClear(),
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole('combobox', { name: 'Kind' });
+    // No pause between keys, so no frame passes and focus is still on the trigger for the first.
+    const fast = userEvent.setup({ delay: null });
+    const lit = () => popup()?.querySelector('[data-highlighted]')?.textContent;
+    const openThen = async (keys: string, option: string) => {
+      trigger.focus();
+      await fast.keyboard(`{Enter}${keys}`);
+      await waitFor(() => expect(lit()).toBe(option));
+      // And it stays there once the frame has passed.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await expect(lit()).toBe(option);
+      await fast.keyboard('{Escape}');
+      await waitFor(() => expect(popup()).toBeNull());
+      await waitFor(() => expect(trigger).toHaveFocus());
+    };
+    // From the chosen Camp, never from the top of the list.
+    await openThen('{ArrowDown}', 'River');
+    await openThen('{ArrowDown}{ArrowDown}', 'Island');
+    await openThen('{ArrowUp}', 'Town');
+    await openThen('{End}', 'Dam');
+    await openThen('{Home}', 'Town');
+    await expect(changed).not.toHaveBeenCalled();
+    // And Enter right behind them takes the one they reached.
+    await fast.keyboard('{Enter}{ArrowDown}{Enter}');
+    await waitFor(() => expect(changed).toHaveBeenCalledWith('river', expect.anything()));
+    await waitFor(() => expect(popup()).toBeNull());
+  },
+};
+
+/** The same with nothing chosen yet: the list opens on its first option, and ↓ moves on from it. */
+export const ArrowsRightBehindOpeningNothingChosen: Story = {
+  render: () => <KindSelect onValueChange={changed} />,
+  beforeEach: () => changed.mockClear(),
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole('combobox', { name: 'Kind' }).focus();
+    await userEvent.setup({ delay: null }).keyboard('{Enter}{ArrowDown}{Enter}');
+    await waitFor(() => expect(changed).toHaveBeenCalledWith('camp', expect.anything()));
+    await waitFor(() => expect(popup()).toBeNull());
+  },
+};
+
 /** A disabled option keeps its place, dimmed; pressing it changes nothing. */
 export const DisabledOption: Story = {
   render: () => <KindSelect onValueChange={changed} />,

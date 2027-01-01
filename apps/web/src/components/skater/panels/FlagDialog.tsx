@@ -3,12 +3,16 @@ import type { Id } from '@skating/convex/dataModel';
 import { useMutation } from 'convex/react';
 import { type ReactNode, useState } from 'react';
 
+import { sending, useSendingOneOf } from '../../../lib/sends';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnsentFlag } from '../unsentWords';
 import { FlagDialogView } from './FlagDialogView';
 import type { FlagTarget } from './flagReasons';
 import type { SentFlag } from './SentFlags';
 import { answerOf, useSpareRead } from './useSpareRead';
+
+/** One being taken back, by what `lib/sends` calls it. */
+const backOf = (flagId: string) => `flag:back:${flagId}`;
 
 /**
  * The live flag: `contentFlags.flag`, `mine` and `retract`. A thread has one under each comment, so what was
@@ -36,26 +40,32 @@ export function FlagDialog({
     api.contentFlags.mine,
     useSignedInArgs(shown ? { targetType: target, targetId } : 'skip'),
   );
+  const sent = answerOf(read) as readonly SentFlag[] | undefined;
+  const takingBack = useSendingOneOf((sent ?? []).map((f) => backOf(f.flagId)));
   return (
     <FlagDialogView
       target={target}
       unsent={unsent}
-      sent={answerOf(read) as readonly SentFlag[] | undefined}
+      sent={sent}
+      takingBack={sent?.find((f) => backOf(f.flagId) === takingBack)?.flagId ?? null}
       unread={read instanceof Error}
       onShown={setShown}
       onTakeBack={async (flagId) => {
-        await retract({ flagId: flagId as Id<'contentFlags'> });
+        await sending(backOf(flagId), retract({ flagId: flagId as Id<'contentFlags'> }));
       }}
       {...(label !== undefined ? { label } : {})}
       {...(size !== undefined ? { size } : {})}
       {...(inViewer !== undefined ? { inViewer } : {})}
       onSubmit={async (reason, note) => {
-        await flag({
-          targetType: target,
-          targetId,
-          reason,
-          ...(note !== undefined ? { note } : {}),
-        });
+        await sending(
+          'flag',
+          flag({
+            targetType: target,
+            targetId,
+            reason,
+            ...(note !== undefined ? { note } : {}),
+          }),
+        );
       }}
     />
   );
