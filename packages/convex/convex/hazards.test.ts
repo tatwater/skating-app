@@ -15,10 +15,11 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { boxOfPolygon, ellipse, writeWorld } from '../test/geoWorld';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import { foldTogether } from './hazardFold.testing';
 import {
   grantUpload,
@@ -39,17 +40,6 @@ import schema from './schema';
 const OBSERVED = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
 
 const modules = import.meta.glob('./**/*.*s');
-
-/**
- * For a test about a pin some days old: in the first days of July those days are last season's, and the
- * pin is rightly off the map (D63).
- */
-function inMidwinter() {
-  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2027, 0, 20, 15) });
-}
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 /** `reports.create` resolves a place label through the adminAreas cell index. */
 function harness() {
