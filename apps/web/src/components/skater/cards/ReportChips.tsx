@@ -100,6 +100,8 @@ export function ClaimBadges({
           <InfoTip
             title={CONFLICTING_LABEL}
             content={CONFLICTING_WHY}
+            // Above, it would lie over the report's head and the way back.
+            side="bottom"
             data-attr="conflicting-reports"
             className="inline-flex"
           >
@@ -206,6 +208,7 @@ export function ExplainedChips({ chips }: { chips: readonly WordChip[] }) {
             key={text}
             title={word}
             content={meaning}
+            side="bottom"
             data-attr="ice-word"
             className="inline-flex"
           >

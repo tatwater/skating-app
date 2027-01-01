@@ -42,6 +42,14 @@ function Card({ data }: { data: ReportPanelData }) {
 }
 
 const plate = () => document.querySelector<HTMLElement>('[data-slot="info-tip-content"]');
+/** Below its word, so off the head and *Back to* above it, and nothing of the report shows through. */
+function clear(word: HTMLElement) {
+  const box = must(plate());
+  expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    word.getBoundingClientRect().bottom,
+  );
+  expect(getComputedStyle(box).backgroundColor).not.toMatch(/rgba|\/ 0?\./);
+}
 const WHY = /Someone else rated this lake very differently.*has this mark too/;
 
 /** *Conflicting reports*, pressed with a mouse: what conflicts, and never which to believe. */
@@ -52,6 +60,7 @@ export const Conflicting: Story = {
       const mark = await within(quad).findByRole('button', { name: 'Conflicting reports' });
       await userEvent.click(mark);
       await waitFor(() => expect(must(plate())).toHaveTextContent(WHY));
+      await waitFor(() => clear(mark));
       await userEvent.click(mark);
       await waitFor(() => expect(plate()).toBeNull());
     }
@@ -93,10 +102,12 @@ export const IceWords: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const q = within(quad);
-      await userEvent.click(await q.findByRole('button', { name: 'Black ice, north end' }));
+      const black = await q.findByRole('button', { name: 'Black ice, north end' });
+      await userEvent.click(black);
       await waitFor(() =>
         expect(must(plate())).toHaveTextContent(/^Black iceClear ice that looks dark/),
       );
+      await waitFor(() => clear(black));
       // Another word takes the plate over: one at a time.
       await userEvent.click(q.getByRole('button', { name: 'Glass' }));
       await waitFor(() => {
