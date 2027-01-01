@@ -535,7 +535,7 @@ export function ReportDetail({
         </Text>
       ) : null}
 
-      {/* Thumbs (D50): counts visible to all; rating enabled for a signed-in non-author. */}
+      {/* Thumbs (D50): how many found it helpful is for everyone; rating enabled for a signed-in non-author. */}
       <Separator />
       <ThumbControl
         targetType="report"

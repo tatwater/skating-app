@@ -1,10 +1,5 @@
 import { api } from '@skating/convex/api';
-import {
-  CONSENT_RECORD_RETENTION,
-  DATA_EXPORT_TTL_DAYS,
-  DELETION_GRACE_DAYS,
-  DEPARTED_CONTENT_MAX_AGE_DAYS,
-} from '@skating/core';
+import { CONSENT_RECORD_RETENTION, DATA_EXPORT_TTL_DAYS, DELETION_GRACE_DAYS } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 import { Linking } from 'react-native';
@@ -139,9 +134,9 @@ function DeleteAccount() {
         <Paragraph color="foregroundMuted" fontSize={13}>
           Your profile has been cleared and nobody can find you on here any more. Your reports and
           comments are still here, under “Deleted skater”. Your hazards are too, and say “a skater”.
-          But the words you wrote in them (your notes, your comments, your photo captions) are
-          deleted for good once they're {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. You can browse,
-          but not post.
+          But the words you wrote in them (your notes, your comments, your photo captions) are being
+          deleted for good, starting with the oldest, and the last of them go with the account. You
+          can browse, but not post.
         </Paragraph>
         <Paragraph color="foregroundMuted" fontSize={13}>
           Canceling keeps the account and stops the deletion. It can't bring back your profile or
@@ -163,9 +158,9 @@ function DeleteAccount() {
       <Paragraph color="foregroundMuted" fontSize={13}>
         Your reports and comments <Text fontWeight="700">stay</Text>, under “Deleted skater”. Your
         hazards stay too, and say “a skater”. The words you wrote in them{' '}
-        <Text fontWeight="700">go</Text>: the text of your notes, comments and photo captions is
-        deleted for good once it's {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. The account itself goes
-        in {DELETION_GRACE_DAYS} days.
+        <Text fontWeight="700">go</Text>: your notes, comments and photo captions are deleted for
+        good, starting now with the oldest. In {DELETION_GRACE_DAYS} days the last of them go, and
+        so does the account itself.
       </Paragraph>
       {/* The consent record's six years (D297), said before the tap like everything else here. */}
       <Paragraph color="foregroundMuted" fontSize={13}>

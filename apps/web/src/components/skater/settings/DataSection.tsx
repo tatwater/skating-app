@@ -6,7 +6,6 @@ import {
   DATA_EXPORT_TTL_DAYS,
   DELETION_GRACE_DAYS,
   DELETION_GRACE_MS,
-  DEPARTED_CONTENT_MAX_AGE_DAYS,
 } from '@skating/core';
 import { type ReactNode, useState } from 'react';
 
@@ -168,8 +167,8 @@ export function DataSection({
             Your profile has been cleared and nobody can find you on here any more. Your reports and
             comments are still here, under “Deleted skater”. Your hazards are too, and say “a
             skater”. But the words you wrote in them (your notes, your comments, your photo
-            captions) are deleted for good once they’re {DEPARTED_CONTENT_MAX_AGE_DAYS} days old.
-            You can browse, but not post.
+            captions) are being deleted for good, starting with the oldest, and the last of them go
+            with the account. You can browse, but not post.
           </p>
           <p className="m-0">
             Canceling keeps the account and stops the deletion. It <b>can’t</b> bring back your
@@ -223,10 +222,9 @@ export function DataSection({
           </p>
           <p className="m-0">
             Your reports and comments <b>stay</b>, under “Deleted skater”. Your hazards stay too,
-            and say “a skater”. The words you wrote in them <b>go</b>: the text of your notes,
-            comments, and photo captions is deleted for good once it’s{' '}
-            {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. The account itself goes in{' '}
-            {DELETION_GRACE_DAYS} days.
+            and say “a skater”. The words you wrote in them <b>go</b>: your notes, comments, and
+            photo captions are deleted for good, starting now with the oldest. In{' '}
+            {DELETION_GRACE_DAYS} days the last of them go, and so does the account itself.
           </p>
           <p className="m-0" data-slot="consent-retention">
             {/* What outlives the account (D297), said before it happens, in both apps' words. */}

@@ -363,7 +363,7 @@ export const refreshBadges = internalMutation({
 /**
  * How many found a target helpful, which is public, plus the viewer's own verdict — the read behind the thumbs
  * control. `mine` is the caller's current verdict, or `null` if they haven't voted. How many didn't is never
- * sent: no app shows it, and it would differ by one for whoever's isn't counted (D730).
+ * sent, as no app shows it (D730).
  *
  * `blockedByYou`: the caller blocked its author, so a thumbs-down from them isn't counted and isn't worth
  * offering (D647). Only their own block, never one against them: this must not be how they find out.

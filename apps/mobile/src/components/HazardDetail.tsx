@@ -481,7 +481,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         </Text>
       ) : null}
 
-      {/* Thumbs (D50): counts visible to all; rating enabled for a signed-in non-reporter. */}
+      {/* Thumbs (D50): how many found it helpful is for everyone; rating enabled for a signed-in non-reporter. */}
       <ThumbControl
         targetType="hazard"
         targetId={hazardId}

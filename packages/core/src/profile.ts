@@ -366,7 +366,7 @@ export const LEAVING_NOTICE =
  * asymmetry is the whole design — your contributions stay for their safety value, you don't.
  */
 export const LEAVING_PROFILE_NOTICE =
-  'Your profile has been cleared. Your reports and comments are still here, under "Deleted skater", and so are your hazards, which say "a skater". But the notes, comments and captions you wrote in them are deleted once they\'re 30 days old. Cancel the deletion if you want to keep the account — you\'ll set your profile up again from scratch.';
+  'Your profile has been cleared. Your reports and comments are still here, under "Deleted skater", and so are your hazards, which say "a skater". But the notes, comments and captions you wrote in them are being deleted, starting with the oldest, and the last of them go with the account. Cancel the deletion if you want to keep the account — you\'ll set your profile up again from scratch.';
 
 /**
  * What stands where a departed skater's comment used to be (D62 second amendment).

@@ -407,6 +407,7 @@ describe('HazardPanel', () => {
   });
 
   it('says the same to somebody leaving, of their own, with no face beside it', async () => {
+    seed();
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', deletionRequestedAt: 1 });
     fakes.queries.set('profiles:publicByIds', {
       u1: { username: '', displayName: 'Deleted skater', trustClass: null, deleted: true },
@@ -414,7 +415,7 @@ describe('HazardPanel', () => {
     renderPanel();
     expect(await screen.findByText(/ by a skater · last seen yesterday/)).toBeInTheDocument();
     expect(screen.queryByText(/Deleted skater/)).toBeNull();
-    expect(screen.queryByText('DS')).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Deleted skater' })).toBeNull();
   });
 
   it('on a phone, frames its lake from a link, and only moves to the mark from the map', async () => {
