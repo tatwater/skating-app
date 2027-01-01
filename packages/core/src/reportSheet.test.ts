@@ -1023,6 +1023,28 @@ describe('setBody', () => {
   });
 });
 
+describe('the whole lake on the folded line (D695)', () => {
+  const line = (from: 'shore' | 'on_ice') =>
+    sectionSummary(
+      run([
+        { type: 'select', field: 'observedFrom', key: from, value: from },
+        {
+          type: 'select',
+          field: 'sightings',
+          key: 'open',
+          value: { type: 'open', where: { extent: 'whole' } },
+        },
+      ]),
+      'observedFrom',
+      TZ,
+    );
+
+  it('comes first, where a phone has room for it, and isn’t said from the ice', () => {
+    expect(line('shore')).toBe('Open water, the whole lake · From shore');
+    expect(line('on_ice')).toBe('On the ice · Open water');
+  });
+});
+
 describe('the whole lake, and then another lake (D695)', () => {
   const where = (where: Where) =>
     ({ type: 'setWhere', field: 'sightings', key: 'open', where }) as const;

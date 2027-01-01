@@ -112,9 +112,10 @@ export async function reportPinsUp(
  * someone else has confirmed, or that has been folded into another, is everyone's now and stays. The
  * caller refreshes the lake's card.
  *
- * **Open water changed to the whole lake leaves its pins up** (D695), for as long as that's what the report
- * says: that the lake has no ice on it doesn't say the water they found first isn't there, and a warning taken
- * down is harder to get back than one left up. Once it says something else, they go as any other answer's do.
+ * **Changed to open water on the whole lake, all of them stay up** (D695), for as long as that's what the
+ * report says: it puts every other answer aside, which isn't taking back the open water or the skim ice they
+ * found first, and a warning taken down is harder to get back than one left up. Once it says something else,
+ * the ones it doesn't say go as any other answer's do.
  */
 export async function takeBackSightingPins(
   ctx: MutationCtx,
@@ -123,10 +124,9 @@ export async function takeBackSightingPins(
   after: readonly LocatedSighting[] | undefined,
   now: number,
 ): Promise<void> {
-  const dropped = addedSightings(after, before);
-  if (dropped.length === 0) return;
-  const [was, is] = [before, after].map((said) => said?.some(isWholeLakeOpen) === true);
-  const gone = new Set(dropped.filter((s) => !(is && !was && s.type === 'open')).map(sightingKey));
+  const gone = new Set(addedSightings(after, before).map(sightingKey));
+  if (gone.size === 0 || after?.some(isWholeLakeOpen)) return;
+  const was = before?.some(isWholeLakeOpen) === true;
   const said = new Set((after ?? []).map(sightingKey));
   const pins = await ctx.db
     .query('hazards')
@@ -134,7 +134,7 @@ export async function takeBackSightingPins(
     .take(PINS_READ);
   for (const pin of pins) {
     if (pin.fromSighting === undefined) continue;
-    const left = was && !is && pin.type === 'open_water' && !said.has(pin.fromSighting);
+    const left = was && !said.has(pin.fromSighting);
     if (!gone.has(pin.fromSighting) && !left) continue;
     if (pin.authorDeletedAt !== undefined || !isUserVisibleHazard(pin)) continue;
     if ((await hazardWithdrawRefusal(ctx, pin, report.authorId)) !== null) continue;

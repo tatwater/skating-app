@@ -17442,16 +17442,22 @@ report says what was seen: the report, the cards, the group email, the sheet and
 - **Open water with no place says just that.** It's never taken for the whole lake, and no old report was changed. A report
   whose author had written that the whole lake was open may already have it stored, from the reading of their words (D196).
   That one says so now, since its author did.
-- **It's the one place there is.** Saying it takes the place of every other said of open water. Nothing is lost by it: pressed
-  again, they're all as they were, and with some other place said instead the others are back, and the words typed for this one.
+- **It's all there is to see.** Saying it puts aside every other place said of open water, and *Skim ice*, *Frozen over* and
+  *Snow-covered*, wherever they were. The sheet says so when there was something. Nothing is lost by it: pressed again, they're
+  all as they were, and with some other place said instead the others are back, and the words typed for this one.
+- **What they said last stands.** *Skim ice*, *Frozen over* or *Snow-covered* pressed after it takes it off: open water has the
+  place it had before, or one still to say. Read out of their writing together (D196), it's the whole lake that isn't taken.
+- **The two together are refused**, in words that say to take one off. No app before this one offered the whole lake, so no older
+  phone sends the pair in good faith.
 - **From the ice it isn't offered, or taken** (D210): somebody out on the lake says which part they saw. Said first and the
-  vantage changed after, *where* is to answer again.
+  vantage changed after, it no longer looks chosen, and *where* is to answer again.
 - **It's no hazard on the map**, which needs a place, and the sheet says so.
-- **Changed to this in an edit, a spot's own hazard stays on the map**, where any other answer's goes with it. Somebody who says
-  there's no ice anywhere hasn't said the water they found first isn't there. It's still listed in the report, and its author
-  can take it off. Said there again later, it's the same hazard and not a second one; changed again to somewhere else, or taken
-  off, it goes as any answer's does. Held this way until the founder rules.
-- **Nothing is refused for contradicting it.** A thickness, a kind of ice, *Frozen over* or a drawn hazard can be on the same
-  report, as they can beside open water with no place.
+- **Changed to this in an edit, the hazards of the open water and skim ice said before stay on the map**, where any other
+  answer's goes with it. Somebody who says there's no ice anywhere hasn't said the water they found first isn't there. They're
+  still listed in the report, and its author can take them off. Said there again later, it's the same hazard and not a second
+  one; with the answer changed again or taken off, what it doesn't say goes as any answer's does. Held this way until the
+  founder rules.
+- **The other questions are left alone.** A thickness, a kind of ice, snow or a drawn hazard can be on the same report: candled
+  ice blown up on a shore is there with the whole lake open. Whether any of them should be refused is with the founder.
 
 **Related:** D3, D193, D196, D210, D658, [`phase-B03`](./phases/B03-skater-web.md) §8.49.

@@ -35,6 +35,7 @@ export function SheetChip({
   disabled = false,
   assumed = false,
   trailing,
+  spoken,
 }: {
   label: string;
   /** `undefined` = an unselected, plain option (the row's own vocabulary, nobody suggested it). */
@@ -50,8 +51,11 @@ export function SheetChip({
   assumed?: boolean;
   /** A small mark after the label — the `where` a chip carries. */
   trailing?: ReactNode;
+  /** What that mark says, for somebody who hears the chip: the mark itself is only drawn. */
+  spoken?: string | undefined;
 }) {
   const selected = tier === 'solid' || tier === 'extracted';
+  const heard = spoken === undefined ? label : `${label}, ${spoken}`;
   const look = assumed ? 'extracted' : tier;
   const fill =
     look === 'solid'
@@ -104,10 +108,10 @@ export function SheetChip({
       accessibilityState={{ selected, disabled }}
       accessibilityLabel={
         tier === 'ghost'
-          ? `${label}, suggested`
+          ? `${heard}, suggested`
           : tier === 'extracted'
-            ? `${label}, from your writing`
-            : label
+            ? `${heard}, from your writing`
+            : heard
       }
     >
       {tier === 'ghost' ? (
@@ -149,6 +153,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
   danger,
   children,
   trailing,
+  spoken,
 }: {
   sheet: ReportSheetState;
   field: K;
@@ -162,6 +167,8 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
   children?: ReactNode;
   /** A mark after a selected chip's label, by its key (the `where` it carries). */
   trailing?: (key: string) => ReactNode;
+  /** What a screen reader hears after a selected chip's label. */
+  spoken?: (value: V) => string | undefined;
 }) {
   const chips = (sheet.fields[field] as ChipField<unknown>).chips;
   return (
@@ -178,6 +185,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
               tier={tier}
               danger={danger === option}
               trailing={selected && trailing ? trailing(option) : undefined}
+              spoken={selected ? spoken?.(option) : undefined}
               onPress={() => (selected ? onDeselect(option) : onSelect(option))}
             />
           );

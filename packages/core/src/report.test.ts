@@ -21,6 +21,7 @@ import {
   sightingAllowedFrom,
   type ThicknessReadingInput,
   validateReportInput,
+  WHOLE_LAKE_ALONE_MESSAGE,
 } from './report';
 
 const NOW = 1_700_000_000_000;
@@ -954,6 +955,34 @@ describe('the caps on a Report’s lists (B07)', () => {
       );
       expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 1, 3)).toContain('keep it to 100 or fewer');
     });
+  });
+});
+
+describe('open water on the whole lake, and anything else seen there (D695)', () => {
+  const WHOLE = { type: 'open' as const, where: { extent: 'whole' as const } };
+  const words = (over: Partial<ReportInput>) => {
+    const result = validateReportInput(base({ observedFrom: 'shore', ...over }), CTX);
+    return result.ok ? null : reportErrorWords(result.errors, over.observedFrom ?? 'shore');
+  };
+
+  it('is refused, in words that say what to do, whoever it’s from', () => {
+    for (const other of ['skim', 'frozen', 'snow_covered', 'open'] as const)
+      for (const where of [undefined, { sector: 'N' as const }]) {
+        const beside = { type: other, ...(where ? { where } : {}) };
+        expect(words({ sightings: [WHOLE, beside] })).toBe(WHOLE_LAKE_ALONE_MESSAGE);
+        expect(words({ sightings: [beside, WHOLE], observedFrom: 'secondhand' })).toBe(
+          WHOLE_LAKE_ALONE_MESSAGE,
+        );
+      }
+  });
+
+  it('is taken by itself, and so is open water somewhere beside ice somewhere else', () => {
+    expect(words({ sightings: [WHOLE] })).toBeNull();
+    expect(words({ sightings: [{ type: 'open' }, { type: 'frozen' }] })).toBeNull();
+    // Mostly open leaves room for ice.
+    expect(
+      words({ sightings: [{ type: 'open', where: { extent: 'mostly' } }, { type: 'skim' }] }),
+    ).toBeNull();
   });
 });
 

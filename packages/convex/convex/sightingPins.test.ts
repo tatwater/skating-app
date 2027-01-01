@@ -1,4 +1,4 @@
-import { describeSightings } from '@skating/core';
+import { describeSightings, WHOLE_LAKE_ALONE_MESSAGE } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -261,16 +261,17 @@ describe('open water on the whole lake (D695)', () => {
       sightings: [openAt(0), skim],
     });
     expect(await onMap(reader, lake)).toHaveLength(2);
-    // Skim ice taken off in the same edit goes, as it always has.
+    const up = await onMap(reader, lake);
+    // The form puts skim ice aside for the whole lake, which isn't the author taking it back.
     await edit(author, reportId, { ...ASHORE, sightings: [whole] });
-    expect(await onMap(reader, lake)).toEqual([id]);
-    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([id]);
-    const [listed] = await author.as.query(api.hazards.listForReport, { reportId });
-    expect(listed).toMatchObject({ id, mayTakeBack: true });
+    expect(await onMap(reader, lake)).toEqual(up);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toHaveLength(2);
+    const listed = await author.as.query(api.hazards.listForReport, { reportId });
+    expect(listed.map((h) => h.mayTakeBack)).toEqual([true, true]);
     // And whatever else an edit says while that's the answer.
     await edit(author, reportId, { ...ASHORE, sightings: [whole], skateEndTime: NOW - DAY });
-    expect(await onMap(reader, lake)).toEqual([id]);
-    // Said there again, it's the one that's up, and not a second.
+    expect(await onMap(reader, lake)).toEqual(up);
+    // Said there again, it's the one that's up, and not a second. The one not said again goes.
     await edit(author, reportId, { ...ASHORE, sightings: [openAt(0)] });
     expect(await onMap(reader, lake)).toEqual([id]);
   });
@@ -298,16 +299,20 @@ describe('open water on the whole lake (D695)', () => {
     expect(up).not.toContain(second.id);
   });
 
-  test('a spot said beside the whole lake is corrected as any other is', async () => {
+  test('beside anything else seen there it’s refused, in words for its author, and nothing changes', async () => {
     const { t, lake, author, reader } = await world();
-    const { reportId, id } = await answered(t, author, lake, {
-      ...ASHORE,
-      sightings: [openAt(0), whole],
-    });
-    await edit(author, reportId, { ...ASHORE, sightings: [openAt(500), whole] });
-    const up = await onMap(reader, lake);
-    expect(up).toHaveLength(1);
-    expect(up).not.toContain(id);
+    const refused = { data: { code: 'invalid_report', message: WHOLE_LAKE_ALONE_MESSAGE } };
+    for (const other of [{ type: 'frozen' as const }, openAt(0)])
+      await expect(
+        post(author, lake, { ...ASHORE, sightings: [whole, other] }),
+      ).rejects.toMatchObject(refused);
+    expect(await onMap(reader, lake)).toEqual([]);
+    const { reportId, id } = await answered(t, author, lake, ASHORE);
+    await expect(
+      edit(author, reportId, { ...ASHORE, sightings: [whole, { type: 'snow_covered' }] }),
+    ).rejects.toMatchObject(refused);
+    expect((await reportOf(t, reportId)).sightings).toEqual([openAt(0)]);
+    expect(await onMap(reader, lake)).toEqual([id]);
   });
 
   test('said there again once its hazard has been moved, that place has a warning of its own', async () => {

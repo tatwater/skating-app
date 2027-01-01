@@ -122,7 +122,10 @@ async function sayTheWholeLake(root: HTMLElement): Promise<void> {
   await userEvent.click(whole);
   await expect(q.getAllByRole('tab')).toHaveLength(2);
   await userEvent.click(whole);
-  await expect(q.getByText(WHOLE_LAKE_PIN_HINT)).toBeVisible();
+  // What it put aside is said on the same line.
+  await expect(
+    await q.findByText((words) => words.startsWith(WHOLE_LAKE_PIN_HINT)),
+  ).toHaveTextContent(/set aside/);
 }
 
 export const OnTheForm: Story = {

@@ -588,10 +588,12 @@ export function sightingPinHints(
   ground: PinGround,
   /** `profiles.canPostHazards`, which the server leaves the hazard off for. */
   canPost = true,
+  /** What the whole lake put aside (`setAsideWords`), for the end of its line. */
+  aside: string | null = null,
 ): string[] {
   if (!canPost) {
     return sightings.some((s) => SIGHTING_HAZARD_TYPE[s.type] !== undefined)
-      ? [SIGHTING_PIN_REFUSED_HINT]
+      ? [[SIGHTING_PIN_REFUSED_HINT, aside].filter(Boolean).join(' ')]
       : [];
   }
   const of = new Map<Sighting, PinOutlook[]>();
@@ -608,7 +610,9 @@ export function sightingPinHints(
     ...(all.includes('pin') ? [SIGHTING_PIN_HINT] : []),
     ...wholes,
     ...(all.includes('unsure') ? [SIGHTING_PIN_UNSURE_HINT] : []),
-    ...(sightings.some(isWholeLakeOpen) ? [WHOLE_LAKE_PIN_HINT] : []),
+    ...(sightings.some(isWholeLakeOpen)
+      ? [[WHOLE_LAKE_PIN_HINT, aside].filter(Boolean).join(' ')]
+      : []),
     ...[...of].flatMap(([type, outlooks]) => {
       const off = outlooks.filter((o) => o === 'no_pin').length;
       if (off === 0) return [];

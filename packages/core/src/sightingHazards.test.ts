@@ -713,6 +713,13 @@ describe('what the sheet says will be on the map', () => {
       sightingPinHints([{ type: 'open', where: { subAreaId: 'bay' } }, whole], ground),
     ).toEqual([SIGHTING_PIN_HINT, WHOLE_LAKE_PIN_HINT]);
     expect(sightingPinHints([whole], ground, false)).toEqual([SIGHTING_PIN_REFUSED_HINT]);
+    // What it put aside is said on the end of whichever line there is.
+    expect(sightingPinHints([whole], ground, true, 'Aside.')).toEqual([
+      `${WHOLE_LAKE_PIN_HINT} Aside.`,
+    ]);
+    expect(sightingPinHints([whole], ground, false, 'Aside.')).toEqual([
+      `${SIGHTING_PIN_REFUSED_HINT} Aside.`,
+    ]);
   });
 
   it('a bay or a part with a landmark in it goes up whole for now, and says so', () => {

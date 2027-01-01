@@ -18,7 +18,7 @@ import {
 } from './reportSheet';
 import { SIGHTING_HAZARD_TYPE } from './sightingHazards';
 import type { HazardType, Sighting } from './types';
-import { isCompassSector, isWholeLakeOpen, sectorLabel, type Where } from './where';
+import { isCompassSector, isWholeLakeOpen, saysExtent, sectorLabel, type Where } from './where';
 import { type WhereLake, waterUnmarked } from './wherePick';
 
 export interface WhereCardModel {
@@ -42,7 +42,7 @@ export interface WhereCardModel {
   hazardType?: HazardType;
   /**
    * Is *The whole lake* one of the answers (D695)? Of open water, seen from off the ice: somebody on it says
-   * which part they saw (D210). One already said stays, to be taken back.
+   * which part they saw (D210).
    */
   offersWholeLake: boolean;
   onChange: (where: Where | undefined) => void;
@@ -63,12 +63,15 @@ export function whereCardsFor(
   const seenOfType = new Map<string, number>();
   const chips = selectedChips(state, field);
   const wholeLakeOpen = chips.some((c) => saysAllOpen(field, c));
+  const offIce = !fromTheIce(state);
   return chips.map((chip) => {
     const type = (chip.value as { type: string }).type;
     const n = (seenOfType.get(type) ?? 0) + 1;
     seenOfType.set(type, n);
     const question = words.question?.(type);
-    const { where } = chip.value as { where?: Where };
+    // On the ice the whole lake is no answer, so it doesn't look like the one they've given.
+    const where =
+      offIce || !saysAllOpen(field, chip) ? (chip.value as { where?: Where }).where : undefined;
     const marksWater = marksWaterIn(field, type);
     const hazardType = marksWater ? SIGHTING_HAZARD_TYPE[type as Sighting] : undefined;
     return {
@@ -80,10 +83,7 @@ export function whereCardsFor(
       where,
       unanswered: toAnswer(state, field, chip, lake),
       marksWater,
-      offersWholeLake:
-        field === 'sightings' &&
-        type === 'open' &&
-        (!fromTheIce(state) || saysAllOpen(field, chip)),
+      offersWholeLake: field === 'sightings' && type === 'open' && offIce,
       ...(hazardType !== undefined ? { hazardType } : {}),
       onChange: (where) =>
         dispatch({
@@ -128,6 +128,22 @@ function toAnswer(
     // *Post* won't take all of the lake from somebody on the ice, so the part is still to say.
     (field === 'sightings' && fromTheIce(state) && !sightingAllowedFrom('on_ice', where))
   );
+}
+
+/** The line that opens the cards: how many are still to answer, or what there is to change. */
+export function whereLineWords(
+  cards: readonly {
+    where: Where | undefined;
+    unanswered?: boolean;
+    offersWholeLake?: boolean;
+  }[],
+): string {
+  const left = cards.filter((c) => c.unanswered ?? c.where === undefined).length;
+  if (left > 0) return `${left} of ${cards.length} to answer`;
+  const [only] = cards;
+  return cards.length === 1 && only?.offersWholeLake && saysExtent(only.where, 'whole')
+    ? 'The whole lake. Change it'
+    : 'All placed. Change one';
 }
 
 /** Deselect a type in a located field — every place it was said of. */
