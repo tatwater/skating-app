@@ -1,13 +1,15 @@
 import {
+  answerSoFar,
   asksForPlace,
-  describeWhere,
+  bayRingOf,
   HAZARD_OFF_WATER_WORDS,
   lakeAxis,
   landmarkLetGoWords,
   landmarksForSheet,
   MAX_LANDMARK_NAME_LENGTH,
   MAX_WHERE_WORDS_CHARS,
-  onlyInWords,
+  movedFromWords,
+  NO_PLACE_BY_THAT_NAME,
   partsToOffer,
   patchPart,
   patchWhere,
@@ -17,8 +19,8 @@ import {
   pressSpot,
   resizeSpot,
   type SheetLandmark,
+  SPOT_NAME_HINT,
   saysExtent,
-  searchLandmarks,
   searchPlaces,
   sectorLabel,
   spotSizeWords,
@@ -47,15 +49,19 @@ const EXTENT_LABELS: Record<WhereExtent, string> = {
 };
 
 /**
- * The *where* affordance (A10 / D193) under a selected chip: how much of the lake, which bay, which
- * end, a named landmark (D202), or a point tapped on the silhouette — named for the landmark it
- * lands near, or by the skater, which proposes the name. Composes — "patches, north end of Malletts Bay" is an
- * extent, a bay and a sector at once. The chips choose; the lake shows.
+ * The *where* affordance (A10 / D193) under a selected chip: a named bay or landmark (D202), a point tapped on
+ * the silhouette — named for the landmark it lands near, or by the skater, which proposes the name — which end
+ * or side, and how much of it. Composes — "patches, north end of Malletts Bay" is an extent, a bay and a
+ * sector at once. The chips choose; the lake shows.
  *
- * On a lake too long for its parts to be a place (`asksForPlace`) it leads with finding one: a search over
- * the bays and the landmarks, with the best known of both under it. There a point is put on the real map
- * (`onOpenMap`), and so is the water off a landmark on any lake. Anywhere, a place nobody can find is said in
- * words.
+ * **Finding the place comes first, on every lake** (D720): a search over its bays and landmarks with the best
+ * known of both under it, then a point, then the parts a lake short enough has (`partsToOffer`), and how much
+ * last. A measurement was taken in one place (`measures`): its point and its part lead, and nobody is asked how
+ * much. On a long lake a point is put on the real map (`onOpenMap`), and so is the water off a landmark on any
+ * lake. Anywhere, a place nobody can find is said in words.
+ *
+ * What's been said is the line over all of it. What a press took the place of is said in that same line, which
+ * is as tall with it as without: nothing here holds the chip under a finger still while the rows over it grow.
  *
  * Nothing here is required: a chip with no `where` is the whole lake, spelled by absence (D193). Not open water,
  * which may be one hole: that's the whole lake only once it's said (`offersWholeLake`).
@@ -67,10 +73,14 @@ export function WherePicker({
   onOpenMap,
   marksWater = false,
   offersWholeLake = false,
+  measures = false,
   letGo = null,
   instrument = false,
   placing: placingProp = false,
   onPlacing,
+  same = null,
+  onAnotherPlace,
+  took = null,
 }: {
   where: Where | undefined;
   body: SheetBody | null;
@@ -81,12 +91,20 @@ export function WherePicker({
   marksWater?: boolean;
   /** Open water seen from off the ice: all of the lake is an answer, and takes the place of every other (D695). */
   offersWholeLake?: boolean;
+  /** It's where somebody drilled or poked: one place, and no amount of the lake. */
+  measures?: boolean;
   /** The landmark a spot was just marked too far from to be called by. */
   letGo?: string | null;
   /** The where cards: the lake with its ring is drawn beside these chips, not under them. */
   instrument?: boolean;
   placing?: boolean;
   onPlacing?: (placing: boolean) => void;
+  /** The place the answer before this one has, to take in one press while this has none (core `samePlaceAs`). */
+  same?: { label: string; where: Where } | null;
+  /** Say it of one more place, with an answer here already. */
+  onAnotherPlace?: (() => void) | undefined;
+  /** The place the last press took, and the way to have that one too. */
+  took?: { where: Where; onKeepBoth: () => void } | null;
 }) {
   const toast = useToast();
   const [localPlacing, setLocalPlacing] = useState(false);
@@ -103,26 +121,34 @@ export function WherePicker({
   const inBay = where?.subAreaId !== undefined;
   const sectors = partsToOffer(body, where);
   const axis = lakeAxis(body?.silhouette);
-  const words = where ? describeWhere(where, bayNames, axis) : '';
+  const ring = bayRingOf(body, where);
   const point = where?.point;
   const chosenLandmark = point?.landmarkId;
   const meant = marksWater ? waterMeant(where, body) : null;
   const wording = inWords !== null || where?.words !== undefined;
 
-  const extentsOffered = WHERE_EXTENTS.filter((e) => e !== 'whole' || offersWholeLake);
-  const extents = (
-    <XStack gap="2" flexWrap="wrap">
-      {extentsOffered.map((extent) => (
-        <SheetChip
-          key={extent}
-          compact
-          label={EXTENT_LABELS[extent]}
-          tier={saysExtent(where, extent) ? 'solid' : undefined}
-          onPress={() => set({ extent: saysExtent(where, extent) ? undefined : extent })}
-        />
-      ))}
-    </XStack>
+  const extentChip = (extent: WhereExtent) => (
+    <SheetChip
+      key={extent}
+      compact
+      label={EXTENT_LABELS[extent]}
+      tier={saysExtent(where, extent) ? 'solid' : undefined}
+      onPress={() => set({ extent: saysExtent(where, extent) ? undefined : extent })}
+    />
   );
+  // A measurement an old report gave an amount still says it, and is how it's taken off.
+  const extentsOffered = WHERE_EXTENTS.filter(
+    (e) => e !== 'whole' && (!measures || saysExtent(where, e)),
+  );
+  const extents =
+    extentsOffered.length === 0 ? null : (
+      <>
+        <SubLabel>How much of it</SubLabel>
+        <XStack gap="2" flexWrap="wrap">
+          {extentsOffered.map(extentChip)}
+        </XStack>
+      </>
+    );
   const bayChip = (bay: WhereBay) => (
     <SheetChip
       key={bay.id}
@@ -142,19 +168,24 @@ export function WherePicker({
     />
   );
   const parts = (
-    <XStack gap="2" flexWrap="wrap">
-      {sectors.map((sector) => (
-        <SheetChip
-          key={sector}
-          compact
-          label={`${where?.sector === sector ? '◆ ' : ''}${sectorLabel(sector, inBay ? undefined : axis)}`}
-          tier={where?.sector === sector ? 'solid' : undefined}
-          onPress={() => onChange(patchPart(where, where?.sector === sector ? undefined : sector))}
-        />
-      ))}
-    </XStack>
+    <>
+      <SubLabel>Which part</SubLabel>
+      <XStack gap="2" flexWrap="wrap">
+        {sectors.map((sector) => (
+          <SheetChip
+            key={sector}
+            compact
+            label={`${where?.sector === sector ? '◆ ' : ''}${sectorLabel(sector, inBay ? undefined : axis)}`}
+            tier={where?.sector === sector ? 'solid' : undefined}
+            onPress={() =>
+              onChange(patchPart(where, where?.sector === sector ? undefined : sector))
+            }
+          />
+        ))}
+      </XStack>
+    </>
   );
-  const elseChips = (
+  const pointChips = (
     <XStack gap="2" flexWrap="wrap">
       <SheetChip
         compact
@@ -173,13 +204,26 @@ export function WherePicker({
           else setPlacing(!placing);
         }}
       />
-      {wording ? null : (
-        <SheetChip
-          compact
-          label="Can’t place it? Say it in words"
-          onPress={() => setInWords('asked')}
-        />
-      )}
+      {offersWholeLake ? extentChip('whole') : null}
+    </XStack>
+  );
+  const inTheirWords = wording ? (
+    <InWords
+      where={where}
+      asked={inWords === 'asked'}
+      onChange={(next) => {
+        // Emptied, it's still theirs to type in.
+        if (inWords === null) setInWords('typed');
+        onChange(next);
+      }}
+    />
+  ) : (
+    <XStack>
+      <SheetChip
+        compact
+        label="Can’t place it? Say it in words"
+        onPress={() => setInWords('asked')}
+      />
     </XStack>
   );
   const spot = (
@@ -202,47 +246,68 @@ export function WherePicker({
     </>
   );
 
+  const find = (
+    <FindPlace body={body} where={where} bayChip={bayChip} landmarkChip={landmarkChip} />
+  );
+  // Under what it's about: the landmark pressed, or the chip a point is put down by.
+  const byLandmark = chosenLandmark !== undefined || (meant !== null && point === undefined);
+  const pointed = (
+    <>
+      {pointChips}
+      {byLandmark ? null : spot}
+    </>
+  );
+
   return (
     <YStack gap="2" accessibilityLabel="Where on the lake">
-      {long ? (
+      <XStack gap="2" alignItems="center" minHeight={44}>
+        {where === undefined && same !== null ? (
+          <SheetChip compact label={same.label} onPress={() => onChange(same.where)} />
+        ) : (
+          <YStack flex={1}>
+            <Text
+              color={where ? 'foreground' : 'foregroundMuted'}
+              fontSize={14}
+              fontWeight={where ? '600' : '400'}
+            >
+              {answerSoFar(where, bayNames, axis)}
+            </Text>
+            {took !== null ? (
+              <Text color="foreground" fontSize={12} accessibilityLiveRegion="polite">
+                {movedFromWords(took.where, bayNames, axis)}
+              </Text>
+            ) : null}
+          </YStack>
+        )}
+        {took !== null ? (
+          <LineAction label="Keep both" onPress={took.onKeepBoth} />
+        ) : where !== undefined && onAnotherPlace !== undefined ? (
+          <LineAction label="+ Another place" onPress={onAnotherPlace} />
+        ) : null}
+      </XStack>
+      {measures ? (
         <>
-          <FindPlace body={body} where={where} bayChip={bayChip} landmarkChip={landmarkChip} />
-          {spot}
-          {elseChips}
-          {inBay ? parts : null}
-          {extents}
-          {inBay ? null : parts}
+          {pointed}
+          {long ? null : parts}
+          {find}
+          {byLandmark ? spot : null}
+          {inTheirWords}
+          {long ? parts : null}
         </>
       ) : (
         <>
-          {extents}
-          {body && body.bays.length > 0 ? (
-            <XStack gap="2" flexWrap="wrap">
-              {body.bays.map(bayChip)}
-            </XStack>
-          ) : null}
-          <Landmarks landmarks={body?.landmarks ?? []} where={where} landmarkChip={landmarkChip} />
-          {chosenLandmark !== undefined ? spot : null}
+          {find}
+          {byLandmark ? spot : null}
+          {pointed}
+          {inTheirWords}
           {parts}
-          {elseChips}
-          {chosenLandmark === undefined ? spot : null}
         </>
       )}
-      {wording ? (
-        <InWords
-          where={where}
-          asked={inWords === 'asked'}
-          onChange={(next) => {
-            // Emptied, it's still theirs to type in.
-            if (inWords === null) setInWords('typed');
-            onChange(next);
-          }}
-        />
-      ) : null}
-      {!instrument && body?.silhouette && (placing || where?.sector || point) ? (
+      {extents}
+      {!instrument && body?.silhouette && (placing || where?.sector || point || ring) ? (
         <YStack gap="1-5">
           <LakeMap
-            data={body.silhouette}
+            data={{ ...body.silhouette, ...(ring ? { bayRing: ring } : {}) }}
             label={long ? 'The lake. Tap it to mark the spot on the big map.' : 'The lake.'}
             sector={where?.sector}
             point={point ? { ...point.coord, radiusMeters: point.radiusMeters } : undefined}
@@ -263,15 +328,16 @@ export function WherePicker({
           {placing ? <SheetHint>Tap the water where you mean.</SheetHint> : null}
         </YStack>
       ) : null}
-      {words && where && !onlyInWords(where) ? (
-        <Text color="foreground" fontSize={12}>
-          {words[0]?.toUpperCase()}
-          {words.slice(1)}
-        </Text>
-      ) : null}
     </YStack>
   );
 }
+
+/** What can be done about the answer, beside it. */
+const LineAction = ({ label, onPress }: { label: string; onPress: () => void }) => (
+  <Button size="sm" variant="quiet" flexShrink={0} onPress={onPress}>
+    {label}
+  </Button>
+);
 
 /**
  * Which bay, which point, which town (D202): what's typed finds any of them, and with nothing typed the
@@ -300,6 +366,8 @@ function FindPlace({
   const chosen = landmarks.filter(
     (l) => l._id === where?.point?.landmarkId && !chips.some((c) => c._id === l._id),
   );
+  // A search over no names at all could only ever say so.
+  if (bays.length + landmarks.length === 0) return null;
   return (
     <>
       <Input
@@ -312,7 +380,7 @@ function FindPlace({
         <>
           <Text color="foregroundMuted" fontSize={12} accessibilityLiveRegion="polite">
             {count === 0
-              ? 'We don’t have a place by that name. Point to it on the map, or say it in your words.'
+              ? NO_PLACE_BY_THAT_NAME
               : `${count} ${count === 1 ? 'place' : 'places'} found`}
           </Text>
           <XStack gap="2" flexWrap="wrap">
@@ -340,46 +408,6 @@ function FindPlace({
           ) : null}
         </>
       )}
-    </>
-  );
-}
-
-/** The body's landmarks (D202): the most prominent as chips, in the chosen bay; the rest behind a search. */
-function Landmarks({
-  landmarks,
-  where,
-  landmarkChip,
-}: {
-  landmarks: readonly SheetLandmark[];
-  where: Where | undefined;
-  landmarkChip: (landmark: SheetLandmark) => ReactNode;
-}) {
-  /** The search over the landmarks past the chips — open once asked for. */
-  const [finding, setFinding] = useState<string | null>(null);
-  const { chips, more } = landmarksForSheet(landmarks, {
-    ...(where?.subAreaId !== undefined ? { subAreaId: where.subAreaId } : {}),
-  });
-  const found = finding ? searchLandmarks(landmarks, finding) : [];
-  const shown = [...chips, ...found.filter((f) => !chips.some((c) => c._id === f._id))];
-  return (
-    <>
-      {shown.length > 0 || more > 0 ? (
-        <XStack gap="2" flexWrap="wrap">
-          {shown.map(landmarkChip)}
-          {more > 0 && finding === null ? (
-            <SheetChip compact label={`${more} more places…`} onPress={() => setFinding('')} />
-          ) : null}
-        </XStack>
-      ) : null}
-      {finding !== null ? (
-        <Input
-          autoFocus
-          accessibilityLabel="Find a place on the lake"
-          placeholder="Find a place — an island, a point, a beach"
-          value={finding}
-          onChangeText={setFinding}
-        />
-      ) : null}
     </>
   );
 }
@@ -461,11 +489,11 @@ function SpotName({
         value={point.name ?? ''}
         onChangeText={call}
       />
-      {point.name?.trim() ? (
-        <SheetHint>
-          We’ll suggest “{point.name.trim()}” to the moderators as a place on this lake.
-        </SheetHint>
-      ) : null}
+      <SheetHint>
+        {point.name?.trim()
+          ? `We’ll suggest “${point.name.trim()}” to the moderators as a place on this lake.`
+          : SPOT_NAME_HINT}
+      </SheetHint>
     </YStack>
   );
 }

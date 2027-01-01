@@ -41,7 +41,6 @@ afterEach(() => {
 });
 
 const PIN = { lat: 44.5, lng: -73 };
-const VIEWPORT = { minLat: 44, minLng: -74, maxLat: 45, maxLng: -72 };
 const VIDEO_ID = 'jB4Iwn2GJS4';
 const CHANNEL_ID = `UC${'a'.repeat(22)}`;
 const RAW_ADDRESS = 'http://10-raw.example/cam.jpg';
@@ -132,7 +131,7 @@ const put = async (t: T, cameraId: Id<'lakeCams'>, changedAt = NOW - HOUR) => {
 };
 const list = (t: T, waterBodyId: Id<'waterBodies'>) =>
   t.query(api.lakeCams.listForBody, { waterBodyId });
-const marks = (t: T, viewport = VIEWPORT) => t.query(api.lakeCams.listInViewport, { viewport });
+const marks = (t: T) => t.query(api.lakeCams.listMarks, {});
 
 describe('a lake’s cameras, as a skater reads them', () => {
   test('a picture with its age, a live video, and a link', async () => {
@@ -314,7 +313,7 @@ describe('a lake’s cameras, as a skater reads them', () => {
 });
 
 describe('the map’s marks', () => {
-  test('only those standing in the viewport, on or off by the row', async () => {
+  test('every one there is, wherever it stands, on or off by the row', async () => {
     const t = harness();
     const waterBodyId = await lake(t);
     await add(t, camera(waterBodyId, { name: 'on', onSince: NOW }));
@@ -329,6 +328,7 @@ describe('the map’s marks', () => {
     expect((await marks(t)).map((m) => [m.name, m.mark])).toEqual([
       ['on', 'on'],
       ['off', 'off'],
+      ['elsewhere', 'off'],
     ]);
   });
 });
@@ -399,8 +399,10 @@ describe('the kept picture', () => {
 
   test('a takedown deletes the file and what YouTube told us, and keeps when it was last seen', async () => {
     const t = harness();
-    const id = await add(t, camera(await lake(t)));
+    const id = await add(t, camera(await lake(t), { onSince: NOW }));
     expect(await t.run((ctx) => dropPicture(ctx, id))).toBe(true);
+    // The map may not go on saying it's on.
+    expect((await marks(t))[0]?.mark).toBe('off');
     const fileId = await put(t, id, NOW - HOUR);
     await t.run(async (ctx) => {
       const state = await stateOf(ctx, id);
@@ -503,6 +505,14 @@ describe('a road feed', () => {
     const c = await road('VT-127');
     expect(await claim(c, NOW + 1)).toMatchObject({ go: false });
     expect(await claim(c, NOW + ROAD_FEED_EVERY_MS)).toEqual({ go: true, cameraIds: [a, b, c] });
+    // Nor does taking down the ones it was visited for let the next one in early.
+    await t.run(async (ctx) => {
+      for (const id of [a, b, c]) await ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW } });
+    });
+    const d = await road('US-7');
+    const last = NOW + ROAD_FEED_EVERY_MS;
+    expect(await claim(d, last + 1)).toEqual({ go: false, nextAt: last + ROAD_FEED_EVERY_MS });
+    expect(await claim(d, last + ROAD_FEED_EVERY_MS)).toEqual({ go: true, cameraIds: [d] });
   });
 });
 
@@ -560,6 +570,31 @@ describe('a YouTube search', () => {
     expect(await claim(t, 'more', later)).toEqual({ go: false, nextAt: NOW + 20 + DAY });
     expect(await claim(t, 'more', NOW + 20 + DAY)).toEqual({ go: true });
   });
+});
+
+test('an old link to a lake merged into another reads the cameras of the one it’s part of', async () => {
+  const t = harness();
+  const kept = await lake(t);
+  const old = await lake(t);
+  await add(t, camera(kept));
+  await t.run(async (ctx) => {
+    await ctx.db.patch(old, { mergedIntoId: kept, dedupStatus: 'merged' });
+    await syncMapRowOfBody(ctx, (await ctx.db.get(old)) as Doc<'waterBodies'>);
+  });
+  expect((await list(t, old)).cams).toMatchObject([{ waterBodyId: kept }]);
+  await t.run((ctx) => ctx.db.delete(old));
+  expect((await list(t, old)).cams).toEqual([]);
+});
+
+test('a picture its site won’t let a machine fetch is a link on the page and the map', async () => {
+  const t = harness();
+  const waterBodyId = await lake(t);
+  await add(
+    t,
+    camera(waterBodyId, { source: { ...STILL, robotsDisallowed: true } as Row['source'] }),
+  );
+  expect((await list(t, waterBodyId)).cams[0]?.shows).toMatchObject({ as: 'link' });
+  expect((await marks(t))[0]?.mark).toBe('link');
 });
 
 describe('room for a camera', () => {

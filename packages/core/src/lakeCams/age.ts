@@ -30,11 +30,14 @@ export function pictureAge(changedAt: number | null | undefined, now: number): P
 }
 
 /**
- * The clock a page ages a picture by: its own, never earlier than the server's when it answered. A
- * phone set to yesterday would otherwise read yesterday's picture as new.
+ * The clock a page ages a picture by: its own, and never earlier than the server's when it answered
+ * with the time since added on. A phone set to yesterday would otherwise read yesterday's picture as
+ * new, or stop an open page's from aging. `receivedAt` is the page's own clock when the answer came.
  */
-export function cameraClock(now: number, servedAt: number): number {
-  return Number.isFinite(servedAt) ? Math.max(now, servedAt) : now;
+export function cameraClock(now: number, servedAt: number, receivedAt: number): number {
+  if (!Number.isFinite(servedAt)) return now;
+  const since = Number.isFinite(receivedAt) ? Math.max(0, now - receivedAt) : 0;
+  return Math.max(now, servedAt + since);
 }
 
 /**

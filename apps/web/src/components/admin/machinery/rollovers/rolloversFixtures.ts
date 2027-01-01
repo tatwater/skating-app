@@ -196,7 +196,7 @@ export const OCT_DRY = walkRow({
   progressAt: utc(2026, 10, 14, 16, 26),
   counts: WHOLE,
   // What kept the 1,356 (the board's split).
-  retainedBy: { activity: 27, curated: 122, favorited: 9, put_in: 1_198 },
+  retainedBy: { activity: 27, curated: 122, favorited: 9, put_in: 1_194, lake_cam: 4 },
   dormantPages: 1,
 });
 

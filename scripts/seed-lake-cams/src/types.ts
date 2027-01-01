@@ -1,4 +1,4 @@
-/** The shape of `cameras.json` (B10). The loader's argument shape is the contract's, not this one. */
+/** The shape of `cameras.json` (B10). `row.ts` turns it into what `lakeCamsLoad.addMissing` takes. */
 
 export interface LatLng {
   lat: number;
@@ -37,6 +37,11 @@ export type CameraSource =
       url: string;
       /** How often the picture was seen to change, where we measured it. */
       expectedMinutes?: number;
+      /**
+       * How often to ask its owner's server, where we settled that for this one. Without it the
+       * checker goes no faster than the picture changes, or its own usual pace.
+       */
+      checkEveryMinutes?: number;
       /** The site's robots.txt rules out the picture's address, so no machine may fetch it. */
       robotsDisallowed?: boolean;
     }
@@ -98,11 +103,20 @@ export interface Camera {
   notes?: string;
 }
 
+/** Why it's kept for staff: core's `CAMERA_HIDDEN_REASONS`. */
+export type HiddenReason =
+  | 'no_lake_in_view'
+  | 'gone_for_good'
+  | 'owner_wants_no_link'
+  | 'shows_a_home';
+
 /** A camera skaters never see, kept so a suggestion of it is recognized. */
 export interface StaffOnlyCamera {
   key: string;
   name: string;
   place: string;
+  hidden: HiddenReason;
+  /** The same in words, for staff. */
   reason: string;
   address: string;
   /** How many cameras the row stands for: more than one only where the list doesn't name them. */

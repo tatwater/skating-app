@@ -1,78 +1,79 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { NO_APPLY, readArgs } from './args';
-import { sourceIdentity } from './identity';
-import { type CandidateBody, describePlan, findWaterBody, planLoad } from './plan';
-import type { Camera, CameraList } from './types';
+import { readArgs } from './args';
+import {
+  type CandidateBody,
+  describePlan,
+  type FoundLake,
+  findWaterBody,
+  type Known,
+  planLoad,
+} from './plan';
+import { readList } from './testList';
+import type { Camera } from './types';
 
-const list = JSON.parse(
-  readFileSync(new URL('../cameras.json', import.meta.url), 'utf8'),
-) as CameraList;
+const list = readList();
 const camera = (key: string) => list.cameras.find((c) => c.key === key) as Camera;
-
-/** One row for each lake on the list, except the two the corpus can't answer. */
-const bodies: CandidateBody[] = [
-  ...new Map(
-    list.cameras.flatMap(({ waterBody: w }) =>
-      w === null || w.name === 'Old Forge Pond' ? [] : [[`${w.name}|${w.state}`, w] as const],
-    ),
-  ),
-].map(([id, w]) => ({
-  _id: id,
-  name: w.name,
-  states: [w.state],
-  bbox: {
-    minLat: w.near.lat - 0.01,
-    maxLat: w.near.lat + 0.01,
-    minLng: w.near.lng - 0.01,
-    maxLng: w.near.lng + 0.01,
-  },
-}));
+const nothing: Known = { here: [], gone: [] };
+const everyLake = ({ name }: { name: string }): FoundLake => ({ id: `id of ${name}` });
+const keysOf = (rows: { row: { key: string } }[]) => rows.map(({ row }) => row.key);
 
 describe('planLoad', () => {
-  test('adds what has a lake, and holds what does not', () => {
-    const plan = planLoad(list, bodies, []);
-    expect(plan.create).toHaveLength(53);
-    expect(plan.held.map((h) => h.camera.key)).toEqual([
-      'old-forge-lakefront',
-      'old-forge-lakefront-2',
-      'inlet',
+  const first = planLoad(list, everyLake, nothing);
+
+  test('adds what has a lake and what is kept for staff, and holds the rest', () => {
+    expect(describePlan(first)).toEqual([
+      '62 to add: 37 to show, 5 links, 13 off, 7 for staff only',
+      '0 already there, left alone',
+      '0 deleted by staff, not brought back',
+      '2 held',
+      '  inlet: The launch list does not name the lake.',
+      "  new-england-road-cameras: stands for 29 cameras the list doesn't name one by one",
     ]);
-    expect(describePlan(plan)).toContain('53 to add: 35 to show, 5 links, 13 off');
   });
 
   test('does nothing the second time', () => {
-    const first = planLoad(list, bodies, []);
-    const loaded = [
-      ...first.create.map(({ camera: c }) => ({ key: c.key })),
-      ...first.staffOnly.create.map((key) => ({ key })),
-    ];
-    const second = planLoad(list, bodies, loaded);
+    const second = planLoad(list, everyLake, {
+      ...nothing,
+      here: keysOf(first.create).map((key) => ({ key })),
+    });
     expect(second.create).toEqual([]);
-    expect(second.staffOnly.create).toEqual([]);
-    expect(second.leave).toHaveLength(53);
+    expect(second.there).toEqual(keysOf(first.create));
+  });
+
+  test('never brings back a camera staff deleted', () => {
+    const plan = planLoad(list, everyLake, { ...nothing, gone: [{ key: 'morey-resort' }] });
+    expect(plan.gone).toEqual(['morey-resort']);
+    expect(keysOf(plan.create)).not.toContain('morey-resort');
+    expect(describePlan(plan)).toContain('1 deleted by staff, not brought back: morey-resort');
   });
 
   test('leaves a camera staff added by hand alone, known by its source', () => {
-    const mine = camera('morey-resort');
-    const byHand = {
-      source: {
-        type: 'picture' as const,
-        url: mine.source.type === 'picture' ? mine.source.url.replace('https', 'http') : '',
-      },
-    };
-    const plan = planLoad(list, bodies, [
-      byHand,
-      { source: { type: 'page', url: 'https://x.example' } },
-    ]);
-    expect(plan.leave.map((c) => c.key)).toEqual(['morey-resort']);
+    const plan = planLoad(list, everyLake, {
+      ...nothing,
+      here: [{ sourceKey: 'lakemoreyresort.com/upload/webcam/image.jpg' }, {}],
+    });
+    expect(plan.there).toEqual(['morey-resort']);
+  });
+
+  test('knows a camera whose lake is gone, and holds one whose lake was never there', () => {
+    const noLake = (): FoundLake => ({ why: 'no lake' });
+    const plan = planLoad(list, noLake, { ...nothing, here: [{ key: 'morey-resort' }] });
+    expect(plan.there).toEqual(['morey-resort']);
+    expect(plan.held).toContainEqual({ key: 'island-pond', why: 'no lake' });
+    expect(keysOf(plan.create)).toHaveLength(7);
+  });
+
+  test('says so when a lake is unnamed with no reason', () => {
+    const { missingWaterBody: _, ...inlet } = camera('inlet');
+    const plan = planLoad({ cameras: [inlet], notGoingIn: [] }, everyLake, nothing);
+    expect(plan.held).toEqual([{ key: 'inlet', why: 'no water body named' }]);
   });
 });
 
 describe('findWaterBody', () => {
-  const hardwick = camera('hardwick-vt14');
+  const hardwick = camera('hardwick-vt14').waterBody as NonNullable<Camera['waterBody']>;
   const box = { minLat: 44.53, maxLat: 44.54, minLng: -72.38, maxLng: -72.37 };
-  const row = { _id: 'a', name: 'Hardwick Lake', states: ['VT'], bbox: box };
+  const row: CandidateBody = { _id: 'a', name: 'Hardwick Lake', states: ['VT'], bbox: box };
   const small = { ...row, _id: 'b', bbox: { ...box, minLat: 44.514, maxLat: 44.516 } };
 
   test('picks the namesake that holds the point', () => {
@@ -89,22 +90,17 @@ describe('findWaterBody', () => {
       'why',
       expect.stringContaining('2 rows'),
     );
-    expect(findWaterBody({ ...hardwick, waterBody: null }, [row])).toEqual({
-      why: 'no water body named',
-    });
   });
 });
 
-test('a source that does not single a camera out has no identity', () => {
-  expect(sourceIdentity(camera('winnisquam-marine-1').source)).toBeNull();
-  expect(sourceIdentity(camera('inlet').source)).toBeNull();
-});
-
-test('reads its arguments strictly', () => {
-  expect(readArgs([])).toEqual({ ok: true, prod: false, corpus: undefined });
-  expect(readArgs(['--prod'])).toMatchObject({ prod: true });
-  expect(readArgs(['--corpus=b.ndjson'])).toMatchObject({ corpus: 'b.ndjson' });
-  expect(readArgs(['--apply'])).toEqual({ ok: false, why: NO_APPLY });
+test('reads its arguments strictly, and writes only when told to', () => {
+  const plain = { ok: true, apply: false, prod: false, corpus: undefined };
+  expect(readArgs([])).toEqual(plain);
+  expect(readArgs(['--prod'])).toEqual({ ...plain, prod: true });
+  expect(readArgs(['--apply'])).toEqual({ ...plain, apply: true });
+  expect(readArgs(['--apply', '--prod'])).toEqual({ ...plain, apply: true, prod: true });
+  expect(readArgs(['--corpus=b.ndjson'])).toEqual({ ...plain, corpus: 'b.ndjson' });
   expect(readArgs(['--aply'])).toMatchObject({ ok: false });
   expect(readArgs(['--corpus=b', '--prod'])).toMatchObject({ ok: false });
+  expect(readArgs(['--corpus=b', '--apply'])).toMatchObject({ ok: false });
 });

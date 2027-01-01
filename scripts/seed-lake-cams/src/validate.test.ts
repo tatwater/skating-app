@@ -1,10 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import type { Camera, CameraList } from './types';
+import { readList as read } from './testList';
+import type { Camera } from './types';
 import { isDay, validateList } from './validate';
-
-const read = () =>
-  JSON.parse(readFileSync(new URL('../cameras.json', import.meta.url), 'utf8')) as CameraList;
 
 /** The real list with one camera changed, so a rule is tested against rows that otherwise pass. */
 function withChange(key: string, change: (camera: Camera) => void): string[] {
@@ -381,6 +378,14 @@ describe('each rule', () => {
       'width but no direction',
     ],
     [
+      'a pace faster than the checker goes',
+      PICTURE,
+      (c) => {
+        c.source = { type: 'picture', url: 'https://x.example/a.jpg', checkEveryMinutes: 1 };
+      },
+      'has a pace outside',
+    ],
+    [
       'a missing pin with no reason',
       YT,
       (c) => {
@@ -445,9 +450,28 @@ describe('each rule', () => {
   test('refuses an incomplete staff-only row', () => {
     const list = read();
     list.notGoingIn = [
-      { key: 'X', name: '', place: '', reason: '', address: '', covers: 0, lookedOn: '' },
+      {
+        key: 'X',
+        name: '',
+        place: '',
+        hidden: bad('because'),
+        reason: '',
+        address: '',
+        covers: 0,
+        lookedOn: '',
+      },
     ];
     expect(validateList(list)).toHaveLength(6);
+  });
+
+  test('refuses a camera both shown and kept for staff', () => {
+    const list = read();
+    const shown = list.cameras.find((c) => c.key === YT);
+    if (shown?.source.type !== 'youtube') throw new Error('the list has no such YouTube camera');
+    const { channelId, matchWords } = shown.source;
+    Object.assign(list.notGoingIn[0] as object, { channelId, matchWords });
+    shown.source.onlyStreamOnChannel = false;
+    expect(validateList(list)).toContain(`averill-park: the same camera as ${YT}`);
   });
 });
 

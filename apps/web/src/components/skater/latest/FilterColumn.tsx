@@ -17,7 +17,7 @@ import {
   type Units,
   withoutWeatherFilter,
 } from '@skating/core';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useId, useRef } from 'react';
 import { activeFilterCount } from '@/lib/feedFilters';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,7 @@ import { NumberField } from '../../kit/number-field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../kit/select';
 import { ToggleGroup, ToggleGroupItem } from '../../kit/toggle-group';
 import { patchFilters } from './latestModel';
+import { useOnceLetGo } from './useOnceLetGo';
 
 /**
  * Latest's left column (boards 4.1–4.3, 4.12, 4.13): the saved filter row (D166) re-skinned on the
@@ -104,6 +105,10 @@ export function FilterColumn({
   const noWeather = weather !== undefined && !weather.available;
   const set = <K extends keyof FeedFilters>(key: K, value: FeedFilters[K] | undefined) =>
     onChange(patchFilters(filters, key, value));
+
+  const latest = useRef({ filters, onChange });
+  latest.current = { filters, onChange };
+  const onceLetGo = useOnceLetGo();
 
   const units = useUnits();
   const thickness = thicknessFloorShown(filters.thicknessFloorCm, units);
@@ -228,10 +233,16 @@ export function FilterColumn({
         data-attr="latest-filter-thickness"
         // On commit (blur, Enter, a step key), not per keystroke: every change is a saved write.
         // The same figure again is no change: the list would go to its top for it.
-        onValueCommitted={(typed) => {
-          const floorCm = thicknessFloorCmOf(typed, units);
-          if (floorCm !== filters.thicknessFloorCm) set('thicknessFloorCm', floorCm);
-        }}
+        // Left for a card, it waits for the press to be over: the list starts over, and the card would go
+        // from under the pointer before it opened.
+        onValueCommitted={(typed) =>
+          onceLetGo(() => {
+            const { filters, onChange } = latest.current;
+            const floorCm = thicknessFloorCmOf(typed, units);
+            if (floorCm !== filters.thicknessFloorCm)
+              onChange(patchFilters(filters, 'thicknessFloorCm', floorCm));
+          })
+        }
         // Base UI commits what's typed only as the box is left, so Enter leaves it and comes back.
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || !(event.target instanceof HTMLElement)) return;

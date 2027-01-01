@@ -435,6 +435,15 @@ describe('ReportPanel', () => {
       expect(screen.getByText('Thin ice marked that day.')).toBeInTheDocument();
       blocked.unmount();
 
+      // Staff are told, whoever they've blocked, and still see that they blocked them.
+      const before = fakes.queries.get('profiles:current') as object;
+      fakes.queries.set('profiles:current', { ...before, role: 'moderator' });
+      const staff = renderPanel();
+      expect(await screen.findByText('Also marked by Pat Lacasse')).toBeInTheDocument();
+      expect(screen.getByText('Thin ice marked by Pat Lacasse.')).toBeInTheDocument();
+      staff.unmount();
+      fakes.queries.set('profiles:current', before);
+
       fakes.queries.set('blocks:blockedUserIds', []);
       fakes.queries.set('profiles:publicByIds', {
         u1: { displayName: 'Deleted skater', username: '', deleted: true },
@@ -801,12 +810,33 @@ describe('ReportPanel', () => {
     const { unmount } = renderPanel();
     expect(await screen.findByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
     expect(screen.getByText('1.5″ (measured)')).toBeInTheDocument();
-    expect(screen.getByText('3 1/4″ (estimated)')).toBeInTheDocument();
+    expect(screen.getByText('about 3 1/4″ (estimated)')).toBeInTheDocument();
     unmount();
     renderPanel({ units: 'metric' });
     expect(await screen.findByRole('note')).toHaveTextContent(/^Thin ice reported: 4 cm/);
     expect(screen.getByText('4 cm (measured)')).toBeInTheDocument();
-    expect(screen.getByText('8 cm (estimated)')).toBeInTheDocument();
+    expect(screen.getByText('about 8 cm (estimated)')).toBeInTheDocument();
+  });
+
+  it('says a figure as the card it was opened from does, and plainly on its own page (D715)', async () => {
+    // 3″, for somebody who reads in centimeters and asked for at least 8 of them.
+    seed({
+      iceThickness: {
+        readings: [{ valueCm: 3 * 2.54, method: 'measured', asTyped: { unit: 'in', low: '3' } }],
+      },
+    });
+    const { unmount } = renderPanel({ units: 'metric' });
+    expect(await screen.findByText('8 cm (measured)')).toBeInTheDocument();
+    unmount();
+    const host = { onClose: vi.fn(), backTo: 'Latest', askedCm: 8 };
+    render(
+      <UnitsProvider units="metric">
+        <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={host} />}>
+          <p>Latest</p>
+        </PanelDrawerHost>
+      </UnitsProvider>,
+    );
+    expect(await screen.findByText('just under 8 cm (measured)')).toBeInTheDocument();
   });
 
   it('warns of thin ice over the author’s words, with where each reading was and how they were set up', async () => {
@@ -831,7 +861,7 @@ describe('ReportPanel', () => {
       screen.getByText(`Didn’t hold Pat on ${DAY_THERE}, part of the lake`),
     ).toBeInTheDocument();
     expect(document.querySelector('[data-slot="thickness-tested"]')).toHaveTextContent(
-      /^2 readings/,
+      /^1 measurement, 1 spot$/,
     );
     expect(document.querySelector('[data-slot="thin-ice-context"]')).toHaveTextContent(
       'Stayed near shore · with others',

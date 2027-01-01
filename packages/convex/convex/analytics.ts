@@ -39,6 +39,7 @@ import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import { requireCapability, requireProfile } from './lib/auth';
 import { bumpMetricCounter, writeMetricSnapshot } from './lib/metrics';
+import { countThumbs } from './lib/reputation';
 
 /**
  * The only metrics a client may report. Kept as an explicit allowlist rather than "any counter key" so
@@ -496,12 +497,7 @@ export const contributorTrend = query({
       const entry = bucket(report.skateEndTime);
       entry.total++;
       const corroborated = corroborations.some((e) => e.reason === 'report_corroborated');
-      let helpful = 0;
-      let unhelpful = 0;
-      for (const r of ratings) {
-        if (r.verdict === 'helpful') helpful++;
-        else unhelpful++;
-      }
+      const { helpful, unhelpful } = countThumbs(ratings);
       if (corroborated || helpful - unhelpful > 0) entry.good++;
     }
 

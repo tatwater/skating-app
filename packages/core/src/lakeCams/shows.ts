@@ -8,7 +8,7 @@
 import { isWebAddress, isYouTubeVideoId } from './address';
 import { agoMs, type PictureAge, pictureAge } from './age';
 import { VIDEO_TRUST_MS } from './settings';
-import type { CameraHiddenReason, CameraKind, CameraPermission } from './vocabulary';
+import type { CameraHiddenReason, CameraKind, CameraPermission, OwnerNoSource } from './vocabulary';
 
 /** What the rule needs of a camera's row: who may see it, and how. */
 export interface CameraRights {
@@ -21,8 +21,10 @@ export interface CameraRights {
   noLink?: string;
   permission?: { basis: CameraPermission };
   /** The owner said no: a link, and never a picture or a player, until they say yes. */
-  ownerNo?: object;
+  ownerNo?: { how?: OwnerNoSource };
   hidden?: { reason: CameraHiddenReason };
+  /** Its site rules the picture out for machines (`robots.txt`), so we can only ever link to it. */
+  mayNotFetch?: boolean;
   /** A link whose camera staff found dark. We can't check a link's camera ourselves. */
   saidOff?: object;
 }
@@ -63,13 +65,13 @@ export function cameraStanding(camera: CameraRights): CameraStanding {
     camera.ownerNo === undefined &&
     camera.permission !== undefined &&
     camera.permission.basis !== 'link_only';
-  if (allowed && camera.kind !== 'link') return 'play';
+  if (allowed && camera.kind !== 'link' && camera.mayNotFetch !== true) return 'play';
   // With no page to open there is nothing to list, unless it's listed as off.
   return camera.saidOff !== undefined || cameraLink(camera) !== null ? 'link' : 'hidden';
 }
 
 /** The latest of these times that isn't ahead of `now`, or `null`. */
-function latestSeen(now: number, ...times: (number | undefined)[]): number | null {
+export function latestSeen(now: number, ...times: (number | undefined)[]): number | null {
   const told = times.filter((t): t is number => agoMs(t, now) !== null);
   return told.length === 0 ? null : Math.min(now, Math.max(...told));
 }

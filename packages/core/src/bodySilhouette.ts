@@ -71,13 +71,63 @@ type Geom =
  * a couple of hundred; a pond's 40 come back as 40.
  */
 export function silhouetteRings(geom: Geom): { rings: LngLat[][]; bbox: BBox } {
-  const bbox = polygonBBox(geom);
+  return ringsIn(ringsOf(geom), polygonBBox(geom));
+}
+
+const ringsOf = (geom: Geom): number[][][] =>
+  geom.type === 'Polygon' ? geom.coordinates : geom.coordinates.flat();
+
+/**
+ * The same of one part of a lake, its bay: what's round `view` of the outline, at the detail a picture
+ * of that part alone has. Cut from the whole lake's picture, a bay of a long lake would be three lines.
+ */
+export function silhouetteAround(geom: Geom, view: BBox): { rings: LngLat[][]; bbox: BBox } {
+  // Fitted in a square, a long thin part shows as much again on either side: the cut is past all of it.
+  const cos = Math.max(Math.cos((((view.minLat + view.maxLat) / 2) * Math.PI) / 180), 1e-6);
+  const reach = Math.max(view.maxLat - view.minLat, (view.maxLng - view.minLng) * cos);
+  const box = {
+    minLat: view.minLat - reach,
+    maxLat: view.maxLat + reach,
+    minLng: view.minLng - reach / cos,
+    maxLng: view.maxLng + reach / cos,
+  };
+  return ringsIn(
+    ringsOf(geom).map((ring) => clipRing(ring, box)),
+    view,
+  );
+}
+
+/** A ring cut to a box, a side at a time (Sutherland–Hodgman): where it leaves the box it goes along the edge. Closed. */
+function clipRing(ring: number[][], box: BBox): number[][] {
+  const sides: [axis: 0 | 1, at: number, keeps: 1 | -1][] = [
+    [0, box.minLng, 1],
+    [0, box.maxLng, -1],
+    [1, box.minLat, 1],
+    [1, box.maxLat, -1],
+  ];
+  const cut = sides.reduce<number[][]>((points, [axis, at, keeps]) => {
+    const inside = (p: number[]) => ((p[axis] as number) - at) * keeps >= 0;
+    const out: number[][] = [];
+    for (const [i, to] of points.entries()) {
+      const from = points[(i + points.length - 1) % points.length] as number[];
+      if (inside(from) !== inside(to)) {
+        const t = (at - (from[axis] as number)) / ((to[axis] as number) - (from[axis] as number));
+        const [a, b] = [from[1 - axis] as number, to[1 - axis] as number];
+        out.push(axis === 0 ? [at, a + t * (b - a)] : [a + t * (b - a), at]);
+      }
+      if (inside(to)) out.push(to);
+    }
+    return out;
+  }, ring);
+  return cut.length > 0 ? [...cut, cut[0] as number[]] : cut;
+}
+
+function ringsIn(source: number[][][], bbox: BBox): { rings: LngLat[][]; bbox: BBox } {
   const spanM = Math.max(
     haversineMeters({ lat: bbox.minLat, lng: bbox.minLng }, { lat: bbox.minLat, lng: bbox.maxLng }),
     haversineMeters({ lat: bbox.minLat, lng: bbox.minLng }, { lat: bbox.maxLat, lng: bbox.minLng }),
     1,
   );
-  const source: number[][][] = geom.type === 'Polygon' ? geom.coordinates : geom.coordinates.flat();
   // Converted once; a coarsening pass re-simplifies, it does not re-read the outline.
   const sourcePoints = source.map((ring) =>
     ring.map(([lng, lat]): LatLng => ({ lat: lat as number, lng: lng as number })),

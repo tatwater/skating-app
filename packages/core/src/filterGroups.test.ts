@@ -303,7 +303,7 @@ describe('the middle group’s line', () => {
       '10 cm, and just under 8 cm or more',
     );
     // 8.255 is past 8.2, and 8 isn't.
-    expect(line(8.2, 'metric', drilled(3.25), drilled(1))).toBe('just over 8 cm, and 3 cm');
+    expect(line(8.2, 'metric', drilled(3.25), drilled(1))).toBe('Just over 8 cm, and 3 cm');
     // 7 cm is 2.76 in, which is said as 3.
     const cm = (valueCm: number) => ({ valueCm, method: 'measured' as const });
     expect(line(inch(3), 'us', cm(10), cm(7))).toBe('4 in, and just under 3 in');
@@ -352,6 +352,9 @@ describe('the middle group’s line', () => {
       'near Apple Island',
     );
     expect(at({ point: { coord, radiusMeters: 50 } })).toBe('at one spot');
+    expect(at({ subAreaId: 'bay', point: { coord, radiusMeters: 50 } })).toBe(
+      'in Malletts Bay, at one spot',
+    );
     // The word before it is the part's own, whatever the landmark or their words go on to say.
     expect(at({ sector: 'middle', words: 'toward the north end' })).toBe(
       'in the middle: “toward the north end”',
@@ -373,9 +376,10 @@ describe('the middle group’s line', () => {
 
   it('never takes a guess or a secondhand figure for a measurement', () => {
     expect(lineAt3(drilled(4, { method: 'estimated' }), drilled(2, { method: 'told' }))).toBe(
-      '4 in (estimated), and 2 in (told by someone else)',
+      'About 4 in (estimated), and 2 in (told by someone else)',
     );
-    expect(lineAt3({ valueCm: inch(4) }, drilled(2))).toBe('4 in (estimated), and 2 in');
+    expect(lineAt3({ valueCm: inch(4) }, drilled(2))).toBe('About 4 in (estimated), and 2 in');
+    expect(lineAt3(drilled(2, { method: 'estimated' }))).toBe('About 2 in (estimated)');
   });
 
   it('says a range, an “at least”, pokes and a spot that didn’t hold for what they are', () => {

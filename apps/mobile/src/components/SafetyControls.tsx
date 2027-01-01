@@ -168,8 +168,9 @@ export function BlockButton({
       backgroundColor="surfaceMuted"
     >
       <Text color="foreground">
-        Block {displayName}? You won’t see each other’s profiles or comments. Their ice reports stay
-        on the map.
+        Block {displayName}? You won’t see each other’s profiles or comments, and you won’t be
+        notified of theirs. We don’t tell them, and only you’ll see “Blocked” on their reports.
+        Their ice reports stay on the map.
       </Text>
       {error ? <Text color="danger">{error}</Text> : null}
       <XStack gap="2">

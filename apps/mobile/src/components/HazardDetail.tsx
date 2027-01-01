@@ -16,6 +16,8 @@ import {
   formatSeason,
   freshnessLabel,
   type HazardVerdict,
+  hazardReportedBy,
+  hazardReporter,
   hazardTypeLabel,
   hazardWordsNow,
   healingBadge,
@@ -175,9 +177,10 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
 
   const passage = isPassageMarker(hazard.type);
   const archived = hazard.status !== 'active';
-  // No author on a signed-out read (B07-2): no reporter line, and never anyone's own.
+  // None where nobody is named to this reader (D730), and then it's never their own.
   const authorId = hazard.createdByUserId;
-  const reporter = authorId !== undefined ? reporters?.[authorId] : undefined;
+  const reporter = hazardReporter(authorId, me, reporters);
+  const reportedBy = hazardReportedBy(authorId, me, reporters);
   const isOwn = authorId !== undefined && me?._id === authorId;
 
   async function cast(verdict: HazardVerdict) {
@@ -279,6 +282,10 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
             by {reporter.displayName}
           </Text>
         </XStack>
+      ) : reportedBy !== undefined ? (
+        <Text color="foreground" fontSize={13}>
+          by {reportedBy}
+        </Text>
       ) : null}
 
       <Paragraph color="foregroundMuted" fontSize={13}>
@@ -474,7 +481,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         </Text>
       ) : null}
 
-      {/* Thumbs (D50): counts visible to all; rating enabled for a signed-in non-reporter. */}
+      {/* Thumbs (D50): how many found it helpful is for everyone; rating enabled for a signed-in non-reporter. */}
       <ThumbControl
         targetType="hazard"
         targetId={hazardId}

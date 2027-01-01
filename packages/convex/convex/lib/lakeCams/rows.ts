@@ -6,6 +6,7 @@
 import {
   type CameraFound,
   type CameraRights,
+  cameraHoldsLake,
   cameraStanding,
   isChecked,
   MAX_LAKE_CAMS,
@@ -13,7 +14,9 @@ import {
   nextVisitAt,
   pictureAge,
   SEARCH_WAIT_MS,
+  type Season,
   searchWaitMs,
+  seasonStartMs,
   sharedVisitKey,
   YOUTUBE_SEARCHES_A_DAY,
   YOUTUBE_SEARCHES_WITH_STAFF,
@@ -38,6 +41,7 @@ export function rightsOf(camera: Doc<'lakeCams'>): CameraRights & { onSince?: nu
     hidden,
     saidOff,
     onSince,
+    mayNotFetch: source.kind === 'still' && source.from === 'address' && source.robotsDisallowed,
   };
 }
 
@@ -88,6 +92,39 @@ export function camsOfBody(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) {
     .take(MAX_LAKE_CAMS);
 }
 
+/**
+ * The most cameras the rollover reads for one lake, each with its state: twice what staff may add, for a
+ * lake that took in another's. Past it the lake is kept, as one with too many put-ins to read is.
+ */
+export const HOLDING_CAMS_READ = 2 * MAX_LAKE_CAMS_PER_BODY;
+
+/**
+ * **The cameras that keep this lake active at the rollover into `season`** (D740): core's
+ * `cameraHoldsLake`, asked as of that 1 July when it's still ahead. A dry run and the console then
+ * answer as the July pass will, unless a camera changes first.
+ */
+export async function camsHoldingLake(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  season: Season,
+): Promise<{ holding: number; capped: boolean; keeps: boolean }> {
+  const at = Math.max(Date.now(), seasonStartMs(season));
+  const cams = await ctx.db
+    .query('lakeCams')
+    .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .take(HOLDING_CAMS_READ + 1);
+  const capped = cams.length > HOLDING_CAMS_READ;
+  const holds = await Promise.all(
+    cams.slice(0, HOLDING_CAMS_READ).map(async (camera) => {
+      const state = await stateOf(ctx, camera._id);
+      const { confirmedAt, changedAt, lastSeenAt } = state ?? {};
+      return cameraHoldsLake({ ...rightsOf(camera), confirmedAt, changedAt, lastSeenAt }, at);
+    }),
+  );
+  const holding = holds.filter(Boolean).length;
+  return { holding, capped, keeps: holding > 0 || capped };
+}
+
 /** Every camera there is: {@link camRoomRefusal} holds the table to the cap. */
 export function allCams(ctx: QueryCtx) {
   return ctx.db.query('lakeCams').take(MAX_LAKE_CAMS);
@@ -100,13 +137,21 @@ export async function camRoomRefusal(
   /** The camera being moved, which is in the table already. */
   moving?: Id<'lakeCams'>,
 ): Promise<string | null> {
-  if (moving === undefined && (await allCams(ctx)).length >= MAX_LAKE_CAMS) {
+  const inAll = moving === undefined ? (await allCams(ctx)).length : 0;
+  const here =
+    waterBodyId === undefined
+      ? 0
+      : (await camsOfBody(ctx, waterBodyId)).filter((c) => c._id !== moving).length;
+  return roomRefusal(inAll, here);
+}
+
+/** {@link camRoomRefusal} for a caller that has counted: every camera there is, and this lake's. */
+export function roomRefusal(inAll: number, onLake: number): string | null {
+  if (inAll >= MAX_LAKE_CAMS) {
     return `There are already ${MAX_LAKE_CAMS} cameras, which is the most we keep.`;
   }
-  if (waterBodyId === undefined) return null;
-  const here = (await camsOfBody(ctx, waterBodyId)).filter((c) => c._id !== moving);
-  return here.length >= MAX_LAKE_CAMS_PER_BODY
-    ? `This lake already has ${here.length} cameras, and the most is ${MAX_LAKE_CAMS_PER_BODY}.`
+  return onLake >= MAX_LAKE_CAMS_PER_BODY
+    ? `This lake already has ${onLake} cameras, and the most is ${MAX_LAKE_CAMS_PER_BODY}.`
     : null;
 }
 
@@ -140,16 +185,17 @@ export async function claimVisit(
   const together =
     shared === null
       ? [camera]
-      : (await allCams(ctx)).filter((c) => mayVisit(c) && sharedVisitKey(c.source) === shared);
+      : (await allCams(ctx)).filter((c) => sharedVisitKey(c.source) === shared);
   const rows = await Promise.all(
     together.map(async (c) => ({ c, checks: await checksOf(ctx, c._id) })),
   );
-  // The last visit to any of them was a visit to them all.
+  // The last visit to any of them was a visit to them all, even one that has come down since.
   const visits = rows.flatMap(({ checks }) => checks?.visitedAt ?? []);
   const last = visits.length > 0 ? Math.max(...visits) : undefined;
   const nextAt = nextVisitAt(last, camera, now);
   if (nextAt !== null) return { go: false, nextAt };
-  for (const { c, checks } of rows) {
+  const visited = rows.filter(({ c }) => mayVisit(c));
+  for (const { c, checks } of visited) {
     if (checks !== null) await ctx.db.patch(checks._id, { visitedAt: now });
     else {
       await ctx.db.insert('lakeCamChecks', {
@@ -161,7 +207,7 @@ export async function claimVisit(
       });
     }
   }
-  return { go: true, cameraIds: together.map((c) => c._id) };
+  return { go: true, cameraIds: visited.map(({ c }) => c._id) };
 }
 
 const DAY_MS = 86_400_000;
@@ -264,10 +310,12 @@ export async function keepPicture(
  * **Take a camera's picture and video down.** The file is deleted in this transaction; its address
  * then answers nothing, for anyone who has it. One that storage won't delete leaves every reader at
  * once all the same, and is owed (`filesOwed`) until the checker's retry. What YouTube told us goes
- * too. Keeps when it was last seen.
+ * too, and the map's word that it's on (`onSince`). Keeps when it was last seen.
  * Returns whether every file is gone.
  */
 export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): Promise<boolean> {
+  const camera = await ctx.db.get(cameraId);
+  if (camera?.onSince !== undefined) await ctx.db.patch(cameraId, { onSince: undefined });
   const state = await stateOf(ctx, cameraId);
   if (state === null) return true;
   const owed = await deleteFiles(ctx, [

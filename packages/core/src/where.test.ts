@@ -285,8 +285,61 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
         type: 'skim',
         where: { point: { coord: { lat: 44, lng: -73 }, radiusMeters: 50 } },
       }),
-    ).toBe('Skim ice, part of the lake');
+    ).toBe('Skim ice, at one spot');
     expect(describeSighting({ type: 'open' })).toBe('Open water');
+  });
+  it('says a spot was marked wherever nothing else does, so a mark in a bay isn’t the bay', () => {
+    const point = { coord: { lat: 44, lng: -73 }, radiusMeters: 75 };
+    const inBay: Where = { subAreaId: 'bay1', point };
+    expect(describeWhere(inBay, bays)).toBe('Malletts Bay, at one spot');
+    expect(describeWhere({ extent: 'patches', ...inBay }, bays)).toBe(
+      'patches Malletts Bay, at one spot',
+    );
+    expect(describeWhere({ ...inBay, words: 'by the barn' }, bays)).toBe(
+      'Malletts Bay, at one spot: “by the barn”',
+    );
+    expect(describeWhere({ point, words: 'by the barn' })).toBe('at one spot: “by the barn”');
+    // Its name is what it's called by.
+    expect(describeWhere({ ...inBay, point: { ...point, name: 'Coates Island' } }, bays)).toBe(
+      'Malletts Bay near Coates Island',
+    );
+    // By itself each place that says it has words of its own for it.
+    expect(describeWhere({ point })).toBe('');
+    expect(describeWhere(inBay)).toBe('');
+    expect(describeLocatedChip({ type: 'black_ice', where: { point } })).toBe(
+      'Black ice, at one spot',
+    );
+    expect(describeLocatedChip({ type: 'black_ice', where: inBay })).toBe('Black ice, at one spot');
+  });
+  it('doesn’t call it a spot once its author has made it bigger than one', () => {
+    const point = { coord: { lat: 44, lng: -73 }, radiusMeters: 400 };
+    expect(describeSighting({ type: 'open', where: { point } })).toBe('Open water, in one area');
+    expect(describeSighting({ type: 'open', where: { point } }, bays, null, 2)).toBe(
+      'Open water, in 2 areas',
+    );
+    expect(describeWhere({ subAreaId: 'bay1', point }, bays)).toBe('Malletts Bay, in one area');
+  });
+  it('never leaves a marked spot reading as all of the lake', () => {
+    fc.assert(
+      fc.property(
+        fc.record(
+          {
+            extent: fc.constantFrom(...WHERE_EXTENTS),
+            subAreaId: fc.constantFrom('bay1', 'gone'),
+            sector: fc.constantFrom(...SECTORS),
+            words: fc.constantFrom('by the barn'),
+          },
+          { requiredKeys: [] },
+        ),
+        fc.integer({ min: WHERE_POINT_RADIUS_MIN_M, max: WHERE_POINT_RADIUS_MAX_M }),
+        (rest, radiusMeters) => {
+          const where = { ...rest, point: { coord: { lat: 44, lng: -73 }, radiusMeters } } as Where;
+          expect(describeLocatedChip({ type: 'glass', where }, bays)).toMatch(
+            /at one spot|in one area/,
+          );
+        },
+      ),
+    );
   });
   it('all of a bay, or of somewhere in words, isn’t all of the lake', () => {
     expect(saysExtent({ extent: 'whole' }, 'whole')).toBe(true);

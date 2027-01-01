@@ -40,6 +40,7 @@ import {
   type HazardConsensus,
   type HazardPlace,
   type HazardShape,
+  hasLivingName,
   hazardPlace,
   heldByLake,
   initialLifecycleState,
@@ -562,8 +563,8 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   /**
    * The reporter's display name, for the drawer's "reported by <name>" line. Only the single-hazard
    * `get` resolves it (an extra profile read per hazard — not worth paying on the map's `listForBody`,
-   * which never shows a name), so it's absent on the list path and **withheld when the author is
-   * blocked** (a blocked author's name is suppressed the same way comments suppress it, D32). A block
+   * which never shows a name), so it's absent on the list path, and **withheld across a block and once the
+   * reporter's account is deleted**: the page says "a skater" for both (D32, D730). A block
    * never hides the hazard itself, though — a safety observation stays on the map regardless (D3).
    */
   reporterName?: string;
@@ -1156,6 +1157,29 @@ const placeOfPin = (
   );
 
 /**
+ * What a hazard's own page calls each person behind it, for a signed-in reader: `undefined` across a block
+ * either way (D32), and for an account that's gone or going, so that nothing tells one from the other
+ * (D730): somebody leaving reads it of their own as well. Staff are told whoever they've blocked: they may
+ * have to decide about it (D37). Nobody is read twice.
+ */
+async function reporterNamesFor(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'> | null,
+): Promise<(id: Id<'profiles'>) => Promise<string | undefined>> {
+  const staff = hasCapability(viewer, 'content.read');
+  const blocked = staff ? new Set<string>() : await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
+  const names = new Map<Id<'profiles'>, string | undefined>();
+  return async (id) => {
+    if (!names.has(id)) {
+      const person = blocked.has(id) ? null : await ctx.db.get(id);
+      const told = person !== null && (staff || hasLivingName(person));
+      names.set(id, told ? person.displayName : undefined);
+    }
+    return names.get(id);
+  };
+}
+
+/**
  * A single hazard for its detail drawer. `null` when missing or moderator-hidden.
  *
  * **Resolved through the merge chain** (D80): a permalink to a pin that has since been folded into
@@ -1215,19 +1239,16 @@ export const get = query({
     const landmarks = await liveLandmarksForBody(ctx, hazard.waterBodyId);
     Object.assign(view, placeOfPin(hazard, landmarks));
 
-    // Resolve "reported by <name>", withheld when the viewer and the author have blocked each other
-    // (D32), and the id with it: the drawer just omits the line then, as a blocked comment's author is.
-    // The hazard stays fully visible either way; a block never pulls a safety observation off the map.
+    // Resolve "reported by <name>". Without it, and the id with it, the page says "by a skater": signed out,
+    // across a block either way (D32), and for an account that's gone or going. One answer for all of them
+    // (D730). The hazard stays fully visible; a block never pulls a safety observation off the map.
     if (await signedOut(ctx)) return unnamed(view);
     const viewer = await getCurrentProfile(ctx);
-    // Staff are told whose it is whoever they've blocked: they may have to decide about it (D37).
-    if (!hasCapability(viewer, 'content.read')) {
-      const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
-      if (blocked.has(hazard.createdByUserId)) return unnamed(view);
-    }
-    const author = await ctx.db.get(hazard.createdByUserId);
-    if (author) view.reporterName = author.displayName;
-    return view;
+    const nameOf = await reporterNamesFor(ctx, viewer);
+    const reporterName = await nameOf(hazard.createdByUserId);
+    if (reporterName !== undefined) return { ...view, reporterName };
+    // Somebody leaving is named nowhere, and is still told that it's theirs.
+    return hazard.createdByUserId === viewer?._id ? view : unnamed(view);
   },
 });
 
@@ -1451,20 +1472,22 @@ const NOTHING_AROUND: AroundReport = { also: [], thinIceMarked: false, markedToo
 
 /**
  * What each person is called where a report's page names whose hazard it is, for this reader: `null` across a
- * block either way (D32), and for an account that's gone or going. Nobody is read twice.
+ * block either way (D32), except to staff, as the hazard's own page has it (D37); and for an account that's
+ * gone or going. Nobody is read twice.
  */
 export async function hazardReporterNames(
   ctx: QueryCtx,
-  viewerId: Id<'profiles'> | undefined,
+  viewer: Doc<'profiles'> | null,
 ): Promise<(id: Id<'profiles'>) => Promise<string | null>> {
-  const blocked = await loadBlockedAuthorIds(ctx, viewerId ?? '');
+  const blocked = hasCapability(viewer, 'content.read')
+    ? new Set<string>()
+    : await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
   const names = new Map<Id<'profiles'>, string | null>();
   return async (id) => {
     let name = names.get(id);
     if (name === undefined) {
       const person = blocked.has(id) ? null : await ctx.db.get(id);
-      const left = person?.status === 'deleted' || person?.deletionRequestedAt !== undefined;
-      name = person === null || left ? null : person.displayName;
+      name = person === null || !hasLivingName(person) ? null : person.displayName;
       names.set(id, name);
     }
     return name;
@@ -1476,10 +1499,10 @@ async function markedTooOf(
   ctx: QueryCtx,
   hazards: readonly Doc<'hazards'>[],
   authorId: Id<'profiles'>,
-  viewerId: Id<'profiles'> | undefined,
+  viewer: Doc<'profiles'> | null,
   budget: MarksBudget,
 ): Promise<MarkedToo[]> {
-  const nameOf = await hazardReporterNames(ctx, viewerId);
+  const nameOf = await hazardReporterNames(ctx, viewer);
   const out: MarkedToo[] = [];
   for (const live of hazards) {
     // Names are the one thing here a reader can do without: the hazard is listed all the same.
@@ -1493,7 +1516,7 @@ async function markedTooOf(
     if (people.size === 0) continue;
     const row: MarkedToo = { hazardId: live._id, names: [], others: 0 };
     for (const id of people) {
-      if (id === viewerId) row.you = true;
+      if (id === viewer?._id) row.you = true;
       else {
         const name = await nameOf(id);
         if (name === null) row.others++;
@@ -1520,7 +1543,7 @@ export const aroundReport = query({
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return NOTHING_AROUND;
     const now = Date.now();
-    const viewerId = (await getCurrentProfile(ctx))?._id;
+    const viewer = await getCurrentProfile(ctx);
     const lake = await resolveSurvivor(ctx, report.waterBodyId);
     const cache = oneReportCache(AROUND_BYTES);
     cache.lakes.set(report.waterBodyId, lake);
@@ -1528,14 +1551,14 @@ export const aroundReport = query({
     const also = await reportHazards(
       ctx,
       marks.also.map(({ pin }) => pin),
-      viewerId,
+      viewer?._id,
     );
     const listed = new Map([...marks.filed, ...marks.also].map(({ live }) => [live._id, live]));
     const markedToo = await markedTooOf(
       ctx,
       [...listed.values()],
       report.authorId,
-      viewerId,
+      viewer,
       cache.budget,
     );
     const onLake =
@@ -1627,24 +1650,18 @@ export const listClusterMembers = query({
     if (!consensus || consensus.memberIds.length <= 1) return [];
 
     const byId = new Map(scope.map((h) => [h._id as string, h]));
-    // A blocked author's *name* is withheld exactly as `get` withholds it (D32) — the sighting itself
+    // A name is withheld exactly where `get` withholds it (D32, D730) — the sighting itself
     // always stays, because a block never pulls safety content off the map (D3).
     // And for a signed-out caller, every name (B07-2): the sightings stay, unnamed.
-    const anonymous = await signedOut(ctx);
-    const viewer = await getCurrentProfile(ctx);
-    const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
-    const names = new Map<string, string | undefined>();
+    const nameOf = (await signedOut(ctx))
+      ? async () => undefined
+      : await reporterNamesFor(ctx, await getCurrentProfile(ctx));
 
     const members = [];
     for (const id of consensus.memberIds) {
       const member = byId.get(id);
       if (!member) continue;
-      const authorId = member.createdByUserId;
-      if (!names.has(authorId)) {
-        const author = anonymous || blocked.has(authorId) ? null : await ctx.db.get(authorId);
-        names.set(authorId, author?.displayName);
-      }
-      const reporterName = names.get(authorId);
+      const reporterName = await nameOf(member.createdByUserId);
       members.push({
         hazardId: member._id,
         type: member.type,

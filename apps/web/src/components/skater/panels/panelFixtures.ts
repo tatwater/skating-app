@@ -108,7 +108,7 @@ export const REPORT_PAT: ReportPanelData = {
   ],
   surfaceTags: [wordChip({ type: 'smooth' }), wordChip({ type: 'snow_covered' })],
   thickness: ['5″ (measured), near the beach', '4″ (measured), near the islands'],
-  thicknessTested: '2 readings, near the beach and near the islands',
+  thicknessTested: '2 measurements',
   thinIceContext: null,
   snow: 'A skim, under ½″, past the islands',
   conditions: [
@@ -159,7 +159,7 @@ export const REPORT_THIN: ReportPanelData = {
     '1.75″ (measured), south end',
     'Didn’t hold Ana on Jan 15, north end',
   ],
-  thicknessTested: '3 readings, 3 places',
+  thicknessTested: '2 measurements, 1 spot',
   thinIceContext: 'Stayed near shore · with others · had ice claws, throw rope',
   snow: null,
   siblings: [],
