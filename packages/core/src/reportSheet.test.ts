@@ -1249,7 +1249,7 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
       'shell_ice' as const,
     ],
     surfaceTags: ['glass' as const],
-    skateQuality: 'good' as const,
+    skateQuality: 'poor' as const,
     suitability: 'experienced_only' as const,
     iceThickness: {
       readings: [{ method: 'poke' as const, pokeCount: 3 }, thicknessBandReading('4_6')],
@@ -1326,7 +1326,7 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
         { type: 'shell_ice' },
       ],
       surfaceTags: [{ type: 'glass' }],
-      skateQuality: 'good',
+      skateQuality: 'poor',
       // Nor the audience it was kept with from before a look had only *Don't go* (`shownAudience`).
       iceThickness: { readings: stored.iceThickness.readings, scope: 'at_spot' },
       snow: stored.snow,

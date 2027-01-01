@@ -30,26 +30,28 @@ import { answersNeeded, gapsFor, lakeIsTracks } from './sheetModel';
  * that fades under an arrow, and *All lakes*.
  */
 
+/**
+ * The kit's focus ring turned inward: what fills the bar's whole height has no room for one outside it, and
+ * the row that scrolls cuts off all but a line.
+ */
+export const FOCUS_INSIDE =
+  'focus-visible:shadow-[inset_0_0_0_3px_var(--bg),inset_0_0_0_4px_var(--fg)]';
+
 /** From this many lakes there's a list of them all: two are both in sight, or a swipe apart. */
 export const LAKES_LISTED_FROM = 3;
 
-/** The words at the head of the sheet's top: how many reports, once there's more than one. */
-export function topWords({
-  phone,
-  editing,
-  at,
-  of,
-}: {
-  phone: boolean;
-  editing: boolean;
-  at: number;
-  of: number;
-}): string {
+/** The words at the head of a phone's sheet, and of one report's: how many there are, once it's more than one. */
+export function topWords({ editing, of }: { editing: boolean; of: number }): string {
   if (of < 2) return editing ? 'Editing a post' : 'New report';
   // A phone says which one is open in the strip under the tabs.
-  if (phone) return editing ? `Editing ${of} reports` : `${of} reports`;
-  return editing ? `Editing ${at} of ${of}` : `Report ${at} of ${of}`;
+  return editing ? `Editing ${of} reports` : `${of} reports`;
 }
+
+/** Which of them is open, at the head of a desk's: two short lines, so the tabs have the width. */
+export const openOf = (editing: boolean, at: number, of: number): [string, string] => [
+  editing ? 'Editing' : 'Report',
+  `${at} of ${of}`,
+];
 
 interface LakesProps {
   phone: boolean;
@@ -293,7 +295,10 @@ function ReportTab({
           e.preventDefault();
           onRemove();
         }}
-        className="flex h-full min-w-0 items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap in-data-phone:px-(--space-4)"
+        className={cn(
+          'flex h-full min-w-0 items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap in-data-phone:px-(--space-4)',
+          FOCUS_INSIDE,
+        )}
       >
         {n !== null ? <LakeNumber n={n} /> : null}
         <span
@@ -386,21 +391,57 @@ function AnswersNeeded({ count, refused }: { count: number; refused: boolean }) 
   );
 }
 
-/** How many reports a post has of those it can, in two short lines (`limitNote`). */
-export function LimitNote({
-  note: [count, of],
+/** Two short lines in the bar, one over the other: which report is open, or how many of those a post holds. */
+export function TwoLines({
+  slot,
+  lines: [first, second],
+  className,
 }: {
-  note: NonNullable<ReturnType<typeof limitNote>>;
+  slot: string;
+  lines: readonly [string, string];
+  className?: string;
 }) {
   return (
     <span
-      data-slot="limit-note"
-      className="flex flex-col gap-(--space-1) text-left text-assist leading-none font-regular tracking-normal whitespace-nowrap text-fg2 normal-case"
+      data-slot={slot}
+      className={cn(
+        'flex flex-col gap-(--space-1) text-left text-assist leading-none font-regular tracking-normal whitespace-nowrap text-fg2 normal-case',
+        className,
+      )}
     >
-      <span className="font-semibold text-fg1">{count}</span> <span>{of}</span>
+      <span className="font-semibold text-fg1">{first}</span> <span>{second}</span>
     </span>
   );
 }
+
+/** How many reports a post has of those it can (`limitNote`). */
+export const LimitNote = ({ note }: { note: NonNullable<ReturnType<typeof limitNote>> }) => (
+  <TwoLines slot="limit-note" lines={note} />
+);
+
+/**
+ * The list opens with the open lake in view, in its middle where there's more above and below. The menu has
+ * its height once it's been placed, so this waits for it to have more than it shows, and does it the once:
+ * after that the list is theirs to scroll.
+ */
+function opensInView(row: HTMLElement | null) {
+  const list = row?.closest<HTMLElement>('[data-slot="dropdown-menu-content"]');
+  if (row == null || list == null) return;
+  const placed = new ResizeObserver(() => {
+    if (list.scrollHeight <= list.clientHeight) return;
+    placed.disconnect();
+    const [box, at] = [list.getBoundingClientRect(), row.getBoundingClientRect()];
+    list.scrollTop += at.top + at.height / 2 - (box.top + box.height / 2);
+    // Opened by a key, the menu is on its first row: the next key goes on from the open lake.
+    if (list.querySelector('[role="menuitem"]:focus')) row.focus({ preventScroll: true });
+  });
+  placed.observe(list);
+  return () => placed.disconnect();
+}
+
+/** What *All lakes* says where there's no time yet: the day all the same, when they've given one. */
+const noTimeYet = ({ sheet: { endDayMs } }: SheetReport, now: number): string =>
+  endDayMs === undefined ? 'No time yet' : `${cornerDay(endDayMs, now)} · no time yet`;
 
 /**
  * *All lakes*: every lake in the post, in the tabs' order, with when it's about and what it still needs.
@@ -431,7 +472,8 @@ export function AllLakes({
         inert={inert}
         {...(phone ? { 'aria-label': `${limit?.join(' ') ?? words}, all lakes` } : {})}
         className={cn(
-          'flex shrink-0 cursor-pointer items-center gap-(--space-2) border-0 border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head whitespace-nowrap text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:text-fg',
+          'flex shrink-0 cursor-pointer items-center gap-(--space-2) border-0 border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head whitespace-nowrap text-fg2 uppercase outline-none hover:text-fg data-popup-open:text-fg',
+          FOCUS_INSIDE,
           phone
             ? cn(
                 '-ml-(--space-4) h-full px-(--space-4) font-medium',
@@ -472,6 +514,7 @@ export function AllLakes({
               data-attr="sheet-all-lakes-one"
               label={name}
               aria-current={report.id === activeId ? 'true' : undefined}
+              ref={report.id === activeId ? opensInView : undefined}
               icon={<LakeNumber n={i + 1} />}
               className="h-auto min-h-td py-(--space-2) in-data-phone:min-h-11 pointer-coarse:min-h-11"
               onClick={() => onSelect(report.id)}
@@ -487,7 +530,7 @@ export function AllLakes({
                     {name}
                   </span>
                   <span className="font-(family-name:--family-mono) text-mono-sm leading-snug font-regular text-fg2">
-                    {said === null ? 'No time yet' : `${said.day} · ${said.hours}`}
+                    {said !== null ? `${said.day} · ${said.hours}` : noTimeYet(report, now)}
                   </span>
                 </span>
                 {short > 0 ? (

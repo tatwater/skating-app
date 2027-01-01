@@ -33,6 +33,7 @@ vi.mock('@/lib/analytics', async (load) => ({
 }));
 
 import { lakeMapSpec, PANEL_LOADING_SPEC } from '../map/mapSpec';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { HazardPanel, VERDICT_EVENT } from './HazardPanel';
 import { HazardPanelView, healedConfirmLabel, VERDICTS } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
@@ -452,6 +453,26 @@ describe('HazardPanel', () => {
         verdict: 'healing',
       }),
     );
+  });
+
+  it('closed and opened again with an answer on its way, doesn’t take another', async () => {
+    seed();
+    let land = () => {};
+    const landed = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    fakes.mutations.set(
+      'hazardConfirmations:confirm',
+      vi.fn(() => landed),
+    );
+    const first = renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: /Healing — still unsafe/ }));
+    first.unmount();
+    renderPanel();
+    const answer = await screen.findByRole('button', { name: /Healing — still unsafe/ });
+    expect(answer).toBeDisabled();
+    land();
+    await waitFor(() => expect(answer).toBeEnabled());
   });
 
   it('asks twice before Fully healed, in ice; Esc disarms without closing the card', async () => {
@@ -916,6 +937,18 @@ describe('HazardPanelView', () => {
       </InsetCard>
     </PanelColumn>
   );
+
+  it('with no signal, says what the answer is waiting on', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const view = (confirming: boolean) =>
+      inCard(<HazardPanelView data={HAZARD_THIN} onVerdict={vi.fn()} confirming={confirming} />);
+    const { rerender } = render(view(false));
+    await screen.findByRole('group');
+    expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+    rerender(view(true));
+    expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    online.mockRestore();
+  });
 
   it('draws board 2.3’s notes and asks about a crossing differently', async () => {
     render(

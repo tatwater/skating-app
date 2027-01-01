@@ -24,7 +24,6 @@ import {
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
-  SKATE_QUALITIES,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
   SNOW_COVERAGE_LABELS,
@@ -42,11 +41,14 @@ import {
   SURFACE_TAGS,
   type SurfaceTag,
   sectionSummary,
+  seenQuestion,
   selectedChips,
   selectedValues,
   setAsideWords,
-  sheetAudienceTakenOff,
+  sheetQualityChoices,
+  sheetQualityReason,
   sheetReducer,
+  sheetTakenOffByVantage,
   sightingAllowedFrom,
   sightingPinHints,
   updateReport,
@@ -136,6 +138,7 @@ export function ReportSections({
 function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
   const reason = audienceReason(sheet, useUnits());
+  const qualityReason = sheetQualityReason(sheet);
   return (
     <SheetSection
       label="How was it?"
@@ -153,11 +156,12 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
       <ChipRow<'quality', SkateQuality>
         sheet={sheet}
         field="quality"
-        options={SKATE_QUALITIES}
+        options={sheetQualityChoices(sheet)}
         label={(q) => SKATE_QUALITY_LABELS[q]}
         onSelect={(q) => dispatch({ type: 'select', field: 'quality', key: q, value: q })}
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
       />
+      {qualityReason !== null ? <SheetHint>{qualityReason}</SheetHint> : null}
       <SubLabel>Who is it for?</SubLabel>
       <XStack gap={6} flexWrap="wrap">
         {audienceOptions(sheet).map((option) => (
@@ -203,7 +207,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
-  const takenOff = sheetAudienceTakenOff(sheet);
+  const takenOff = sheetTakenOffByVantage(sheet);
   return (
     <SheetSection
       label="How did you see it?"
@@ -236,9 +240,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
       {unsaid ? <SheetHint>{SIGHTING_NEEDS_VANTAGE_WORDS}</SheetHint> : null}
       {from !== undefined || unsaid ? (
         <>
-          <SubLabel>
-            {from === 'on_ice' ? 'What did you see but not skate?' : 'What did you see?'}
-          </SubLabel>
+          <SubLabel>{seenQuestion(from)}</SubLabel>
           {from === 'on_ice' ? (
             <SheetHint>
               Open water down the lake, ice you didn’t reach — each with where it was.

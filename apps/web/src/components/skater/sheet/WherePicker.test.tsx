@@ -278,8 +278,16 @@ describe('a lake too long for its parts to be a place', () => {
       'Savage Island',
       'Providence Island',
     ]);
+    // Over both lists, for as long as each has more in it than the bay's own.
+    const said = () => screen.queryAllByText('Starts with the ones nearest Inland Sea');
+    expect(said()).toHaveLength(2);
     // It's where to look first, and not an answer to the question.
     expect(whereNow()).toBeNull();
+    press('Inland Sea');
+    expect(said()).toHaveLength(1);
+    press('Inland Sea');
+    find('point');
+    expect(said()).toHaveLength(0);
     unmount();
     // So a landmark in it, pressed for open water, is asked about as itself and not as a piece of the bay.
     render(<Harness lake={lake()} marksWater />);

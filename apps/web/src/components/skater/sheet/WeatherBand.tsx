@@ -25,13 +25,16 @@ import { WeatherCorrection } from './WeatherCorrection';
 
 /** What a card's widest words take up, "10 PM" or "NW 14": an hour narrower than it has no card under it. */
 const CARD_MIN_PX = 36;
+/** One of a row that has left the hours behind (`w-14`). */
+const ROW_CARD_PX = 56;
 
 /**
  * The weather band under the timeline (A10-6, founder call 2026-09-23): one card per archived hour
  * the skate touched, in the drawer's own hourly lockup — symbol, temperature, amount, wind — placed
  * under the ruler at the hour it belongs to, and a line for what the weather did over the skate. Where
- * the ruler's hours are narrower than a card can be read in (a skate of most of a day), the cards are a
- * row to scroll instead, as they are on a tablet: under the ruler they'd be over one another.
+ * the ruler's hours are narrower than a card can be read in (a long day, or one that starts at midnight),
+ * the cards are a row instead, since each under its hour they'd be over one another: together as near
+ * those hours as they fit, or a row to scroll where there are more of them than that.
  * *Correct it* opens the same correction the phone has; a correction stores as the author's own
  * reading (`source: 'user'`).
  *
@@ -123,15 +126,30 @@ function WeatherCards({
   const units = useUnits();
   const cards = useRef<HTMLUListElement>(null);
   const width = useRulerWidth(cards);
-  const [first] = cells;
+  const first = cells[0];
+  const last = cells.at(-1);
   const underTheRuler =
     first === undefined ||
     (fractionOf(first.startMs + HOUR) - fractionOf(first.startMs)) * width >= CARD_MIN_PX;
+  const room = width - cells.length * ROW_CARD_PX;
+  /** Where the row starts, with its middle under the middle of its hours; `null` where it has to scroll. */
+  const start =
+    underTheRuler || last === undefined || room < 0
+      ? null
+      : Math.min(
+          room,
+          Math.max(
+            0,
+            ((fractionOf(first.startMs) + fractionOf(last.startMs + HOUR)) / 2) * width -
+              (cells.length * ROW_CARD_PX) / 2,
+          ),
+        );
   // A tablet's ruler is too short to stand the cards under their hours: there they're a row.
   return (
     <ul
       ref={cards}
       data-slot="weather-cards"
+      style={start !== null ? { paddingLeft: start } : undefined}
       className={cn(
         'relative mx-9 h-[92px] list-none p-0',
         underTheRuler ? 'max-lg:mx-4 max-lg:flex max-lg:overflow-x-auto' : 'flex overflow-x-auto',
@@ -147,9 +165,9 @@ function WeatherCards({
               'flex h-[84px] flex-col items-center justify-center gap-0.5 whitespace-nowrap border-border border-y border-l last:border-r',
               underTheRuler
                 ? 'absolute top-1 max-lg:static max-lg:mt-1 max-lg:min-w-14 max-lg:flex-1 max-lg:px-1'
-                : 'mt-1 min-w-14 flex-1 px-1',
+                : cn('mt-1 px-1', start === null ? 'min-w-14 flex-1' : 'w-14 shrink-0'),
             )}
-            style={{ left: `${left}%`, width: `${right - left}%` }}
+            style={underTheRuler ? { left: `${left}%`, width: `${right - left}%` } : undefined}
             aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperature}${TEMPERATURE_UNIT[units]}${
               cell.wind !== undefined
                 ? `, wind ${cell.windFrom ?? ''} ${cell.wind} ${WIND_UNIT[units]}`

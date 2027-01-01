@@ -21,6 +21,7 @@ import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
+import { StillWaiting } from '../StillWaiting';
 import {
   type FlagReason,
   type FlagTarget,
@@ -48,9 +49,11 @@ export interface FlagDialogViewProps {
   unsent?: UnsentFlag;
   /** What this reader has sent about it already: `undefined` while that's being read. */
   sent?: readonly SentFlag[] | undefined;
-  /** What was sent couldn't be read: the form, with nothing said of what was sent or wasn't. */
+  /** What was sent couldn't be read: the form, and a word that there may be something. */
   unread?: boolean;
   onTakeBack?: (flagId: string) => Promise<void>;
+  /** One that's on its way back already, from when the box was open before. */
+  takingBack?: string | null;
   /** It opened, or has closed and gone: what was sent is only asked for in between. */
   onShown?: (shown: boolean) => void;
   /** The instant its ages are read against: when it opened, but for a story. */
@@ -61,6 +64,9 @@ const NONE_SENT: readonly SentFlag[] = [];
 
 /** How long the form waits to hear what was sent before. With no signal that never comes. */
 const WAIT_FOR_SENT_MS = 1_500;
+/** Said over the form, which with nothing over it would say that they've sent nothing. */
+export const CANT_TELL =
+  'We can’t check right now whether you’ve flagged this already. You can still send it.';
 
 /**
  * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
@@ -80,6 +86,7 @@ export function FlagDialogView({
   unsent,
   unread = false,
   onTakeBack,
+  takingBack = null,
   onShown,
   now: pinned,
   ...given
@@ -91,7 +98,9 @@ export function FlagDialogView({
   const { reason, note } = flag;
   const [state, setState] = useState<'idle' | 'sent' | 'added' | 'failed'>('idle');
   const [face, setFace] = useState<'mine' | 'form' | null>(null);
+  const [waited, setWaited] = useState(false);
   const [taking, setTaking] = useState<SentFlag | null>(null);
+  const takingId = taking?.flagId ?? takingBack;
   const [takenBack, setTakenBack] = useState<readonly string[]>([]);
   /** The last of them, said until something else is done. */
   const [gone, setGone] = useState<SentFlag | null>(null);
@@ -107,11 +116,19 @@ export function FlagDialogView({
   if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
   if (face !== 'form' && unread) setFace('form');
   // Out on the ice with no signal, a flag can still be written. What was sent is said over the form, if it comes.
+  const reading = sent === undefined && !unread;
   useEffect(() => {
-    if (!open || face !== null) return;
-    const timer = setTimeout(() => setFace((is) => is ?? 'form'), WAIT_FOR_SENT_MS);
-    return () => clearTimeout(timer);
-  }, [open, face]);
+    if (!open || !reading) return;
+    const timer = setTimeout(() => {
+      setWaited(true);
+      setFace((is) => is ?? 'form');
+    }, WAIT_FOR_SENT_MS);
+    return () => {
+      clearTimeout(timer);
+      setWaited(false);
+    };
+  }, [open, reading]);
+  const cantTell = unread || (reading && waited);
   const done = state === 'sent' || state === 'added';
   const mine = face === 'mine' && !done;
   // A row goes when the server says it's taken it back, whichever of its answer and its list comes first.
@@ -236,7 +253,7 @@ export function FlagDialogView({
             <SentFlags
               target={target}
               flags={shown}
-              taking={taking?.flagId ?? null}
+              taking={takingId}
               gone={gone}
               now={now}
               onTakeBack={(it) => void takeBack(it)}
@@ -258,6 +275,11 @@ export function FlagDialogView({
                   </Button>
                 </p>
               )}
+              <div role="status" className="contents">
+                {cantTell && !flag.sending && (
+                  <p className="m-0 text-assist leading-snug text-fg2">{CANT_TELL}</p>
+                )}
+              </div>
               <RadioGroup
                 aria-label="Reason"
                 value={reason}
@@ -320,6 +342,11 @@ export function FlagDialogView({
             </>
           )}
         </DialogBody>
+        {/* By the button it's about: on a small phone the body scrolls, and its foot is out of sight. */}
+        <StillWaiting
+          waiting={flag.sending || takingId !== null}
+          className="shrink-0 px-gutter pt-(--space-2) pb-(--space-3) max-md:px-(--space-5)"
+        />
         <DialogFooter>
           {done ? (
             <DialogClose render={<Button />}>Close</DialogClose>
@@ -328,7 +355,7 @@ export function FlagDialogView({
               <DialogClose render={<Button />}>Close</DialogClose>
               <Button
                 data-attr="flag-more"
-                disabled={taking !== null}
+                disabled={takingId !== null}
                 onClick={() => turnTo('form')}
               >
                 {shown.length > 0 ? 'Say more' : 'Flag it again'}
@@ -336,7 +363,8 @@ export function FlagDialogView({
             </>
           ) : (
             <>
-              <DialogClose render={<Button />}>Cancel</DialogClose>
+              {/* What's on its way can't be called back: the box closes, and it still goes. */}
+              <DialogClose render={<Button />}>{flag.sending ? 'Close' : 'Cancel'}</DialogClose>
               <Button
                 variant="primary"
                 data-attr="flag-send"

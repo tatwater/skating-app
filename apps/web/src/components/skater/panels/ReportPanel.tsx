@@ -24,6 +24,8 @@ import {
   seasonOf,
   seenOffIce,
   shownAudience,
+  shownQuality,
+  shownThinIceContext,
   sightingsTakenBack,
   thicknessCountLine,
   thicknessReadingLine,
@@ -134,15 +136,18 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const aroundRead = useSpareRead(api.hazards.aroundReport, useSignedInArgs({ reportId }));
   const around = answerOf(aroundRead);
   const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
-  const lots = useQuery(
+  // Which lot, in words. Where that can't be read, they parked at one of the lake's.
+  const lotsRead = useSpareRead(
     api.accessPoints.accessForBody,
     lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
+  const lots = answerOf(lotsRead);
   // For the lot alone: each hazard comes with its place already said.
-  const landmarks = useQuery(
+  const landmarksRead = useSpareRead(
     api.landmarks.listForBody,
     lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
+  const landmarks = answerOf(landmarksRead);
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
   const units = useUnits();
@@ -363,6 +368,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Skated in several, it's about no one of them, and its links open the whole lake.
   const reportBay = (report.subAreaIds?.length ?? 0) > 1 ? undefined : report.subAreaId;
   const audience = shownAudience(report);
+  const quality = shownQuality(report);
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -399,7 +405,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       accidentLabel: report.accident !== undefined ? ACCIDENT_MARK : null,
       suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
       isDontGo: audience === 'dont_go',
-      qualityLabel: report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
+      qualityLabel: quality ? SKATE_QUALITY_LABELS[quality] : null,
       vantageLabel:
         report.observedFrom && report.observedFrom !== 'on_ice'
           ? OBSERVED_FROM_LABELS[report.observedFrom]
@@ -460,9 +466,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       )
       .filter((line): line is string => !!line),
     thicknessTested: thicknessCountLine(report.iceThickness, report.bayNames),
-    thinIceContext: thinIceContextLine(report.thinIceContext, {
-      gearSaid: report.accident !== undefined,
-    }),
+    thinIceContext: thinIceContextLine(
+      shownThinIceContext(report.thinIceContext, report.observedFrom),
+      {
+        gearSaid: report.accident !== undefined,
+      },
+    ),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions, units) : [],
     conditionsSource: conditionsSourceLine(report.conditions?.source),
@@ -475,11 +484,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             access.parkedAt?.name !== null
               ? parkedLine(access)
               : // Said once it's known where that is, so the words don't change as they're read.
-                lots === undefined || landmarks === undefined || body === undefined
+                lotsRead === undefined || landmarksRead === undefined || body === undefined
                 ? null
                 : parkedLine(
                     access,
-                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame }),
+                    lotSpot(access.parkedAt.id, lots?.parking ?? [], {
+                      landmarks: landmarks ?? [],
+                      frame,
+                    }),
                   ),
           hidden: hiddenAccessLine(access, isOwn),
         }

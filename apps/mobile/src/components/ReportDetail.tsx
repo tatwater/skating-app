@@ -23,6 +23,8 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   shownAudience,
+  shownQuality,
+  shownThinIceContext,
   thicknessCountLine,
   thicknessReadingLine,
   thinIceContextLine,
@@ -220,10 +222,14 @@ export function ReportDetail({
   // This report's own only: a Post over several lakes warns on the one that was thin.
   const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
   const audience = shownAudience(report);
+  const quality = shownQuality(report);
   const testedLine = thicknessCountLine(report.iceThickness, report.bayNames);
-  const contextLine = thinIceContextLine(thinIceContextOf(report), {
-    gearSaid: report.accident !== undefined,
-  });
+  const contextLine = thinIceContextLine(
+    shownThinIceContext(thinIceContextOf(report), report.observedFrom),
+    {
+      gearSaid: report.accident !== undefined,
+    },
+  );
   const snow = report.snow ? describeSnow(report.snow, units) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
   const sightingLines = describeSightings(report, report.bayNames);
@@ -307,7 +313,7 @@ export function ReportDetail({
           skated, each where it was (D210). */}
       {accident ||
       audience ||
-      report.skateQuality ||
+      quality ||
       (report.observedFrom && report.observedFrom !== 'on_ice') ||
       sightingLines.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
@@ -318,9 +324,7 @@ export function ReportDetail({
               {SUITABILITY_LABELS[audience]}
             </Badge>
           ) : null}
-          {report.skateQuality ? (
-            <Badge tone="solid">{SKATE_QUALITY_LABELS[report.skateQuality]}</Badge>
-          ) : null}
+          {quality ? <Badge tone="solid">{SKATE_QUALITY_LABELS[quality]}</Badge> : null}
           {report.observedFrom && report.observedFrom !== 'on_ice' ? (
             <Badge>{OBSERVED_FROM_LABELS[report.observedFrom]}</Badge>
           ) : null}

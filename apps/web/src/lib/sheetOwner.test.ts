@@ -29,9 +29,18 @@ const here = vi.hoisted(() => ({
   tellTabsSigningOut: vi.fn(),
   tellTabsStillHere: vi.fn(),
   bootAsSignedOut: vi.fn(),
+  sayStillSignedIn: vi.fn(),
 }));
 vi.mock('./signedOutHere', () => here);
 vi.mock('./boot', () => here);
+
+const afresh = vi.hoisted(() => ({
+  startSigningOut: vi.fn(),
+  startAfresh: vi.fn(),
+  notSignedOut: vi.fn(),
+  noWayToSignOut: vi.fn(() => false),
+}));
+vi.mock('./startAfresh', () => afresh);
 
 beforeEach(() => {
   Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'user_a', sessionId: 'sess_a' });
@@ -162,6 +171,48 @@ describe('useSignOut', () => {
     auth.signOut.mockRejectedValueOnce(new Error('offline'));
     await expect(result.current()).rejects.toThrow('offline');
     expect(told).toEqual(['boot signed out', 'leaving sess_a', 'still here sess_a']);
+  });
+
+  it('closes the connection before asking Clerk, and starts the page afresh once it has answered', async () => {
+    const order: string[] = [];
+    afresh.startSigningOut.mockImplementation((who: string) => order.push(`hang up for ${who}`));
+    afresh.startAfresh.mockImplementation(() => order.push('afresh'));
+    afresh.notSignedOut.mockImplementation(() => order.push('not signed out'));
+    auth.signOut.mockImplementation(async () => {
+      order.push('asked');
+      await Promise.resolve();
+      order.push('answered');
+    });
+    const { result } = renderHook(() => useSignOut());
+    await result.current();
+    expect(order).toEqual(['hang up for user_a', 'asked', 'answered', 'afresh']);
+    order.length = 0;
+    auth.signOut.mockRejectedValueOnce(new Error('offline'));
+    await expect(result.current()).rejects.toThrow('offline');
+    expect(order).toEqual(['hang up for user_a', 'not signed out']);
+  });
+
+  it('with no connection begins none of it: it says that they’re still signed in', async () => {
+    afresh.noWayToSignOut.mockReturnValueOnce(true);
+    rememberReturnPath('/report/r1', 'user_a');
+    const { result } = renderHook(() => useSignOut());
+    await result.current();
+    expect(here.sayStillSignedIn).toHaveBeenCalledExactlyOnceWith('offline');
+    for (const begun of [
+      auth.signOut,
+      afresh.startSigningOut,
+      afresh.startAfresh,
+      store.forgetSheet,
+      here.bootAsSignedOut,
+      here.tellTabsSigningOut,
+    ]) {
+      expect(begun).not.toHaveBeenCalled();
+    }
+    expect(scoped.forgotten).toBe(0);
+    expect(takeSigningOut()).toBe(false);
+    expect(takeReturnPath('user_a')).toBe('/report/r1');
+    await result.current();
+    expect(afresh.startSigningOut).toHaveBeenCalledExactlyOnceWith('user_a', 'sess_a');
   });
 
   it('names no session when Clerk has none to name', async () => {

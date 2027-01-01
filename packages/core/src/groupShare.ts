@@ -23,6 +23,7 @@
 import { ACCIDENT_SUBJECT_PREFIX } from './accident';
 import { haversineMeters } from './geometry';
 import type { HeldWords } from './heldWords';
+import { shownQuality } from './howItWas';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
 import {
@@ -46,6 +47,7 @@ import {
   thinIceContextLine,
   thinIceOf,
 } from './thinIce';
+import { shownThinIceContext } from './thinIceReach';
 import {
   HAZARD_TYPE_LABELS,
   type HazardType,
@@ -394,7 +396,9 @@ export function groupShareFacts(
       ...(count !== null ? { sub: count } : {}),
     });
   }
-  const approach = thin ? thinIceContextLine(words.thinIceContext) : null;
+  const approach = thin
+    ? thinIceContextLine(shownThinIceContext(words.thinIceContext, words.observedFrom))
+    : null;
   if (approach !== null) push({ label: 'Approach', value: approach });
   if (words.snow) {
     const snow = describeSnow(words.snow);
@@ -421,11 +425,10 @@ export function groupShareCalls(report: {
   observedFrom?: ObservedFrom;
 }): { who?: string; rating?: string } {
   const who = shownAudience(report);
+  const quality = shownQuality(report);
   return {
     ...(who !== undefined ? { who: SUITABILITY_LABELS[who] } : {}),
-    ...(report.skateQuality !== undefined
-      ? { rating: SKATE_QUALITY_LABELS[report.skateQuality] }
-      : {}),
+    ...(quality !== undefined ? { rating: SKATE_QUALITY_LABELS[quality] } : {}),
   };
 }
 

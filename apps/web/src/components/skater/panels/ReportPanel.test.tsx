@@ -4,6 +4,7 @@ import {
   ACCIDENT_OUTCOME_LABELS,
   ACCIDENT_QUESTIONS,
   accidentLead,
+  drawnHazardKey,
   sightingKey,
   type Units,
 } from '@skating/core';
@@ -191,6 +192,17 @@ describe('ReportPanel', () => {
       'Pressure ridgeThe Narrows · Reported todayWe went around by the east shore.',
       'Open water / leadThe Narrows · Reported today · Retired',
     ]);
+  });
+
+  it('says so of one filed with the form, which no answer of the report’s has', async () => {
+    seed({ sightings: [], movedThenTakenBack: [drawnHazardKey('pressure_ridge')] });
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sam' });
+    renderPanel();
+    const words = 'You moved this one, and then took it off the map';
+    expect((await screen.findByText(words)).closest('li')).toHaveTextContent(
+      `Pressure ridge${words}`,
+    );
   });
 
   it.each([
@@ -964,6 +976,27 @@ describe('ReportPanel', () => {
     renderPanel();
     await screen.findByText('Black ice to the islands');
     expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
+  });
+
+  it.each([
+    ['its lake’s named places', 'landmarks:listForBody'],
+    ['its lake’s lots', 'accessPoints:accessForBody'],
+  ])('stays up, and says they parked, when %s can’t be read', async (_, query) => {
+    seed();
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: [],
+      parkedAt: { id: 'lot1', name: null },
+    });
+    fakes.queries.set('landmarks:listForBody', []);
+    fakes.queries.set('accessPoints:accessForBody', {
+      putIns: [],
+      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
+    });
+    fakes.queries.set(query, new Error('Could not find public function'));
+    renderPanel();
+    expect(await screen.findByText(/^Parked at /)).toBeInTheDocument();
+    expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
   });
 
   it('tells its author, and only them, that others aren’t shown where they got on or parked', async () => {

@@ -82,7 +82,11 @@ async function seedReport(
   t: ReturnType<typeof convexTest>,
   waterBodyId: Id<'waterBodies'>,
   skateEndTime: number,
-  over: { skateQuality?: 'great' | 'good' | 'fair' | 'poor'; hidden?: boolean } = {},
+  over: {
+    skateQuality?: 'great' | 'good' | 'fair' | 'poor';
+    observedFrom?: 'shore';
+    hidden?: boolean;
+  } = {},
 ): Promise<Id<'reports'>> {
   const authorId = await seedAuthor(t);
   const now = Date.now();
@@ -99,6 +103,7 @@ async function seedReport(
       photoIds: [],
       moderationStatus: over.hidden ? ('hidden' as const) : ('visible' as const),
       ...(over.skateQuality ? { skateQuality: over.skateQuality } : {}),
+      ...(over.observedFrom ? { observedFrom: over.observedFrom } : {}),
       hazardIdsCreated: [],
       createdAt: now,
       updatedAt: now,
@@ -218,6 +223,21 @@ describe('recomputeBodySummary', () => {
     const summary = await summaryOf(t, waterBodyId);
     expect(summary?.qualityDots).toBe(4);
     expect(summary?.qualityCount).toBe(3);
+  });
+
+  test('counts no good word from somebody who only looked', async () => {
+    const t = convexTest(schema, modules);
+    const waterBodyId = await seedBody(t);
+    const now = Date.now();
+    for (let i = 1; i <= 3; i++)
+      await seedReport(t, waterBodyId, now - i * DAY_MS, {
+        skateQuality: 'great',
+        observedFrom: 'shore',
+      });
+    await t.run((ctx) => recomputeBodySummary(ctx, waterBodyId, now));
+    const summary = await summaryOf(t, waterBodyId);
+    expect(summary?.recentReportCount).toBe(3);
+    expect(summary?.qualityDots).toBeUndefined();
   });
 
   test('a body with no activity gets a summary that draws no card', async () => {

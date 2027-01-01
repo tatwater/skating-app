@@ -17,7 +17,7 @@ import {
   type Units,
   unreadThicknessWords,
 } from '@skating/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { UnitsProvider } from '@/lib/units';
@@ -613,6 +613,31 @@ describe('ThicknessPanel', () => {
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     expect(p.readings()).toEqual([]);
   });
+});
+
+it('doesn’t ask somebody who looked from shore whether they were on it', () => {
+  const thin = sheetReducer(emptySheet(NOW, 'wb1'), {
+    type: 'select',
+    field: 'thickness',
+    key: 't',
+    value: { method: 'estimated', valueCm: 2.54 },
+  });
+  const from = (value: 'on_ice' | 'shore') =>
+    sheetReducer(thin, { type: 'select', field: 'observedFrom', key: value, value });
+  const asked = () =>
+    within(screen.getByRole('group', { name: 'How far did you go?' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+  const { unmount } = renderPanel({ kept: from('on_ice') });
+  expect(asked()).toEqual([
+    'Checked from shore',
+    'Stepped on it',
+    'Stayed near shore',
+    'Skated it',
+  ]);
+  unmount();
+  renderPanel({ kept: from('shore') });
+  expect(asked()).toEqual(['Checked from shore', 'Stayed near shore']);
 });
 
 describe('ThicknessPanel: a thickness as people type it', () => {

@@ -1,8 +1,10 @@
 import type { PostDraft, PostSheet } from '@skating/core';
 import { useCallback, useRef, useState } from 'react';
 
+import { anythingSending } from '@/lib/sends';
 import { useSignOut } from '@/lib/sheetOwner';
 import { readStoredSheet, useSheet, useSheetAttempt } from '@/lib/sheetStore';
+import { noWayToSignOut } from '@/lib/startAfresh';
 import { askOtherTabs } from '@/lib/unsavedElsewhere';
 
 import {
@@ -23,11 +25,12 @@ function currentDraft(sheet: PostSheet | null, attempt: PostDraft | null): Unsen
 }
 
 /**
- * Sign out, asking first when a draft would go with it — this tab's, the stored one, or another
- * tab's (`askOtherTabs`: an edit of a published report lives only in its tab's memory, and the
- * session ending takes it there too). `request` signs out once nothing would be lost — after the
- * other tabs' bounded wait — and otherwise opens the confirm, whose props are `dialog`. `onFailed` hears that
- * Clerk didn't answer (the console says so in a toast; the skater app passes nothing, as before).
+ * Sign out, asking first when something they sent would go with it, unsent (`lib/sends`), or a draft
+ * would: this tab's, the stored one, or another tab's (`askOtherTabs`: an edit of a published report lives
+ * only in its tab's memory, and the session ending takes it there too). `request` signs out once nothing
+ * would be lost — after the other tabs' bounded wait — and otherwise opens the confirm, whose props are
+ * `dialog`. `onFailed` hears that Clerk didn't answer (the console says so in a toast; the skater app
+ * passes nothing, as before).
  */
 export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}): {
   request: () => void;
@@ -38,6 +41,7 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
   const sheet = useSheet();
   const attempt = useSheetAttempt();
   const [draft, setDraft] = useState<SignOutRisk | null>(null);
+  const [waiting, setWaiting] = useState(false);
   /** An ask of the other tabs is out: a second press waits for it, never asks twice. */
   const asking = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -47,7 +51,7 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
     try {
       await signOut();
     } catch {
-      // Clerk didn't answer: still signed in, the draft still here; the button can be pressed again.
+      // Clerk didn't answer: still signed in, which the page says in place of itself (`LeavingPage`).
       onFailed?.();
     } finally {
       setBusy(false);
@@ -55,6 +59,12 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
   }, [signOut, onFailed]);
 
   const request = useCallback(() => {
+    // Nothing to ask about: `signOut` only says that it can't be done now.
+    if (noWayToSignOut()) {
+      void out();
+      return;
+    }
+    setWaiting(anythingSending());
     const found = currentDraft(sheet, attempt);
     if (found !== null) {
       setDraft(found);
@@ -64,8 +74,11 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
     asking.current = true;
     void askOtherTabs().then((answer) => {
       asking.current = false;
-      if (answer === 'none') void out();
-      else setDraft({ elsewhere: answer });
+      const unsent = anythingSending();
+      setWaiting(unsent);
+      if (answer !== 'none') setDraft({ elsewhere: answer });
+      else if (unsent) setDraft({ waiting: true });
+      else void out();
     });
   }, [sheet, attempt, out]);
 
@@ -74,6 +87,7 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
     open: draft !== null,
     dialog: {
       draft,
+      waiting,
       busy,
       onOpenChange: (open) => {
         if (!open) setDraft(null);

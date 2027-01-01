@@ -18,6 +18,7 @@ import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
+import { StillWaiting } from '../StillWaiting';
 import { useComesIntoView } from '../sheet/useComesIntoView';
 import { type CardPhoto, CardPhotos } from './CardPhotos';
 import type { FlagPhoto } from './FlagDialog';
@@ -315,6 +316,7 @@ export function HazardPanelView({
                 />
               ),
             )}
+            <StillWaiting waiting={confirming} />
             {confirmError !== null && (
               <p role="alert" className="m-0 text-assist text-bad">
                 {confirmError}

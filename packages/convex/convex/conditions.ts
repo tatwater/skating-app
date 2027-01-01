@@ -38,6 +38,7 @@ const CONDITIONS_VARS = [
   'cloud_cover',
   'rain',
   'snowfall',
+  'weather_code',
 ] as const;
 
 interface OpenMeteoResponse {
@@ -51,7 +52,8 @@ interface OpenMeteoResponse {
  * cell, at the lake's elevation, the hour `atMs` falls in. It used to ask for the lake's own point at the
  * model's ground there, and the report came out a degree or a mile an hour off what its author had read
  * while they wrote it. It is still a call of its own rather than a read of the archive, whose row for
- * today may have been fetched before the hour happened. It **is** metered, because D158's trigger has to
+ * today may have been fetched before the hour happened; the sheet asks for its hours as they
+ * turned out (`settledDayMs`) for the same reason. It **is** metered, because D158's trigger has to
  * count every call we make and not only the interesting ones.
  */
 async function fetchConditionsAt(ctx: ActionCtx, cell: WeatherCell, atMs: number, nowMs: number) {
@@ -101,6 +103,7 @@ async function fetchConditionsAt(ctx: ActionCtx, cell: WeatherCell, atMs: number
   if (typeof temp !== 'number' || typeof wind !== 'number') return null;
   const dir = col('wind_direction_10m')?.[at];
   const cloud = col('cloud_cover')?.[at];
+  const code = col('weather_code')?.[at];
   const rain = col('rain')?.[at];
   const snow = col('snowfall')?.[at];
 
@@ -109,6 +112,7 @@ async function fetchConditionsAt(ctx: ActionCtx, cell: WeatherCell, atMs: number
     windSpeedKph: wind,
     ...(typeof dir === 'number' ? { windDirDeg: dir } : {}),
     ...(typeof cloud === 'number' ? { cloudCoverPct: cloud } : {}),
+    ...(typeof code === 'number' ? { weatherCode: code } : {}),
     ...(typeof rain === 'number' ? { rainMm: rain } : {}),
     ...(typeof snow === 'number' ? { snowfallCm: snow } : {}),
   });

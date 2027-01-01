@@ -95,6 +95,13 @@ describe('whenLine', () => {
   it('says so when no time is set yet', () => {
     expect(whenLine(report(), NH, NOW)).toBe('When: not set yet');
   });
+
+  it('says the day they’ve given when the time is still to come', () => {
+    const r = report();
+    const on = (endDayMs: number) => ({ ...r, sheet: { ...r.sheet, endDayMs } });
+    expect(whenLine(on(at(12, 0)), NH, NOW)).toBe('Today · time not set yet');
+    expect(whenLine(on(at(12, 0) - 24 * 3_600_000), NH, NOW)).toBe('Yesterday · time not set yet');
+  });
 });
 
 describe('PhoneInstrumentStrip', () => {

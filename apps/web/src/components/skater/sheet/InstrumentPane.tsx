@@ -142,6 +142,7 @@ export function InstrumentPane({
           label: `${i + 1} · ${(r.bodyName ?? 'lake').toUpperCase()}`,
           ...(start !== undefined ? { startMs: start } : {}),
           endMs: e,
+          offIce: sheetSeenOffIce(r.sheet),
         },
       ];
     });

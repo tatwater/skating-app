@@ -28,6 +28,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Input } from '@/components/kit/input';
 import { INK_PRIMARY } from '@/components/skater/styles';
+import { ListOrder } from './ListOrder';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetPanel';
 import { SpotSize } from './SpotSize';
@@ -246,6 +247,7 @@ export function WherePicker({
           {places.bays.length > 0 ? (
             <>
               <SubLabel>Which bay</SubLabel>
+              <ByBay near={places.near} of={places.bays} />
               <ChipWrap>{places.bays.map(bayChip)}</ChipWrap>
             </>
           ) : null}
@@ -295,6 +297,21 @@ const useLandmarkChips = (
         ...(subAreaId !== undefined ? { subAreaId } : {}),
       }),
     [landmarks, bay, subAreaId],
+  );
+
+/** That a list starts with the bay they found the lake by, where there's more than the bay's own to order. */
+const ByBay = ({
+  near,
+  of,
+  within,
+}: {
+  near: Places['near'];
+  of: readonly unknown[];
+  /** The bay the list is down to. */
+  within?: string | undefined;
+}) =>
+  near === undefined || of.length < 2 || within === near.id ? null : (
+    <ListOrder order={{ near, from: { is: 'bay', name: near.name } }} now={near} />
   );
 
 const ChipWrap = ({ children }: { children: ReactNode }) => (
@@ -365,12 +382,17 @@ function FindPlace({
             {bays.length > 0 ? (
               <>
                 <SubLabel>Bays</SubLabel>
+                <ByBay near={near} of={bays} />
                 <ChipWrap>{bays.map(bayChip)}</ChipWrap>
               </>
             ) : null}
             {chips.length + chosen.length > 0 ? (
               <>
                 <SubLabel>Landmarks</SubLabel>
+                {/* One a search found, and chosen, is before them. */}
+                {chosen.length === 0 ? (
+                  <ByBay near={near} of={chips} within={where?.subAreaId} />
+                ) : null}
                 <ChipWrap>{[...chosen, ...chips].map(landmarkChip)}</ChipWrap>
               </>
             ) : null}
@@ -408,6 +430,7 @@ function Landmarks({
   return (
     <>
       <SubLabel>Landmarks</SubLabel>
+      <ByBay near={near} of={chips} within={where?.subAreaId} />
       <ChipWrap>
         {[...chips, ...found.filter((f) => !chips.some((c) => c._id === f._id))].map(landmarkChip)}
         {more > 0 && finding === null ? (

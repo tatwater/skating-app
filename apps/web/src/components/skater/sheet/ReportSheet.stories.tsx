@@ -1518,6 +1518,52 @@ export const PostWaitsForFiles: Story = {
 };
 const postedEarly = fn();
 
+/** What a long line says at the foot of a desk's form: over the buttons, which stay where they were. */
+export const TheFootSaysItAcrossTheForm: Story = {
+  render: () => (
+    <SkaterPair height="14rem" columns="one">
+      {() => (
+        // As wide as the form is at 1,440.
+        <div className="flex h-full w-117 flex-col justify-end border border-solid border-line">
+          {[null, NINE_NEED_SOMETHING].map((message) => (
+            <SheetFoot
+              key={message ?? 'nothing'}
+              editing={false}
+              sharing={false}
+              sent={false}
+              posting={false}
+              offline={false}
+              message={message}
+              onMessage={fn()}
+              onCancel={fn()}
+              onPost={fn()}
+            />
+          ))}
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const [quiet, said] = quad.querySelectorAll<HTMLElement>('[data-slot="sheet-foot"]');
+      if (!quiet || !said) throw new Error('two feet');
+      const box = (foot: HTMLElement, name: string) =>
+        within(foot).getByRole('button', { name }).getBoundingClientRect();
+      for (const name of ['Cancel', 'Post']) {
+        await expect(box(said, name).left).toBe(box(quiet, name).left);
+        await expect(box(said, name).width).toBe(box(quiet, name).width);
+      }
+      const line = within(said).getByRole('alert');
+      await expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(box(said, 'Post').top);
+      const lines =
+        line.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(line).lineHeight);
+      await expect(Math.round(lines)).toBeLessThanOrEqual(3);
+    }
+  },
+};
+const NINE_NEED_SOMETHING =
+  '9 reports still need something. Crystal Lake: Before this can post, add when you looked and one thing you saw — an ice or surface chip, a thickness, or a hazard of your own.';
+
 function Question() {
   const [collapsed, setCollapsed] = useState(true);
   return (

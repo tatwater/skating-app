@@ -128,6 +128,7 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
           label: `${i + 1} · ${(r.bodyName ?? 'lake').toUpperCase()}`,
           ...(otherStart !== undefined ? { startMs: otherStart } : {}),
           endMs: e,
+          offIce: sheetSeenOffIce(r.sheet),
         },
       ];
     });

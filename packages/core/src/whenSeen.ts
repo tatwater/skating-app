@@ -18,6 +18,12 @@ const MOMENTS: Readonly<Record<ObservedFrom, string>> = {
   secondhand: 'it was seen',
 };
 
+/** What was seen, as the sheet asks it: nobody told about the ice saw any of it. */
+export function seenQuestion(observedFrom: ObservedFrom | undefined): string {
+  if (observedFrom === 'on_ice') return 'What did you see but not skate?';
+  return observedFrom === 'secondhand' ? 'What was seen?' : 'What did you see?';
+}
+
 /** The moment, to its author, as what comes after "when" or "the time": "you looked". */
 export function seenMoment(observedFrom: ObservedFrom | undefined): string {
   return MOMENTS[observedFrom ?? 'on_ice'];

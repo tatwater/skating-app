@@ -84,6 +84,7 @@ import {
   currentSeason,
   isInSeason,
   type SkateQuality,
+  shownQuality,
   summarizeQuality,
   summaryRefreshAt,
   summaryWindowStart,
@@ -176,7 +177,7 @@ export async function recomputeBodySummary(
       !ridgeGone(hazard),
   );
 
-  const qualities: (SkateQuality | undefined)[] = visible.map((report) => report.skateQuality);
+  const qualities: (SkateQuality | undefined)[] = visible.map(shownQuality);
   const latestReportAt = visible[0]?.skateEndTime;
 
   const summary = {

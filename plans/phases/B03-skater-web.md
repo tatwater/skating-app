@@ -3211,6 +3211,118 @@ says the whole lake is open.
 
 **Not tried:** a real phone, or larger text on one.
 
+### 8.50 With no signal (2027-01-01)
+
+From reading reports in a browser on a bad connection. Web only; nothing stored, nothing to run. Decision: D700.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The offline notice** | floated over the page, and under any open report | a strip under the top bar that nothing in the page covers |
+| **Reading part-way down a page, a report or a hazard as it comes** | the text moved by the strip's height | it stays where it was |
+| **A comment, its delete, a flag, a rating or a hazard answer sent with no signal** | spun, or sat there | says it's waiting, and that Gli has to stay open for it |
+| **The signal back after more than a minute** | what had waited was refused: "You're signed out" | it goes out as the person who sent it |
+| **A reload or a closed tab with one waiting** | lost it without a word | the browser asks first |
+| **Signing out with one waiting** | it could go out as the next person to sign in there | *Sign out* asks first, and it goes out as nobody else |
+| **Signed out, from here or elsewhere, or somebody else signed in** | the page went on with what the last one had left in it | it loads again, where they'd have landed anyway |
+| ***Sign out* with no connection** | looked done, and they were signed in again at the next load | doesn't begin, and says that they're still signed in |
+| ***Sign out* the browser thought it could do** | hung on an empty page, or looked done | "You're still signed in", at once or after the load |
+| ***Try again* with no network** | did nothing | "Still no signal" |
+| **A flag or a comment's delete on its way** | *Cancel*, which didn't | *Close* |
+| **The flag form opened with no signal** | blank, flagged already or not | says it can't check whether you've flagged it |
+
+**What the build found.** The second row's promise was false until the third. A sign-in lasts a minute; when Convex couldn't
+renew it, it took that for a sign-out, and sent what was waiting as nobody. Against Convex's own server on one machine, with
+the connection cut for 150 seconds: five of five writes ran as nobody before, and five of five as the person after, 12 to 22
+seconds from the connection's return (Convex's own waits between tries).
+
+**What Clerk says when it can't be reached** depends on the browser. One that knows it has no network gets `clerk_offline`.
+One that thinks it has (one bar, a hotel's Wi-Fi) gets a plain `Error` with no code, after nine tries and 162 seconds; a
+sign-in page in place of an answer is a `SyntaxError`. So the app doesn't list those. It lists what a no looks like: no
+token, or an answer of Clerk's in the 400s that isn't about the moment (408, 425, 429, a captcha).
+
+**Whoever comes next.** One person sends something offline for five minutes, the signal returns, they sign out and somebody else
+signs in. Holding on to the sign-in for longer (above) made an old fault worse: on main none of 30 ran as the next person, as
+they'd gone out as nobody by then, and with the sign-in held up to 22 of 30 did. Now 0 of 30 as them and 0 as nobody, in each of twelve ways
+it can go (three ways of leaving, four timings), with Convex's real client and the page never loading again, which is the
+worst of it. `waitingWrites.test.tsx` holds that.
+
+**How a leaving is told from a hiccup**, tried with clerk-js 6.44 itself. It says nothing (`isLoaded` false) only while it signs
+out or moves to another session. Waking up, coming back to the tab and renewing a token say the same person again. A session ended
+elsewhere goes straight to nobody, before the token's own 401. So nothing said is a hold, somebody else or nobody is a
+leaving, and *Sign out* itself closes the connection at the press. Clerk is asked, its cookies are gone and the other tabs are told
+before the page loads.
+
+Convex's client has no public way to close the connection without breaking what's still drawn, so `lib/startAfresh` closes the
+one beneath it (`sync`), which its types leave out. If a later version moved it, the other half would still hold: Convex never
+hears of the next person. The tests would say so.
+
+**Two things only a real browser showed**, in Chromium and WebKit. The app's own load has to get past Convex's "leave this page?", and
+Chromium calls a window's listeners in the order they were added, capturing or not: so the one that quiets it is added before there's
+a client. And a panel open on a phone steps back off its history entry as it goes (§8.10): a load at once came up at the
+old address in WebKit, 8 times in 8, so it waits 300 ms.
+
+**Signing out with no signal** was found in a browser check: with no network clerk-js ends the session on the page and says it's
+done, though Clerk never heard. So the page doesn't take its word. "No connection" is the browser's word and Convex's together, as
+a browser can be wrong about its network, and somebody there must still be able to leave. For the rest, the press leaves the
+person and the session in the tab's storage for the next page to compare: a session that ended never comes back, and signing in
+again makes a new one.
+
+**Clerk out of reach, with everything else there.** A page just opened says the sign-in didn't work and offers *Try again*, as
+before: at once if Clerk refuses, and only after some eleven minutes of Clerk's own tries if it's out of reach. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,
+and what they send waits and says so, until Clerk is back, and for up to a minute more, which is Clerk's longest wait between tries. Convex's server takes each call and hangs up, which used to read
+as a connection: the notice would have come and gone, calling the page fresh each time. A line that stays up three seconds
+is one again, though something sent during the gap is slow to be answered.
+
+**What it left.**
+
+- *Sign out* asks the other tabs about a draft, and not about something they've sent that's waiting.
+- A session ended elsewhere takes what's waiting with it, and nobody's asked: there's nobody left to send it as. A new report's
+  draft stays on the device for its author, as before. An edit, and a half-written comment, were in the page's memory and go,
+  as before.
+- A line that opens and never answers reads as a connection after three seconds. Before this it did at once.
+- A signal that comes back for a few seconds, renews the sign-in and goes again before Convex's server has heard of it: after
+  another minute Convex keeps offering the one that has run out, and nothing goes until the page is reloaded. That's
+  Convex's client, and was so before. The line under what's waiting keeps saying that it hasn't gone.
+- Asking for a bounty, following, blocking and the settings say nothing new while they wait, and the browser asks about them
+  only once they've left the page.
+- A flag sent and then left for another page opens blank there, with no *Thanks*.
+- A lake's list of reports stays a gray block with no signal, and nothing marks which answer on a hazard was pressed.
+- One press on a report in Latest did nothing, two seconds after another was closed with no signal. Seen once.
+
+**Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
+a rating, a comment and a flag each landed once, as the person who sent them. **Not tried:** on a real phone.
+
+### 8.51 Report sheet leftovers (2027-01-01)
+
+What the founder ruled on after §8.39, and what two looks at it in a browser turned up. Web, core and the server, with a
+little in the phone app. Nothing stored is rewritten, and nothing to run. Decision: D703.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"How was it?" from shore, or secondhand** | *Great*, *Good*, *Fair*, *Poor* | *Poor*, or nothing |
+| **"How far did you go?" on thin ice, from shore or secondhand** | *Stepped on it* and *Skated it* too | *Checked from shore*, *Stayed near shore* |
+| **The left of a desk's row of lakes** | "REPORT 1 OF 20" in one line | "Report" over "1 of 20" |
+| **The weather on the form, and on the report** | a forecast from that morning, and the hour itself | the hour itself, on both |
+| **A hazard drawn with the form, moved and then taken off** | nothing on its report | "You moved this one, and then took it off the map", to its author |
+| ***Edit*, over the line that says the same of an answer's** | "All placed. Change one" | "Change one" |
+| **Launches, parking, bays and landmarks, with a bay picked** | in order of it, and only the hazards said so | "Starts with the ones nearest North Bay" over each |
+| **Taking off a lake with only the last one's answers** | "You haven't said anything about it yet." | "You haven't added anything for this lake yet." |
+| **A day and no time, on a phone and in *All lakes*** | "When: not set yet", "No time yet" | "Today · time not set yet", "Today · no time yet" |
+| ***All lakes* at twenty** | opens at its top | opens with the open lake in view |
+| **Another lake looked at from shore, on the timeline** | a half-hour bar | one moment |
+| **The timeline just after midnight** | "NOW 12:05" where 6 AM goes | starts at 12 AM |
+| **The weather of a skate at 1 AM, on a desk** | stretched across the day | together by its hours |
+| **What the line beside *Post* says, on a desk** | a column of up to eight lines | over the buttons, as wide as the form |
+| **The keyboard's ring on a lake's tab** | cut to a thin line | whole, inside the tab |
+| **Secondhand** | "What did you see?", "one thing you saw" | "What was seen?", "one thing that was seen" |
+
+**What the build found.**
+- **A lake's hours stored in the morning hold the afternoon as it was forecast**, and nothing fetched them again until that
+  night. The report's hour was fetched when it posted. And the form read the sky from the weather service's word for it, the
+  report from how much cloud there was.
+- **A list says what it was in order of when it was first looked at**, and keeps saying it: a launch chosen since brings its
+  lots in after the ones that were there (D612), so they still start with the bay's.
+
 ### 8.52 Cards and Latest (2027-01-01)
 
 What §8.39, §8.44 and §8.45 left about a report's card, and two things pressed in a browser that did nothing. Web, server, the
@@ -3271,7 +3383,7 @@ one there can be reads alone in 0.33 s.
 ### 8.53 Moderators read the whole report (2027-01-01)
 
 What checking §8.47 in a browser found. Web, server and phone app; an optional field and an index on comments, nothing to run.
-Decisions: D706, D707, D708. §8.50 and §8.51 are held for work being built or in review.
+Decisions: D706, D707, D708.
 
 | | Before | Now |
 | --- | --- | --- |
