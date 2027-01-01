@@ -482,18 +482,32 @@ export function PlaceGlyph() {
 /** A labeled block in a card's body: a small kicker over its content. */
 export function CardSection({
   label,
+  about,
   children,
   className,
 }: {
   label: string;
+  /** An (i) beside the label, for what's worth knowing of the block and not worth a line in it. */
+  about?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
+  const heading = (
+    <h3 className="m-0 text-[0.625rem] leading-none font-medium tracking-head text-fg3 uppercase">
+      {label}
+    </h3>
+  );
   return (
     <section className={cn('flex flex-col gap-(--space-2)', className)}>
-      <h3 className="m-0 text-[0.625rem] leading-none font-medium tracking-head text-fg3 uppercase">
-        {label}
-      </h3>
+      {about === undefined ? (
+        heading
+      ) : (
+        // As tall as the label alone: the icon takes no room from what's under it.
+        <div className="flex h-[0.625rem] items-center gap-(--space-1_5)">
+          {heading}
+          {about}
+        </div>
+      )}
       {children}
     </section>
   );

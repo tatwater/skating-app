@@ -1771,6 +1771,43 @@ describe('with no hazard on the lake’s map, under a report that lists one', ()
   });
 });
 
+describe('where its weather came from', () => {
+  const open = async (source: 'openmeteo' | 'user') => {
+    seed({ conditions: { airTempC: -4, source } });
+    renderPanel();
+    return screen.findByRole('button', { name: 'Where this weather came from' });
+  };
+  it.each([
+    ['openmeteo', 'Weather from Open-Meteo'],
+    ['user', 'Given by the skater.'],
+  ] as const)(
+    'is behind the (i) by its heading, and nowhere else on the page (%s)',
+    async (source, words) => {
+      const info = await open(source);
+      expect(info.closest('section')).toHaveTextContent(/^ConditionsAir temp/);
+      expect(screen.queryByText(words)).toBeNull();
+      await userEvent.click(info);
+      expect(await screen.findByRole('dialog', { name: /Where this weather/ })).toHaveTextContent(
+        words,
+      );
+    },
+  );
+
+  it('opens by a key', async () => {
+    const info = await open('openmeteo');
+    info.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: /Where this weather/ })).toHaveTextContent(
+      'Weather from Open-Meteo',
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Where this weather/ })).toBeNull(),
+    );
+    expect(screen.getByRole('dialog', { name: /Mascoma/ })).toBeInTheDocument();
+  });
+});
+
 describe('the watch that drew the line', () => {
   const watched = (named: boolean) => {
     seed();
@@ -2132,8 +2169,8 @@ describe('ReportPanelView', () => {
       'Also in this post',
       'Photos',
     ]);
-    // Nobody takes a looked-up number for the skater's own.
-    expect(screen.getByText(/^Looked up for that hour/)).toBeInTheDocument();
+    // Whose weather that is takes no line of its own.
+    expect(document.body).not.toHaveTextContent('Weather from Open-Meteo');
     expect(screen.getByRole('button', { name: 'Open photo' })).toBeInTheDocument();
     expect(screen.getByText(/At least one skater was looking forward to it/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Pat Lacasse' })).toHaveAttribute(

@@ -1,3 +1,5 @@
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faCircleInfo } from '@fortawesome/sharp-light-svg-icons';
 import { MOVED_THEN_TAKEN_BACK, type ThinIceWarning, type WordChip } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, Ref } from 'react';
@@ -5,6 +7,7 @@ import type { ReactNode, Ref } from 'react';
 import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
+import { InfoTip } from '../../kit/info-tip';
 import { ReadingLetter, type ReadingRow } from '../../kit/reading-tag';
 import { PersonName } from '../../PersonName';
 import { AccessFoundList } from '../AccessFoundList';
@@ -75,7 +78,7 @@ export interface ReportPanelData {
   thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;
-  /** Whose weather that is: looked up, or the skater's. */
+  /** Whose weather that is, behind the (i) by its heading: the service's it came from, or the skater's. */
   conditionsSource?: string;
   /** Where they got on, what they found at the launch or the lot, and where they parked; `null` with none. */
   access: {
@@ -294,7 +297,24 @@ export function ReportPanelView({
           </CardSection>
         )}
         {data.conditions.length > 0 && (
-          <CardSection label="Conditions">
+          <CardSection
+            label="Conditions"
+            {...(data.conditionsSource !== undefined
+              ? {
+                  about: (
+                    <InfoTip
+                      label="Where this weather came from"
+                      content={data.conditionsSource}
+                      data-attr="conditions-source"
+                      // Room for a press all around the icon, and none taken from what's beside it.
+                      className="-mx-(--space-1_5) inline-flex size-6 shrink-0 items-center justify-center"
+                    >
+                      <FontAwesomeIcon icon={faCircleInfo} className="h-3 text-fg2" />
+                    </InfoTip>
+                  ),
+                }
+              : {})}
+          >
             <dl className="m-0 grid grid-cols-2 gap-x-(--space-4) gap-y-(--space-2_5)">
               {data.conditions.map((row) => (
                 <div key={row.label} className="flex flex-col gap-[0.1875rem]">
@@ -303,11 +323,6 @@ export function ReportPanelView({
                 </div>
               ))}
             </dl>
-            {data.conditionsSource !== undefined && (
-              <p data-slot="conditions-source" className="m-0 text-assist text-fg2">
-                {data.conditionsSource}
-              </p>
-            )}
           </CardSection>
         )}
         {(data.access !== null || data.accessKeptBack) && (
