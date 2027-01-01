@@ -1576,6 +1576,17 @@ describe('its map as a picture, over Latest', () => {
     ).toBeInTheDocument();
   });
 
+  it('says the track’s ends are hidden where the put-in was kept back', async () => {
+    withLake();
+    fakes.queries.set('gpsActivities:getForReport', {
+      path: PICTURE_DRAWN.track?.data.features[0]?.geometry,
+      clipped: true,
+    });
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(within(link).getByText(/ends hidden/)).toBeInTheDocument());
+  });
+
   it.each([
     ['the lake’s hazards', 'hazards:listForBody'],
     ['the ones it lists', 'hazards:aroundReport'],

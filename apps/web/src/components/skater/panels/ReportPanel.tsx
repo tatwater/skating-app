@@ -233,6 +233,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           ...(author?.deleted ? { deleted: true } : {}),
         });
   const credit = track?.credit;
+  const trackClipped = track?.clipped === true;
   const hosted = host !== undefined;
   // A phone frames the track and the photo pins, or the lake when there's neither. It waits for all
   // three reads, or the camera would fly to the lake and then again to the track.
@@ -294,6 +295,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               keyTitle === null
                 ? null
                 : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
+            trackClipped,
           }
         : undefined,
     [
@@ -307,6 +309,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       aroundRead,
       keyTitle,
       credit,
+      trackClipped,
     ],
   );
   const loading = usePanelLoadingSpec();
@@ -620,7 +623,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       bodyName: waterBodyDisplayName(s.bodyName),
     })),
     photos: numbered,
-    trackClipped: track?.clipped === true,
+    trackClipped,
     ...(track?.credit !== undefined ? { credit: track.credit } : {}),
     bountiesAnswered: answered ?? 0,
   };

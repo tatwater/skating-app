@@ -43,6 +43,8 @@ import {
 /** What it draws besides the lake's hazards; `undefined` while that's being read. */
 export type PictureDrawn = Omit<PictureInput, 'hazards' | 'width' | 'height' | 'water'> & {
   trackKey: MapTrackKey | null;
+  /** The put-in was kept back, so the line stops short at both ends (D58). */
+  trackClipped?: boolean;
 };
 
 export interface ReportPictureProps {
@@ -193,13 +195,16 @@ export function ReportPictureView({
     );
 
   const trackKey = picture?.track ? (drawn?.trackKey ?? null) : null;
+  const clipped = drawn?.trackClipped === true;
   const foot = picture && footLine(picture);
   return (
     <ToFullMap
       reportId={reportId}
       over={over}
       label={pictureWords(lake, picture, {
-        trackTitle: trackKey?.title ?? null,
+        trackTitle:
+          trackKey &&
+          (clipped ? `${trackKey.title} with its start and end hidden` : trackKey.title),
         credit: trackKey?.credit,
         photos: photoPinsOf(drawn?.photos ?? null).length,
       })}
@@ -227,7 +232,14 @@ export function ReportPictureView({
         className="flex min-h-[3.25rem] items-center justify-between gap-x-(--space-4) px-(--card-pad) py-(--space-2)"
       >
         <span className="min-w-0">
-          {trackKey !== null && <TrackKey {...trackKey} className="p-0" />}
+          {trackKey !== null && (
+            <TrackKey
+              {...trackKey}
+              // The page says why, but far below: here the line would pass for the whole skate.
+              title={clipped ? `${trackKey.title} · ends hidden` : trackKey.title}
+              className="p-0"
+            />
+          )}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-(--space-0_5)">
           <span className={CUE}>Full map</span>

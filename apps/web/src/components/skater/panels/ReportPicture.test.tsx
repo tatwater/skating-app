@@ -67,6 +67,22 @@ describe('a report’s map over Latest', () => {
     );
   });
 
+  it('says so where the track is cut short, and only beside a track', () => {
+    const cut = { ...PICTURE_DRAWN, trackClipped: true };
+    const { rerender } = render(view({ drawn: cut }));
+    const key = () => document.querySelector('[data-slot="track-key"]');
+    expect(key()).toHaveTextContent('Pat’s track · ends hidden');
+    expect(link()).toHaveAccessibleName(
+      /Pat’s track with its start and end hidden, recorded on Garmin fēnix 8\./,
+    );
+    rerender(view());
+    expect(key()).not.toHaveTextContent('hidden');
+    expect(link()).not.toHaveAccessibleName(/hidden/);
+    rerender(view({ drawn: { ...cut, track: null } }));
+    expect(key()).toBeNull();
+    expect(link()).not.toHaveAccessibleName(/hidden/);
+  });
+
   it('tells the page when it’s the link alone, so that nothing there is said to be on a map', () => {
     const onAlone = vi.fn();
     const { unmount } = render(view({ hazards: undefined, onAlone }));

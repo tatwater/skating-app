@@ -111,6 +111,23 @@ export const FromAWatch: Story = {
   },
 };
 
+/** The put-in was kept back, so the line isn't the whole skate. It says so in the room it already has. */
+export const EndsHidden: Story = {
+  render: () => (
+    <SkaterPair height="52rem">
+      {() => <Open drawn={{ ...PICTURE_DRAWN, trackClipped: true }} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const key = within(await pictureIn(quad)).getByText('Pat’s track · ends hidden');
+      await expect(key.getBoundingClientRect().height).toBeLessThan(12);
+      const row = must(key.closest('[data-slot="track-key"]')?.parentElement?.parentElement);
+      await expect(row.offsetHeight).toBe(parseFloat(getComputedStyle(row).minHeight));
+    }
+  },
+};
+
 /** Two photos at one end of the lake, and nothing else: it goes in to them, and counts what that leaves out. */
 const CLOSE: Shown = {
   drawn: {
