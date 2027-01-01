@@ -558,13 +558,17 @@ const cardsOnPhone = (width: number, floorIn?: number): Story => ({
     await waitFor(() => expect(feed.getBoundingClientRect().width).toBeLessThan(width));
     await expectFeedFits(canvasElement);
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    const page = within(canvasElement).getByRole('main');
     const cards = [...feed.querySelectorAll<HTMLElement>('[data-slot="report-card"]')];
     await expect(cards).toHaveLength(4);
     for (const card of cards) {
       const box = card.getBoundingClientRect();
       await expect(box.left).toBeGreaterThanOrEqual(8);
       // From the scroll bar, where the browser draws one beside the page and not over it.
-      await expect(document.documentElement.clientWidth - box.right).toBeCloseTo(8, 0);
+      await expect(page.getBoundingClientRect().left + page.clientWidth - box.right).toBeCloseTo(
+        8,
+        0,
+      );
       const style = getComputedStyle(card);
       const inner = card.clientWidth - Number.parseFloat(style.paddingLeft) * 2;
       const claims = must(card.querySelector<HTMLElement>('[data-slot="report-claims"]'));
