@@ -194,7 +194,7 @@ export type AuthorBlockView = {
   contradictedReports: ReportRefView[];
   /** Their earlier flags a moderator actioned (on them or their content), counted to 50; the latest's time. */
   priorActioned: { count: number; capped: boolean; lastAt: number | null };
-  /** Open flags on them or their content, this item's included. */
+  /** Open flags on them or their content, this item's included; `null` when they are the viewer. */
   openFlags: Count | null;
   /** What they may not post (People's restrictions); empty when nothing is restricted. */
   restrictions: Restriction[];

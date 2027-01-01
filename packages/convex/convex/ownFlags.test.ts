@@ -342,6 +342,25 @@ describe('their own person page', () => {
   });
 });
 
+describe('their own support ticket', () => {
+  const ticketOf = async (who: Person, by: Person) => {
+    const id = await who.as.mutation(api.support.create, { category: 'bug', body: 'It broke' });
+    const read = await by.as.query(api.inbox.item, { ref: `ticket:${id}` });
+    if (read.item?.kind !== 'ticket') throw new Error('no ticket');
+    return read.item;
+  };
+
+  test('lists and counts no flag about them, where a colleague’s read does', async () => {
+    const s = await scene(t);
+    const own = await ticketOf(s.flagged, s.flagged);
+    expect(own.person?.openFlags).toBeNull();
+    for (const secret of await secrets(t, s)) expect(JSON.stringify(own)).not.toContain(secret);
+    const theirs = await ticketOf(s.flagged, s.other);
+    expect(theirs.person?.openFlags).toEqual({ count: 3, capped: false });
+    expect(JSON.stringify(theirs)).toContain(s.own[0]);
+  });
+});
+
 describe('the safety alert’s email', () => {
   /** What a dangerously-false flag on `targetId` sends, as it's queued. */
   const sent = async (s: Awaited<ReturnType<typeof scene>>, targetId: Id<'reports'>) => {

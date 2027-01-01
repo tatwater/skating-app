@@ -301,8 +301,8 @@ export async function authorBlock(
           : suspended
             ? 'suspended'
             : 'active';
-  // Their own ticket or ask, read by the person themselves: how many flags are open about them isn't
-  // theirs to read (`lib/ownFlags`), so the row says it wasn't counted.
+  // Their own ticket, read by the person themselves: the flags about them, open or decided, aren't
+  // theirs to read (`lib/ownFlags`), so none is counted and the block has no line for them.
   const own = p._id === r.viewerId;
   const flags = own
     ? []
@@ -318,13 +318,17 @@ export async function authorBlock(
         count: Math.min(flags.length, AUTHOR_FLAGS_CAP),
         capped: flags.length > AUTHOR_FLAGS_CAP,
       };
-  const actioned = await r.take('contentFlag', PRIOR_ACTIONED_CAP + 1, (k) =>
-    r.ctx.db
-      .query('contentFlags')
-      .withIndex('by_subject_status', (q) => q.eq('subjectUserId', p._id).eq('status', 'actioned'))
-      .order('desc')
-      .take(k),
-  );
+  const actioned = own
+    ? []
+    : await r.take('contentFlag', PRIOR_ACTIONED_CAP + 1, (k) =>
+        r.ctx.db
+          .query('contentFlags')
+          .withIndex('by_subject_status', (q) =>
+            q.eq('subjectUserId', p._id).eq('status', 'actioned'),
+          )
+          .order('desc')
+          .take(k),
+      );
   const { reports, contradictedReports } = await authoredReports(r, p._id);
   return {
     person,
