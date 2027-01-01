@@ -80,7 +80,10 @@ export interface DraftPhoto {
   id: string;
   fullUri: string;
   thumbUri: string;
-  /** EXIF GPS if the original carried it — only ever *sent* on the `placeOnMap` opt-in (D42). */
+  /**
+   * EXIF GPS if the original carried it, and then nobody's to change (`ownLocation`, D746); else the
+   * track's point, or the spot the author picked. Only ever *sent* on the `placeOnMap` opt-in (D42).
+   */
   coord?: LatLng;
   placeOnMap: boolean;
   /**
@@ -126,9 +129,10 @@ export interface DraftPhoto {
    */
   placement?: 'track' | 'hand' | 'off';
   /**
-   * The author chose this `hand` photo's spot on the lake's map (D746), so a hidden launch never takes
-   * it from other readers. Absent on one put on the map where the file says it was taken, which nobody
-   * chose, and on any from a draft saved before this existed: both count as the app's.
+   * The author picked this photo's spot on the lake's map (D746), so a hidden launch never takes it from
+   * other readers. It stays while the photo is off the map: `coord` is still their spot, not the file's.
+   * Absent on a `hand` one from a draft saved before this existed, which may be where its file says: it
+   * counts as the app's.
    */
   spotPicked?: true;
   /**

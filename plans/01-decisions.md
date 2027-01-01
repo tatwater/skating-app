@@ -753,7 +753,8 @@ posture around collecting minors' birthdates is flagged for the ToS/legal review
 
 ## D42 — Photo EXIF stripping + opt-in geotag placement
 > **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** Near a hidden launch, a photo the app placed has no spot for
-> anybody but its author and staff.
+> anybody but its author and staff. And a photo that carries a location goes on the map there or not at all: place-mode
+> is for one with none.
 
 **Decided.** **Strip all EXIF on upload by default**, with **two fields deliberately
 preserved when the user opts in**: capture **timestamp** and **GPS lat/lng**. Tying a
@@ -13614,6 +13615,9 @@ account's would otherwise start a second account; with Apple's hidden address it
 **Related:** D268, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.3.
 
 ## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** The track no longer
+> places a photo that carries its own location off the water, and nobody places one by hand: it goes where it was taken, or
+> isn't on the map.
 
 **Decided (2026-12-19, the founder, in two steps on the same day).** First, his request, accepted
 knowing it reverses D207's line on Google Photos picks: every way a photo gets its place on the
@@ -18284,11 +18288,23 @@ track. A photo the app had put on the map from the photo's own location still sh
   A lot says where as plainly, and was already kept back with the launch. The photo is still in the report, and reads
   as any photo that was never on the map. It's the distance the track is trimmed by (D58), and there is one number for both.
 - **One whose spot the author picked on the lake's map stays.** The sheet says so now when it sends the photo. Nothing less is
-  picking: not the phone's *Place*, which puts a photo where its own file says with no map shown, nor taking one off and putting it
-  back, nor closing the map on the spot it opened with.
+  picking: not the press that puts a photo where its own file says, with no map shown, nor closing the map on the spot it
+  opened with. A picked spot taken off and put back is still the one they picked.
+- **A photo that carries its own location goes on the map there, or not at all** (the founder, the same day, amending D42 and
+  D478: "a photo carrying GPS coordinates shouldn't be able to be moved by the user at all"). Nobody can make a photo claim a
+  place it wasn't taken. Taken on the water, at least 50 m from any shore, the app puts it there, and the author can take it off and put it
+  back. Taken within 50 m of a shore, on the ice side or the land side, an island's included, the app never puts it on, and one press does.
+  Taken farther out, it stays in the report and can't go on that lake's map. Until the lake's outline is there to tell which, nothing is
+  offered. Only a photo that doesn't say where it was taken, or that the track placed, has its spot picked and moved by hand.
+  - **The track doesn't place one either.** D478 let it, for a location off the water. That was the same photo, in a place its file
+    doesn't say.
+  - **So near a hidden launch a photo with its own location has no spot for other people, and its author has no way round that.**
+  - **What it costs:** a phone's fix can be tens of meters out, or old. The only answer to a wrong one is to leave the photo off the map.
+  - **In a draft saved before this, a photo somebody had moved stays where they put it.** The move had written over the file's location,
+    so nothing can tell it was there.
 - **Where nobody can say, it counts as placed by the app:** a photo already posted, one from an app that hasn't been updated, and
   one placed in a draft saved before this. So some photos placed by hand lose their spot too. Picking the spot again brings it
-  back, and a photo already posted has to be added to the report again first.
+  back, if the photo has no location of its own, and a photo already posted has to be added to the report again first.
 - **The ends of the track count as the launch does** (the builder's call), as they do when the track is trimmed. So does the
   launch on the lake's list that the author picked, which can be a way along the shore from the track's first point.
 - **When a track goes with its author's account** (D485), the photos it held back lose their spots for good, in the same step.

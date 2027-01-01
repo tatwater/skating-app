@@ -66,10 +66,10 @@ import { SKATE_WINDOW_WORDS, skateWindowTrouble } from './skateWindow';
 import {
   heldOff,
   hiddenPutInPlacement,
-  placedByHandAt,
   placementKnownFor,
   placementTrack,
   placeOnReportLake,
+  putOnTheMap,
   takenOffTheMap,
 } from './trackPlacement';
 import { ACCESS_LINE_MAX_CHARS } from './writeCaps';
@@ -893,7 +893,7 @@ const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
  *   it is" is its point and whether it is placed, as `hiddenPutInPlacement` reads it: one a lake
  *   change unplaced comes back placed when the lake it was placed on is picked again.
  * - A photo the app left unplaced is placed when the rule says so, and only then: by its own
- *   location on the water, else along the track — as when it was added, so one a lake change
+ *   location on the water, or with none along the track — as when it was added, so one a lake change
  *   unplaced comes back on a return to the lake it was on.
  * - An unplaced photo is placed again only when it carries the app's mark (`unplacedByApp`). One
  *   without it is the author's call (`heldOff`) — their take-off, or one from a draft saved before
@@ -903,7 +903,7 @@ function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undef
   const polygon = candidate.polygon;
   if (p.placement === 'off' || heldOff(p)) return undefined;
   if (p.placement === 'hand') {
-    return !p.placeOnMap && onWater(p.coord, polygon) ? placedByHandAt(p) : undefined;
+    return !p.placeOnMap && onWater(p.coord, polygon) ? putOnTheMap(p, polygon) : undefined;
   }
   if (p.placement === 'track') {
     if (candidate.track === undefined) return undefined;
@@ -1076,15 +1076,23 @@ export function dropPhoto(post: PostSheet, photoId: string): PostSheet {
 }
 
 /**
- * The author placed a photo on the lake by hand (place-mode): its location is the click, and it is
- * placed — theirs from now on, so no track or outline arriving later moves it.
+ * The author put a photo on its lake's map (`putOnTheMap`): where it was taken, when it says and that's by
+ * this lake (`outline`), or at `coord`, the spot they pressed, when it doesn't — theirs from now on, so no
+ * track or outline arriving later moves it.
  */
-export function placePhotoByHand(post: PostSheet, photoId: string, coord: LatLng): PostSheet {
+export function placePhotoOnLake(
+  post: PostSheet,
+  photoId: string,
+  outline: Polygon | MultiPolygon | null | undefined,
+  coord?: LatLng,
+): PostSheet {
   const found = findPhoto(post, photoId);
   if (!found || found.reportId === null) return post;
+  const placed = putOnTheMap(found.photo, outline, coord);
+  if (placed === found.photo) return post;
   return updateReport(post, found.reportId, (r) => ({
     ...r,
-    photos: r.photos.map((p) => (p.id === photoId ? placedByHandAt(p, coord) : p)),
+    photos: r.photos.map((p) => (p.id === photoId ? placed : p)),
   }));
 }
 

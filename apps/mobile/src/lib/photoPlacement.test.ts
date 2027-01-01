@@ -1,6 +1,7 @@
 import type { DraftPhoto } from '@skating/core';
+import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { placedByHand, takenOffMap } from './photoPlacement';
+import { putOnMap, takenOffMap } from './photoPlacement';
 
 const photo = (id: string, over: Partial<DraftPhoto> = {}): DraftPhoto => ({
   id,
@@ -11,19 +12,31 @@ const photo = (id: string, over: Partial<DraftPhoto> = {}): DraftPhoto => ({
 });
 const track = { lat: 43.6452, lng: -72.13 };
 const tap = { lat: 43.64, lng: -72.14 };
+const lake: Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [-72.16, 43.63],
+      [-72.11, 43.63],
+      [-72.11, 43.65],
+      [-72.16, 43.65],
+      [-72.16, 43.63],
+    ],
+  ],
+};
 
 describe('the author’s calls on a photo’s place (D478)', () => {
   it('a hand placement is stamped hand, never left as the track’s', () => {
     const photos = [photo('g', { coord: track, placement: 'track' }), photo('other')];
     // The chip, on a coordinate already on the water: it stays where it is, and it is the author's.
-    expect(placedByHand(photos, 'g')[0]).toEqual(
+    expect(putOnMap(photos, 'g', lake)[0]).toEqual(
       photo('g', { coord: track, placeOnMap: true, placement: 'hand' }),
     );
     // A tap on the lake: the tap is its place.
-    expect(placedByHand(photos, 'g', tap)[0]).toEqual(
+    expect(putOnMap(photos, 'g', lake, tap)[0]).toEqual(
       photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
     );
-    expect(placedByHand(photos, 'g', tap)[1]).toBe(photos[1]);
+    expect(putOnMap(photos, 'g', lake, tap)[1]).toBe(photos[1]);
   });
 
   it('taking a photo off the map stamps it off and keeps it on the Report', () => {
@@ -40,21 +53,30 @@ describe('the author’s calls on a photo’s place (D478)', () => {
     expect(off).toEqual([photo('g', { placeOnMap: false, placement: 'off' })]);
     // The chip has no coordinate to keep, so it opens the lake map; the tap is the placement.
     expect(off[0]?.coord).toBeUndefined();
-    expect(placedByHand(off, 'g', tap)[0]).toEqual(
+    expect(putOnMap(off, 'g', lake, tap)[0]).toEqual(
       photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
     );
   });
 
-  it('Placed, then Place, is nobody picking a spot, so a hidden launch still covers it (D746)', () => {
-    for (const start of [
-      photo('g', { coord: tap, placeOnMap: true }),
-      photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
-    ]) {
-      const [back] = placedByHand(takenOffMap([start], 'g'), 'g');
-      expect(back).toMatchObject({ coord: tap, placeOnMap: true });
-      expect(back).not.toHaveProperty('spotPicked');
+  it('Placed, then Place, puts a photo back where it was, with no map (D746)', () => {
+    const own = photo('g', { coord: tap, placeOnMap: true });
+    const picked = putOnMap([photo('g')], 'g', lake, tap)[0] as DraftPhoto;
+    for (const start of [own, picked]) {
+      expect(putOnMap(takenOffMap([start], 'g'), 'g', lake)[0]).toEqual(start);
     }
-    // One added in an edit, off the map until its chip is tapped.
-    expect(placedByHand([photo('g', { coord: tap })], 'g')[0]).not.toHaveProperty('spotPicked');
+  });
+
+  it('a photo that says where it was taken goes there or nowhere, wherever the lake is tapped (D746)', () => {
+    const bank = { lat: 43.6298, lng: -72.14 }; // ~22 m up the bank
+    for (const coord of [tap, bank]) {
+      expect(putOnMap([photo('g', { coord })], 'g', lake, track)).toEqual([
+        photo('g', { coord, placeOnMap: true }),
+      ]);
+    }
+    const home = [photo('g', { coord: { lat: 43.6, lng: -72.14 } })];
+    expect(putOnMap(home, 'g', lake, tap)).toEqual(home);
+    // Nobody can tell which it is before the lake's outline is here.
+    const early = [photo('g', { coord: tap })];
+    expect(putOnMap(early, 'g', undefined, track)).toEqual(early);
   });
 });

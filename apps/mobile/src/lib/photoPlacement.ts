@@ -1,22 +1,22 @@
 /**
  * The author's own calls on a photo's place on the lake, from the sheet's chips and its lake map
- * (A10-8, D478). Each stamps the call on the photo, as the web's sheet does (`placePhotoByHand`,
- * `unplacePhotoByHand` in core), so nothing automatic reads a hand placement as the track's or the
- * file's, and nothing automatic puts back a photo the author took off.
+ * (A10-8, D478). Both go through core's rule, as the web's sheet does (`placePhotoOnLake`,
+ * `unplacePhotoByHand`), so a photo that says where it was taken goes there or nowhere (D746), and nothing
+ * automatic puts back a photo the author took off.
  */
 
-import { type DraftPhoto, type LatLng, placedByHandAt, takenOffTheMap } from '@skating/core';
+import { type DraftPhoto, type LatLng, putOnTheMap, takenOffTheMap } from '@skating/core';
 
-/**
- * Place a photo by hand: at `coord` (a tap on the lake), or where it already is (the chip). Only the tap
- * is a spot the author picked, which a hidden launch never takes from other readers (D746).
- */
-export function placedByHand(
+type Outline = Parameters<typeof putOnTheMap>[1];
+
+/** Put a photo on the map: where it was taken, or at `coord`, a tap on the lake, when it doesn't say. */
+export function putOnMap(
   photos: readonly DraftPhoto[],
   photoId: string,
+  outline: Outline,
   coord?: LatLng,
 ): DraftPhoto[] {
-  return photos.map((p) => (p.id === photoId ? placedByHandAt(p, coord) : p));
+  return photos.map((p) => (p.id === photoId ? putOnTheMap(p, outline, coord) : p));
 }
 
 /**

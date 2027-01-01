@@ -26,10 +26,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
+import type { Polygon } from 'geojson';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastManager } from '@/components/kit/toast';
 import { forgetAccountScoped } from '@/lib/accountScoped';
+import { recordBodyOutline, resetBodyOutlinesForTests } from '@/lib/bodyOutlines';
 import { endGpxRunsFor, gpxDrafts, resetGpxRunsForTests } from '@/lib/gpxRuns';
 import * as sheetStore from '@/lib/sheetStore';
 import {
@@ -59,6 +61,7 @@ const h = vi.hoisted(() => ({
   convexQuery: vi.fn(),
   toast: vi.fn(),
   body: null as unknown,
+  bodyAsked: vi.fn(),
   captured: vi.fn(),
   doubleClickZoom: { enable: vi.fn(), disable: vi.fn() },
   resized: new Set<() => void>(),
@@ -97,7 +100,12 @@ vi.mock('../actions/HazardFlow', () => ({
     return <p>hazard questions</p>;
   },
 }));
-vi.mock('./useSheetBody', () => ({ useSheetBody: () => h.body }));
+vi.mock('./useSheetBody', () => ({
+  useSheetBody: (id: string | undefined) => {
+    h.bodyAsked(id);
+    return h.body;
+  },
+}));
 vi.mock('./InstrumentMap', async () => {
   const { useEffect } = await import('react');
   return {
@@ -1809,6 +1817,7 @@ describe('From your devices takes a file dropped anywhere on it', () => {
 // ── 5.19 / 5.20: the tile menu ────────────────────────────────────────────────────────────────
 
 describe('PhotoTileMenu', () => {
+  afterEach(resetBodyOutlinesForTests);
   function twoLakesWithPhoto(): PostSheet {
     const post = lakeSheet();
     const second = addDifferentLake(post, NOW, mint).post;
@@ -1979,6 +1988,74 @@ describe('PhotoTileMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
     await screen.findByRole('menuitem', { name: 'Leave it out' });
     expect(screen.queryByRole('menuitem', { name: 'Take it off the map' })).toBeNull();
+  });
+
+  /** The menu's photo, saying it was taken at `coord`, off the map or on it. */
+  function takenAt(coord: { lat: number; lng: number }, placeOnMap = false): PostSheet {
+    const post = twoLakesWithPhoto();
+    return {
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        photos: r.photos.map((p) => ({ ...p, coord, placeOnMap })),
+      })),
+    };
+  }
+  const lakeId = () => lakeSheet().reports[0]?.sheet.waterBodyId as string;
+  /** What the menu offers of a photo's place, and whether it can be pressed. */
+  const offered = () =>
+    screen
+      .getAllByRole('menuitem')
+      .filter((i) => /\bmap$|on the lake$|from the lake$/.test(i.textContent ?? ''))
+      .map((i) => [i.textContent, i.getAttribute('aria-disabled') !== 'true']);
+  const square: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.18, 43.63],
+        [-72.13, 43.63],
+        [-72.13, 43.67],
+        [-72.18, 43.67],
+        [-72.18, 43.63],
+      ],
+    ],
+  };
+
+  it('puts a photo that says where it was taken back there, with no map to pick on', async () => {
+    for (const coord of [
+      { lat: 43.65, lng: -72.15 },
+      { lat: 43.6298, lng: -72.15 }, // ~22 m up the bank
+    ]) {
+      recordBodyOutline(lakeId(), square);
+      const modes: (string | null)[] = [];
+      const { unmount } = mount(takenAt(coord), (k) => modes.push(k));
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await screen.findByText('This photo is from');
+      expect(offered()).toEqual([['Put it on the map', true]]);
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Put it on the map' }));
+      expect(getSheet()?.reports[0]?.photos[0]).toMatchObject({ coord, placeOnMap: true });
+      expect(modes.every((m) => m === null)).toBe(true);
+      unmount();
+    }
+  });
+
+  it('offers only the way off for one that’s on the map where it was taken', async () => {
+    recordBodyOutline(lakeId(), square);
+    mount(takenAt({ lat: 43.65, lng: -72.15 }, true));
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await screen.findByText('This photo is from');
+    expect(offered()).toEqual([['Take it off the map', true]]);
+  });
+
+  it('says so of one taken too far from the lake, and offers nothing until the lake is here', async () => {
+    mount(takenAt({ lat: 43.5, lng: -72.15 }));
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await screen.findByText('This photo is from');
+    expect(offered()).toEqual([['Put it on the map', false]]);
+    // Its tab may never have been opened, so the menu asks for the lake itself.
+    expect(h.bodyAsked).toHaveBeenLastCalledWith(lakeId());
+    act(() => recordBodyOutline(lakeId(), square));
+    expect(offered()).toEqual([['Taken too far from the lake', false]]);
   });
 
   it('leaves it out', async () => {

@@ -2376,7 +2376,11 @@ describe('the rest of the paths', () => {
       const one = firstHasLake ? withLake(openSheet()) : blank();
       setSheet(one);
       const first = one.reports[0] as PostSheet['reports'][number];
-      const photo = await pickPhoto({ pool: true }, { takenAtMs: Date.now() - 3_600_000 });
+      // With no location of its own: one that has one is never asked about (D746).
+      const { coord: _coord, ...photo } = await pickPhoto(
+        { pool: true },
+        { takenAtMs: Date.now() - 3_600_000 },
+      );
       const second = {
         ...first,
         id: 'second',

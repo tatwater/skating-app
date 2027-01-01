@@ -19,13 +19,15 @@ import {
   candidateFromKnown,
   heldOff,
   hiddenPutInPlacement,
+  ownLocation,
   type PlacementKnown,
-  placedByHandAt,
   placementKnownFor,
+  putOnTheMap,
   type RowPlacement,
   rowPlacementOf,
   rowStillSays,
   sendablePlacement,
+  spotRule,
   takenOffTheMap,
   unplacedByTheApp,
   withoutRow,
@@ -714,17 +716,76 @@ describe('who left a photo off the map (D478, review 13)', () => {
 
   it('drops the mark when the author places a photo or takes it off', () => {
     const marked = photo('m', { coord: trackAt(T), unplacedByApp: true });
-    expect(placedByHandAt(marked)).toEqual({
-      ...photo('m', { coord: trackAt(T) }),
-      placeOnMap: true,
-      placement: 'hand',
-    });
-    expect(placedByHandAt(marked, trackAt(T + 10_000))).toMatchObject({
-      coord: trackAt(T + 10_000),
-      spotPicked: true,
-    });
+    expect(putOnTheMap(marked, crystal)).toEqual(
+      photo('m', { coord: trackAt(T), placeOnMap: true }),
+    );
+    expect(putOnTheMap(photo('m', { unplacedByApp: true }), crystal, trackAt(T + 10_000))).toEqual(
+      photo('m', {
+        coord: trackAt(T + 10_000),
+        placeOnMap: true,
+        placement: 'hand',
+        spotPicked: true,
+      }),
+    );
     expect(takenOffTheMap(marked)).not.toHaveProperty('unplacedByApp');
     expect(takenOffTheMap({ ...marked, placement: 'track' })).not.toHaveProperty('unplacedByApp');
+  });
+});
+
+describe('whose say a photo’s spot is (D746)', () => {
+  const pin = { lat: 43.64, lng: -72.13 };
+  const shore = { lat: 43.6298, lng: -72.13 }; // ~22 m up the bank
+  const home = { lat: 43.6, lng: -72.13 };
+
+  it('is its own location’s, if it has one: there, or not on this lake’s map', () => {
+    for (const [coord, rule] of [
+      [pin, 'own'],
+      [shore, 'own'],
+      [home, 'none'],
+    ] as const) {
+      const p = photo('p', { coord });
+      expect(ownLocation(p)).toEqual(coord);
+      expect(spotRule(p, crystal)).toBe(rule);
+      expect(spotRule(takenOffTheMap(p), crystal)).toBe(rule);
+      // No outline yet: nobody can tell, so nothing is offered and nothing happens.
+      for (const none of [undefined, null]) {
+        expect(spotRule(p, none)).toBe('wait');
+        expect(putOnTheMap(p, none, pin)).toBe(p);
+      }
+    }
+    expect(putOnTheMap(photo('p', { coord: shore }), crystal)).toEqual(
+      photo('p', { coord: shore, placeOnMap: true }),
+    );
+  });
+
+  it('is the author’s when it doesn’t say, or the track said for it', () => {
+    const picked = putOnTheMap(photo('p'), crystal, pin);
+    for (const p of [photo('p'), placed('p', T), picked, takenOffTheMap(picked)]) {
+      expect(ownLocation(p)).toBeUndefined();
+      expect(spotRule(p, crystal)).toBe('pick');
+      expect(putOnTheMap(p, crystal, trackAt(T + 20_000))).toMatchObject({
+        coord: trackAt(T + 20_000),
+        placeOnMap: true,
+        placement: 'hand',
+        spotPicked: true,
+      });
+    }
+    // With no spot pressed and none on the water to go back to, it stays as it was.
+    const bare = photo('p');
+    expect(putOnTheMap(bare, crystal)).toBe(bare);
+  });
+
+  it('keeps what somebody chose in an older draft, which can’t say where the file was', () => {
+    const older = photo('p', { coord: pin, placeOnMap: true, placement: 'hand' });
+    expect(spotRule(older, crystal)).toBe('pick');
+    const sheet = openPostSheet('body', { waterBodyId: 'c' }, NOW, () => 'id');
+    const post = { ...sheet, reports: sheet.reports.map((r) => ({ ...r, photos: [older] })) };
+    expect(placeAlongTracks(post, [{ reportId: 'id', polygon: crystal, track }])).toBe(post);
+    // Taken off, their spot is all it knows of where it goes.
+    expect(putOnTheMap(takenOffTheMap(older), crystal)).toMatchObject({
+      coord: pin,
+      placeOnMap: true,
+    });
   });
 });
 
@@ -758,22 +819,22 @@ describe('what a photo row says, and what is kept of one across attempts (D478)'
     const sent = (p: DraftPhoto, hides: boolean) =>
       rowPlacementOf(sendablePlacement(p, hides, undefined));
     for (const hides of [true, false]) {
-      const picked = placedByHandAt(photo('p'), pin);
+      const picked = putOnTheMap(photo('p'), crystal, pin);
       expect(sent(picked, hides)).toEqual(byHand);
-      // Placed again by the app on the picked spot (its lake's outline came back): still theirs.
-      expect(sent(placedByHandAt(unplacedByTheApp(picked)), hides)).toEqual(byHand);
+      // Back on the spot they picked, by the app (its lake's outline came back) or a press: still theirs.
+      expect(sent(putOnTheMap(unplacedByTheApp(picked), crystal), hides)).toEqual(byHand);
       expect(sent(takenOffTheMap(picked), hides)).toEqual({ placeOnMap: false });
-      // On the map, and nobody picked where: its own location; that with a tap on *Place*; the map
-      // closed on the spot it opened with; a picked one taken off and put back; and one from a draft
-      // saved before a picked spot was marked.
+      expect(sent(putOnTheMap(takenOffTheMap(picked), crystal), hides)).toEqual(byHand);
+      // On the map, and nobody picked where: its own location, put on by the app or a press, whatever spot
+      // was pressed; and one from a draft saved before a picked spot was marked, its map closed untouched.
       const own = photo('p', { coord: pin, placeOnMap: true });
+      const older = photo('p', { coord: pin, placeOnMap: true, placement: 'hand' });
       for (const p of [
         own,
-        placedByHandAt(takenOffTheMap(own)),
-        placedByHandAt(photo('p', { coord: pin })),
-        placedByHandAt(own, { ...pin }),
-        placedByHandAt(takenOffTheMap(picked)),
-        photo('p', { coord: pin, placeOnMap: true, placement: 'hand' }),
+        putOnTheMap(takenOffTheMap(own), crystal),
+        putOnTheMap(photo('p', { coord: pin }), crystal, trackAt(T)),
+        older,
+        putOnTheMap(older, crystal, { ...pin }),
       ]) {
         expect(sent(p, hides)).toEqual({ placeOnMap: true, coord: pin });
       }

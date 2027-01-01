@@ -6,6 +6,7 @@ import type { PassedTrackPoint } from './passedHazards';
 import {
   assignmentWindow,
   assignPhoto,
+  byTheLake,
   onLake,
   onWater,
   PHOTO_PLACE_SHORE_SETBACK_M,
@@ -216,6 +217,48 @@ describe('onWater — the test that places a photo by itself', () => {
   });
 });
 
+describe('byTheLake — how far out a photo may have been taken and still go on the map (D746)', () => {
+  // One lake, 43.63 to 43.65, with an island in it.
+  const island = [
+    [-72.15, 43.635],
+    [-72.14, 43.635],
+    [-72.14, 43.637],
+    [-72.15, 43.637],
+    [-72.15, 43.635],
+  ];
+  const lake: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.16, 43.63],
+        [-72.12, 43.63],
+        [-72.12, 43.65],
+        [-72.16, 43.65],
+        [-72.16, 43.63],
+      ],
+      island,
+    ],
+  };
+  const M = 1 / 111_195; // a meter of latitude, in degrees
+  const south = (m: number) => ({ lat: 43.63 - m * M, lng: -72.13 });
+  const onIsland = (m: number) => ({ lat: 43.637 - m * M, lng: -72.145 });
+
+  it('takes the water, the ice by a shore, and the land within the setback of one', () => {
+    for (const at of [
+      { lat: 43.645, lng: -72.13 },
+      south(-20),
+      south(20),
+      south(49),
+      onIsland(20),
+    ]) {
+      expect(byTheLake(at, lake)).toBe(true);
+    }
+    expect(byTheLake(south(51), lake)).toBe(false);
+    // The middle of an island is as far from the water as anywhere on land.
+    expect(byTheLake(onIsland(111), lake)).toBe(false);
+  });
+});
+
 describe('placeOnLake — where a phone photo sits when it is added', () => {
   const outline: Polygon = {
     type: 'Polygon',
@@ -269,14 +312,15 @@ describe('placeOnLake — where a phone photo sits when it is added', () => {
     });
   });
 
-  it('prefers the track to a location off the water, and keeps the location when the track fails', () => {
-    expect(placeOnLake({ coord: home, takenAtMs: T0 + H / 3 }, outline, track).placeOnMap).toBe(
-      true,
-    );
-    expect(placeOnLake({ coord: home, takenAtMs: T0 - H }, outline, track)).toEqual({
-      coord: home,
-      placeOnMap: false,
-    });
+  it('leaves a photo that says it was taken by the shore for a press, whatever the track says (D746)', () => {
+    for (const at of [shore, home]) {
+      for (const t of [T0 + H / 3, T0 - H]) {
+        expect(placeOnLake({ coord: at, takenAtMs: t }, outline, track)).toEqual({
+          coord: at,
+          placeOnMap: false,
+        });
+      }
+    }
   });
 
   it('needs two fixes and an outline', () => {
@@ -460,8 +504,12 @@ describe('placeOnLake — which wins (D478, the same rule on both surfaces)', ()
     });
   });
 
-  it('the track beats its own location off the water, and says it was the track', () => {
-    const got = placeOnLake({ coord: home, takenAtMs: T0 + 30_000 }, outline, track);
+  it('the track never places one with its own location; with none it does, and says so (D746)', () => {
+    expect(placeOnLake({ coord: home, takenAtMs: T0 + 30_000 }, outline, track)).toEqual({
+      coord: home,
+      placeOnMap: false,
+    });
+    const got = placeOnLake({ takenAtMs: T0 + 30_000 }, outline, track);
     expect(got).toMatchObject({ placeOnMap: true, by: 'track' });
     expect(got.coord?.lat).toBeCloseTo(43.6452, 9);
   });

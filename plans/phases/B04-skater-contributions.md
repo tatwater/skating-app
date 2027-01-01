@@ -247,7 +247,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   Taking off a photo whose own location is on the water keeps that location, so *Place* puts it
   straight back there with no map, and the phone can never move such a photo
   (`apps/mobile/src/lib/photoPlacement.ts`, core's `takenOffTheMap`). Which is right is a
-  skater-app question. *Not yet planned.*
+  skater-app question. *Answered 2027-01-01 (D746): a photo that carries its own
+  location goes there or nowhere, on both apps.*
 - **2026-12-20 · found by** the same build — after a report is posted, no surface on the web or
   the phone can move a photo's position or take it off the map: an edit keeps or removes whole
   photos. *Not yet planned.*

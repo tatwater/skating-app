@@ -14,6 +14,7 @@ import { type CSSProperties, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { HazardBundlePromptView } from '@/components/HazardBundlePrompt';
 import { Button } from '@/components/kit/button';
+import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
 import { setSheet, useSheet } from '@/lib/sheetStore';
 import { must } from '../../kit/storyKit';
@@ -341,19 +342,26 @@ export const AnotherReportMenu: Story = {
   },
 };
 
-function TileDemo({ container }: { container: HTMLElement | null }) {
+function TileDemo({
+  container,
+  takenAt,
+}: {
+  container: HTMLElement | null;
+  takenAt?: { lat: number; lng: number };
+}) {
   const [post] = useState(() => {
     setSheet(TWO);
     return TWO;
   });
   const report = post.reports[0];
+  const tile = report?.photos[0] ?? photo('a');
   return (
     <SheetContainerProvider value={container}>
       <ConsoleModeProvider>
         <div className="p-(--space-6)">
           <div className="relative size-15.5 rounded-control border border-solid border-line bg-raise">
             <PhotoTileMenu
-              photo={report?.photos[0] ?? photo('a')}
+              photo={takenAt === undefined ? tile : { ...tile, coord: takenAt, placeOnMap: false }}
               reportId={report?.id ?? null}
               trigger={
                 <span className="absolute top-1 left-1 h-3.5 min-w-3.5 bg-fg1 px-0.5 text-center font-(family-name:--family-mono) text-[0.5625rem] leading-3.5 text-bg">
@@ -385,6 +393,32 @@ export const PhotoTile: Story = {
     await waitFor(() => expect(crystal).toBeVisible());
     await expect(menu.getByText('This photo is from')).toBeInTheDocument();
     await expect(menu.getByRole('menuitem', { name: 'This is a hazard…' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+  },
+};
+
+/** A photo that says it was taken far from the lake: nothing to press, and the whole of why. */
+export const PhotoTileTakenTooFar: Story = {
+  render: () => {
+    const lake = TWO.reports[0]?.sheet.waterBodyId as string;
+    recordBodyOutline(lake, POLY);
+    return (
+      <SkaterPair height="22rem">
+        {(_mode, container) => (
+          <TileDemo container={container} takenAt={{ lat: 43.5, lng: -72.15 }} />
+        )}
+      </SkaterPair>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-mode="light"]'));
+    within(quad).getByRole('button', { name: 'This photo’s lake and options' }).focus();
+    await userEvent.keyboard('{Enter}');
+    const why = await within(quad).findByRole('menuitem', { name: 'Taken too far from the lake' });
+    await waitFor(() => expect(why).toBeVisible());
+    await expect(why).toHaveAttribute('aria-disabled', 'true');
+    const words = must(why.querySelector<HTMLElement>('[data-slot="dropdown-menu-text"]'));
+    await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
     await userEvent.keyboard('{Escape}');
   },
 };

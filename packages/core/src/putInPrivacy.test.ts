@@ -29,7 +29,7 @@ describe('the copy', () => {
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(
       /near the launch or lot you picked, or near either end of your path/,
     );
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/unless you chose it on the map yourself/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/unless you picked the spot yourself/);
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(/With no launch, lot or path, that goes for every photo/);
   });
 

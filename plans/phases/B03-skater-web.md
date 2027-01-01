@@ -3604,6 +3604,7 @@ nothing to run. Decision: D746.
 | **One whose spot the author picked on the lake's map** | on the map | on the map |
 | **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
 | **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either |
+| **Moving a photo that carries its own location** | anywhere on the lake, on the website; on the phone, only one taken off the water | nowhere: it goes where it was taken, or stays off the map |
 | **The same photo once a watch's track has gone with its author's account** | on the map | with no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
@@ -3620,9 +3621,27 @@ have sent one if a row had it. It sends none with them now, whatever a row says,
 shows nothing there, held back on the report or not. A hazard's own place is as public as it was.
 
 **Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. It's sent for a draft photo marked `spotPicked`,
-which only a new spot from the lake's map sets and taking the photo off the map clears. The draft's older `hand` isn't enough: the
-phone stamps it on a photo put where its file says. A draft saved before the mark has none, so its photos count as the app's. An edit
+which only a new spot from the lake's map sets, and which stays with that spot while the photo is off the map. The draft's older `hand` isn't
+enough: the phone stamped it on a photo put where its file says. A draft saved before the mark has none, so its photos count as the app's. An edit
 of a report can take a posted photo off but not move one, so an edit marks only the photos it adds.
+
+**Where a photo may go.** `spotRule` (core `trackPlacement.ts`) gives one of four answers from the photo and its lake's outline, and
+`putOnTheMap` is the one way onto the map, for both apps.
+
+| The photo | On the website's menu, off the map | On the phone, off the map |
+| --- | --- | --- |
+| Carries a location on the lake or within 50 m of a shore | *Put it on the map*, and no map opens | *Place*, and no map opens |
+| Carries one farther out | *Taken too far from the lake*, which can't be pressed | *Taken too far from the lake*, where *Place* would be |
+| Carries one, and the outline isn't here yet | *Put it on the map*, which can't be pressed; the menu loads the lake | nothing |
+| Carries none, or the track placed it | *Place it on the lake*, as before | *Place*, as before |
+
+On the map, each has the way off, and only the last can be moved. "Within 50 m" is the distance the app already keeps from a shore when
+it places a photo itself (`PHOTO_PLACE_SHORE_SETBACK_M`).
+
+**A draft has one `coord` for three things**: the file's location, the track's point, and a picked spot. It's the file's unless the photo
+is marked `track`, `hand` or `spotPicked`, and nothing writes over the file's now. An older draft's `hand` may be either, so it's taken as
+somebody's choice: it stays and can still be moved. Taken off the map, it goes back to that spot and can't be moved again, since an `off`
+with no other mark reads as the file's.
 
 **As a watch's track is erased** (`releaseReportTrack`), the spots it held back come off in the same write, so a second run has nothing
 to do. A page looks at 300 photos at most, three full reports. It takes 25 tracks where it took 200: 110 of the longest tracks
@@ -3638,8 +3657,6 @@ covered by nothing. All are fixed.
 
 **What it left.**
 
-- On the phone, *Place* opens the lake's map only for a photo whose own location isn't on the water. One that has its location has
-  no way there to pick a spot, so near a hidden launch its author can't choose to show it. On the website they can.
 - The author isn't told, on the report or in the sheet, which of their photos others see without a spot.
 
 **Not tried:** a signed-in app, or a real phone.

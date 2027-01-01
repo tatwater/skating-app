@@ -1,18 +1,22 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faLocationCrosshairs,
+  faLocationDot,
   faLocationDotSlash,
   faTrashCan,
   faTriangleExclamation,
 } from '@fortawesome/sharp-light-svg-icons';
 import {
+  type DraftPhoto,
   dropPhoto,
   freshnessRefusal,
   movePhotoToReport,
-  placePhotoByHand,
+  placePhotoOnLake,
   reportEndMs,
   reportsInTimeOrder,
   sheetSkateStart,
+  spotRule,
+  TAKEN_TOO_FAR,
   unplacePhotoByHand,
 } from '@skating/core';
 import { useState } from 'react';
@@ -35,6 +39,7 @@ import { useConsoleMode } from './ConsoleMode';
 import { releaseIfDropped } from './photoRelease';
 import { StackedHazard } from './StackedHazard';
 import { type PhotoTileMenuSlotProps, useSheetContainer } from './sheetSlots';
+import { useSheetBody } from './useSheetBody';
 
 function clock(ms: number): string {
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
@@ -42,11 +47,69 @@ function clock(ms: number): string {
     .replace(/\s?[AP]M$/, '');
 }
 
+/** Brings in a lake whose tab hasn't been opened: its outline says where the photo may go. */
+function LakeLoad({ waterBodyId }: { waterBodyId: string }) {
+  useSheetBody(waterBodyId);
+  return null;
+}
+
+/** The menu's way onto the map, whichever one this photo has (`spotRule`), or the words for why there's none. */
+function OnTheMapItem({
+  photo,
+  lake,
+  onPick,
+}: {
+  photo: DraftPhoto;
+  lake: string | undefined;
+  onPick: (() => void) | undefined;
+}) {
+  const outlines = useBodyOutlines();
+  const outline = lake === undefined ? undefined : outlines[lake];
+  const rule = spotRule(photo, outline);
+  if (rule === 'pick')
+    return (
+      <DropdownMenuItem
+        data-attr="photo-tile-place"
+        disabled={onPick === undefined || lake === undefined}
+        icon={<FontAwesomeIcon icon={faLocationCrosshairs} />}
+        onClick={onPick}
+      >
+        Place it on the lake
+      </DropdownMenuItem>
+    );
+  if (photo.placeOnMap) return null;
+  if (rule === 'none')
+    return (
+      <DropdownMenuItem
+        data-attr="photo-tile-too-far"
+        disabled
+        icon={<FontAwesomeIcon icon={faLocationDotSlash} />}
+      >
+        {TAKEN_TOO_FAR}
+      </DropdownMenuItem>
+    );
+  return (
+    <>
+      {rule === 'wait' && lake !== undefined ? <LakeLoad waterBodyId={lake} /> : null}
+      <DropdownMenuItem
+        data-attr="photo-tile-own-spot"
+        disabled={rule === 'wait'}
+        icon={<FontAwesomeIcon icon={faLocationDot} />}
+        onClick={() => updateSheet((p) => placePhotoOnLake(p, photo.id, outline))}
+      >
+        Put it on the map
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 /**
  * The `photoTileMenu` slot (5.19/5.20): a photo tile's corner mark opens *This photo is from* — a
  * row per Report, numbered as its tab, with its times — then *Place it on the lake* (the instrument
  * takes the click, or on a phone the map opened over the sheet; a placed photo moves the same way), *Take it off the map* for a placed one (it
- * stays on the Report, unplaced, and nothing automatic places it again), *This is a hazard…* (the
+ * stays on the Report, unplaced, and nothing automatic places it again). One that says where it
+ * was taken can't be moved (`spotRule`, D746): off the map it has *Put it on the map* instead, which opens
+ * none, or, taken too far from this lake, a line that says so. Then *This is a hazard…* (the
  * hazard sheet stacks over the report with this photo in it; filed, the photo goes with the hazard
  * and leaves the report), and *Leave it out*. The Post model has no cover photo, so there is no
  * "set as cover" here (a model change, not a menu one).
@@ -75,6 +138,7 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
     updateSheet((p) => movePhotoToReport(p, photo.id, to, sheetCandidates(p, outlines)));
   // Off the map, kept on the Report: the person's call, which nothing automatic undoes.
   const takeOff = () => updateSheet((p) => unplacePhotoByHand(p, photo.id));
+  const outline = lake === undefined ? undefined : outlines[lake];
   const place = () => {
     if (reportId === null) return;
     setMode({
@@ -84,7 +148,7 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
       ...(photo.placeOnMap && photo.coord !== undefined ? { placed: { coord: photo.coord } } : {}),
       onClear: takeOff,
       onPlace: (coord) => {
-        updateSheet((p) => placePhotoByHand(p, photo.id, coord));
+        updateSheet((p) => placePhotoOnLake(p, photo.id, outline, coord));
         setMode(null);
       },
     });
@@ -150,14 +214,7 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
             })}
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem
-            data-attr="photo-tile-place"
-            disabled={reportId === null || lake === undefined}
-            icon={<FontAwesomeIcon icon={faLocationCrosshairs} />}
-            onClick={place}
-          >
-            Place it on the lake
-          </DropdownMenuItem>
+          <OnTheMapItem photo={photo} lake={lake} onPick={reportId === null ? undefined : place} />
           {photo.placeOnMap && reportId !== null ? (
             <DropdownMenuItem
               data-attr="photo-tile-unplace"
