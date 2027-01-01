@@ -732,14 +732,22 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     if (drawing.size > 0) {
       // Nothing in a drawing shows, so all that matters here is what its end tags close.
       if (inForeign()) {
-        const kind = drawing.last(ROOTS.svg) > drawing.last(ROOTS.math) ? 'svg' : 'math';
-        const isPoint = INTEGRATION_POINTS.get(name) === kind;
+        const pointRoot = ROOTS[INTEGRATION_POINTS.get(name) as keyof typeof ROOTS];
+        const isPoint =
+          pointRoot !== undefined &&
+          drawing.last(pointRoot) > drawing.last(pointRoot === ROOTS.svg ? ROOTS.math : ROOTS.svg);
         if (!selfClosed) drawing.push(name, isPoint ? POINT : FOREIGN_ELEMENT);
       } else if (staysOpen(name)) drawing.push(name, HTML_ELEMENT);
       continue;
     }
+    if ((HIDDEN.has(name) || RAW_TEXT.has(name)) && mayHold()) {
+      // Hidden whether or not a browser still holds that drawing open; if it does, only until what
+      // would end the drawing, so read it as a piece of one.
+      if (!selfClosed) drawing.push(name, FOREIGN_ELEMENT);
+      continue;
+    }
     around.open(name);
-    if (HIDDEN.has(name) && !mayHold()) {
+    if (HIDDEN.has(name)) {
       hidden.set(name, (hidden.get(name) ?? 0) + 1);
       hiddenDepth++;
       continue;

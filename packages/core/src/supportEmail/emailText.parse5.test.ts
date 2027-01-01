@@ -329,7 +329,7 @@ const misnested = fc
         fc
           .constantFrom(
             ...'a b nobr div p span h1 h2 ul li dd section button form dialog'.split(' '),
-            ...'table tr td svg math g desc foreignObject mi mtext'.split(' '),
+            ...'table tr td svg math g desc foreignObject mi mtext template'.split(' '),
           )
           .map((name) => `${open}${name}>`),
       ),
@@ -413,6 +413,9 @@ describe('emailText shows the words a browser shows', () => {
       '<li =="><svg width="16"><mtext>  </svg><svg><script/></mtext>aa</svg>after',
       '<a><table><tr><td><svg></a><title/><path/></svg>after</td></tr></table>',
       '<form><svg></form><title/></svg>after',
+      '<div><table><tr><td><svg></div><noscript><p>after',
+      '<div><table><tr><td><svg></div><template></svg>after',
+      '<div><table><tr><td><svg></div><template><mi><div>after',
       '<form><svg></form><math></svg>after',
       '<svg><g><foreignObject>hidden</g><p>after',
       '<math><mrow><mi>x</mrow><div>after',
@@ -464,6 +467,20 @@ describe('emailText shows the words a browser shows', () => {
     const html = '<div><table><tr><td><svg></div>label</svg>after';
     expect(browserWords(html)).toEqual(['after']);
     expect(words(emailText(html)).join('')).toBe('labelafter');
+  });
+
+  it('and never a script, a style or a template left open after a drawing ended by a guess', () => {
+    for (const html of [
+      '<div><span><svg></div>before<script>alert(1)',
+      '<div><span><svg></div>before<style>.a{}',
+      '<div><span><svg></div>before<template>t',
+      '<div><span><svg></div>before<noscript>n',
+      '<div><span><svg></div>before<template>t</template>',
+    ]) {
+      const mine = words(emailText(html)).join('');
+      expect(mine.startsWith('before'), html).toBe(true);
+      expect(mine, html).not.toMatch(/alert|\.a|t|n/);
+    }
   });
 
   it('on the review’s cases', () => {
