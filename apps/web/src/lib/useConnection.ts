@@ -26,6 +26,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 export const RECONNECT_GRACE_MS = 5_000;
 /** The first load gets longer: Clerk and the socket are both still starting up. */
 export const FIRST_LOAD_GRACE_MS = 10_000;
+/**
+ * How long a socket has to stay up to count as live though not all it was asked is answered: one slow
+ * answer isn't an outage. A server that won't have our sign-in hangs up well within this.
+ */
+export const STAYED_UP_MS = 3_000;
 /** How often the offline screens stamp "Last tried" — the cadence their copy promises. */
 export const RETRY_STAMP_MS = 30_000;
 
@@ -35,7 +40,7 @@ export interface ConnectionInputs {
   browserOnline: boolean;
   socketConnected: boolean;
   hasEverConnected: boolean;
-  /** The socket is up, but what it was asked as it came up isn't answered yet. */
+  /** The socket has only just come up, and what it was asked as it did isn't answered yet. */
   catchingUp: boolean;
   /** It reads as offline already. */
   wasOffline: boolean;
@@ -97,7 +102,17 @@ export function useConnection(): Connection {
   const browserOnline = useBrowserOnline();
   const { isWebSocketConnected, hasEverConnected, connectionRetries } = useConvexConnectionState();
   // Convex counts its tries until the server has answered all it was asked, not until the socket opens.
-  const catchingUp = isWebSocketConnected && connectionRetries > 0;
+  const unanswered = isWebSocketConnected && connectionRetries > 0;
+  const [stayedUp, setStayedUp] = useState(false);
+  useEffect(() => {
+    if (!unanswered) return;
+    const id = window.setTimeout(() => setStayedUp(true), STAYED_UP_MS);
+    return () => {
+      window.clearTimeout(id);
+      setStayedUp(false);
+    };
+  }, [unanswered]);
+  const catchingUp = unanswered && !stayedUp;
 
   // When the socket went down (or, before the first connect, when the page started waiting).
   const [downSince, setDownSince] = useState<number>(() => Date.now());

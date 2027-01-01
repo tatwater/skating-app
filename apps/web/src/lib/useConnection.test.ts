@@ -16,6 +16,7 @@ import {
   RECONNECT_GRACE_MS,
   RETRY_STAMP_MS,
   retryConnection,
+  STAYED_UP_MS,
   useBrowserOnline,
   useConnection,
 } from './useConnection';
@@ -156,6 +157,26 @@ describe('useConnection', () => {
     convex.state = { ...convex.state, connectionRetries: 0 };
     rerender();
     expect(result.current.status).toBe('online');
+  });
+
+  it('is back when the line has stayed up, though one thing sent before is slow to be answered', () => {
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
+    const { result, rerender } = renderHook(() => useConnection());
+    convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 3 };
+    rerender();
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(result.current.status).toBe('offline');
+    convex.state = { ...convex.state, isWebSocketConnected: true };
+    rerender();
+    act(() => void vi.advanceTimersByTime(STAYED_UP_MS - 1));
+    expect(result.current.status).toBe('offline');
+    act(() => void vi.advanceTimersByTime(1));
+    expect(result.current.status).toBe('online');
+    expect(result.current.lastConnectedAt).toBe(Date.now());
+    // The next drop is a new one, with its own time to come back in.
+    convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 4 };
+    rerender();
+    expect(result.current.status).toBe('connecting');
   });
 
   it('reads offline at once when the browser loses its network, and reports nothing to Sentry', () => {
