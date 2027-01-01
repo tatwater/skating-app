@@ -630,10 +630,15 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       const fields = { ...state.fields };
       for (const key of Object.keys(fields) as SheetFieldKey[]) {
         const field = fields[key] as ChipField<unknown>;
-        if (!field.chips.some((c) => c.tier === 'ghost' && c.source === 'peer')) continue;
+        const stays = field.chips.filter((c) => !(c.tier === 'ghost' && c.source === 'peer'));
+        // The places the whole of the last lake took the place of were on it, and nobody can see them to
+        // take them off: pressed again, a bay of that lake would be back on this one.
+        const aside =
+          state.waterBodyId !== undefined && stays.some((c) => c.setAside !== undefined);
+        if (stays.length === field.chips.length && !aside) continue;
         (fields as Record<SheetFieldKey, ChipField<unknown>>)[key] = {
           ...field,
-          chips: field.chips.filter((c) => !(c.tier === 'ghost' && c.source === 'peer')),
+          chips: aside ? stays.map(forgetAside) : stays,
         };
       }
       // Which of the last lake's hazards a sighting was, too.
