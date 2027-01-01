@@ -51,7 +51,7 @@ import { type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
 import { literals } from './lib/validators';
 
-/** Core's metric keys as the tuple `literals()` takes (there are 43; the type can't see it). */
+/** Core's metric keys as the tuple `literals()` takes (there are 44; the type can't see it). */
 const METRIC_KEY_TUPLE = METRIC_KEYS as unknown as readonly [MetricKey, MetricKey, ...MetricKey[]];
 const metricKey = literals(METRIC_KEY_TUPLE);
 

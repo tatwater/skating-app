@@ -1,8 +1,7 @@
 import {
   type ReportSheetState,
   type SheetAction,
-  selectedValues,
-  sheetAudienceChoices,
+  sheetAudienceMovedByThinIce,
   sheetThinIce,
   THIN_ICE_COMPANIES,
   THIN_ICE_COMPANY_LABELS,
@@ -32,11 +31,6 @@ export function ThinIceQuestions({
   const titleId = useId();
   if (sheetThinIce(sheet) === null) return null;
   const context = sheet.scalars.thinIceContext ?? {};
-  // Their own audience, further up the sheet, that these readings don't allow: said here, where the
-  // reading that changed it was given.
-  const [chosen] = selectedValues(sheet, 'suitability');
-  const overruled = chosen !== undefined && !sheetAudienceChoices(sheet).includes(chosen);
-
   const set = (patch: Parameters<typeof patchThinIceContext>[1]) =>
     dispatch({
       type: 'setScalar',
@@ -54,7 +48,10 @@ export function ThinIceQuestions({
         {THIN_ICE_QUESTIONS.title}
       </h3>
       <SheetHint>{THIN_ICE_QUESTIONS.lead}</SheetHint>
-      {overruled ? <SheetHint>{THIN_ICE_QUESTIONS.audienceMoved}</SheetHint> : null}
+      {/* *Who is it for?* is further up the sheet, so a pick this reading changed is said here too. */}
+      {sheetAudienceMovedByThinIce(sheet) ? (
+        <SheetHint>{THIN_ICE_QUESTIONS.audienceMoved}</SheetHint>
+      ) : null}
       <AnswerRow
         question={THIN_ICE_QUESTIONS.reach}
         options={THIN_ICE_REACHES}

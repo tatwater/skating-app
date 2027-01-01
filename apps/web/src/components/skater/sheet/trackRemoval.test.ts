@@ -4,6 +4,7 @@ import {
   type PostSheet,
   type SheetAction,
   type SheetReport,
+  selectedValues,
   sheetReducer,
   toPostDraft,
   updateReport,
@@ -11,10 +12,12 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
+import { addDifferentLake } from './AnotherReport';
 import { seedFromFile, seedFromTrack } from './GpxImport';
 import { removalWords } from './RemoveTrack';
 import { lakeIsTracks, setReportBody } from './sheetModel';
 import { withoutTrack } from './trackRemoval';
+import { reportForTrack } from './trackReport';
 
 const NOW = Date.UTC(2026, 0, 15, 18);
 const HOUR = 3_600_000;
@@ -71,6 +74,39 @@ describe('taking a file’s track off its report (`withoutTrack`)', () => {
     expect(first(after)).toEqual(first(before));
     expect(lakeIsTracks(first(after))).toBe(false);
     expect(after.dirty).toBe(true);
+  });
+
+  it('puts back what the report was started with from the lake before, unless they’ve said since', () => {
+    const DAY = 24 * HOUR;
+    const shore: SheetAction = {
+      type: 'select',
+      field: 'observedFrom',
+      key: 'shore',
+      value: 'shore',
+    };
+    const post = act(onMascoma(), shore, { type: 'pickEndDay', ms: NOW - 2 * DAY });
+    const { post: two, reportId } = addDifferentLake(post, NOW, mint);
+    const on = reportForTrack(
+      two,
+      reportId,
+      { activityId: 'act', plan: PLAN, lake: mascoma },
+      { timeZone: 'America/New_York', now: NOW, mint },
+    );
+    if (typeof on === 'string') throw new Error(on);
+    const second = (p: PostSheet) => p.reports.find((r) => r.id === reportId) as SheetReport;
+    const landed = seedFromFile(on.post, reportId, 'act', PLAN, mascoma);
+    expect(selectedValues(second(landed).sheet, 'observedFrom')).toEqual([]);
+    const begun = second(two).sheet;
+    const back = second(withoutTrack(landed, reportId, mint)).sheet;
+    expect(selectedValues(back, 'observedFrom')).toEqual(['shore']);
+    expect(back.endDayMs).toBe(begun.endDayMs);
+    const told = updateReport(landed, reportId, (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, { ...shore, key: 'on_ice', value: 'on_ice' } as SheetAction),
+    }));
+    expect(
+      selectedValues(second(withoutTrack(told, reportId, mint)).sheet, 'observedFrom'),
+    ).toEqual(['on_ice']);
   });
 
   it('keeps an end and a start they gave, before the file or since', () => {

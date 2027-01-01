@@ -5,7 +5,7 @@
  * `groupShareSend.send` (Node, for the map's rasterizer).
  */
 
-import { GROUP_SHARE_FAILED_WHYS, thinIceOf } from '@skating/core';
+import { GROUP_SHARE_FAILED_WHYS, POST_MAX_REPORTS, thinIceOf } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -155,8 +155,8 @@ export const sheetOffer = query({
   handler: async (ctx, { waterBodyIds }): Promise<ShareOffer | null> => {
     const profile = await getCurrentProfile(ctx);
     if (!profile || waterBodyIds.length === 0) return null;
-    // A post holds at most ten reports; more ids than that are no sheet's.
-    return await shareOfferFor(ctx, profile, waterBodyIds.slice(0, 10), Date.now());
+    // More lakes than a post holds reports are no sheet's.
+    return await shareOfferFor(ctx, profile, waterBodyIds.slice(0, POST_MAX_REPORTS), Date.now());
   },
 });
 

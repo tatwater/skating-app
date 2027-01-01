@@ -33,3 +33,21 @@ describe('AuditFeed — who acted', () => {
     expect(screen.getByText('system')).toBeInTheDocument();
   });
 });
+
+describe('AuditFeed — as the minute turns', () => {
+  it('keeps every cell, so a press under way isn’t lost, and moves the times on', () => {
+    const rows = [row({})];
+    const at = (now: number) => <AuditFeed rows={rows} now={now} onOpenTarget={() => {}} />;
+    const { rerender } = render(at(1_000 + 5 * 60_000));
+    const cells = () => [...document.querySelectorAll('td > *')];
+    const before = cells();
+    const when = before[0]?.textContent;
+    // Days on, when a time of day has become a date.
+    rerender(at(1_000 + 3 * 86_400_000));
+    expect(before).toHaveLength(4);
+    cells().forEach((cell, i) => {
+      expect(cell).toBe(before[i]);
+    });
+    expect(before[0]?.textContent).not.toBe(when);
+  });
+});

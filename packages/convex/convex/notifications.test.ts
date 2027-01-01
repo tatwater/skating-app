@@ -208,7 +208,12 @@ async function cancelScheduledFlushes(t: ReturnType<typeof convexTest>): Promise
 async function createReport(
   t: ReturnType<typeof convexTest>,
   as: ReturnType<ReturnType<typeof convexTest>['withIdentity']>,
-  args: { waterBodyId: Id<'waterBodies'>; skateEndTime: number; skateQuality?: string },
+  args: {
+    waterBodyId: Id<'waterBodies'>;
+    skateEndTime: number;
+    skateQuality?: string;
+    observedFrom?: 'shore';
+  },
 ) {
   const reportId = await as.mutation(api.reports.create, { ...OBSERVED, ...args } as never);
   await t.mutation(internal.notifications.fanOutNearbyNotifications, { reportId });
@@ -710,6 +715,15 @@ describe('notifications — great nearby (X₂)', () => {
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
       skateQuality: 'good',
+    });
+    expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toEqual([]);
+
+    // Great, from shore: nobody skated it → nothing.
+    await createReport(t, author.as, {
+      waterBodyId: id,
+      skateEndTime: SKATE_TIME,
+      skateQuality: 'great',
+      observedFrom: 'shore',
     });
     expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toEqual([]);
 

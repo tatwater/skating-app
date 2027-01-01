@@ -73,6 +73,7 @@ import {
 } from './cronJobs';
 import { isLocalFailure, ROLLUP_LOCAL_RUNS } from './cronRunJobs';
 import { OPEN_RUN_LOOKBACK, OPEN_RUN_SCAN } from './cronRuns';
+import { dueForDailyRetry } from './isochrones';
 import { ORS_PROVIDER } from './lib/apiMeter';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability } from './lib/auth';
@@ -708,7 +709,8 @@ export type ParkedSource =
  * **The work each of Health's six relieves** — what *nothing parked* reads at press time, `null` for
  * the rollup (it relieves none). From the retries' own walks: the daily recurring retry walks the
  * prompts, the cards, the Inbox's backfill, the Corpus tasks' backfill, the Bodies library's queue, the
- * known features' member jobs and people's drive-time zones when parked, and the rollover's bodies and
+ * known features' member jobs when parked, people's drive-time zones when parked or past their quick
+ * retry (`isochrones.dueForDailyRetry`), and the rollover's bodies and
  * the Corpus tasks' repair whether parked or failing (`recurringJobs`' `retryOne`); the erasure retry its parked content and photo settlements; the
  * geometry retry its parked bodies and its parked mark walks; the others their `jobFailures` mirror.
  */
@@ -736,7 +738,11 @@ export const HEALTH_RUN_PARKED: Readonly<
 };
 
 /** The pieces a press would retry, counted to the cap across its sources (`0`: nothing parked). */
-async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promise<number> {
+async function parkedFor(
+  ctx: QueryCtx,
+  sources: readonly ParkedSource[],
+  now: number,
+): Promise<number> {
   let n = 0;
   for (const source of sources) {
     if (n > WORK_CAP) break;
@@ -747,6 +753,11 @@ async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promi
       source.failing === 'standingRollover' &&
       !cronJobRunsHere(ROLLOVER_STANDING_JOB)
     ) {
+      continue;
+    }
+    // Not only the parked ones: the run takes those whose quick retry never came as well.
+    if ('failing' in source && source.failing === 'driveTimeZones') {
+      n += (await dueForDailyRetry(ctx, now).take(WORK_CAP + 1)).length;
       continue;
     }
     const w =
@@ -810,7 +821,7 @@ export async function runNowRefusal(
     }
     return { parked: null };
   }
-  const parked = await parkedFor(ctx, sources);
+  const parked = await parkedFor(ctx, sources, now);
   if (parked === 0) return { refusal: NOTHING_PARKED };
   return { parked };
 }

@@ -16,6 +16,7 @@ function passing(overrides: Partial<RecommendableReport> = {}): RecommendableRep
     waterBodyId: 'b1',
     skateEndTime: NOW - HOUR,
     skateQuality: 'great',
+    observedFrom: 'on_ice',
     iceTypes: ['black_ice'],
     iceThickness: undefined,
     photoCount: 2,
@@ -24,6 +25,14 @@ function passing(overrides: Partial<RecommendableReport> = {}): RecommendableRep
     ...overrides,
   };
 }
+
+describe('isRecommendable — a lake that was only looked at', () => {
+  it('is never recommended, and one who didn’t say how they saw it still is', () => {
+    expect(isRecommendable(passing({ observedFrom: 'shore' }), NOW)).toBe(false);
+    expect(isRecommendable(passing({ observedFrom: 'secondhand' }), NOW)).toBe(false);
+    expect(isRecommendable(passing({ observedFrom: undefined }), NOW)).toBe(true);
+  });
+});
 
 describe('isRecommendable — a report under 2″ (D502)', () => {
   const measured = (inches: number) => ({

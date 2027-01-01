@@ -19,6 +19,7 @@ import {
   perThousand,
   pulseSub,
   pulseTicks,
+  shareOf,
   stateInk,
   sumBuckets,
   vantageSegments,
@@ -241,6 +242,15 @@ describe('words', () => {
     expect(perThousand(3, 0)).toBe('0');
   });
 
+  it('writes a share of everyone, and never rounds somebody away', () => {
+    expect(shareOf(14, 38)).toBe('37%');
+    expect(shareOf(0, 38)).toBe('0%');
+    expect(shareOf(38, 38)).toBe('100%');
+    expect(shareOf(0, 0)).toBe('0%');
+    expect(shareOf(1, 1000)).toBe('under 1%');
+    expect(shareOf(999, 1000)).toBe('over 99%');
+  });
+
   it('keeps a state its own swatch, whatever its rank', () => {
     expect(stateInk('VT')).toBe('var(--fg)');
     expect(stateInk('MA')).toBe('var(--line)');
@@ -266,6 +276,7 @@ describe('metricsNotRecorded', () => {
     for (const key of PULSE_KEYS) expect(showingUp.pulse[key]).toBeNull();
     expect(showingUp.vantage).toBeNull();
     expect(showingUp.mostReported).toBeNull();
+    expect(showingUp.signInMethods).toBeNull();
     expect(coverage).toEqual({ listedBodies: null, states: [] });
   });
 });

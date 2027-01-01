@@ -12,12 +12,15 @@ import {
   formatLocationLine,
   formatSeason,
   isLeaving,
+  type LatLng,
   OBSERVED_FROM_LABELS,
   reportStripState,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
   seasonOf,
+  sectorFrame,
   seenOffIce,
+  shownAudience,
   sightingsTakenBack,
   thicknessReadingLine,
   thicknessTestedLine,
@@ -28,6 +31,7 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
@@ -45,6 +49,7 @@ import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessF
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
 import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
@@ -110,11 +115,18 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // What it said of hazards that were already on the map.
   const answers = useQuery(api.hazardAnswers.inReport, useSignedInArgs(found));
   // Only where one isn't by anything: then it's said by how far off the nearest named place is.
+  const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
+  const lots = useQuery(
+    api.accessPoints.accessForBody,
+    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
+  );
   const landmarks = useQuery(
     api.landmarks.listForBody,
-    report && [...(hazards ?? []), ...(answers ?? [])].some((h) => h.placeLine === undefined)
+    report && lotUnnamed
       ? { waterBodyId: report.waterBodyId }
-      : 'skip',
+      : report && [...(hazards ?? []), ...(answers ?? [])].some((h) => h.placeLine === undefined)
+        ? { waterBodyId: report.waterBodyId }
+        : 'skip',
   );
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
@@ -128,6 +140,19 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const accessLeft = useQuery(
     api.accessAlerts.leftByReport,
     useSignedInArgs(isOwn ? { reportId: rid } : 'skip'),
+  );
+
+  // Which way a lot with no name lies, and only for one.
+  const lake$ = lotUnnamed && body?.available && body.body.polygon ? body.body : null;
+  const frame = useMemo(
+    () =>
+      lake$ === null
+        ? null
+        : sectorFrame(
+            lake$.polygon as unknown as Polygon | MultiPolygon,
+            (lake$.interiorPoint ?? undefined) as LatLng | undefined,
+          ),
+    [lake$],
   );
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
@@ -273,6 +298,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
+  const audience = shownAudience(report);
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -307,8 +333,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     authorBlocked,
     claims: {
       accidentLabel: report.accident !== undefined ? ACCIDENT_MARK : null,
-      suitabilityLabel: report.suitability ? SUITABILITY_LABELS[report.suitability] : null,
-      isDontGo: report.suitability === 'dont_go',
+      suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
+      isDontGo: audience === 'dont_go',
       qualityLabel: report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
       vantageLabel:
         report.observedFrom && report.observedFrom !== 'on_ice'
@@ -356,7 +382,16 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           found: accessFound(access),
           notes: access.notes,
           gotOn: gotOnLine(access),
-          parked: parkedLine(access),
+          parked:
+            access.parkedAt?.name !== null
+              ? parkedLine(access)
+              : // Said once it's known where that is, so the words don't change as they're read.
+                lots === undefined || landmarks === undefined || body === undefined
+                ? null
+                : parkedLine(
+                    access,
+                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame }),
+                  ),
           hidden: hiddenAccessLine(access, isOwn),
         }
       : null,

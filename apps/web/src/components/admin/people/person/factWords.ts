@@ -40,6 +40,16 @@ export const FACT_WORDS = {
   noSeasonAsks: 'No bounty asks this season',
   /** The season began before the gate's 180-day record: not the whole season, so nothing shown as it. */
   seasonAsksUnrecorded: 'This season’s asks: not recorded yet',
+  // ── The ways in (D648) ──
+  /** What the account has connected. Clerk can't say which was used, so neither does this. */
+  signsInWith: 'Signs in with',
+  email: 'Email',
+  google: 'Google',
+  apple: 'Apple',
+  phone: 'Phone',
+  passkeys: (n: number) => (n === 1 ? '1 passkey' : `${n} passkeys`),
+  /** Clerk hasn't been read for them: a new account waits at most a day. */
+  signInUnread: 'Not read from Clerk yet',
   /** The head's link when the profile opens to their name and picture only. */
   privateProfile: 'Private profile',
 } as const;

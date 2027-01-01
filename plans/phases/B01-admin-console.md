@@ -2086,7 +2086,7 @@ third to each continuing job: **progress** (does every pass erase, stamp or adva
 | `erasure.ts` `eraseReport` recording | `gpsActivities` `get` | one | R | returned to private | charged (kept back in `TAIL`) |
 | `erasure.ts` `eraseHazard` / `eraseAlert` own votes | `hazardConfirmations` · `by_hazard_and_user`; `accessAlertVotes` · `by_alert_user` | drained | S | erased before the row | charged |
 | `erasure.ts` `eraseHazard` origin Report | `reports` `get` | one | R | Report stops listing it | charged |
-| `erasure.ts` `dropErasedMember` (new job) | `posts` `get`; members `get` | 1 + ≤ 9 | R | the Post's album, sort key, search words, clock | charged, 11 MiB; one write — **fixed** (ran in the sweep, three helpers re-reading ten members: ~33 MiB) |
+| `erasure.ts` `dropErasedMember` (new job) | `posts` `get`; members `get` | 1 + ≤ 19 | R | the Post's album, sort key, search words, clock | charged, 11 MiB; one write — **fixed** (ran in the sweep, three helpers re-reading ten members: ~33 MiB) |
 | `erasure.ts` `refreshMemberClocks` (new job) | `posts`, members, holds | a few members a pass | R, F | members' clocks | charged; the first member always fits, so every pass advances |
 | `erasure.ts` `settleStep` reports | `reports` · `by_author` | paginate by budget | R | strikes photos in use | charged |
 | `erasure.ts` `settleStep` hazards | `hazards` · `by_author` `gt(_creationTime)` | take by budget | R | strikes photos in use | charged; resumes after the last hazard read, so one filed mid-settlement is seen — **fixed** (a paginate cursor at the end of a range reads nothing new) |
@@ -2147,7 +2147,7 @@ below are at the 12 MiB budget; *R* 1 MiB, *V* 8 KiB, *C* 16 KiB, *F* a flag (*R
 | `erasure.settleStep` clear | b | debts while one fits | 64 KiB + delete 64 KiB | ≤ 12 MiB |
 | `erasure.settleStep` hazards + deletes | a then b | 9 hazards, one photo kept back; photos while one fits | R; a photo R + access check V + delete R | ≤ 12 MiB |
 | `erasure.backfillClocks` | a then b | 5 Reports (more of lighter kinds), one row's work kept back; withdrawn rows while their work fits | R; a withdrawn row: stamp R + hold (4F + 2V) + clock R | ≤ 12 MiB |
-| `erasure.dropErasedMember` | a (fixed) | the Post and ≤ 10 members (9 when the erased one is listed) | — | ≤ 12 MiB with the Post's write; more members than a Post can hold throws, traced |
+| `erasure.dropErasedMember` | a (fixed) | the Post and ≤ 20 members (19 when the erased one is listed) | — | ≤ 12 MiB with the Post's write; more members than a Post can hold throws, traced |
 | `erasure.refreshMemberClocks` | b | members while one fits | member R + hold (2F + V) + clock R | Post R + its hold + 2 members |
 | `lib/contentVerdicts.endStanding` | — | 16 standing verdicts a read, until none | V (not budget-charged: a live writer's loop over rows the writers keep to one) | the writers' invariant |
 
@@ -3022,7 +3022,7 @@ from the code, not from dev; nothing capped in this PR). Every audit row passes 
 
 | Writers (verbs) | Metadata | Largest today | Near the document limit? |
 | --- | --- | --- | --- |
-| Content status (hide, restore, remove, author_delete, overturn; the hazard and alert retractions) | statuses, ids, a subject id; a Post's `cascaded` list | ≤ `POST_MAX_REPORTS` (10) cascade entries — under 2 KB | no |
+| Content status (hide, restore, remove, author_delete, overturn; the hazard and alert retractions) | statuses, ids, a subject id; a Post's `cascaded` list | ≤ `POST_MAX_REPORTS` (20) cascade entries — under 4 KB | no |
 | Flag and request decisions, drawn-body approve/reject, sub-area create/redraw/restore, curated boost, imagery mode, included-by-request, standing, recurrences' promote, body features | ids, enums, numbers, `filedAt`, a fraction | a few hundred bytes | no |
 | `merge_waterbody` | survivor id, per-table **counts**, `changeSet: true` | under 1 KB — **the moved-rows list, the deleted favorites and the sub-area and landmark snapshots already go to the snapshot table** (`writeSnapshot`), not metadata | no |
 | `set_weather_sample_points` | counts, `snapshot: true` (the points are in the snapshot table) | under 100 bytes | no |
@@ -3219,7 +3219,7 @@ kind (`recordRounds.test.ts`, which states each worst case from the budget):
 | `personReversed` | 51 verdicts; decision R + ending R + item; a gone item → its erasure row; then the undo engine's first step (main's: calls and documents counted, bytes not) | 3 | 27 |
 | `personDeleted` | report 2, post 1, comment 50, hazard 1, alert 50 a merged page (narrowed to one kind: 4, 2, 50, 4, 50); each row's hold check; each distinct Report once a page (none for a row the list leaves out) | 10 (a Report) | 13 |
 | `recordCounts` | Reversed 501, Reports by real weight (512 KiB, one `paginate`), comments 30 and alerts 30, together; then Posts and hazards by real weight in steps (each its share of what is left, at most 7); each row's hold check | — | 11 |
-| `item` | the item, its 51 newest decisions and the standing one (each R, ending R), its Report, a Post's ≤ 10 members (Report + newest row); while a decision stands, its clock (≤ 6 hold checks, `HOLD_COST`); a Report's comments (51) and ratings (201) together | — | a fixed few |
+| `item` | the item, its 51 newest decisions and the standing one (each R, ending R), its Report, a Post's ≤ 20 members (Report + newest row); while a decision stands, its clock (≤ 6 hold checks, `HOLD_COST`); a Report's comments (51) and ratings (201) together | — | a fixed few |
 | `recordPresence` | Reversed's first row and each Deleted range's first 1–8 rows, beside the backfill check; each looked-at row's hold | — | 2 |
 
 **The undo engine's reads on Reversed rows are counted, not weighed.** Each Reversed row's undo state
@@ -31894,6 +31894,25 @@ Bo46 and the town Co43 left open.
 Staff copy on the new group says *body*, never *lake*, except where it repeats a label already on
 the tab: its line names the *On the lake* section by that label (*Not on the map for skaters, and
 not counted under On the lake.*), rather than the build's *the reports on the lake*.
+
+### Ways to sign in (D648, 2027-01-01)
+
+What the build found, beside D648's rules:
+
+- **Clerk's list is walked by creation time**, newest first. The ban-lock check's pager moved to
+  `lib/clerkUserPages.ts`, and both walks use it.
+- **One action, no chain.** 200 accounts a request and 200 requests at most, just under 40,000 accounts. Past that, or past
+  8 minutes, the run fails and says so, and the walk needs steps of its own.
+- **A patch reads its row again**, so each profile written is charged twice: a page's reads are held to half the
+  transaction's budget. A test with profiles near 1 MB caught the first version passing Convex's 16 MB read limit.
+- **Older news is refused by a stamp of its own**, `signInMethodsAt`. The first version borrowed the email and avatar
+  mirrors' `clerkUpdatedAt`, which the daily read can't move (an address still on its way would be refused), so a
+  late webhook could undo the read. That stamp also stands still for somebody suspended or banned.
+- **Not known: whether `user.updated` fires when a passkey is added.** Clerk's webhook type names no passkeys. The
+  daily read covers it either way, so a new passkey shows within a day.
+- **Not seen: Clerk's live list.** Its public API description has `passkeys` on every user. If an account comes without
+  one of the three lists, the run fails and says so, and no totals are saved. Check the first run on dev.
+
 ## Ruled out
 
 - **A second app or a separate deployment for admin** — D37 stands; the Convex function is the

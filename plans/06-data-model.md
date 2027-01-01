@@ -282,7 +282,7 @@ hazard additions of 2026-07-21.
 - **Skate quality**: `great` · `good` · `fair` · `poor` — the coarse rating alongside the tags
   (both kept, D25). **Suitability** (D190, the second axis of *How was it?*): `dont_go` ·
   `experienced_only` · `not_for_beginners` · `beginner_friendly` — "don't go" lives here, never at
-  the bottom of the quality scale. **Thickness method**: `measured` · `estimated` · `poke` ·
+  the bottom of the quality scale, and is the only one a report from shore or secondhand shows (D629). **Thickness method**: `measured` · `estimated` · `poke` ·
   `told`, and the estimate is lower-trust by construction; a `poke` keeps its count and the skater's
   own inch guess separately (D195); `told` is a figure somebody else gave them (D539). **Thickness scope**: `everywhere_tested` · `at_spot`.
 - **How it was seen** (D191, `OBSERVED_FROM`): `on_ice` · `shore` · `secondhand` — provenance the

@@ -1,5 +1,5 @@
 import { createColumnHelper, metaHelper, tableFeatures, useTable } from '@tanstack/react-table';
-import { type ComponentProps, type ReactNode, useMemo } from 'react';
+import { type ComponentProps, createContext, type ReactNode, useContext } from 'react';
 
 import { ScrollArea } from '@/components/kit/scroll-area';
 import { Section } from '@/components/kit/section-slug';
@@ -49,42 +49,51 @@ function Via({ name }: { name: string }) {
   );
 }
 
-function columnsFor(now: number) {
-  return helper.columns([
-    helper.accessor('at', {
-      header: 'When',
-      cell: (c) => <Cut>{feedWhen(c.getValue(), now)}</Cut>,
-      meta: { mono: true, width: '6.25rem', skeleton: '3rem' },
-    }),
-    helper.accessor('actor', {
-      header: 'Actor',
-      cell: (c) => {
-        const actor = c.getValue();
-        const via = c.row.original.via;
-        return actor === null ? (
-          <Cut className="font-(family-name:--family-mono) text-mono-sm text-fg3">system</Cut>
-        ) : (
-          // The column is narrow, so the line is often cut before " via …": the whole of it on hover.
-          <Cut title={via !== undefined ? `${actor} via ${via}` : undefined}>
-            {actor}
-            {via !== undefined ? <Via name={via} /> : null}
-          </Cut>
-        );
-      },
-      meta: { width: '5.625rem', skeleton: '3.5rem' },
-    }),
-    helper.accessor('action', {
-      header: 'Action',
-      cell: (c) => <Cut>{c.getValue()}</Cut>,
-      meta: { lead: true, width: '40%', skeleton: '8rem' },
-    }),
-    helper.accessor('target', {
-      header: 'Target',
-      cell: (c) => <Cut>{c.getValue().label}</Cut>,
-      meta: { skeleton: '9rem' },
-    }),
-  ]);
+/** The feed's clock, read by the *When* cells alone. */
+const FeedNow = createContext(0);
+
+function When({ at }: { at: number }) {
+  return <Cut>{feedWhen(at, useContext(FeedNow))}</Cut>;
 }
+
+/**
+ * Made once. A column's `cell` is mounted as a component, so columns rebuilt as the minute turns would
+ * replace every cell, and a press under way at that moment would be lost with the node it began on.
+ */
+const COLUMNS = helper.columns([
+  helper.accessor('at', {
+    header: 'When',
+    cell: (c) => <When at={c.getValue()} />,
+    meta: { mono: true, width: '6.25rem', skeleton: '3rem' },
+  }),
+  helper.accessor('actor', {
+    header: 'Actor',
+    cell: (c) => {
+      const actor = c.getValue();
+      const via = c.row.original.via;
+      return actor === null ? (
+        <Cut className="font-(family-name:--family-mono) text-mono-sm text-fg3">system</Cut>
+      ) : (
+        // The column is narrow, so the line is often cut before " via …": the whole of it on hover.
+        <Cut title={via !== undefined ? `${actor} via ${via}` : undefined}>
+          {actor}
+          {via !== undefined ? <Via name={via} /> : null}
+        </Cut>
+      );
+    },
+    meta: { width: '5.625rem', skeleton: '3.5rem' },
+  }),
+  helper.accessor('action', {
+    header: 'Action',
+    cell: (c) => <Cut>{c.getValue()}</Cut>,
+    meta: { lead: true, width: '40%', skeleton: '8rem' },
+  }),
+  helper.accessor('target', {
+    header: 'Target',
+    cell: (c) => <Cut>{c.getValue().label}</Cut>,
+    meta: { skeleton: '9rem' },
+  }),
+]);
 
 type AuditFeedProps = Omit<ComponentProps<'section'>, 'title' | 'children'> & {
   /** Newest first; `undefined` while it loads. */
@@ -97,11 +106,9 @@ type AuditFeedProps = Omit<ComponentProps<'section'>, 'title' | 'children'> & {
 };
 
 export function AuditFeed({ rows, now, live, onOpenTarget, className, ...props }: AuditFeedProps) {
-  // Rebuilt only when the clock moves: the feed re-renders on every live update and hover.
-  const columns = useMemo(() => columnsFor(now), [now]);
   const table = useTable({
     features,
-    columns,
+    columns: COLUMNS,
     data: (rows ?? []) as FeedRow[],
     getRowId: (row) => row.id,
   });
@@ -114,15 +121,17 @@ export function AuditFeed({ rows, now, live, onOpenTarget, className, ...props }
       {...props}
     >
       <ScrollArea className="min-h-0 flex-1" gutter={false}>
-        <DataTable
-          table={table}
-          empty="Nothing done yet"
-          loading={rows === undefined ? 8 : false}
-          onRowClick={onOpenTarget ? (row) => onOpenTarget(row.original.target) : undefined}
-          // The feed lines up with its section: no gutter cells.
-          className="[&_td:first-child]:ps-0 [&_td:last-child]:pe-0 [&_th:first-child]:ps-0 [&_th:last-child]:pe-0"
-          style={{ tableLayout: 'fixed' }}
-        />
+        <FeedNow.Provider value={now}>
+          <DataTable
+            table={table}
+            empty="Nothing done yet"
+            loading={rows === undefined ? 8 : false}
+            onRowClick={onOpenTarget ? (row) => onOpenTarget(row.original.target) : undefined}
+            // The feed lines up with its section: no gutter cells.
+            className="[&_td:first-child]:ps-0 [&_td:last-child]:pe-0 [&_th:first-child]:ps-0 [&_th:last-child]:pe-0"
+            style={{ tableLayout: 'fixed' }}
+          />
+        </FeedNow.Provider>
       </ScrollArea>
     </Section>
   );

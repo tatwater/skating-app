@@ -1,4 +1,4 @@
-import { openPostSheet, type PostSheet, updateReport } from '@skating/core';
+import { openPostSheet, POST_MAX_REPORTS, type PostSheet, updateReport } from '@skating/core';
 import {
   act,
   cleanup,
@@ -679,15 +679,15 @@ describe('WatchSkates (the slot)', () => {
 
   it('says so when the Post can’t take another report, and stamps nothing', async () => {
     const post = onCrystal();
-    const reports = Array.from({ length: 10 }, (_, i) => ({
+    const reports = Array.from({ length: POST_MAX_REPORTS }, (_, i) => ({
       ...(post.reports[0] as PostSheet['reports'][number]),
       id: `r${i}`,
     }));
     expect(await startOn({ ...post, reports })).toEqual({
-      title: "A post can carry at most 10 reports, so this skate wasn't added.",
+      title: `A post can carry at most ${POST_MAX_REPORTS} reports, so this skate wasn't added.`,
       tone: 'bad',
     });
-    expect(getSheet()?.reports).toHaveLength(10);
+    expect(getSheet()?.reports).toHaveLength(POST_MAX_REPORTS);
     expect(h.mutation).not.toHaveBeenCalled();
   });
 

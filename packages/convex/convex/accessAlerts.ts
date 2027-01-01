@@ -1055,8 +1055,8 @@ export interface ReportAccessView {
   /** The launch they got on at, by name. */
   gotOnAt?: { name: string | null };
   /** The lot they parked at, where `places` doesn't name it. Only that they parked there: they said
-   *  nothing of what it was like. `null` for one with no name. */
-  parkedAt?: { name: string | null };
+   *  nothing of what it was like. `null` for one with no name, which is told by where it is. */
+  parkedAt?: { id: Id<'parkingAreas'>; name: string | null };
   /** They keep all of this to themselves, so whoever is reading it is them or staff. */
   hidden?: true;
 }
@@ -1099,7 +1099,7 @@ export const forReport = query({
       places: [...places.values()],
       notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
       ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch)) ?? null } } : {}),
-      ...(parked ? { parkedAt: { name: lot.name?.trim() || null } } : {}),
+      ...(parked ? { parkedAt: { id: lot._id, name: lot.name?.trim() || null } } : {}),
       ...(report.showPutIn === false ? { hidden: true as const } : {}),
     };
   },

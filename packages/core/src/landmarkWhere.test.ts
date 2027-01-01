@@ -39,17 +39,34 @@ const cedar = lm('Cedar Island', {
 });
 
 describe('landmarksForSheet', () => {
-  it('ranks by prominence, then nearness to the put-in, then name, and says how many more', () => {
+  it('ranks by prominence, then name, and says how many more', () => {
     expect(landmarksForSheet([gull, cedar, apple], { limit: 2 })).toEqual({
       chips: [apple, cedar],
       more: 1,
     });
-    // Near the south: Gull outranks the equally prominent Cedar.
-    expect(
-      landmarksForSheet([cedar, gull, apple], { near: { lat: 44.49, lng: -73.3 } }).chips.map(
-        (l) => l.name,
-      ),
-    ).toEqual(['Apple Island', 'Gull Rock', 'Cedar Island']);
+  });
+
+  it('with the bay the lake was found by, its own come first, then the nearest, however well known', () => {
+    const ring = [
+      [-73.31, 44.48],
+      [-73.29, 44.48],
+      [-73.29, 44.52],
+      [-73.31, 44.52],
+      [-73.31, 44.48],
+    ];
+    const bay = {
+      lat: 44.5,
+      lng: -73.3,
+      bay: { type: 'Polygon' as const, coordinates: [ring] },
+    };
+    const buoy = lm('Buoy Rock', { prominence: 3, point: { lat: 44.515, lng: -73.3 } });
+    const far = lm('Far Island', { prominence: 9, point: { lat: 44.9, lng: -73.3 } });
+    expect(landmarksForSheet([far, cedar, gull, buoy], { bay }).chips.map((l) => l.name)).toEqual([
+      'Buoy Rock',
+      'Gull Rock',
+      'Cedar Island',
+      'Far Island',
+    ]);
   });
 
   it('scopes to the chosen bay', () => {

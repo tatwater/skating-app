@@ -52,10 +52,12 @@ import {
   sheetAudienceChoices,
   sheetAudienceReason,
   sheetAudienceSet,
+  sheetAudienceTakenOff,
+  sheetAudienceUnpicked,
   sheetReducer,
+  sheetSeenOffIce,
   sheetSightingKey,
   sheetSkateStart,
-  sheetThinIce,
   sightingAllowedFrom,
   sightingPinHints,
   TAKEN_BACK_SIGHTING_HINT,
@@ -230,7 +232,8 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
  * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D502), and after
  * someone went through it is anything but *Beginner friendly* (D503): the rest are drawn unavailable
  * with the reason under them, and what will be posted is what is lit. The author's own answer stays
- * in the sheet, so correcting the reading (or taking the section off) gives it back. *How good it
+ * in the sheet, so correcting the reading (or taking the section off) gives it back. Somebody who wasn't
+ * on the ice is offered *Don't go* alone (D629). *How good it
  * was* is theirs whatever the ice did.
  */
 function Audience({
@@ -260,14 +263,14 @@ function Audience({
     );
   }
   const audience = sheetAudience(sheet);
-  // Thin ice all over holds it tighter than an accident does, so where both are true it says why.
-  const byThickness = sheetThinIce(sheet)?.throughout === true;
   // Lit without their asking, so it looks and says so: never as though they had picked it.
   const assumed = sheetAudienceSet(sheet);
+  // From shore, or told of it, *Don't go* is the one that's offered, and the rest aren't drawn.
+  const offered = sheetSeenOffIce(sheet) ? choices : SUITABILITIES;
   return (
     <div className="flex flex-col gap-(--space-2)">
       <div className="flex flex-wrap gap-(--space-1_5)">
-        {SUITABILITIES.map((s) => {
+        {offered.map((s) => {
           const lit = audience === s;
           return (
             <SheetChip
@@ -276,10 +279,10 @@ function Audience({
               {...(lit ? { tier: 'solid' as const } : {})}
               {...(lit && assumed ? { assumed: true, describedBy: reasonId } : {})}
               {...(choices.includes(s) ? {} : { unavailable: true, describedBy: reasonId })}
-              // On thin ice *Experienced only* is where it rests, so only *Don't go* can be taken
-              // back. After an accident nothing is assumed, and each answer goes as it came.
+              // Where *Experienced only* is what it rests on, there's nothing to take back under it.
+              // After an accident nothing is assumed, and each answer goes as it came.
               onClick={() => {
-                if (!lit || (byThickness && s !== 'dont_go')) return select(s);
+                if (!lit || s === sheetAudienceUnpicked(sheet)) return select(s);
                 for (const own of selectedValues(sheet, 'suitability')) deselect(own);
               }}
             />
@@ -343,6 +346,7 @@ export function ObservedFromPanel({
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
+  const takenOff = sheetAudienceTakenOff(sheet);
   return (
     <SheetPanel
       id="section-seen"
@@ -375,6 +379,7 @@ export function ObservedFromPanel({
           onDeselect={(key) => dispatch({ type: 'deselect', field: 'observedFrom', key })}
         />
       </div>
+      {takenOff !== null ? <SheetHint>{takenOff}</SheetHint> : null}
       {unsaid ? <SheetHint>{SIGHTING_NEEDS_VANTAGE_WORDS}</SheetHint> : null}
       {from !== undefined || unsaid ? (
         <>

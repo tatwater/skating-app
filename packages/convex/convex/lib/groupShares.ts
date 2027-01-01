@@ -311,7 +311,7 @@ export async function cancelShare(
 /**
  * A report's map, as the claim read it: all but the lake's outline. The send reads the outline
  * (`groupShares.outline`) and draws it — core's `shareMapSvg`, in the Node action, off the claim's
- * clock: ten big lakes' outlines are too much drawing for one mutation's second.
+ * clock: twenty big lakes' outlines are too much drawing for one mutation's second.
  */
 export interface ClaimedMap {
   /** The lake whose outline frames it (merges followed). */

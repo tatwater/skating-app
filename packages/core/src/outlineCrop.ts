@@ -30,8 +30,11 @@ export interface Box {
 export type ShoreNear =
   /** No edge of the outline reaches the box, and the box is off the water. */
   | { kind: 'off' }
-  /** A smaller outline that agrees with the real one everywhere in the box. */
-  | { kind: 'cropped'; outline: Polygon | MultiPolygon }
+  /**
+   * A smaller outline that agrees with the real one everywhere in the box. `allWater` when no shore
+   * reaches the box at all, so a shape in it is on the water whole and there's nothing to clip.
+   */
+  | { kind: 'cropped'; outline: Polygon | MultiPolygon; allWater?: true }
   /** Could not be cropped safely: use the whole outline. */
   | { kind: 'whole' };
 
@@ -267,6 +270,7 @@ function cropTo(outline: Polygon | MultiPolygon, box: Box): ShoreNear {
     const r = grow(box, 0.1);
     return {
       kind: 'cropped',
+      allWater: true,
       outline: { type: 'Polygon', coordinates: [[...CORNERS(r), CORNERS(r)[0] as Pt]] },
     };
   }

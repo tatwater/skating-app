@@ -155,7 +155,7 @@ export type Transform = (row: Row, ctx: SeedContext | null) => TransformResult;
 /**
  * The founder's fields that don't cross (§2.4): consent and acceptance (the sealed records stay on
  * dev, and he accepts again on production), the welcome step, the travel base's scheduled job, the
- * unsubscribe secret, the Clerk-mirrored image and stamp, who last moderated him, a group-reply
+ * unsubscribe secret, the Clerk-mirrored image, stamp and ways to sign in, who last moderated him, a group-reply
  * address awaiting confirmation, the lapse sweep's retry state, a photo reconcile in flight, and his
  * analytics answer (production asks him again, as it asks for the terms).
  */
@@ -170,6 +170,8 @@ export const FOUNDER_CLEARED = [
   'emailUnsubscribeSecret',
   'profileImageUrl',
   'clerkUpdatedAt',
+  'signInMethods',
+  'signInMethodsAt',
   'moderatedByUserId',
   'groupReplyPendingEmail',
   'groupReplyPendingAt',

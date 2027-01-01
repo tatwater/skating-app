@@ -66,6 +66,7 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - The two rollover checks moved to fixed UTC times (D412, B01-8h-2): *recompute hazard
  *   recurrence at the rollover* 03:00, *demote inactive bodies at the rollover* 03:05; each was
  *   `{ type: 'interval', hours: 24 }`.
+ * - *refresh sign-in methods* is new (D648), daily at 10:25, after the ban-lock check's 10:20.
  * - The drift repairs' cadence (Ma76, Ma91, D465, B07-1): *repair bodies library drift* was
  *   `{ type: 'interval', minutes: 2 }`, now every 4 minutes (its batch sized to a seven-day lap);
  *   *repair inbox items drift* and *repair corpus tasks drift* were `{ type: 'interval', minutes: 3 }`,
@@ -306,6 +307,12 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     {},
   ],
   [
+    'refresh sign-in methods',
+    'clerkSignInMethods:run',
+    { type: 'daily', hourUTC: 10, minuteUTC: 25 },
+    {},
+  ],
+  [
     'prune terms readings',
     'consent:pruneReadings',
     { type: 'daily', hourUTC: 10, minuteUTC: 30 },
@@ -375,8 +382,8 @@ const FREQUENT = [
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 59 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(59);
+  test('the same 60 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(60);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });
@@ -463,6 +470,7 @@ describe('what each entry carries', () => {
       'poll for new satellite imagery',
       'pump live satellite imagery',
       'rebuild the live imagery index',
+      'refresh sign-in methods',
       'compute body geometry facts',
       'retry parked body geometry',
     ]);

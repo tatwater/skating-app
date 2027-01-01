@@ -9,7 +9,7 @@ import {
   hazardTags,
   hazardTypeLabel,
   howFarOff,
-  type LatLng,
+  type NearPlace,
   NO_KNOWN_HAZARDS,
   type OfferedFrom,
   offeredOrderWords,
@@ -46,6 +46,7 @@ import { ReportHazardButton } from './sheetSlots';
 import { tellSheetHazards } from './tellSheetHazards';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import { useAimedElsewhere } from './useAimedElsewhere';
+import { useNearBay } from './useBayBehind';
 import { useEarlierAnswers } from './useEarlierAnswers';
 import { STAYS_PUT } from './useHoldStill';
 import { useOfferedHazards } from './useOfferedHazards';
@@ -117,14 +118,19 @@ export function HazardsPanel({
   );
   const putIn = body?.putIns.find((p) => p.id === sheet.scalars.putInId);
   const spot = sheet.scalars.point;
-  const anchor: LatLng | undefined = spot ?? putIn?.coord ?? body?.frame?.origin;
+  const bay = useNearBay(body);
+  const anchor: NearPlace | undefined = spot ?? putIn?.coord ?? bay ?? body?.frame?.origin;
   // A launch that's chosen puts the spot where it is.
   const atLaunch =
     putIn !== undefined &&
     (spot === undefined || (spot.lat === putIn.coord.lat && spot.lng === putIn.coord.lng));
   const from: OfferedFrom = atLaunch
     ? { is: 'launch', ...(putIn.name !== UNNAMED_LAUNCH ? { name: putIn.name } : {}) }
-    : { is: spot !== undefined ? 'spot' : 'middle' };
+    : spot !== undefined
+      ? { is: 'spot' }
+      : bay !== undefined
+        ? { is: 'bay', name: bay.name }
+        : { is: 'middle' };
   // One they said a sighting of theirs is, too: it goes with the report as *still there*.
   const answers = useMemo(() => hazardAnswers(sheet), [sheet]);
   // An edit sets out from what the report said when it was posted, until it's answered again here.

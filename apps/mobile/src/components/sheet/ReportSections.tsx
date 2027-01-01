@@ -44,6 +44,7 @@ import {
   sectionSummary,
   selectedChips,
   selectedValues,
+  sheetAudienceTakenOff,
   sheetReducer,
   sightingAllowedFrom,
   sightingPinHints,
@@ -200,6 +201,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
   const unanswered = cards.filter(toAnswer).length;
+  const takenOff = sheetAudienceTakenOff(sheet);
   return (
     <SheetSection
       label="How did you see it?"
@@ -228,6 +230,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
         onSelect={(v) => dispatch({ type: 'select', field: 'observedFrom', key: v, value: v })}
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'observedFrom', key })}
       />
+      {takenOff !== null ? <SheetHint>{takenOff}</SheetHint> : null}
       {unsaid ? <SheetHint>{SIGHTING_NEEDS_VANTAGE_WORDS}</SheetHint> : null}
       {from !== undefined || unsaid ? (
         <>
