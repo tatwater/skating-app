@@ -3138,7 +3138,44 @@ was refused.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 
-*Built, and in review.*
+A lake with no ice at all, seen from the shore, read the same as a frozen one with a hole in it. Web, the phone app, core and
+the server; no new field, nothing to run. Decision: D695.
+
+| | Before | Now |
+| --- | --- | --- |
+| ***Where was the open water?*** | a part, a bay, a spot, or *Mostly* at the most | *The whole lake* as well, for somebody who wasn't on the ice |
+| **What a reader sees** | *Open water* | *Open water, the whole lake*, on the report, its cards, the group email, and for staff |
+| **Other places said of open water**, *Skim ice*, *Frozen over* and *Snow-covered* | | step aside, the sheet says so, and they're back if it's pressed again |
+| **One of those said after it** | | takes it off |
+| **Sent together by anything but the form** | taken | refused, in words |
+| **Open water with no place** | *Open water* | the same: never taken for the whole lake |
+| **Seen from the shore, then changed to *On the ice*** | | it no longer looks chosen, and where is to answer |
+| **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
+
+Two small things about an opened report's hazards went with it (D655):
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard the report only answered about** | *Seen Monday*, which read as the report author's | *Seen Monday by Noreen*, or *First seen Monday by another skater* |
+| **The author's other marks, with nothing above them** | *Also marked by* | *Marked by* |
+
+The phone app's report doesn't list the hazards it answered about, so the first is the web's alone.
+
+**What the review found.** Said on the second of two places, the *Open water* chip looked unpressed, and a press on it added
+another answer. A spot said again after the whole lake would have put a second hazard over the first. Words typed beside a
+place in a bay could have taken its hazard down and put another up. All are fixed.
+
+**What a browser found** (2027-01-01), on a laptop and at a phone's size: the whole lake could stand beside *Frozen over* and
+*Snow-covered*; a screen reader heard *Open water* alone; *All placed. Change one* read oddly with one lake to change; changed to
+*On the ice*, it still looked pressed; and the folded line on a phone was cut before it. All are fixed.
+
+**What it left.** Somebody who changes a spot to the whole lake reads that it goes "not on the map", and nothing there says the
+spot's own hazard stays; it's in the report's list of hazards. A kind of ice, a thickness or snow can still be on a report that
+says the whole lake is open.
+
+**With the founder:** whether that hazard should go instead, the line under the form, and those other answers.
+
+**Not tried:** a real phone, or larger text on one.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

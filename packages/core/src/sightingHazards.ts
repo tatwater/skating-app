@@ -47,7 +47,14 @@ import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import { HAZARD_TYPE_LABELS, type HazardType, type Sighting } from './types';
-import { describeSighting, describeWhere, onlyInWords, type Where, type WherePoint } from './where';
+import {
+  describeSighting,
+  describeWhere,
+  isWholeLakeOpen,
+  onlyInWords,
+  type Where,
+  type WherePoint,
+} from './where';
 
 /**
  * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
@@ -565,6 +572,10 @@ export const SIGHTING_PIN_UNSURE_HINT =
 export const SIGHTING_PIN_REFUSED_HINT =
   'You can’t put hazards on the map right now, so this is only in your report.';
 
+/** Said of open water on all of the lake: the map has nowhere to put it, and there's no place to ask for. */
+export const WHOLE_LAKE_PIN_HINT =
+  'Open water on the whole lake goes in your report, and not on the map. Only hazards with a place go there.';
+
 const MARK_TO_PIN = 'Mark the water to put it there.';
 
 /**
@@ -577,16 +588,18 @@ export function sightingPinHints(
   ground: PinGround,
   /** `profiles.canPostHazards`, which the server leaves the hazard off for. */
   canPost = true,
+  /** What the whole lake put aside (`setAsideWords`), for the end of its line. */
+  aside: string | null = null,
 ): string[] {
   if (!canPost) {
     return sightings.some((s) => SIGHTING_HAZARD_TYPE[s.type] !== undefined)
-      ? [SIGHTING_PIN_REFUSED_HINT]
+      ? [[SIGHTING_PIN_REFUSED_HINT, aside].filter(Boolean).join(' ')]
       : [];
   }
   const of = new Map<Sighting, PinOutlook[]>();
   const wholes = new Set<string>();
   for (const s of sightings) {
-    if (SIGHTING_HAZARD_TYPE[s.type] === undefined) continue;
+    if (SIGHTING_HAZARD_TYPE[s.type] === undefined || isWholeLakeOpen(s)) continue;
     const outlook = sightingPinOutlook(s, ground);
     of.set(s.type, [...(of.get(s.type) ?? []), outlook]);
     if (outlook === 'pin' && s.where !== undefined && meansLess(s.where, ground))
@@ -597,6 +610,9 @@ export function sightingPinHints(
     ...(all.includes('pin') ? [SIGHTING_PIN_HINT] : []),
     ...wholes,
     ...(all.includes('unsure') ? [SIGHTING_PIN_UNSURE_HINT] : []),
+    ...(sightings.some(isWholeLakeOpen)
+      ? [[WHOLE_LAKE_PIN_HINT, aside].filter(Boolean).join(' ')]
+      : []),
     ...[...of].flatMap(([type, outlooks]) => {
       const off = outlooks.filter((o) => o === 'no_pin').length;
       if (off === 0) return [];
