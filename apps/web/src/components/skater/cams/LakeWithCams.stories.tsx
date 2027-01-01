@@ -18,8 +18,9 @@ import { MapStill, type StillView, zoomOf } from '../map/mapStill';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { StoryRouter } from '../panels/storyRouter';
 import { PhoneLakeSheet } from '../phone/PhoneLakeDrawer';
+import { CamAsk } from './CamAsk';
 import { CamsPane } from './CamsPane';
-import { camera, changed, HOUR, LIVE, MANY, OFF, OUTLINE, STILL } from './camFixtures';
+import { camera, changed, HOUR, LAST, LIVE, MANY, OFF, OLD, OUTLINE, STILL } from './camFixtures';
 import { CAMS_CLOSED, camsEdit } from './camsNav';
 import { agedCams, type LakeCamView } from './useLakeCams';
 import { openCams } from './useOpenCams';
@@ -93,6 +94,15 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
   const pane = open && (
     <CamsPane open={opened} lakeName="Mascoma Lake" polygon={OUTLINE} nav={nav} onClose={close} />
   );
+  const asked = params.get('ask');
+  const question = opened.cam && (asked === 'wrong' || asked === 'mine') && (
+    <CamAsk
+      kind={asked}
+      cam={opened.cam}
+      lakeName="Mascoma Lake"
+      onClose={() => go(nav.with({ ask: null }))}
+    />
+  );
   const lake = (
     <LakeSidebar
       label="Mascoma Lake"
@@ -118,8 +128,9 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
     <StoryRouter>
       <div className="fixed inset-0 flex overflow-hidden bg-bg [--overlay-top:0px]">
         {!phone && (
-          <div className="w-(--size-sidebar) shrink-0 border-r border-solid border-line">
+          <div className="relative z-1 w-(--size-sidebar) shrink-0 border-r border-solid border-line">
             {lake}
+            {question}
           </div>
         )}
         <div className="relative isolate min-w-0 flex-1">
@@ -165,7 +176,9 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
           </MapStill>
           <div ref={setFloat} className="pointer-events-none absolute inset-0 z-2" />
         </div>
-        {phone ? (
+        {phone && question ? (
+          question
+        ) : phone ? (
           <PhoneLakeSheet label={open ? 'Lake cams' : 'Mascoma Lake'} onClose={close}>
             {pane || lake}
           </PhoneLakeSheet>
@@ -191,6 +204,24 @@ export const ListOpen: Story = lakeStory(SEVERAL, 'act=cams');
 export const LiveOpen: Story = lakeStory(SEVERAL, `act=cams&cam=${LIVE._id}`);
 /** Taken down while somebody had it open (board 6.4): the words, and the way to the rest. */
 export const TakenDown: Story = lakeStory(MANY, 'act=cams&cam=gone');
+
+/** What's asked about the open one: over the lake's sidebar with the camera beside it, or on a phone in its place. */
+export const Asking: Story = lakeStory([STILL], 'act=cams&cam=cam1&ask=wrong');
+
+/** Any one of them by its id, from the controls: a picture, a stream, a link, a road camera, one that's off. */
+const EVERY = [...MANY, camera({ ...LAST, _id: 'last' }), camera({ ...OLD, _id: 'old' })];
+export const AnyOneOpen: StoryObj<{ cam: string }> = {
+  args: { cam: 'cam1' },
+  argTypes: { cam: { control: 'select', options: EVERY.map(({ _id }) => _id) } },
+  render: ({ cam }, { globals }) => (
+    <Lake
+      key={cam}
+      cams={EVERY}
+      at={`act=cams&cam=${cam}`}
+      mode={globals.mode === 'dark' ? 'dark' : 'light'}
+    />
+  ),
+};
 
 /** A mouse's press in the middle of a mark: the map goes by where it landed. */
 const pressOn = (mark: HTMLElement) => {
