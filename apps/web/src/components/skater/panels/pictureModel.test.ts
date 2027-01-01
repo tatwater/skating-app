@@ -17,6 +17,7 @@ import {
   footLine,
   NOT_ON_THE_MAP,
   noneLine,
+  partOfLake,
   pictureFrame,
   pictureWords,
 } from './pictureModel';
@@ -39,6 +40,15 @@ describe('the frame of a report’s picture', () => {
   it('goes in to what was drawn where the whole lake would make a speck of it', () => {
     const frame = pictureFrame({ ...ALONE, photos: photoAt(43.6435, -72.1735) });
     expect(frame.maxLng - frame.minLng).toBeLessThan(0.01);
+  });
+
+  it('is where the full map goes too, and that stays on the whole lake where this does', () => {
+    const near = { ...ALONE, photos: photoAt(43.6435, -72.1735) };
+    expect(partOfLake(near)).toEqual(pictureFrame(near));
+    expect(partOfLake(ALONE)).toBeNull();
+    expect(partOfLake(PICTURE_INPUT)).toBeNull();
+    // From the road, or from home: a photo never takes the map off the lake.
+    expect(partOfLake({ ...ALONE, photos: photoAt(42, -70) })).toBeNull();
   });
 
   it('is the whole lake where going in would leave the water out of it', () => {

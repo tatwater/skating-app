@@ -683,10 +683,113 @@ describe('ReportPanel', () => {
     expect(screen.getByRole('link', { name: /known hazard on this lake$/ })).toBeInTheDocument();
   });
 
+  describe('beside its lake’s map', () => {
+    /** A lake as wide as `across` degrees, around where the report was. */
+    const onLake = (across: number) => {
+      const [west, south, east, north] = [-72.33, 43.64, -72.33 + across, 43.64 + across];
+      const outline = [
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+        [west, south],
+      ];
+      fakes.queries.set('waterBodies:get', {
+        available: true,
+        body: {
+          _id: 'w1',
+          name: 'Mascoma Lake',
+          bbox: { minLng: west, maxLng: east, minLat: south, maxLat: north },
+          polygon: { type: 'Polygon', coordinates: [outline] },
+        },
+      });
+    };
+    const AROUND = { also: [], thinIceMarked: false, markedToo: [], onLake: [] };
+    const view = () => useSkaterMapStore.getState().specs.view;
+    const open = async () => {
+      const shown = renderPanel();
+      await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
+      return shown;
+    };
+    beforeEach(() => {
+      seed();
+      onLake(1);
+      fakes.queries.set('hazards:listForReport', []);
+      fakes.queries.set('hazards:listForBody', []);
+      fakes.queries.set('hazards:aroundReport', AROUND);
+    });
+
+    it('goes to the part of a big lake it’s about, and no nearer than the hazards it lists', async () => {
+      const first = await open();
+      const close = view()?.fit;
+      expect(close).toMatchObject({ kind: 'bounds', key: 'card:report:r1' });
+      const width = (fit: typeof close) =>
+        fit?.kind === 'bounds' ? fit.bounds[1][0] - fit.bounds[0][0] : Number.NaN;
+      expect(width(close)).toBeLessThan(0.05);
+      first.unmount();
+      fakes.queries.set('hazards:aroundReport', { ...AROUND, also: [{ id: 'h1' }] });
+      fakes.queries.set('hazards:listForBody', [
+        { _id: 'h1', bbox: { minLng: -72.25, maxLng: -72.24, minLat: 43.7, maxLat: 43.71 } },
+        { _id: 'else', bbox: { minLng: -71.5, maxLng: -71.4, minLat: 44.5, maxLat: 44.6 } },
+      ]);
+      await open();
+      expect(width(view()?.fit)).toBeGreaterThan(0.09);
+      expect(width(view()?.fit)).toBeLessThan(0.5);
+    });
+
+    it('stays on a small one, framed as its lake’s page has it', async () => {
+      onLake(0.02);
+      await open();
+      expect(view()?.fit).toEqual({ kind: 'body', bodyId: 'w1' });
+    });
+
+    it.each(['hazards:listForBody', 'hazards:aroundReport', 'hazards:listForReport'])(
+      'stays where it is until all it frames is read: %s',
+      async (read) => {
+        fakes.queries.delete(read);
+        await open();
+        expect(view()?.fit).toBeNull();
+        expect(view()?.hazardWords).toBeNull();
+      },
+    );
+
+    it('says what its picture does with no hazard on the map, and nothing with one', async () => {
+      // It tells of open water, with no mark for it.
+      const first = await open();
+      expect(view()?.hazardWords).toBe('This report has hazards that aren’t on the map.');
+      first.unmount();
+
+      fakes.queries.set('reports:get', { ...REPORT, sightings: [] });
+      const second = await open();
+      expect(view()?.hazardWords).toBe('No known hazards. That does not mean the ice is safe.');
+      second.unmount();
+
+      fakes.queries.set('hazards:aroundReport', new Error('Could not find public function'));
+      const third = await open();
+      expect(view()?.hazardWords).toBeNull();
+      third.unmount();
+
+      fakes.queries.set('hazards:aroundReport', AROUND);
+      fakes.queries.set('hazards:listForBody', new Error('Refused'));
+      const fourth = await open();
+      expect(view()?.hazardWords).toBeNull();
+      fourth.unmount();
+
+      fakes.queries.set('hazards:listForBody', [
+        { _id: 'else', bbox: { minLng: -71.5, maxLng: -71.4, minLat: 44.5, maxLat: 44.6 } },
+      ]);
+      await open();
+      expect(view()?.hazardWords).toBeNull();
+    });
+  });
+
   it('on a phone, frames the track and the pins once everything is read, else the lake', async () => {
     const restore = stubPhone();
     try {
       seed({ photoIds: ['p1'] });
+      fakes.queries.set('hazards:listForReport', []);
+      fakes.queries.set('hazards:listForBody', []);
+      fakes.queries.set('hazards:aroundReport', new Error('Could not find public function'));
       const bbox = { minLat: 43.5, maxLat: 43.7, minLng: -72.5, maxLng: -72.3 };
       fakes.queries.set('waterBodies:get', {
         available: true,
@@ -2072,6 +2175,8 @@ describe('a report of someone going through (D503)', () => {
     const restore = stubPhone();
     try {
       const framedAs = () => useSkaterMapStore.getState().specs.view?.fit;
+      fakes.queries.set('hazards:listForBody', []);
+      fakes.queries.set('hazards:aroundReport', new Error('Could not find public function'));
       fakes.queries.delete('hazards:listForReport');
       const waiting = renderPanel();
       await screen.findByRole('dialog');

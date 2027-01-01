@@ -47,7 +47,9 @@ function fill(to: string, params?: Record<string, string>): string {
 
 /** One router for good, as the app has: an effect keyed on its history doesn't run every render. */
 const router = {
+  state: {},
   history: {
+    location: { state: {} },
     back: () => panelFakes.back(),
     go: (steps: number) => panelFakes.back(steps),
     push: (...args: unknown[]) => fakes.push(...(args as [string])),

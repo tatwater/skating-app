@@ -26,7 +26,8 @@ import { useChromeStore } from '@/stores/chromeStore';
  *   one the bar names. A card still loading goes back to the lake it opened over.
  * - **Where focus goes after.** The card's opener unmounted when the route changed, so focus is put
  *   back by hand on the row that opened it (`data-panel-trigger`), or on the lake's sidebar, or on
- *   the page.
+ *   the page. A card left for another page, by its author's name say, was never closed: that page may
+ *   list the same card, and isn't scrolled down to it.
  */
 
 /** The navigation state a door into a card passes. Read back with {@link panelSourceOf}. */
@@ -293,8 +294,24 @@ export function escBelongsElsewhere(): boolean {
 export interface FocusReturn {
   /** What held focus when the card opened, if it was outside the card. Usually gone by close. */
   opener: HTMLElement | null;
-  /** The `data-panel-trigger` key of the row that opens this card. */
-  key: string;
+  /** The `data-panel-trigger` key of the row that opens this card; `null` for none, on a page stepped on to. */
+  key: string | null;
+}
+
+/** An entry's place in the history, as the router counts it. */
+const placeOf = (state: { __TSR_index?: number } | undefined) => state?.__TSR_index;
+
+/**
+ * Whether the page is being left for a later one in the history, rather than gone back from or replaced. Asked
+ * as it's taken down: the router's last page drawn is still this one, and its history is where it's going.
+ */
+export function useSteppedOn(): () => boolean {
+  const router = useRouter();
+  return useCallback(() => {
+    const from = placeOf(router.state.resolvedLocation?.state);
+    const to = placeOf(router.history.location.state);
+    return from !== undefined && to !== undefined && to > from;
+  }, [router]);
 }
 
 /** The lake sidebar's root, the fallback when the row that opened the card isn't on the page. */
@@ -332,7 +349,8 @@ export function focusReturnTarget(
   root: ParentNode = document,
 ): HTMLElement | null {
   if (focusable(ret.opener)) return ret.opener;
-  const row = root.querySelector(`[data-panel-trigger="${CSS.escape(ret.key)}"]`);
+  const row =
+    ret.key === null ? null : root.querySelector(`[data-panel-trigger="${CSS.escape(ret.key)}"]`);
   if (focusable(row)) return row;
   const sidebar = root.querySelector(LAKE_SIDEBAR_SELECTOR);
   return focusable(sidebar) ? sidebar : null;

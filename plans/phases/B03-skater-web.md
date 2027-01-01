@@ -3208,6 +3208,21 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
   dev is 42 on a lake: 43 kB, and 10 answers. `aroundReport` reads the same rows already, up to 300 and only this season's.
   Nothing was changed on the server.
 
+**What the second look at it found** (2027-01-01):
+
+- **An author's page opened part-way down, at the report just read.** A card that goes away gives focus back to the row that opened
+  it, and looked for that row on whatever page came next. An author's page lists the same report, so it was scrolled to. It
+  did that from any open report, before this work too. Now a card left for another page looks for no row there
+  (`useSteppedOn`): focus is on the page, at its top. Closed, or gone back from, it's as before.
+- **At a desktop's width the full map fitted the whole of a big lake**, and its put-ins covered the track and the readings. It uses the
+  picture's rule now (`partOfLake`).
+- **The full map said nothing of hazards where the picture says none is known.** Its key does now (`hazardWords`).
+- ***Open lake detail* and *More reports* open the same view.** Neither lost its target: the lake's page opens on its *Reports* tab. Known
+  hazards come first there, and going straight to the list would pass them by, so it's left.
+- **Left: a phone on its side, under a title of three lines, shows none of the thin-ice warning** until it's scrolled (390 px tall, 32 of
+  them the test site's own bar). The bar over the card and the actions under it take 120 px between them, and only making those
+  smaller for every sheet, or cutting the title, would show it in the order the founder picked.
+
 **Not tried:** a real phone.
 
 ### 8.49 Open water on the whole lake (2027-01-01)

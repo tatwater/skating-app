@@ -529,6 +529,7 @@ export default function SkaterMapCanvas() {
         }
         case 'id':
         case 'trackKey':
+        case 'hazardWords':
         case 'mode':
         case 'dock':
           // Read straight off the spec by the React tree below.
@@ -983,6 +984,7 @@ export default function SkaterMapCanvas() {
             depthShown={depthDrawn}
             depthBands={bands}
             trackKey={spec.trackKey}
+            hazardWords={spec.hazardWords}
             onReturnToRegion={() =>
               byButton((map) =>
                 map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 }),

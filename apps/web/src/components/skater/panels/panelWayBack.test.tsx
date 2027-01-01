@@ -3,11 +3,13 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   RouterProvider,
   useNavigate,
   useRouter,
   useRouterState,
+  useSearch,
 } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
@@ -17,8 +19,9 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: vi.fn() }),
 }));
 
+import { InsetCard, PanelColumn } from './InsetCard';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
-import { pinLinkState, useClosePanel, usePanelDoor } from './panelNavigation';
+import { panelTriggerProps, pinLinkState, useClosePanel, usePanelDoor } from './panelNavigation';
 import { polyfillAnimate } from './panelTestMocks';
 import { ReportPictureView } from './ReportPicture';
 
@@ -34,26 +37,47 @@ const focusOf = (search: { sub?: string }) => (search.sub === undefined ? LAKE :
 
 /** Latest, with a report open over it and the way to its full map in that. */
 function Latest() {
-  const open = useRouterState({ select: (s) => 'report' in (s.location.search as object) });
+  // The page's own search, as the app has it: the address changes while this page is still the one drawn.
+  const { report } = useSearch({ strict: false }) as { report?: string };
   return (
     <PanelDrawerHost
       drawer={
-        open ? (
-          <PanelDrawer label="Report" backTo="Latest" returnKey="report:r1" onClose={() => {}}>
+        report !== undefined ? (
+          <PanelDrawer
+            label="Report"
+            backTo="Latest"
+            returnKey={`report:${report}`}
+            onClose={() => {}}
+          >
             <ReportPictureView
-              reportId="r1"
+              reportId={report}
               over="Latest"
               lake="Lake Morey"
               water={null}
               drawn={undefined}
               hazards={[]}
             />
+            <Link to="/u/$username" params={{ username: 'noreen' }}>
+              Noreen
+            </Link>
           </PanelDrawer>
         ) : undefined
       }
     >
       <p>Latest</p>
     </PanelDrawerHost>
+  );
+}
+
+/** A skater's page, which lists their reports: the one just read is among them. */
+function Profile() {
+  return (
+    <main data-slot="skater-page" tabIndex={-1}>
+      <h1>Noreen</h1>
+      <Link to="/report/$id" params={{ id: 'r2' }} {...panelTriggerProps('report', 'r2')}>
+        Their report
+      </Link>
+    </main>
   );
 }
 
@@ -105,6 +129,14 @@ function open(entries: string[]) {
       page('/hazard/$id', Card),
       page('/latest', Latest),
       page('/report/$id', () => <p>The full map</p>),
+      page('/u/$username', Profile),
+      page('/card/$id', () => (
+        <PanelColumn>
+          <InsetCard backTo={null} label="Report" returnKey="report:r2" onClose={() => {}}>
+            A report’s card
+          </InsetCard>
+        </PanelColumn>
+      )),
     ]),
     history: createMemoryHistory({ initialEntries: entries }),
   });
@@ -175,4 +207,35 @@ it('Back from a report’s full map has focus on the picture that led to it, and
   router.history.push('/latest?report=r1');
   await picture();
   await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+});
+
+it.each([
+  ['as it was opened', false],
+  ['after its full map and Back', true],
+])(
+  'an author’s page opened from a report %s starts at its top, not at that report',
+  async (_, map) => {
+    polyfillAnimate();
+    const router = open(['/latest?report=r2']);
+    const picture = () => screen.findByRole('link', { name: 'Open the full map of Lake Morey' });
+    await picture();
+    if (map) {
+      fireEvent.click(await picture());
+      await screen.findByText('The full map');
+      router.history.back();
+      await picture();
+    }
+    fireEvent.click(screen.getByRole('link', { name: 'Noreen' }));
+    const theirs = await screen.findByRole('link', { name: 'Their report' });
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+    expect(theirs).not.toHaveFocus();
+  },
+);
+
+it('and Back from a report opened on that page is to its row there', async () => {
+  const router = open(['/u/noreen', '/card/r2']);
+  await screen.findByText('A report’s card');
+  router.history.back();
+  const theirs = await screen.findByRole('link', { name: 'Their report' });
+  await waitFor(() => expect(theirs).toHaveFocus());
 });

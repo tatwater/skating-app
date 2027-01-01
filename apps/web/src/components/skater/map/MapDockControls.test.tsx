@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAP_LAYERS, useSkaterMapStore } from '@/stores/skaterMapStore';
@@ -137,6 +137,28 @@ describe('MapDockControls', () => {
     dock({ trackKey: { title: 'Kate’s track' }, onOpenImagery: undefined });
     expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
     expect(document.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
+  });
+
+  describe('with no hazard on an open report’s map', () => {
+    const WORDS = 'No known hazards. That does not mean the ice is safe.';
+    const card = () => document.querySelector<HTMLElement>('[data-slot="map-legend"]');
+    const parts = () => [...(card()?.children ?? [])].map((el) => el.getAttribute('data-slot'));
+
+    it('says so in the key, under whose track it is and over the depth', () => {
+      dock({ trackKey: { title: 'Kate’s track' }, hazardWords: WORDS });
+      expect(parts()).toEqual(['track-key', 'map-hazard-words', 'depth-legend']);
+      expect(screen.getByText(WORDS)).toHaveClass('border-b');
+    });
+
+    it('says it alone where there’s nothing else to key, and on a phone, where the rest isn’t here', () => {
+      dock({ hazardWords: WORDS, depthShown: false, onOpenImagery: undefined });
+      expect(parts()).toEqual(['map-hazard-words']);
+      expect(screen.getByText(WORDS)).not.toHaveClass('border-b');
+      cleanup();
+      phone.is = true;
+      dock({ trackKey: { title: 'Kate’s track' }, hazardWords: WORDS });
+      expect(parts()).toEqual(['map-hazard-words']);
+    });
   });
 
   it('marks the locate button busy while it looks', () => {

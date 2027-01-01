@@ -29,10 +29,11 @@ import { TrackKey } from './TrackKey';
 
 /**
  * The map's controls (boards 1.1, 1.2, 3.16, 3.25): the zoom pair, the layers menu and locate down
- * the right edge; the imagery entry and, over it, the depth legend and an open report's track key in
- * one card at the bottom left; and "Back to the Northeast" centered at the foot once the region has
- * left the screen. Which of them show is the view's spec (`dock`, `trackKey`); the layer switches are
- * the viewer's own, in `useSkaterMapStore`.
+ * the right edge; the imagery entry and, over it, the depth legend, an open report's track key and what
+ * the map says with no hazard on it in one card at the bottom left; and "Back to the Northeast" centered
+ * at the foot once the region has left the screen. Which of them show is the view's spec (`dock`,
+ * `trackKey`, `hazardWords`); the layer switches are the viewer's own, in
+ * `useSkaterMapStore`.
  */
 
 /** A square icon control on the map plate, with the one tooltip style. */
@@ -217,6 +218,9 @@ function MapLayersMenu({
 /** The key lies under every mark (`map-marks` is `z-[1]`): none is hidden by it, or has its press taken (D3). */
 const UNDER_THE_MARKS = 'relative z-0';
 
+/** Between two sections of the one card. */
+const RULED = 'border-0 border-b border-solid border-line';
+
 export interface MapDockControlsProps {
   controls: DockControls;
   onZoomIn: () => void;
@@ -236,6 +240,8 @@ export interface MapDockControlsProps {
   depthBands?: readonly LegendBand[];
   /** Whose track the open report draws, and its device: the card's top section. */
   trackKey?: MapTrackKey | null;
+  /** What's said of hazards over an open report with none on its map. */
+  hazardWords?: string | null;
   onReturnToRegion: () => void;
   lakeName: string | null;
   contourCredit: string | null;
@@ -253,6 +259,7 @@ function MapDockControls({
   depthShown,
   depthBands,
   trackKey = null,
+  hazardWords = null,
   onReturnToRegion,
   lakeName,
   contourCredit,
@@ -261,7 +268,7 @@ function MapDockControls({
   const { capture } = useAnalytics();
   const imagery = controls.imagery && onOpenImagery !== undefined;
   // On a phone the depths are in the key along the map's foot (`DepthKeyEntry`), and nothing says whose track it
-  // is: the report's card does.
+  // is: the report's card does. What's said of hazards is said there too, since the map looks as empty.
   const phone = useIsPhone();
   const legend = controls.legend && depthShown && !phone;
   const track = phone ? null : trackKey;
@@ -291,7 +298,7 @@ function MapDockControls({
           />
         )}
       </div>
-      {(imagery || legend || track !== null) && (
+      {(imagery || legend || track !== null || hazardWords !== null) && (
         <div
           data-slot="map-foot-controls"
           className={cn(
@@ -303,21 +310,37 @@ function MapDockControls({
             away && 'max-xl:hidden',
           )}
         >
-          {track !== null ? (
-            // One card: whose track it is over the depth, or the track alone on a lake with none. Capped so a
-            // long device name wraps inside it, and the card stays whole on the narrowest map beside a report
-            // (296 px).
+          {track !== null || hazardWords !== null ? (
+            // One card: whose track it is and the words on hazards over the depth, or whichever of them there
+            // is. Capped so a long device name wraps inside it, and the card stays whole on the narrowest map
+            // beside a report (296 px).
             <div
               data-slot="map-legend"
               className={cn(
                 UNDER_THE_MARKS,
                 'flex w-max max-w-[16rem] flex-col border border-solid border-line bg-plate',
+                // On a phone it's the words alone, as wide as the credits' button beside them leaves, and so no
+                // more than two lines over what the map was framed on.
+                'max-md:max-w-[calc(100vw-4.75rem)]',
               )}
             >
-              <TrackKey
-                {...track}
-                className={legend ? 'border-0 border-b border-solid border-line' : undefined}
-              />
+              {track !== null && (
+                <TrackKey
+                  {...track}
+                  className={legend || hazardWords !== null ? RULED : undefined}
+                />
+              )}
+              {hazardWords !== null && (
+                <p
+                  data-slot="map-hazard-words"
+                  className={cn(
+                    'm-0 px-3 py-2.5 text-assist leading-snug text-fg1 max-md:px-2.5 max-md:py-1.5',
+                    legend && RULED,
+                  )}
+                >
+                  {hazardWords}
+                </p>
+              )}
               {legend && <DepthLegend bands={depthBands} className="border-0 bg-transparent" />}
             </div>
           ) : (

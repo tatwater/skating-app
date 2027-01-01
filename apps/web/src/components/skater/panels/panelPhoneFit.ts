@@ -11,6 +11,9 @@ import type { MapFit, MapOverlay } from '../map/mapSpec';
  * again (board 2.1). Over a sheet that would leave the thing just opened under the sheet, or off
  * wherever the skater had panned to: so each card frames its own subject, once, under its own key,
  * and `SkaterMap` puts it in the part of the map that shows (`fitPaddingFor`).
+ *
+ * A report does that beside a column too, where it's about a small part of its lake (`partOfLake`): a big lake
+ * framed whole hid the track and the readings under its put-ins.
  */
 
 /** The least a frame spans, degrees of latitude: about half a mile, so one pin isn't a blank zoom. */

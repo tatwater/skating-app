@@ -17701,6 +17701,11 @@ report's track with its credit, and its photos by number.
   by the track, as before. Who may see a track is the server's to say.
 - **A track whose put-in was kept back says *ends hidden* beside its name**, or it would pass for the whole skate (D58). So does the full
   map's key.
+- **The full map goes to the same part of a big lake**, where it used to fit the whole of it at a desktop's width and hide the
+  report under put-ins. On a lake the picture shows whole, it's framed as the lake's own page is, and opening a report from there
+  doesn't move it. On a phone it always goes to what the report drew, and to the hazards it lists.
+- **The full map says the same words on hazards**, in its key, and over the report's sheet on a phone: with none known, or with some
+  that only the report tells of.
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.
 

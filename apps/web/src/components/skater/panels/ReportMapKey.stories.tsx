@@ -1,3 +1,4 @@
+import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, within } from 'storybook/test';
 import { cn } from '@/lib/utils';
@@ -51,11 +52,14 @@ function ReportPage({
   credit,
   narrow = false,
   depth = true,
+  none = false,
 }: {
   mode: Mode;
   credit?: string;
   narrow?: boolean;
   depth?: boolean;
+  /** No hazard known on the lake. */
+  none?: boolean;
 }) {
   // The spec the report declares, so the still shows the controls and the key the page would.
   const spec = panelMapSpec('mascoma', {
@@ -64,6 +68,7 @@ function ReportPage({
       title: trackKeyTitle({ own: false, displayName: 'Pat Lacasse' }),
       ...(credit !== undefined ? { credit } : {}),
     },
+    hazardWords: none ? NO_KNOWN_HAZARDS_SHORT : null,
   });
   return (
     <div
@@ -106,6 +111,7 @@ function ReportPage({
                 {...dockProps}
                 controls={spec.dock}
                 trackKey={spec.trackKey}
+                hazardWords={spec.hazardWords}
                 depthShown={depth}
               />
             </>
@@ -227,6 +233,24 @@ export const NoDepth: Story = {
       const key = one(map, '[data-slot="track-key"]');
       await expect(within(key).getByText('Garmin fēnix 8')).toBeVisible();
       await expect(getComputedStyle(key).borderBottomWidth).toBe('0px');
+      await expectClear(map);
+    }
+  },
+};
+
+/** With no hazard known on the lake, the key says what that means, as the small map over Latest does. */
+export const NoKnownHazards: Story = {
+  render: () => (
+    <SkaterPair columns="one">
+      {(mode) => <ReportPage mode={mode} narrow credit="Garmin fēnix 8" none />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const map = one(quad, '[data-slot="story-map"]');
+      const words = within(map).getByText(NO_KNOWN_HAZARDS_SHORT);
+      await expect(words).toBeVisible();
+      await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth + 1);
       await expectClear(map);
     }
   },

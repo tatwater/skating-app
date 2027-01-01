@@ -26,7 +26,12 @@ import { blockingModalOpen } from '../chrome';
 import { useHoldMap } from '../map/useMapSpec';
 import { Carried } from '../phone/Carried';
 import { PhoneLakeSheet, useCarriedSheet } from '../phone/PhoneLakeDrawer';
-import { escBelongsElsewhere, type FocusReturn, restoreFocus } from './panelNavigation';
+import {
+  escBelongsElsewhere,
+  type FocusReturn,
+  restoreFocus,
+  useSteppedOn,
+} from './panelNavigation';
 
 /**
  * The inset card (B03 §1.8; boards 2.1–2.9): what opens from a lake's sidebar — a report, a hazard,
@@ -173,9 +178,19 @@ export function useCardMechanics(
     if (active instanceof HTMLElement && popupRef.current?.contains(active)) active.blur();
     restoreFocus(returnTo.current);
   }, [leaving]);
+  // Left for another page, it has no row to go back to there, even where that page lists the same card.
+  const steppedOn = useSteppedOn();
+  const gone = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      gone.current = steppedOn();
+    },
+    [steppedOn],
+  );
   useEffect(
     () => () => {
-      if (!gaveBack.current) restoreFocus(returnTo.current);
+      if (!gaveBack.current)
+        restoreFocus(gone.current ? { opener: null, key: null } : returnTo.current);
     },
     [],
   );

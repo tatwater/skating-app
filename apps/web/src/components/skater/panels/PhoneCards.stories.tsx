@@ -1,11 +1,14 @@
+import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-
+import { OSM_ATTRIBUTION } from '@/lib/waterMap';
 import type { Mode } from '../../../../.storybook/theme';
 import { must, phoneScreen } from '../../kit/storyKit';
+import { MapDockControls } from '../map/MapDockControls';
 import { fitPaddingFor, useMapCover } from '../map/mapCover';
 import { MapStill } from '../map/mapStill';
+import { MapCredits } from '../map/mapStillCredits';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { MASCOMA_TRACK } from '../map/mapStoryDepth';
 import { BountyAnswers } from './BountyPanel';
@@ -161,6 +164,63 @@ const report = (width: number, height: number): Story => ({
 export const ReportTrack390: Story = report(390, 664);
 export const ReportTrack360: Story = report(360, 640);
 export const ReportTrack320: Story = report(320, 568);
+
+/** The map's controls over the sheet, where the app's frame has them (`MapFrame`). */
+function NoneKnown() {
+  const cover = useMapCover((s) => s.bottom);
+  return (
+    <div className="absolute inset-0" style={{ '--map-foot-room': `${cover}px` } as CSSProperties}>
+      <MapCredits credits={[OSM_ATTRIBUTION]} open={false} />
+      <MapDockControls
+        controls={{ zoom: true, layers: true, locate: false, imagery: false, legend: true }}
+        onZoomIn={fn()}
+        onZoomOut={fn()}
+        onLocate={fn()}
+        onReturnToRegion={fn()}
+        lakeName="Mascoma Lake"
+        contourCredit={null}
+        depthShown={false}
+        trackKey={{ title: 'Pat’s track' }}
+        hazardWords={NO_KNOWN_HAZARDS_SHORT}
+      />
+    </div>
+  );
+}
+
+const noneKnown = (width: number, height: number): Story => ({
+  args: {} as never,
+  render: (_args, { globals }) => (
+    <Phone
+      map={
+        <>
+          <TrackMap mode={globals.mode as Mode} />
+          <NoneKnown />
+        </>
+      }
+    >
+      <InsetCard backTo="Mascoma Lake" onClose={fn()} returnKey="story" label="Report">
+        <ReportPanelView data={REPORT_PAT} />
+      </InsetCard>
+    </Phone>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(width, height);
+    const sheet = await sheetAtRest();
+    const plate = must(
+      within(canvasElement).getByText(NO_KNOWN_HAZARDS_SHORT).parentElement,
+    ).getBoundingClientRect();
+    const credits = must(
+      canvasElement.querySelector('.maplibregl-ctrl-attrib'),
+    ).getBoundingClientRect();
+    await expect(plate.left).toBeGreaterThanOrEqual(0);
+    await expect(plate.bottom).toBeLessThan(sheet.getBoundingClientRect().top);
+    await expect(plate.right).toBeLessThan(credits.left);
+  },
+});
+
+/** With no hazard known on the lake, its map says what that means over the sheet too. */
+export const NoKnownHazards390: Story = noneKnown(390, 664);
+export const NoKnownHazards320: Story = noneKnown(320, 568);
 
 /** The narrowest phone keeps both of a bounty's answers on one line. */
 export const Bounty320: Story = {

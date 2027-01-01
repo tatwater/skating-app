@@ -144,6 +144,14 @@ const around = (a: BBox, b: BBox): BBox => ({
   maxLng: Math.max(a.maxLng, b.maxLng),
 });
 
+/** `box`, and the hazards the report lists in it. */
+export const withListed = (
+  box: BBox,
+  hazards: PictureInput['hazards'],
+  listed: PictureInput['listed'],
+): BBox =>
+  hazards.reduce((all, { _id, bbox }) => (bbox && listed?.has(_id) ? around(all, bbox) : all), box);
+
 function grown(box: BBox): BBox {
   const lat = Math.max(0, LEAST_SPAN - (box.maxLat - box.minLat)) / 2;
   const lng = Math.max(0, LEAST_SPAN - (box.maxLng - box.minLng)) / 2;
@@ -160,26 +168,34 @@ function grown(box: BBox): BBox {
  * photo can be from the road, or from another place altogether: then it's the whole lake, with the photo on it
  * while the lake is still of a size to be looked at, and without it past that.
  */
-export function pictureFrame(input: PictureInput): BBox {
+export const pictureFrame = (input: PictureInput): BBox => framed(input).box;
+
+/**
+ * The part of its lake a report is about, for a map to go to: what the picture goes in to, and `null` where the
+ * picture would be of the whole lake.
+ */
+export function partOfLake(input: PictureInput): BBox | null {
+  const { box, close } = framed(input);
+  return close ? box : null;
+}
+
+function framed(input: PictureInput): { box: BBox; close: boolean } {
   const { water, hazards, track, photos, readings = null, spot = null, listed } = input;
   const { width, height } = input;
   const lake = polygonBBox(water);
   const drawn = overlaysBox(track, photos, readings, spot);
   // Hazards alone don't make a frame: the lake is what says where they are.
-  if (drawn === null) return lake;
-  const own = hazards.reduce(
-    (box, { _id, bbox }) => (bbox && listed?.has(_id) ? around(box, bbox) : box),
-    drawn,
-  );
+  if (drawn === null) return { box: lake, close: false };
+  const own = withListed(drawn, hazards, listed);
   const close = grown(own);
   const whole = around(lake, own);
   const shown = (box: BBox) => silhouetteProjection(box, width, height, EDGE_PX);
   const size = (box: BBox) => shown(box).pxPerMeter;
-  if (size(whole) >= size(close) * WHOLE_LAKE_SHARE) return whole;
+  if (size(whole) >= size(close) * WHOLE_LAKE_SHARE) return { box: whole, close: false };
   const near = outlineInBox(water, boxShown(shown(close), width, height, EDGE_PX));
   // An island's shore, or a bay's mouth it lies in, cuts to a shape with no water in it.
-  if (near !== null && surfaceAreaSqM(near) > 1) return close;
-  return size(whole) >= size(lake) * WHOLE_LAKE_SHARE ? whole : lake;
+  if (near !== null && surfaceAreaSqM(near) > 1) return { box: close, close: true };
+  return { box: size(whole) >= size(lake) * WHOLE_LAKE_SHARE ? whole : lake, close: false };
 }
 
 /** The box of the lake that `width × height` px of it shows, less `inset` px on every side. */
@@ -369,9 +385,9 @@ export const noneLine = ({
   unsure,
   tellsOfHazards,
   readings,
-}: Pick<Picture, 'shown' | 'outside' | 'unsure' | 'tellsOfHazards' | 'readings'>):
-  | string
-  | null => {
+}: Pick<Picture, 'shown' | 'outside' | 'unsure' | 'tellsOfHazards'> & {
+  readings: { dots: readonly Pick<PictureDot, 'thin'>[] };
+}): string | null => {
   if (shown > 0 || outside > 0 || unsure) return null;
   if (tellsOfHazards) return NOT_ON_THE_MAP;
   return readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
