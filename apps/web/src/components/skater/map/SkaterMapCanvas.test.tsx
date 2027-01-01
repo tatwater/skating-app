@@ -2112,6 +2112,13 @@ describe('what lies over the map', () => {
       expect(pair(canvas, canvas)).toBe(false);
     });
 
+    it('nor is one on the key along the foot, which a drag still moves the map from', async () => {
+      await mount();
+      const key = screen.getByRole('list', { name: 'Map key' });
+      expect(mouse('mousedown', key, 1)).toBe(false);
+      expect(mouse('dblclick', key.firstElementChild as Element, 2)).toBe(true);
+    });
+
     it('a lone finger’s taps on it aren’t counted; the water’s and a pinch’s are', async () => {
       await mount();
       const zooms = () => [map().doubleClickZoom, map().touchZoomRotate];

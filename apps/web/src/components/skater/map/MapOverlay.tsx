@@ -103,12 +103,20 @@ const isNearHandle = (
     );
   });
 
-/** Whether two quick presses here never zoom: they're a mark's or a handle's own, or right beside a handle. */
+/** The key along the map's foot: something to read, so two quick presses on it ask the map for nothing. */
+const keyAt = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest('[data-slot="map-key"]') : null;
+
+/** Whether two quick presses here never zoom: a mark's, a handle's or the key's own, or right beside a handle. */
 const keepsItsTaps = (
   map: Pick<maplibregl.Map, 'getCanvasContainer'>,
   target: EventTarget | null,
   at: { clientX: number; clientY: number } | undefined,
-) => isOnMark(target) || isOnHandle(target) || (at !== undefined && isNearHandle(map, at));
+) =>
+  isOnMark(target) ||
+  isOnHandle(target) ||
+  keyAt(target) !== null ||
+  (at !== undefined && isNearHandle(map, at));
 
 /**
  * Whether a press was on one of the forms' marks (`InstrumentOverlay`). They take the pointer to be a
@@ -120,7 +128,7 @@ export const onFormsMark = (press: MouseEvent): boolean =>
 
 /** Whether this is on a key that's longer than the map, which slides along itself. */
 const longKeyAt = (target: EventTarget | null) => {
-  const key = target instanceof Element ? target.closest('[data-slot="map-key"]') : null;
+  const key = keyAt(target);
   return key !== null && key.scrollWidth > key.clientWidth;
 };
 
@@ -155,7 +163,8 @@ type OverlaidMap = Pick<
  *
  * - **A control's press** ({@link isControlsOwn}).
  * - **A mark's second press, or a handle's.** Two quick ones on a mark are the mark's (a put-in's
- *   second opens it), where on open water they zoom; so are two on a handle, or right beside one.
+ *   second opens it), where on open water they zoom; so are two on a handle, or right beside one,
+ *   and two on the key along the foot, which is there to be read. A drag from any of them is still the map's.
  *   Refusing the press itself would take the drag and the pinch that begin with it, so only the zooms go.
  * - **A control's keys.** The map's arrows, + and − are for the map or a mark in focus, where the view
  *   gives the map any (`keysOn`).

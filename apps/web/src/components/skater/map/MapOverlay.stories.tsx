@@ -1582,6 +1582,36 @@ export const TwoTapsOfZoom: Story = {
   },
 };
 
+/** Two quick presses on the key along the foot are the key's: neither zooms the map, nor starts a drag that does. */
+const twiceOnTheKey =
+  (by: 'mouse' | 'finger'): Story['play'] =>
+  async ({ canvasElement }) => {
+    if (by === 'finger') await phoneScreen(390, 844);
+    const { map, slot, reset } = await ready(canvasElement);
+    await wait(TAP_APART);
+    const key = slot('map-key').getBoundingClientRect();
+    // Its first entry's words, its middle and its bare end, whatever is there.
+    for (const x of [key.left + 16, key.left + key.width / 2, key.right - 8]) {
+      await realPair()({ x, y: key.top + key.height / 2 }, { by, apart: 90 });
+      await wait(TAP_APART);
+      await expect(map.getZoom()).toBe(START.zoom);
+    }
+    await expect(pressMap).not.toHaveBeenCalled();
+    // And open water, just above it, still takes two for a zoom.
+    await reset(TAP_APART);
+    await realPair()({ x: key.left + key.width / 2, y: key.top - 60 }, { by, apart: 90 });
+    await waitFor(() => expect(map.getZoom()).toBeGreaterThan(START.zoom + 0.5));
+  };
+
+export const TwoQuickClicksOnTheKey: Story = {
+  render: () => <OverARealMap />,
+  play: twiceOnTheKey('mouse'),
+};
+export const TwoQuickTapsOnTheKey: Story = {
+  render: () => <OverARealMap />,
+  play: twiceOnTheKey('finger'),
+};
+
 /** The arrows and + move the map from the map or a mark, and nothing from a control. */
 export const Keys: Story = {
   render: () => <OverARealMap />,
