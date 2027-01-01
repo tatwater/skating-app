@@ -489,7 +489,13 @@ export async function createReportRow(
   now: number,
   postId: Id<'posts'>,
   lakes: PostLakes,
-): Promise<{ reportId: Id<'reports'>; hazardCount: number; inserted: Doc<'reports'> }> {
+): Promise<{
+  reportId: Id<'reports'>;
+  hazardCount: number;
+  inserted: Doc<'reports'>;
+  /** Whose reports this one backed up, and who it was backed up by: their badges are the Post's to settle. */
+  corroborated: Set<Id<'profiles'>>;
+}> {
   // The Report's photos are capped (B07) before any of them is read.
   const photosRefusal = reportPhotosRefusal(new Set(args.photoIds ?? []).size);
   if (photosRefusal !== null) throw new ConvexError(photosRefusal);
@@ -781,14 +787,12 @@ export async function createReportRow(
   const settled = await lakes.settle(body);
 
   // Reputation (D50): per-report author awards + retroactive corroboration (both authors, capped),
-  // then a single badge recompute per affected author. Read the inserted doc once (photoIds /
+  // the badges left to `createPost`, which reads each person's whole history once. Read the inserted doc once (photoIds /
   // iceThickness / iceTypes / skateQuality drive the awards + the "agrees" test).
   const inserted = await ctx.db.get(reportId);
   if (!inserted) throw new Error('report vanished inside its own transaction');
   await awardReportCreationPoints(ctx, inserted);
-  const corroboratedAuthorIds = await runCorroboration(ctx, inserted);
-  await checkAndAwardBadges(ctx, inserted.authorId);
-  for (const authorId of corroboratedAuthorIds) await checkAndAwardBadges(ctx, authorId);
+  const corroborated = await runCorroboration(ctx, inserted);
 
   // Auto-attach to any open bounty on this body (Phase 06, decision 10) — the requester's helpful
   // thumb later flips it to fulfilled.
@@ -818,7 +822,12 @@ export async function createReportRow(
   }
 
   // A hazard drawn here counts as something they saw even where someone else's pin draws it now.
-  return { reportId, hazardCount: hazardIdsCreated.length + foldedOfItsOwn, inserted };
+  return {
+    reportId,
+    hazardCount: hazardIdsCreated.length + foldedOfItsOwn,
+    inserted,
+    corroborated,
+  };
 }
 
 /**
@@ -970,9 +979,10 @@ export async function createPost(
   const reportIds: Id<'reports'>[] = [];
   const members: { photoIds: Id<'photos'>[]; skateEndTime: number }[] = [];
   const lakes = new PostLakes(ctx);
+  const badgesOf = new Set<Id<'profiles'>>([profile._id]);
   let filedHazard = false;
   for (const report of args.reports) {
-    const { reportId, hazardCount, inserted } = await createReportRow(
+    const { reportId, hazardCount, inserted, corroborated } = await createReportRow(
       ctx,
       profile,
       report,
@@ -983,6 +993,7 @@ export async function createPost(
     assertMayPost(inserted, hazardCount, now);
     reportIds.push(reportId);
     members.push({ photoIds: inserted.photoIds, skateEndTime: inserted.skateEndTime });
+    for (const authorId of corroborated) badgesOf.add(authorId);
     if (hazardCount > 0) filedHazard = true;
   }
 
@@ -1007,6 +1018,10 @@ export async function createPost(
   // **survivor**: an offline draft can name a lake merged away before the queue flushed (D36), and
   // the loser's card is a row nothing renders.
   for (const lake of lakes.lakes()) await recomputeBodySummary(ctx, lake, now);
+
+  // Badges (D50), once a person and not once a Report: each count reads every report and hazard of theirs,
+  // the ones this Post just wrote among them, so a count per Report grew with the square of the Post.
+  for (const authorId of badgesOf) await checkAndAwardBadges(ctx, authorId);
 
   await ctx.db.patch(postId, {
     reportIds,

@@ -25,7 +25,7 @@ import type { ReportValidationError } from './report';
  * circumnavigation is one body with many bays (A09), not many Reports. Bounds the transactional
  * `posts.create` — each Report is dozens of writes — rather than describing a real ceiling.
  */
-export const POST_MAX_REPORTS = 10;
+export const POST_MAX_REPORTS = 20;
 
 /**
  * How many photos one Post may carry across its Reports (B07) — each one is read and linked inside

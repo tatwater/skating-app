@@ -112,6 +112,7 @@ describe('a hazard on its lake', () => {
         expect(heldByLake(shape, LAKE)).toEqual(
           held && {
             shape: held,
+            footprint: hazardFootprint(held),
             clippedFootprint: clipFootprintToBody(hazardFootprint(held), LAKE),
           },
         );

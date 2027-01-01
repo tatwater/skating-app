@@ -157,6 +157,8 @@ async function applyReportStatus(
   report: Doc<'reports'>,
   status: ModerationStatus,
   audit: CascadeAudit,
+  /** A whole Post's move, which settles its lakes and its own row once at the end ({@link PostMove}). */
+  move?: PostMove,
 ): Promise<void> {
   await ctx.db.patch(report._id, { moderationStatus: status });
   await bumpContributionCount(
@@ -165,13 +167,37 @@ async function applyReportStatus(
     'reportCount',
     visibleDelta(report.moderationStatus, status),
   );
-  await recomputeBodySummary(ctx, report.waterBodyId);
+  if (move === undefined) await recomputeBodySummary(ctx, report.waterBodyId);
+  else move.lakes.add(report.waterBodyId);
   await mirrorReportSubAreas(ctx, { ...report, moderationStatus: status });
   if (report.postId !== undefined) {
-    await refreshPostLatestSkateEnd(ctx, report.postId);
-    await refreshPostSearchText(ctx, report.postId);
+    if (move === undefined) {
+      await refreshPostLatestSkateEnd(ctx, report.postId);
+      await refreshPostSearchText(ctx, report.postId);
+    }
     await derivePostVisibility(ctx, report.postId, report._id, status, audit);
   }
+}
+
+/**
+ * **What a whole Post's move leaves to the end**: the map card of each lake it touches, and the Post's own
+ * sort key and search words. Each of those reads every member, and was worked out again after each one
+ * moved — so a Post of ten long Reports read a hundred, and was past Convex's read limit: its author
+ * couldn't delete it, nor a moderator take it down. Settled once, when every member has moved.
+ */
+interface PostMove {
+  postId: Id<'posts'>;
+  lakes: Set<Id<'waterBodies'>>;
+}
+
+const postMove = (postId: Id<'posts'>): PostMove => ({ postId, lakes: new Set() });
+
+async function settlePostMove(ctx: MutationCtx, { postId, lakes }: PostMove): Promise<void> {
+  // Nothing moved, so nothing follows.
+  if (lakes.size === 0) return;
+  for (const lake of lakes) await recomputeBodySummary(ctx, lake);
+  await refreshPostLatestSkateEnd(ctx, postId);
+  await refreshPostSearchText(ctx, postId);
 }
 
 /**
@@ -352,6 +378,7 @@ export async function authorRemovePost(
     moderationStatus: 'removed',
     authorDeletedAt: now,
   });
+  const move = postMove(post._id);
   for (const reportId of post.reportIds) {
     const report = await ctx.db.get(reportId);
     if (!report || report.authorDeletedAt !== undefined) continue;
@@ -359,7 +386,7 @@ export async function authorRemovePost(
     await ctx.db.patch(report._id, { authorDeletedAt: now });
     await refreshEraseClock(ctx, 'report', report._id, now);
     await syncWithdrawal(ctx, 'report', report._id, { ...report, authorDeletedAt: now });
-    if (memberPrior !== 'removed') await applyReportStatus(ctx, report, 'removed', audit);
+    if (memberPrior !== 'removed') await applyReportStatus(ctx, report, 'removed', audit, move);
     await writeAudit(ctx, {
       actorId: author._id,
       action: 'author_delete',
@@ -370,6 +397,7 @@ export async function authorRemovePost(
       createdAt: now,
     });
   }
+  await settlePostMove(ctx, move);
   await writeAudit(ctx, {
     actorId: author._id,
     action: 'author_delete',
@@ -818,12 +846,13 @@ export async function setContentStatus(
       // chosen. `removed` cascades the same way and is not restored by a plain Post restore — it is
       // the stronger verdict.
       const post = target as Doc<'posts'>;
+      const move = postMove(post._id);
       if (args.status !== 'visible') {
         await ctx.db.patch(post._id, { moderationStatus: args.status });
         for (const reportId of post.reportIds) {
           const report = await ctx.db.get(reportId);
           if (report === null || report.moderationStatus !== 'visible') continue;
-          cascaded.push(await moveMember(ctx, post._id, report, args.status, audit));
+          cascaded.push(await moveMember(ctx, move, report, args.status, audit));
         }
       } else {
         // The forward restore's plan, the rule already asked of it; an undo plans its own (it may
@@ -834,12 +863,13 @@ export async function setContentStatus(
         if (plan.visibleAfter === 0) throw new ConvexError(UNDO_LEAVES_POST_EMPTY);
         await ctx.db.patch(post._id, { moderationStatus: 'visible' });
         for (const report of plan.revive) {
-          cascaded.push(await moveMember(ctx, post._id, report, 'visible', audit));
+          cascaded.push(await moveMember(ctx, move, report, 'visible', audit));
         }
         for (const report of plan.chosen) {
-          cascaded.push(await moveMember(ctx, post._id, report, 'visible', audit, true));
+          cascaded.push(await moveMember(ctx, move, report, 'visible', audit, true));
         }
       }
+      await settlePostMove(ctx, move);
     } else if (args.targetType === 'photo') {
       // A photo (B01-5e, D222): a hide is restorable indefinitely; a removal's bytes go 30 days on
       // (`photoPurge`) unless a restore — or an undo back up or to hidden — clears the clock first.
@@ -1015,7 +1045,7 @@ export interface PostCascade {
  */
 async function moveMember(
   ctx: MutationCtx,
-  postId: Id<'posts'>,
+  move: PostMove,
   report: Doc<'reports'>,
   to: ModerationStatus,
   audit: CascadeAudit,
@@ -1024,7 +1054,7 @@ async function moveMember(
 ): Promise<PostCascade> {
   const from = report.moderationStatus;
   const mark = chosen ? ({ chosen: true } as const) : {};
-  await applyReportStatus(ctx, report, to, audit);
+  await applyReportStatus(ctx, report, to, audit, move);
   const actionId = await writeAudit(ctx, {
     actorId: audit.actorId,
     action: ACTION_FOR_STATUS[to],
@@ -1034,7 +1064,7 @@ async function moveMember(
     metadata: {
       priorStatus: from,
       newStatus: to,
-      cascadedFromPostId: postId,
+      cascadedFromPostId: move.postId,
       subjectUserId: report.authorId,
       ...mark,
       ...defaultedMark(audit),
@@ -1130,9 +1160,11 @@ export async function revertPostVerdict(
   // The Post first, so a member's change doesn't re-derive the Post's status from the old one.
   await ctx.db.patch(post._id, { moderationStatus: priorStatus });
   const reverted: PostCascade[] = [];
+  const move = postMove(post._id);
   for (const { report, to, chosen, undoing } of moves) {
-    reverted.push(await moveMember(ctx, post._id, report, to, audit, chosen, undoing));
+    reverted.push(await moveMember(ctx, move, report, to, audit, chosen, undoing));
   }
+  await settlePostMove(ctx, move);
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: ACTION_FOR_STATUS[priorStatus],

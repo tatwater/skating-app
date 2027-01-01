@@ -267,6 +267,11 @@ export function footprintOnBody(
     near = { kind: 'whole' };
   }
   if (near.kind === 'off') return { meets: false, clipped: null };
+  // No shore near it, as out on most of any lake: it's all on the water, and the clipper, which is most of
+  // what filing a hazard costs, would only hand it back.
+  if (near.kind === 'cropped' && near.allWater && area(footprint) > 0) {
+    return { meets: true, clipped: null };
+  }
   const outline = near.kind === 'cropped' ? near.outline : body;
   try {
     // Truncate first for the same reason `polygonIoU` does: sub-epsilon float noise makes the polygon
