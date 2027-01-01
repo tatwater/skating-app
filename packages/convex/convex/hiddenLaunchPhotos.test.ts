@@ -428,6 +428,48 @@ describe('who placed it, from the phone or the browser to the row', () => {
 });
 
 describe('the same photo on something with a place of its own', () => {
+  test('a launch taken off in an edit is nothing to measure from, whichever way the app said so', async () => {
+    const w = await world();
+    const as = w.t.withIdentity({ subject: 'author' });
+    const edit = { skateEndTime: T0, iceTypes: [{ type: 'black_ice' as const }] };
+    // The launch they picked by mistake, a mile from where they were.
+    const wrong = from(-1_600);
+    const putInId = await w.t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: w.waterBodyId,
+        coord: wrong,
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      }),
+    );
+    const spots = [{ coord: from(50) }, { coord: from(50), placedByHand: true }];
+    const shown = async (reportId: Id<'reports'>) =>
+      (await see(w, 'skater', reportId)).map((p) => p.placeOnMap);
+    for (const [over, how] of [
+      [{ putInId }, { point: null }],
+      [{}, { point: null }],
+      // An app from before `null` leaves both out.
+      [{ putInId }, {}],
+    ] as const) {
+      const { reportId } = await addReport(w, spots, { point: wrong, ...over });
+      expect(await shown(reportId)).toEqual([true, true]);
+      await as.mutation(api.reports.update, { reportId, showPutIn: false, ...edit, ...how });
+      const report = await w.t.run((ctx) => ctx.db.get(reportId));
+      expect(report).not.toHaveProperty('pointPlaced');
+      expect(report).not.toHaveProperty('putInId');
+      expect(report?.point).toEqual(LAUNCH); // the lake's own default again, as one never given
+      expect(await shown(reportId)).toEqual([false, true]);
+    }
+    // One that says nothing of it keeps what it has.
+    const { reportId } = await addReport(w, spots, { point: wrong });
+    await as.mutation(api.reports.update, { reportId, showPutIn: false, ...edit });
+    expect(await w.t.run((ctx) => ctx.db.get(reportId))).toMatchObject({
+      point: wrong,
+      pointPlaced: true,
+    });
+  });
+
   test('a hazard or a launch never hands out its photo’s spot; the hazard’s own place is unchanged', async () => {
     const w = await world();
     // One photo on a report and its hazard both is one row. Here: a spot the report holds back, one it

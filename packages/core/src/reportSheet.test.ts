@@ -1339,6 +1339,29 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
     expect(validateReportInput(out, { now: OPENED }).ok).toBe(true);
   });
 
+  it('a launch taken off in an edit is said out loud; one never touched is left out', () => {
+    const at = sheetFromReport(
+      { waterBodyId: 'wb1', skateEndTime: OPENED, point: { lat: 44, lng: -72 }, putInId: 'pi-1' },
+      OPENED,
+    );
+    const off = (['point', 'putInId'] as const).reduce(
+      (s, key) => sheetReducer(s, { type: 'setScalar', key, value: undefined }),
+      at,
+    );
+    const out = toReportInput(off);
+    expect(out.point).toBeNull();
+    expect(out).not.toHaveProperty('putInId');
+    const checked = validateReportInput(
+      { ...out, iceTypes: [{ type: 'black_ice' }] },
+      { now: OPENED },
+    );
+    expect(checked).toMatchObject({ ok: true });
+    expect(checked.ok && checked.normalized.point).toBeUndefined();
+    expect(toReportInput(sheetFromReport({ skateEndTime: OPENED }, OPENED))).not.toHaveProperty(
+      'point',
+    );
+  });
+
   it('a bare report seeds a sheet that reads as unfilled, and never gains a vantage by being opened', () => {
     const s = sheetFromReport({ skateEndTime: OPENED }, OPENED);
     expect(selectedValues(s, 'observedFrom')).toEqual([]);

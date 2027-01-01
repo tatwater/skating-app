@@ -136,7 +136,8 @@ export async function openDoor(
         ...(report.snow !== undefined ? { snow: report.snow } : {}),
         ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
         ...(report.notes !== undefined ? { notes: report.notes } : {}),
-        point: report.point,
+        // Only one the author placed: without one it's the lake's middle, which is nobody's put-in.
+        ...(report.pointPlaced === true ? { point: report.point } : {}),
         ...(report.putInId !== undefined ? { putInId: report.putInId } : {}),
         ...(report.parkingAreaId !== undefined ? { parkingAreaId: report.parkingAreaId } : {}),
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),

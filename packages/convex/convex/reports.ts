@@ -687,7 +687,7 @@ export async function selectOnVisiblePhotos(
 /**
  * Author-only edit (D25): last-write-wins over the content fields + a fresh `updatedAt`. Re-runs the
  * full `@skating/core` contract. The target water body isn't editable here; an unprovided put-in pin
- * preserves the existing `point` rather than silently clearing it.
+ * preserves the existing `point` rather than silently clearing it, and `null` clears it.
  */
 export const update = mutation({
   args: {
@@ -771,14 +771,20 @@ export const update = mutation({
         : n.parkingAreaId === undefined
           ? undefined
           : await lotOfBody(ctx, n.parkingAreaId, existing.waterBodyId);
-    // A sheet sends back the point it was given, the lake's default included (the phone's still is), so
+    // A sheet sends back the point it was given, the lake's default included (an older phone's still is), so
     // a point is newly placed only when it moved; a placed one stays placed.
     const moved =
       n.point !== undefined &&
       (n.point.lat !== existing.point.lat || n.point.lng !== existing.point.lng);
     const placed = moved && body !== null ? placedPutIn(n.point, putInId, body) : undefined;
-    const point = placed ?? existing.point;
-    const pointPlaced = existing.pointPlaced === true || placed !== undefined;
+    // Taken off, the report is as one that never said where they got on: nothing may go by the old spot, its
+    // marker and its photos included (D746). An app from before `null` leaves the point out, and has said so
+    // only if the listed launch it was at went with it.
+    const cleared =
+      args.point === null ||
+      (args.point === undefined && existing.putInId !== undefined && putInId === undefined);
+    const point = placed ?? (cleared && body !== null ? body.centroid : existing.point);
+    const pointPlaced = placed !== undefined || (existing.pointPlaced === true && !cleared);
     const place = await resolvePlaceForCoord(ctx, point);
     // Moving the put-in pin can move the report into (or out of) a bay, so the membership is
     // re-resolved alongside `place` — through the same rule as create, so an activity-sourced

@@ -1187,7 +1187,7 @@ export interface SheetSeed {
   snow?: Snow;
   conditions?: ReportConditionsInput;
   notes?: string;
-  point?: LatLng;
+  point?: LatLng | null;
   putInId?: string;
   parkingAreaId?: string | null;
   showPutIn?: boolean;
@@ -1270,7 +1270,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(seed.iceThickness?.scope !== undefined ? { thicknessScope: seed.iceThickness.scope } : {}),
     ...(seed.thinIceContext !== undefined ? { thinIceContext: seed.thinIceContext } : {}),
     ...(seed.accident ? { accident: seed.accident } : {}),
-    ...(seed.point !== undefined ? { point: seed.point } : {}),
+    ...(seed.point ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
     ...(seed.parkingAreaId ? { parkingAreaId: seed.parkingAreaId } : {}),
     ...(seed.access?.note !== undefined ? { accessNote: seed.access.note } : {}),
@@ -1593,7 +1593,12 @@ export function toReportInput(state: ReportSheetState): ReportInput {
         : {}),
     ...(Object.keys(snow).length > 0 ? { snow } : {}),
     ...(notes ? { notes } : {}),
-    ...(s.point !== undefined ? { point: s.point } : {}),
+    // Taken off on purpose is said out loud too, or an edit would keep where it was.
+    ...(s.point !== undefined
+      ? { point: s.point }
+      : state.touchedScalars.point
+        ? { point: null }
+        : {}),
     ...(s.putInId !== undefined ? { putInId: s.putInId } : {}),
     // Un-chosen on purpose is said out loud, as the accident is above.
     ...(s.parkingAreaId !== undefined

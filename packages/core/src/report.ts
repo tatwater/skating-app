@@ -157,8 +157,11 @@ export interface ReportInput {
   snowCoverCm?: number;
   conditions?: ReportConditionsInput;
   notes?: string;
-  /** Optional put-in pin the skater dropped (access point); becomes `reports.point`. */
-  point?: LatLng;
+  /**
+   * Optional put-in pin the skater dropped (access point); becomes `reports.point`. `null` takes it off, on
+   * an edit; left out, an edit leaves the stored one alone.
+   */
+  point?: LatLng | null;
   /**
    * The known A06d put-in the skater tapped (A10 §7.1 / D198) — the *named* thing `point` snapped
    * to, when it did. The server checks it is a live put-in of this body; absent when the point is
@@ -901,7 +904,7 @@ export function validateReportInput(
     normalizedConditions = validateConditions(input.conditions, errors);
   }
 
-  if (input.point !== undefined && !isValidCoord(input.point)) {
+  if (input.point && !isValidCoord(input.point)) {
     errors.push({ field: 'point', message: 'is not a valid coordinate' });
   }
   if (input.putInId !== undefined && input.putInId.trim() === '') {
@@ -958,7 +961,7 @@ export function validateReportInput(
   if (normalizedConditions !== undefined) normalized.conditions = normalizedConditions;
   const notes = input.notes?.trim();
   if (notes) normalized.notes = notes;
-  if (input.point !== undefined) normalized.point = input.point;
+  if (input.point) normalized.point = input.point;
   if (input.putInId !== undefined) normalized.putInId = input.putInId;
   if (input.parkingAreaId) normalized.parkingAreaId = input.parkingAreaId;
 
