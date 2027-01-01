@@ -551,8 +551,9 @@ async function recloseRefusal(
 }
 
 /**
- * Whether a flag a `reopen_flag` row names is still closed by the decision that row undid — a later
- * page of the reopen hasn't reached it (and, once the reopen is undone, never will).
+ * Whether a flag a `reopen_flag` row names is still closed by the decision that row undid, or by one whose
+ * flags are that decision's too (`heldUnder`) — a later page of the reopen hasn't reached it (and, while the
+ * reopen is undone, won't).
  */
 const stillHeldBy = (
   member: Doc<'inboxItemMembers'> | null,
@@ -560,7 +561,7 @@ const stillHeldBy = (
 ): boolean =>
   member?.status === 'closed' &&
   member.closedByActionId !== undefined &&
-  member.closedByActionId === (meta(row).reopens as Id<'moderationActions'> | undefined);
+  [meta(row).reopens, ...(meta(row).heldUnder ?? [])].includes(member.closedByActionId);
 
 const undoFlagReopen: UndoHandler = {
   blocked: (row) => {
@@ -604,8 +605,14 @@ const undoFlagReopen: UndoHandler = {
   },
   run: async ({ ctx, actor, row, reason }) => {
     const flags: Doc<'contentFlags'>[] = [];
+    // The decisions that still hold what the reopen never got to: the new one's undo opens those too.
+    const heldUnder = new Set<Id<'moderationActions'>>();
     for (const id of reopenedFlagsOf(row)) {
-      if (stillHeldBy(await memberOfSource(ctx, flagSource(id), plainRead), row)) continue;
+      const member = await memberOfSource(ctx, flagSource(id), plainRead);
+      if (stillHeldBy(member, row)) {
+        if (member?.closedByActionId) heldUnder.add(member.closedByActionId);
+        continue;
+      }
       const flag = await ctx.db.get(id);
       const why = await recloseRefusal(ctx, actor, id, flag, plainRead);
       if (why !== null) throw new ConvexError(why);
@@ -618,6 +625,7 @@ const undoFlagReopen: UndoHandler = {
       reason,
       defaulted: false,
       now: Date.now(),
+      heldUnder: [...heldUnder],
     });
   },
 };

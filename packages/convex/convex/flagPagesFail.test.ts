@@ -17,7 +17,7 @@ import {
   FLAGS_PER_PAGE,
   FLAGS_TRIES,
 } from './lib/inboxFlags';
-import { fileMember, flagSource } from './lib/inboxItems';
+import { fileMember, flagSource, PAGE_SEAM } from './lib/inboxItems';
 import { inboxDrift } from './lib/inboxRepair';
 import schema from './schema';
 
@@ -67,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   trip.action = '';
   vi.restoreAllMocks();
+  PAGE_SEAM.sources = Number.POSITIVE_INFINITY;
   vi.useRealTimers();
 });
 
@@ -76,7 +77,7 @@ const failing = (action: string, fails: (nth: number) => boolean) => {
   trip.fails = fails;
 };
 
-async function world(about: 'report' | 'lake' = 'report') {
+async function world(about: 'report' | 'lake' = 'report', many = MANY) {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => {
     const person = (subject: string, role: 'member' | 'admin' = 'member') =>
@@ -93,7 +94,7 @@ async function world(about: 'report' | 'lake' = 'report') {
         status: 'active',
         createdAt: 1,
       });
-    await person('actor', 'admin');
+    const mod = await person('actor', 'admin');
     await person('colleague', 'admin');
     const author = await person('author');
     const lake = await ctx.db.insert('waterBodies', {
@@ -134,7 +135,7 @@ async function world(about: 'report' | 'lake' = 'report') {
       updatedAt: START - 3_600_000,
     });
     const flags: Id<'contentFlags'>[] = [];
-    for (let i = 0; i < MANY; i++) {
+    for (let i = 0; i < many; i++) {
       const id = await ctx.db.insert('contentFlags', {
         flaggerId: await person(`p${i}`),
         ...(about === 'report'
@@ -147,7 +148,7 @@ async function world(about: 'report' | 'lake' = 'report') {
       await fileMember(ctx, flagSource(id));
       flags.push(id);
     }
-    return { lake, report, flags };
+    return { lake, report, flags, author, mod };
   });
   const actor = t.withIdentity({ subject: 'actor' });
   const colleague = t.withIdentity({ subject: 'colleague' });
@@ -164,6 +165,22 @@ async function world(about: 'report' | 'lake' = 'report') {
         .first();
       return m?.itemId;
     })) as Id<'inboxItems'>,
+    /** One more flag on the report, sent now. */
+    flagNow: (flaggerId: Id<'profiles'>) =>
+      t.run(async (ctx) => {
+        const id = await ctx.db.insert('contentFlags', {
+          flaggerId,
+          targetType: 'report',
+          targetId: ids.report,
+          subjectUserId: ids.author,
+          reason: 'spam',
+          origin: 'user',
+          status: 'open',
+          createdAt: Date.now(),
+        });
+        await fileMember(ctx, flagSource(id));
+        return id;
+      }),
     /** The item as its page shows it. */
     item: async () =>
       (
@@ -221,6 +238,10 @@ const undo = (who: W['actor'], actionId: string) =>
     actionId: actionId as Id<'moderationActions'>,
     reason: 'Undone',
   });
+/** The row an undo of a flag decision wrote, the one its own undo is pressed on. */
+const leadOf = async (w: W, action: 'dismiss_flag' | 'reopen_flag') =>
+  (await rows(w, action)).filter((r) => r.metadata?.withActionId === undefined).at(-1)
+    ?._id as string;
 /** The stored Inbox is what its flags say. */
 async function noDrift(w: W) {
   const drift = await w.t.run(async (ctx) => {
@@ -237,7 +258,7 @@ const EVERY_TRY = (FLAGS_TRIES + 1) * FLAGS_CHECK_MS + 60_000;
 
 describe('a page that fails part way', () => {
   test.each([
-    ['its first page', 30],
+    ['its first page', 12],
     ['its last page', FLAGS_PER_PAGE + 5],
   ])('hiding, in %s: the look behind it closes every flag, each once', async (_which, nth) => {
     const w = await world();
@@ -264,7 +285,7 @@ describe('a page that fails part way', () => {
     const { actionId } = await w.setStatus(w.actor, 'hidden');
     await pass(w, EVERY_TRY);
     expect(await open(w)).toBe(0);
-    failing('reopen_flag', (n) => n === 30);
+    failing('reopen_flag', (n) => n === 12);
     await undo(w.actor, actionId);
     expect(await open(w)).toBe(FLAGS_OPENED_AT_ONCE);
     await pass(w, 30_000);
@@ -299,11 +320,11 @@ describe('a page that fails part way', () => {
 
   test('it is run again with fewer, and the page after it is a whole one', async () => {
     const w = await world();
-    failing('resolve_flag', (n) => n === 30);
+    failing('resolve_flag', (n) => n === 12);
     await w.setStatus(w.actor, 'hidden');
     await pass(w, EVERY_TRY);
     const sizes = (await jobs(w, 'closeTakedownFlags')).map((j) => j.args[0].most);
-    expect(sizes).toEqual([undefined, FLAGS_PER_PAGE / 5, undefined]);
+    expect(sizes).toEqual([undefined, FLAGS_PER_PAGE / 5, undefined, undefined]);
   });
 });
 
@@ -317,8 +338,8 @@ describe('a page that never gets through', () => {
     const tried = await jobs(w, 'closeTakedownFlags');
     expect(tried.map((j) => [j.state.kind, j.args[0].most])).toEqual([
       ['failed', undefined],
-      ['failed', 10],
-      ['failed', 2],
+      ['failed', FLAGS_PER_PAGE / 5],
+      ['failed', 1],
       ['failed', 1],
     ]);
     expect(await waiting(w)).toEqual([]);
@@ -398,7 +419,7 @@ describe('the look', () => {
 
   test('run twice, it runs the page once', async () => {
     const w = await world();
-    failing('resolve_flag', (n) => n === 30);
+    failing('resolve_flag', (n) => n === 12);
     await w.setStatus(w.actor, 'hidden');
     const args = await failed(w, 'closeTakedownFlags');
     await look(w, args);
@@ -441,7 +462,7 @@ describe('the look', () => {
     const w = await world();
     const first = await w.setStatus(w.actor, 'hidden');
     await pass(w, EVERY_TRY);
-    failing('reopen_flag', (n) => n === 30);
+    failing('reopen_flag', (n) => n === 12);
     await undo(w.actor, first.actionId);
     await pass(w, 30_000);
     const second = await w.setStatus(w.colleague, 'hidden');
@@ -499,4 +520,224 @@ describe('the look', () => {
     expect(await open(w)).toBe(0);
     expect(await metaOf(w, actionId)).not.toHaveProperty('flagsClosing');
   });
+});
+
+describe('an undo that gives up', () => {
+  const giveUp = async (w: W) => {
+    const job = (await jobs(w, 'reopenFlagsRest')).at(-1);
+    await w.t.mutation(internal.inboxWrites.checkFlagsPage, {
+      jobId: job?._id as Id<'_scheduled_functions'>,
+      page: 'reopenFlagsRest',
+      tries: FLAGS_TRIES,
+    });
+  };
+
+  test('says nothing when the hide had closed none: every flag is open', async () => {
+    const w = await world();
+    const { actionId } = await w.setStatus(w.actor, 'hidden');
+    await undo(w.actor, actionId);
+    expect(await metaOf(w, actionId)).toMatchObject({ flagsOpening: true });
+    await giveUp(w);
+    expect(await metaOf(w, actionId)).not.toHaveProperty('flagsOpening');
+    expect(await open(w)).toBe(MANY);
+    expect(await w.item()).not.toHaveProperty('flagsUnfinished');
+  });
+
+  test('says nothing when the one still closed was left so on purpose', async () => {
+    const w = await world();
+    await w.flagNow(w.mod);
+    const { actionId } = await w.setStatus(w.colleague, 'hidden');
+    await pass(w, EVERY_TRY);
+    // The one who undoes it can't open the flag they sent themselves.
+    await undo(w.actor, actionId);
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(MANY);
+    await w.t.run(async (ctx) => {
+      const job = (await ctx.db.system.query('_scheduled_functions').collect())
+        .filter((j) => j.name === 'inboxWrites:reopenFlagsRest')
+        .at(-1);
+      await ctx.db.patch(job?._id as never, { state: { kind: 'failed', error: '' } } as never);
+    });
+    await giveUp(w);
+    expect(await metaOf(w, actionId)).not.toHaveProperty('flagsOpening');
+  });
+});
+
+describe('undo after undo, with flags still on their way', () => {
+  test.each([
+    ['one right after the other', 0],
+    ['a minute apart', 60_000],
+  ])('a dismissal undone, put back and undone again, %s: every flag is open', async (_how, gap) => {
+    const w = await world();
+    const { actionId } = await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+    await pass(w, EVERY_TRY);
+    await undo(w.actor, actionId);
+    expect(await open(w)).toBe(FLAGS_PER_PAGE);
+    await undo(w.colleague, await leadOf(w, 'reopen_flag'));
+    await pass(w, gap);
+    expect(await open(w)).toBe(0);
+    await undo(w.actor, await leadOf(w, 'dismiss_flag'));
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(MANY);
+    expect(await w.item()).not.toHaveProperty('flagsUnfinished');
+    await noDrift(w);
+    // And put back once more, they all close: the ones the first undo never got to with them.
+    await undo(w.actor, await leadOf(w, 'reopen_flag'));
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(0);
+    await noDrift(w);
+  });
+
+  test('the second undo gave up: the item says so, whichever decision its flags were closed by', async () => {
+    const w = await world();
+    const { actionId } = await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+    await pass(w, EVERY_TRY);
+    await undo(w.actor, actionId);
+    await undo(w.actor, await leadOf(w, 'reopen_flag'));
+    await pass(w, 60_000);
+    failing('reopen_flag', (n) => n > FLAGS_PER_PAGE);
+    await undo(w.actor, await leadOf(w, 'dismiss_flag'));
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(FLAGS_PER_PAGE);
+    expect(await w.item()).toMatchObject({ flagsUnfinished: 'opening' });
+  });
+
+  test('a hide undone, put back, restored, and that undone: nothing is open on what is hidden', async () => {
+    const w = await world();
+    const { actionId } = await w.setStatus(w.actor, 'hidden');
+    await pass(w, EVERY_TRY);
+    await undo(w.actor, actionId);
+    const [shown] = await rows(w, 'restore');
+    await undo(w.actor, shown?._id as string);
+    const { actionId: restored } = await w.setStatus(w.actor, 'visible');
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(0);
+    await undo(w.actor, restored);
+    await pass(w, EVERY_TRY);
+    expect(await w.t.run(async (ctx) => (await ctx.db.get(w.report))?.moderationStatus)).toBe(
+      'hidden',
+    );
+    expect(await open(w)).toBe(0);
+    await noDrift(w);
+  });
+
+  test('a hide restored while it was closing its flags: undone and put back, its flags go both ways with it', async () => {
+    const w = await world();
+    await w.setStatus(w.actor, 'hidden');
+    const { actionId: shown } = await w.setStatus(w.actor, 'visible');
+    // Undone, it's hidden again, and the flags the hide never got to close with it.
+    await undo(w.actor, shown);
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(0);
+    const newest = async () =>
+      (await w.t.run((ctx) => ctx.db.query('moderationActions').collect()))
+        .filter((r) => r.targetType === 'report')
+        .at(-1)?._id as string;
+    await undo(w.actor, await newest());
+    expect(await open(w)).toBe(FLAGS_OPENED_AT_ONCE);
+    await undo(w.actor, await newest());
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(0);
+    await noDrift(w);
+  });
+
+  test('a restore-and-dismiss undone, put back and undone again: none stays dismissed', async () => {
+    const w = await world();
+    await w.setStatus(w.actor, 'hidden');
+    await w.actor.mutation(api.inboxWrites.restoreAndDismiss, { itemId: w.itemId });
+    await pass(w, EVERY_TRY);
+    for (let i = 0; i < 3; i++) {
+      const last = (await w.t.run((ctx) => ctx.db.query('moderationActions').collect()))
+        .filter((r) => r.targetType === 'report')
+        .at(-1);
+      await undo(w.actor, last?._id as string);
+      await pass(w, i === 1 ? EVERY_TRY : 0);
+    }
+    await pass(w, EVERY_TRY);
+    const statuses = await w.t.run(async (ctx) => {
+      const flags = await Promise.all(w.flags.map((id) => ctx.db.get(id)));
+      return flags.map((f) => f?.status);
+    });
+    // Hidden again, by a hide that never finished closing them.
+    expect(new Set(statuses)).toEqual(new Set(['actioned']));
+    await noDrift(w);
+  });
+});
+
+describe('when the item says nothing', () => {
+  const NOTE = 'flagsUnfinished';
+
+  test('once it is decided, though some never opened again', async () => {
+    const w = await world();
+    const { actionId } = await w.setStatus(w.actor, 'hidden');
+    await pass(w, EVERY_TRY);
+    failing('reopen_flag', (n) => n > FLAGS_OPENED_AT_ONCE);
+    await undo(w.actor, actionId);
+    await pass(w, EVERY_TRY);
+    expect(await w.item()).toMatchObject({ [NOTE]: 'opening' });
+    await w.colleague.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+    expect(await open(w)).toBe(0);
+    expect(await w.item()).not.toHaveProperty(NOTE);
+  });
+
+  /** A dismissal that closed four of eight, and then no more. */
+  async function halfDismissed() {
+    PAGE_SEAM.sources = 2;
+    const w = await world('report', 8);
+    failing('dismiss_flag', (n) => n > 4);
+    const { actionId } = await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(4);
+    expect(await w.item()).toMatchObject({ [NOTE]: 'closing' });
+    failing('', () => false);
+    return { w, actionId };
+  }
+
+  test('of a dismissal that didn’t finish, once it is undone', async () => {
+    const { w, actionId } = await halfDismissed();
+    await undo(w.actor, actionId as string);
+    // Two of its four are open again, and two are on their way.
+    expect(await open(w)).toBe(6);
+    expect(await w.item()).not.toHaveProperty(NOTE);
+  });
+
+  test('of an undo that didn’t finish, once that is undone', async () => {
+    const w = await world();
+    const { actionId } = await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+    await pass(w, EVERY_TRY);
+    failing('reopen_flag', (n) => n > FLAGS_PER_PAGE);
+    await undo(w.actor, actionId);
+    await pass(w, EVERY_TRY);
+    expect(await w.item()).toMatchObject({ [NOTE]: 'opening' });
+    failing('', () => false);
+    await w.flagNow(w.author);
+    await undo(w.actor, await leadOf(w, 'reopen_flag'));
+    await pass(w, EVERY_TRY);
+    expect(await open(w)).toBe(0);
+    expect(await w.item()).toMatchObject({ decided: null });
+    expect(await w.item()).not.toHaveProperty(NOTE);
+  });
+
+  test.each(['a dismissal', 'a hide'])(
+    'of %s that didn’t finish, when the only flag open came after it',
+    async (which) => {
+      PAGE_SEAM.sources = 2;
+      const w = await world('report', 8);
+      failing(which === 'a hide' ? 'resolve_flag' : 'dismiss_flag', (n) => n > 4);
+      if (which === 'a hide') await w.setStatus(w.actor, 'hidden');
+      else await w.actor.mutation(api.inboxWrites.dismissFlags, { itemId: w.itemId });
+      await pass(w, EVERY_TRY);
+      expect(await w.item()).toMatchObject({ [NOTE]: 'closing' });
+      await w.flagNow(w.author);
+      for (const [i, id] of w.flags.entries()) {
+        if (await w.t.run(async (ctx) => (await ctx.db.get(id))?.status !== 'open')) continue;
+        await w.t
+          .withIdentity({ subject: `p${i}` })
+          .mutation(api.contentFlags.retract, { flagId: id });
+      }
+      expect(await open(w)).toBe(0);
+      expect(await w.item()).toMatchObject({ decided: null });
+      expect(await w.item()).not.toHaveProperty(NOTE);
+    },
+  );
 });

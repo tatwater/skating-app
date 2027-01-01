@@ -15,6 +15,7 @@ import {
   FLAGS_CLOSING_MS,
   type FlagPagesMeta,
   flagsStillClosing,
+  flagsStopped,
   standingOn,
   type VerdictTargetType,
 } from './contentVerdicts';
@@ -37,7 +38,7 @@ import { bumpMetricMetaCounter } from './metrics';
 import { OPEN_FLAG_STATUSES, PERSON_OPEN_FLAGS_MAX } from './openFlags';
 import { ownContentRefusal } from './ownContent';
 import { ROW_MAX } from './readBudget';
-import { leadRowOf } from './undoRows';
+import { isUndone, leadRowOf } from './undoRows';
 
 /** The most open flags of one status an alert verdict gathers on its target. */
 export const FLAGS_READ = 500;
@@ -45,9 +46,10 @@ export const FLAGS_READ = 500;
 /**
  * **The most flags one transaction closes or reopens** (D717). Its limits would let some hundreds
  * through, but a mutation also has a second of its own time, which no metric shows before it runs out:
- * 500 flags closed in one didn't make it. The rest follow in the next page.
+ * 500 flags closed in one didn't make it. The rest follow in the next page. It is also how many a press
+ * closes or opens by itself, and nothing presses again for a press that ran out, so it is well inside that.
  */
-export const FLAGS_PER_PAGE = 50;
+export const FLAGS_PER_PAGE = 25;
 
 /**
  * **How long a page waits before the next** (D717). Every page writes the item and the day's counters, and
@@ -126,7 +128,11 @@ export async function lookInOnFlagsPage(
   const decision: Id<'moderationActions'> = mark === 'flagsOpening' ? args.actionId : args.lead;
   const row = await ctx.db.get(decision);
   if (!row || (row.metadata as FlagPagesMeta | undefined)?.flagsRetried === jobId) return;
-  if (tries >= FLAGS_TRIES) return markFlags(ctx, decision, mark, 'stopped');
+  if (tries >= FLAGS_TRIES) {
+    return mark === 'flagsOpening'
+      ? gaveUpOpening(ctx, row)
+      : markFlags(ctx, decision, mark, 'stopped');
+  }
   if (job.state.kind !== 'failed') {
     // Not started yet, on a busy day: look again.
     await ctx.scheduler.runAfter(FLAGS_CHECK_MS, internal.inboxWrites.checkFlagsPage, {
@@ -141,6 +147,35 @@ export async function lookInOnFlagsPage(
   });
   const most = Math.max(1, Math.floor(flagsPage() / 5 ** (tries + 1)));
   await schedulePage(ctx, 0, page, { ...args, most }, tries + 1);
+}
+
+/**
+ * The pages opening a decision's flags again gave up. Its row says so only where a flag is still closed that
+ * should have opened: a hide undone before it had closed any leaves none, and one the undo left closed on
+ * purpose (`flagsLeftClosed`) isn't waiting for anything.
+ */
+async function gaveUpOpening(ctx: MutationCtx, row: Doc<'moderationActions'>): Promise<void> {
+  const undid = (await leadRowOf(ctx, row._id))?.metadata as
+    | { flagsLeftClosed?: { flagId: Id<'contentFlags'> }[] }
+    | undefined;
+  const onPurpose = new Set((undid?.flagsLeftClosed ?? []).map((l) => l.flagId));
+  for (const id of decisionsOf(row)) {
+    const { ids } = await flagsClosedBy(ctx, id, onPurpose.size + 1);
+    const waiting = ids.some((flag) => !onPurpose.has(flag));
+    await markFlags(ctx, id, 'flagsOpening', waiting ? 'stopped' : null);
+  }
+}
+
+/**
+ * **A decision, and the ones whose flags are its own too** (`heldUnder`, on its row). Undoing an undo before
+ * that had opened every flag closes again what it opened, under a decision of its own; the rest never
+ * opened, and still say the first one closed them. They are the new decision's all the same, so its undo
+ * opens both.
+ */
+function decisionsOf(row: Doc<'moderationActions'> | null): Id<'moderationActions'>[] {
+  if (!row) return [];
+  const { heldUnder = [] } = (row.metadata ?? {}) as { heldUnder?: Id<'moderationActions'>[] };
+  return [row._id, ...heldUnder];
 }
 
 /**
@@ -396,6 +431,8 @@ export type FlagCloseOpts = {
   now: number;
   /** The decision's own row (the content's, the alert's, the ruling's); absent: the first flag's. */
   lead?: Id<'moderationActions'>;
+  /** For a decision that is its first flag's own row: the others whose flags are its too ({@link decisionsOf}). */
+  heldUnder?: readonly Id<'moderationActions'>[];
   /**
    * Each flag its own `resolve_flag` / `dismiss_flag` row (the queue's decisions; the default). A
    * ruling writes none: its one row names the reports it closed, which are its consequence.
@@ -578,6 +615,7 @@ async function closeOne(
         inboxDecision: opts.decision,
         ...(opts.defaulted ? { reasonDefaulted: true } : {}),
         ...(lead !== undefined ? { withActionId: lead } : {}),
+        ...(lead === undefined && opts.heldUnder?.length ? { heldUnder: [...opts.heldUnder] } : {}),
       },
       createdAt: opts.now,
     });
@@ -789,10 +827,13 @@ export async function reopenFlagsClosedBy(
       return;
     }
   }
-  const closed = await flagsClosedBy(ctx, actionId, DECISION_FLAGS_MAX);
-  // More than any decision closes: refused whole, never a window's worth reopened.
-  if (closed.after !== undefined) throw new ConvexError(UNDO_TOO_LARGE);
-  const ids = new Set<Id<'contentFlags'>>([...(alsoFlagId ? [alsoFlagId] : []), ...closed.ids]);
+  const ids = new Set<Id<'contentFlags'>>(alsoFlagId ? [alsoFlagId] : []);
+  for (const decision of decisionsOf(await ctx.db.get(actionId))) {
+    const closed = await flagsClosedBy(ctx, decision, DECISION_FLAGS_MAX);
+    // More than any decision closes: refused whole, never a window's worth reopened.
+    if (closed.after !== undefined) throw new ConvexError(UNDO_TOO_LARGE);
+    for (const id of closed.ids) ids.add(id);
+  }
   // Each flag checked against the reopen rule — exactly (`reopenFactsOf`) — and reopened in the
   // transaction that reaches it, a page at a time: this first page refuses a flag decision's own undo
   // whole on any flag it can't reopen; inside another undo, and on every later page, such a flag is
@@ -855,7 +896,10 @@ async function recordLeftClosed(
   await ctx.db.patch(lead._id, {
     metadata: {
       ...meta,
-      flagsLeftClosed: [...(meta.flagsLeftClosed ?? []), ...leftClosed],
+      flagsLeftClosed: [
+        ...(meta.flagsLeftClosed ?? []).filter((l) => !left.has(l.flagId)),
+        ...leftClosed,
+      ],
       ...(meta.reopened ? { reopened: meta.reopened.filter((id) => !left.has(id)) } : {}),
     },
   });
@@ -898,6 +942,7 @@ async function reopenFlagStep(
   const counted = new Map<string, { count: number; at: number }>();
   const leftClosed: { flagId: Id<'contentFlags'>; why: string }[] = [];
   const { most = flagsPage() } = opts;
+  const under = decisionsOf(await ctx.db.get(actionId));
   const reopened: Id<'contentFlags'>[] = [];
   let done = 0;
   const reads = reopenReads(ctx);
@@ -922,7 +967,7 @@ async function reopenFlagStep(
           .query('inboxItemMembers')
           .withIndex('by_source', (q) => q.eq('sourceTable', 'contentFlags').eq('sourceId', id))
           .first();
-        if (member?.closedByActionId !== actionId) continue;
+        if (!member?.closedByActionId || !under.includes(member.closedByActionId)) continue;
       }
       const flag = await ctx.db.get(id);
       if (!opts.first && (!flag || isOpenFlag(flag) || flag.status === 'retracted')) continue;
@@ -965,6 +1010,7 @@ async function reopenFlagStep(
           reopens: actionId,
           prev: { status: resolution },
           ...(lead ? { reopened: opts.reopenedAll } : { withActionId: actionId }),
+          ...(lead && under.length > 1 ? { heldUnder: under.slice(1) } : {}),
         },
         createdAt: now,
       });
@@ -987,7 +1033,7 @@ async function reopenFlagStep(
   }
   const rest = ids.slice(done);
   if (rest.length > 0 || opts.after !== undefined) {
-    await markFlags(ctx, actionId, 'flagsOpening', true);
+    for (const id of under) await markFlags(ctx, id, 'flagsOpening', true);
     await schedulePage(ctx, FLAG_PAGE_GAP_MS, 'reopenFlagsRest', {
       ...(await auditContextOf(ctx)),
       actorId: actor._id,
@@ -1001,7 +1047,7 @@ async function reopenFlagStep(
       now,
     });
   } else {
-    await markFlags(ctx, actionId, 'flagsOpening', null);
+    for (const id of under) await markFlags(ctx, id, 'flagsOpening', null);
   }
   return reopened;
 }
@@ -1011,7 +1057,7 @@ const QUERY_HEADROOM = 200;
 
 /**
  * A flag decision's undo, a later page: the rest checked and reopened as the first page does, under the
- * undo and `via` it had. It stops once the undo is itself undone.
+ * undo and `via` it had. It stops while the undo is itself undone.
  *
  * **Unless a takedown stands on the content again** (D717): hidden once more while the undo was still
  * opening its flags, by another press or by the undo undone. That takedown answers them all, and its own
@@ -1043,16 +1089,13 @@ export async function reopenFlagsRestPage(
   const lead = await leadRowOf(ctx, actionId);
   const about = next.ids[0] ? await ctx.db.get(next.ids[0]) : null;
   const takedown = lead && about ? await takedownOver(ctx, about, lead) : null;
-  if (lead && takedown === null) {
-    const undone = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_undoes', (q) => q.eq('undoesActionId', lead._id))
-      .first();
-    // A takedown's undo that was undone left its content down, and it's up now: that was undone in turn.
-    const of = await ctx.db.get(actionId);
-    if (undone !== null && of?.action !== 'hide' && of?.action !== 'remove') {
-      return markFlags(ctx, actionId, 'flagsOpening', null);
+  // Whether the undo holds as things are now, and not whether it was ever undone: that may have been undone in
+  // turn. A takedown put back by undoing its undo, and then restored, is over, but still answered its flags.
+  if (lead && takedown === null && (await isUndone(ctx, lead._id))) {
+    for (const id of decisionsOf(await ctx.db.get(actionId))) {
+      await markFlags(ctx, id, 'flagsOpening', null);
     }
+    return;
   }
   const reopened = await asContinuationOf(ctx, { undoOf, via }, () =>
     reopenFlagStep(ctx, actor, actionId, next.ids, reason, {
@@ -1129,6 +1172,9 @@ export async function settleFlagsOfContentUndo(
     withUndoOf: true,
     behind: again !== null,
   });
+  for (const held of await undoneAgainWith(ctx, row)) {
+    await reopenFlagsClosedBy(ctx, actor, held, reason, { withUndoOf: true, behind: true });
+  }
   if (own && again) {
     await closeFlagsOnTakedown(ctx, actor, {
       targetType: row.targetType as Doc<'contentFlags'>['targetType'],
@@ -1140,11 +1186,37 @@ export async function settleFlagsOfContentUndo(
   }
 }
 
-/** Whether `row`, being undone, is the undo of a takedown. */
+/**
+ * The decisions undone again by undoing `row`, that still have flags closed under them and no page on its way
+ * to open them. `row` put them back by undoing their undo before that had opened every flag, and the pages
+ * stopped there.
+ */
+async function undoneAgainWith(
+  ctx: MutationCtx,
+  row: Doc<'moderationActions'>,
+): Promise<Id<'moderationActions'>[]> {
+  const undoneBy = (r: Doc<'moderationActions'> | null) =>
+    r?.undoesActionId ? ctx.db.get(r.undoesActionId) : null;
+  const again: Id<'moderationActions'>[] = [];
+  for (
+    let at = await undoneBy(await undoneBy(row));
+    at !== null;
+    at = await undoneBy(await undoneBy(at))
+  ) {
+    const said = (at.metadata as FlagPagesMeta | undefined)?.flagsOpening;
+    const opening = said !== undefined && !flagsStopped(at, 'flagsOpening', Date.now());
+    if (!opening && (await flagsClosedBy(ctx, at._id, 1)).ids.length > 0) again.push(at._id);
+  }
+  return again;
+}
+
+/** Whether `row`, being undone, is the undo of a takedown, or of an undo that took the flags down with it. */
 async function bringsTakedownBack(
   ctx: MutationCtx,
   row: Doc<'moderationActions'>,
 ): Promise<boolean> {
+  const of = row.undoesActionId ? await ctx.db.get(row.undoesActionId) : null;
+  if (of?.metadata?.closesFlags === true) return true;
   if ((row.undoDepth ?? 0) % 2 === 0) return false;
   const root = row.undoRoot ? await ctx.db.get(row.undoRoot) : null;
   return root?.action === 'hide' || root?.action === 'remove';
