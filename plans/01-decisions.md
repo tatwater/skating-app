@@ -16736,6 +16736,91 @@ warned of a whole shore that nobody meant.
 
 ---
 
+## D626 — A post holds twenty reports (B03; amends D186)
+
+**Decided (the founder, 2026-12-31):** a scout looks at fifteen ponds in a morning, and ten to a post made that two posts.
+
+- **Twenty, `POST_MAX_REPORTS`**, and every word about the limit reads the number from there.
+- **No other limit came down for it.** Twenty reports with every answer, note and photo at its most fit, on a local
+  backend (B03 §8.39).
+- **Hazards drawn by hand are the exception.** Their outlines are read back with the post. With 25 to a report, twenty reports
+  fit at 20 corners each and not at 30; at the most corners an outline may have (500), five reports fit. Past it the
+  post is refused and the draft stays. No day we know of comes near it.
+- **A search of Latest looks through a post's first 150,000 characters of words**, people's telling of the day before the notes on
+  its chips. The rest is on the post and isn't found.
+- **A post of twenty uses a day's allowance of reports** (20), which is as it was.
+
+**Related:** D186, D473, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D627 — The next lake in a post starts with how the last one was seen, and its day (B03; amends D192)
+
+**Decided (the founder, 2026-12-31):** that, "and nothing else".
+
+- **Both are there to see and to change**, as if picked. Neither counts as something said on that report: a track, or a photo's
+  day, goes over them, and taking the lake off doesn't list them.
+- **Only what its author gave** is carried: not the sheet's own guess at a time, nor a word read out of their writing
+  that they haven't confirmed.
+- **Never anything about the ice** (D3): a thickness or an audience left over from another lake would be a wrong report with
+  somebody's name on it. Nor the time.
+- **The phone app carries how it was seen and not the day**, since its sheet has nowhere to show a day without a time.
+
+**Related:** D3, D191, D192, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D628 — A report's card says how thick it was found, how, and how few times (B03; extends D195, D502)
+
+**Decided (the founder, 2026-12-31):** a thickness is always on the card.
+
+- **The figure is never without how it was found**: "3″ · measured once", "3–4″ · 3 measurements", "about 3″ · estimated",
+  "4 pokes · one poke test", "3″ · told by someone else". Two ways of finding it are two chips, and never one range.
+- **In plain gray**, and it never says what the figure is good for (D3).
+- **A report with the thin-ice warning has that and nothing beside it** (the builder's call): a thicker figure next to the
+  warning would argue with it.
+- **Web only for now.**
+
+**Related:** D3, D22, D195, D502, D539, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D629 — Who a report is for is only said by somebody who was on the ice (B03; amends D189, D190, D502)
+
+**Decided (the founder, 2026-12-31):** a pond looked at from the road went out as *Experienced only*, which says that somebody
+experienced could go.
+
+- **Seen from shore, or told of, *Who is it for?* offers *Don't go* alone**, and it can be left blank. One picked before that
+  answer comes off, and the sheet says which.
+- **"How was it?" isn't needed of them**, in the sheet, in a tab's count or on the server.
+- **The app adds no audience of its own there.** On thin ice it adds *Experienced only* (D502) only where the author says they were
+  out: in so many words, by a start time, or by having gone through. With none of those the two are offered and neither is set.
+- **Ice that was thin all over posts without "How was it?"**, however it was seen. The warning is the report (D3).
+- **Everywhere a report is read goes by the same function** (`shownAudience`): cards, pages, the group email, what others said,
+  recommendations and "great ice nearby". None is invented where there's none, and a look is never recommended or called great.
+- **Nothing stored is rewritten.** An older report is shown by the rule. Staff see what was stored.
+
+**Related:** D3, D189, D190, D191, D502, D622, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D630 — A bay picked in the report's search is where its map opens, and what its lists begin with (B03; extends D612, D625)
+
+**Decided (the founder, 2026-12-31):** the search found a bay and then opened the whole lake.
+
+- **Every map the sheet opens shows the bay**, by the rule it had for a bay's page behind it: until something already on the map is
+  outside it.
+- **The bay's own come first, then the nearest to its water, then the rest**: launches, lots, bays, landmarks, and the hazards
+  it asks about. Nearest the bay, not its middle, since a long one's mouth is nearer the next bay's. Hazards go by where they got
+  on, once that's said.
+- **A row that has been seen stays where it is** (D612), whatever is picked after.
+- **It isn't an answer** (the builder's call). The report is the lake's. The bay is kept with the sheet on that device and never
+  sent, and *Where?* still asks: the bay chosen there is another thing, and is stored.
+
+**Related:** D612, D625, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who
