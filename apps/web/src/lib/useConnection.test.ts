@@ -13,6 +13,7 @@ vi.mock('@sentry/tanstackstart-react', () => sentry);
 import type { ConvexReactClient } from 'convex/react';
 
 import { holdClient } from './convexClient';
+import { sending } from './sends';
 import {
   connectionStatus,
   FIRST_LOAD_GRACE_MS,
@@ -65,6 +66,25 @@ describe('retryConnection', () => {
     expect(reload).not.toHaveBeenCalled();
     expect(retryConnection(true, reload)).toBe(true);
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('tries the connection and loads nothing while something they sent is waiting', async () => {
+    const reload = vi.fn();
+    const found = vi.fn();
+    window.addEventListener('online', found);
+    let land = () => {};
+    const sent = sending('comment', new Promise<void>((done) => (land = done)));
+    expect(retryConnection(false, reload)).toBe(false);
+    expect(found).not.toHaveBeenCalled();
+    expect(retryConnection(true, reload)).toBe(true);
+    expect(found).toHaveBeenCalledOnce();
+    expect(reload).not.toHaveBeenCalled();
+    land();
+    await sent;
+    retryConnection(true, reload);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(found).toHaveBeenCalledOnce();
+    window.removeEventListener('online', found);
   });
 });
 

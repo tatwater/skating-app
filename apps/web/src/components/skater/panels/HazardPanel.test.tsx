@@ -975,13 +975,15 @@ describe('HazardPanelView', () => {
 
   it('with no signal, says what the answer is waiting on', async () => {
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    const view = (confirming: boolean) =>
+    const view = (confirming: 'still_there' | null) =>
       inCard(<HazardPanelView data={HAZARD_THIN} onVerdict={vi.fn()} confirming={confirming} />);
-    const { rerender } = render(view(false));
+    const { rerender } = render(view(null));
     await screen.findByRole('group');
     expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
-    rerender(view(true));
-    expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    rerender(view('still_there'));
+    expect(
+      screen.getByText(`You answered “Still here”. ${WAITING_FOR_SIGNAL}`),
+    ).toBeInTheDocument();
     online.mockRestore();
   });
 
@@ -995,7 +997,7 @@ describe('HazardPanelView', () => {
             photos: [{ photoId: 'p', thumbUrl: 'https://img/h.jpg' }],
           }}
           onVerdict={vi.fn()}
-          confirming
+          confirming="still_there"
         />,
       ),
     );

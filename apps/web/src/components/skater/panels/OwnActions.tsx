@@ -7,6 +7,7 @@ import { useMutation } from 'convex/react';
 import { useState } from 'react';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { editOfReport, useSending } from '../../../lib/sends';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +23,7 @@ import {
 } from '../../kit/alert-dialog';
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
+import { StillWaiting } from '../StillWaiting';
 import { DELETE_OWN_POST_WORDS, type LeftUp, staysUpWords } from './deleteWords';
 
 /**
@@ -43,6 +45,8 @@ export function OwnActions({
   onDeleted?: () => void;
 }) {
   const navigate = useNavigate();
+  // Opened again it would start from what's posted, and saving that would undo the edit on its way.
+  const saving = useSending(editOfReport(reportId));
   const remove = useMutation(api.reports.remove);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,9 +55,15 @@ export function OwnActions({
   const stays = leaves === null ? [] : staysUpWords(leaves);
   return (
     <>
+      <StillWaiting
+        waiting={saving}
+        about="Your changes haven’t been saved yet."
+        className="-order-1 basis-full"
+      />
       <Button
         size="sm"
         data-attr="report-edit"
+        disabled={saving}
         onClick={() =>
           void navigate({
             to: '/report/$id',

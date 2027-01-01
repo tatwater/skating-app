@@ -39,6 +39,7 @@
   "src/lib/sheetStore.test.ts",
   "src/lib/sheetStore.tracks.test.ts",
   "src/lib/sheetTracks.test.ts",
+  "src/lib/signedOutHere.test.ts",
   "src/lib/startAfresh.test.ts",
   "src/lib/theme.test.ts",
   "src/lib/useConnection.test.ts",

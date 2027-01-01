@@ -150,7 +150,9 @@ const DAY_MS = 86_400_000;
  * One more open of a camera today (UTC). **A count, never who.** A person's opens are limited over all
  * cameras together, and nothing kept says which camera they were of:
  *
- * - The limit's row is their number of opens in this ten minutes, never the moment of one.
+ * - The limit's row is their number of opens in this ten minutes of the clock, never the moment of one. So
+ *   it's sixty in each ten minutes, and up to twice that across the turn from one to the next: a limit that
+ *   rolls would need the moments.
  * - A camera's first open of the day makes its row, which carries its time. That one doesn't touch the
  *   limit, or the two rows would share a moment. It's one write a camera a day, whoever asks.
  *

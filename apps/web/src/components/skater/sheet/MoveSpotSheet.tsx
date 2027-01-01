@@ -22,10 +22,12 @@ import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSp
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { toastServerRefusal } from '@/lib/limitToast';
+import { moveOfHazard, sending } from '@/lib/sends';
 import { useBackToClose } from '@/lib/useBackToClose';
 
 import type { OpenOffer } from '../actions/ReshapeFlow';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
+import { StillWaiting } from '../StillWaiting';
 import { HazardMapSheet } from './HazardSheetFrame';
 import { holdInstrument } from './instrumentLease';
 import { openSheetLayer } from './sheetLayers';
@@ -72,10 +74,17 @@ export function MoveSpotSheet({
   const { drawing } = offer;
   const there = useMemo(() => carriedTo(drawing, coord), [drawing, coord]);
 
-  const latest = useRef(onClose);
-  latest.current = onClose;
+  // Once: closed while it waited, it has nothing to close when the answer comes.
+  const left = useRef(false);
+  const leave = () => {
+    if (left.current) return;
+    left.current = true;
+    onClose();
+  };
+  const latest = useRef(leave);
+  latest.current = leave;
   // Over the report, Back is the report's to hear; on the spot's page it's this one's.
-  useBackToClose({ open: true, onClose, enabled: !stacked });
+  useBackToClose({ open: true, onClose: leave, enabled: !stacked });
   useEffect(() => {
     if (!stacked) return;
     const letGo = holdInstrument();
@@ -89,19 +98,20 @@ export function MoveSpotSheet({
   const send = async () => {
     setSaving(true);
     try {
-      await save({
+      const saved = save({
         hazardId: hazardId as Id<'hazards'>,
         ...there,
         basedOn: offer.basedOn,
       });
+      await sending(moveOfHazard(hazardId), saved);
       toast({ title: ACCIDENT_WEB_WORDS.moved });
       onMoved?.(coord);
-      onClose();
+      leave();
     } catch (error) {
       setSaving(false);
       if (!toastServerRefusal(error)) toast({ title: ACCIDENT_WEB_WORDS.moveFailed, tone: 'bad' });
       // Nowhere else would be taken either.
-      if (reshapeEnded(error)) onClose();
+      if (reshapeEnded(error)) leave();
     }
   };
 
@@ -143,9 +153,9 @@ export function MoveSpotSheet({
       mapState={mapState}
       stood={stood}
       capturing={!saving}
-      onExit={onClose}
+      onExit={leave}
     >
-      <MoveSpotAside moved={moved} saving={saving} onSave={() => void send()} onCancel={onClose} />
+      <MoveSpotAside moved={moved} saving={saving} onSave={() => void send()} onCancel={leave} />
     </HazardMapSheet>
   );
 }
@@ -185,10 +195,12 @@ export function MoveSpotAside({
         >
           Save
         </Button>
-        <Button data-attr="accident-spot-move-cancel" disabled={saving} onClick={onCancel}>
-          Cancel
+        <Button data-attr="accident-spot-move-cancel" onClick={onCancel}>
+          {/* Nothing calls it back once it's sent. */}
+          {saving ? 'Close' : 'Cancel'}
         </Button>
       </div>
+      <StillWaiting waiting={saving} />
     </div>
   );
 }

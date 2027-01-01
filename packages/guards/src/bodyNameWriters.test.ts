@@ -63,7 +63,7 @@ const OTHER_TABLES: Record<string, string> = {
   'accessPoints.ts:matchAndImportParking': 'a parking lot',
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   'adminAreas.ts:importCanonical': 'a boundary',
-  'lakeCamsChecker.ts:keepChannelName': 'a YouTube channel’s own name (`lakeCamChannels`)',
+  'lakeCamsChecker.ts:keepChannelName': 'a YouTube channel’s name for itself',
   'putIns.ts:promotePutInImpl': 'a launch',
   'putIns.ts:demotePutInImpl': 'a launch',
   'reports.ts:update': 'a Report’s point',
