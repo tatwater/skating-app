@@ -266,7 +266,7 @@ describe('a hazard one of these put on the map, moved there since', () => {
     // Nothing over it says that it's placed, and it can still be given another.
     expect(screen.queryByText(/All placed/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Change one' }));
-    expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the open water?')).toBeInTheDocument();
   });
 });
 
