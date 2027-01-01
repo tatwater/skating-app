@@ -152,6 +152,28 @@ describe('PhoneInstrumentStrip', () => {
     expect(screen.getByText('Enfield and Lebanon, NH')).toBeInTheDocument();
   });
 
+  it('says the bay it was found by, before the lake’s towns', () => {
+    const bays = [
+      { id: 'n', name: 'Mascoma North' },
+      { id: 's', name: 'Mascoma South' },
+    ] as SheetBody['bays'];
+    const place = { where: 'Enfield and Lebanon', states: 'NH' };
+    const shown = (more: Partial<SheetBody>) => (
+      <PhoneInstrumentStrip report={report()} body={{ ...body, bays, ...more }} inert={false} />
+    );
+    const line = () => document.querySelector('[data-slot="lake-place"]')?.textContent;
+    const { rerender } = render(shown({ place, bayId: 's' }));
+    expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
+    expect(line()).toBe('Mascoma South · Enfield and Lebanon, NH');
+    rerender(shown({ bayId: 's' }));
+    expect(line()).toBe('Mascoma South');
+    // Found by its own name, or by a bay that isn't in yet.
+    rerender(shown({ place }));
+    expect(line()).toBe('Enfield and Lebanon, NH');
+    rerender(shown({ place, bays: [], bayId: 's' }));
+    expect(line()).toBe('Enfield and Lebanon, NH');
+  });
+
   it('falls back to "This lake"', () => {
     render(<PhoneInstrumentStrip report={report()} body={null} inert={false} />);
     expect(screen.getByRole('heading', { name: 'This lake' })).toBeInTheDocument();

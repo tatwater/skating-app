@@ -136,7 +136,7 @@ const MAX_SEARCH_WORDS = 16;
  * added, since it would push out a word that was typed.
  */
 export function inBothSpellings(text: string): string {
-  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words: string[] = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const typing = /[\p{L}\p{N}]$/u.test(text) ? words.length - 1 : -1;
   const others = new Set<string>();
   words.forEach((word, i) => {
