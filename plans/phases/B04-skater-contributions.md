@@ -354,7 +354,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   everyone's (D518).*
 - **2026-12-29 · found by** the same build — **a hazard unticked in a reopened draft** can come back ticked when
   the end time changes, on both apps: the list is asked for again, and the draft's saved choices are applied to
-  it a second time. *Done 2027-01-01, on both (B03 §8.40).*
+  it a second time. *Done 2027-01-01, on both (B03 §8.44).*
 - **2026-12-29 · owed from** the build of B03 §8.13 — nobody has seen the phone's changed screens on a device: the
   thickness boxes, and the day and time picker on Android. *Planned:* the founder's next phone pass.
 - **2026-12-29 · asked for by** the founder, on what B03 §8.13 left (D522) — **Remove track**. The lake a GPS track
@@ -417,7 +417,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   shows its *is that the one?* above the form in the old words, and says nothing once it's posted (D531). *Not yet
   planned.*
 - **2026-12-30 · found by** the same build — **the phone's reports** don't name the hazards filed with them (*done
-  2027-01-01, B03 §8.40*), and *Edit* there can't add one or take one back (D530). *Not yet planned.*
+  2027-01-01, B03 §8.44*), and *Edit* there can't add one or take one back (D530). *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone's answers about other skaters' hazards** are dated by the
   report when it posts, and don't move if its day is corrected; *Confirm that one* there is still sent at once and
   dated by the tap (D530). *Not yet planned.*
@@ -666,7 +666,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-31 · left by** the same build — **words the reading of a skater's writing put in for a place** still ask to be
   answered, and there's no "keep as is". Neither app reads writing yet, so nobody sees it. *Waits on that reading.*
 - **2026-12-31 · left by** the build of B03 §8.36 — **the phone app's report page** doesn't show what its author wrote on
-  a hazard (*done 2027-01-01, B03 §8.40*), nor tell its author that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
+  a hazard (*done 2027-01-01, B03 §8.44*), nor tell its author that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
   by the track (`howFarOff`, in core); and **its *Edit*** keeps something to save after a change is put back (`editUndone`,
   in core). *Not yet planned.*
 - **2026-12-31 · asked for by** the founder, on the same build — **staff should know that a hazard was moved before its
@@ -688,7 +688,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   (`nearestFirst`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **an answer carried from the lake before would outrank what's read out of their writing**
   ("looked at B from shore"), once a sheet reads writing at all (`applyExtraction`, D627). *Not yet planned.*
-- **2027-01-01 · left by** the build of B03 §8.40 — **the phone app's report** has no row of links to its lake's reports, weather
+- **2027-01-01 · left by** the build of B03 §8.44 — **the phone app's report** has no row of links to its lake's reports, weather
   and getting there (D656). Its line about the lake's other hazards leads there, when there are any. *Not yet planned.*
 - **2027-01-01 · left by** the same build — **the email to the skating groups** gives the thin ice warning for a reading and not
   for its author's mark on the map (D655). It does list a hazard filed with the report. *Not yet planned.*

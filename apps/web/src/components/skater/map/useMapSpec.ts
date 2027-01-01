@@ -27,6 +27,8 @@ export interface MapSpecHandlers {
   onCapture?: (coord: { lng: number; lat: number }) => void;
   /** The mode bar's Esc and its exit button. */
   onExitMode?: () => void;
+  /** A pin of the view's own photos (`overlays.photos`) was pressed. The focus goes back to `pin`. */
+  onOpenPhoto?: (photoId: string, pin: HTMLElement) => void;
   /** The dock's "Latest imagery". Without it the button doesn't show. */
   onOpenImagery?: () => void;
 }

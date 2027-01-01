@@ -2754,7 +2754,50 @@ of someone's writing against an answer carried from the lake before.
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
-### 8.40 A report and its lake (2027-01-01)
+### 8.40 A report's map: marks on their spots, and photos that open (2027-01-01)
+
+From the same look at reading reports in a browser. Built for the web only: nothing on the server, nothing to run.
+Decisions: D650, D651, D652.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Tab to a hazard off the map's edge** | every mark slid off its place, until the page was loaded again | the map goes to it, and every mark is where it belongs |
+| **Press a numbered photo on a report's map** | the lake under it opened and the report went away | the photo opens, and closing it comes back to the report |
+| **Press just beside one, or on the report's track** | the same | nothing |
+| **The number on a pin** | nowhere in the report | on the photo, and in the viewer |
+| **A hazard opened from a report, or from the lake's own list** | the map stayed, with the hazard off it | the map goes to it if it can't be seen |
+| **The name and answer over a hazard** | came back over the map when its page was closed | goes with the page |
+| **The next lake, on a phone** | as tall as the last was left | half height, with its map |
+| **The depth key, on a phone** | over the corner of the map, and gone wherever it met a mark | in the row along the map's foot, always there |
+| **A tap on a hazard over a put-in, on a phone** | named the put-in, off the hazard's very middle | opens the hazard |
+| **Two quick taps on the row along the map's foot** | zoomed the map | nothing |
+| **A hazard under the depth key, on a wide screen** | hidden, and couldn't be pressed | drawn over the key, and opens |
+
+**What the build found.** The marks' layer hid its overflow, and a browser still scrolls such a box to bring a focused thing
+into view. It is clipped now, which can't be scrolled. The forms' maps, the console's and the kit's map pane had the same
+box. The "2 hazards" that stayed over the map was the see-through name a pointer brings up, not the list of hazards: any
+focus brought it up, the one a closing card hands back included.
+
+**What the check in a browser found** (2027-01-01). The first build folded the depth key under a button on a phone. Open, it
+covered hazards on Lake Morey and took their presses, because it was only checked against the marks when they moved. With
+two pins 16 px apart, a mouse on the middle of one opened the other. A second check found both put right, and three more
+things on a phone. A hazard drawn over a put-in opened only from its very middle. Two quick taps on the row along the foot
+zoomed the map. And a lake was framed with its shore so near that row that a hazard there was half under it. Those are
+fixed too.
+
+**What the review before the pull request found.** A finger on a hazard's corner, or on the edge a number has round it, could
+open a photo beside it: that was measured as a circle, and a hazard is a square. The map could slide back to a mark when its
+browser window came back from behind another, go to a hazard after somebody had moved the map while its card loaded, and
+carry a mark just tabbed to off its other edge. On a small phone it put a hazard under its own sheet. And in large text the
+depth key's figures ran into each other.
+
+**What it left.** In the console's drawing modes, tabbing to a hazard off the map doesn't move the map, since its own list is
+how a key gets to one there. Somebody who pans a hazard under the phone's row leaves it there, and presses the half that
+shows. The phone app's pins are plain dots with nothing to press, and weren't touched.
+
+**Not tried:** a real phone, a screen reader, or less motion.
+
+### 8.44 A report and its lake (2027-01-01)
 
 From reading reports in a browser as somebody deciding where to skate. Web, the phone app, core and the server; one
 optional field (`reports.hazardIdsLeftOut`), nothing to run. Decisions: D655 to D661.
@@ -2779,6 +2822,9 @@ optional field (`reports.hazardIdsLeftOut`), nothing to run. Decisions: D655 to 
   now stops by what it has weighed, and says what it didn't get to (D655).
 - **Time runs out before weight does.** At 4 MiB of hazards a page of cards was mostly stopped at 1 s; the limit is 2 MiB, and 4 for
   the open report.
+- **One person could have used up a page's read**, and left the thin ice others marked unsaid on their cards. Nobody can now.
+- **A page can be newer than its server**, as a pull request's preview is, and the one new read took the whole report down with
+  it. The report now shows without it, and says there may be more hazards.
 
 **Proved on a throwaway local backend** (localhost only, on a busy machine), against limits of 16 MiB and 4,096 index ranges read and
 1 s of the function's own time:
@@ -2790,7 +2836,8 @@ optional field (`reports.hazardIdsLeftOut`), nothing to run. Decisions: D655 to 
 | what's around a report, on a lake with over 300 ordinary hazards | 0.17 MB | | 80 to 190 ms |
 | what's around a report, on a lake with as many of the widest | 4.34 MB | 92 | 410 to 800 ms |
 
-The first calls after new code was loaded were sometimes stopped at 1 s, and went through on another try. Each report on a
+Measured before one author's hazards were held to a quarter of a page's read, which came of the review of the pull request: the
+second row now takes several such authors, where it took one. The first calls after new code was loaded were sometimes stopped at 1 s, and went through on another try. Each report on a
 card adds two index ranges, so a page of Latest reaches the ceiling in §8.39 about a tenth sooner.
 
 **What it left**, on [the running list](./B04-skater-contributions.md#the-running-list): the phone app's links to the lake, and

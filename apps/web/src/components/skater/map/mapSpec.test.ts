@@ -197,6 +197,12 @@ describe('diffMapSpec / applyMapSpecOps', () => {
     expect(kinds).toEqual(['focus']);
   });
 
+  it('says a hazard is to be shown only where it’s asked to be, and that’s a change', () => {
+    const asked = panelMapSpec('m', { hazardId: 'h', reveal: true });
+    expect(asked.focus).toEqual({ bodyId: 'm', hazardId: 'h', reveal: true });
+    expect(sameMapSpec(asked, panelMapSpec('m', { hazardId: 'h' }))).toBe(false);
+  });
+
   it('compares overlays by key, not by identity', () => {
     const data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
     const a = panelMapSpec('m', { track: { key: 'r1', data } });

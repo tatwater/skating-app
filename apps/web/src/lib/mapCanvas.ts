@@ -327,9 +327,12 @@ function reportLostGraphics(error: Error, loss: LostGraphics): void {
  * Nothing errors, so the only symptom is a blank map.
  *
  * `size-full` asks for the same box without touching `position`, so the rule has nothing to
- * override. The pane around it (`MapPane`, `relative isolate overflow-hidden`) is what positions it.
+ * override. The pane around it (`MapPane`, `relative isolate overflow-clip`) is what positions it.
+ *
+ * `!` on the clip, since MapLibre's sheet says `overflow: hidden`, which the browser can still scroll to bring a
+ * mark's focus into view. The marks are in here, and would all move off their places for a frame.
  */
-export const MAP_CONTAINER_CLASS = 'size-full';
+export const MAP_CONTAINER_CLASS = 'size-full overflow-clip!';
 
 export interface MapCanvas {
   containerRef: React.RefObject<HTMLDivElement | null>;

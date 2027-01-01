@@ -229,13 +229,29 @@ describe('the rounding table (D560)', () => {
     ]);
     fc.assert(
       fc.property(
-        fc.double({ min: 0, max: 5000, noNaN: true }),
+        // Nearly every random double is a tiny one: whole meters get to the miles as well.
+        fc.oneof(fc.double({ min: 0, max: 5000, noNaN: true }), fc.integer({ min: 0, max: 5000 })),
         fc.constantFrom('us' as const, 'metric' as const),
         (m, units) => {
-          expect(howFarOff(m, units)).not.toMatch(/^[0-4] m |^\d ft |^0/);
+          // "0 miles" is no distance. "0.5 miles" is one.
+          expect(howFarOff(m, units)).not.toMatch(/^[0-4] m |^\d ft |^0 /);
         },
       ),
+      // Found at random on 2027-01-01, with seed 243636731 and path
+      // 42:11:0:1:0:2:1:0:0:0:2:0:0:0:2:0:1:0:0:1:0:0:1:0:1:0:0:1:0:1:0:0:1:2: exactly half a mile.
+      { examples: [[804.672, 'us']] },
     );
+    // Either side of where feet turn to miles, and meters to kilometers.
+    expect([804.67, 804.672, 885, 886].map((m) => howFarOff(m))).toEqual([
+      '2,650 ft off',
+      '0.5 miles off',
+      '0.5 miles off',
+      '0.6 miles off',
+    ]);
+    expect([974.4, 974.5].map((m) => howFarOff(m, 'metric'))).toEqual([
+      '950 m off',
+      '1 kilometer off',
+    ]);
   });
 
   it('says a range of temperatures where a minus can be read', () => {

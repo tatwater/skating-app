@@ -55,9 +55,10 @@ import { RevisionHistory } from '../../RevisionHistory';
 import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
-import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { useMapInstance, useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
+import type { OpenCardPhoto } from './CardPhotos';
 import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
@@ -70,7 +71,7 @@ import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
-import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { answerOf, useSpareRead } from './useSpareRead';
 import { WeatherSince } from './WeatherSince';
 
@@ -179,6 +180,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
+  // Numbered as their pins are, and only beside a map that has them: not on Latest, or where the map can't draw.
+  const mapUp = useMapInstance().map !== null && host === undefined;
+  const numbered = useMemo(() => {
+    const numbers = photoNumbers(mapUp ? photos : undefined);
+    return (photos ?? []).map((photo) => {
+      const pin = numbers.get(photo.photoId);
+      return pin === undefined ? photo : { ...photo, pin };
+    });
+  }, [mapUp, photos]);
   const author = report ? (authors?.[report.authorId] ?? null) : null;
   // The map's key for the line: only once it knows whose track it is, so the author's own never reads
   // as someone else's first.
@@ -248,7 +258,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       phoneFit,
     ],
   );
-  useMapSpec(spec);
+  // A photo's pin on the map opens it here, in the report's own viewer.
+  const photoOpener = useRef<OpenCardPhoto>(null);
+  useMapSpec(spec, { onOpenPhoto: (photoId, pin) => photoOpener.current?.(photoId, pin) });
 
   usePanelViewed('report_viewed', reportId);
   const loaded = report !== undefined;
@@ -484,7 +496,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       ...s,
       bodyName: waterBodyDisplayName(s.bodyName),
     })),
-    photos: photos ?? [],
+    photos: numbered,
     trackClipped: track?.clipped === true,
     ...(track?.credit !== undefined ? { credit: track.credit } : {}),
     bountiesAnswered: answered ?? 0,
@@ -556,6 +568,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     <Card {...common} backTo={backTo} foot={foot}>
       <ReportPanelView
         data={data}
+        photoOpener={photoOpener}
         weather={weather}
         share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}
         {...(canChange ? { onSaveRescue: saveRescue } : {})}
