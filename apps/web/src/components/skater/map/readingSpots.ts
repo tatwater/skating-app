@@ -1,4 +1,5 @@
 import {
+  moreText,
   READING_ROW,
   READING_STEM,
   type ReadingAt,
@@ -11,7 +12,7 @@ import type { MapOverlay } from './mapSpec';
 export interface ReadingModel extends ReadingRow {
   /** In full, for somebody who hears it: `3″ (estimated)`. */
   said: string;
-  /** Its lowest figure, by which the thinnest of several thin ones comes first; `null` with none. */
+  /** Its lowest figure, by which the thinnest of several comes first; `null` with none. */
   inches: number | null;
   lng: number;
   lat: number;
@@ -50,7 +51,9 @@ export interface PlacedTag {
   x: number;
   y: number;
   rows: ReadingModel[];
+  /** The ones it has no row for, and how many of those the thin-ice warning is for. */
   more: number;
+  moreThin: number;
   /** Its middle, from the spot. */
   at: ReadingAt;
   box: Box;
@@ -108,7 +111,9 @@ function crosses({ x, y, at }: PlacedTag, box: Box): boolean {
 function plateOf({ all, at: spot }: Group) {
   const rows = all.length > MOST_ROWS ? all.slice(0, MOST_ROWS - 1) : all;
   const more = all.length - rows.length;
-  const wide = Math.max(...rows.map(({ text }) => text.length)) * LETTER_PX + BESIDE_PX;
+  const moreThin = all.slice(rows.length).filter(({ thin }) => thin).length;
+  const texts = [...rows.map(({ text }) => text), ...(more > 0 ? [moreText(more, moreThin)] : [])];
+  const wide = Math.max(...texts.map((text) => text.length)) * LETTER_PX + BESIDE_PX;
   const tall = (rows.length + (more > 0 ? 1 : 0)) * READING_ROW + 2;
   const id = (rows[0] as ReadingModel).letter;
   return (way: ReadingAt, reach: number): PlacedTag => {
@@ -116,14 +121,17 @@ function plateOf({ all, at: spot }: Group) {
     const left = spot.x + at.x - wide / 2;
     const top = spot.y + at.y - tall / 2;
     const box = { left, right: left + wide, top, bottom: top + tall };
-    return { id, ...spot, rows, more, at, box };
+    return { id, ...spot, rows, more, moreThin, at, box };
   };
 }
 
-/** The thinnest first, as the report's warning names them, and the rest as the report has them. */
+/**
+ * The ones the thin-ice warning is for, and then the rest, each from its lowest figure up: a plate that can't list
+ * them all never counts one that found less than a row it has. One with no figure is after those with one.
+ */
 const thinnestFirst = (a: ReadingModel, b: ReadingModel) =>
   Number(b.thin) - Number(a.thin) ||
-  (a.thin ? (a.inches ?? Number.MAX_VALUE) - (b.inches ?? Number.MAX_VALUE) : 0);
+  (a.inches ?? Number.MAX_VALUE) - (b.inches ?? Number.MAX_VALUE);
 
 export interface AroundReadings {
   /** What's drawn over the plates, hazards above all: none goes under it, since a figure there can't be read. */
@@ -210,8 +218,12 @@ export function onReading(tags: readonly PlacedTag[], at: Point, slop: number): 
 }
 
 /** What one plate says to somebody who hears it. */
-export const tagWords = ({ rows, more }: Pick<PlacedTag, 'rows' | 'more'>): string =>
+export const tagWords = ({
+  rows,
+  more,
+  moreThin,
+}: Pick<PlacedTag, 'rows' | 'more' | 'moreThin'>): string =>
   [
     ...rows.map(({ letter, said }) => `Thickness reading ${letter}: ${said}`),
-    ...(more > 0 ? [`${more} more here`] : []),
+    ...(more > 0 ? [`${more} more here${moreThin > 0 ? `, ${moreThin} of them thin` : ''}`] : []),
   ].join('. ');

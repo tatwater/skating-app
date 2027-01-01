@@ -55,6 +55,28 @@ describe('a report’s readings on its map', () => {
     expect(tag && tagWords(tag)).toMatch(/3 more here$/);
   });
 
+  it('lists the lowest of several that are all over the line, and counts only higher ones', () => {
+    const [tag] = placeReadings(
+      flat,
+      [7, 6, 5, 4, 2.25].map((inches, i) => reading('ABCDE'[i] as string, 50, 150, { inches })),
+    );
+    expect(tag?.rows.map(({ inches }) => inches)).toEqual([2.25, 4, 5]);
+    expect(tag).toMatchObject({ more: 2, moreThin: 0 });
+  });
+
+  it('says when one it only counts is thin', () => {
+    const at = [2, 1.5, 1, 1.75, 1.25, 5].map((inches, i) =>
+      reading('ABCDEF'[i] as string, 50, 150, { inches, thin: inches <= 2 }),
+    );
+    const [tag] = placeReadings(flat, at);
+    expect(tag?.rows.map(({ inches }) => inches)).toEqual([1, 1.25, 1.5]);
+    expect(tag).toMatchObject({ more: 3, moreThin: 2 });
+    expect(tag && tagWords(tag)).toMatch(/\. 3 more here, 2 of them thin$/);
+    // Its line has the room.
+    const wide = (t: typeof tag) => (t ? t.box.right - t.box.left : 0);
+    expect(wide(tag)).toBeGreaterThan(wide(placeReadings(flat, at.slice(0, 3))[0]));
+  });
+
   it('has the thinnest first of several thin ones, as the warning does', () => {
     const [tag] = placeReadings(flat, [
       reading('A', 100, 100, { inches: 6 }),
@@ -118,6 +140,23 @@ describe('a report’s readings on its map', () => {
     expect(box && (box.right < 90 || box.left > 308)).toBe(true);
   });
 
+  it('never counts a second thin one into the first’s plate, however far its own has to be', () => {
+    const clearOf: Box[] = [];
+    for (let x = 100; x <= 300; x += 18)
+      for (let y = 0; y <= 200; y += 18) clearOf.push(boxAround({ x, y }, 10));
+    const plates = (thin: boolean) =>
+      placeReadings(
+        flat,
+        [
+          reading('A', 90, 100, { thin: true, inches: 1 }),
+          reading('B', 200, 100, { thin, inches: 2 }),
+        ],
+        { clearOf, size: SIZE },
+      ).map(({ rows }) => rows.map(({ letter }) => letter));
+    expect(plates(true)).toEqual([['A'], ['B']]);
+    expect(plates(false)).toEqual([['A', 'B']]);
+  });
+
   it('stays whole at a picture’s edges, even under a hazard there', () => {
     for (const [x, y] of [
       [3, 100],
@@ -156,6 +195,9 @@ describe('a report’s readings on its map', () => {
             expect(box.right <= SIZE.width && box.bottom <= SIZE.height).toBe(true);
           }
           // Never a thicker one on a plate that has only counted a thin one.
+          expect(
+            tags.reduce((n, t) => n + t.moreThin + t.rows.filter((r) => r.thin).length, 0),
+          ).toBe(spots.filter(({ thin }) => thin).length);
           for (const { rows } of tags)
             expect(rows.map(({ thin }) => thin)).toEqual(
               rows.map(({ thin }) => thin).sort((a, b) => Number(b) - Number(a)),

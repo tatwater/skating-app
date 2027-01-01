@@ -49,6 +49,7 @@ export function ReadingMarks({
           data-reading={tag.id}
           rows={tag.rows}
           more={tag.more}
+          moreThin={tag.moreThin}
           at={tag.at}
           className="absolute top-0 left-0"
           style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
@@ -121,4 +122,4 @@ export function ReadingTags({
 
 /** What's on each plate and how it hangs: all that a move of the map can change but where it is. */
 const plates = (tags: readonly PlacedTag[]) =>
-  JSON.stringify(tags.map(({ rows, more, at }) => [rows, more, at]));
+  JSON.stringify(tags.map(({ rows, more, moreThin, at }) => [rows, more, moreThin, at]));

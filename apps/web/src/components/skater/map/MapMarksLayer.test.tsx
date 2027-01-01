@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
 import { forgetPress } from './openedPress';
+import { boxAround, type PlacedTag } from './readingSpots';
 
 /** A map 1000 × 800 whose projection is a plain scale: lng/lat × 100. */
 function fakeMap(width = 1000, height = 800) {
@@ -867,6 +868,48 @@ describe('MapMarksLayer', () => {
             document.querySelector(`[data-slot="${slot}"]`) as HTMLElement,
           ),
         ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('are out from under a hazard, wherever the map is moved to', () => {
+      const clear = (hazards: HazardMarkModel[]) => {
+        const placedReadings = { current: [] as readonly PlacedTag[] };
+        const { map, unmount } = draw({ hazards, placedReadings });
+        act(() => map.pan(40));
+        const { box } = placedReadings.current.find(({ id }) => id === 'A') as PlacedTag;
+        unmount();
+        return box;
+      };
+      // Straight over its spot, where its plate goes with nothing in the way.
+      const alone = clear([]);
+      const middle = { x: (alone.left + alone.right) / 2, y: (alone.top + alone.bottom) / 2 };
+      expect(middle.x).toBe(540);
+      const over = clear([hazard({ id: 'h1', lng: 5, lat: middle.y / 100 })]);
+      const mark = boxAround(middle, 10);
+      const meets =
+        over.left < mark.right &&
+        mark.left < over.right &&
+        over.top < mark.bottom &&
+        mark.top < over.bottom;
+      expect(meets).toBe(false);
+    });
+
+    it('are no longer there to press once the report closes', () => {
+      const placedReadings = { current: [] as readonly PlacedTag[] };
+      const { rerender, map } = draw({ placedReadings });
+      expect(placedReadings.current).toHaveLength(2);
+      rerender(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[]}
+          readings={[]}
+          placedReadings={placedReadings}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      expect(placedReadings.current).toEqual([]);
     });
 
     it('keep a lake’s name off them, and leave nothing listening', () => {

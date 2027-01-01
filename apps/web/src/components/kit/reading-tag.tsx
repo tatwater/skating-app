@@ -31,6 +31,9 @@ interface ReadingAt {
   y: number;
 }
 
+/** The last line of a plate with no room for them all. Any the warning is for is told of: its figure isn't here. */
+const moreText = (more: number, thin: number) => `+${more} more${thin > 0 ? `, ${thin} thin` : ''}`;
+
 /** Straight over the spot, for a plate with `rows` lines. */
 const overSpot = (rows: number): ReadingAt => ({
   x: 0,
@@ -67,17 +70,19 @@ function ReadingStem({
 
 /**
  * The plate, its spot at the element's own top left. Several readings too near one another to
- * tell apart share one, a row each; `more` counts those it has no row for.
+ * tell apart share one, a row each; `more` counts those it has no row for, `moreThin` the thin ones of them.
  */
 function ReadingTag({
   rows,
   more = 0,
+  moreThin = 0,
   at,
   className,
   ...props
 }: Omit<ComponentProps<'span'>, 'children'> & {
   rows: readonly ReadingRow[];
   more?: number;
+  moreThin?: number;
   /** Straight over its spot unless it's told. */
   at?: ReadingAt;
 }) {
@@ -102,8 +107,13 @@ function ReadingTag({
           </span>
         ))}
         {more > 0 && (
-          <span className="flex items-center px-1 text-fg1" style={{ height: READING_ROW }}>
-            +{more} more
+          <span
+            data-slot="reading-more"
+            data-thin={moreThin > 0 ? '' : undefined}
+            className={cn('flex items-center px-1', moreThin > 0 ? 'bg-warn text-bg' : 'text-fg1')}
+            style={{ height: READING_ROW }}
+          >
+            {moreText(more, moreThin)}
           </span>
         )}
       </span>
@@ -146,6 +156,7 @@ function ReadingLetter({ letter, thin }: Pick<ReadingRow, 'letter' | 'thin'>) {
 }
 
 export {
+  moreText,
   READING_ROW,
   READING_STEM,
   type ReadingAt,

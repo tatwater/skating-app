@@ -311,6 +311,16 @@ describe('a page’s place', () => {
       expect(body()?.scrollTop).toBe(0);
     });
 
+    it('is each opening’s own, for one report opened twice', async () => {
+      await go('/reports');
+      await openReport('r1');
+      const first = body()?.dataset.scrollRestorationId;
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
+      await waitFor(() => expect(body()).toBeNull());
+      await openReport('r1');
+      expect(body()?.dataset.scrollRestorationId).not.toBe(first);
+    });
+
     it('is where this one was left, on Back', async () => {
       await readThenOpen('r2');
       scroll(body(), 200);

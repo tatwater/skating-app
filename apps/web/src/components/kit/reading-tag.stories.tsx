@@ -30,7 +30,7 @@ export default meta;
 type Story = StoryObj;
 
 const row = (letter: string, text: string, thin = false): ReadingRow => ({ letter, text, thin });
-const TAGS: { rows: ReadingRow[]; more?: number; at?: ReadingAt }[] = [
+const TAGS: { rows: ReadingRow[]; more?: number; moreThin?: number; at?: ReadingAt }[] = [
   { rows: [row('A', '4″')] },
   { rows: [row('B', '1.5″', true)] },
   { rows: [row('C', '3″+')] },
@@ -38,6 +38,11 @@ const TAGS: { rows: ReadingRow[]; more?: number; at?: ReadingAt }[] = [
   { rows: [row('E', '3″ told')] },
   { rows: [row('G', '1.5″', true), row('F', '5″')] },
   { rows: [row('H', '2 pokes', true), row('I', '4″'), row('J', 'No figure')], more: 2 },
+  {
+    rows: [row('N', '1″', true), row('O', '1.25″', true), row('P', '1.5″', true)],
+    more: 3,
+    moreThin: 2,
+  },
   { rows: [row('K', 'Didn’t hold', true)], at: { x: 0, y: 22 } },
   { rows: [row('L', '6″')], at: { x: 32, y: 0 } },
   { rows: [row('M', '6″')], at: { x: -50, y: -34 } },

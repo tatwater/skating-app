@@ -60,6 +60,21 @@ describe('what its mark says', () => {
     expect(said(inches(3, { method: 'told' }))).toBe('3″ told');
   });
 
+  it('says a guess converted to words of its own in words, and never a sign before them', () => {
+    const typed = (low: string) => ({ asTyped: { unit: 'cm' as const, low } });
+    const guess = (valueCm: number) =>
+      said({ valueCm, method: 'estimated', ...typed(String(valueCm)) });
+    expect(guess(5.2)).toBe('just over 2″, guessed');
+    expect(guess(0.3)).toBe('under 0.25″, guessed');
+    expect(guess(10)).toBe('~4″');
+    expect(said({ minCm: 5.2, method: 'estimated', ...typed('5.2') })).toBe(
+      'just over 2″ or more, guessed',
+    );
+    expect(said(inches(0.1, { method: 'estimated' }), 'metric')).toBe('under 1 cm, guessed');
+    // Measured, it needs no more.
+    expect(said({ valueCm: 5.2, method: 'measured', ...typed('5.2') })).toBe('just over 2″');
+  });
+
   it('is a poke test’s pokes, never the inches guessed beside them', () => {
     expect(said(inches(4, { method: 'poke', pokeCount: 5 }))).toBe('5 pokes');
     expect(said({ method: 'poke', pokeCount: 1 })).toBe('1 poke');

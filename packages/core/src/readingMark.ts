@@ -22,7 +22,7 @@ export function readingSpot({ where, coord }: { where?: Where; coord?: LatLng })
 }
 
 export interface ReadingMark {
-  /** `4″`, `2–4″`, `3″+` for at least, `~3″` for a guess, `3″ told` for somebody else's. */
+  /** `4″`, `2–4″`, `3″+` for at least, `~3″` or `just over 2″, guessed` for a guess, `3″ told` for somebody else's. */
   text: string;
   /** The same in full, for somebody who hears it: `3″ (estimated)`. */
   said: string;
@@ -31,6 +31,9 @@ export interface ReadingMark {
   /** The lowest figure in it, to tell the thinnest of several; `null` where none was found, or only guessed beside pokes. */
   inches: number | null;
 }
+
+/** A guess. One converted can start with words of its own (`just over 2″`, `under 1 cm`), which no `~` goes before. */
+const guessed = (figure: string) => (/^\d/.test(figure) ? `~${figure}` : `${figure}, guessed`);
 
 /**
  * What a reading's mark says, in the reader's units; `null` for one that carries nothing. A poke test says its
@@ -52,7 +55,7 @@ export function readingMark(reading: ThicknessReading, units: Units = 'us'): Rea
           ? `${figure} told`
           : method === 'measured'
             ? figure
-            : `~${figure}`;
+            : guessed(figure);
   const thin = thinIceOf({ readings: [reading] }) !== null;
   const inches = (fewPokes(reading) ? undefined : lowestInches(reading)) ?? null;
   if (found !== null) {
