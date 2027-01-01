@@ -134,14 +134,23 @@ async function lakeFor(ctx: MutationCtx, waterBodyId: Id<'waterBodies'>) {
   return lake._id;
 }
 
+/** When a camera's owner said no to its picture, or `null`. The launch data can hide one for its owner
+ *  without a "no" of its own on the row. */
+const noAt = ({ ownerNo, hidden, permission }: Pick<Camera, 'ownerNo' | 'hidden' | 'permission'>) =>
+  ownerNo?.at ??
+  (hidden?.reason === 'owner_wants_no_link' && permission?.basis !== 'owner_said_yes'
+    ? hidden.at
+    : null);
+
 /**
  * Why this can't go in beside the cameras already here, or `null`: one of them is this camera, or the
- * owner of one said no to what this would show.
+ * owner of one said no to what this would show. `since`: only a "no" from then on counts.
  */
 async function clashRefusal(
   ctx: MutationCtx,
   camera: Pick<Camera, keyof CameraFields | 'sourceKey' | 'pageKey' | 'ownerNo' | 'hidden'>,
   was?: Camera,
+  since = Number.NEGATIVE_INFINITY,
 ): Promise<string | null> {
   const self = was?._id;
   const others = (await allCams(ctx)).filter((c) => c._id !== self);
@@ -171,12 +180,15 @@ async function clashRefusal(
     sameJson(was.source, camera.source) &&
     was.pageKey === camera.pageKey;
   if (!plays(camera) || showedIt) return null;
-  const no = others.find(
-    (c) =>
-      c.ownerNo !== undefined &&
+  const no = others.find((c) => {
+    const at = noAt(c);
+    return (
+      at !== null &&
+      at >= since &&
       (mayBeSameStream(c.source, camera.source) ||
-        (camera.pageKey !== undefined && c.pageKey === camera.pageKey)),
-  );
+        (camera.pageKey !== undefined && c.pageKey === camera.pageKey))
+    );
+  });
   return no === undefined
     ? null
     : `The owner of ${no.name} said no, and this looks like the same page or channel. Make it a link, or record their yes on ${no.name} first.`;
@@ -608,14 +620,10 @@ export async function unhideCamera(
   cameraId: Id<'lakeCams'>,
 ): Promise<void> {
   const camera = await cameraOr(ctx, cameraId);
-  const { hidden, ownerNo, permission } = camera;
+  const { hidden, ownerNo } = camera;
   if (hidden === undefined) return refuse('That one isn’t hidden.');
   if (camera.waterBodyId === undefined) refuse('It’s on no lake. Pick its lake first.');
-  // The launch data can hide one for its owner without a "no" of its own on the row.
-  const owed =
-    hidden.reason === 'owner_wants_no_link' &&
-    ownerNo === undefined &&
-    permission?.basis !== 'owner_said_yes';
+  const owed = ownerNo === undefined && noAt(camera) !== null;
   const patch: Patch = {
     hidden: undefined,
     ...(owed
@@ -768,6 +776,12 @@ export async function putBackCamera(
     undone === 'edit_lake_cam'
       ? await readEdit(ctx, camera, fieldsOf({ ...camera, ...back }))
       : back;
+  const after: Camera = { ...camera, ...patch };
+  if (plays(after) && !plays(camera)) {
+    // What it did is undone, and not a "no" an owner gave since for the same page or stream.
+    const clash = await clashRefusal(ctx, after, camera, row._creationTime);
+    if (clash !== null) refuse(clash);
+  }
   await change(ctx, actor, camera, patch, {
     action,
     reason,

@@ -75,7 +75,7 @@ export const HEALTH_FAMILY_TITLE: Readonly<Record<HealthFamily, string>> = {
 };
 
 /**
- * Health's heartbeat cells (the founder's ruling 9), rows of six: the laptop's runs
+ * Health's heartbeat cells (the founder's ruling 9), on two rows: the laptop's runs
  * (Corpus and Enrichment, *On your machine*) and each cron family, in this order.
  */
 export const HEALTH_HEARTBEAT_CELLS = ['onYourMachine', ...HEALTH_FAMILIES] as const;

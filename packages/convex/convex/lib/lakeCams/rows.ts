@@ -193,13 +193,15 @@ export function checksOf(
  * **Leave to visit a camera's owner, taken before the visit**, so the schedule and a staff press can't
  * both go: one visit an interval, whoever asks. `cameraIds` are the cameras the one visit answers for,
  * which is a road feed's whole network and otherwise just this one. `at` is when to go: later than now
- * when its server was asked moments ago, or is promised to another camera first. Refused for a camera we may not show
- * or may not fetch, whose address is never asked for; `nextAt` is when it may be, or `null` for never.
+ * when its server was asked moments ago, or is promised to another camera first; more than `patience` from
+ * now, it's refused and stays due. Refused for a camera we may not show or may not fetch, whose address is
+ * never asked for; `nextAt` is when it may be, or `null` for never.
  */
 export async function claimVisit(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
   now: number,
+  patience = Number.POSITIVE_INFINITY,
 ): Promise<
   { go: true; cameraIds: Id<'lakeCams'>[]; at: number } | { go: false; nextAt: number | null }
 > {
@@ -208,6 +210,7 @@ export async function claimVisit(
   const { rows, nextAt } = await visitTogether(ctx, camera, now);
   if (nextAt !== null) return { go: false, nextAt };
   const at = await serverTurn(ctx, camera, now);
+  if (at - now > patience) return { go: false, nextAt: at };
   const visited = rows.filter(({ c }) => mayVisit(c));
   for (const { c, checks } of visited) {
     if (checks !== null) await ctx.db.patch(checks._id, { visitedAt: at });
@@ -253,7 +256,10 @@ export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now:
   // The last visit to any of them was a visit to them all, even one that has come down since.
   const visits = rows.flatMap(({ checks }) => checks?.visitedAt ?? []);
   const last = visits.length > 0 ? Math.max(...visits) : undefined;
-  return { rows, nextAt: nextVisitAt(last, camera, now) };
+  // Due when any of them is: one that staff look at daily mustn't hold back the rest.
+  const nexts = rows.flatMap(({ c }) => (mayVisit(c) ? [nextVisitAt(last, c, now) ?? 0] : []));
+  const nextAt = Math.min(...nexts);
+  return { rows, nextAt: nextAt > now && nexts.length > 0 ? nextAt : null };
 }
 
 const DAY_MS = 86_400_000;
@@ -291,11 +297,24 @@ export async function claimSearch(
   const next = {
     searches: [...ownSearches, now],
     unsettled,
-    nextSearchAt: steps ? now + searchWaitMs(unsettled) : row?.nextSearchAt,
+    nextSearchAt:
+      steps || row.nextSearchAt === undefined ? now + searchWaitMs(unsettled) : row.nextSearchAt,
   };
   if (row !== undefined) await ctx.db.patch(row._id, next);
   else await ctx.db.insert('lakeCamChannels', { channelId, ...next });
   return { go: true };
+}
+
+/**
+ * A stream there just ended, and its camera is owed a search as soon as the hour allows, whether or not
+ * the look that saw it gets one.
+ */
+export async function searchSoon(ctx: MutationCtx, channelId: string): Promise<void> {
+  const row = await ctx.db
+    .query('lakeCamChannels')
+    .withIndex('by_channel', (q) => q.eq('channelId', channelId))
+    .unique();
+  if (row?.nextSearchAt !== undefined) await ctx.db.patch(row._id, { nextSearchAt: undefined });
 }
 
 /** A search found every camera it was for: the channel's wait starts over. */

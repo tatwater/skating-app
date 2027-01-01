@@ -239,11 +239,12 @@ to write. A name or shape that has to change, changes here in the same commit.
   - `{ started: false, why: 'checked_lately', nextAt }`: its owner is left alone until `nextAt`.
   - `{ started: false, why: 'never_checked', nextAt: null }`: one we may not show, or may not ask for.
 
-  Presses may come one after another. The look is over when `get`'s `checking` turns `false`.
+  Presses may come one after another. The look is over when `get`'s `checking` turns `false`, a stream's search
+  and all. If YouTube gave no answer, `get`'s `noAnswerAt` says when, and the row shows what it did before.
 - **Both call `claimVisit(ctx, cameraId, now)` first**, which writes the visit down before it's made, so an
   owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
   feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
-  out, and a stream we have no words for. The pace is `checkEveryMs`: staff's number, or else no faster than the
+  out, and a stream we have no words for. A road feed is due when any of its cameras is. The pace is `checkEveryMs`: staff's number, or else no faster than the
   picture changes or ten minutes. A road feed's is never under thirty, staff's number or not. **Two visits to one
   server are 10 seconds apart,** whoever asks: it gives `at`, when to go, and writes that as `visitedAt`.
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
@@ -257,13 +258,16 @@ to write. A name or shape that has to change, changes here in the same commit.
   `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
   day of YouTube's can go over. Match with `isCamerasStream(source, title)`; two that match are
   `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found. A look that found
-  nothing is dropped when another look has found the camera's stream since.
+  nothing is dropped when another look has found the camera's stream since. Only a search opens or settles
+  `unclear_match`. A stream that ends calls `searchSoon`: if that look may not search, the schedule does within
+  the hour, whatever the channel's wait.
 - **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
   `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS
   alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept. The hash is
   of the cleaned file, so a new date inside the same picture isn't a new picture. `picture.from` is the source
   it came from: a camera pointed at another address starts over, and its first picture there proves nothing. After an
-  undone takedown, an unchanged picture is dated from the last of `lakeCamChecks.changes`.
+  undone takedown, an unchanged picture is dated from the last of `lakeCamChecks.changes`. `picture.since` is when
+  we first got any from that address: one that never changes is *stuck* six hours after it.
 - **Storing is two steps,** the file and then its row. `lakeCamChecks.storing` is written first, and the file's
   content type carries the camera and that time (`files.ts`), so one left between the two is found and deleted.
   `deleteCamera` refuses while `storing` holds anything: try again in a moment.
@@ -306,14 +310,16 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
 - The counts are of every camera, whatever the filter. `youTubeSearchesToday` is over the last 24 hours: searches
   are the budget that runs out, and the only one written down.
 - **An owner's "no" comes off** only by `restore`, or by undoing the row that set it. While it stands, `source`
-  can't be edited, and no other camera on its page or stream may be added, edited or unhidden into showing.
+  can't be edited, and no other camera on its page or stream may be added, edited, unhidden or undone into
+  showing. A camera hidden as `owner_wants_no_link` counts as a "no" here, with or without an `ownerNo`.
 - **No text staff type may hold an email address**, so an owner's stays with their message.
 - A new `source` starts over: picture, checks and open trouble go. `visitedAt` stays, so the owner isn't visited early,
   and so does `storing`.
 - `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
   `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`. On no lake, both lake fields are `null`.
 - `StaffCam`: that, `camera` (the whole row with each part's `placed`), `people` (the staff it names), `recent`,
-  `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `checking`, `canCheck`, the `nextAt` it may be checked (`null` is now,
+  `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `checking`, `noAnswerAt`,
+  `movedTo` and `certificateEndsAt` (what *address moved* and *certificate* are about), `canCheck`, the `nextAt` it may be checked (`null` is now,
   where `canCheck`), `servedAt`, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
   For YouTube staff see only when it was last seen live.
 - `StaffCam.storedPicture`: `{ url, ageKnown } | null`, the picture we hold, to place the camera by. `ageKnown: false`
@@ -486,6 +492,22 @@ Proven on a throwaway local backend, with the real Vermont feed saved and every 
 - **At the cap of 500 cameras,** two functions went past Convex's one second and were changed: the tidying and the list of
   what's due now go 100 cameras at a time, and a load of 50 counts the table once.
 - **A road feed's picture can stay the same between fetches.** Ours is stored again only when it changes.
+
+**What stands between a hostile address and our server.** Convex's pages on actions, runtimes and limits (read
+2027-01-01) promise nothing about where an action may connect, so we count on none of it. These are ours, in
+`request.ts`, and each has a test:
+
+- Only `http` and `https`, no sign-in in the address, no bare IP address, no `.local` or `.internal` name.
+- A name is refused when any address it resolves to is private, asked on the connection itself, so it can't
+  answer one thing and then another. Each of at most three redirects goes through all of it again.
+- One clock over the whole visit, a cap on bytes, and no packed answers.
+- A file is kept only once `cleanImage` has read it as a picture, under the type the cleaner found. A HEIC isn't
+  kept: most browsers can't draw one.
+- A stream's title is matched, held for staff's checks, capped, and never sent to a page.
+- The YouTube key goes in a header and never follows a redirect.
+
+**A failed search still counts toward a channel's wait.** Starting the wait over would have every channel search hourly
+while a key is broken, and the day's budget would be gone when it's fixed. *Check now* searches at once.
 
 Not proven: real YouTube answers, which need the key, and a real certificate's end date.
 

@@ -19,6 +19,7 @@ import {
   isBeingChecked,
   isChecked,
   MAX_LAKE_CAMS,
+  MAX_LAKE_CAMS_PER_BODY,
   needsALook,
   OWNER_NO_SOURCES,
   SCOPE_ALL,
@@ -245,13 +246,28 @@ const CAMERA_FLAG_TARGET = 'lakeCam' as string as Doc<'contentFlags'>['targetTyp
 /** The most open flags counted on one camera. */
 const FLAGS_COUNTED = 50;
 
-/** Opens by camera over the last seven UTC days: one range, at most seven rows a camera. */
-async function opensThisWeek(ctx: QueryCtx, now: number): Promise<(id: Id<'lakeCams'>) => number> {
-  const today = Math.floor(now / DAY_MS) * DAY_MS;
-  const rows = await ctx.db
-    .query('lakeCamOpens')
-    .withIndex('by_day', (q) => q.gte('day', today - 6 * DAY_MS))
-    .take(MAX_LAKE_CAMS * 7);
+/**
+ * Opens by camera over the last seven UTC days, at most seven rows a camera. One lake's are read camera
+ * by camera, so an open page doesn't re-run when a skater opens one on another lake.
+ */
+async function opensThisWeek(
+  ctx: QueryCtx,
+  cameras: readonly Doc<'lakeCams'>[],
+  now: number,
+): Promise<(id: Id<'lakeCams'>) => number> {
+  const from = Math.floor(now / DAY_MS) * DAY_MS - 6 * DAY_MS;
+  const opensOf = ({ _id }: Doc<'lakeCams'>) =>
+    ctx.db
+      .query('lakeCamOpens')
+      .withIndex('by_camera_day', (q) => q.eq('cameraId', _id).gte('day', from))
+      .take(7);
+  const rows =
+    cameras.length <= MAX_LAKE_CAMS_PER_BODY
+      ? (await Promise.all(cameras.map(opensOf))).flat()
+      : await ctx.db
+          .query('lakeCamOpens')
+          .withIndex('by_day', (q) => q.gte('day', from))
+          .take(MAX_LAKE_CAMS * 7);
   const opens = new Map<Id<'lakeCams'>, number>();
   for (const { cameraId, count } of rows) opens.set(cameraId, (opens.get(cameraId) ?? 0) + count);
   return (id) => opens.get(id) ?? 0;
@@ -298,7 +314,7 @@ async function staffRows(
   cameras: readonly Doc<'lakeCams'>[],
   now: number,
 ): Promise<StaffCamRow[]> {
-  const opens = await opensThisWeek(ctx, now);
+  const opens = await opensThisWeek(ctx, cameras, now);
   const names = new Map<Id<'waterBodies'>, Promise<string | null>>();
   const nameOf = (id: Id<'waterBodies'>) => {
     const name = names.get(id) ?? lakeName(ctx, id);
@@ -411,6 +427,12 @@ export interface StaffCam extends StaffCamRow {
   visitedAt: number | null;
   /** A look is waiting its turn or under way. What it finds is on the row once this is `false`. */
   checking: boolean;
+  /** YouTube gave no answer at the last look, then: what the row shows is from before it. */
+  noAnswerAt: number | null;
+  /** Where its address now sends us for good. Its server's word: shown as text, never followed. */
+  movedTo: string | null;
+  /** When its server's certificate ends. */
+  certificateEndsAt: number | null;
   /** Whether we ever check it: never a link, or one we may not show. */
   canCheck: boolean;
   /** When it may next be checked; `null` is now, where `canCheck`. */
@@ -462,6 +484,9 @@ export const get = query({
       lastSeenAt: seen.length > 0 ? Math.min(now, Math.max(...seen)) : null,
       visitedAt: checks?.visitedAt ?? null,
       checking: canCheck && isBeingChecked(checks, now),
+      noAnswerAt: checks?.noAnswerAt ?? null,
+      movedTo: checks?.movedTo ?? null,
+      certificateEndsAt: checks?.certificateEndsAt ?? null,
       canCheck,
       nextAt: canCheck ? (await visitTogether(ctx, camera, now)).nextAt : null,
       uptime:

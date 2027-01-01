@@ -21,6 +21,8 @@ const routes: Record<string, RequestListener> = {
   '/inside.jpg': (_, res) =>
     res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data' }).end(),
   '/file.jpg': (_, res) => res.writeHead(302, { location: 'file:///etc/passwd' }).end(),
+  '/endless.jpg': (_, res) =>
+    res.writeHead(301, { location: `/cam.jpg?${'x'.repeat(2_000)}` }).end(),
   '/nonsense.jpg': (_, res) => res.writeHead(302, { location: 'http://[' }).end(),
   '/page.html': (_, res) => res.writeHead(200, { 'content-type': 'text/html; x=1' }).end('hi'),
   '/packed.jpg': (_, res) => res.writeHead(200, { ...jpeg, 'content-encoding': 'gzip' }).end('x'),
@@ -103,9 +105,10 @@ describe('an address that leads elsewhere', () => {
     expect(await why('/inside.jpg')).toBe('bad_address');
     expect(await why('/file.jpg')).toBe('bad_address');
     expect(await why('/nonsense.jpg')).toBe('bad_address');
-    expect(seen.length - before).toBe(3);
+    expect(await why('/endless.jpg')).toBe('bad_address');
+    expect(seen.length - before).toBe(4);
     expect(await why('/loop.jpg')).toBe('refused');
-    expect(seen.length - before).toBe(7);
+    expect(seen.length - before).toBe(8);
   });
 });
 

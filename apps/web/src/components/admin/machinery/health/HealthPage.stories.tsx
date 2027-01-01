@@ -26,7 +26,7 @@ import {
 /**
  * Board 6.0 — Machinery › Health in the console's frame at 1440 × 1560, on the cron pieces' clock
  * (14:12 on Wed 14 Oct 2026, New York): the sidebar with *Health* under *Machinery*, the head and its
- * two callouts, *Needs a look* beside the seven days of bars, the twelve heartbeats, the quotas (dollars only
+ * two callouts, *Needs a look* beside the seven days of bars, the thirteen heartbeats, the quotas (dollars only
  * once a ledger's totals are handed in: the *Quotas* stories), and every job by family. Every state the brief lists, each dark and light: the board's
  * busy day, all on time, nothing recorded yet, a failed read, a capped count, the runs drawer with
  * *Run now* pressable and refused, and a moderator without `machinery.crons`. The busy day is the
@@ -81,7 +81,7 @@ export const BusyDay: Story = {
     ]);
     const flush = must(rows.find((r) => r.dataset.key === 'flush notification queue'));
     await expect(within(flush).getByRole('button', { name: 'Run now' })).toBeEnabled();
-    // Seven bars, the oldest no record; twelve heartbeats; three quotas, no dollars.
+    // Seven bars, the oldest no record; thirteen heartbeats; three quotas, no dollars.
     const bars = slots(canvasElement, 'health-bar');
     await expect(bars).toHaveLength(7);
     await expect(must(bars[0]).dataset.recorded).toBeUndefined();

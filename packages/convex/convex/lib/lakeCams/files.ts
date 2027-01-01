@@ -53,15 +53,15 @@ export async function deleteLeftBehind(
   // One a call: each reads a window of the storage table.
   const at = checks.storing?.find(over);
   if (at === undefined) return 0;
+  const { storingRead: read } = checks;
   const files = await ctx.db.system
     .query('_storage')
     .withIndex('by_creation_time', (q) =>
       q
-        .gt('_creationTime', at - CLOCK_MARGIN_MS)
+        .gt('_creationTime', read?.of === at ? read.to : at - CLOCK_MARGIN_MS)
         .lt('_creationTime', at + CONVEX_NODE_ACTION_LIMIT_MS + CLOCK_MARGIN_MS),
     )
     .take(SCAN);
-  if (files.length === SCAN) console.warn('lake cams: more files in a window than one look reads');
   const kept = (await stateOf(ctx, checks.cameraId))?.pictureFileId;
   const tag = tagOf(checks.cameraId, at);
   let gone = 0;
@@ -71,7 +71,16 @@ export async function deleteLeftBehind(
     if ((await deleteStoredBlob(ctx, file._id)) !== null) return gone;
     gone++;
   }
+  const last = files[SCAN - 1];
+  if (gone === 0 && last !== undefined) {
+    // More files than one pass reads: the next goes on from here.
+    await ctx.db.patch(checks._id, { storingRead: { of: at, to: last._creationTime } });
+    return 0;
+  }
   const storing = checks.storing?.filter((t) => t !== at);
-  await ctx.db.patch(checks._id, { storing: storing?.length ? storing : undefined });
+  await ctx.db.patch(checks._id, {
+    storing: storing?.length ? storing : undefined,
+    storingRead: undefined,
+  });
   return gone;
 }

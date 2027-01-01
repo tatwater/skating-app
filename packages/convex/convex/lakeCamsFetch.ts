@@ -10,7 +10,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { cleanImage, looksBlank, PICTURE_RUN_MS } from '@skating/core';
+import { cleanImage, looksBlank, PICTURE_RUN_MS, SAME_HOST_GAP_MS } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -20,11 +20,15 @@ import type { LookDone, PicturesRan } from './lib/lakeCams/looks';
 import { type Picture, picturesOf } from './lib/lakeCams/pictures';
 import { standInBaseUrl } from './weather';
 
+/** The longest a run waits for one server. Past it the camera stays due, and the next one goes. */
+const PATIENCE_MS = 3 * SAME_HOST_GAP_MS;
+
 /** The picture as we'd keep it. Hashed once clean, so a new date inside the same picture isn't a new one. */
 function cleaned(picture: Extract<Picture, { ok: true }>) {
   if (looksBlank(picture.bytes.length)) return { ok: false, why: 'tiny_file' } as const;
   const clean = cleanImage(picture.bytes);
-  if (!clean.ok) return { ok: false, why: 'not_a_picture' } as const;
+  // Most browsers can't draw a HEIC.
+  if (!clean.ok || clean.type === 'heic') return { ok: false, why: 'not_a_picture' } as const;
   const hash = createHash('sha256').update(clean.bytes).digest('hex');
   return { ...clean, hash };
 }
@@ -119,6 +123,7 @@ export const visitAll = internalAction({
         const { claimed, at } = await ctx.runMutation(internal.lakeCamsChecker.claim, {
           cameraIds: [cameraId],
           now: Date.now(),
+          patience: PATIENCE_MS,
         });
         // Its server's turn. One taken down while we wait is never asked for: `lookAt` reads it after.
         const wait = at - Date.now();

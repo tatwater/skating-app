@@ -11,6 +11,7 @@ import {
   cameraShows,
   cameraSourceKey,
   DEFAULT_CHECK_EVERY_MS,
+  isBeingChecked,
   MAX_KEPT_CHECKS,
   PICTURE_GONE_MS,
   PICTURE_OLD_MS,
@@ -34,6 +35,12 @@ import schema from './schema';
 
 const askFor = vi.hoisted(() => vi.fn<(url: string) => Promise<Got>>());
 vi.mock('./lib/lakeCams/request', () => ({ askFor }));
+/** What the cleaner says of the next pictures, in place of cleaning them. */
+const cleaner = vi.hoisted(() => ({ says: undefined as object | undefined }));
+vi.mock('@skating/core', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@skating/core')>();
+  return { ...real, cleanImage: (bytes: Uint8Array) => cleaner.says ?? real.cleanImage(bytes) };
+});
 const storage = vi.hoisted(() => ({ refuses: false }));
 vi.mock('./lib/storageBlobs', async (importOriginal) => {
   const real = await importOriginal<typeof import('./lib/storageBlobs')>();
@@ -110,6 +117,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
   storage.refuses = false;
+  cleaner.says = undefined;
   askFor.mockReset().mockResolvedValue({ ok: false, why: 'no_answer' });
   videos = new Map();
   youTubeSays = 200;
@@ -409,6 +417,30 @@ describe('a picture camera', () => {
     expect(await files(t)).toHaveLength(1);
   });
 
+  test('a HEIC isn’t kept: most browsers can’t draw one', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    cleaner.says = { ok: true, type: 'heic', bytes: new Uint8Array(9_000), width: 9, height: 9 };
+    askFor.mockResolvedValue(sends(new Uint8Array(9_000)));
+    await run(t);
+    expect((await rows(t, id)).checks?.recent).toMatchObject([{ ok: false, why: 'not_a_picture' }]);
+    expect(await files(t)).toEqual([]);
+  });
+
+  test('pointed at a new address, it’s stuck only six hours after its first picture there', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    await run(t);
+    // A week of no answer, or of another address, isn't a week of one picture.
+    askFor.mockResolvedValue(sends(png(1)));
+    await run(t, 7 * DAY);
+    expect((await rows(t, id)).troubles).toEqual([]);
+    await run(t, 5 * HOUR);
+    expect((await rows(t, id)).troubles).toEqual([]);
+    await run(t, 2 * HOUR);
+    expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'stuck' }]);
+  });
+
   test('its size, its address and its certificate are staff’s to see', async () => {
     const t = harness();
     const id = await showing(t);
@@ -643,6 +675,24 @@ describe('a run cut off halfway', () => {
     expect((await rows(t, id)).checks?.storing).toBeUndefined();
   });
 
+  test('among more files than one pass reads, it’s still found', async () => {
+    const t = harness();
+    const id = await showing(t);
+    later(EVERY);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 4_001; i++) await ctx.storage.store(new Blob(['x']));
+    });
+    const orphan = await leftBehind(t, id);
+    await run(t, 30 * MIN);
+    const { checks } = await rows(t, id);
+    expect(checks?.storingRead?.of).toBe(checks?.storing?.[0]);
+    expect((await files(t)).map((f) => f._id)).toContain(orphan);
+    await run(t, MIN);
+    expect((await files(t)).map((f) => f._id)).not.toContain(orphan);
+    const after = (await rows(t, id)).checks;
+    expect([after?.storing, after?.storingRead]).toEqual([undefined, undefined]);
+  });
+
   test('of a camera taken down since, where no schedule runs: the daily sweep finds it', async () => {
     const t = harness();
     const id = await showing(t);
@@ -737,6 +787,35 @@ describe('a whole run', () => {
     }
     expect((await run(t)).counts).toMatchObject({ looked: 2, failed: 2 });
     expect(askFor).toHaveBeenCalledTimes(1);
+  });
+
+  test('one road camera staff look at daily doesn’t hold back its network', async () => {
+    const t = harness();
+    const road = (id: string) =>
+      ({ kind: 'still', from: 'vermont_roads', netId: 'Vermont', id }) as const;
+    await add(t, road('A'));
+    await run(t);
+    const asked = askFor.mock.calls.length;
+    await add(t, road('B'), { checkEveryMs: DAY });
+    await run(t, 30 * MIN);
+    expect(askFor.mock.calls.length).toBeGreaterThan(asked);
+  });
+
+  test('a server promised to many presses is left for later, and the rest get their look', async () => {
+    const t = harness();
+    const at = (n: number) =>
+      ({ ...still('marina'), url: `https://marina.example/${n}.jpg` }) as CameraSource;
+    for (let n = 0; n < 5; n++) {
+      const id = await add(t, at(n));
+      await t.mutation(internal.lakeCamsChecker.claim, { cameraIds: [id], now: Date.now() });
+    }
+    const waiting = await add(t, at(5));
+    const other = await add(t, still('resort'));
+    await run(t);
+    expect(askFor.mock.calls.map(([url]) => url)).toEqual(['https://resort.example/cam.jpg']);
+    // Not claimed, so it's still due.
+    expect((await rows(t, waiting)).checks).toBeNull();
+    expect((await rows(t, other)).checks?.recent).toHaveLength(1);
   });
 
   test('a run out of time leaves the rest due, and the next one starts with them', async () => {
@@ -925,6 +1004,65 @@ describe('a YouTube camera', () => {
       'unclear_match',
     ]);
     expect(await channels(t)).toMatchObject([{ unsettled: 1 }]);
+    // Only the next search can settle it: a look while the channel waits its turn says nothing of it.
+    await run(t, EVERY);
+    expect(calls('search')).toBe(1);
+    expect((await rows(t, id)).troubles).toHaveLength(2);
+    videos.delete(ID2);
+    await run(t, HOUR);
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    expect((await rows(t, id)).troubles).toEqual([]);
+  });
+
+  test('that restarts just after a search is found within the hour, though another there stays dark', async () => {
+    const t = harness();
+    const id = await live(t);
+    await add(t, youtube('birches'));
+    for (const wait of [1, 2, 4, 8]) await run(t, wait * HOUR);
+    const before = calls('search');
+    videos.set(ID, { title: 'Echo Center', ended: true });
+    videos.set(ID2, { title: 'Echo Center' });
+    await run(t, 20 * MIN);
+    expect([calls('search'), (await shows(t, id)).as]).toEqual([before, 'off']);
+    await run(t, 41 * MIN);
+    expect([calls('search'), (await shows(t, id)).as]).toEqual([before + 1, 'video']);
+  });
+
+  test('a look isn’t over until its search is, and ends whether or not YouTube answers', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    const real = youTube.getMockImplementation() as (url: string) => Promise<Response>;
+    const during: unknown[] = [];
+    youTube.mockImplementation(async (url: string) => {
+      const { checks } = await rows(t, id);
+      during.push(isBeingChecked(checks, Date.now()));
+      return real(url);
+    });
+    const look = async () => {
+      later(HOUR);
+      await t.mutation(internal.lakeCamsChecker.claim, { cameraIds: [id], now: Date.now() });
+      await t.action(internal.lakeCamsChecker.lookAtStream, { cameraId: id });
+      const { checks } = await rows(t, id);
+      expect(isBeingChecked(checks, Date.now())).toBe(false);
+      return checks?.noAnswerAt;
+    };
+    youTubeSays = 500;
+    expect(await look()).toBe(Date.now());
+    youTubeSays = 200;
+    videos.set(ID, { title: 'Echo' });
+    expect(await look()).toBeUndefined();
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    youTubeSays = 500;
+    expect(await look()).toBe(Date.now());
+    // What it showed still stands.
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    youTubeSays = 200;
+    videos.set(ID, { title: 'Echo', ended: true });
+    videos.set(ID2, { title: 'Echo' });
+    expect(await look()).toBeUndefined();
+    expect(await shows(t, id)).toMatchObject({ videoId: ID2 });
+    expect(during.length).toBeGreaterThan(5);
+    expect(new Set(during)).toEqual(new Set([true]));
   });
 
   test('one search serves every camera on its channel, and leaves the live ones alone', async () => {
@@ -1316,7 +1454,7 @@ describe('check now', () => {
     await run(t);
     const nothing = (held?: string) =>
       t.mutation(internal.lakeCamsChecker.streamsLooked, {
-        looks: [{ cameraId: id, channelId: CHANNEL, look: { found: 'dark' }, held }],
+        looks: [{ cameraId: id, channelId: CHANNEL, look: { found: 'ended' }, held }],
         now: Date.now(),
       });
     // It asked before the stream was found.
