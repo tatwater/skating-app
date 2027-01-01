@@ -92,6 +92,7 @@ describe('reduceEvent / primaryEmailOf (the shape, unsigned)', () => {
       clerkUserId: 'clerk_ada',
       email: 'new@example.test',
       profileImageUrl: 'https://img/ada-2',
+      signInMethods: {},
       updatedAt: null,
     });
     expect(
@@ -170,6 +171,24 @@ describe('POST /clerk-webhook', () => {
     const again = await t.fetch('/clerk-webhook', { method: 'POST', body, headers });
     expect(again.status).toBe(200);
     expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ email: 'new@example.test' });
+  });
+
+  test('a signed user.updated keeps the ways in it spoke of, and no address of theirs', async () => {
+    const t = convexTest(schema, modules);
+    const id = await seedAda(t);
+    const ok = { verification: { status: 'verified' } };
+    const { body, headers } = signed(
+      userEvent('user.updated', {
+        ...ADA,
+        external_accounts: [{ ...ok, provider: 'oauth_google', email_address: 'g@example.test' }],
+        passkeys: [ok],
+        phone_numbers: [{ verification: { status: 'unverified' }, phone_number: '+15555550100' }],
+      }),
+    );
+    expect((await t.fetch('/clerk-webhook', { method: 'POST', body, headers })).status).toBe(200);
+    const kept = await t.run((ctx) => ctx.db.get(id));
+    expect(kept?.signInMethods).toEqual({ google: true, apple: false, passkeys: 1, phone: false });
+    expect(JSON.stringify(kept)).not.toMatch(/g@example|5555550100/);
   });
 
   test('deliveries are unordered: an older change arriving after a newer one changes nothing', async () => {

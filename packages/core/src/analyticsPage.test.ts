@@ -75,11 +75,11 @@ describe('every metric’s home', () => {
     }
   });
 
-  test('the rollup’s links write the rollup metrics the weekly sweep doesn’t', () => {
+  test('the rollup’s links write the rollup metrics the weekly sweep and the Clerk read don’t', () => {
     const byLinks = ROLLUP_LINK_KINDS.flatMap((l) => rollupLinkMetrics(l));
     expect(new Set(byLinks).size).toBe(byLinks.length);
     const rollups = METRIC_KEYS.filter(
-      (k) => METRICS[k].kind === 'rollup' && METRIC_HOME[k].writer !== 'coverage',
+      (k) => METRICS[k].kind === 'rollup' && !['coverage', 'clerk'].includes(METRIC_HOME[k].writer),
     );
     expect([...byLinks].sort()).toEqual([...rollups].sort());
     expect(rollupLinkMetrics('ledgerMonths')).toEqual([]);
@@ -210,7 +210,9 @@ describe('a metric row as numbers', () => {
     expect(
       metricDigestOf({ metric: 'weather_strip_coverage', meta: { strip: 3, aged: 2 } }),
     ).toMatchObject({ total: 5 });
-    expect(METRIC_DIGEST_NO_TOTAL).toEqual(new Set(['state_coverage', 'season_reach']));
+    expect(METRIC_DIGEST_NO_TOTAL).toEqual(
+      new Set(['state_coverage', 'season_reach', 'sign_in_methods']),
+    );
   });
 
   test('a capped row is a floor; one saved with no number is not recorded', () => {

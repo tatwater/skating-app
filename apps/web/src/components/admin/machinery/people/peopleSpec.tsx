@@ -21,6 +21,7 @@ import {
   DRIFT_JOB,
   driftKindsOf,
   headStatsOf,
+  METHODS_JOB,
   type PeopleReads,
   parkedLockupOf,
   parkedNoteNameOf,
@@ -34,11 +35,12 @@ import {
 import * as P from './peopleWords';
 
 /**
- * **Machinery › People, as it hands itself to the family scaffold** (B01-8i, board 6.13): its four
+ * **Machinery › People, as it hands itself to the family scaffold** (B01-8i, board 6.13): its five
  * crons in the board's two groups (*Suspensions*, *Keeping in step*), each row's sub-line, its bars on
- * the people reset, the rows drifted or the locks repaired, the head's five numbers with *People →* as
- * the band, each detail's stats and sections, and each bar: Health's *Retry parked now* on the daily
- * retry and on the sweep while it holds parked work, *Runs on schedule only* with a reason on the rest.
+ * the people reset, the rows drifted, the locks repaired or the sign-in methods updated, the head's
+ * five numbers with *People →* as the band, each detail's stats and sections, and each bar: Health's
+ * *Retry parked now* on the daily retry and on the sweep while it holds parked work, *Runs on schedule
+ * only* with a reason on the rest.
  * Built from the page's own reads, so it is rebuilt when they answer.
  */
 export type PeopleSpecInputs = PeopleReads & {
@@ -130,6 +132,8 @@ export function peopleSpecOf(inputs: PeopleSpecInputs): FamilyPageSpec<PeopleJob
             </div>
           );
         }
+        case METHODS_JOB:
+          return null;
         default:
           return parkedSection(at.now, tz);
       }

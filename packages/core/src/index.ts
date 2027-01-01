@@ -237,6 +237,7 @@ export * from './sheetTimeline';
 export * from './shoreBand';
 export * from './shoreStretch';
 export * from './sightingHazards';
+export * from './signInMethods';
 export * from './signInName';
 export * from './skateInvite';
 export * from './skateWindow';

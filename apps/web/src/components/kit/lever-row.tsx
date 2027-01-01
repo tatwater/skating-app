@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils';
  *   centered on the row. The key column is the boards' 112 px.
  * - **An optional second line** spans the row under the three (`detail`): the season's figures under
  *   *Bounties*, the kinds under *On the record*. Emphasis (`<b>`) takes the body ink.
+ * - **Or a second line under the state alone** (`statusDetail`): more of what the state says, in the
+ *   faint ink (*2 passkeys* under *Email · Google*).
  * - **Rows sit on dotted rules**, a table row tall at least; the last row has none (a list ends on
  *   its spacing). Rows are not interactive: no hover wash — the action is its own button.
  * - A row is a named group (its key), so its action reads in context ("Comments, Restore").
@@ -38,6 +40,8 @@ type LeverRowProps = Omit<ComponentProps<'div'>, 'children'> & {
   action?: ReactNode;
   /** A second line across the row. */
   detail?: ReactNode;
+  /** A second line under the state, in its column. */
+  statusDetail?: ReactNode;
 };
 
 function LeverRow({
@@ -46,6 +50,7 @@ function LeverRow({
   tone = 'quiet',
   action,
   detail,
+  statusDetail,
   className,
   ...props
 }: LeverRowProps) {
@@ -61,7 +66,7 @@ function LeverRow({
         // The key column is the boards' 112 px (7rem): no token holds it.
         'grid min-h-td grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-x-(--space-2_5)',
         'border-0 border-b-(length:--stroke-hair) border-dotted border-line last:border-b-0',
-        detail != null && 'gap-y-(--space-1_5) py-(--space-2)',
+        (detail != null || statusDetail != null) && 'gap-y-(--space-1_5) py-(--space-2)',
         className,
       )}
       {...props}
@@ -82,6 +87,14 @@ function LeverRow({
       <span data-slot="lever-action" className="flex items-center justify-self-end">
         {action}
       </span>
+      {statusDetail != null && (
+        <span
+          data-slot="lever-status-detail"
+          className="col-span-2 col-start-2 min-w-0 text-assist leading-list text-fg3"
+        >
+          {statusDetail}
+        </span>
+      )}
       {detail != null && (
         <span
           data-slot="lever-detail"

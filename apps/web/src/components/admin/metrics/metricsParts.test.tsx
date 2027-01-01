@@ -9,12 +9,13 @@ import {
   BOARD_COVERAGE,
   BOARD_DAYS,
   BOARD_KEEPING_UP,
+  BOARD_SHOWING_UP,
   METRICS_NOW,
   RECORDED_COVERAGE,
 } from './metricsFixtures';
 import { metricsNotRecorded, SUPPORT_CATEGORIES } from './metricsModel';
 import { AgeValue, ColumnHead, DayTick, SeasonNotOpen } from './metricsParts';
-import { MostReported, ShowingUpStats, VantageSplit } from './ShowingUp';
+import { MostReported, ShowingUp, ShowingUpStats, VantageSplit, WaysToSignIn } from './ShowingUp';
 
 describe('ChartLegend', () => {
   it('draws a bar as a square and a line as a hairline, in the series ink', () => {
@@ -182,6 +183,46 @@ describe('Showing up', () => {
     );
     expect(container.querySelectorAll('[data-slot="vantage-segment"]')).toHaveLength(0);
     expect(screen.getByRole('img').querySelector('i')?.className).toContain('bg-line');
+  });
+
+  it('sets each way to sign in against everyone, and says what the numbers are', () => {
+    const { container, rerender } = render(
+      <WaysToSignIn
+        counts={{ people: 40, emailOnly: 20, google: 18, apple: 0, passkey: 4, phone: 0 }}
+      />,
+    );
+    const at = (key: string) => container.querySelector<HTMLElement>(`[data-key="${key}"]`);
+    expect(at('emailOnly')?.textContent).toBe('Email only2050%');
+    expect(at('google')?.textContent).toBe('Google1845%');
+    expect(at('google')?.querySelector<HTMLElement>('[data-slot="ways-in-bar"]')?.style.width).toBe(
+      '45%',
+    );
+    expect(at('apple')?.textContent).toBe('Apple00%');
+    expect(screen.getByText(/What 40 accounts have connected, not what was used\./)).toBeTruthy();
+    rerender(
+      <WaysToSignIn
+        counts={{ people: 1, emailOnly: 1, google: 0, apple: 0, passkey: 0, phone: 0 }}
+      />,
+    );
+    expect(screen.getByText(/What 1 account has connected/)).toBeTruthy();
+    // Nobody at all: no bar, and no division by nobody.
+    rerender(
+      <WaysToSignIn
+        counts={{ people: 0, emailOnly: 0, google: 0, apple: 0, passkey: 0, phone: 0 }}
+      />,
+    );
+    expect(at('google')?.querySelector<HTMLElement>('[data-slot="ways-in-bar"]')?.style.width).toBe(
+      '0px',
+    );
+    rerender(<WaysToSignIn counts={null} />);
+    expect(container.querySelector('[data-slot="ways-in"]')).toHaveAttribute('data-unrecorded');
+  });
+
+  it('says the ways to sign in aren’t recorded when the server is older than the page', () => {
+    const { signInMethods: _absent, ...older } = BOARD_SHOWING_UP;
+    const { container } = render(<ShowingUp data={older} days={BOARD_DAYS} />);
+    expect(container.querySelector('[data-slot="ways-in"]')).toHaveAttribute('data-unrecorded');
+    expect(screen.queryByText(/^As of/)).toBeNull();
   });
 
   it('opens the chosen body, and rows stay plain without a handler', async () => {

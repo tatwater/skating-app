@@ -128,6 +128,27 @@ export const WithDetail: Story = {
   },
 };
 
+/** One row with a second line under its state, in the state's column. */
+export const WithStatusDetail: Story = {
+  args: {
+    label: 'Signs in with',
+    status: 'Email · Google',
+    tone: 'ok',
+    statusDetail: '2 passkeys',
+  },
+  play: async ({ canvasElement }) => {
+    const row = slot(canvasElement, 'lever-row');
+    const status = slot(row, 'lever-status');
+    const under = slot(row, 'lever-status-detail');
+    const box = under.getBoundingClientRect();
+    await expect(box.top).toBeGreaterThanOrEqual(status.getBoundingClientRect().bottom);
+    await expect(Math.round(box.left)).toBe(Math.round(status.getBoundingClientRect().left));
+    await expect(getComputedStyle(under).color).toEqual(
+      sameColor(computedColor(under, 'var(--fg3)')),
+    );
+  },
+};
+
 /** All four maps. */
 export const FourUp: Story = {
   render: () => <Rows />,
