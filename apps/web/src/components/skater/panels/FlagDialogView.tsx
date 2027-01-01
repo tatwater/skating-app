@@ -52,6 +52,8 @@ export interface FlagDialogViewProps {
   /** What was sent couldn't be read: the form, with nothing said of what was sent or wasn't. */
   unread?: boolean;
   onTakeBack?: (flagId: string) => Promise<void>;
+  /** One that's on its way back already, from when the box was open before. */
+  takingBack?: string | null;
   /** It opened, or has closed and gone: what was sent is only asked for in between. */
   onShown?: (shown: boolean) => void;
   /** The instant its ages are read against: when it opened, but for a story. */
@@ -81,6 +83,7 @@ export function FlagDialogView({
   unsent,
   unread = false,
   onTakeBack,
+  takingBack = null,
   onShown,
   now: pinned,
   ...given
@@ -93,6 +96,7 @@ export function FlagDialogView({
   const [state, setState] = useState<'idle' | 'sent' | 'added' | 'failed'>('idle');
   const [face, setFace] = useState<'mine' | 'form' | null>(null);
   const [taking, setTaking] = useState<SentFlag | null>(null);
+  const takingId = taking?.flagId ?? takingBack;
   const [takenBack, setTakenBack] = useState<readonly string[]>([]);
   /** The last of them, said until something else is done. */
   const [gone, setGone] = useState<SentFlag | null>(null);
@@ -237,7 +241,7 @@ export function FlagDialogView({
             <SentFlags
               target={target}
               flags={shown}
-              taking={taking?.flagId ?? null}
+              taking={takingId}
               gone={gone}
               now={now}
               onTakeBack={(it) => void takeBack(it)}
@@ -323,7 +327,7 @@ export function FlagDialogView({
         </DialogBody>
         {/* By the button it's about: on a small phone the body scrolls, and its foot is out of sight. */}
         <StillWaiting
-          waiting={flag.sending || taking !== null}
+          waiting={flag.sending || takingId !== null}
           className="shrink-0 px-gutter pt-(--space-2) pb-(--space-3) max-md:px-(--space-5)"
         />
         <DialogFooter>
@@ -334,7 +338,7 @@ export function FlagDialogView({
               <DialogClose render={<Button />}>Close</DialogClose>
               <Button
                 data-attr="flag-more"
-                disabled={taking !== null}
+                disabled={takingId !== null}
                 onClick={() => turnTo('form')}
               >
                 {shown.length > 0 ? 'Say more' : 'Flag it again'}

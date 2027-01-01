@@ -43,10 +43,13 @@ function subscribe(onChange: () => void): () => void {
 }
 
 /** Whether `what` is waiting, wherever it was sent from. */
-export function useSending(what: string): boolean {
+export const useSending = (what: string): boolean => useSendingOneOf([what]) !== null;
+
+/** The first of these that's waiting. */
+export function useSendingOneOf(whats: readonly string[]): string | null {
   return useSyncExternalStore(
     subscribe,
-    () => out.has(what),
-    () => false,
+    () => whats.find((what) => out.has(what)) ?? null,
+    () => null,
   );
 }

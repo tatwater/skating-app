@@ -247,11 +247,18 @@ export const PartWayDownAPage: Story = {
     const page = must(canvasElement.querySelector('[data-slot="skater-page"]'));
     page.scrollTop = 900;
     const reading = q.getByText('What was being read');
-    const was = reading.getBoundingClientRect().top;
-    for (const there of [true, false]) {
-      await userEvent.click(q.getByRole('button', { name: 'Signal' }));
-      await expect(canvasElement.querySelector('[data-slot="offline-plate"]') !== null).toBe(there);
-      await expect(Math.abs(reading.getBoundingClientRect().top - was)).toBeLessThan(1);
-    }
+    const plate = () => canvasElement.querySelector<HTMLElement>('[data-slot="offline-plate"]');
+    const press = () => userEvent.click(q.getByRole('button', { name: 'Signal' }));
+    const top = () => reading.getBoundingClientRect().top;
+    const was = top();
+    await press();
+    await expect(plate()).not.toBeNull();
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+    // A phone turned on its side meanwhile: the notice has another height as it goes.
+    must(plate()).style.paddingBottom = '60px';
+    const turned = top();
+    await press();
+    await expect(plate()).toBeNull();
+    await expect(Math.abs(top() - turned)).toBeLessThan(1);
   },
 };

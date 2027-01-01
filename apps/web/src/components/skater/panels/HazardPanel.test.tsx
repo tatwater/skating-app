@@ -454,6 +454,26 @@ describe('HazardPanel', () => {
     );
   });
 
+  it('closed and opened again with an answer on its way, doesn’t take another', async () => {
+    seed();
+    let land = () => {};
+    const landed = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    fakes.mutations.set(
+      'hazardConfirmations:confirm',
+      vi.fn(() => landed),
+    );
+    const first = renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: /Healing — still unsafe/ }));
+    first.unmount();
+    renderPanel();
+    const answer = await screen.findByRole('button', { name: /Healing — still unsafe/ });
+    expect(answer).toBeDisabled();
+    land();
+    await waitFor(() => expect(answer).toBeEnabled());
+  });
+
   it('asks twice before Fully healed, in ice; Esc disarms without closing the card', async () => {
     seed();
     renderPanel();

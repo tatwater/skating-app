@@ -394,14 +394,20 @@ describe('FlagDialog', () => {
         'contentFlags:retract',
         vi.fn(() => landed),
       );
-      render(<FlagDialog target="report" targetId="r1" />);
+      const first = render(<FlagDialog target="report" targetId="r1" />);
       await press('Flag');
       expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
       await press('Take it back: Spam');
       expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      // The report closed and opened again, it's still on its way, and isn't there to press twice.
+      first.unmount();
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.getByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      await press('Take it back: Spam');
+      expect(fakes.mutations.get('contentFlags:retract')).toHaveBeenCalledOnce();
       land();
-      await screen.findByText(/^Taken back: Spam/);
-      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      await waitFor(() => expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull());
       online.mockRestore();
     });
 

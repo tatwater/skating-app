@@ -268,13 +268,14 @@ export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
   const strip = useRef<HTMLDivElement>(null);
   // Somebody part-way down the page keeps their place in it as the strip comes and goes.
   useLayoutEffect(() => {
-    const shell = strip.current?.closest('[data-slot="skater-shell"]');
+    const own = strip.current;
+    const shell = own?.closest('[data-slot="skater-shell"]');
     const page = shell?.querySelector('[data-slot="skater-page"]');
-    const height = strip.current?.offsetHeight ?? 0;
-    if (!page) return;
-    if (page.scrollTop > 0) page.scrollTop += height;
+    if (!own || !page) return;
+    if (page.scrollTop > 0) page.scrollTop += own.offsetHeight;
     return () => {
-      page.scrollTop -= height;
+      // What it takes now: a phone turned on its side since has another height for it.
+      page.scrollTop -= own.offsetHeight;
     };
   }, []);
   return (
