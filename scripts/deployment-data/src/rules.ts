@@ -233,6 +233,12 @@ export const TRANSFORMS = {
     row.cursor = null;
     return 'changed';
   },
+  // What a camera shows stays behind (`lakeCamStates`), so the map may not say it's on.
+  clearCameraOn: (row) => {
+    if (!Object.hasOwn(row, 'onSince')) return 'same';
+    delete row.onSince;
+    return 'changed';
+  },
   // A put-in keeps its body's place when its bay goes with a dropped drawing; and never carries the
   // report a legacy marker came from (a hidden suppression keeps only its coordinate, which is the
   // suppression).

@@ -6,8 +6,9 @@ its owner's site.*
 
 > **Status:** in progress, 2027-01-01. The founder scoped it, answered the questions and approved building
 > all of it the same day. It was a feature plan until then. The founder's rulings are D730 to D737 and D740; the
-> way we keep pictures is the governor's, D738; first guesses at pins are D739, from both. Nothing is built
-> yet. **B10 closes when the website has it.** The phone comes much later, and §9 is the plan for it.
+> way we keep pictures is the governor's, D738; first guesses at pins are D739, from both. **Built so
+> far:** the foundation (§12's B10-1), which shows skaters nothing yet. **B10 closes when the website has it.**
+> The phone comes much later, and §9 is the plan for it.
 >
 > **The mock:** *Gli · Lake cams* in Paper, 28 boards. Its gallery boards are marked *Later*.
 
@@ -199,10 +200,11 @@ to write. A name or shape that has to change, changes here in the same commit.
 
 - `lakeCams.listForBody({ waterBodyId })` → `LakeCamList { cams: LakeCamView[], servedAt }`. Cameras that are
   off come last.
-- `lakeCams.listInViewport({ viewport })` → `LakeCamMark[]`. Group them with core's `groupBySpot`, and draw a
+- `lakeCams.listMarks({})` → `LakeCamMark[]`: every mark there is, in one answer all maps share. Group them with core's `groupBySpot`, and draw a
   wedge with `viewWedgeRing`.
 - `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller.
-- An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt))`.
+- An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
+  where `receivedAt` is the page's own clock when the answer came.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
   vouched for. A `privateHome` camera never has a mark, whoever placed it.
 
@@ -227,9 +229,11 @@ to write. A name or shape that has to change, changes here in the same commit.
   owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
   feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
   out, and a stream we have no words for. The pace is `checkEveryMs`: staff's number, or else no faster than the
-  picture changes or ten minutes, and thirty for a road feed.
+  picture changes or ten minutes. A road feed's is never under thirty, staff's number or not.
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
   data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days.
+  **It also deletes the rows of a camera that's gone,** files first: a refresh of dev replaces its cameras with
+  production's, and leaves dev's own states, checks, troubles and opens behind (ids differ the first time).
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
   `claimSearch(ctx, channelId, why, now)` before its `search.list`, where `why` is `schedule`, `newly_down` or
   `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
@@ -761,17 +765,15 @@ been looked at.
 
 ## §12 — The pull requests
 
-| PR | What a skater gets | Workstreams | Size with tests |
-| --- | --- | --- | --- |
-| **B10-1. Cameras on the lake's page (web)** | YouTube and links on a lake's page, and taking a camera down | §1, §2.1, §2.4, §3.1, §4, §5, §6 | ~5,000 lines, at the limit for one pull request |
-| **B10-2. Still pictures and the map mark (web)** | Lake Morey, the Champlain causeways, USGS and the marinas | §2.2, §2.3, §3.2 | ~3,000 lines |
-| **B10-3. Suggest a camera (web)** | The form, the Inbox item, the answer back | §7 | ~1,200 lines |
-| **B10-4. The map's switch (web)** | Every camera on the whole map, from the layers menu | §8.1 | ~600 lines |
+| PR | What a skater gets | Workstreams |
+| --- | --- | --- |
+| **B10-1. The foundation** | Nothing yet | §1, the launch list and its loader (§11), lakes that keep their cameras through a merge and through July |
+| **B10-2. The checker and staff's functions** | Nothing yet | §2, and the server's half of §4, §5 and §6 |
+| **B10-3. The screens (web)** | Cameras on a lake's page, the open lake's marks, and taking one down | §3, the screens of §4, §5 and §6, and the terms and privacy wording |
+| **B10-4. Suggest a camera (web)** | The form, the Inbox item, the answer back | §7 |
+| **B10-5. The map's switch (web)** | Every camera on the whole map, from the layers menu | §8.1 |
 
-About 10,000 lines, estimated from pull requests of similar shape, before D738 dropped the Worker.
-**B10-1 and B10-2 are one build in two pull requests,** back to back, since together they pass the
-5,000-line limit. None waits on an owner's answer. The governor may cut them differently. The phone
-(§9, another ~2,500 lines) is not among them.
+The launch list is loaded only once B10-3 is out. The phone (§9) is not among them.
 
 ## §13 — Tests owed
 

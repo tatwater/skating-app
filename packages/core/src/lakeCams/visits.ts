@@ -3,7 +3,7 @@
  * what YouTube tells us is gone within its 30 days.
  */
 
-import { type CameraSource, cameraSourceKey } from './address';
+import { type CameraSource, cameraSourceKey, foldCameraText } from './address';
 import {
   DEFAULT_CHECK_EVERY_MS,
   MAX_CHECK_EVERY_MS,
@@ -26,7 +26,8 @@ export interface VisitPace {
 
 /**
  * How often a camera may be visited: staff's number; else no faster than its picture is known to
- * change, and never faster than the default. Held to the bounds.
+ * change, and never faster than the default. Held to the bounds. A road feed's own pace is the floor for
+ * all of its cameras, since a visit for one fetches the whole state.
  */
 export function checkEveryMs(camera: VisitPace): number {
   const road = camera.source.kind === 'still' && camera.source.from === 'vermont_roads';
@@ -34,7 +35,10 @@ export function checkEveryMs(camera: VisitPace): number {
   const given = (ms: number | undefined) =>
     ms !== undefined && Number.isFinite(ms) ? ms : undefined;
   const every = given(camera.checkEveryMs) ?? Math.max(usual, given(camera.expectedEveryMs) ?? 0);
-  return Math.min(MAX_CHECK_EVERY_MS, Math.max(MIN_CHECK_EVERY_MS, every));
+  return Math.min(
+    MAX_CHECK_EVERY_MS,
+    Math.max(road ? ROAD_FEED_EVERY_MS : MIN_CHECK_EVERY_MS, every),
+  );
 }
 
 /**
@@ -50,7 +54,7 @@ export function isChecked(source: CameraSource): boolean {
 /** Cameras with one key are one visit: a road feed answers for its whole network at once. */
 export function sharedVisitKey(source: CameraSource): string | null {
   return source.kind === 'still' && source.from === 'vermont_roads'
-    ? `vermont_roads:${source.netId}`
+    ? `vermont_roads:${foldCameraText(source.netId)}`
     : null;
 }
 

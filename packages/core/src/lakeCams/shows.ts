@@ -23,6 +23,8 @@ export interface CameraRights {
   /** The owner said no: a link, and never a picture or a player, until they say yes. */
   ownerNo?: { how?: OwnerNoSource };
   hidden?: { reason: CameraHiddenReason };
+  /** Its site rules the picture out for machines (`robots.txt`), so we can only ever link to it. */
+  mayNotFetch?: boolean;
   /** A link whose camera staff found dark. We can't check a link's camera ourselves. */
   saidOff?: object;
 }
@@ -63,7 +65,7 @@ export function cameraStanding(camera: CameraRights): CameraStanding {
     camera.ownerNo === undefined &&
     camera.permission !== undefined &&
     camera.permission.basis !== 'link_only';
-  if (allowed && camera.kind !== 'link') return 'play';
+  if (allowed && camera.kind !== 'link' && camera.mayNotFetch !== true) return 'play';
   // With no page to open there is nothing to list, unless it's listed as off.
   return camera.saidOff !== undefined || cameraLink(camera) !== null ? 'link' : 'hidden';
 }

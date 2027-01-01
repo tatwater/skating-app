@@ -1,5 +1,5 @@
 /**
- * Lake cams as a skater reads them (Phase B10): the cameras on a lake, and the marks in a viewport.
+ * Lake cams as a skater reads them (Phase B10): the cameras on a lake, and every mark for the map.
  *
  * Public, like a lake's landmarks: a public webcam is not personal data. Each answer is built through
  * core's rules for what a skater may see (`cameraShows`, `cameraMark`, `shownPlacement`), and names its
@@ -8,7 +8,6 @@
  */
 
 import {
-  bboxIntersects,
   type CameraFacing,
   type CameraKind,
   type CameraMark,
@@ -23,10 +22,10 @@ import {
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
+import { resolveSurvivor } from './lib/bodies';
 import { allCams, camsOfBody, factsOf, rightsOf } from './lib/lakeCams/rows';
 import { mapRowFor } from './lib/mapRows';
 import { signedOut } from './lib/signedIn';
-import { bbox } from './lib/validators';
 
 /** A camera on a lake's page. */
 export interface LakeCamView {
@@ -97,10 +96,16 @@ async function viewOf(
 /** The cameras on one lake by name, those that are off last. */
 export const listForBody = query({
   args: { waterBodyId: v.id('waterBodies') },
-  handler: async (ctx, { waterBodyId }): Promise<LakeCamList> => {
+  handler: async (ctx, { waterBodyId: requested }): Promise<LakeCamList> => {
     const servedAt = Date.now();
     const cams: LakeCamView[] = [];
-    if (await showsCams(ctx, waterBodyId)) {
+    // An old link to a lake merged into another reads the one it's part of now. Only an id the map
+    // doesn't know is worth reading the whole row for.
+    const waterBodyId =
+      (await mapRowFor(ctx, requested)) !== null
+        ? requested
+        : (await resolveSurvivor(ctx, requested))?._id;
+    if (waterBodyId !== undefined && (await showsCams(ctx, waterBodyId))) {
       for (const camera of await camsOfBody(ctx, waterBodyId)) {
         const view = await viewOf(ctx, camera, servedAt);
         if (view !== null) cams.push(view);
@@ -113,21 +118,20 @@ export const listForBody = query({
 });
 
 /**
- * The cameras standing in a viewport, for the map's marks (core's `groupBySpot` puts those on one spot
- * together). Reads every camera's row, which the table's cap bounds, and never what a check found: a
- * map left open re-runs when a camera goes on or off, not with every new picture.
+ * Every camera with a mark, for the map (core's `groupBySpot` puts those on one spot together). It takes
+ * nothing, so every map shares one answer: asked by viewport, each pan would read the whole table. That
+ * table's cap bounds it. It never reads what a check found: a map left open re-runs when a camera goes
+ * on or off, not with every new picture.
  */
-export const listInViewport = query({
-  args: { viewport: bbox },
-  handler: async (ctx, { viewport }): Promise<LakeCamMark[]> => {
+export const listMarks = query({
+  args: {},
+  handler: async (ctx): Promise<LakeCamMark[]> => {
     const shown = new Map<Id<'waterBodies'>, boolean>();
     const marks: LakeCamMark[] = [];
     for (const camera of await allCams(ctx)) {
       const { _id, waterBodyId, name } = camera;
       const { pin, facing } = shownPlacement(camera);
       if (pin === null || waterBodyId === undefined) continue;
-      const at = { minLat: pin.lat, maxLat: pin.lat, minLng: pin.lng, maxLng: pin.lng };
-      if (!bboxIntersects(at, viewport)) continue;
       const mark = cameraMark(rightsOf(camera));
       if (mark === 'hidden') continue;
       if (!shown.has(waterBodyId)) shown.set(waterBodyId, await showsCams(ctx, waterBodyId));
