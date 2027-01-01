@@ -224,6 +224,12 @@ export type ReportClaimsView = {
 
 type ModerationStatus = Doc<'reports'>['moderationStatus'];
 
+/**
+ * Set where the content is down and its words were kept from this viewer (no `content.read`): only then
+ * does an empty text mean there may be one. Absent, an empty text is one nobody wrote.
+ */
+export type WordsHeld = { wordsHeld?: true };
+
 /** A report as 2.1's subject draws it (and a Post's member, and a comment's head). */
 export type ReportSubjectView = {
   reportId: Id<'reports'>;
@@ -235,6 +241,8 @@ export type ReportSubjectView = {
   skateEndTime: number;
   observedFrom: ObservedFrom | null;
   notes: string | null;
+  /** {@link WordsHeld} */
+  wordsHeld?: true;
   claims: ReportClaimsView;
   /**
    * Its photos: every one for a viewer with `content.read`; for anyone else only the visible ones
@@ -383,6 +391,8 @@ export type FlagTargetView =
       exists: true;
       /** The content's text in short; empty for hidden or removed content to a viewer without `content.read`. */
       summary: string;
+      /** {@link WordsHeld} */
+      wordsHeld?: true;
       moderationStatus: ModerationStatus | null;
       /**
        * When its author withdrew it (deleted it, or it was erased): the content is no longer up, whatever

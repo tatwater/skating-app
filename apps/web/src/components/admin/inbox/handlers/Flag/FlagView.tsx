@@ -241,7 +241,7 @@ export function FlagBodyView({
       case 'post':
         subject = (
           <PostSubject
-            down={down !== null}
+            wordsHeld={target.wordsHeld === true}
             post={target.post}
             safety={safety}
             {...(accidentOf !== undefined && { accidentOf })}
@@ -253,7 +253,7 @@ export function FlagBodyView({
         subject = (
           <CommentSubject
             comment={target.comment}
-            down={down !== null}
+            wordsHeld={target.wordsHeld === true}
             {...(timeZone !== undefined && { timeZone })}
           />
         );
@@ -261,7 +261,7 @@ export function FlagBodyView({
       case 'hazard':
         subject = (
           <HazardSubject
-            down={down !== null}
+            wordsHeld={target.wordsHeld === true}
             hazard={target.hazard}
             {...(map !== undefined && { map })}
             {...(timeZone !== undefined && { timeZone })}

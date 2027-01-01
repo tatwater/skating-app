@@ -65,6 +65,7 @@ import type {
   TicketHoldView,
   TicketRelatedFlagView,
   TicketView,
+  WordsHeld,
 } from '../inbox';
 import { planPostRestore } from '../moderation';
 import { photoOf } from './authorView';
@@ -148,10 +149,21 @@ export class InboxReader {
     readonly canReadContent: boolean,
   ) {}
 
+  /** Whether a row's words are kept from this viewer: it is hidden or removed, and they may not read those. */
+  private withholds({ moderationStatus }: { moderationStatus?: string | null }): boolean {
+    return (
+      (moderationStatus === 'hidden' || moderationStatus === 'removed') && !this.canReadContent
+    );
+  }
+
   /** A hidden or removed row's text, only to a viewer who may read it; else `null`. */
   text(doc: { moderationStatus?: string }, value: string | undefined | null): string | null {
-    const down = doc.moderationStatus === 'hidden' || doc.moderationStatus === 'removed';
-    return down && !this.canReadContent ? null : (value ?? null);
+    return this.withholds(doc) ? null : (value ?? null);
+  }
+
+  /** What tells a text that was withheld from one nobody wrote. */
+  held(doc: { moderationStatus?: string | null }): WordsHeld {
+    return this.withholds(doc) ? { wordsHeld: true } : {};
   }
 
   get<T extends TableNames>(kind: RowKind, id: Id<T> | null | undefined): Promise<Doc<T> | null> {
@@ -437,6 +449,7 @@ async function reportSubject(
     skateEndTime: report.skateEndTime,
     observedFrom: report.observedFrom ?? null,
     notes: r.text(report, report.notes),
+    ...r.held(report),
     claims: claimsOf(report),
     ...(await reportPhotoCount(r, report)),
     moderationStatus: report.moderationStatus,
@@ -735,6 +748,7 @@ async function flagTargetView(
     targetId,
     exists: true as const,
     summary: label.summary,
+    ...r.held(label),
     moderationStatus: label.moderationStatus,
     withdrawnAt: label.withdrawnAt,
     withdrawal: label.withdrawal,

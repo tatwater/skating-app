@@ -540,10 +540,19 @@ describe('a hidden or removed text, kept from a viewer without content.read', ()
         return {
           summary: row.kind === 'flag' ? row.target.summary : null,
           notes: target?.exists && target.targetType === 'report' ? target.report.notes : 'n/a',
+          held:
+            target?.exists && target.targetType === 'report'
+              ? [target.wordsHeld === true, target.report.wordsHeld === true]
+              : 'n/a',
         };
       });
-    expect(await read(false)).toEqual({ summary: '', notes: null });
-    expect(await read(true)).toEqual({ summary: 'Something unkind', notes: 'Something unkind' });
+    // Only the first is told that words were kept back: an empty text is otherwise one nobody wrote.
+    expect(await read(false)).toEqual({ summary: '', notes: null, held: [true, true] });
+    expect(await read(true)).toEqual({
+      summary: 'Something unkind',
+      notes: 'Something unkind',
+      held: [false, false],
+    });
   });
 });
 

@@ -157,7 +157,7 @@ export function ReportCore({
       )}
       {report.notes !== null && report.notes.trim() !== '' ? (
         <SubjectText>{report.notes}</SubjectText>
-      ) : isDownStatus(report.moderationStatus) ? (
+      ) : report.wordsHeld ? (
         <WordsHidden />
       ) : (
         <SubjectText className="text-fg3">{W.noNotes}</SubjectText>
@@ -173,7 +173,7 @@ export function ReportCore({
 export function PostSubject({
   post,
   safety,
-  down = false,
+  wordsHeld = false,
   accidentOf,
   timeZone,
 }: {
@@ -181,8 +181,8 @@ export function PostSubject({
   /** *What happened*, for each of its reports (D503). */
   accidentOf?: (reportId: string) => ReactNode;
   safety: boolean;
-  /** Hidden or removed: words the server held back say so. */
-  down?: boolean;
+  /** The server held its words back, and says so; else an empty text is one nobody wrote. */
+  wordsHeld?: boolean;
   timeZone?: string;
 }) {
   return (
@@ -191,7 +191,7 @@ export function PostSubject({
       {post.body !== null && post.body.trim() !== '' ? (
         <SubjectText>{post.body}</SubjectText>
       ) : (
-        down && post.title === null && <WordsHidden />
+        wordsHeld && <WordsHidden />
       )}
       <SubHead>{W.postReports(post.reports.length)}</SubHead>
       <ol className="m-0 flex list-none flex-col gap-(--space-4) p-0">
@@ -215,12 +215,12 @@ export function PostSubject({
 /** **A comment** (derived from 2.1): its thread's head above it, as far as the view gives it. */
 export function CommentSubject({
   comment,
-  down = false,
+  wordsHeld = false,
   timeZone,
 }: {
   comment: CommentSubjectData;
-  /** Hidden or removed: words the server held back say so. */
-  down?: boolean;
+  /** The server held its words back, and says so; else an empty text is one nobody wrote. */
+  wordsHeld?: boolean;
   timeZone?: string;
 }) {
   const head = comment.on.head;
@@ -248,7 +248,7 @@ export function CommentSubject({
           {comment.body}
         </SubjectText>
       ) : (
-        down && <WordsHidden />
+        wordsHeld && <WordsHidden />
       )}
     </SubjectRow>
   );
@@ -259,13 +259,13 @@ export function CommentSubject({
 /** **A hazard** (derived from 2.1): its kind, its words, its footprint on the map, its votes. */
 export function HazardSubject({
   hazard,
-  down = false,
+  wordsHeld = false,
   map,
   timeZone,
 }: {
   hazard: HazardSubjectData;
-  /** Hidden or removed: words the server held back say so. */
-  down?: boolean;
+  /** The server held its words back, and says so; else an empty text is one nobody wrote. */
+  wordsHeld?: boolean;
   map?: ReactNode;
   timeZone?: string;
 }) {
@@ -278,7 +278,7 @@ export function HazardSubject({
       {hazard.note !== null && hazard.note.trim() !== '' ? (
         <SubjectText>{hazard.note}</SubjectText>
       ) : (
-        down && <WordsHidden />
+        wordsHeld && <WordsHidden />
       )}
       <HazardVotes hazard={hazard} />
       {hazard.point === null && (
@@ -457,8 +457,6 @@ export function BodySubject({
 }
 
 // ── The states a target can be in ──────────────────────────────────────────────────────────
-
-const isDownStatus = (s: string | null) => s === 'hidden' || s === 'removed';
 
 /**
  * Hidden or removed words the server didn't send: only staff who can read hidden content get them

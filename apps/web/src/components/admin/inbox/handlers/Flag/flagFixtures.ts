@@ -788,12 +788,25 @@ export const UNREADABLE_ITEM: FlagItem = {
     ...(COMMENT_ITEM.target as Extract<FlagItem['target'], { exists: true }>),
     moderationStatus: 'hidden',
     summary: '',
+    wordsHeld: true,
     comment: {
       ...(COMMENT_ITEM.target.exists && COMMENT_ITEM.target.targetType === 'comment'
         ? COMMENT_ITEM.target.comment
         : (undefined as never)),
       body: '',
     },
+  } as FlagItem['target'],
+};
+
+/** A hidden report with no notes, to staff who read hidden ones in full: nothing was held back. */
+export const DOWN_NO_NOTES_ITEM: FlagItem = {
+  ...SAFETY_ITEM,
+  itemId: id<'inboxItems'>('i_down_no_notes'),
+  can: { dismiss: null, restore: null },
+  target: {
+    ...(SAFETY_ITEM.target as Extract<FlagItem['target'], { exists: true }>),
+    moderationStatus: 'hidden',
+    report: { ...ROB_REPORT, notes: null, moderationStatus: 'hidden' },
   } as FlagItem['target'],
 };
 

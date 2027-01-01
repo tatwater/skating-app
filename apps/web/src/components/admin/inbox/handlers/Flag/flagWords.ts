@@ -94,8 +94,8 @@ export const FLAG_WORDS = {
   gone: 'This content is gone',
   goneSub: 'Its author deleted it, or it was erased. The flags on it are still open.',
   down: {
-    hidden: 'Hidden before this flag was read',
-    removed: 'Removed before this flag was read',
+    hidden: 'Hidden: skaters don’t see it',
+    removed: 'Removed: skaters don’t see it',
   },
   downSub: 'Restoring it brings it back and dismisses the flags here.',
   hazardVotesTitle: 'Votes, as skaters cast them',

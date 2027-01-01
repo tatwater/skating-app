@@ -14,6 +14,7 @@ import {
   COMMENT_ITEM,
   DECIDED_ITEM,
   DOWN_ITEM,
+  DOWN_NO_NOTES_ITEM,
   DOWN_REFUSED_ITEM,
   ERASED_COMMENT_ITEM,
   GONE_ITEM,
@@ -600,7 +601,7 @@ export const AlreadyDown: Story = {
   args: { item: DOWN_ITEM },
   play: async ({ canvasElement, args }) => {
     await expect(slot(canvasElement, 'subject-down')).toHaveTextContent(
-      'Hidden before this flag was read',
+      'Hidden: skaters don’t see it',
     );
     await expect(barButtons(canvasElement)).toEqual(['Dismiss', 'Restore']);
     pane(canvasElement).focus();
@@ -617,6 +618,15 @@ export const DownAndRefused: Story = {
     await expect(bar(canvasElement)).toBeNull();
     await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent('You filed this');
     await expect(slot(canvasElement, 'subject-down')).not.toHaveTextContent('Restoring it');
+  },
+};
+
+/** A hidden report nobody wrote notes on: that, and not that they are kept from the viewer. */
+export const DownWithNoNotes: Story = {
+  args: { ...SAFETY_ARGS, item: DOWN_NO_NOTES_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText('No notes on this report')).toBeVisible();
+    await expect(canvasElement.querySelector('[data-slot="words-hidden"]')).toBeNull();
   },
 };
 
