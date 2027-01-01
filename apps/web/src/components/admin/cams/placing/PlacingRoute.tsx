@@ -15,17 +15,31 @@ import { taskLinkTarget, useLibraryCounts } from '../../corpus/CorpusTaskRoute';
 import { embedOutline } from '../../corpus/map/headMapScene';
 import { useCorpusSidebar } from '../../corpus/useCorpusSidebar';
 import { InspectorProvider } from '../../inspector/inspectorContext';
-import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
+import {
+  isFailed,
+  type Loadable,
+  loaded,
+  type ReadSpec,
+  read,
+  useConsoleReadSet,
+} from '../../reads/consoleReads';
 import { ReadNote } from '../../reads/ReadNote';
 import { said } from '../../said';
 import { useMinuteNow } from '../../shell/presence';
 import { useUndo } from '../../shell/undo';
-import type { StaffCam } from '../camTypes';
-import { useCheckNow } from '../checkNow';
+import type { StaffCam, StaffCamRow } from '../camTypes';
+import { useCheckAll, useCheckNow } from '../checkNow';
 import { CamPlaceMap } from './CamPlaceMap';
 import { PlacingPage, PlacingView, type PlacingViewProps } from './PlacingView';
 import type { LakeOutline } from './placeFrame';
-import { nextWaiting, type PlacementWrite, placementOf, previousOf, withNew } from './placing';
+import {
+  comingAfter,
+  nextWaiting,
+  type PlacementWrite,
+  placementOf,
+  previousOf,
+  withNew,
+} from './placing';
 import { CAMERA_PLACES_LANE, type PlacingQuery, placingSearchFor } from './placingSearch';
 
 /**
@@ -86,16 +100,13 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
   const next = item === null ? null : nextWaiting(grown, item, waiting);
   const back = item === null ? null : previousOf(grown, item);
 
-  // ── The camera and its lake, and the next one's, so it's there when it's asked for ──
+  // ── The camera and its lake, and the next few's, so each is there when it's asked for ──
   const cam = useCam(mayRead ? item : null);
-  const nextRow = rows?.find((c) => c._id === next);
-  useConsoleReadSet({
-    cam: nextRow === undefined ? null : read(api.lakeCamsStaff.get, { cameraId: nextRow._id }),
-    lake: nextRow?.waterBodyId
-      ? read(api.waterBodies.get, { waterBodyId: nextRow.waterBodyId })
-      : null,
-  });
+  const coming = useMemo(() => comingAfter(grown, item, waiting, AHEAD), [grown, item, waiting]);
+  useLoadAhead(coming.flatMap((id) => rows?.find((c) => c._id === id) ?? []));
 
+  const unseen = useMemo(() => (rows ?? []).filter((c) => c.unseen).map((c) => c._id), [rows]);
+  const { asking, checkAll } = useCheckAll();
   const save = useSavePlacement();
   const { resolvedTheme } = useTheme();
   const linkFor = useMemo(() => (path: string) => <Link {...taskLinkTarget(path, here)} />, [here]);
@@ -132,6 +143,11 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
             pane={pane}
             linkFor={linkFor}
             may={can('body.cameras')}
+            checkAll={
+              unseen.length === 0 || from !== null || !can('body.cameras')
+                ? undefined
+                : { count: unseen.length, asking, press: () => void checkAll(unseen) }
+            }
             onSave={async (write) => {
               saved.current = shown._id;
               const landed = await save(shown, write);
@@ -162,6 +178,28 @@ function Said({ children }: { children: string }) {
   return (
     <p className="m-0 px-gutter pt-(--space-14) text-body leading-snug text-fg1">{children}</p>
   );
+}
+
+/** How many cameras are read before they're asked for. */
+const AHEAD = 3;
+
+/** Reads the cameras coming up, their lakes and their pictures. It never has one checked. */
+function useLoadAhead(rows: readonly StaffCamRow[]): void {
+  const specs: Record<string, ReadSpec | null> = {};
+  rows.forEach(({ _id, waterBodyId }, i) => {
+    specs[`cam${i}`] = read(api.lakeCamsStaff.get, { cameraId: _id });
+    specs[`lake${i}`] = waterBodyId === null ? null : read(api.waterBodies.get, { waterBodyId });
+  });
+  const { reads } = useConsoleReadSet(specs);
+  const urls = rows
+    .flatMap((_, i) => {
+      const cam = loaded(reads[`cam${i}`] as Loadable<StaffCam | null>);
+      return cam?.shows.as === 'picture' ? cam.shows.url : (cam?.storedPicture?.url ?? []);
+    })
+    .join('\n');
+  useEffect(() => {
+    for (const url of urls.split('\n').filter(Boolean)) new Image().src = url;
+  }, [urls]);
 }
 
 type LakeAnswer = FunctionReturnType<typeof api.waterBodies.get>;

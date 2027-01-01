@@ -11,7 +11,13 @@ vi.mock('convex/react', () => ({ useMutation: () => async () => null }));
 
 /** What staff see of a camera: its picture or video, or why there's neither, and where else to look. */
 const draw = (cam: StaffCam, now = CAM_NOW) =>
-  render(<CamPicture cam={cam} now={now} check={{ checking: false, checkNow: () => {} }} />);
+  render(
+    <CamPicture
+      cam={cam}
+      now={now}
+      check={{ checking: false, startsAt: null, checkNow: () => {} }}
+    />,
+  );
 const OFF = { as: 'off', lastSeenAt: null } as const;
 
 describe('what it shows', () => {
@@ -22,8 +28,14 @@ describe('what it shows', () => {
   });
 
   it('takes an old picture down on a page left open', () => {
-    draw(staffCam(), CAM_NOW + 4 * 86_400_000);
+    draw(staffCam({}, { storedPicture: null }), CAM_NOW + 4 * 86_400_000);
     expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('keeps one too old for skaters up for staff, and says so', () => {
+    draw(staffCam(), CAM_NOW + 4 * 86_400_000);
+    expect(screen.getByRole('img')).toBeInTheDocument();
+    expect(screen.getByText('Too old for skaters. Last seen 4 days ago')).toBeInTheDocument();
   });
 
   it('plays a live video quietly, without cookies', () => {
@@ -58,7 +70,7 @@ describe('what it shows', () => {
       'Taken down, so we don’t show its picture',
     ],
   ])('says why there’s no picture (%#)', (camera, rest, words) => {
-    draw(staffCam(camera, { shows: OFF, ...rest }));
+    draw(staffCam(camera, { shows: OFF, storedPicture: null, ...rest }));
     expect(screen.getByText(words)).toBeInTheDocument();
   });
 
@@ -66,7 +78,7 @@ describe('what it shows', () => {
     draw(
       staffCam(
         { source: { kind: 'link' }, noLink: 'Their page asks nobody to link to it.' },
-        { shows: OFF, canCheck: false },
+        { shows: OFF, canCheck: false, storedPicture: null },
       ),
     );
     expect(screen.queryByRole('button', { name: /Check now/ })).toBeNull();

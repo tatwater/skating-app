@@ -37,6 +37,14 @@ export function staffCam(
     openFlags: 0,
     notCheckedYet: true,
     needsALook: false,
+    stands: {
+      point: { lat: 43.6241, lng: -72.1358 },
+      bearingDeg: 250,
+      widthDeg: 70,
+    },
+    unseen: false,
+    storedPicture: { url: CAM_VIEW, ageKnown: true },
+    checking: false,
     camera: {
       _creationTime: 0,
       waterBodyId: LAKE_ID,

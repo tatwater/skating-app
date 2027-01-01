@@ -232,6 +232,7 @@ import type * as lib_inboxRules from "../lib/inboxRules.js";
 import type * as lib_inboxViews from "../lib/inboxViews.js";
 import type * as lib_lakeCams_fields from "../lib/lakeCams/fields.js";
 import type * as lib_lakeCams_files from "../lib/lakeCams/files.js";
+import type * as lib_lakeCams_gone from "../lib/lakeCams/gone.js";
 import type * as lib_lakeCams_looks from "../lib/lakeCams/looks.js";
 import type * as lib_lakeCams_pictures from "../lib/lakeCams/pictures.js";
 import type * as lib_lakeCams_request from "../lib/lakeCams/request.js";
@@ -675,6 +676,7 @@ declare const fullApi: ApiFromModules<{
   "lib/inboxViews": typeof lib_inboxViews;
   "lib/lakeCams/fields": typeof lib_lakeCams_fields;
   "lib/lakeCams/files": typeof lib_lakeCams_files;
+  "lib/lakeCams/gone": typeof lib_lakeCams_gone;
   "lib/lakeCams/looks": typeof lib_lakeCams_looks;
   "lib/lakeCams/pictures": typeof lib_lakeCams_pictures;
   "lib/lakeCams/request": typeof lib_lakeCams_request;

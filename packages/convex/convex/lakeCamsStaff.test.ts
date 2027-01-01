@@ -1141,7 +1141,11 @@ describe('the lists', () => {
       shows: { as: 'picture', age: 'fresh' },
       notCheckedYet: true,
       needsALook: false,
+      stands: { point: PIN, bearingDeg: null, widthDeg: null },
     });
+    // Only *Dark* may be checked and has given us nothing: *Page* is never checked, *Nowhere* is hidden.
+    expect(names({ cams: list.cams.filter((c) => c.unseen) })).toEqual(['Dark']);
+    expect(list.cams[3]).toMatchObject({ name: 'Live', stands: null });
     expect(list.cams[1]).toMatchObject({ waterBodyId: null, waterBodyName: null });
     expect(names(await all(as, 'needs_a_look'))).toEqual(['Dark']);
     expect(names(await all(as, 'staff_only'))).toEqual(['Nowhere']);

@@ -30,6 +30,7 @@ const FIELDS = ['Input', 'ChipInput', 'AlertDialogReason', 'Textarea', 'textarea
 
 /** Components that take the cap as a prop and give it to their field; each use is held instead. */
 const PASS_THROUGH: Record<string, string> = {
+  CamText: 'components/admin/body/tabs/cams/CamText.tsx',
   ReasonAsk: 'components/admin/body/tabs/access/ReasonAsk.tsx',
   // The ticket's reply and note field (B01-5f): each mode hands it its cap (`max`).
   ReplyDock: 'components/kit/reply-dock.tsx',
@@ -47,6 +48,10 @@ const CAPS_IN: Record<string, RegExp> = { ReplyDock: /\bmax:\s*(\w+)/g };
  * `aria-label`, or `#n` for the file's nth field).
  */
 const NO_CAPPED_WRITE: Record<string, string> = {
+  'components/admin/body/tabs/cams/CamCard.tsx :: #2':
+    'the day an owner said yes: a date field, sent as a time',
+  'components/admin/body/tabs/cams/CamForm.tsx :: #12':
+    'the day somebody looked at the terms: a date field, sent as a time',
   'components/admin/inbox/handlers/Ticket/TicketView.tsx :: #1 (MAX_SIGNOFF_LENGTH)':
     'a reply’s sign-off is no write of its own: it rides under the reply, whose field is the shared cap less the sign-off’s share',
   'components/admin/body/tabs/water/WaterView.tsx :: A survey the next build should load':
@@ -122,11 +127,15 @@ function coreImports(text: string): Set<string> {
   return names;
 }
 
-/** The caps a field may take: every `export const MAX_…` in textCaps, and the audit cap. */
+/** The caps a field may take: every `export const MAX_…` in textCaps, a camera's, and the audit cap. */
 function shared(): Set<string> {
-  const text = readFileSync(join(CORE, 'textCaps.ts'), 'utf8');
+  const text = ['textCaps.ts', 'lakeCams/settings.ts']
+    .map((f) => readFileSync(join(CORE, f), 'utf8'))
+    .join('\n');
   const caps = new Set(
-    [...text.matchAll(/export const (MAX_\w+)\s*=/g)].map((m) => m[1] as string),
+    [...text.matchAll(/export const (MAX_\w+)\s*=/g)]
+      .map((m) => m[1] as string)
+      .filter((name) => !/^MAX_LAKE_CAMS/.test(name)),
   );
   caps.add('AUDIT_REASON_MAX');
   return caps;

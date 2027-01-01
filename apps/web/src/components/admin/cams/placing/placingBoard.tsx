@@ -56,7 +56,8 @@ export function PlacingBoard({
           cam={cam}
           lake={MASCOMA_POLYGON}
           now={CAM_NOW}
-          check={{ checking: false, checkNow: () => {} }}
+          check={{ checking: false, startsAt: null, checkNow: () => {} }}
+          checkAll={queue ? { count: 22, asking: false, press: () => {} } : undefined}
           left={queue ? cams.length - at : null}
           pane={pane}
           // biome-ignore lint/a11y/useAnchorContent: the link chip renders its label into it

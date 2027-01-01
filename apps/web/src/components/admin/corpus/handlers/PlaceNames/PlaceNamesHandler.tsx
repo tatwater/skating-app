@@ -1,7 +1,8 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { searchQueryArg } from '@skating/core';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useResting } from '@/lib/useResting';
 import { LinkChip } from '../../../inbox/blocks/LinkChip';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import { isFailed, type Loadable, read, useConsoleReadSet } from '../../../reads/consoleReads';
@@ -29,16 +30,6 @@ const MAX_OUTLINES = 10;
 
 type GetAnswer = { available: false } | { available: true; body: { polygon?: unknown } } | null;
 type Hit = { waterBodyId: string; name: string; states: string[] };
-
-/** `value`, once it has rested `ms` unchanged. */
-function useResting(value: string, ms: number): string {
-  const [rested, setRested] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setRested(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return rested;
-}
 
 /** A card's outline from its read: loading, failed, or the shore (`null`: gone or none on file). */
 export function outlineFrom(

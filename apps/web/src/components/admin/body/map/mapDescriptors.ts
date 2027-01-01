@@ -2,7 +2,7 @@ import type { LandmarkKind } from '@skating/core';
 
 /**
  * **What a Body console tab may ask the map to draw** — the one contract between the frame and the
- * nine tabs. A tab never touches the map: it exports a pure function from its own data to a
+ * ten tabs. A tab never touches the map: it exports a pure function from its own data to a
  * {@link BodyMapScene}, and the frame draws the scene (its outlines and lines as map layers, its
  * points and labels as marks over the map). A tab that wants something this file can't say asks for
  * a new member here; it never reaches for MapLibre.

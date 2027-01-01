@@ -18,6 +18,7 @@ import {
   hasUncheckedPlacement,
   isBeingChecked,
   isChecked,
+  type LatLng,
   MAX_LAKE_CAMS,
   needsALook,
   OWNER_NO_SOURCES,
@@ -229,6 +230,10 @@ export interface StaffCamRow {
   /** A guess at its place is still to check. */
   notCheckedYet: boolean;
   needsALook: boolean;
+  /** Its place as the row has it, a guess or not; `null` with no pin. */
+  stands: { point: LatLng; bearingDeg: number | null; widthDeg: number | null } | null;
+  /** We may check it, and hold no picture or stream of it yet. */
+  unseen: boolean;
 }
 
 export interface StaffCamList {
@@ -307,7 +312,7 @@ async function staffRows(
   };
   return Promise.all(
     cameras.map(async (camera) => {
-      const { _id, waterBodyId, name, source } = camera;
+      const { _id, waterBodyId, name, source, pin, direction, width } = camera;
       const state = await stateOf(ctx, _id);
       const shown = cameraStanding(rightsOf(camera)) === 'play';
       const troubles = await openTroublesOf(ctx, _id);
@@ -330,6 +335,16 @@ async function staffRows(
         openFlags,
         notCheckedYet: hasUncheckedPlacement(camera),
         needsALook: needsALook({ openFlags, pace, unchecked, troubles }, now),
+        stands:
+          pin === undefined
+            ? null
+            : {
+                point: pin.point,
+                bearingDeg: direction?.bearingDeg ?? null,
+                widthDeg: width?.widthDeg ?? null,
+              },
+        unseen:
+          mayVisit(camera) && state?.pictureFileId === undefined && state?.video === undefined,
       };
     }),
   );

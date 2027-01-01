@@ -283,30 +283,66 @@ describe('the placing queue', () => {
 });
 
 describe('Check now', () => {
-  const check = () => screen.getByRole('button', { name: /Check now/ });
+  const check = () => screen.getByRole('button', { name: /^Check now/ });
+  const UNSEEN = {
+    shows: { as: 'off', lastSeenAt: null },
+    visitedAt: null,
+    storedPicture: null,
+    unseen: true,
+  } as const;
 
-  it('waits for the picture to come in', async () => {
-    cams.set(A._id, { ...A, shows: { as: 'off', lastSeenAt: null }, visitedAt: null });
-    h.writeAnswers[CHECK] = () => ({ started: true });
+  it('says a look is in line, then under way, then shows what it found, its age known or not', async () => {
+    cams.set(A._id, { ...A, ...UNSEEN });
+    h.writeAnswers[CHECK] = () => ({
+      started: true,
+      startsAt: Date.now() + 20_000,
+      cameraIds: [A._id],
+    });
     open();
     await title('Camera 1');
     expect(screen.getByText('Nobody has checked it yet')).toBeInTheDocument();
     fireEvent.click(check());
     expect(check()).toHaveAttribute('aria-busy', 'true');
     await waitFor(() => expect(writesTo(CHECK)[0]?.args).toEqual({ cameraId: A._id }));
-    cams.set(A._id, A);
+    const servedAt = Date.now();
+    const looking = { ...A, ...UNSEEN, checking: true, servedAt };
+    cams.set(A._id, { ...looking, visitedAt: servedAt + 20_000 });
+    act(() => page.refresh());
+    expect(await screen.findByText(/^In line, and starts at /)).toBeInTheDocument();
+    expect(check()).toHaveAttribute('aria-busy', 'true');
+    cams.set(A._id, { ...looking, visitedAt: servedAt });
+    act(() => page.refresh());
+    expect(await screen.findByText('Looking now')).toBeInTheDocument();
+    cams.set(A._id, {
+      ...A,
+      shows: UNSEEN.shows,
+      storedPicture: { url: 'data:image/png;base64,AA', ageKnown: false },
+    });
     act(() => page.refresh());
     expect(await screen.findByRole('img', { name: 'What Camera 1 shows' })).toBeInTheDocument();
+    expect(screen.getByText('Age not known yet, so skaters don’t see it')).toBeInTheDocument();
     expect(check()).not.toHaveAttribute('aria-busy');
   });
 
-  it('says when it can look again, if it’s too soon', async () => {
-    h.writeAnswers[CHECK] = () => ({ started: false, nextAt: null });
+  it('gives the button back when a look was cut off', async () => {
+    cams.set(A._id, { ...A, checking: true, visitedAt: Date.now() - 3 * 60_000 });
+    open();
+    await title('Camera 1');
+    await waitFor(() => expect(check()).not.toHaveAttribute('aria-busy'));
+  });
+
+  it.each([
+    [
+      { started: false, why: 'checked_lately', nextAt: Date.now() + 300_000 },
+      'Checked a moment ago · Camera 1',
+    ],
+    [{ started: false, why: 'never_checked', nextAt: null }, 'We don’t check this one · Camera 1'],
+  ])('says why it didn’t look (%#)', async (answer, words) => {
+    h.writeAnswers[CHECK] = () => answer;
     open();
     await title('Camera 1');
     fireEvent.click(check());
-    expect(await screen.findByText('Checked a moment ago · Camera 1')).toBeInTheDocument();
-    expect(screen.getByText('Try again in a few minutes.')).toBeInTheDocument();
+    expect(await screen.findAllByText(words)).not.toHaveLength(0);
     expect(check()).not.toHaveAttribute('aria-busy');
   });
 
@@ -321,4 +357,78 @@ describe('Check now', () => {
     expect(screen.getAllByText('We can’t check this one.')).not.toHaveLength(0);
     expect(check()).not.toHaveAttribute('aria-busy');
   });
+
+  describe('every camera with no picture, in one press', () => {
+    const all = () => screen.getByRole('button', { name: /^Check the/ });
+    const some = (n: number) => {
+      waiting = [A, B, C].map((c, i) => (i < n ? { ...c, ...UNSEEN } : c));
+    };
+
+    it('asks each once, skipping any another’s look answers for, and never by itself', async () => {
+      some(3);
+      h.writeAnswers[CHECK] = ({ cameraId }) => ({
+        started: true,
+        startsAt: Date.now() + 30_000,
+        cameraIds: cameraId === A._id ? [A._id, B._id] : [cameraId],
+      });
+      open();
+      await title('Camera 1');
+      expect(writesTo(CHECK)).toHaveLength(0);
+      expect(all()).toHaveTextContent('Check the 3 with no picture');
+      fireEvent.click(all());
+      expect(await screen.findAllByText('Checking 3 cameras')).not.toHaveLength(0);
+      expect(writesTo(CHECK).map((w) => w.args.cameraId)).toEqual([A._id, C._id]);
+      expect(screen.getAllByText(/so the last starts at/)).not.toHaveLength(0);
+    });
+
+    it('says the same refusal once, and checks the rest', async () => {
+      some(3);
+      h.writeAnswers[CHECK] = ({ cameraId }) => {
+        if (cameraId !== C._id) throw new ConvexError('There is no YouTube key yet.');
+        return { started: true, startsAt: 0, cameraIds: [cameraId] };
+      };
+      open();
+      await title('Camera 1');
+      fireEvent.click(all());
+      expect(await screen.findAllByText('Checking 1 camera')).not.toHaveLength(0);
+      const once = screen.getAllByText('There is no YouTube key yet.');
+      expect(new Set(once.map((e) => e.closest('[data-slot^=toast]'))).size).toBeLessThanOrEqual(2);
+      expect(writesTo(CHECK)).toHaveLength(3);
+    });
+
+    it.each([
+      [{ started: false, why: 'checking', nextAt: 1 }, 'Already checking 1 camera'],
+      [{ started: false, why: 'checked_lately', nextAt: Date.now() }, 'Checked a moment ago'],
+    ])('says when there was nothing to start (%#)', async (answer, words) => {
+      some(1);
+      h.writeAnswers[CHECK] = () => answer;
+      open();
+      await title('Camera 1');
+      expect(all()).toHaveTextContent('Check the one with no picture');
+      fireEvent.click(all());
+      expect(await screen.findAllByText(words)).not.toHaveLength(0);
+    });
+  });
+});
+
+it('loads the next few cameras’ pictures before they’re asked for', async () => {
+  const loads: string[] = [];
+  vi.stubGlobal(
+    'Image',
+    class {
+      set src(url: string) {
+        loads.push(url);
+      }
+    },
+  );
+  const shot = (url: string, ageKnown: boolean) => ({
+    shows: { as: 'off', lastSeenAt: null } as const,
+    storedPicture: { url, ageKnown },
+  });
+  cams.set(B._id, { ...B, ...shot('b.jpg', false) });
+  cams.set(C._id, { ...C, ...shot('c.jpg', true) });
+  open();
+  await title('Camera 1');
+  expect(loads).toEqual(expect.arrayContaining(['b.jpg', 'c.jpg']));
+  vi.unstubAllGlobals();
 });
