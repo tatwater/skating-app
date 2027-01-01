@@ -19,7 +19,7 @@ import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { thicknessTypedUnit } from './thicknessShown';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
 import { aboutLength, formatHeight, type Units } from './units';
-import { describeWhere } from './where';
+import { describeChipPlace } from './where';
 
 /** A field on the content block, as a moderator reads it. */
 export interface RevisionChange {
@@ -144,7 +144,7 @@ const FREE_TEXT = new Set(['title', 'body', 'notes', 'description']);
 
 function isLocated(
   value: unknown,
-): value is { type: string; where?: Parameters<typeof describeWhere>[0] } {
+): value is { type: string; where?: Parameters<typeof describeChipPlace>[0] } {
   return typeof value === 'object' && value !== null && 'type' in value;
 }
 
@@ -188,7 +188,7 @@ export function describeRevisionValue(
       .map((chip) => {
         if (typeof chip === 'string') return chip.replace(/_/g, ' ');
         if (!isLocated(chip)) return String(chip);
-        const where = chip.where ? describeWhere(chip.where, opts.bayNames ?? {}) : '';
+        const where = chip.where ? describeChipPlace(chip.where, opts.bayNames ?? {}) : '';
         return where ? `${chip.type.replace(/_/g, ' ')} (${where})` : chip.type.replace(/_/g, ' ');
       })
       .join(', ');

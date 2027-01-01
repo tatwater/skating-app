@@ -22,6 +22,9 @@ import { type WhereLake, waterUnmarked } from './wherePick';
 export interface WhereCardModel {
   /** `field:key`, stable across renders. */
   id: string;
+  /** Which of the sheet's chips it's about. */
+  field: LocatedFieldKey;
+  key: string;
   label: string;
   /** The card's question when "Where is the {label}?" does not read (a sighting is a state). */
   question?: string;
@@ -55,6 +58,8 @@ export function whereCardsFor(
     const hazardType = marksWater ? SIGHTING_HAZARD_TYPE[type as Sighting] : undefined;
     return {
       id: `${field}:${chip.key}`,
+      field,
+      key: chip.key,
       label: n === 1 ? words.label(type) : `${words.label(type)} (${n})`,
       ...(question !== undefined ? { question } : {}),
       where,

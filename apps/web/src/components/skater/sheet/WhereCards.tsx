@@ -1,4 +1,4 @@
-import { landmarkLetGo, type Where } from '@skating/core';
+import { type LetGo, landmarkLetGo, type Where } from '@skating/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
@@ -55,7 +55,7 @@ export function WhereCards({
   const { setMode, disarm, instrument } = useConsoleMode();
   const [placing, setPlacing] = useState(false);
   /** The landmark this card's spot has just been marked too far from, for as long as that's the spot. */
-  const [letGo, setLetGo] = useState<{ card: string; name: string } | null>(null);
+  const [lost, setLost] = useState<{ card: string; letGo: LetGo } | null>(null);
   const active = useMemo(
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
@@ -74,12 +74,11 @@ export function WhereCards({
   const activeLabel = active?.label;
   const activeQuestion = active?.question;
   const activeMarks = active?.marksWater === true;
+  const letGo = lost !== null && lost.card === active?.id ? lost.letGo : null;
   const change = (next: Where | undefined) => {
     if (active === null) return;
-    const name = landmarkLetGo(active.where, next);
-    if (name !== null) setLetGo({ card: active.id, name });
-    // Said until the place is another one: a size or a name for the spot leaves it there.
-    else if (next?.point?.coord !== active.where?.point?.coord) setLetGo(null);
+    const gone = landmarkLetGo(active.where, next, letGo);
+    setLost(gone && { card: active.id, letGo: gone });
     active.onChange(next);
   };
   const handlers = useRef({ onChange: change, onClose });
@@ -97,6 +96,7 @@ export function WhereCards({
       ...(activeQuestion !== undefined ? { question: activeQuestion } : {}),
       where: activeWhere,
       ...(activeMarks ? { marksWater: true } : {}),
+      ...(letGo !== null ? { letGo } : {}),
       onChange: (next) => {
         handlers.current.onChange(next);
         setPlacing(false);
@@ -111,6 +111,7 @@ export function WhereCards({
     activeLabel,
     activeQuestion,
     activeMarks,
+    letGo,
     instrument,
     setMode,
     disarm,
@@ -128,6 +129,7 @@ export function WhereCards({
       ...(active.question !== undefined ? { question: active.question } : {}),
       where: active.where,
       ...(activeMarks ? { marksWater: true } : {}),
+      ...(letGo !== null ? { letGo } : {}),
       onChange: (next) => handlers.current.onChange(next),
     });
   const next = () => {
@@ -201,7 +203,7 @@ export function WhereCards({
         body={body}
         onChange={change}
         marksWater={activeMarks}
-        letGo={letGo?.card === active.id ? letGo.name : null}
+        letGo={letGo?.name ?? null}
         {...(instrument ? { placing, onPlacing: setPlacing } : { onOpenMap: openMap })}
       />
       {instrument && placing ? <SheetHint>Click the water where you mean.</SheetHint> : null}

@@ -301,6 +301,23 @@ describe('will it be on the map?', () => {
     expect(screen.getByRole('button', { name: 'All placed. Change one' })).toBeInTheDocument();
   });
 
+  it('a click too far off is told so, and the next one nearer in is by the landmark again', () => {
+    renderPanel([onTheIce, open(burlington)], { body: LONG_LAKE });
+    fireEvent.click(screen.getByRole('button', { name: '1 of 1 to answer' }));
+    const click = (lat: number, lng: number) =>
+      act(() => {
+        if (mode?.kind !== 'where') throw new Error('no question');
+        mode.onChange(markSpot(mode.where, { lat, lng }, LONG_LAKE, mode.letGo));
+      });
+    click(44.3, -73.33);
+    expect(screen.getByText(/too far from Burlington/)).toBeInTheDocument();
+    click(44.4759, -73.235);
+    expect(screen.queryByText(/too far from Burlington/)).toBeNull();
+    // Called something else on purpose, it was never too far.
+    fireEvent.click(screen.getByRole('button', { name: /^Not Burlington/ }));
+    expect(screen.queryByText(/too far from Burlington/)).toBeNull();
+  });
+
   it('only in words is an answer, and one that isn’t on the map', () => {
     const get = renderPanel([onTheIce, open({ words: 'off the red barn' })], { body: LONG_LAKE });
     expect(screen.getByText(NOT_YET)).toBeInTheDocument();
@@ -542,10 +559,18 @@ describe('is that the one you mean?', () => {
     renderPanel([seen({ type: 'open' })], { body });
     renderPanel([seen({ type: 'frozen', where: { point } }, 'frozen')], { body });
     expect(fakes.calls.filter((c) => c.name === 'sightingMatches:toAskAbout')).toEqual([]);
-    renderPanel([seen({ type: 'open', where: { point: { ...point, name: 'Mill Cove' } } })], {
-      body,
-      editing: true,
-    });
+    renderPanel(
+      [
+        seen({
+          type: 'open',
+          where: { point: { ...point, name: 'Mill Cove' }, words: 'by the culvert' },
+        }),
+      ],
+      {
+        body,
+        editing: true,
+      },
+    );
     expect(fakes.calls.filter((c) => c.name === 'sightingMatches:toAskAbout').at(-1)?.args).toEqual(
       {
         waterBodyId: 'wb1',

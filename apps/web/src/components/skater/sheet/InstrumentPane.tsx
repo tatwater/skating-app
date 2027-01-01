@@ -218,6 +218,7 @@ export function InstrumentPane({
       silhouette: body?.silhouette ?? null,
       pins: input.pins,
       landmarks: body?.landmarks ?? [],
+      bays: body?.bays ?? [],
       reach: mobile ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
       outline: body?.polygon ?? null,
       onRefuse: sayRefusedSpot,

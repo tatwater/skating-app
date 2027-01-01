@@ -8,28 +8,39 @@
 
 import type { MultiPolygon, Polygon } from 'geojson';
 import { offeredSectors, type SilhouetteData } from './bodySilhouette';
-import { type BBox, expandBBox, type LatLng, polygonBBox } from './geometry';
+import {
+  type BBox,
+  distanceToShorelineMeters,
+  expandBBox,
+  type LatLng,
+  pointInPolygon,
+  polygonBBox,
+} from './geometry';
 import { stepSize } from './hazardDraft';
 import { outlineReachMeters, tooLongForParts } from './lakeParts';
 import { landmarkNameKey } from './landmarks';
 import {
+  LANDMARK_SNAP_M,
   landmarkKeepMeters,
   nearestLandmark,
   pointFromTap,
+  pressLandmarkChip,
   SHEET_LANDMARK_CHIPS,
   type SheetLandmark,
   searchLandmarks,
 } from './landmarkWhere';
 import { spotOnWater } from './pinPlacement';
-import { landmarkPointsOf, whereNamesPinShape } from './sightingHazards';
+import { labelUnknown, landmarkPointsOf, whereNamesPinShape } from './sightingHazards';
 import { COMPASS_SECTORS, type Sector } from './types';
 import { aboutLength, type Units } from './units';
-import type { Where } from './where';
+import type { Where, WherePoint } from './where';
 
 /** A bay as the question wants it. */
 export interface WhereBay {
   id: string;
   name: string;
+  /** What else it's called, for the search. */
+  aliases?: readonly string[];
   /** Absent where only its name is known. */
   polygon?: Polygon | MultiPolygon;
 }
@@ -66,13 +77,63 @@ export function patchPart(where: Where | undefined, sector: Sector | undefined):
   });
 }
 
-/** A bay chosen, or let go when it's the one chosen. *Head* and *mouth* are a bay's words, and go with it. */
-export function pressBay(where: Where | undefined, bayId: string): Where | undefined {
+/** Is this spot in the bay, or right by it? A bay nobody has the shape of is taken at their word. */
+function byBay(coord: LatLng, bay: WhereBay | undefined): boolean {
+  return (
+    bay?.polygon === undefined ||
+    pointInPolygon(coord, bay.polygon) ||
+    distanceToShorelineMeters(coord, bay.polygon) <= LANDMARK_SNAP_M
+  );
+}
+
+const bayOf = (lake: Pick<WhereLake, 'bays'> | null, id: string | undefined) =>
+  lake?.bays.find((b) => b.id === id);
+
+/** The bay, and its part, let go of by an answer that's somewhere else. */
+const NO_BAY = { subAreaId: undefined, sector: undefined };
+
+const lengthOf = (lake: Pick<WhereLake, 'polygon'> | null): number | undefined =>
+  lake?.polygon ? outlineReachMeters(lake.polygon) : undefined;
+
+/**
+ * A landmark's chip pressed (`pressLandmarkChip`). A bay chosen before that it isn't in goes: they've said
+ * somewhere else, and the two together would be a hazard over all of that bay.
+ */
+export function pressLandmark(
+  where: Where | undefined,
+  landmark: SheetLandmark,
+  lake: WhereLake | null,
+): Where | undefined {
+  const point = pressLandmarkChip(where?.point, landmark, WHERE_SPOT_RADIUS_M, lengthOf(lake));
+  const there =
+    point === undefined ||
+    where?.subAreaId === undefined ||
+    landmark.subAreaId === where.subAreaId ||
+    byBay(landmark.point, bayOf(lake, where.subAreaId));
+  return patchWhere(where, { point, ...(there ? {} : NO_BAY) });
+}
+
+/**
+ * A bay chosen, or let go when it's the one chosen. *Head* and *mouth* are a bay's words, and go with it. A
+ * landmark or a spot that isn't in the bay goes too, as {@link pressLandmark} lets go of a bay.
+ */
+export function pressBay(
+  where: Where | undefined,
+  bayId: string,
+  lake: Pick<WhereLake, 'bays' | 'landmarks'> | null,
+): Where | undefined {
   const on = where?.subAreaId === bayId;
+  const point = where?.point;
+  const inIt =
+    point === undefined ||
+    byBay(point.coord, bayOf(lake, bayId)) ||
+    (point.byName === true &&
+      lake?.landmarks.find((l) => l._id === point.landmarkId)?.subAreaId === bayId);
   const bayWord = where?.sector === 'head' || where?.sector === 'mouth';
   return patchWhere(where, {
     subAreaId: on ? undefined : bayId,
     ...(on && bayWord ? { sector: undefined } : {}),
+    ...(on || inIt ? {} : { point: undefined }),
   });
 }
 
@@ -106,19 +167,22 @@ export const spotSizeWords = (radiusMeters: number, units: Units = 'us'): string
 /**
  * What a press on the water while the question is open makes of the answer: a spot, named for the landmark
  * it's by (`pointFromTap`). It takes the place of a part of the lake: a spot is the finer answer, and one
- * saying "north end" about a spot in the south would be wrong.
+ * saying "north end" about a spot in the south would be wrong. So would a bay it isn't in.
  */
 export function markSpot(
   where: Where | undefined,
   coord: LatLng,
-  lake: Pick<WhereLake, 'landmarks' | 'polygon'> | null,
+  lake: Pick<WhereLake, 'landmarks' | 'polygon' | 'bays'> | null,
+  letGo?: LetGo | null,
 ): Where | undefined {
+  const was = where?.point;
   return patchWhere(where, {
     point: pointFromTap(coord, lake?.landmarks ?? [], WHERE_SPOT_RADIUS_M, {
-      from: where?.point,
-      lakeLengthM: lake?.polygon ? outlineReachMeters(lake.polygon) : undefined,
+      from: was?.landmarkId === undefined && letGo ? letGo.from : was,
+      lakeLengthM: lengthOf(lake),
     }),
     sector: undefined,
+    ...(byBay(coord, bayOf(lake, where?.subAreaId)) ? {} : NO_BAY),
   });
 }
 
@@ -130,8 +194,12 @@ export function markSpot(
 export function pressSpot(
   where: Where | undefined,
   coord: LatLng,
-  lake: Pick<WhereLake, 'landmarks' | 'polygon'> | null,
-  { marksWater = false, radiusMeters }: { marksWater?: boolean; radiusMeters?: number } = {},
+  lake: Pick<WhereLake, 'landmarks' | 'polygon' | 'bays'> | null,
+  {
+    marksWater = false,
+    radiusMeters,
+    letGo,
+  }: { marksWater?: boolean; radiusMeters?: number; letGo?: LetGo | null | undefined } = {},
 ): Where | null {
   const was = where?.point;
   const size =
@@ -140,10 +208,16 @@ export function pressSpot(
   if (at === null && (marksWater || nearestLandmark(coord, lake?.landmarks ?? []) === null)) {
     return null;
   }
-  const marked = markSpot(where, at ?? coord, lake);
+  // Where it was already: only its size is another, and a name they gave it stays.
+  if (was !== undefined && was.byName !== true && samePlace(was.coord, coord)) {
+    return { ...where, point: { ...was, radiusMeters: size } };
+  }
+  const marked = markSpot(where, at ?? coord, lake, letGo);
   const point = marked?.point;
   return point === undefined ? null : { ...marked, point: { ...point, radiusMeters: size } };
 }
+
+const samePlace = (a: LatLng, b: LatLng): boolean => a.lat === b.lat && a.lng === b.lng;
 
 /** The least of the lake shown round a spot already marked, meters each way: enough to know it by. */
 const SPOT_ROOM_M = 1_000;
@@ -167,11 +241,29 @@ export function placeBox(lake: WhereLake | null, where: Where | undefined): BBox
   return bay ? polygonBBox(bay) : null;
 }
 
-/** The landmark whose name a spot has just been marked too far off to keep, for the one who chose it to be told. */
-export function landmarkLetGo(before: Where | undefined, after: Where | undefined): string | null {
-  const had = before?.point;
-  if (had?.landmarkId === undefined || after?.point === undefined) return null;
-  return after.point.landmarkId === undefined ? (had.name ?? null) : null;
+/** A landmark whose name a spot was marked too far off to keep. */
+export interface LetGo {
+  name: string;
+  /** The answer that had it: a mark nearer in is still by the landmark they chose. */
+  from: WherePoint;
+}
+
+/**
+ * Whose name a spot has lost by being moved, for the one who chose it to be told. Kept (`earlier`) for as long
+ * as it's true: till a spot has a landmark again, or there's none. A name taken off on purpose, the spot where
+ * it was, is no loss.
+ */
+export function landmarkLetGo(
+  before: Where | undefined,
+  after: Where | undefined,
+  earlier: LetGo | null = null,
+): LetGo | null {
+  const [had, has] = [before?.point, after?.point];
+  if (has === undefined || has.landmarkId !== undefined) return null;
+  if (had?.landmarkId === undefined) return earlier;
+  return samePlace(had.coord, has.coord) || had.name === undefined
+    ? null
+    : { name: had.name, from: had };
 }
 
 /** What someone is told of a landmark's name a spot has lost. */
@@ -230,7 +322,7 @@ export function searchPlaces(
   if (!key || lake === null) return { bays: [], landmarks: [] };
   return {
     bays: lake.bays
-      .filter((b) => landmarkNameKey(b.name).includes(key))
+      .filter((b) => [b.name, ...(b.aliases ?? [])].some((n) => landmarkNameKey(n).includes(key)))
       .slice(0, SHEET_LANDMARK_CHIPS),
     landmarks: searchLandmarks(lake.landmarks, query),
   };
@@ -239,10 +331,14 @@ export function searchPlaces(
 /**
  * Has someone named a place for open water or skim ice, and not said which water? A landmark's name stands
  * on land, so it puts nothing on the map by itself (`landmarkChosenByName`); a bay or a part beside it does.
+ * With no landmark to know it by (a phone with no signal has none), it's as they said: a name.
  */
 export function waterUnmarked(
   where: Where | undefined,
   lake: Pick<WhereLake, 'landmarks'> | null,
 ): boolean {
-  return where?.point?.byName === true && !whereNamesPinShape(where, landmarkPointsOf(lake));
+  if (where?.point?.byName !== true) return false;
+  const points = landmarkPointsOf(lake);
+  const { point, ...rest } = where;
+  return !whereNamesPinShape(labelUnknown(point, points) ? rest : where, points);
 }

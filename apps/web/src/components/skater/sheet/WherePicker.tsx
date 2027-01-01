@@ -12,13 +12,12 @@ import {
   patchWhere,
   patchWords,
   pressBay,
-  pressLandmarkChip,
+  pressLandmark,
   type SheetLandmark,
   searchLandmarks,
   searchPlaces,
   sectorLabel,
   WHERE_EXTENTS,
-  WHERE_SPOT_RADIUS_M,
   type Where,
   type WhereBay,
   type WhereExtent,
@@ -95,8 +94,7 @@ export function WherePicker({
   const words = where ? describeWhere(where, bayNames, axis) : '';
   const point = where?.point;
   const chosenLandmark = point?.landmarkId;
-  const pickLandmark = (l: SheetLandmark) =>
-    set({ point: pressLandmarkChip(point, l, WHERE_SPOT_RADIUS_M) });
+  const pickLandmark = (l: SheetLandmark) => onChange(pressLandmark(where, l, body));
   const unmarked = marksWater && waterUnmarked(where, body);
 
   const extents = (
@@ -121,7 +119,7 @@ export function WherePicker({
       compact
       label={bay.name}
       {...(where?.subAreaId === bay.id ? { tier: 'solid' as const } : {})}
-      onClick={() => onChange(pressBay(where, bay.id))}
+      onClick={() => onChange(pressBay(where, bay.id, body))}
     />
   );
   const landmarkChip = (l: SheetLandmark) => (
@@ -206,7 +204,7 @@ export function WherePicker({
         </div>
       ) : null}
       {marksWater ? <SpotSize where={where} onChange={onChange} /> : null}
-      {letGo !== null && point !== undefined && chosenLandmark === undefined ? (
+      {letGo !== null && chosenLandmark === undefined && point?.name === undefined ? (
         <p role="status" className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">
           {landmarkLetGoWords(letGo)}
         </p>

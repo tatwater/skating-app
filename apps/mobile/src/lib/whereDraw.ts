@@ -9,6 +9,7 @@ import {
   type HazardDraft,
   type HazardType,
   haversineMeters,
+  type LetGo,
   landmarkLetGo,
   landmarkLetGoWords,
   placeBox,
@@ -18,6 +19,7 @@ import {
   WHERE_SPOT_STEPS_M,
   type Where,
   type WhereLake,
+  type WherePoint,
 } from '@skating/core';
 import { handOff } from './handOff';
 
@@ -26,7 +28,12 @@ export interface WhereAsk {
   reportId: string;
   waterBodyId?: string;
   question: string;
+  /** The answer as the map opened on it. */
   where: Where | undefined;
+  /** The answer on the sheet by now: with the map still up, they can have gone back and said more. */
+  now: () => Where | undefined;
+  /** The landmark its spot was marked too far from before this. */
+  letGo?: LetGo | null;
   /** What the water marked goes on the map as. Absent, it's only where something was, and has no size. */
   type?: HazardType;
   lake: WhereLake | null;
@@ -38,14 +45,16 @@ export const askForWater = asks.leave;
 export const takeWhereAsk = asks.take;
 export const useWhereAsk = asks.usePending;
 
-/** What the map opens with: the spot already marked, or none, where a landmark was only named. */
-export function draftForWhere({ where }: WhereAsk): HazardDraft {
+/** What the map opens with: the spot already marked, or none, where a landmark was only named or it's off the lake. */
+export function draftForWhere(ask: WhereAsk): HazardDraft {
+  const { where } = ask;
   const spot = where?.point?.byName === true ? undefined : where?.point;
-  return {
+  const draft: HazardDraft = {
     geometryKind: 'point_radius',
     coord: spot?.coord ?? null,
     radiusMeters: spot?.radiusMeters ?? WHERE_SPOT_RADIUS_M,
   };
+  return offTheLake(ask, draft) ? { ...draft, coord: null } : draft;
 }
 
 /** The answer as it's drawn; `null` with nothing marked, or a mark that's off the lake. */
@@ -54,8 +63,18 @@ export function whereFromDraft(ask: WhereAsk, draft: HazardDraft | null): Where 
   return pressSpot(ask.where, draft.coord, ask.lake, {
     marksWater: ask.type !== undefined,
     radiusMeters: draft.radiusMeters,
+    letGo: ask.letGo,
   });
 }
+
+/** The same, put on what the sheet says by now: only the spot is the map's to change. */
+export function whereToKeep(ask: WhereAsk, draft: HazardDraft | null): Where | null {
+  const chosen = ask.where?.point;
+  const letGo = chosen?.landmarkId === undefined ? ask.letGo : letGoOf(chosen);
+  return whereFromDraft({ ...ask, where: ask.now(), letGo }, draft);
+}
+
+const letGoOf = (from: WherePoint): LetGo => ({ name: from.name ?? '', from });
 
 /** Is the spot drawn, and nowhere on the lake? */
 export const offTheLake = (ask: WhereAsk, draft: HazardDraft | null): boolean =>
@@ -83,8 +102,8 @@ export const resizeMark = (draft: HazardDraft, direction: 1 | -1): HazardDraft =
 /** What's asked of the map, and what's said of the landmark a spot is too far from to be called by. */
 export function whereAskWords(ask: WhereAsk, draft: HazardDraft | null): string {
   const marked = whereFromDraft(ask, draft);
-  const letGo = marked && landmarkLetGo(ask.where, marked);
-  if (letGo) return landmarkLetGoWords(letGo);
+  const letGo = marked && landmarkLetGo(ask.where, marked, ask.letGo);
+  if (letGo) return landmarkLetGoWords(letGo.name);
   const named = ask.where?.point?.byName === true ? ask.where.point.name : undefined;
   if (marked !== null) return 'Tap again to move it.';
   return named === undefined ? 'Tap the spot on the lake.' : `Tap the water you mean by ${named}.`;

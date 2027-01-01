@@ -350,7 +350,7 @@ describe('a place in the author’s own words', () => {
       'north end of Malletts Bay: “off the red barn”',
     );
     expect(describeLocatedChip({ type: 'black_ice', where: { words } })).toBe(
-      'Black ice, “off the red barn”',
+      'Black ice, part of the lake: “off the red barn”',
     );
   });
 
@@ -368,10 +368,20 @@ describe('a place in the author’s own words', () => {
   });
 
   it('once its words are erased, still says it was only part', () => {
+    const mostly = { type: 'frozen' as const, where: { extent: 'mostly' as const, words: '' } };
+    expect(describeSighting(mostly)).toBe('Frozen over, mostly, part of the lake');
+    expect(describeSighting({ ...mostly, where: { extent: 'mostly', words: 'in the cove' } })).toBe(
+      'Frozen over, mostly, part of the lake: “in the cove”',
+    );
+    expect(describeSighting({ ...mostly, where: { extent: 'patches', words: '' } })).toBe(
+      'Frozen over, patches',
+    );
     expect(describeSighting({ type: 'frozen', where: { words: '' } })).toBe(
       'Frozen over, part of the lake',
     );
-    expect(describeLocatedChip({ type: 'black_ice', where: { words: '' } })).toBe('Black ice');
+    expect(describeLocatedChip({ type: 'black_ice', where: { words: '' } })).toBe(
+      'Black ice, part of the lake',
+    );
   });
 
   it('two said differently are two places; beside one that was picked, words have no say', () => {

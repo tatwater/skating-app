@@ -72,15 +72,16 @@ export interface SheetBody {
  * signal on the ice often has none that gets through. */
 const OUTLINE_WAIT_MS = 5_000;
 
-/** Whether `on` has been true for less than that. */
-function useStillWaiting(on: boolean): boolean {
+/** Whether `on` has been true of this lake for less than that. */
+function useStillWaiting(on: boolean, waterBodyId: string | undefined): boolean {
   const [over, setOver] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another lake is another wait.
   useEffect(() => {
     setOver(false);
     if (!on) return;
     const timer = setTimeout(() => setOver(true), OUTLINE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [on]);
+  }, [on, waterBodyId]);
   return on && !over;
 }
 
@@ -131,6 +132,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   const offline = useNetInfo().isConnected === false;
   const waiting = useStillWaiting(
     !skip && bodyResult === undefined && !offline && cachedBodyPolygon(waterBodyId) === null,
+    waterBodyId,
   );
 
   return useMemo(() => {
@@ -179,6 +181,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         .map((b) => ({
           id: b._id,
           name: b.name,
+          aliases: b.aliases,
           polygon: b.polygon as unknown as Polygon | MultiPolygon,
         })),
       landmarks: landmarkRows ?? [],

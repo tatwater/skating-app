@@ -667,6 +667,8 @@ describe('what the sheet says will be on the map', () => {
     expect(outlook({ sector: 'N' }, blind)).toBe('unsure');
     expect(outlook(spot(44.02, -72.97), blind)).toBe('unsure');
     expect(outlook(byName, blind)).toBe('no_pin');
+    // A landmark nobody here knows could be one that's gone, whose point is then only a spot.
+    expect(outlook(byName, pinGroundOf({ ...lake, landmarks: [] }))).toBe('unsure');
     expect(outlook({ words: 'off the red barn' }, blind)).toBe('no_pin');
     expect(outlook({ sector: 'N' }, pinGroundOf(null))).toBe('unsure');
     expect(outlook({ subAreaId: 'named-only' })).toBe('unsure');

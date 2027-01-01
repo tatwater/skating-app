@@ -46,7 +46,7 @@ import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import { HAZARD_TYPE_LABELS, type HazardType, type Sighting } from './types';
-import { describeSighting, onlyInWords, type Where } from './where';
+import { describeSighting, onlyInWords, type Where, type WherePoint } from './where';
 
 /**
  * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
@@ -264,6 +264,15 @@ export function landmarkChosenByName(
   return label !== undefined && haversineMeters(label, point.coord) < LABEL_POINT_M;
 }
 
+/** A landmark chosen by name that isn't among those known here: nothing says yet whether its point is its label. */
+export const labelUnknown = (
+  point: WherePoint | undefined,
+  landmarkPoints?: Readonly<Record<string, LatLng>>,
+): boolean =>
+  point?.byName === true &&
+  point.landmarkId !== undefined &&
+  landmarkPoints?.[point.landmarkId] === undefined;
+
 /**
  * Does this `where` name a shape a pin can take — a tapped point, a partition wedge (of the lake or
  * of a bay), or a bay whole (`head` / `mouth` read as the bay)? The one rule both the sheet's hint
@@ -480,7 +489,7 @@ export function pinGroundOf(
   };
 }
 
-/** Will it be on the map? `unsure` where the outline that settles it isn't known here. */
+/** Will it be on the map? `unsure` where the outline or the landmark that settles it isn't known here. */
 export type PinOutlook = 'pin' | 'no_pin' | 'unsure';
 
 export function sightingPinOutlook(
@@ -490,6 +499,8 @@ export function sightingPinOutlook(
   const { type, where } = sighting;
   if (SIGHTING_HAZARD_TYPE[type] === undefined || where === undefined) return 'no_pin';
   if (!whereNamesPinShape(where, ground.landmarkPoints)) return 'no_pin';
+  // The server has the landmark, or knows that it's gone.
+  if (labelUnknown(where.point, ground.landmarkPoints)) return 'unsure';
   const { outline } = ground;
   const spot = where.point !== undefined && !landmarkChosenByName(where, ground.landmarkPoints);
   const bayUnseen =
@@ -498,9 +509,9 @@ export function sightingPinOutlook(
   return sightingPin(sighting, { ...ground, outline }) !== null ? 'pin' : 'no_pin';
 }
 
-/** Said of one whose outline hasn't come, so no hazard is promised that may not fit. */
+/** Said of one whose outline or landmark hasn't come, so no hazard is promised that may not be made. */
 export const SIGHTING_PIN_UNSURE_HINT =
-  'We can’t tell yet whether this will go on the map as a hazard. That takes the lake’s shape, which hasn’t loaded.';
+  'We can’t tell yet whether this will go on the map as a hazard. This lake hasn’t loaded all the way.';
 
 /** Said where whoever's reporting can't post hazards, whatever they've marked. */
 export const SIGHTING_PIN_REFUSED_HINT =

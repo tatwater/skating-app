@@ -256,6 +256,21 @@ export function describeWhere(
   return place ? `${place}: “${where.words}”` : `“${where.words}”`;
 }
 
+/**
+ * A chip's place in words. One that was only said in its author's own is part of the lake, and says so: a wide
+ * "mostly" by itself, or nothing at all once those words are erased, would read as the whole of it.
+ */
+export function describeChipPlace(
+  where: Where,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string {
+  const partly = where.extent === 'patches' || where.extent === 'large_areas';
+  if (!onlyInWords(where) || partly) return describeWhere(where, bayNames, axisDeg);
+  const part = where.extent === 'mostly' ? 'mostly, part of the lake' : 'part of the lake';
+  return where.words ? `${part}: “${where.words}”` : part;
+}
+
 /** A located chip's line — "Black ice, north end". The type alone when the `where` says nothing. */
 export function describeLocatedChip(
   chip: { type: string; where?: Where },
@@ -263,7 +278,7 @@ export function describeLocatedChip(
   axisDeg?: LakeAxis,
 ): string {
   const label = humanizeEnum(chip.type);
-  const where = chip.where ? describeWhere(chip.where, bayNames, axisDeg) : '';
+  const where = chip.where ? describeChipPlace(chip.where, bayNames, axisDeg) : '';
   return where ? `${label}, ${where}` : label;
 }
 
@@ -283,9 +298,7 @@ export function describeSighting(
 ): string {
   const label = SIGHTING_LABELS[sighting.type];
   if (sighting.where === undefined) return label;
-  const where = describeWhere(sighting.where, bayNames, axisDeg);
-  if (where && sighting.where.extent === undefined && onlyInWords(sighting.where))
-    return `${label}, part of the lake: ${where}`;
+  const where = describeChipPlace(sighting.where, bayNames, axisDeg);
   if (where) return `${label}, ${where}`;
   return whereCoversBody(sighting.where) ? label : `${label}, part of the lake`;
 }

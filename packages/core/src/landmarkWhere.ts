@@ -129,13 +129,15 @@ export function landmarkPoint(landmark: SheetLandmark, radiusMeters: number): Wh
  * - No point, or a tap too far from this landmark to be near it: the landmark chosen by name.
  * - The landmark chosen by name: pressed again, the choice clears.
  * - A tap named for this landmark (its chip is lit): the name goes, the tap stays.
- * - A tap near this landmark that carries no name for it (let go a moment ago, or never snapped):
- *   it takes the name again, and stays where it landed — what {@link pointFromTap} would have made.
+ * - A tap by this landmark: it takes the name, and stays where it landed. One with no name (let go a
+ *   moment ago) is by it as far off as it may be and keep the name; one called something else, only as
+ *   near as a tap is named from.
  */
 export function pressLandmarkChip(
   current: WherePoint | undefined,
   landmark: SheetLandmark,
   radiusMeters: number,
+  lakeLengthM?: number,
 ): WherePoint | undefined {
   if (current?.landmarkId === landmark._id) {
     return current.byName === true
@@ -145,7 +147,11 @@ export function pressLandmarkChip(
   if (
     current &&
     current.byName !== true &&
-    haversineMeters(current.coord, landmark.point) <= LANDMARK_SNAP_M
+    keepsLandmarkName(
+      current.coord,
+      landmark.point,
+      current.name === undefined ? lakeLengthM : undefined,
+    )
   ) {
     return {
       coord: current.coord,

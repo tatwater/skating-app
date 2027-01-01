@@ -1,4 +1,4 @@
-import type { LatLng, Where } from '@skating/core';
+import type { LatLng, LetGo, Where } from '@skating/core';
 import {
   createContext,
   type Dispatch,
@@ -43,6 +43,8 @@ export type ConsoleMode = (
       where: Where | undefined;
       /** Open water or skim ice: only water will do, and a landmark's name is somewhere to look for it. */
       marksWater?: boolean;
+      /** The landmark the spot was marked too far from: a click nearer in is by it again. */
+      letGo?: LetGo;
       onChange: (where: Where | undefined) => void;
     }
   | {

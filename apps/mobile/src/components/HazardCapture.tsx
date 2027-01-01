@@ -47,7 +47,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Pressable } from 'react-native';
 import { Button, H4, Paragraph, ScrollView, Text, useTheme, XStack, YStack } from 'tamagui';
@@ -72,7 +72,7 @@ import {
   takeWhereAsk,
   useWhereAsk,
   type WhereAsk,
-  whereFromDraft,
+  whereToKeep,
 } from '../lib/whereDraw';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
@@ -146,9 +146,9 @@ export function HazardCapture() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the nonce is the trigger; `marking` is read as it stands.
   useEffect(() => {
     if (hazardCaptureNonce === 0) return;
-    fromSheet.current = true;
     // One left up by the phone's own Back: they've gone on to something else.
     if (marking !== null) reset();
+    fromSheet.current = true;
     const prefill = takeHazardPrefill();
     if (prefill) {
       prefillCoord.current = prefill.coord ?? null;
@@ -344,8 +344,15 @@ export function HazardCapture() {
     if (settled !== hazardDraft) setHazardDraft(settled);
     lastMark.current = settled;
   }, [marking, hazardDraft, setHazardDraft, showToast]);
-  // To the landmark or the bay they picked. The lake's own page frames all of it as it opens, over this.
-  const markFocus = useMemo(() => (marking === null ? null : focusForWhere(marking)), [marking]);
+  // To the landmark or the bay they picked. The lake's own page frames all of it as it opens, over this; any
+  // other page is somewhere they've gone since, and its own to frame.
+  const pathname = usePathname();
+  const onItsPage =
+    pathname === (marking?.waterBodyId === undefined ? '/' : `/water/${marking.waterBodyId}`);
+  const markFocus = useMemo(
+    () => (marking === null || !onItsPage ? null : focusForWhere(marking)),
+    [marking, onItsPage],
+  );
   useEffect(() => {
     if (markFocus !== null && focus !== markFocus) setFocus(markFocus);
   }, [markFocus, focus, setFocus]);
@@ -414,7 +421,7 @@ export function HazardCapture() {
   }
 
   function keepMark() {
-    const where = marking && whereFromDraft(marking, hazardDraft);
+    const where = marking && whereToKeep(marking, hazardDraft);
     if (!where) return;
     marking?.keep(where);
     resetDraftState();

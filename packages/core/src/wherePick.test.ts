@@ -16,6 +16,7 @@ import {
   placeBox,
   placesTooLong,
   pressBay,
+  pressLandmark,
   pressSpot,
   resizeSpot,
   searchPlaces,
@@ -51,7 +52,7 @@ function lakeOf(km: number, extra: Partial<WhereLake> = {}): WhereLake {
     polygon,
     silhouette: silhouetteRings(polygon),
     bays: [
-      { id: 'small', name: 'Malletts Bay', polygon: water(6) },
+      { id: 'small', name: 'Malletts Bay', aliases: ['Coates Cove'], polygon: water(6) },
       { id: 'long', name: 'Inland Sea', polygon: water(54) },
       { id: 'unseen', name: 'Converse Bay' },
     ],
@@ -111,6 +112,7 @@ describe('finding a place', () => {
     };
     expect(names('mallett’s')).toEqual(['Malletts Bay']);
     expect(names('THOMPSON')).toEqual(['Thompsons Point']);
+    expect(names('coates')).toEqual(['Malletts Bay']);
     expect(names('bay')).toEqual(['Malletts Bay', 'Converse Bay']);
     expect(names('  ')).toEqual([]);
     expect(searchPlaces(null, 'bay')).toEqual({ bays: [], landmarks: [] });
@@ -123,10 +125,10 @@ describe('what each press makes of the answer', () => {
   it('a part takes a spot’s place, and a bay let go takes its own words with it', () => {
     expect(patchPart({ point: spot, words: 'x' }, 'N')).toEqual({ sector: 'N', words: 'x' });
     expect(patchPart({ sector: 'N' }, undefined)).toBeUndefined();
-    expect(pressBay({ sector: 'N' }, 'small')).toEqual({ sector: 'N', subAreaId: 'small' });
-    expect(pressBay({ sector: 'head', subAreaId: 'small' }, 'small')).toBeUndefined();
-    expect(pressBay({ sector: 'N', subAreaId: 'small' }, 'small')).toEqual({ sector: 'N' });
-    expect(pressBay({ sector: 'head', subAreaId: 'small' }, 'long')).toEqual({
+    expect(pressBay({ sector: 'N' }, 'small', null)).toEqual({ sector: 'N', subAreaId: 'small' });
+    expect(pressBay({ sector: 'head', subAreaId: 'small' }, 'small', null)).toBeUndefined();
+    expect(pressBay({ sector: 'N', subAreaId: 'small' }, 'small', null)).toEqual({ sector: 'N' });
+    expect(pressBay({ sector: 'head', subAreaId: 'small' }, 'long', null)).toEqual({
       sector: 'head',
       subAreaId: 'long',
     });
@@ -155,8 +157,62 @@ describe('what each press makes of the answer', () => {
     // The same mile on a shorter lake is somewhere else.
     const far = markSpot(chosen, near, lakeOf(9));
     expect(far).toEqual({ point: { coord: near, radiusMeters: 75 } });
-    expect(landmarkLetGo(chosen, far)).toBe('Thompsons Point');
+    const lost = landmarkLetGo(chosen, far);
+    expect(lost).toEqual({ name: 'Thompsons Point', from: chosen.point });
+    // Nearer in, it's by the one they chose again; a little way on, still not, and still said.
+    const nearer = { lat: 44.2045, lng: -72.9999 };
+    expect(markSpot(far, nearer, lakeOf(9), lost)?.point?.name).toBe('Thompsons Point');
+    expect(markSpot(far, nearer, lakeOf(9))?.point?.name).toBeUndefined();
+    expect(landmarkLetGo(far, markSpot(far, { lat: 44.25, lng: -73 }, lakeOf(9), lost), lost)).toBe(
+      lost,
+    );
     expect(landmarkLetGoWords('Thompsons Point')).toContain('too far from Thompsons Point');
+  });
+
+  it('a name taken off on purpose is no loss, and the chip puts it back where the spot is', () => {
+    const marked = markSpot(
+      { point: landmarkPoint(POINT, 75) },
+      { lat: 44.209, lng: -73 },
+      lakeOf(60),
+    );
+    const off = pressLandmark(marked, POINT, lakeOf(60));
+    expect(off?.point).toEqual({ coord: { lat: 44.209, lng: -73 }, radiusMeters: 75 });
+    expect(landmarkLetGo(marked, off)).toBeNull();
+    expect(pressLandmark(off, POINT, lakeOf(60))).toEqual(marked);
+    // A spot they've called something else, a kilometer off, is that somewhere else.
+    const theirs = { point: { ...off?.point, name: 'Bird Rock' } } as Where;
+    expect(pressLandmark(theirs, POINT, lakeOf(60))?.point?.byName).toBe(true);
+  });
+
+  it('a bay and a place that isn’t in it aren’t both the answer: the one said last is', () => {
+    // The bay is 6 km from the lake's south end; the point is 22 km up.
+    const lake = lakeOf(60);
+    const bay: Where = { extent: 'patches', subAreaId: 'small', sector: 'head' };
+    const named = { extent: 'patches', point: landmarkPoint(POINT, 75) };
+    expect(pressLandmark(bay, POINT, lake)).toEqual(named);
+    expect(pressBay({ extent: 'patches', point: landmarkPoint(POINT, 75) }, 'small', lake)).toEqual(
+      {
+        extent: 'patches',
+        subAreaId: 'small',
+      },
+    );
+    expect(markSpot(bay, { lat: 44.3, lng: -72.9 }, lake)).toEqual({
+      extent: 'patches',
+      point: spot,
+    });
+    // In it, by what the lake says of them or by where they are, they go together.
+    const inBay = { ...POINT, subAreaId: 'small' };
+    expect(pressLandmark(bay, inBay, lake)).toEqual({ ...bay, point: landmarkPoint(inBay, 75) });
+    expect(
+      pressBay({ point: landmarkPoint(inBay, 75) }, 'small', { ...lake, landmarks: [inBay] }),
+    ).toEqual({ subAreaId: 'small', point: landmarkPoint(inBay, 75) });
+    const close = { lat: 44.02, lng: -72.99 };
+    expect(markSpot({ subAreaId: 'small' }, close, lake)?.subAreaId).toBe('small');
+    expect(
+      pressBay({ point: { coord: close, radiusMeters: 75 } }, 'small', lake)?.point,
+    ).toBeDefined();
+    // One whose shape nobody has is taken at their word.
+    expect(pressLandmark({ subAreaId: 'unseen' }, POINT, lake)?.subAreaId).toBe('unseen');
   });
 
   it('nothing is let go by moving a spot that had no name, or taking one away', () => {
@@ -194,6 +250,9 @@ describe('what each press makes of the answer', () => {
     expect(waterUnmarked({ point: spot }, lake)).toBe(false);
     expect(waterUnmarked({ words: 'x' }, lake)).toBe(false);
     expect(waterUnmarked(undefined, lake)).toBe(false);
+    // With no landmarks to know it by, it's still only a name.
+    expect(waterUnmarked(named, { landmarks: [] })).toBe(true);
+    expect(waterUnmarked({ ...named, sector: 'N' }, null)).toBe(false);
   });
 });
 
@@ -221,6 +280,13 @@ describe('a press on the lake', () => {
     expect(pressSpot(was, inside, lakeOf(60), { radiusMeters: 800 })?.point?.radiusMeters).toBe(
       800,
     );
+    // Pressed where it is, only its size is another: what they called it stays.
+    const called: Where = { point: { coord: inside, radiusMeters: 75, name: 'Bird Rock' } };
+    expect(pressSpot(called, inside, lakeOf(60), { radiusMeters: 200 })?.point).toEqual({
+      coord: inside,
+      radiusMeters: 200,
+      name: 'Bird Rock',
+    });
     // A landmark's own point has no size of its own to keep.
     const named: Where = { point: { ...landmarkPoint(POINT, 2_000) } };
     expect(pressSpot(named, inside, lakeOf(60))?.point?.radiusMeters).toBe(WHERE_SPOT_RADIUS_M);

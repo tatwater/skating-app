@@ -94,7 +94,14 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       where,
       body,
       onChange,
-      onOpenMap: () => toMap({ question: 'Where did you check it?', where, keep: onChange }),
+      onOpenMap: () =>
+        toMap({
+          field: 'thickness',
+          key,
+          question: 'Where did you check it?',
+          where,
+          keep: onChange,
+        }),
     };
   };
   const remove = (key: string) => {

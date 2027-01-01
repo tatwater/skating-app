@@ -16640,6 +16640,8 @@ eastern border of that massive lake! I think a person would be more likely to na
   on land. The map goes there, and the skater marks the water they mean and how far it reaches: 75 m to start, up to 2 km.
 - **A spot keeps its landmark's name** within a tenth of the lake's length, never under 150 m nor over 2 km. Past that the
   name goes, and the skater is told so.
+- **The place said last is the place.** Picking a landmark or a spot outside the bay chosen before lets go of the bay, and
+  the other way round. The two together would be a hazard over a bay they had moved on from.
 - **What they can't place, they say in words** (`where.words`), on any of the where questions. It's in the report and
   never on the map. If a place is picked too, the place decides the hazard and the words stay beside it. Words alone never
   mean the whole lake.

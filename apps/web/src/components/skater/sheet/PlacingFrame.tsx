@@ -3,6 +3,7 @@ import {
   type BBox,
   describeWhere,
   type LatLng,
+  type LetGo,
   lakeAxis,
   landmarkLetGo,
   landmarkLetGoWords,
@@ -99,6 +100,12 @@ const picked = (mode: ConsoleMode, pending: Pending, body: SheetBody | null): bo
   if (mode.marksWater && waterUnmarked(where, body)) return false;
   return where?.sector !== undefined || where?.point !== undefined;
 };
+
+/** The landmark the map was opened to find the water off: clearing the spot leaves it chosen, and still to mark. */
+const lookingBy = (mode: ConsoleMode) =>
+  mode.kind === 'where' && mode.marksWater && mode.where?.point?.byName
+    ? mode.where.point
+    : undefined;
 
 /** How the lake lies, for its parts' names; in a bay they're the bay's, and it says nothing of those. */
 const partAxis = (where: Where | undefined, body: SheetBody | null) =>
@@ -225,7 +232,7 @@ export function PlacingFrameView({
   const partsId = useId();
   const [pending, setPending] = useState<Pending>(() => pendingOf(mode));
   /** The landmark their spot has just been marked too far from to be called by. */
-  const [letGo, setLetGo] = useState<string | null>(null);
+  const [letGo, setLetGo] = useState<LetGo | null>(null);
   const hintId = useId();
   const coarse = useCoarsePointer();
   useEffect(() => holdInstrument(), []);
@@ -261,8 +268,9 @@ export function PlacingFrameView({
         return {
           ...mode,
           where: pending.where,
+          ...(letGo !== null ? { letGo } : {}),
           onChange: (where) => {
-            setLetGo(landmarkLetGo(pending.where, where));
+            setLetGo(landmarkLetGo(pending.where, where, letGo));
             setPending((p) => ({ ...p, where }));
           },
         };
@@ -285,7 +293,7 @@ export function PlacingFrameView({
       default:
         return mode;
     }
-  }, [mode, pending.where, spotFor]);
+  }, [mode, pending.where, letGo, spotFor]);
 
   const has = picked(mode, pending, body);
   const had = picked(mode, pendingOf(mode), body);
@@ -359,6 +367,7 @@ export function PlacingFrameView({
                   silhouette: body.silhouette,
                   pins: input.pins,
                   landmarks: body.landmarks,
+                  bays: body.bays,
                   reach: coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
                   outline: body.polygon,
                   onRefuse: sayRefusedSpot,
@@ -404,12 +413,13 @@ export function PlacingFrameView({
                 <Button
                   size="sm"
                   data-attr="placing-clear"
-                  onClick={() =>
+                  onClick={() => {
+                    setLetGo(null);
                     setPending((p) => ({
                       placed: null,
-                      where: patchWhere(p.where, { sector: undefined, point: undefined }),
-                    }))
-                  }
+                      where: patchWhere(p.where, { sector: undefined, point: lookingBy(mode) }),
+                    }));
+                  }}
                 >
                   Clear
                 </Button>
@@ -432,9 +442,9 @@ export function PlacingFrameView({
                 onChange={(where) => setPending((p) => ({ ...p, where }))}
               />
             ) : null}
-            {letGo !== null && pending.where?.point !== undefined ? (
+            {letGo !== null ? (
               <p role="status" className="m-0 basis-full text-assist leading-snug text-fg2">
-                {landmarkLetGoWords(letGo)}
+                {landmarkLetGoWords(letGo.name)}
               </p>
             ) : null}
             {mode.kind === 'where' && partsOpen ? (

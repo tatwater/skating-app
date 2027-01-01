@@ -19,6 +19,7 @@ import {
   type WhereAsk,
   whereAskWords,
   whereFromDraft,
+  whereToKeep,
 } from './whereDraw';
 
 /** Forty miles of water, north to south, its west shore at -73. */
@@ -55,6 +56,7 @@ const askOf = (over: Partial<WhereAsk> = {}): WhereAsk => ({
   where: named,
   type: 'open_water',
   lake,
+  now: () => named,
   keep: vi.fn(),
   ...over,
 });
@@ -83,6 +85,11 @@ describe('what the map opens with', () => {
     expect(draftForWhere(askOf({ where }))).toEqual(spot(44.3, -72.9, 400));
   });
 
+  it('nothing, where the spot marked before is off the lake', () => {
+    const where: Where = { point: { coord: { lat: 44.3, lng: -73.2 }, radiusMeters: 400 } };
+    expect(draftForWhere(askOf({ where }))).toMatchObject({ coord: null, radiusMeters: 400 });
+  });
+
   it('with nothing said yet, the whole lake and a plain ask', () => {
     const ask = askOf({ where: undefined });
     expect(focusForWhere(ask)).toBeNull();
@@ -102,6 +109,37 @@ describe('what comes back', () => {
       },
     });
     expect(whereAskWords(askOf(), spot(44.21, -72.99))).toBe('Tap again to move it.');
+  });
+
+  it('a spot only made bigger keeps the name they gave it', () => {
+    const point = { coord: { lat: 44.3, lng: -72.9 }, radiusMeters: 75, name: 'Bird Poop Rock' };
+    const ask = askOf({ where: { point }, now: () => ({ point }) });
+    expect(whereToKeep(ask, spot(44.3, -72.9, 400))).toEqual({
+      point: { ...point, radiusMeters: 400 },
+    });
+  });
+
+  it('goes onto what the sheet says by then: only the spot is the map’s', () => {
+    const marked = spot(44.209, -72.999);
+    const ask = askOf({ now: () => ({ ...named, words: 'off the red barn' }) });
+    expect(whereToKeep(ask, marked)).toMatchObject({
+      words: 'off the red barn',
+      extent: 'patches',
+      point: { name: 'Thompsons Point' },
+    });
+    // The landmark taken off meanwhile: the map asked for the water off it, and that's what was marked.
+    expect(whereToKeep(askOf({ now: () => undefined }), marked)?.point?.name).toBe(
+      'Thompsons Point',
+    );
+    expect(whereToKeep(askOf(), null)).toBeNull();
+  });
+
+  it('a spot marked too far off before is by its landmark again, nearer in', () => {
+    const far: Where = { point: { coord: { lat: 44.4, lng: -72.9 }, radiusMeters: 75 } };
+    const letGo = { name: 'Thompsons Point', from: landmarkPoint(POINT, 75) };
+    const ask = askOf({ where: far, now: () => far, letGo });
+    expect(whereAskWords(ask, spot(44.4, -72.9))).toContain('too far from Thompsons Point');
+    expect(whereToKeep(ask, spot(44.209, -72.999))?.point?.name).toBe('Thompsons Point');
   });
 
   it('nothing until the water’s marked', () => {

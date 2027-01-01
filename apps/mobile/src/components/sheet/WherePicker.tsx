@@ -13,7 +13,7 @@ import {
   patchWhere,
   patchWords,
   pressBay,
-  pressLandmarkChip,
+  pressLandmark,
   pressSpot,
   resizeSpot,
   type SheetLandmark,
@@ -22,7 +22,6 @@ import {
   sectorLabel,
   spotSizeWords,
   WHERE_EXTENTS,
-  WHERE_SPOT_RADIUS_M,
   type Where,
   type WhereBay,
   type WhereExtent,
@@ -124,7 +123,7 @@ export function WherePicker({
       compact
       label={bay.name}
       tier={where?.subAreaId === bay.id ? 'solid' : undefined}
-      onPress={() => onChange(pressBay(where, bay.id))}
+      onPress={() => onChange(pressBay(where, bay.id, body))}
     />
   );
   const landmarkChip = (l: SheetLandmark) => (
@@ -133,7 +132,7 @@ export function WherePicker({
       compact
       label={l.name}
       tier={chosenLandmark === l._id ? 'solid' : undefined}
-      onPress={() => set({ point: pressLandmarkChip(point, l, WHERE_SPOT_RADIUS_M) })}
+      onPress={() => onChange(pressLandmark(where, l, body))}
     />
   );
   const parts = (
@@ -190,7 +189,7 @@ export function WherePicker({
         </YStack>
       ) : null}
       {marksWater ? <SpotSize where={where} onChange={onChange} onMove={onOpenMap} /> : null}
-      {letGo !== null && point !== undefined && chosenLandmark === undefined ? (
+      {letGo !== null && chosenLandmark === undefined && point?.name === undefined ? (
         <SheetHint>{landmarkLetGoWords(letGo)}</SheetHint>
       ) : null}
       <SpotName where={where} onChange={onChange} />

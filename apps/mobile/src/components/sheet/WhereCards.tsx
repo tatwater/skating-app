@@ -2,6 +2,8 @@ import {
   asksForPlace,
   HAZARD_OFF_WATER_WORDS,
   type HazardType,
+  type LetGo,
+  type LocatedFieldKey,
   landmarkLetGo,
   partsToOffer,
   patchPart,
@@ -26,6 +28,9 @@ export interface WhereCard {
   label: string;
   /** The card's question when "Where is the {label}?" does not read — a sighting is a state (D210). */
   question?: string;
+  /** Which of the sheet's chips it's about. */
+  field: LocatedFieldKey;
+  key: string;
   where: Where | undefined;
   /** Still to answer, where that's more than having no `where` (core `whereCardsFor`). */
   unanswered?: boolean;
@@ -68,7 +73,7 @@ export function WhereCards({
   const toMap = useWhereMap(report, body);
   const [placing, setPlacing] = useState(false);
   /** The landmark this card's spot has just been marked too far from, for as long as that's the spot. */
-  const [letGo, setLetGo] = useState<{ card: string; name: string } | null>(null);
+  const [lost, setLost] = useState<{ card: string; letGo: LetGo } | null>(null);
   const active = useMemo(
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
@@ -84,15 +89,17 @@ export function WhereCards({
   const marksWater = active.hazardType !== undefined;
   const long = asksForPlace(body);
   const question = active.question ?? `Where is the ${active.label.toLowerCase()}?`;
+  const letGo = lost?.card === active.id ? lost.letGo : null;
   const change = (to: Where | undefined) => {
-    const name = landmarkLetGo(where, to);
-    if (name !== null) setLetGo({ card: active.id, name });
-    // Said until the place is another one: a size or a name for the spot leaves it there.
-    else if (to?.point?.coord !== where?.point?.coord) setLetGo(null);
+    const gone = landmarkLetGo(where, to, letGo);
+    setLost(gone && { card: active.id, letGo: gone });
     active.onChange(to);
   };
   const openMap = () =>
     toMap({
+      field: active.field,
+      key: active.key,
+      letGo,
       question,
       where,
       ...(active.hazardType !== undefined ? { type: active.hazardType } : {}),
@@ -184,7 +191,7 @@ export function WhereCards({
                   ? {
                       onTap: (coord) => {
                         // Near a known landmark, the tap takes its name (D202).
-                        const marked = pressSpot(where, coord, body, { marksWater });
+                        const marked = pressSpot(where, coord, body, { marksWater, letGo });
                         if (marked === null) return toast(HAZARD_OFF_WATER_WORDS);
                         change(marked);
                         setPlacing(false);
@@ -201,7 +208,7 @@ export function WhereCards({
           onChange={change}
           onOpenMap={openMap}
           marksWater={marksWater}
-          letGo={letGo?.card === active.id ? letGo.name : null}
+          letGo={letGo?.name ?? null}
           instrument
           placing={placing}
           onPlacing={setPlacing}

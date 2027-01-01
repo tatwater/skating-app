@@ -231,6 +231,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
         .map((b) => ({
           id: b._id,
           name: b.name,
+          aliases: b.aliases,
           bbox: b.bbox,
           polygon: b.polygon as unknown as Polygon | MultiPolygon,
         })),

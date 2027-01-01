@@ -29,6 +29,7 @@ import {
   type SheetLandmark,
   type SilhouetteData,
   tooLongForParts,
+  type WhereBay,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { ConsoleMode } from './ConsoleMode';
@@ -103,6 +104,8 @@ export interface PickContext {
   silhouette: Pick<SilhouetteData, 'origin' | 'rings'> | null;
   pins: readonly InstrumentPin[];
   landmarks: readonly SheetLandmark[];
+  /** A bay chosen is let go of by a spot that isn't in it. */
+  bays?: readonly WhereBay[];
   /** How near a pin a press has to land to mean it, px: more under a finger. */
   reach?: number;
   /** The lake's outline: a put-in is on it. */
@@ -130,8 +133,8 @@ export function pickOnInstrument(mode: ConsoleMode | null, coord: LatLng, ctx: P
     const marked = pressSpot(
       mode.where,
       coord,
-      { landmarks: ctx.landmarks, polygon: ctx.outline },
-      { marksWater: mode.marksWater === true },
+      { landmarks: ctx.landmarks, polygon: ctx.outline, bays: ctx.bays ?? [] },
+      { marksWater: mode.marksWater === true, letGo: mode.letGo },
     );
     if (marked === null) ctx.onRefuse(HAZARD_OFF_WATER_WORDS);
     else mode.onChange(marked);
