@@ -26,6 +26,12 @@ export function sending<T>(what: string, answer: Promise<T>): Promise<T> {
   return answer;
 }
 
+/** An edit of a report, from *Save changes* until it's answered, its form closed or not. */
+export const editOfReport = (reportId: string) => `report:${reportId}`;
+
+/** A hazard moved or redrawn, the same. */
+export const moveOfHazard = (hazardId: string) => `hazard:${hazardId}:move`;
+
 /** Whether anything at all is waiting. */
 export const anythingSending = () => out.size > 0;
 
@@ -33,6 +39,10 @@ function subscribe(onChange: () => void): () => void {
   listeners.add(onChange);
   return () => void listeners.delete(onChange);
 }
+
+/** The same, as it changes. */
+export const useAnythingSending = (): boolean =>
+  useSyncExternalStore(subscribe, anythingSending, () => false);
 
 /** Whether `what` is waiting, wherever it was sent from. */
 export const useSending = (what: string): boolean => useSendingOneOf([what]) !== null;

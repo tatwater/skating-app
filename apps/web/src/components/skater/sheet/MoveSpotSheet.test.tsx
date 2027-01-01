@@ -54,7 +54,9 @@ vi.mock('./InstrumentMap', () => ({
 }));
 
 import { ACCIDENT_WEB_WORDS as W } from '@/lib/accidentWords';
+import { anythingSending } from '@/lib/sends';
 import { ReshapeHazard } from '../panels/ReshapeHazard';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { closeTopSheetLayer } from './sheetLayers';
 
 const HERE: At = { lat: 43.63, lng: -72.15 };
@@ -144,7 +146,7 @@ describe('moving the spot where someone went through (D563)', () => {
     expect(sheet.getByText(W.moveQuiet)).toBeInTheDocument();
     expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
     tap(THERE);
-    expect(sheet.getByRole('status')).toHaveTextContent(W.movePicked);
+    expect(sheet.getByText(W.movePicked)).toBeInTheDocument();
     fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(save).toHaveBeenCalledExactlyOnceWith({
@@ -257,6 +259,30 @@ describe('moving the spot where someone went through (D563)', () => {
     tap(THERE);
     fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onMoved).toHaveBeenCalledExactlyOnceWith(THERE));
+  });
+
+  it('closed while it waits for a signal: the page goes on saying so, and then that it’s moved', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let land = (_: unknown) => {};
+    saves(() => new Promise((done) => (land = done)));
+    render(page());
+    const sheet = await open();
+    tap(THERE);
+    fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+    expect(await sheet.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    expect(anythingSending()).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const said = `Your changes haven’t been saved yet. ${WAITING_FOR_SIGNAL}`;
+    expect(screen.getByText(said)).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: W.moveSpot });
+    expect(button).toBeDisabled();
+    await act(async () => land({ changed: true, crossings: { moved: 0, removed: 0 } }));
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: W.moved });
+    expect(screen.queryByText(said)).toBeNull();
+    expect(button).toBeEnabled();
+    expect(anythingSending()).toBe(false);
+    online.mockRestore();
   });
 
   it('a save that didn’t get there keeps what they picked; a no for good closes it', async () => {

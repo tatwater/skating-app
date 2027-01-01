@@ -14,10 +14,11 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { endGpxRun, type GpxRun, gpxDrafts, startGpxRun } from '@/lib/gpxRuns';
+import { editOfReport, sending } from '@/lib/sends';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
 import {
   bindSheetOwner,
@@ -60,6 +61,7 @@ const h = vi.hoisted(() => ({
   lake: vi.fn(),
   /** This browser couldn't keep a photo that's on the sheet. */
   photosNotKept: false,
+  status: 'online' as 'online' | 'offline',
   /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
   auth: { isAuthenticated: true, isLoading: false },
   heard: new Set<() => void>(),
@@ -74,6 +76,7 @@ vi.mock('@/lib/sheetStore', async (importOriginal) => ({
   useSheetPhotosNotKept: () => h.photosNotKept,
 }));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
+vi.mock('@/lib/useConnection', () => ({ useConnection: () => ({ status: h.status }) }));
 vi.mock('@/lib/limitToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/limitToast')>()),
   toastRefusal: (...args: unknown[]) => h.toastRefusal(...args),
@@ -211,6 +214,7 @@ const LEAVE_ASKED = /^(Leave without (posting|saving)|Keep this draft)\?$/;
 
 beforeEach(() => {
   h.photosNotKept = false;
+  h.status = 'online';
   h.auth = { isAuthenticated: true, isLoading: false };
   window.localStorage.clear();
   live = stubObjectUrls();
@@ -314,6 +318,19 @@ describe('opening', () => {
     act(() => convexAuthIs(true));
     await waitFor(() => expect(screen.getByTestId('sheet')).toHaveAttribute('data-mode', 'edit'));
     expect(h.openWebDoor).toHaveBeenCalledOnce();
+  });
+
+  it('an edit that can’t be fetched says what it’s waiting for', async () => {
+    h.status = 'offline';
+    let answer = (_: unknown) => {};
+    h.openWebDoor.mockImplementation(() => new Promise((done) => (answer = done)));
+    renderAt('/?post=r1');
+    expect(
+      await screen.findByText('No connection. The report will open once you’re back online.'),
+    ).toBeInTheDocument();
+    await act(async () => answer({ ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'r1' } }));
+    expect(await screen.findByTestId('sheet')).toBeInTheDocument();
+    expect(screen.queryByText(/No connection/)).toBeNull();
   });
 
   it('says so when the edit door names a report that is not the viewer’s', async () => {
@@ -731,6 +748,20 @@ describe('the leave guard (5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+  });
+
+  it('with its changes on their way, × says that closing it doesn’t stop them, and leaves', async () => {
+    const router = await editOpen();
+    let arrive = () => {};
+    void sending(editOfReport('r1'), new Promise<void>((done) => (arrive = done)));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Close before it’s saved?' });
+    expect(asked).toHaveTextContent('they’ll still go through, as long as you keep Gli open');
+    expect(asked).not.toHaveTextContent('The report stays as it was');
+    fireEvent.click(within(asked).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(search(router).post).toBeUndefined());
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    await act(async () => arrive());
   });
 
   // The blocker still holds the touched sheet from the last render when these navigate.

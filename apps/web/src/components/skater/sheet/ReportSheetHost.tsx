@@ -12,6 +12,7 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { endGpxRunsFor, gpxDrafts, useAnyGpxOnTheWay } from '@/lib/gpxRuns';
 import { toastRefusal } from '@/lib/limitToast';
+import { editOfReport, useSending } from '@/lib/sends';
 import { postSheetOnWeb } from '@/lib/sheetActions';
 import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
 import {
@@ -34,6 +35,7 @@ import {
   useSheetRestoring,
 } from '@/lib/sheetStore';
 import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearch';
+import { useConnection } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { type DraftAnswer, DraftQuestion } from './DraftQuestion';
@@ -555,6 +557,9 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     blocker.proceed?.();
   };
 
+  const savingEdit = useSending(
+    sheet?.mode.kind === 'edit' ? editOfReport(sheet.mode.reportId) : '',
+  );
   const ready = sheet !== null && !restoring && !waiting && error === null;
   const startOn =
     sheet !== null && door.kind === 'new' && door.waterBodyId !== undefined
@@ -623,9 +628,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
                   >
                     Close
                   </Button>
-                  <CellLoader
-                    label={restoring ? 'Bringing your draft back' : 'Opening the report'}
-                  />
+                  <div className="flex flex-col items-center gap-(--space-4) px-(--space-8)">
+                    <CellLoader
+                      label={restoring ? 'Bringing your draft back' : 'Opening the report'}
+                    />
+                    {door.kind === 'edit' ? <OpensOnceOnline /> : null}
+                  </div>
                 </div>
               )}
             </SheetSlotsProvider>
@@ -634,6 +642,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           <LeaveDialog
             open={leaveAsked && !keepable && sheet !== null}
             editing={sheet?.mode.kind === 'edit'}
+            saving={savingEdit}
             hazardsChanged={sheet?.reports.some((r) => r.hazardsChanged) ?? false}
             {...outlasting}
             container={container}
@@ -663,6 +672,16 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
 function keptOverSkate(kept: PostSheet, skate: string | undefined, sent: boolean): void {
   if (skate === undefined || sent || kept.reports.some((r) => r.activityId === skate)) return;
   toast({ title: SKATE_DOOR_WORDS.keptDraft, tone: 'default' });
+}
+
+/** An edit starts from what's posted, which has to be fetched: with no connection, what it's waiting for. */
+function OpensOnceOnline() {
+  const { status } = useConnection();
+  return (
+    <p role="status" className="m-0 text-center text-row text-fg2 [text-wrap:pretty] empty:hidden">
+      {status === 'offline' ? 'No connection. The report will open once you’re back online.' : null}
+    </p>
+  );
 }
 
 function HostMessage({ text, onClose }: { text: string; onClose: () => void }) {

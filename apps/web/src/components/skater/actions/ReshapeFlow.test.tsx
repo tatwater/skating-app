@@ -29,9 +29,11 @@ vi.mock('../../kit/toast', async (load) => ({
   toast: toasts.toast,
 }));
 
+import { anythingSending } from '@/lib/sends';
 import { UnitsProvider } from '@/lib/units';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { drawnPoints } from './hazardFlowModel';
 import { type OpenOffer, ReshapeFlow } from './ReshapeFlow';
 import { NOTHING_CHANGED, REDRAW_ONLY } from './reshapeModel';
@@ -478,11 +480,26 @@ describe('a save that doesn’t land', () => {
     const { move, close, onClose } = mount();
     move(1, 43.632, -72.15);
     save();
+    expect(anythingSending()).toBe(true);
     close();
     expect(onClose).toHaveBeenCalledOnce();
     await act(async () => land({ changed: true, crossings: { moved: 0, removed: 0 } }));
     expect(toasts.toast).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
+    expect(anythingSending()).toBe(false);
+  });
+
+  it('with no signal, says what it’s waiting for', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    let land = (_: unknown) => {};
+    reshape(vi.fn(() => new Promise((done) => (land = done))) as never);
+    const { move } = mount();
+    move(1, 43.632, -72.15);
+    expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+    save();
+    expect(await screen.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+    await act(async () => land({ changed: true, crossings: { moved: 0, removed: 0 } }));
+    online.mockRestore();
   });
 });
 

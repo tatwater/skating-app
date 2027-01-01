@@ -39,6 +39,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { endGpxRun, type GpxRun, resetGpxRunsForTests, startGpxRun } from '@/lib/gpxRuns';
+import { anythingSending } from '@/lib/sends';
 import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import {
   getSheet,
@@ -61,6 +62,7 @@ import {
   type HazardDraft,
   useHazardDraftStore,
 } from '@/stores/hazardDraftStore';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { AnotherReport, addDifferentLake } from './AnotherReport';
 import { DraftQuestion } from './DraftQuestion';
@@ -69,7 +71,7 @@ import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { limitNote, overLimitWords } from './postLimit';
-import { ReportSheet } from './ReportSheet';
+import { EDIT_CLOSED_WORDS, ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { UNREAD_THICKNESS_POST } from './ThicknessPanel';
@@ -137,7 +139,10 @@ vi.mock('@tanstack/react-router', async (original) => ({
   ),
 }));
 vi.mock('@/lib/featureFlags', () => ({ useFeatureFlag: () => h.flag }));
-vi.mock('@/lib/useConnection', () => ({ useConnection: () => ({ status: h.status }) }));
+vi.mock('@/lib/useConnection', () => ({
+  useConnection: () => ({ status: h.status }),
+  useBrowserOnline: () => h.status !== 'offline',
+}));
 // One client for every render, as `useConvex` hands back: a fresh object each time would re-run
 // every effect keyed on it (the photo sort's) on every render, which the app never does.
 const convexClient = vi.hoisted(() => ({
@@ -174,6 +179,7 @@ vi.mock('convex/react', () => ({
 vi.mock('@/lib/sheetActions', () => ({
   postSheetOnWeb: (...a: unknown[]) => h.post(...a),
   saveSheetEditOnWeb: (...a: unknown[]) => h.save(...a),
+  editPhotos: () => ['taken at the press'],
 }));
 // The instrument's map is MapLibre; its own tests cover it.
 vi.mock('./InstrumentMap', () => ({
@@ -1931,6 +1937,78 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
     expect(h.capture).toHaveBeenCalledWith('report_updated');
+  });
+
+  describe('saved with no signal', () => {
+    let land: (reportId: string) => void;
+    let fail: (error: Error) => void;
+    const save = () => {
+      h.status = 'offline';
+      h.save.mockImplementation(
+        () =>
+          new Promise((done, no) => {
+            land = done;
+            fail = no;
+          }),
+      );
+      setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });
+      const view = render(<Connected />);
+      fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Glass' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      return view;
+    };
+
+    it.each([false, true])('says what it’s waiting for, on a phone: %s', async (phone) => {
+      h.phone = phone;
+      save();
+      expect(await screen.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      // So a reload and *Sign out* ask first.
+      expect(anythingSending()).toBe(true);
+      await act(async () => land('r1'));
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      expect(anythingSending()).toBe(false);
+      expect(exits.onDone).toHaveBeenCalledExactlyOnceWith('r1');
+    });
+
+    it('closing it says that the changes still go through, not that they’re gone', async () => {
+      save();
+      const foot = document.querySelector<HTMLElement>('[data-slot="sheet-foot"]');
+      fireEvent.click(within(foot as HTMLElement).getByRole('button', { name: 'Close' }));
+      const asked = await screen.findByRole('alertdialog', { name: 'Close before it’s saved?' });
+      expect(asked).toHaveTextContent(
+        'Your changes haven’t been saved yet. You can close this and they’ll still go through, as long as you keep Gli open. If you reload or close the tab, they’re lost.',
+      );
+      fireEvent.click(within(asked).getByRole('button', { name: 'Close' }));
+      expect(exits.onDiscard).toHaveBeenCalledOnce();
+      // Its photos go with the form: the save had them already.
+      expect(h.save.mock.calls[0]?.[4]).toEqual(['taken at the press']);
+      await act(async () => land('r1'));
+    });
+
+    it('closed, says it when they’re saved, and leaves alone what’s been opened since', async () => {
+      save().unmount();
+      const next = withLake(openSheet());
+      setSheet(next);
+      await act(async () => land('r1'));
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: EDIT_CLOSED_WORDS.saved });
+      expect(exits.onDone).not.toHaveBeenCalled();
+      expect(getSheet()).toEqual(next);
+    });
+
+    it('closed, says so if they weren’t, until it’s dismissed', async () => {
+      save().unmount();
+      const next = withLake(openSheet());
+      setSheet(next);
+      await act(async () => fail(new Error('Not yours.')));
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+        title: EDIT_CLOSED_WORDS.notSaved,
+        description: 'Not yours.',
+        tone: 'bad',
+        timeout: 0,
+      });
+      expect(getSheet()).toEqual(next);
+    });
   });
 });
 
