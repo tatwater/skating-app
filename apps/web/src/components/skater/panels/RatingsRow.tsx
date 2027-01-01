@@ -10,7 +10,7 @@ import {
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -24,7 +24,8 @@ import { toast } from '../../kit/toast';
  * would be a pillory. These are a person's opinion of a report, never a reading of the ice.
  *
  * Props only. `canRate` is false for the author, the signed-out and a leaving account; the counts
- * still show. `compact` drops the words (a bounty's candidate rows).
+ * still show. `compact` drops the words (a bounty's candidate rows). Each is a toggle: pressed while it's
+ * yours, and a press then takes it back (D665).
  */
 export interface RatingsRowViewProps {
   helpful: number;
@@ -50,6 +51,8 @@ export function RatingsRowView({
   onRate,
 }: RatingsRowViewProps) {
   const inert = !canRate || pending || loading;
+  // Held while a press is on its way, the button keeps focus, so what it became is read out.
+  const held = { disabled: inert, focusableWhenDisabled: pending };
   return (
     <div data-slot="ratings-row" className="flex items-center gap-(--space-2)">
       <Button
@@ -57,7 +60,7 @@ export function RatingsRowView({
         data-attr="rate-helpful"
         aria-pressed={mine === 'helpful'}
         aria-label={`Helpful, ${helpful}`}
-        disabled={inert}
+        {...held}
         className={cn(mine === 'helpful' && 'text-fg inset-ring-fg')}
         onClick={() => onRate('helpful')}
       >
@@ -73,7 +76,7 @@ export function RatingsRowView({
           data-attr="rate-unhelpful"
           aria-pressed={mine === 'unhelpful'}
           aria-label="Not helpful"
-          disabled={inert}
+          {...held}
           className={cn(mine === 'unhelpful' && 'text-fg inset-ring-fg')}
           onClick={() => onRate('unhelpful')}
         >
@@ -95,9 +98,14 @@ export function writeError(err: unknown, fallback: string): string {
   return err instanceof ConvexError ? flushErrorMessage(err) : fallback;
 }
 
+/** A second press on the same one this soon is the other half of a double tap, and not somebody changing their mind. */
+const DOUBLE_TAP_MS = 500;
+
 /**
- * The live thumbs: `ratings.summaryForTarget` for the counts, `ratings.rate` to cast. With a
- * `bountyId`, a helpful thumb from the bounty's requester also fulfills it (D47 decisions 10–11).
+ * The live thumbs: `ratings.summaryForTarget` for the counts, `ratings.rate` to cast, `ratings.takeBack`
+ * for a press on the one that's already yours. With a `bountyId`, a helpful thumb from the bounty's
+ * requester also fulfills it (D47 decisions 10–11), one they gave before seeing the bounty included: there
+ * a press on *Helpful* always casts.
  */
 export function RatingsRow({
   targetType,
@@ -116,6 +124,8 @@ export function RatingsRow({
 }) {
   const summary = useQuery(api.ratings.summaryForTarget, { targetType, targetId });
   const rate = useMutation(api.ratings.rate);
+  const takeBack = useMutation(api.ratings.takeBack);
+  const pressed = useRef<{ verdict: string; at: number } | null>(null);
   const [pending, setPending] = useState(false);
   // The server doesn't take a thumbs-down on somebody you blocked, so it isn't offered (D647). One
   // from before the block still shows as yours.
@@ -123,14 +133,22 @@ export function RatingsRow({
     withUnhelpful !== false && (summary?.blockedByYou !== true || summary.mine === 'unhelpful');
 
   const onRate = async (verdict: 'helpful' | 'unhelpful') => {
+    const at = performance.now();
+    const last = pressed.current;
+    if (last?.verdict === verdict && at - last.at < DOUBLE_TAP_MS) return;
+    pressed.current = { verdict, at };
     setPending(true);
     try {
-      await rate({
-        targetType,
-        targetId,
-        verdict,
-        ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
-      });
+      if (summary?.mine === verdict && !(verdict === 'helpful' && bountyId !== undefined)) {
+        await takeBack({ targetType, targetId, verdict });
+      } else {
+        await rate({
+          targetType,
+          targetId,
+          verdict,
+          ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
+        });
+      }
     } catch (err) {
       // A toast, never words in the foot: there they'd push the buttons off a narrow card.
       if (!toastServerRefusal(err)) {

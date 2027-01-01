@@ -2,7 +2,7 @@ import { SERVER_TROUBLE_WORDS } from '@skating/core';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
@@ -16,6 +16,15 @@ vi.mock('@/components/kit/toast', async (load) => ({
 import { RatingsRow, RatingsRowView, writeError } from './RatingsRow';
 
 beforeEach(resetFakes);
+/** The row takes a press half a second after the last: past that, each is its own. */
+let clock = 0;
+beforeEach(() => {
+  vi.spyOn(performance, 'now').mockImplementation(() => {
+    clock += 1000;
+    return clock;
+  });
+});
+afterEach(() => vi.restoreAllMocks());
 
 describe('RatingsRowView', () => {
   it('shows the helpful count, never an unhelpful one, and marks your own thumb', () => {
@@ -67,6 +76,58 @@ describe('RatingsRow', () => {
       verdict: 'helpful',
       bountyId: 'b1',
     });
+  });
+
+  it('takes back the one that’s already yours, and only that one', async () => {
+    fakes.queries.set('ratings:summaryForTarget', { helpful: 3, unhelpful: 1, mine: 'helpful' });
+    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    await userEvent.click(screen.getByRole('button', { name: 'Helpful, 3' }));
+    const target = { targetType: 'report', targetId: 'r1' };
+    expect(fakes.mutations.get('ratings:takeBack')).toHaveBeenCalledWith({
+      ...target,
+      verdict: 'helpful',
+    });
+    expect(fakes.mutations.get('ratings:rate')).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Not helpful' }));
+    expect(fakes.mutations.get('ratings:rate')).toHaveBeenCalledWith({
+      ...target,
+      verdict: 'unhelpful',
+    });
+    expect(fakes.mutations.get('ratings:takeBack')).toHaveBeenCalledOnce();
+  });
+
+  it('on a bounty, Helpful casts again: the thumb may be from before they saw the bounty', async () => {
+    fakes.queries.set('ratings:summaryForTarget', { helpful: 3, unhelpful: 1, mine: 'helpful' });
+    render(<RatingsRow targetType="report" targetId="r1" canRate bountyId="b1" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Helpful, 3' }));
+    expect(fakes.mutations.get('ratings:rate')).toHaveBeenCalledOnce();
+    expect(fakes.mutations.get('ratings:takeBack')).not.toHaveBeenCalled();
+  });
+
+  it('a double tap is one press, and the button keeps focus while it’s on its way', async () => {
+    let at = 5000;
+    vi.mocked(performance.now).mockImplementation(() => at);
+    let land = () => {};
+    const landed = new Promise<void>((done) => {
+      land = done;
+    });
+    const rate = vi.fn(() => landed);
+    fakes.mutations.set('ratings:rate', rate);
+    fakes.queries.set('ratings:summaryForTarget', { helpful: 0, unhelpful: 0, mine: null });
+    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    const helpful = screen.getByRole('button', { name: 'Helpful, 0' });
+    await userEvent.click(helpful);
+    expect(helpful).toHaveFocus();
+    expect(helpful).toHaveAttribute('aria-disabled', 'true');
+    land();
+    await waitFor(() => expect(helpful).not.toHaveAttribute('aria-disabled', 'true'));
+    // It landed fast, and the other half of the tap comes after it.
+    at += 200;
+    await userEvent.click(helpful);
+    expect(rate).toHaveBeenCalledOnce();
+    at += 600;
+    await userEvent.click(helpful);
+    expect(rate).toHaveBeenCalledTimes(2);
   });
 
   it('toasts the server’s refusal, and a thumb that never landed: never words in the foot', async () => {

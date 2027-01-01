@@ -16800,3 +16800,23 @@ a possible grudge. The button was there all the same, and a press did nothing an
   should see is an open question.
 
 **Related:** D32, D50.
+
+---
+
+## D665 — A rating can be taken back (B03; amends D50, D169)
+
+**Decided (the founder, 2027-01-01):** pressing a rating again takes it back: "the count, the points, and any notice not
+yet sent". Before, a second press did nothing and said nothing, and a rating could only be switched.
+
+- **What goes with it:** the public count, the author's points and any badge that rested on them, and the notice, if it
+  was still waiting its minute. Nothing can be taken back twice, by a second press or from another tab.
+- **A notice already sent stays.** Giving the same rating again doesn't send another.
+- **A bounty it fulfilled stays fulfilled**, as when the rating is switched: the author did what was asked.
+- **A flag that *Not helpful* set off stays for the moderator.** Nobody can press a question away. The number of people on
+  it goes down by one, and can't be run up by pressing on and off.
+- **It can be taken back after a block, or once the report is hidden or gone.** It's their own, and always was.
+- **On a bounty, *Helpful* still casts when it's already theirs**, since that's how one given earlier fulfills it.
+- **No limit is spent or given back:** ratings have none.
+- **The phone app isn't changed yet.** A second press there still does nothing.
+
+**Related:** D32, D50, D169, D170, D647.
