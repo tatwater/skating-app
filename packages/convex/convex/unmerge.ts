@@ -62,7 +62,7 @@ import { refreshBodyNames, setNamesAllowance } from './lib/bodyNames';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { schedulePassResync } from './lib/corpusPass';
-import { syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
+import { keepMissedPairs, syncBodyTasks, syncSubAreaTask } from './lib/corpusTasks';
 import { inSnapshotOrder } from './lib/dedupQueue';
 import { undoFold } from './lib/foldUndo';
 import { markGeoStale } from './lib/geoStale';
@@ -561,6 +561,7 @@ async function restorePartners(
   left: UnmergeLeft,
 ): Promise<void> {
   const after = new Map((cs.dedupAfter ?? []).map((d) => [d.id, d]));
+  const flagsBack: Id<'waterBodies'>[] = [];
   await inboxBatch(ctx, async () => {
     for (const before of cs.dedupBefore.slice(1)) {
       const partner = await ctx.db.get(before.id);
@@ -597,6 +598,7 @@ async function restorePartners(
         mergedIntoId: before.mergedIntoId ?? undefined,
         dedupEvidence: evidence.length > 0 ? evidence : undefined,
       };
+      flagsBack.push(partner._id);
       await rekey(ctx, bodySource(partner._id));
       // Its pairs come back with its flags (B01-7b) — inside the undo's `withReopening`, so a pair
       // the merge decided reopens rather than being filed again (GR7).
@@ -605,6 +607,9 @@ async function restorePartners(
     // The loser is back: a body that listed it one-sidedly (and so wasn't a partner the merge
     // cleared) is found through the pairs it left when it was merged away (B01-7b).
     await syncBodyTasks(ctx, cs.loserId, { revived: true });
+    // A flag back on a body whose partner was removed since: the pair the merge decided can't reopen,
+    // so it is remembered, and asked when the partner is restored.
+    for (const id of [cs.loserId, ...flagsBack]) await keepMissedPairs(ctx, id);
   });
 }
 

@@ -31,7 +31,7 @@
  */
 
 import {
-  ACCESS_CONDITION_REASONS,
+  ACCESS_CONDITION_CHOICES,
   HAZARD_TYPES,
   ICE_TYPES,
   OBSERVED_FROM,
@@ -119,7 +119,7 @@ export function defaultVocabulary(): Vocabulary {
     snowDrifts: [...SNOW_DRIFTS],
     sectors: [...SECTORS],
     whereExtents: [...WHERE_EXTENTS],
-    accessConditions: [...ACCESS_CONDITION_REASONS],
+    accessConditions: [...ACCESS_CONDITION_CHOICES],
     thicknessMethods: [...OWN_THICKNESS_METHODS],
   };
 }
@@ -211,7 +211,7 @@ export const ExtractedFieldsSchema = z.object({
   snowDepthCm: z.array(field(z.number())).default([]),
   thickness: z.array(field(ThicknessReadingSchema)).default([]),
   hazards: z.array(field(HazardMentionSchema)).default([]),
-  accessConditions: z.array(field(z.enum(ACCESS_CONDITION_REASONS))).default([]),
+  accessConditions: z.array(field(z.enum(ACCESS_CONDITION_CHOICES))).default([]),
 });
 export type ExtractedFields = z.infer<typeof ExtractedFieldsSchema>;
 export type ExtractedFieldKey = keyof ExtractedFields;

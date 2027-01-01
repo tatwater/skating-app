@@ -14440,7 +14440,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co20 | No board draws the narrow consequence ladder (under a 36rem inspector) or the Body console's rack at 9rem with its *Summer aerial* row | *The last round* (7a) | the founder (a look, or boards) | nothing | open |
 | Co21 | **A merge into a very large lake is refused as too heavy for one transaction.** A merge past the merge estimate's limit (`mergeLoadOf`'s thresholds; on dev, Lake Winnipesaukee and Lake Champlain, and any lake that size) is refused, so *Keep A* / *Keep B*, *Make a bay of …*, *Demote to landmark* and *Fold into …* can't be taken on those lakes — e.g. dev's orphans *Melvin Bay* and *Paugus Bay* touch no lake larger than themselves but Winnipesaukee. The fix is the merge run in steps (paged, as the unmerge already is). Until then the refusal says so plainly and isn't the moderator's mistake (*"Too much would move in this merge to do it in one go, usually because the lake is very large. Merges this big have to run in steps, which isn't built yet, so it can't be done here today."* — the old words pointed at a duplicates queue that no longer exists); `bayParents` and the Duplicates item weigh each merge first, so the button isn't drawn, and a write that still meets it says it in a toast (D268) | *B01-7b*, *What the build found (B01-7b)*; the founder's ruling, 2026-11-28 (option (a): leave it for 7b, owed) | a build (the merge in steps) | nothing in 7b | open — ruled owed, 2026-11-28 |
 | Co22 | **A Contested as water lane is owed if the count grows.** The old `/admin/water/review` page retired without one (the founder's ruling, 2026-11-28, option (a)): after rule (C) (D330) the campaign queues only the two inland tidal-flat bodies (May's Point Pool, Gem Lake), both dormant, and each says so on its Body console's Names tab (*A catalog says it isn't water we cover*, with each refusal by its basis). No list or Overview row counts them. If a campaign queues more — a catalog's own refusal no family settles — the lane (§4.7) is built then | *B01-7b*, §4.8 | a build (§4.7) when the count grows | nothing in 7b | open — owed if the count grows |
-| Co23 | **A skater's drawing that listed a lake one-sidedly isn't found when the lake comes back.** D36's match-on-create lists the lake on the drawing only; no index finds a body's listers. Two routes, both pinned in the property tests: the lake removed while the drawing is in review, then restored; the drawing approved after the lake was merged away, then the merge undone (seed -582761396). The repair's lap files the pair; closing it needs a bounded way to find the drawings listing a body (`by_review_status` reads every approved drawing) | *What the build found (B01-7b)* | a build (an index of listers) | nothing | open |
+| Co23 | **A skater's drawing that listed a lake one-sidedly isn't found when the lake comes back.** D36's match-on-create lists the lake on the drawing only; no index finds a body's listers. Two routes, both pinned in the property tests: the lake removed while the drawing is in review, then restored; the drawing approved after the lake was merged away, then the merge undone (seed -582761396). The repair's lap files the pair; closing it needs a bounded way to find the drawings listing a body (`by_review_status` reads every approved drawing) | *What the build found (B01-7b)* | a build (an index of listers) | nothing | closed: no index needed. A pair nobody could be asked about yet is kept as a task that already left, which the lake's return looks up: at a drawing's approval (#331, 2026-12-23), and wherever else a lake comes back or an undo puts a flag back (2026-12-31) → *A pair asked about again* |
 | Co24 | **What boards 4.1 and 4.5 draw that no read serves:** a Duplicates row's B catalog tag (the partner is read from its library row, which carries no catalog: drawn blank, never guessed); a row's *Attached* bays (reports only on the row; bays in the inspector); 4.5's *as NHD draws it* second outline (a body keeps one outline, as 7a's Co14) | *What the build found (B01-7b)*, *Differences from boards 4.1 and 4.5* | a build (the library row widened), or the founder accepting them | nothing | open |
 | Co25 | The console map's zoom-out stops at its fence before its floor: the fence holds the framed view (a step and a half in from the floor), and MapLibre clamps a view to the fence before the floor, so wherever the framed view fills the fence on an axis (the narrow console, a long thin body) the operator can't zoom out past the framing, and the − button stays live (`atMinZoom` reads only the floor) while each press does nothing. Hiding and showing the narrow pane leaves the camera where MapLibre clamped it at 400 × 300 (about 0.34 in), the same seam | *The last round* (7a), *2026-11-27: the narrow console frames its body* | a build (a fence that holds the floor's view) | nothing | open |
 | Co26 | **A campaign line whose lake has more than 16 chord-drawn bays to re-fit is refused.** A moved shore re-derives every chord bay on its lake (D215); after B01-7c's windowed clip a bay costs ~15 ms on a local backend (32 bays 517 ms, 48 ~750 ms, 64 ~1.06 s, 80 timed out of a mutation's 1 s). Past `CHORD_REDERIVES_PER_LOAD_LINE` (16, the governor's interim of 2026-11-29: the 32 first set rested on one local measurement of that lake's line alone, and a cloud batch shares its second with up to 149 other lines, so 16 keeps a real ~2× margin until it is measured) `importCanonical` skips the line before any write, names it in the run's `unresolved` (*"<lake> has N chord-drawn bays to re-fit to its new shore, more than the 16 one load can take, so its outline was left as it was. Re-fitting that many in steps isn't built yet."*) and `tooManyBays` (which `load.ts` counts and names), and re-affirms it as a cap's skip is: the lake keeps its old shore and its bays still fit it. A refused line skips the whole record, so such a lake takes no name, class or flag from any campaign until the fix; a merge into such a lake re-derives every chord bay with no guard (a timeout refuses the merge whole, never half). Dev has one chord bay in all. Owed: **measure a 150-line batch holding one 16-bay and one 32-bay lake on dev**, and set the cap from it; the fix is the re-derivation in steps (a paged, idempotent job per lake, `jobFailures` park and retry, an owed bay marked so it never reads as fitting) — ~400+ lines with its tests, deferred | *What the build found (B01-7c)* | a build (the re-fit in steps); a measurement on dev | nothing today | open |
@@ -17737,7 +17737,8 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
 - **GR2 — A drawing in review stays the Inbox's.** A pair with a pending skater's drawing files no
   Duplicates task: the Inbox's *Drawn* item, *Overlap* tab, decides it (D289).
   Its approval files it, or, while the lake it matched is merged away or removed, keeps the pair as a
-  task that already left, so the unmerge or restore asks about it (2026-12-23).
+  task that already left, so the unmerge or restore asks about it (2026-12-23). A restore, an unmerge
+  and an undone *Not duplicates* keep one the same way (2026-12-31, *A pair asked about again*).
 - **GR3 — Partners come from the merge, never re-measured.** The ETL carries `duplicateOf` on each record
   as the partners' catalog ids (`{ osmId?, nhdId?, threeDhpId? }[]`), and `importCanonical` flags each
   pair it can resolve through `flagAsDuplicates` with the import's evidence, **unless both halves hold a
@@ -18912,7 +18913,8 @@ pass (`prominence_backfill`) and prints the shelving of bodies it stopped emitti
   sync's **cascade** — a pair filed or left moves the partner's solo question, so each such partner
   is synced once after the body (`cascade: false` inside) — and the repair's read of a live pair with
   no task close the rest. One gap stays, pinned: a drawing flagged in review over a lake removed
-  before its approval isn't found when the lake comes back; the repair's lap files it.
+  before its approval isn't found when the lake comes back; the repair's lap files it (closed
+  2026-12-31, *A pair asked about again*).
 - **The import's partner stamping reads each document once (S4's load proof).** On a throwaway local
   backend with real merge lines (three reasons and two fresh partners each), the first stamping read
   7.9 MB for 150 records and was refused at ~255 on bytes: a partner's outline was read once per
@@ -19022,6 +19024,27 @@ that failed first, unless it says otherwise):
   catalog ids, so a partner naming the loser resolves to the tombstone and is dropped as unresolved,
   never redirected to the survivor; and once a merge carries ids to the survivor, `resolvePartner`'s
   "exactly one row" will see two rows on the carried id and resolve nothing.
+
+**A pair asked about again** (2026-12-31, found by CI's random draw on #375:
+`corpusPairs.property.test.ts`, seed -217521628, path "2"). After a merge was undone while the lake it
+kept was off the map, putting that lake back asked nothing about the pair until the drift repair's lap.
+
+- **Why.** Only one of the two lakes may still name the other: the undo leaves a lake's flags alone
+  when they have moved since the merge. A lake coming back finds a body that names it through the pairs
+  it *left* when it went, and this pair hadn't left: the merge had decided it, and its task can't reopen
+  while one lake is gone.
+- **The fix.** #331's rule for a drawing's approval now holds wherever a body comes back or an undo puts
+  its flags back (`keepMissedPairs`, called by the restore, the unmerge, an undone *Not duplicates* and
+  the approval): when it names a body that can't be asked about now and doesn't name it back, the pair is
+  kept as a task that already left, once and in no count, and that body's return files it. A pair whose
+  decision stands has no flag, so it isn't kept and isn't asked again.
+- **Two more ways to the same gap, closed with it.** A removed lake flagged by a campaign, where the
+  lake it names went before it was back (found by drawing removals and undos more often than CI does);
+  and two skaters' drawings, one matched to the other, where the one that names the other was approved
+  first (found by reading). Each is pinned in the property test's file, with the other orders of undo
+  and restore.
+- **What's already on a deployment** isn't touched: the repair's lap still files a pair missed before
+  this.
 
 **What the review of K's work found** (2026-11-28, after K's merge; nobody but K had read it; each
 fixed with a test that failed first unless it says otherwise):

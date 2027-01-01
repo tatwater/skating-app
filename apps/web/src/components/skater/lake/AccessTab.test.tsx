@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -354,6 +355,42 @@ describe('AccessTab', () => {
     });
   });
 
+  /** Opens the reasons and picks one, as a pointer does. */
+  async function pickProblem(dialog: HTMLElement, name: string) {
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole('combobox', { name: 'What’s the problem?' }));
+    await user.click(await screen.findByRole('option', { name }));
+  }
+
+  it('asks for the note with *Something else*, and picks no problem for them (D620)', async () => {
+    tab();
+    fireEvent.click(
+      within(card('Shakoma Beach')).getByRole('button', {
+        name: 'Report an access problem at Shakoma Beach',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    const send = within(dialog).getByRole('button', { name: 'Post' });
+    const note = within(dialog).getByLabelText('Note');
+    // A note alone is no problem of any kind yet.
+    fireEvent.change(note, { target: { value: 'A tree is down.' } });
+    expect(send).toBeDisabled();
+    await pickProblem(dialog, 'Something else');
+    expect(send).toBeEnabled();
+    expect(note).toBeRequired();
+    fireEvent.change(note, { target: { value: '  ' } });
+    expect(send).toBeDisabled();
+    fireEvent.change(note, { target: { value: 'A tree is down.' } });
+    fireEvent.click(send);
+    expect(fakes.mutations.get('accessAlerts:create')).toHaveBeenCalledWith({
+      targetType: 'put_in',
+      putInId: 'beach',
+      reason: 'other',
+      note: 'A tree is down.',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('reports an access problem from a card’s popover', async () => {
     tab();
     fireEvent.click(
@@ -366,6 +403,7 @@ describe('AccessTab', () => {
     fireEvent.change(within(dialog).getByLabelText('Note'), {
       target: { value: '  drifted shut ' },
     });
+    await pickProblem(dialog, 'Not plowed');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Post' }));
     const create = fakes.mutations.get('accessAlerts:create');
     expect(create).toHaveBeenCalledWith({
@@ -386,6 +424,7 @@ describe('AccessTab', () => {
       }),
     );
     const dialog = await screen.findByRole('dialog');
+    await pickProblem(dialog, 'Not plowed');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Post' }));
     expect(await within(dialog).findByRole('alert')).toBeTruthy();
     expect(fakes.mutations.get('accessAlerts:create')).toHaveBeenCalledWith({

@@ -2,21 +2,27 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCESS_ALERT_REASONS,
+  ACCESS_PROBLEM_CHOICE_LABELS,
   ACCESS_REASON_LABELS,
+  type AccessAlertReason,
   type AccessReason,
   accessAlertAnswers,
   accessAlertVoteControls,
+  accessReasonNeedsNote,
   chooseAccessTarget,
   describeApproach,
   isHikeIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { useUnits } from '../lib/unitsStore';
 import { AccessPhotos } from './AccessPhotos';
 import { Badge, Section } from './detailUi';
 import { PostedAccessLine } from './PostedAccess';
+import { Input } from './ThemedInputs';
+import { useLimitToast, useToast } from './Toast';
 
 const AMENITY_LABELS: Record<string, string> = {
   toilets: 'Toilets',
@@ -57,8 +63,16 @@ export function AccessSection({
   const vote = useMutation(api.accessAlerts.vote);
   const createAlert = useMutation(api.accessAlerts.create);
   const [busy, setBusy] = useState<string | null>(null);
-  const [reporting, setReporting] = useState(false);
+  /**
+   * The launch they're reporting a problem at, held from when they start: somebody else's alert can change
+   * which launch `target` is while they write, and what they wrote is about this one.
+   */
+  const [reportingAt, setReportingAt] = useState<string | null>(null);
+  /** *Something else* is picked, and this is what they've said it is. `null` until then. */
+  const [saying, setSaying] = useState<string | null>(null);
   const units = useUnits();
+  const toast = useToast();
+  const limitToast = useLimitToast();
 
   if (!access || (access.putIns.length === 0 && access.parking.length === 0)) return null;
 
@@ -73,6 +87,35 @@ export function AccessSection({
     alert.putInId
       ? (access.putIns.find((p) => p.id === alert.putInId)?.name ?? 'a launch')
       : (access.parking.find((p) => p.id === alert.parkingAreaId)?.name ?? 'the parking area');
+
+  // Off this page, in another bay's launches say, it isn't one to report on from here.
+  const reporting = access.putIns.find((p) => p.id === reportingAt);
+  const stopReporting = () => {
+    setReportingAt(null);
+    setSaying(null);
+  };
+  const report = async (putInId: string, reason: AccessAlertReason, note?: string) => {
+    setBusy('new');
+    try {
+      await createAlert({
+        targetType: 'put_in',
+        putInId: putInId as Id<'putIns'>,
+        reason,
+        ...(note !== undefined ? { note } : {}),
+      });
+      stopReporting();
+    } catch (error) {
+      // A refusal reaches a toast, in the server's words (D268), and what they wrote stays.
+      if (!limitToast(error))
+        toast(
+          error instanceof ConvexError && typeof error.data === 'string'
+            ? error.data
+            : 'Couldn’t post that just now. Try again in a moment.',
+        );
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <Section label="Getting there">
@@ -124,51 +167,65 @@ export function AccessSection({
 
       {/* D73's entry point, the mobile half. One tap per reason rather than a picker: this is a
           thing you report standing at a locked gate with gloves on, so the interaction has to survive
-          being cold and one-handed. Free text is web's — a note typed at a trailhead is a note nobody
-          types. */}
-      {target ? (
-        reporting ? (
-          <YStack gap="1-5">
-            {ACCESS_ALERT_REASONS.map((value) => (
+          being cold and one-handed. A note is web's — one typed at a trailhead is one nobody types —
+          but for *Something else*, which says nothing without it (D620). */}
+      {reporting ? (
+        <YStack gap="1-5">
+          {ACCESS_ALERT_REASONS.map((value) => (
+            <Button
+              key={value}
+              size="sm"
+              borderWidth={1}
+              borderColor="border"
+              variant="quiet"
+              disabled={busy === 'new'}
+              onPress={() =>
+                accessReasonNeedsNote(value)
+                  ? setSaying((was) => was ?? '')
+                  : void report(reporting.id, value, saying?.trim() || undefined)
+              }
+            >
+              <Text>{ACCESS_PROBLEM_CHOICE_LABELS[value]}</Text>
+            </Button>
+          ))}
+          {saying !== null ? (
+            <>
+              <Input
+                autoFocus
+                placeholder="Say what it is"
+                accessibilityLabel="What the access problem is"
+                value={saying}
+                onChangeText={setSaying}
+              />
               <Button
-                key={value}
                 size="sm"
                 borderWidth={1}
                 borderColor="border"
                 variant="quiet"
-                disabled={busy === 'new'}
-                onPress={async () => {
-                  setBusy('new');
-                  try {
-                    await createAlert({
-                      targetType: 'put_in',
-                      putInId: target.putIn.id as Id<'putIns'>,
-                      reason: value,
-                    });
-                    setReporting(false);
-                  } finally {
-                    setBusy(null);
-                  }
-                }}
+                disabled={busy === 'new' || saying.trim() === ''}
+                onPress={() => void report(reporting.id, 'other', saying.trim())}
               >
-                <Text>{ACCESS_REASON_LABELS[value]}</Text>
+                <Text>Post</Text>
               </Button>
-            ))}
-            <Button size="sm" variant="quiet" onPress={() => setReporting(false)}>
-              <Text color="foregroundMuted">Cancel</Text>
-            </Button>
-          </YStack>
-        ) : (
-          <Button
-            size="sm"
-            borderWidth={1}
-            borderColor="border"
-            variant="quiet"
-            onPress={() => setReporting(true)}
-          >
-            <Text>Report an access problem</Text>
+            </>
+          ) : null}
+          <Button size="sm" variant="quiet" onPress={stopReporting}>
+            <Text color="foregroundMuted">Cancel</Text>
           </Button>
-        )
+        </YStack>
+      ) : target ? (
+        <Button
+          size="sm"
+          borderWidth={1}
+          borderColor="border"
+          variant="quiet"
+          onPress={() => {
+            setReportingAt(target.putIn.id);
+            setSaying(null);
+          }}
+        >
+          <Text>Report an access problem</Text>
+        </Button>
       ) : null}
 
       {alerts.map((alert) => {

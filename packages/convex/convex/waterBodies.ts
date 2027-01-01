@@ -3786,8 +3786,9 @@ async function moveDrawnReview(
   // approved, its pairs file; back in review (or rejected), they leave. No body handed: the sync
   // also asks the pairs a one-sided lister holds (B01-7b).
   await syncBodyTasks(ctx, body._id);
-  // A lake it matched that is gone for now is remembered, so its return asks about the pair.
-  if (reviewStatus === 'approved') await keepMissedPairs(ctx, body);
+  // A lake it matched that is gone for now (or another drawing still in review) is remembered, so its
+  // return asks about the pair.
+  if (reviewStatus === 'approved') await keepMissedPairs(ctx, body._id);
   await syncWaterBodyCells(ctx, body._id, {
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),
@@ -4122,6 +4123,8 @@ export async function restoreBodyImpl(
   });
   // Back on the map, its questions are live again: its reasons file their tasks anew.
   await syncBodyTasks(ctx, args.waterBodyId, { now });
+  // A body it lists that is gone for now is remembered, so its return asks about the pair.
+  await keepMissedPairs(ctx, args.waterBodyId, { now });
   await writeAudit(ctx, {
     actorId: actor._id,
     action: 'restore',

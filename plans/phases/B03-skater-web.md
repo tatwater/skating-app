@@ -2460,6 +2460,27 @@ second press there, right after the first, does nothing.
 **Not tried:** any of it in a signed-in app or on a phone. The layouts were run in a real browser in Storybook, at a phone's
 size and a desk's.
 
+### 8.33 What you found getting on, in your own words (2026-12-31)
+
+A tester wanted to say something about access that none of the choices said. On the sheet the line for the next skater
+came only with a chip, so with no chip that fit there was no line. D620 is what changed, and why.
+
+**How it's built.** A line with no chip is filed as `other_condition`, one more `ACCESS_CONDITION_REASONS` value, so it
+runs out, is answered, moves with the report's day and is taken off in *Edit* as the others are. It's never a chip: the
+sheet and the prose reader offer `ACCESS_CONDITION_CHOICES`, which leaves it out, and *Edit* opens on the line alone. A
+chip picked later takes the line over. A launch or lot un-picked says the line won't go up; picked again, it's back.
+The words are all it says, so in *Edit* one that somebody has answered, or a moderator has pinned, isn't reworded: it
+comes off the report and the new words go up as new.
+
+**The phone's *Something else*** opens a line to write, since the server refuses one with none. A phone app from before
+this gets that refusal and shows nothing, so its *Access problem* button does nothing until it's updated. It doesn't
+know `other_condition` either, and heads one "Access problem".
+
+**The schema** has one new value in a union, and nothing stored is rewritten. The server ships before the web.
+
+**What it left.** Somewhere on the shore the lake's launches don't name (*Somewhere else*) still has no chips and no
+line: an alert needs a launch or a lot to be about.
+
 ### 8.34 Open water on a side of a big lake that never reached the map (2026-12-31)
 
 CI's random lakes found one whose west side, reported open, made no hazard (#386's run, seed 501592585). The report goes

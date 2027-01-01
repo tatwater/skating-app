@@ -37,7 +37,11 @@
  * only asks it.
  */
 
-import { ACCESS_REASON_LABELS, type AccessConditionReason, isAccessCondition } from './accessAlert';
+import {
+  ACCESS_REASON_LABELS,
+  type AccessConditionChoice,
+  isAccessConditionChoice,
+} from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import { startWithEnd } from './endTimeChips';
 import type { LatLng } from './geometry';
@@ -173,7 +177,7 @@ export interface SheetFields {
   snowImpediment: ChipField<SnowImpediment>;
   snowDrifts: ChipField<SnowDrift>;
   thickness: ChipField<ThicknessReadingInput>;
-  accessConditions: ChipField<AccessConditionReason>;
+  accessConditions: ChipField<AccessConditionChoice>;
 }
 export type SheetFieldKey = keyof SheetFields;
 export type FieldValue<K extends SheetFieldKey> =
@@ -1040,7 +1044,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     return solid(thicknessBandKey(band), reading);
   });
   f.accessConditions.chips = (seed.access?.conditions ?? [])
-    .filter(isAccessCondition)
+    .filter(isAccessConditionChoice)
     .map((reason) => solid(reason, reason));
 
   const scalars: ReportSheetState['scalars'] = {
@@ -1468,6 +1472,10 @@ export function sectionSummary(
         s.putInId !== undefined && 'Put-in chosen',
         s.parkingAreaId !== undefined && 'Parking chosen',
         ...selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c]),
+        // With no launch or lot picked the line isn't sent (D620), so it isn't said as written.
+        (s.putInId !== undefined || s.parkingAreaId !== undefined) &&
+          s.accessNote?.trim() &&
+          'Note written',
       ]
         .filter(Boolean)
         .join(' · ');
