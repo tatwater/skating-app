@@ -99,7 +99,7 @@ export type HealthBar = {
   recorded: boolean;
 };
 
-/** One of the twelve heartbeat cells (two rows of six). */
+/** One of the thirteen heartbeat cells (two rows). */
 export type HeartbeatCellView = {
   cell: HealthHeartbeatCell;
   title: string;
@@ -673,7 +673,7 @@ function troubleOf(verdicts: readonly HealthVerdict[]): string | null {
   return parts.length === 0 ? null : parts.join(' · ');
 }
 
-/** The twelve cells: *On your machine*, then each family. */
+/** The thirteen cells: *On your machine*, then each family. */
 export function heartbeatsOf(
   inputs: HealthPageInputs,
   laptop: readonly LaptopRun[],

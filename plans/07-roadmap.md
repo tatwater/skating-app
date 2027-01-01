@@ -1181,7 +1181,8 @@ picture carries its age, turns amber at six hours and red at a day, and comes of
 never reads a picture for ice. Staff add cameras by hand, and one is marked on the map only once its place
 is checked. A checker watches each one, and a camera that goes dark stays listed, marked off. Skaters can
 suggest one. At launch 37 show in full, 6 are links and 13 are marked off. The phase closes when the
-website has it. Built so far: the foundation, which shows skaters nothing.
+website has it. Built so far: the foundation, the checker and staff's functions, which show skaters
+nothing.
 
 #### Deferred
 - ⚪ **Lake cams on the phone** — waits on the mobile build, which comes much later (founder, 2027-01-01); the boards and notes are kept → [plan §9](./phases/B10-lake-cams.md)
@@ -1191,7 +1192,6 @@ website has it. Built so far: the foundation, which shows skaters nothing.
 
 #### Owed
 - The founder: checking our first guess at each camera's pin and direction, once the console can → [plan §4](./phases/B10-lake-cams.md)
-- The founder: a YouTube key for dev and one for production → [plan §10.1](./phases/B10-lake-cams.md)
 - The founder: the letters to Point Bay Marina and Hero's Welcome → [plan §14.3](./phases/B10-lake-cams.md)
 - The lawyer's answer to L21's question, asked in one batch with the others; not a gate → [`08`](./08-legal-feasibility-checklist.md)
 - YouTube's lines in the terms and the privacy notice, before the first YouTube camera shows → [plan §14.1](./phases/B10-lake-cams.md)

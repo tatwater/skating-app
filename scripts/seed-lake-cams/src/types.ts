@@ -24,7 +24,8 @@ export type CameraSource =
       channelId: string;
       /**
        * Our words for picking its stream out of the channel's: a live stream is this camera when its
-       * title has all of them, in any case. Lowercase. Empty only for an `off` camera.
+       * title has all of them, in any case. Lowercase. Empty only for an `off` camera whose `notes`
+       * say why: the checker never looks for a stream it has no words for.
        */
       matchWords: string[];
       /** No other stream was on the channel, so a live one there is this camera whatever its title. */

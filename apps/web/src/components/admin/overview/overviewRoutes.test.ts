@@ -49,6 +49,7 @@ const TARGET_TYPES = [
   'ledgerInvoice',
   'ledgerRate',
   'skatingGroup',
+  'lakeCam',
 ] as const satisfies readonly ActionRow['targetType'][];
 const allListed: Exclude<ActionRow['targetType'], (typeof TARGET_TYPES)[number]> extends never
   ? true
@@ -71,6 +72,7 @@ const ON_BODY: ReadonlySet<string> = new Set([
   'parkingArea',
   'accessAlert',
   'bodyLandmark',
+  'lakeCam',
 ]);
 
 /** The audit targets the Inbox opens: an ask, a ticket, a flag's item, a decision on content. */

@@ -9,7 +9,7 @@ import { TONE_TEXT } from './healthParts';
 import * as H from './healthWords';
 
 /**
- * ***Heartbeats*** (board 6.0; the founder's ruling 9): twelve cells, two rows of six — *On your
+ * ***Heartbeats*** (board 6.0; the founder's ruling 9): thirteen cells, two rows, seven to a row — *On your
  * machine*, then each cron family — each the time since its newest tick, red or amber by the
  * family's worst, its trouble and its fastest cron's schedule under it (*Within the hour* for a
  * family recorded hourly). The kit's stat on its ruled grid; the cell with a tone and a sub-line is
@@ -42,7 +42,7 @@ export function Heartbeats({
         </span>
       }
     >
-      <StatGrid columns={narrow ? 3 : 6} data-slot="health-cells">
+      <StatGrid columns={narrow ? 3 : 7} data-slot="health-cells">
         {cells.map((cell) => (
           <HeartbeatCell key={cell.cell} cell={cell} />
         ))}

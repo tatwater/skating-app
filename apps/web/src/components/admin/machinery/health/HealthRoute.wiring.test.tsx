@@ -187,7 +187,7 @@ describe('the reads', () => {
     expect(slot('health-quota-open-meteo')).toHaveTextContent('1,940');
     expect(slot('health-quota-ors')).toHaveTextContent('14');
     // The page asks nothing of its own for the passes a campaign owes: they ride the console's one read.
-    expect(slot('health-kicker')).toHaveTextContent('60 crons on Convex · 5 by hand · live');
+    expect(slot('health-kicker')).toHaveTextContent('62 crons on Convex · 5 by hand · live');
   });
 
   it('a viewer without machinery.read is asked nothing, and sees no page', () => {
@@ -233,7 +233,7 @@ describe('the reads', () => {
     expect(slot('health-quota-open-meteo')).toHaveTextContent('—');
     // The summary's sections are still drawn.
     expect(slots('health-look-row')).toHaveLength(7);
-    expect(slots('health-cell')).toHaveLength(12);
+    expect(slots('health-cell')).toHaveLength(13);
   });
 
   it('the cost: over an open hour of churn the page holds one subscription per day-keyed read, and today’s meter and the quotas run at most once in ten minutes', () => {

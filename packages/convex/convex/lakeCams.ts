@@ -17,15 +17,17 @@ import {
   cameraShows,
   cameraStanding,
   type LatLng,
+  LIMITS,
   shownPlacement,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { mutation, type QueryCtx, query } from './_generated/server';
+import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { allCams, camsOfBody, factsOf, rightsOf } from './lib/lakeCams/rows';
+import { tryTakeLimit } from './lib/limits';
 import { mapRowFor } from './lib/mapRows';
-import { signedOut } from './lib/signedIn';
 
 /** A camera on a lake's page. */
 export interface LakeCamView {
@@ -145,23 +147,38 @@ export const listMarks = query({
 const DAY_MS = 86_400_000;
 
 /**
- * One more open of a camera today (UTC). **A count, never who**: the caller isn't read past being
- * signed in, which keeps a passing script from running the number up. Anything that can't be counted
- * is let go without a word, since nobody is waiting on it.
+ * One more open of a camera today (UTC). **A count, never who.** A person's opens are limited over all
+ * cameras together, and nothing kept says which camera they were of:
+ *
+ * - The limit's row is their number of opens in this ten minutes of the clock, never the moment of one. So
+ *   it's sixty in each ten minutes, and up to twice that across the turn from one to the next: a limit that
+ *   rolls would need the moments.
+ * - A camera's first open of the day makes its row, which carries its time. That one doesn't touch the
+ *   limit, or the two rows would share a moment. It's one write a camera a day, whoever asks.
+ *
+ * Anything that can't be counted is let go without a word, since nobody is waiting on it.
  */
 export const countOpen = mutation({
   args: { cameraId: v.id('lakeCams') },
   handler: async (ctx, { cameraId }): Promise<null> => {
-    if (await signedOut(ctx)) return null;
+    const profile = await getCurrentProfile(ctx);
+    if (profile === null) return null;
     const camera = await ctx.db.get(cameraId);
     if (camera === null || cameraStanding(rightsOf(camera)) === 'hidden') return null;
-    const day = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+    const now = Date.now();
+    const day = Math.floor(now / DAY_MS) * DAY_MS;
     const today = await ctx.db
       .query('lakeCamOpens')
       .withIndex('by_camera_day', (q) => q.eq('cameraId', cameraId).eq('day', day))
       .unique();
-    if (today === null) await ctx.db.insert('lakeCamOpens', { cameraId, day, count: 1 });
-    else await ctx.db.patch(today._id, { count: today.count + 1 });
+    if (today === null) {
+      await ctx.db.insert('lakeCamOpens', { cameraId, day, count: 1 });
+      return null;
+    }
+    const { windowMs } = LIMITS.cameraOpen;
+    const window = Math.floor(now / windowMs) * windowMs;
+    if ((await tryTakeLimit(ctx, profile, 'cameraOpen', 1, window)) !== null) return null;
+    await ctx.db.patch(today._id, { count: today.count + 1 });
     return null;
   },
 });
