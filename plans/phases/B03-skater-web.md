@@ -3277,7 +3277,7 @@ is one again, though something sent during the gap is slow to be answered.
 
 | | Before | Now |
 | --- | --- | --- |
-| **Closing a report's edit while it's being sent** | "Your changes will be gone. The report stays as it was", and then it was sent | "Close before it's saved?", and that the changes still go through |
+| **Closing a report's edit while it's being sent** | "Your changes will be gone. The report stays as it was", and then it was sent | "Close before it's saved?", and that Gli will still try to send the changes, and say how it went |
 | **That edit, waiting** | a spinner, in the form and nowhere else | says so in the form and on the report's page; a reload and *Sign out* ask first |
 | **A hazard moved or redrawn with no signal** | a spinner | says so in the form and on the hazard's page |
 | **An edit opened with no signal** | "Opening the report", for ever | says it opens once they're back online |

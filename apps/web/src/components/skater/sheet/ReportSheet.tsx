@@ -1020,8 +1020,9 @@ export function LeaveDialog({
         onLeave={onLeave}
       >
         <p className="m-0 text-row text-fg1">
-          Your changes haven’t been saved yet. You can close this and they’ll still go through, as
-          long as you keep Gli open. If you reload or close the tab, they’re lost.
+          Your changes haven’t been saved yet. You can close this and Gli will still try to send
+          them, as long as you keep it open. We’ll tell you how it went. If you reload or close the
+          tab, they’re lost.
         </p>
       </LeaveQuestion>
     );

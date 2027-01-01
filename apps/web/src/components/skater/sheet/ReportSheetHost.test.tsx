@@ -756,7 +756,7 @@ describe('the leave guard (5.31)', () => {
     void sending(editOfReport('r1'), new Promise<void>((done) => (arrive = done)));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     const asked = await screen.findByRole('alertdialog', { name: 'Close before it’s saved?' });
-    expect(asked).toHaveTextContent('they’ll still go through, as long as you keep Gli open');
+    expect(asked).toHaveTextContent('Gli will still try to send them, as long as you keep it open');
     expect(asked).not.toHaveTextContent('The report stays as it was');
     fireEvent.click(within(asked).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());

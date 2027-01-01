@@ -17728,9 +17728,10 @@ open report covered the one notice that said why.
   - **Where the page couldn't know**, it says so as soon as it does: at once if Clerk can't be asked, and otherwise on the page
     that loads next, to that person in that same session and nobody else: "You're still signed in. The sign-out didn't go
     through." It never says that they're out before it knows.
-- **An edit's form can be closed while it waits, and the edit still goes** (2027-01-01): a report's, or a hazard moved or redrawn.
-  The report's asks "Close before it's saved?", and says that the changes still go through as long as Gli stays open, and are
-  lost with the tab; the hazard's just closes. The report's or the hazard's own page then says that they haven't been saved yet, and a second edit waits for the first. A
+- **An edit's form can be closed while it waits, and Gli still tries to send it** (2027-01-01): a report's, or a hazard moved or redrawn.
+  The report's asks "Close before it's saved?", and says that Gli will still try to send the changes as long as it stays
+  open, and that they're lost with the tab; the hazard's just closes. It doesn't promise that they'll arrive: new photos go one at
+  a time, and a signal that drops again can fail them. The report's or the hazard's own page then says that they haven't been saved yet, and a second edit waits for the first. A
   toast says how it ended, and nothing they've opened since is touched.
 - **Neither is a crash a sign-out.** The page's one connection, with what's waiting in it, outlasts the crash and its *Try
   again*.

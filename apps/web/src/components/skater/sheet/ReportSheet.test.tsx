@@ -1971,13 +1971,13 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
       expect(exits.onDone).toHaveBeenCalledExactlyOnceWith('r1');
     });
 
-    it('closing it says that the changes still go through, not that they’re gone', async () => {
+    it('closing it says that Gli still tries to send the changes, not that they’re gone', async () => {
       save();
       const foot = document.querySelector<HTMLElement>('[data-slot="sheet-foot"]');
       fireEvent.click(within(foot as HTMLElement).getByRole('button', { name: 'Close' }));
       const asked = await screen.findByRole('alertdialog', { name: 'Close before it’s saved?' });
       expect(asked).toHaveTextContent(
-        'Your changes haven’t been saved yet. You can close this and they’ll still go through, as long as you keep Gli open. If you reload or close the tab, they’re lost.',
+        'Your changes haven’t been saved yet. You can close this and Gli will still try to send them, as long as you keep it open. We’ll tell you how it went. If you reload or close the tab, they’re lost.',
       );
       fireEvent.click(within(asked).getByRole('button', { name: 'Close' }));
       expect(exits.onDiscard).toHaveBeenCalledOnce();
