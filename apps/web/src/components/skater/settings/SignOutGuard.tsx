@@ -78,10 +78,16 @@ export function startedLabel(openedAtMs: number, now: number, timeZone?: string)
  * What a sign-out would lose: this tab's draft (or the stored one), or work another tab holds —
  * `held` when a tab said so, `unknown` when this browser can't ask its tabs (a warning, never silence).
  */
-export type SignOutRisk = UnsentDraft | { elsewhere: 'held' | 'unknown' };
+export type SignOutRisk =
+  | UnsentDraft
+  | { elsewhere: 'held' | 'unknown' }
+  /** Nothing half-written, but something sent that hasn't gone out (`lib/sends`). */
+  | { waiting: true };
 
 export interface SignOutDialogProps {
   draft: SignOutRisk | null;
+  /** Something they sent is still waiting too: it goes with them. */
+  waiting?: boolean;
   busy: boolean;
   /** For the "started …" words; the test pins it. */
   now?: number;
@@ -91,9 +97,15 @@ export interface SignOutDialogProps {
   container?: HTMLElement | null;
 }
 
+const UNSENT_WORDS =
+  'Something you sent hasn’t gone through yet. If you sign out now, it won’t be sent.';
+const UNSENT_TOO_WORDS =
+  'Something you sent hasn’t gone through yet either. If you sign out now, it won’t be sent.';
+
 /** 7.15: the question, what is lost, and the way back to the draft. */
 export function SignOutDialog({
   draft,
+  waiting = false,
   busy,
   now,
   onOpenChange,
@@ -106,12 +118,15 @@ export function SignOutDialog({
   if (draft !== null && draft !== shown) setShown(draft);
   const risk = draft ?? shown;
   const elsewhere = risk !== null && 'elsewhere' in risk ? risk.elsewhere : null;
-  const local = risk !== null && !('elsewhere' in risk) ? risk : null;
+  const local = risk !== null && 'label' in risk ? risk : null;
+  const onlyWaiting = risk !== null && 'waiting' in risk;
   return (
     <Dialog open={draft !== null} onOpenChange={onOpenChange}>
       <DialogContent container={container} data-attr="sign-out-guard">
         <DialogHeader>
-          <DialogTitle>Sign out and discard your draft?</DialogTitle>
+          <DialogTitle>
+            {onlyWaiting ? 'Sign out before it’s sent?' : 'Sign out and discard your draft?'}
+          </DialogTitle>
         </DialogHeader>
         <DialogBody>
           {elsewhere !== null && (
@@ -124,6 +139,11 @@ export function SignOutDialog({
               You have an unsent report on {local.label}, started{' '}
               {startedLabel(local.openedAtMs, now ?? Date.now())}. It lives only in this browser, so
               signing out discards it.
+            </DialogDescription>
+          )}
+          {(onlyWaiting || waiting) && (
+            <DialogDescription className="text-fg1 text-row">
+              {onlyWaiting ? UNSENT_WORDS : UNSENT_TOO_WORDS}
             </DialogDescription>
           )}
         </DialogBody>

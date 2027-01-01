@@ -15,6 +15,7 @@ vi.mock('@/lib/sheetStore', () => ({
   readStoredSheet: () => m.stored,
 }));
 
+import { sending } from '@/lib/sends';
 import { NO_OTHER_TABS, setUnsavedChannelForTests } from '@/lib/unsavedElsewhere';
 import { BOARD_NOON } from '@/test/boardNow';
 import { SignOutDialog, startedLabel, type UnsentDraft, unsentDraft } from './SignOutGuard';
@@ -130,6 +131,54 @@ describe('useGuardedSignOut', () => {
     expect(result.current.open).toBe(true);
     act(() => result.current.dialog.onOpenChange(false));
     expect(result.current.open).toBe(false);
+  });
+
+  describe('something they sent is still waiting for a signal', () => {
+    let arrive: () => void;
+    beforeEach(() => {
+      void sending('comment', new Promise<void>((done) => (arrive = done)));
+    });
+    afterEach(() => act(async () => arrive()));
+
+    const ask = async () => {
+      const { result } = renderHook(() => useGuardedSignOut());
+      await act(async () => result.current.request());
+      await waitFor(() => expect(result.current.open).toBe(true));
+      expect(m.signOut).not.toHaveBeenCalled();
+      render(<SignOutDialog {...result.current.dialog} onOpenDraft={() => {}} />);
+      return result;
+    };
+
+    it('asks first, and signs out on the confirm', async () => {
+      await ask();
+      expect(screen.getByText('Sign out before it’s sent?')).toBeInTheDocument();
+      expect(screen.getByText(/If you sign out now, it won’t be sent/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Open the draft' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      await waitFor(() => expect(m.signOut).toHaveBeenCalledTimes(1));
+    });
+
+    it('says both with a draft too', async () => {
+      m.sheet = sheet();
+      await ask();
+      expect(screen.getByText('Sign out and discard your draft?')).toBeInTheDocument();
+      expect(screen.getByText(/hasn’t gone through yet either/)).toBeInTheDocument();
+    });
+
+    it('still asks about what another tab holds', async () => {
+      setUnsavedChannelForTests(() => null, 0);
+      await ask();
+      expect(screen.getByText('Sign out and discard your draft?')).toBeInTheDocument();
+      expect(screen.getByText(/hasn’t gone through yet either/)).toBeInTheDocument();
+    });
+
+    it('asks nothing once it has gone', async () => {
+      await act(async () => arrive());
+      const { result } = renderHook(() => useGuardedSignOut());
+      await act(async () => result.current.request());
+      await waitFor(() => expect(m.signOut).toHaveBeenCalledTimes(1));
+      expect(result.current.open).toBe(false);
+    });
   });
 
   it('a stored sheet with nothing written signs straight out', async () => {
