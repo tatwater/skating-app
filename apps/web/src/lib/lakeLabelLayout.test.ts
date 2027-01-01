@@ -4,6 +4,7 @@ import {
   LABEL_DOT_RADIUS,
   LABEL_GAP,
   type LabelCandidate,
+  type LabelPlacement,
   LEADER_RUN,
   LOCKUP_BOTTOM,
   LOCKUP_INSET,
@@ -157,14 +158,16 @@ describe('layoutLakeLabels', () => {
     );
   });
 
-  it('never covers a hazard mark (D3): the label gives way', () => {
+  it('never covers a hazard mark (D3) or the dock, whichever place it takes', () => {
     fc.assert(
       fc.property(
         candidatesArb,
-        fc.array(obstacleArb, { maxLength: 8 }),
-        (candidates, obstacles) => {
-          for (const p of layoutLakeLabels(candidates, MAP, { obstacles }).values()) {
-            for (const o of obstacles) expect(rectsOverlap(p.box, o, LABEL_GAP)).toBe(false);
+        fc.array(obstacleArb, { maxLength: 20 }),
+        fc.array(obstacleArb, { maxLength: 4 }),
+        (candidates, marks, obstacles) => {
+          for (const p of layoutLakeLabels(candidates, MAP, { marks, obstacles }).values()) {
+            for (const o of [...marks, ...obstacles])
+              expect(rectsOverlap(p.box, o, LABEL_GAP)).toBe(false);
           }
         },
       ),
@@ -176,8 +179,9 @@ describe('layoutLakeLabels', () => {
       fc.property(
         candidatesArb,
         fc.array(obstacleArb, { maxLength: 4 }),
-        (candidates, obstacles) => {
-          const placed = layoutLakeLabels(candidates, MAP, { obstacles, maxLabels: 1000 });
+        fc.array(obstacleArb, { maxLength: 4 }),
+        (candidates, obstacles, marks) => {
+          const placed = layoutLakeLabels(candidates, MAP, { obstacles, marks, maxLabels: 1000 });
           for (const c of candidates) {
             if (placed.has(c.id)) continue;
             const p = placeLabel(c.anchor, c, MAP.width);
@@ -185,7 +189,7 @@ describe('layoutLakeLabels', () => {
               c.anchor.x < 0 || c.anchor.x > MAP.width || c.anchor.y < 0 || c.anchor.y > MAP.height;
             const clipped = p.lockup.top < 0;
             const blocked =
-              obstacles.some((o) => rectsOverlap(p.box, o, LABEL_GAP)) ||
+              [...obstacles, ...marks].some((o) => rectsOverlap(p.box, o, LABEL_GAP)) ||
               [...placed.entries()].some(([otherId, other]) => {
                 const o = candidates.find((x) => x.id === otherId) as LabelCandidate;
                 const ahead = o.priority > c.priority || (o.priority === c.priority && o.id < c.id);
@@ -206,6 +210,138 @@ describe('layoutLakeLabels', () => {
         expect([...b.keys()].sort()).toEqual([...a.keys()].sort());
       }),
     );
+  });
+
+  describe('a hazard’s mark in a label’s own place', () => {
+    const at = { x: 500, y: 400 };
+    const lake: LabelCandidate = { id: 'lake', anchor: at, width: 120, hasSlug: true, priority: 1 };
+    /** A mark over the middle of the words, on the side and height named. */
+    const mark = (side: 'left' | 'right', height: 'above' | 'below'): Rect => {
+      const [x, y] = [at.x + (side === 'left' ? -78 : 78), at.y + (height === 'above' ? -35 : 35)];
+      return { left: x - 16, top: y - 16, right: x + 16, bottom: y + 16 };
+    };
+    const where = (marks: Rect[], over: Partial<LabelCandidate> = {}) => {
+      const p = layoutLakeLabels([{ ...lake, ...over }], MAP, { marks }).get('lake');
+      return p && `${p.below ? 'below' : 'above'} ${p.mirrored ? 'left' : 'right'}`;
+    };
+    const [AR, AL, BR, BL] = [
+      mark('right', 'above'),
+      mark('left', 'above'),
+      mark('right', 'below'),
+      mark('left', 'below'),
+    ];
+
+    it('sends it to the other side, then below on its own side, then below on the other', () => {
+      expect(where([])).toBe('above right');
+      expect(where([AR])).toBe('above left');
+      expect(where([AR, AL])).toBe('below right');
+      expect(where([AR, AL, BR])).toBe('below left');
+      expect(where([AR, AL, BR, BL])).toBeUndefined();
+      // A mark that isn't in its own place moves nothing.
+      expect(where([AL, BR, BL])).toBe('above right');
+    });
+
+    it('a mark on the dot is in every place', () => {
+      expect(where([{ left: 484, top: 384, right: 516, bottom: 416 }])).toBeUndefined();
+    });
+
+    it('from a label already mirrored at the edge, the other side runs off it: below comes next', () => {
+      const anchor = { x: 960, y: 400 };
+      const over = { left: 866, top: 349, right: 898, bottom: 381 };
+      const under = { left: 866, top: 419, right: 898, bottom: 451 };
+      expect(where([], { anchor })).toBe('above left');
+      expect(where([over], { anchor })).toBe('below left');
+      expect(where([over, under], { anchor })).toBeUndefined();
+    });
+
+    it('never below the foot of the map', () => {
+      const anchor = { x: 500, y: 800 };
+      const marks = [AR, AL].map((m) => ({ ...m, top: m.top + 400, bottom: m.bottom + 400 }));
+      expect(where(marks, { anchor })).toBeUndefined();
+      expect(where(marks, { anchor, hasSlug: false })).toBe('below right');
+    });
+
+    it('doesn’t move one that another label or the dock is in the way of', () => {
+      const high = { ...lake, id: 'high', anchor: { x: 502, y: 402 }, priority: 9 };
+      expect([...layoutLakeLabels([lake, high], MAP).keys()]).toEqual(['high']);
+      expect(layoutLakeLabels([lake], MAP, { obstacles: [AR] }).size).toBe(0);
+    });
+
+    it('goes past a place another label is in', () => {
+      const beside: LabelCandidate = {
+        id: 'beside',
+        anchor: { x: 340, y: 395 },
+        width: 120,
+        hasSlug: true,
+        priority: 9,
+      };
+      const placed = layoutLakeLabels([lake, beside], MAP, { marks: [AR] });
+      expect(placed.get('beside')).toMatchObject({ mirrored: false, below: false });
+      expect(placed.get('lake')).toMatchObject({ mirrored: false, below: true });
+    });
+
+    it('sends on a label whose place a moved one took, so a name isn’t lost for another', () => {
+      const low: LabelCandidate = { ...lake, id: 'low', anchor: { x: 470, y: 480 }, priority: 0 };
+      const at = (marks: Rect[]) => {
+        const placed = layoutLakeLabels([lake, low], MAP, { marks });
+        return ['lake', 'low'].map((id) => placed.get(id)).map((p) => p && [p.mirrored, p.below]);
+      };
+      const OWN = [false, false];
+      expect(at([])).toEqual([OWN, OWN]);
+      // The first goes below, onto the other's words: those go to their own other side.
+      expect(at([AR, AL])).toEqual([
+        [false, true],
+        [true, false],
+      ]);
+    });
+
+    it('bends the leader and never stretches it, the words on its end (property)', () => {
+      const own = (c: LabelCandidate, p: LabelPlacement) => {
+        const is = placeLabel(c.anchor, c, MAP.width);
+        return is.mirrored === p.mirrored && !p.below;
+      };
+      fc.assert(
+        fc.property(
+          candidatesArb,
+          fc.array(obstacleArb, { maxLength: 20 }),
+          (candidates, marks) => {
+            const laid = layoutLakeLabels(candidates, MAP, { marks });
+            for (const [id, p] of laid) {
+              const c = candidates.find((x) => x.id === id) as LabelCandidate;
+              const [dx, dy] = [p.leaderEnd.x - c.anchor.x, p.leaderEnd.y - c.anchor.y];
+              expect(Math.abs(dx)).toBeCloseTo(LEADER_RUN);
+              expect(Math.abs(dy)).toBeCloseTo(LEADER_RUN);
+              expect([dx < 0, dy > 0]).toEqual([p.mirrored, p.below]);
+              expect(p.below ? p.lockup.top : p.lockup.bottom).toBeCloseTo(p.leaderEnd.y);
+              expect(
+                Math.abs((p.mirrored ? p.lockup.right : p.lockup.left) - c.anchor.x),
+              ).toBeCloseTo(LOCKUP_INSET);
+              for (const part of [p.lockup, { ...p.leaderEnd }]) {
+                const [l, r, t, b] =
+                  'left' in part
+                    ? [part.left, part.right, part.top, part.bottom]
+                    : [part.x, part.x, part.y, part.y];
+                expect(l >= p.box.left && r <= p.box.right).toBe(true);
+                expect(t >= p.box.top && b <= p.box.bottom).toBe(true);
+              }
+              // Out of its own place only for a mark, or a label that is for one, and then whole on the map.
+              if (own(c, p)) continue;
+              const was = placeLabel(c.anchor, c, MAP.width);
+              const moved = [...laid].flatMap(([other, o]) => {
+                const of = candidates.find((x) => x.id === other) as LabelCandidate;
+                return other !== id && !own(of, o) ? [o.box] : [];
+              });
+              expect([...marks, ...moved].some((m) => rectsOverlap(was.box, m, LABEL_GAP))).toBe(
+                true,
+              );
+              expect(p.lockup.left).toBeGreaterThanOrEqual(MAP_EDGE_MARGIN);
+              expect(p.lockup.right).toBeLessThanOrEqual(MAP.width - MAP_EDGE_MARGIN);
+              expect(p.lockup.bottom).toBeLessThanOrEqual(MAP.height);
+            }
+          },
+        ),
+      );
+    });
   });
 
   it('caps the count', () => {

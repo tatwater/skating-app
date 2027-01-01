@@ -39,6 +39,7 @@ import {
   externalIdFits,
   followMergeRedirects,
   type IdMatch,
+  inBothSpellings,
   isActive,
   isAdvisoryReviewReason,
   isKnownStateCode,
@@ -8607,6 +8608,9 @@ function otherNames(name: string, names: readonly string[]): string[] {
  * that is the clients' call. A hit on a body merged away stands for its survivor (once, if listed);
  * a removed or rejected body is found by no name.
  *
+ * Every read asks for a short word and for it in full ("Ft", "Fort"), whichever was typed
+ * (`inBothSpellings`, D712).
+ *
  * The lakes of a typed town are read apart from those named, whatever their standing (`lakesThere`, which
  * states its own reads, on top of these).
  *
@@ -8631,7 +8635,7 @@ export async function searchByNameImpl(
     const max = Math.min(Math.max(limit ?? 8, 1), 20);
     const raw = await ctx.db
       .query('waterBodies')
-      .withSearchIndex('search_name', (s) => s.search('searchText', term))
+      .withSearchIndex('search_name', (s) => s.search('searchText', inBothSpellings(term)))
       .take(max * 4);
     const there = await lakesThere(ctx, term, max, raw);
     // Sub-areas share the box (A02/D60). Searching a bay must reach it: S2 found Malletts under ten
@@ -8752,7 +8756,7 @@ async function lakesThere(
       ctx.db
         .query('bodyLibraryRows')
         .withSearchIndex('search_place', (s) =>
-          s.search('placeText', text).eq('scope', state ?? SCOPE_ALL),
+          s.search('placeText', inBothSpellings(text)).eq('scope', state ?? SCOPE_ALL),
         )
         .take(oneAsk && state === null ? ACTIVE_NAME_ROWS : PLACE_PART_ROWS),
     ),
@@ -8760,7 +8764,7 @@ async function lakesThere(
       ? ctx.db
           .query('bodyLibraryRows')
           .withSearchIndex('search_county', (s) =>
-            s.search('countyText', term).eq('scope', SCOPE_ALL),
+            s.search('countyText', inBothSpellings(term)).eq('scope', SCOPE_ALL),
           )
           .take(PLACE_PART_ROWS)
       : [],
@@ -8838,14 +8842,14 @@ async function activeBodiesNamed(
     ctx.db
       .query('bodyLibraryRows')
       .withSearchIndex('search_place', (s) =>
-        s.search('placeText', text).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+        s.search('placeText', inBothSpellings(text)).eq('scope', SCOPE_ALL).eq('lane', 'active'),
       )
       .take(rows);
   const byCounty = pastOneWord(term)
     ? ctx.db
         .query('bodyLibraryRows')
         .withSearchIndex('search_county', (s) =>
-          s.search('countyText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+          s.search('countyText', inBothSpellings(term)).eq('scope', SCOPE_ALL).eq('lane', 'active'),
         )
         .take(PLACE_PART_ROWS)
     : [];
@@ -8854,7 +8858,7 @@ async function activeBodiesNamed(
     ctx.db
       .query('bodyLibraryRows')
       .withSearchIndex('search_text', (s) =>
-        s.search('searchText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+        s.search('searchText', inBothSpellings(term)).eq('scope', SCOPE_ALL).eq('lane', 'active'),
       )
       .take(ACTIVE_NAME_ROWS),
     byPlace(term, parts.length > 0 ? PLACE_PART_ROWS : ACTIVE_NAME_ROWS),
@@ -9003,7 +9007,7 @@ type SearchHit = {
 async function searchSubAreas(ctx: QueryCtx, term: string, max: number): Promise<SearchHit[]> {
   const raw = await ctx.db
     .query('waterBodySubAreas')
-    .withSearchIndex('search_subarea', (s) => s.search('searchText', term))
+    .withSearchIndex('search_subarea', (s) => s.search('searchText', inBothSpellings(term)))
     .take(max * 4);
   const hits: SearchHit[] = [];
   for (const subArea of raw) {

@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  inBothSpellings,
   type LakeCandidate,
   lakeMatcher,
   matchedAliasOf,
@@ -621,11 +622,105 @@ describe('placeReads', () => {
   });
 });
 
+describe('inBothSpellings', () => {
+  it.each([
+    ['Ft Pond', 'fort Ft Pond'],
+    ['ft. pond', 'fort ft. pond'],
+    ['Fort Pond', 'ft Fort Pond'],
+    ['Mt Hope St. Albans', 'mount saint Mt Hope St. Albans'],
+    ['Saint Regis', 'st Saint Regis'],
+    // Nothing starts with these but the words they're short for.
+    ['Ft', 'fort Ft'],
+    ['Lake Mt', 'mount Lake Mt'],
+    // Still being typed, this may be Stowe; with its period, or a space after it, it's Saint.
+    ['Lake St', 'Lake St'],
+    ['Lake St.', 'saint Lake St.'],
+    ['st st', 'saint st st'],
+    // Both are there already.
+    ['Saint Pond St. Johnsbury', 'Saint Pond St. Johnsbury'],
+    ['Mountain Pond', 'Mountain Pond'],
+    ['First Pond', 'First Pond'],
+    // A word every object in the language has, which a plain lookup would find.
+    ['constructor', 'constructor'],
+    ['', ''],
+    ['—', '—'],
+  ])('%s', (typed, asked) => {
+    expect(inBothSpellings(typed)).toBe(asked);
+  });
+
+  it('keeps what was typed at the end, and adds no word past what the index reads (property)', () => {
+    const word = fc.constantFrom('St.', 'Saint', 'mt', 'Mount', 'FT', 'fort', 'Pond', "Joe's");
+    fc.assert(
+      fc.property(fc.array(word, { maxLength: 20 }), (words) => {
+        const typed = words.join(' ');
+        const asked = inBothSpellings(typed);
+        expect(asked.endsWith(typed)).toBe(true);
+        const count = (text: string) => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
+        expect(count(asked)).toBeLessThanOrEqual(Math.max(16, count(typed)));
+      }),
+    );
+  });
+});
+
+describe('a name typed whole', () => {
+  // As on file: the largest is dormant, and OpenStreetMap has "Mountain Pond" for it too.
+  const mountainy = lake('Mountainy Pond', ['ME'], ['Dedham'], {
+    names: ['Mountainy Pond', 'Mountain Pond'],
+    inactive: true,
+    areaSqM: 2_940_000,
+  });
+  const mountains = ['Rangeley', 'Brassua'].map((town) =>
+    lake(`Mountain Pond/${town}`, ['ME'], [town], { areaSqM: 900_000 }),
+  );
+
+  it('leads the ones it only shares words with, though they’re active and it isn’t', () => {
+    expect(rank('Mountainy Pond', [...mountains, mountainy])[0]).toBe('Mountainy Pond');
+    // Half typed it could be any of them, and the active ones lead.
+    expect(rank('Mountain', [...mountains, mountainy]).at(-1)).toBe('Mountainy Pond');
+  });
+
+  it('is never under a name that only holds some of it (property)', () => {
+    const word = fc.constantFrom('Fort', 'Ft.', 'Mountain', 'Mountainy', 'Long', 'Little', 'Hope');
+    const name = fc
+      .tuple(fc.array(word, { minLength: 1, maxLength: 3 }), fc.constantFrom('Pond', 'Lake'))
+      .map(([words, water]) => [...words, water].join(' '));
+    const any = fc.record({
+      name,
+      inactive: fc.boolean(),
+      bay: fc.boolean(),
+      areaSqM: fc.option(fc.integer({ min: 1, max: 1e9 }), { nil: undefined }),
+    });
+    fc.assert(
+      fc.property(fc.array(any, { minLength: 1, maxLength: 10 }), fc.nat(), (found, pick) => {
+        const rows = found.map(({ name: own, ...more }, i) =>
+          lake(`${own}/${i}`, ['ME'], ['Dedham'], more),
+        );
+        const typed = (rows[pick % rows.length] as Row).names[0] as string;
+        // All of what was typed, not a name with a place beside it: "Fort | Fort Pond".
+        const whole = (row: Row) => lakeMatcher(typed)(row).closeness === 0;
+        const order = rankLakes(
+          rows.map((row) => ({ ...row, hit: row })),
+          typed,
+          20,
+        ).map(whole);
+        expect(order[0]).toBe(true);
+        expect(
+          order.indexOf(false) === -1 || !order.slice(order.indexOf(false)).includes(true),
+        ).toBe(true);
+      }),
+    );
+  });
+});
+
 describe('a word written short is the word in full', () => {
   // As they are on file: names mostly in full, towns mostly short.
   const upper = lake('Upper Saint Regis Lake', ['NY'], ['Santa Clara'], { inactive: true });
   const lower = lake('Lower Saint Regis Lake', ['NY'], ['Santa Clara'], { areaSqM: 9_000 });
   const inTown = lake('Stiles Pond', ['VT'], ['St. Johnsbury']);
+
+  it('takes any word at all, "constructor" too', () => {
+    expect(rank('constructor pond', [upper, inTown])).toContain('Stiles Pond');
+  });
 
   it('makes the name typed the whole name, whichever way each is written', () => {
     for (const term of ['Upper St. Regis Lake', 'upper st regis lake', 'Upper Saint Regis Lake']) {

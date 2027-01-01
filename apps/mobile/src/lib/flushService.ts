@@ -337,6 +337,24 @@ export function isDraftFlushing(id: string | undefined): boolean {
   return id !== undefined && flushingIds.has(id);
 }
 
+const sendingListeners = new Set<() => void>();
+
+/**
+ * Hear each Post go out, and come back landed or not: when `isDraftFlushing` changes. For a screen whose
+ * rows say which, while it's the one in front. Not for a count of what's waiting, which every ordinary
+ * Post would flick up and down.
+ */
+export function onDraftFlushing(listener: () => void): () => void {
+  sendingListeners.add(listener);
+  return () => {
+    sendingListeners.delete(listener);
+  };
+}
+
+function notifySending(): void {
+  for (const listener of sendingListeners) listener();
+}
+
 /**
  * Flush every pending queue once. Reconnect, app-foreground, "Sync now" and the Strava retry button
  * all land here, and only one drain runs at a time.
@@ -476,6 +494,7 @@ async function drainOnce(now: number): Promise<void> {
   // Only what is due: a Post waiting out a server failure is passed over until its time (B07).
   for (const { id } of flushablePosts(listDrafts(), now)) {
     flushingIds.add(id);
+    notifySending();
     try {
       // Re-read the latest on-disk state — an edit between the snapshot and now must flush its
       // new content, not the stale snapshot.
@@ -500,6 +519,7 @@ async function drainOnce(now: number): Promise<void> {
       }
     } finally {
       flushingIds.delete(id);
+      notifySending();
     }
   }
   // Last, deliberately: the drafts that just flushed have released their track and hazard

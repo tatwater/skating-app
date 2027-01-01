@@ -15,7 +15,7 @@ import { Button } from '../../kit/button';
 import { dayLabel } from '../panels/panelTime';
 import { AddTrack } from '../sheet/AddTrack';
 import { LakePlaceLine } from '../sheet/LakePlaceLine';
-import { useBayBehind } from '../sheet/useBayBehind';
+import { useBayBehind, useNearBay } from '../sheet/useBayBehind';
 import type { SheetBody } from '../sheet/useSheetBody';
 import { useSkateWeather, useSkateWindowHours } from '../sheet/useSkateWeather';
 import { PhoneWeather } from '../sheet/WeatherBand';
@@ -58,6 +58,7 @@ export function PhoneInstrumentStrip({
   // On the bay they found the lake by, as the desktop's map opens (`useBayBehind`). The outline is all this one
   // draws, so the only thing of theirs that could be off it is a track.
   const bay = useBayBehind(body);
+  const bayName = useNearBay(body)?.name;
   const onBay = useMemo(
     () =>
       body?.silhouette && body.polygon && bay !== undefined && report.activityId === undefined
@@ -94,7 +95,12 @@ export function PhoneInstrumentStrip({
           </h2>
           {/* The button goes under a long place, never into the name's room. */}
           <div className="flex flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2)">
-            <LakePlaceLine report={report} body={body} className="empty:hidden" />
+            <LakePlaceLine
+              report={report}
+              body={body}
+              onBay={onBay !== undefined ? bayName : undefined}
+              className="empty:hidden"
+            />
             {onChange !== undefined && (
               <Button size="xs" data-attr="phone-instrument-change" onClick={onChange}>
                 Change lake

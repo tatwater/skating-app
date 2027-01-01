@@ -1,6 +1,7 @@
 import type { ObservedFrom, SheetReport } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import type { SheetBody } from '../sheet/useSheetBody';
 import { PhoneInstrumentStrip, whenLine } from './PhoneInstrumentStrip';
@@ -160,6 +161,28 @@ describe('PhoneInstrumentStrip', () => {
     expect(screen.getByText('Enfield and Lebanon, NH')).toBeInTheDocument();
   });
 
+  it('says the bay it was found by, before the lake’s towns', () => {
+    const bays = [
+      { id: 'n', name: 'Mascoma North' },
+      { id: 's', name: 'Mascoma South' },
+    ] as SheetBody['bays'];
+    const place = { where: 'Enfield and Lebanon', states: 'NH' };
+    const shown = (more: Partial<SheetBody>) => (
+      <PhoneInstrumentStrip report={report()} body={{ ...body, bays, ...more }} inert={false} />
+    );
+    const line = () => document.querySelector('[data-slot="lake-place"]')?.textContent;
+    const { rerender } = render(shown({ place, bayId: 's' }));
+    expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
+    expect(line()).toBe('Mascoma South · Enfield and Lebanon, NH');
+    rerender(shown({ bayId: 's' }));
+    expect(line()).toBe('Mascoma South');
+    // Found by its own name, or by a bay that isn't in yet.
+    rerender(shown({ place }));
+    expect(line()).toBe('Enfield and Lebanon, NH');
+    rerender(shown({ place, bays: [], bayId: 's' }));
+    expect(line()).toBe('Enfield and Lebanon, NH');
+  });
+
   describe('the bay they found the lake by', () => {
     const square = (w: number, s: number, side: number) => ({
       type: 'Polygon' as const,
@@ -205,6 +228,31 @@ describe('PhoneInstrumentStrip', () => {
       const numbers = (d: string | null | undefined) => (d?.match(/-?[\d.]+/g) ?? []).map(Number);
       expect(Math.max(...numbers(whole))).toBeLessThanOrEqual(82);
       expect(Math.max(...numbers(bay))).toBeGreaterThan(82);
+    });
+
+    it('is named under the lake whenever the map is on it, picked or come from', () => {
+      const line = () => document.querySelector('[data-slot="lake-place"]')?.textContent;
+      const place = { where: 'Enfield and Lebanon', states: 'NH' };
+      const of = { ...lake, waterBodyId: 'mascoma', place } as SheetBody;
+      const whole = drawn(of);
+      const show = (b: SheetBody) =>
+        render(<PhoneInstrumentStrip report={report()} body={b} inert={false} />);
+      const picked = { ...of, bayId: 'north' };
+      expect(drawn(picked)).not.toBe(whole);
+      const { unmount } = show(picked);
+      expect(line()).toBe('North Bay · Enfield and Lebanon, NH');
+      unmount();
+      // From the bay's own page, with nothing picked in the sheet's search.
+      const { specs } = useSkaterMapStore.getState();
+      const view = { focus: { bodyId: 'mascoma', subAreaId: 'north' } } as typeof specs.view;
+      useSkaterMapStore.setState({ specs: { ...specs, view } });
+      const from = drawn(of);
+      const shown = show(of);
+      const said = line();
+      shown.unmount();
+      useSkaterMapStore.setState({ specs });
+      expect(from).toBe(drawn(picked));
+      expect(said).toBe('North Bay · Enfield and Lebanon, NH');
     });
 
     it('gives way to the whole lake for a track, which may leave it, and for one it doesn’t know', () => {

@@ -97,6 +97,12 @@ const ROUND_PONDS = [
   ['Rome', 'ME', 64, true],
 ] as const;
 const SQ_M_PER_ACRE = 4046.8564224;
+/** One river behind three dams, and one name on file for each. */
+const KENNEBECS = [
+  ['Norridgewock', 'Skowhegan', 432],
+  ['Clinton', 'Fairfield', 359],
+  ['Embden', 'Solon', 280],
+] as const;
 /** Six bays with names too long for a phone's row, in a lake with a long name. */
 const LONG_BAYS = [
   'North',
@@ -131,6 +137,29 @@ const hitsFor = (query: string) => {
       surfaceAreaSqM: acres * SQ_M_PER_ACRE,
       ...(inactive ? { inactive: true } : {}),
     })),
+    ...KENNEBECS.filter(() => has('Kennebec River Reservoir')).map(([first, second, acres]) => ({
+      kind: 'body',
+      _id: `kennebec-${first}`,
+      waterBodyId: `kennebec-${first}`,
+      name: 'Kennebec River Reservoir',
+      type: 'reservoir',
+      states: ['ME'],
+      towns: [first, second],
+      surfaceAreaSqM: acres * SQ_M_PER_ACRE,
+    })),
+    // The whole of the lake's name, so the lists above of everything in "mas" stay as they are.
+    ...['Mascoma South', 'Mascoma North']
+      .filter((name) => query.length >= 'mascoma'.length && has(name))
+      .map((name) => ({
+        kind: 'subArea',
+        _id: name,
+        waterBodyId: 'Mascoma Lake',
+        name,
+        parentName: 'Mascoma Lake',
+        type: 'bay',
+        states: ['NH'],
+        towns: ['Enfield', 'Lebanon'],
+      })),
     ...LONG_BAYS.filter(has).map((name) => ({
       kind: 'subArea',
       _id: name,
@@ -486,13 +515,13 @@ export const WhichLakeSearchPending: Story = {
 };
 
 /**
- * The search on a phone's width, finding bays with long names: each stays on one line, its names cut
- * short and its states whole, so the card keeps its height there too.
+ * The search on a phone, finding bays with names longer than it's wide: each name stays on its one line
+ * and what it's in on the one under it, the states whole, so the card keeps its height there too.
  */
 export const WhichLakeSearchingLongNames: Story = {
   globals: { mode: 'dark' },
   render: () => (
-    <div className="flex h-[52rem] w-[22rem] bg-bg">
+    <div data-phone="" className="flex h-[52rem] w-[22rem] bg-bg">
       <ConnectPage onContinue={fn()} />
     </div>
   ),
@@ -507,7 +536,11 @@ export const WhichLakeSearchingLongNames: Story = {
     for (const row of within(card).getAllByRole('button')) {
       await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
       const lake = within(row).getByText('Upper Kezar and Massabesic Reservoir');
-      await expect(lake.clientWidth).toBeGreaterThan(48);
+      await expect(lake.clientWidth).toBeGreaterThan(160);
+      const name = must(row.querySelector<HTMLElement>('[data-slot="lake-name-name"]'));
+      await expect(lake.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        name.getBoundingClientRect().bottom,
+      );
       const states = within(row).getByText(/ME, NH/);
       await expect(states.scrollWidth).toBeLessThanOrEqual(states.clientWidth);
     }
@@ -518,8 +551,8 @@ export const WhichLakeSearchingLongNames: Story = {
 };
 
 /**
- * The search on a phone, finding lakes: each row is one line with the lake's name whole. The town
- * gives way first, the state and the size never do, and what the lake is isn't said.
+ * The search on a phone, finding lakes: the name on a line of its own, and under it the towns, the state
+ * and the size. What the lake is isn't said.
  */
 export const WhichLakeSearchingOnAPhone: Story = {
   globals: { mode: 'dark' },
@@ -539,20 +572,69 @@ export const WhichLakeSearchingOnAPhone: Story = {
     const whole = (el: HTMLElement) => expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
     for (const row of rows) {
       await whole(row);
-      await whole(must(row.querySelector<HTMLElement>('span')));
+      const name = must(row.querySelector<HTMLElement>('[data-slot="lake-name-name"]'));
+      await whole(name);
+      const about = must(row.querySelector<HTMLElement>('[data-slot="lake-name-about"]'));
+      await expect(about.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        name.getBoundingClientRect().bottom,
+      );
+      await expect(about.getBoundingClientRect().left).toBe(name.getBoundingClientRect().left);
       const keep = must(row.querySelector<HTMLElement>('[data-slot="lake-name-keep"]'));
       await expect(keep).toHaveTextContent(/, (NH|MA) · [\d,]+ acres$/);
       await whole(keep);
       const kind = must(row.querySelector<HTMLElement>('[data-slot="lake-name-kind"]'));
       await expect(getComputedStyle(kind).display).toBe('none');
     }
-    // Two towns don't fit beside a name this long: they are what's cut, and some of them still shows.
     const towns = must(rows[0]?.querySelector<HTMLElement>('[data-slot="lake-name-where"]'));
     await expect(towns).toHaveTextContent('Enfield and Lebanon');
-    await expect(towns.scrollWidth).toBeGreaterThan(towns.clientWidth);
-    await expect(towns.clientWidth).toBeGreaterThan(24);
+    await whole(towns);
   },
 };
+
+/**
+ * Names that are hard to tell apart, on phones 390, 360 and 320 px wide: two bays of one lake are told by
+ * their own names, and three lakes of one name by their towns.
+ */
+const searchedOnPhones = (query: string, rows: number): Story => ({
+  globals: { mode: 'dark' },
+  render: () => (
+    <div className="flex items-start gap-6 bg-bg">
+      {[390, 360, 320].map((width) => (
+        <div key={width} data-phone="" className="flex h-[52rem]" style={{ width }}>
+          <ConnectPage onContinue={fn()} />
+        </div>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const phones = [...canvasElement.querySelectorAll<HTMLElement>('[data-phone]')];
+    await expect(phones).toHaveLength(3);
+    for (const phone of phones) {
+      const field = within(phone).getByRole('searchbox', { name: 'Find a lake by name' });
+      await userEvent.type(field, query);
+      await waitFor(() => expect(within(phone).getAllByRole('listitem')).toHaveLength(rows));
+      const said = within(phone)
+        .getAllByRole('listitem')
+        .map((item) => {
+          const row = within(item).getByRole('button');
+          expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+          const name = must(row.querySelector<HTMLElement>('[data-slot="lake-name-name"]'));
+          expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+          const keep = must(row.querySelector<HTMLElement>('[data-slot="lake-name-keep"]'));
+          expect(keep.scrollWidth).toBeLessThanOrEqual(keep.clientWidth);
+          // Room for the first of its towns, at least.
+          const towns = must(row.querySelector<HTMLElement>('[data-slot="lake-name-where"]'));
+          expect(towns.clientWidth).toBeGreaterThan(64);
+          const lake = row.querySelector<HTMLElement>('[data-slot="lake-name-lake"]');
+          if (lake !== null) expect(lake.scrollWidth).toBeLessThanOrEqual(lake.clientWidth);
+          return row.textContent;
+        });
+      await expect(new Set(said).size).toBe(rows);
+    }
+  },
+});
+export const WhichLakeSearchingTwoBays = searchedOnPhones('mascoma', 3);
+export const WhichLakeSearchingOneNameThrice = searchedOnPhones('kennebec', 3);
 
 /** The lakes that aren't on the active map are a list of their own, under the ones that are. */
 export const WhichLakeSearchingInactive: Story = {
@@ -1181,6 +1263,7 @@ export const AddATrackOnAPhone: Story = {
 /**
  * The chosen lake on the narrowest phone: where it is under its name, and *Change lake* beside
  * it; or, for the lake a GPS track is on, no way to change it and why, with *Remove track* for a file's.
+ * One found by its bay says the bay first.
  */
 const LAKE_BODY = {
   name: 'Upper Kezar and Massabesic Reservoir',
@@ -1193,7 +1276,16 @@ const LAKE_BODY = {
   timeZone: NH,
   sunAt: () => null,
 } as unknown as SheetBody;
-const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
+const IN_A_BAY = {
+  ...LAKE_BODY,
+  bayId: 'inlet',
+  bays: [{ id: 'inlet', name: 'Northeast inlet' }],
+} as unknown as SheetBody;
+const stripStory = (
+  report: SheetReport,
+  onChange?: () => void,
+  { body, says } = { body: LAKE_BODY, says: 'Oxford and Carroll counties, ME, NH' },
+): Story => ({
   render: () => (
     <SkaterPair height="16rem" columns="one">
       {() => (
@@ -1201,7 +1293,7 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
           <ConvexProvider client={FLAGS_CLIENT}>
             <PhoneInstrumentStrip
               report={report}
-              body={LAKE_BODY}
+              body={body}
               inert={false}
               now={NOW}
               {...(onChange ? { onChange } : {})}
@@ -1214,7 +1306,7 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const q = within(quad);
-      await expect(q.getByText('Oxford and Carroll counties, ME, NH')).toBeVisible();
+      await expect(q.getByText(says)).toBeVisible();
       await expect(q.queryAllByRole('button', { name: 'Change lake' })).toHaveLength(
         onChange ? 1 : 0,
       );
@@ -1234,6 +1326,10 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
 });
 const ON_LONG_NAME = { ...ON_MASCOMA, bodyName: 'Upper Kezar and Massabesic Reservoir' };
 export const LakeOnAPhone = stripStory(ON_LONG_NAME, fn());
+export const LakeFoundByABayOnAPhone = stripStory(ON_LONG_NAME, fn(), {
+  body: IN_A_BAY,
+  says: 'Northeast inlet · Oxford and Carroll counties, ME, NH',
+});
 export const LakeFromATrackOnAPhone = stripStory({
   ...ON_LONG_NAME,
   activityId: 'a1',
@@ -1260,7 +1356,7 @@ const MASCOMA_BODY = (() => {
   return {
     ...LAKE_BODY,
     name: 'Mascoma Lake',
-    place: undefined,
+    place: { where: 'Enfield and Lebanon', states: 'NH' },
     polygon,
     silhouette: { rings, bbox, origin: { lat: bbox.minLat, lng: bbox.minLng } },
     bays: [{ id: 'north', name: 'North Bay', bbox: north }],
@@ -1295,6 +1391,12 @@ export const OnItsBayOnAPhone: Story = {
     // The lake fills its picture; on the bay, its shore goes on past the edges, which cut it off.
     await expect(must(onLake).height).toBeLessThanOrEqual(82);
     await expect(Math.max(must(onBay).height, must(onBay).width)).toBeGreaterThan(82);
+    // And the line beside it says which bay that is, as the one of the whole lake doesn't.
+    const lines = [...canvasElement.querySelectorAll('[data-slot="lake-place"]')];
+    await expect(lines.map((line) => line.textContent?.startsWith('North Bay'))).toEqual([
+      true,
+      false,
+    ]);
   },
 };
 

@@ -498,6 +498,7 @@ describe('what a finger meant', () => {
   const place = (left: number, top: number) => ({
     anchor: { x: left - 20, y: top + 30 },
     mirrored: false,
+    below: false,
     leaderEnd: { x: left, y: top },
     lockup: { left, top, right: left + 80, bottom: top + 16 },
     box: { left: left - 20, top, right: left + 80, bottom: top + 30 },
