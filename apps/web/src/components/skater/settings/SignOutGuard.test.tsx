@@ -172,6 +172,16 @@ describe('useGuardedSignOut', () => {
       expect(screen.getByText(/hasn’t gone through yet either/)).toBeInTheDocument();
     });
 
+    it('asks nothing with no connection: signing out then only says that it can’t', async () => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      m.sheet = sheet();
+      const { result } = renderHook(() => useGuardedSignOut());
+      await act(async () => result.current.request());
+      expect(m.signOut).toHaveBeenCalledTimes(1);
+      expect(result.current.open).toBe(false);
+      online.mockRestore();
+    });
+
     it('asks nothing once it has gone', async () => {
       await act(async () => arrive());
       const { result } = renderHook(() => useGuardedSignOut());

@@ -23,12 +23,14 @@ export function LeavingPage({ why, children }: { why: Leaving; children: ReactNo
     const timer = window.setTimeout(() => setLate(why), wait);
     return () => window.clearTimeout(timer);
   }, [why]);
-  const waitsForNetwork = why === 'left' && !online;
+  const pressed = why === 'signedOut';
+  const waitsForNetwork = (why === 'left' || pressed) && !online;
   if (why !== 'notSignedOut' && !waitsForNetwork && late !== why) return children;
   return (
     <LeavingView
-      backdrop={<RegionBackdrop className={BACKDROP_FILL} />}
-      why={waitsForNetwork ? 'offline' : why}
+      // Nothing that would have to be fetched.
+      backdrop={online ? <RegionBackdrop className={BACKDROP_FILL} /> : null}
+      why={waitsForNetwork ? (pressed ? 'signedOutOffline' : 'offline') : why}
       // With no network it would only leave the browser's own error here.
       onReload={() => {
         if (navigator.onLine) loadAgain();

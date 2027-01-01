@@ -17712,7 +17712,12 @@ open report covered the one notice that said why.
   - **A page can't load over and over**: three times in ten minutes by itself, and then only when it's pressed.
   - ***Sign out* asks first** when something they sent hasn't gone: "Something you sent hasn't gone through yet. If you sign out
     now, it won't be sent."
-  - **With no way to Clerk, *Sign out* says "You're still signed in".** It had hung on a blank page.
+  - **With no connection *Sign out* doesn't begin**, and nothing is closed or dropped: "You're still signed in. There's no
+    connection to sign you out. Try again when you're back online." Clerk would call it done without having heard of it, and
+    somebody on a shared computer would walk away.
+  - **Where the page couldn't know**, it says so as soon as it does: at once if Clerk can't be asked, and otherwise on the page
+    that loads next, to that person in that same session and nobody else: "You're still signed in. The sign-out didn't go
+    through." It never says that they're out before it knows.
 - **Refused when it arrives** (the thing deleted, the person blocked, a daily limit), a toast says so.
 - **The flag form says when it can't check** whether they've flagged this already, and can still be sent. A blank one says
   that they haven't.

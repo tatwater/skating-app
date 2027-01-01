@@ -8,6 +8,7 @@ import {
   loadAgain,
   MOST_LOADS,
   notSignedOut,
+  noWayToSignOut,
   page,
   refuse,
   resetAfreshForTests,
@@ -17,6 +18,7 @@ import {
   startSigningOut,
   staysTheirs,
   takeSignedOut,
+  takeStillSignedIn,
 } from './startAfresh';
 
 // What goes out as whom, with Convex's real client, is `waitingWrites.test.tsx`'s.
@@ -74,6 +76,75 @@ describe('who has left', () => {
     signedInHere('kate');
     refuse();
     expect(hasLeft('kate')).toBe(true);
+  });
+});
+
+describe('a Sign out that didn’t go through', () => {
+  /** Pressed by her, and as far as Clerk says done: the page after it. */
+  const press = () => {
+    startSigningOut('kate', 'sess_1');
+    startAfresh();
+    vi.advanceTimersByTime(SETTLES_MS);
+    nextPage();
+  };
+
+  it('is told to her on the next page, once', () => {
+    press();
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(true);
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+    nextPage();
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+  });
+
+  it.each([
+    ['somebody else', 'bo', 'sess_2'],
+    ['her, signed in again on purpose', 'kate', 'sess_3'],
+    ['her, with no session to go by', 'kate', null],
+  ])('is never told to %s, then or later', (_, who, session) => {
+    press();
+    expect(takeStillSignedIn(who, session)).toBe(false);
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+  });
+
+  it('isn’t told by the page she pressed it on, nor again when that page has said so itself', () => {
+    startSigningOut('kate', 'sess_1');
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+    notSignedOut();
+    nextPage();
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+  });
+
+  it('isn’t told where nothing was pressed, or nothing readable was kept', () => {
+    signedInHere('kate');
+    startAfresh();
+    nextPage();
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+    for (const kept of ['not json', 'null', '{}']) {
+      window.sessionStorage.setItem('gli-signing-out', kept);
+      expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+    }
+  });
+
+  it('a page that can’t keep the mark still signs out', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    startSigningOut('kate', 'sess_1');
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('there’s no way to only when the browser has no network and nothing is connected', () => {
+    const connected = (isWebSocketConnected: boolean) =>
+      holdClient({
+        connectionState: () => ({ isWebSocketConnected }),
+      } as unknown as ConvexReactClient);
+    connected(false);
+    expect(noWayToSignOut()).toBe(false);
+    online(false);
+    expect(noWayToSignOut()).toBe(true);
+    // A browser that's wrong about its network.
+    connected(true);
+    expect(noWayToSignOut()).toBe(false);
   });
 });
 

@@ -19,9 +19,20 @@ import {
   takeSigningOut,
 } from '../lib/returnPath';
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
-import { dropSignedOut, leftInAnotherTab, saySignedOut } from '../lib/signedOutHere';
+import {
+  dropSignedOut,
+  leftInAnotherTab,
+  saySignedOut,
+  sayStillSignedIn,
+} from '../lib/signedOutHere';
 import { warmSkater } from '../lib/skaterChunks';
-import { hasLeft, startAfresh, takeSignedOut, useLeaving } from '../lib/startAfresh';
+import {
+  hasLeft,
+  startAfresh,
+  takeSignedOut,
+  takeStillSignedIn,
+  useLeaving,
+} from '../lib/startAfresh';
 import { useEntryNow } from '../lib/useEntryNow';
 import { AppShell } from './AppShell';
 import { isConsolePath, usesOldShell } from './admin/shell/consoleNav';
@@ -224,6 +235,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!isLoaded) return;
     // Said by the page before this one, as it went.
     if (takeSignedOut() && owner === null) saySignedOut();
+    if (owner !== null && takeStillSignedIn(owner, sessionId)) sayStillSignedIn('after');
     const was = session.current.owner;
     let { endedFor } = session.current;
     let ranOut = !session.current.settled && !isSignedIn && wasSignedInLastLoad(booted);

@@ -46,6 +46,7 @@ vi.mock('../lib/skaterChunks', () => ({ warmSkater: () => mocks.warmSkater() }))
 vi.mock('../lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
 const signedOut = vi.hoisted(() => ({
   say: vi.fn(),
+  sayStill: vi.fn(),
   drop: vi.fn(),
   // The session another tab said it was signing out.
   elsewhere: null as string | null,
@@ -53,6 +54,7 @@ const signedOut = vi.hoisted(() => ({
 vi.mock('../lib/signedOutHere', async (original) => ({
   ...(await original<typeof import('../lib/signedOutHere')>()),
   saySignedOut: signedOut.say,
+  sayStillSignedIn: signedOut.sayStill,
   dropSignedOut: signedOut.drop,
   leftInAnotherTab: (id: string | null) => id !== null && id === signedOut.elsewhere,
 }));
@@ -135,6 +137,7 @@ beforeEach(() => {
   mocks.push = vi.fn();
   mocks.convex = 'confirmed';
   signedOut.say.mockClear();
+  signedOut.sayStill.mockClear();
   signedOut.drop.mockClear();
   signedOut.elsewhere = null;
   clearBootCookie();
@@ -1483,6 +1486,32 @@ describe('whoever was signed in leaves, and the page starts afresh', () => {
     expect(await loaded()).toBe(1);
     expect(mocks.replace).not.toHaveBeenCalled();
     expect(signedOut.say).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the same session is still going: she’s told, once', 'user_a', 'user_a', 1],
+    ['it worked, and she signed in again', 'user_a', 'sess_new', 0],
+    ['it worked, and he signed in', 'user_b', 'user_b', 0],
+    ['it worked, and nobody is there', null, null, 0],
+  ])('the page after a Sign out: %s', async (_, userId, sessionId, times) => {
+    const view = open('/settings');
+    act(() => startSigningOut('user_a', 'user_a'));
+    is(null);
+    mocks.pathname = '/';
+    view.again();
+    expect(screen.getByTestId('leaving-signedOut')).toBeInTheDocument();
+    expect(await loaded()).toBe(1);
+    expect(signedOut.sayStill).not.toHaveBeenCalled();
+    view.unmount();
+    resetAfreshForTests();
+    // Clerk may say nobody before it has looked.
+    const next = render(<AuthGate>page</AuthGate>);
+    is(userId);
+    mocks.auth = { ...mocks.auth, sessionId };
+    next.rerender(<AuthGate>page</AuthGate>);
+    next.unmount();
+    render(<AuthGate>page</AuthGate>);
+    expect(signedOut.sayStill.mock.calls).toEqual(Array.from({ length: times }, () => ['after']));
   });
 
   it('Clerk couldn’t be asked: it says so, and loads nothing by itself', async () => {

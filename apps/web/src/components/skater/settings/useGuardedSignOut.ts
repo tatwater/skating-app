@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import { anythingSending } from '@/lib/sends';
 import { useSignOut } from '@/lib/sheetOwner';
 import { readStoredSheet, useSheet, useSheetAttempt } from '@/lib/sheetStore';
+import { noWayToSignOut } from '@/lib/startAfresh';
 import { askOtherTabs } from '@/lib/unsavedElsewhere';
 
 import {
@@ -58,6 +59,11 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
   }, [signOut, onFailed]);
 
   const request = useCallback(() => {
+    // Nothing to ask about: `signOut` only says that it can't be done now.
+    if (noWayToSignOut()) {
+      void out();
+      return;
+    }
     setWaiting(anythingSending());
     const found = currentDraft(sheet, attempt);
     if (found !== null) {

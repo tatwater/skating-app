@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('./RegionBackdrop', () => ({ RegionBackdrop: () => null }));
+vi.mock('./RegionBackdrop', () => ({ RegionBackdrop: () => <i data-testid="region" /> }));
 
 import { page } from '@/lib/startAfresh';
 
@@ -44,10 +44,10 @@ describe('LeavingPage', () => {
     expect(title()).toBeNull();
     pass(1);
     expect(title()).toBe('Still signing you out');
-    rerender(<LeavingPage why="left">hold</LeavingPage>);
+    rerender(<LeavingPage why="signedOut">hold</LeavingPage>);
     expect(title()).toBeNull();
     pass(GONE_BY_MS);
-    expect(title()).toBe('Reload the page to go on');
+    expect(title()).toBe('Reload the page to finish');
   });
 
   it('says at once that they’re still signed in when Clerk couldn’t be asked', () => {
@@ -61,6 +61,22 @@ describe('LeavingPage', () => {
     expect(title()).toBe('You’re offline');
     press();
     expect(reload).not.toHaveBeenCalled();
+    setOnline(true);
+    expect(title()).toBeNull();
+  });
+
+  it('after a press of Sign out never says that they’re in, or out, or that somebody changed', () => {
+    setOnline(false);
+    const { container } = render(<LeavingPage why="signedOut">hold</LeavingPage>);
+    expect(title()).toBe('You may still be signed in');
+    expect(screen.getByText(/wait until it has/)).toBeInTheDocument();
+    expect(screen.queryByText('Signed in')).toBeNull();
+    expect(screen.queryByText(/has changed/)).toBeNull();
+    // Nothing on it is fetched: there's no network to fetch it over.
+    for (const picture of container.querySelectorAll('img')) {
+      expect(picture.getAttribute('src')).toMatch(/^data:/);
+    }
+    expect(screen.queryByTestId('region')).toBeNull();
     setOnline(true);
     expect(title()).toBeNull();
   });

@@ -1,8 +1,9 @@
 import { SIGN_IN_FAILED_COPY } from '@skating/core';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
-import logoBlack from '@/assets/gli-black-duotone.svg';
-import logoWhite from '@/assets/gli-white-duotone.svg';
+// In the code itself: some of these are drawn with no network to fetch a picture over.
+import logoBlack from '@/assets/gli-black-duotone.svg?inline';
+import logoWhite from '@/assets/gli-white-duotone.svg?inline';
 import type { Leaving } from '@/lib/startAfresh';
 import { useBrowserOnline } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
@@ -57,11 +58,13 @@ export function SystemStage({ backdrop, logo = true, children, className }: Syst
           <img src={logoWhite} alt="Gli" className="hidden h-[1.375rem] w-auto dark:block" />
         </div>
       )}
-      <div className="absolute right-bar-x bottom-bar-x z-1 bg-bg px-[0.5625rem] py-(--space-1_5)">
-        <span className="text-[0.6875rem] leading-none text-fg3">
-          State lines: U.S. Census Bureau · Water: OpenStreetMap contributors
-        </span>
-      </div>
+      {backdrop && (
+        <div className="absolute right-bar-x bottom-bar-x z-1 bg-bg px-[0.5625rem] py-(--space-1_5)">
+          <span className="text-[0.6875rem] leading-none text-fg3">
+            State lines: U.S. Census Bureau · Water: OpenStreetMap contributors
+          </span>
+        </div>
+      )}
       {children}
     </div>
   );
@@ -213,18 +216,32 @@ export function SignInFailedView({ backdrop, onRetry, onSignOut }: SignInFailedV
 
 const LEAVING_WORDS = {
   signingOut: {
+    kicker: 'Signing out',
     title: 'Still signing you out',
     lede: 'This is taking longer than it should. You can wait, or reload the page to see whether you’re still signed in.',
   },
+  signedOut: {
+    kicker: 'Signing out',
+    title: 'Reload the page to finish',
+    lede: 'Signing out isn’t finished until the page has started again.',
+  },
+  signedOutOffline: {
+    kicker: 'Signing out',
+    title: 'You may still be signed in',
+    lede: 'The connection dropped while you were signing out. Gli will check when you’re back online. If other people use this device, wait until it has.',
+  },
   notSignedOut: {
+    kicker: 'Signing out',
     title: 'You’re still signed in',
     lede: 'Gli couldn’t reach the service that signs you out. Check your connection, then reload the page and try again.',
   },
   left: {
+    kicker: 'Sign-in',
     title: 'Reload the page to go on',
     lede: 'Who’s signed in here has changed, so the page has to start again.',
   },
   offline: {
+    kicker: 'Sign-in',
     title: 'You’re offline',
     lede: 'Who’s signed in here has changed, so the page has to start again. It will once you’re back online.',
   },
@@ -232,16 +249,16 @@ const LEAVING_WORDS = {
 
 export interface LeavingViewProps {
   backdrop: ReactNode;
-  why: Leaving | 'offline';
+  why: Leaving | 'offline' | 'signedOutOffline';
   onReload: () => void;
 }
 
 export function LeavingView({ backdrop, why, onReload }: LeavingViewProps) {
-  const { title, lede } = LEAVING_WORDS[why === 'refused' ? 'left' : why];
+  const { kicker, title, lede } = LEAVING_WORDS[why === 'refused' ? 'left' : why];
   return (
     <SystemStage backdrop={backdrop}>
       <SystemMessage
-        kicker="Signed in"
+        kicker={kicker}
         title={title}
         lede={lede}
         actions={

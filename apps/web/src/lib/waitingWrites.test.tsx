@@ -379,8 +379,11 @@ describe('somebody leaves with something unsent, and somebody else signs in', ()
         send();
         await pass(300_000, 10_000);
         // Signing anybody out, or in, takes Clerk.
-        if (back < 0) m.clerk = 'up';
-        else {
+        // The browser thinks it's back: with no network, by its own word, Sign out doesn't begin.
+        if (back < 0) {
+          m.clerk = 'up';
+          Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true });
+        } else {
           signal(true);
           await pass(back);
         }
@@ -397,6 +400,21 @@ describe('somebody leaves with something unsent, and somebody else signs in', ()
       }
     },
   );
+
+  it('a Sign out pressed with no signal doesn’t begin, and what she sent still goes out as her', async () => {
+    await open();
+    signal(false);
+    send();
+    await pass(120_000);
+    await act(() => pressSignOut());
+    expect(m.person).toBe('kate');
+    expect(anythingSending()).toBe(true);
+    signal(true);
+    await pass(60_000);
+    expect(Socket.ranAs).toEqual(['kate']);
+    expect(read).toMatchObject({ signIn: 'confirmed', connection: 'online' });
+    expect(reload).not.toHaveBeenCalled();
+  });
 
   it('and the page that loads next is wholly his', async () => {
     await open();

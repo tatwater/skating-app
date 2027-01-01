@@ -143,6 +143,8 @@ const leaving = (why: LeavingViewProps['why'], title: string): Story => ({
   },
 });
 export const StillSigningOut: Story = leaving('signingOut', 'Still signing you out');
+export const SignedOutUnloaded: Story = leaving('signedOut', 'Reload the page to finish');
+export const SignedOutOffline: Story = leaving('signedOutOffline', 'You may still be signed in');
 export const NotSignedOut: Story = leaving('notSignedOut', 'You’re still signed in');
 export const SomebodyLeft: Story = leaving('left', 'Reload the page to go on');
 export const SomebodyLeftOffline: Story = leaving('offline', 'You’re offline');

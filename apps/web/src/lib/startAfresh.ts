@@ -22,8 +22,11 @@ import { heldClient } from './convexClient';
  * another session, and until it has answered the page just holds still.
  */
 
-/** `refused`: Clerk won't have them, though it says they're signed in. A new page says so properly. */
-export type Leaving = 'signingOut' | 'notSignedOut' | 'refused' | 'left';
+/**
+ * `refused`: Clerk won't have them, though it says they're signed in. A new page says so properly.
+ * `signedOut`: *Sign out* was pressed, and Clerk says it's done. With no network it says so unheard.
+ */
+export type Leaving = 'signingOut' | 'notSignedOut' | 'signedOut' | 'refused' | 'left';
 
 let here: string | null = null;
 let leaving: Leaving | null = null;
@@ -75,17 +78,62 @@ function hangUp(): void {
   void sync?.close();
 }
 
+/**
+ * *Sign out* can't be done now: no network, by the browser's word, and nothing connected either. A browser
+ * that's wrong about its network still has a connection, and somebody there must be able to leave.
+ */
+export const noWayToSignOut = (): boolean =>
+  typeof navigator !== 'undefined' &&
+  !navigator.onLine &&
+  heldClient()?.connectionState().isWebSocketConnected !== true;
+
+const PRESSED = 'gli-signing-out';
+
+/** Who pressed *Sign out*, and in which session, for the next page to see whether it worked. */
+function mark(pressed: { person: string; session: string } | null): void {
+  try {
+    if (pressed) window.sessionStorage.setItem(PRESSED, JSON.stringify(pressed));
+    else window.sessionStorage.removeItem(PRESSED);
+  } catch {
+    // Nothing kept: the page comes up signed in, with nothing said.
+  }
+}
+
+/**
+ * Whether the person signed in here pressed *Sign out* on the page before this one, and is still in that
+ * very session: it didn't go through. Once. Signing in again is another session, and so is anybody else's.
+ */
+export function takeStillSignedIn(person: string, session: string | null | undefined): boolean {
+  if (leaving !== null) return false;
+  try {
+    const kept = window.sessionStorage.getItem(PRESSED);
+    if (kept === null) return false;
+    mark(null);
+    const was = JSON.parse(kept) as Record<string, unknown> | null;
+    return !!session && was?.person === person && was.session === session;
+  } catch {
+    return false;
+  }
+}
+
 /** *Sign out* was pressed: whatever Clerk answers, this page is over. */
-export function startSigningOut(person: string | null | undefined): void {
+export function startSigningOut(
+  person: string | null | undefined,
+  session?: string | null | undefined,
+): void {
   if (leaving !== null) return;
   if (person) signedInHere(person);
+  if (person && session) mark({ person, session });
   set('signingOut');
   hangUp();
 }
 
 /** Clerk couldn't be asked: they're still signed in. Not loaded again by itself, as there may be no network. */
 export function notSignedOut(): void {
-  if (leaving === 'signingOut') set('notSignedOut');
+  if (leaving !== 'signingOut') return;
+  // Said by this page.
+  mark(null);
+  set('notSignedOut');
 }
 
 const KEY = 'gli-started-afresh';
@@ -159,10 +207,10 @@ export function loadAgain(): void {
  * browser's own error in its place.
  */
 export function startAfresh({ signedOut = false } = {}): void {
-  if (leaving === 'left') return;
+  if (leaving === 'left' || leaving === 'signedOut') return;
   // Somebody pressed a button for this one, so it can't go round by itself.
   const pressed = leaving === 'signingOut';
-  set('left');
+  set(pressed ? 'signedOut' : 'left');
   hangUp();
   const load = () => {
     if (!navigator.onLine) window.addEventListener('online', load, { once: true });

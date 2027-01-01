@@ -10,8 +10,13 @@ import { bindAccountOwner, forgetAccountScoped } from './accountScoped';
 import { bootAsSignedOut } from './boot';
 import { noteSigningOut, signOutFailed } from './returnPath';
 import { bindSheetOwner, forgetSheet, getSheet, getSheetAttempt } from './sheetStore';
-import { hearTabsSigningOut, tellTabsSigningOut, tellTabsStillHere } from './signedOutHere';
-import { notSignedOut, startAfresh, startSigningOut } from './startAfresh';
+import {
+  hearTabsSigningOut,
+  sayStillSignedIn,
+  tellTabsSigningOut,
+  tellTabsStillHere,
+} from './signedOutHere';
+import { notSignedOut, noWayToSignOut, startAfresh, startSigningOut } from './startAfresh';
 import { answerUnsavedAsks, holdsUnsentWork } from './unsavedElsewhere';
 
 /**
@@ -41,16 +46,22 @@ export function useSheetOwnerBinding(): void {
  * *Sign out* button goes through this. It also says, to this browser's other tabs and to its next load,
  * that the session ended by hand (`lib/signedOutHere`), so none of them explains it. Then the page starts
  * afresh (`lib/startAfresh`), where Clerk has left it: at home.
+ *
+ * With no connection none of that begins: clerk-js would say it was done, unheard. It says so instead.
  */
 export function useSignOut(): () => Promise<void> {
   const { signOut, sessionId, userId } = useAuth();
   return useCallback(async () => {
+    if (noWayToSignOut()) {
+      sayStillSignedIn('offline');
+      return;
+    }
     forgetSheet();
     forgetAccountScoped();
     noteSigningOut();
     bootAsSignedOut();
     if (sessionId) tellTabsSigningOut(sessionId);
-    startSigningOut(userId);
+    startSigningOut(userId, sessionId);
     try {
       await signOut();
       startAfresh();

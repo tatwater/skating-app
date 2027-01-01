@@ -3220,7 +3220,8 @@ From reading reports in a browser on a bad connection. Web only; nothing stored,
 | **A reload or a closed tab with one waiting** | lost it without a word | the browser asks first |
 | **Signing out with one waiting** | it could go out as the next person to sign in there | *Sign out* asks first, and it goes out as nobody else |
 | **Signed out, from here or elsewhere, or somebody else signed in** | the page went on with what the last one had left in it | it loads again, where they'd have landed anyway |
-| ***Sign out* with no way to Clerk** | hung on an empty page | "You're still signed in" |
+| ***Sign out* with no connection** | looked done, and they were signed in again at the next load | doesn't begin, and says that they're still signed in |
+| ***Sign out* the browser thought it could do** | hung on an empty page, or looked done | "You're still signed in", at once or after the load |
 | ***Try again* with no network** | did nothing | "Still no signal" |
 | **A flag or a comment's delete on its way** | *Cancel*, which didn't | *Close* |
 | **The flag form opened with no signal** | blank, flagged already or not | says it can't check whether you've flagged it |
@@ -3256,6 +3257,12 @@ Chromium calls a window's listeners in the order they were added, capturing or n
 a client. And a panel open on a phone steps back off its history entry as it goes (§8.10): a load at once came up at the
 old address in WebKit, 8 times in 8, so it waits 300 ms.
 
+**Signing out with no signal** was found in a browser check: with no network clerk-js ends the session on the page and says it's
+done, though Clerk never heard. So the page doesn't take its word. "No connection" is the browser's word and Convex's together, as
+a browser can be wrong about its network, and somebody there must still be able to leave. For the rest, the press leaves the
+person and the session in the tab's storage for the next page to compare: a session that ended never comes back, and signing in
+again makes a new one.
+
 **Clerk out of reach, with everything else there.** A page just opened says the sign-in didn't work and offers *Try again*, as
 before: at once if Clerk refuses, and only after some eleven minutes of Clerk's own tries if it's out of reach. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,
 and what they send waits and says so, until Clerk is back, and for up to a minute more, which is Clerk's longest wait between tries. Convex's server takes each call and hangs up, which used to read
@@ -3264,8 +3271,6 @@ is one again, though something sent during the gap is slow to be answered.
 
 **What it left.**
 
-- *Sign out* pressed with the browser offline ends, for Clerk, as though it had worked, though it never heard. The page waits
-  for a network, loads, and they're signed in again. So it was before, at the next load.
 - *Sign out* asks the other tabs about a draft, and not about something they've sent that's waiting.
 - A session ended elsewhere takes what's waiting with it, and nobody's asked: there's nobody left to send it as. A new report's
   draft stays on the device for its author, as before. An edit, and a half-written comment, were in the page's memory and go,

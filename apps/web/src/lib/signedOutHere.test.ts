@@ -11,7 +11,9 @@ import {
   LEAVING_MS,
   leftInAnotherTab,
   SIGNED_OUT_WORDS,
+  STILL_SIGNED_IN,
   saySignedOut,
+  sayStillSignedIn,
   tellTabsSigningOut,
   tellTabsStillHere,
 } from './signedOutHere';
@@ -34,6 +36,19 @@ describe('the toast', () => {
     expect(second?.id).toBe(first?.id);
     dropSignedOut();
     expect(close).toHaveBeenCalledWith(first?.id);
+  });
+
+  it('says that a Sign out didn’t happen, until it’s dismissed, and only ever once on screen', () => {
+    const add = vi.spyOn(toastManager, 'add');
+    sayStillSignedIn('offline');
+    sayStillSignedIn('after');
+    const [first, second] = add.mock.calls.map(([t]) => t);
+    expect(first).toMatchObject({
+      title: STILL_SIGNED_IN.title,
+      description: STILL_SIGNED_IN.offline,
+      timeout: 0,
+    });
+    expect(second).toMatchObject({ id: first?.id, description: STILL_SIGNED_IN.after });
   });
 });
 
