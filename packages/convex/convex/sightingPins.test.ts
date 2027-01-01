@@ -1,4 +1,11 @@
-import { describeSightings, WHOLE_LAKE_ALONE_MESSAGE } from '@skating/core';
+import {
+  describeSightings,
+  sheetFromReport,
+  sheetReducer,
+  toReportInput,
+  WHOLE_LAKE_ALONE_MESSAGE,
+  whereCardsFor,
+} from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -291,6 +298,56 @@ describe('open water on the whole lake (D695)', () => {
     await edit(author, reportId, { ...ASHORE, sightings: [openAt(0)] });
     expect(await onMap(reader, lake)).toEqual([id]);
   });
+
+  /** The report as the edit sheet of either app opens it, and the answers it sends once `press` is done. */
+  async function throughTheSheet(
+    t: T,
+    author: Person,
+    reportId: Id<'reports'>,
+    press: (cards: () => ReturnType<typeof whereCardsFor>) => void,
+  ) {
+    const report = await reportOf(t, reportId);
+    let state = sheetFromReport({ ...report, accident: null }, NOW);
+    press(() =>
+      whereCardsFor(
+        state,
+        'sightings',
+        (action) => {
+          state = sheetReducer(state, action);
+        },
+        { label: (type) => type },
+      ),
+    );
+    const { waterBodyId: _body, ...content } = toReportInput(state);
+    await author.as.mutation(api.reports.update, { ...content, reportId } as never);
+    return content.sightings;
+  }
+
+  test.each(['open', 'skim'] as const)(
+    'a second place left empty isn’t the whole lake: the %s spot’s hazard stays',
+    async (type) => {
+      const { t, lake, author, reader } = await world();
+      const spot = { type, where: openAt(0).where };
+      const { reportId, id } = await answered(t, author, lake, { ...ASHORE, sightings: [spot] });
+      const sent = await throughTheSheet(t, author, reportId, (cards) =>
+        cards()[0]?.onAnotherPlace?.(),
+      );
+      expect(sent).toEqual([spot, { type }]);
+      expect((await reportOf(t, reportId)).sightings?.[0]).toEqual(spot);
+      expect(await onMap(reader, lake)).toEqual([id]);
+      expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([id]);
+      // Nor does the next edit of it, which has the empty one already.
+      await throughTheSheet(t, author, reportId, () => {});
+      expect(await onMap(reader, lake)).toEqual([id]);
+      // Pressed on the sheet, the whole lake is sent as what it is.
+      if (type === 'skim') return;
+      const all = await throughTheSheet(t, author, reportId, (cards) =>
+        cards()[0]?.onChange({ extent: 'whole' }),
+      );
+      expect(all).toEqual([whole]);
+      expect(await onMap(reader, lake)).toEqual([]);
+    },
+  );
 
   test('beside anything else seen there it’s refused, in words for its author, and nothing changes', async () => {
     const { t, lake, author, reader } = await world();
