@@ -98,7 +98,7 @@ export const create = mutation({
     takenAt: v.optional(v.number()),
     coord: v.optional(latLng),
     placeOnMap: v.boolean(),
-    /** The author put it there themselves (D746). Absent, the app placed it. Kept only with a `coord`. */
+    /** The author picked the spot on the map (D746). Absent, nobody did. Kept only with a `coord`. */
     placedByHand: v.optional(v.boolean()),
     /**
      * `hazard` (B07-2): made from uploads granted for a hazard, so it goes only on a hazard. Absent,

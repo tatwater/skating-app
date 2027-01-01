@@ -4,7 +4,7 @@
  * A report always names its water body; what this governs is the **precise spot** — the pin the map
  * draws from `reports.point`, and, for a report published from a recorded track, whether the ends of
  * that path are clipped near the shore (D58's put-in-gated clipping reads the same flag), and whether
- * a photo the app placed near there keeps its spot for other people (D746). All are
+ * a photo nobody picked a spot for, taken near there, keeps its place for other people (D746). All are
  * "hide a marker, never scrub a location" (the schema note on `reports.showPutIn`): the coarse place
  * label stays, the report stays public, only the launch stops being pinpointed.
  *
@@ -26,7 +26,7 @@ export const SHOW_PUT_IN_LABEL = 'Show where I got on the ice';
 
 /** What the switch does and doesn't do, on the report form. */
 export const SHOW_PUT_IN_EXPLAINER =
-  "Off keeps the exact spot you got on off the map — the report still names the water body, and a skate path posted with it is trimmed near the shore. A photo taken near the put-in you picked, or near either end of that path, doesn't show other people where it was, unless you put it on the map yourself. Use it for private property or a launch you'd rather not advertise.";
+  "Off keeps the exact spot you got on off the map — the report still names the water body, and a skate path posted with it is trimmed near the shore. Other people won't see where a photo was taken if it's near the put-in or parking lot you picked, or near either end of that path. With none of those to go by, they won't see it for any photo. A spot you pick on the map for a photo always shows. Use it for private property or a launch you'd rather not advertise.";
 
 /** Posting a new report remembers the switch. Changing one that's up is about that report alone. */
 export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';

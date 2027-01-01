@@ -18267,25 +18267,31 @@ source gives it.
 **Decided (2027-01-01, the founder).** A report that hides where its author got on keeps the launch off the map and trims the
 track. A photo the app had put on the map from the photo's own location still showed where it was taken, however near the launch.
 
-- **Within 150 m of the launch, such a photo has no spot for anybody but its author and staff.** It's still in the report, and reads
+- **Within 150 m of the launch, or of the parking lot they picked, such a photo has no spot for anybody but its author and staff.**
+  A lot says where as plainly, and was already kept back with the launch. The photo is still in the report, and reads
   as any photo that was never on the map. It's the distance the track is trimmed by (D58), and there is one number for both.
-- **One the author put there themselves stays.** The sheet knows which those are, and says so now when it sends the photo. A photo
-  they took off the map and put back counts as theirs.
-- **Photos already posted can't say, and neither can an app that hasn't been updated.** They count as placed by the app, so some
-  older photos placed by hand lose their spot too. Adding the photo to the report again and placing it brings it back.
+- **One whose spot the author picked on the lake's map stays.** The sheet says so now when it sends the photo. Nothing less is
+  picking: not the phone's *Place*, which puts a photo where its own file says with no map shown, nor taking one off and putting it
+  back, nor closing the map on the spot it opened with.
+- **Where nobody can say, it counts as placed by the app:** a photo already posted, one from an app that hasn't been updated, and
+  one placed in a draft saved before this. So some photos placed by hand lose their spot too. Picking the spot again brings it
+  back, and a photo already posted has to be added to the report again first.
 - **The ends of the track count as the launch does** (the builder's call), as they do when the track is trimmed. So does the
   launch on the lake's list that the author picked, which can be a way along the shore from the track's first point.
 - **When a track goes with its author's account** (D485), the photos it held back lose their spots for good, in the same step.
   The photos stay, and every other photo keeps its spot. Without this, closing an account would have shown a spot that was hidden
   while it was open. Nothing worked out from the track is kept, only that the photos were looked at; where they weren't, a reader
-  gets the spots placed by hand and no others. From then on staff don't see the spots that came off either.
-- **With no launch picked and no track there is nowhere to measure from**, so the spots stay, and the words by the switch say
-  what it covers.
-- **It's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in
+  gets the spots picked by hand and no others. From then on staff don't see the spots that came off either.
+- **With no launch, lot or track known, every spot the app placed is held back.** The report's point is then the lake's own default,
+  where nobody got on, so no photo can be said to be far enough away, and somebody who left the launch out to keep it private
+  would have had no cover. D478 fails closed the same way. It goes too for a launch, a lot or a track the report names that has
+  since been deleted. The words by the switch say so.
+- **While the account stands it's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in
   a later edit; showing the launch again brings the spots back. An email to a group already sent stays as it went.
 - **Thickness readings keep theirs** (D58), and a hazard its own place: somebody put each of those on the map to be seen.
 - **A photo on a hazard has no spot for any reader**, whoever placed it and whether or not a launch is hidden. That goes for a
-  report's photo kept on its hazard too, with a row of its own there. Nothing ever drew one: the hazard is on the map, and its
-  photos are inside it. So the hazard's copy can't show what the report's holds back. A launch's or a lot's photos are the same.
+  photo that's on a report and its hazard both: it's the same photo, and there it has no spot even where its report shows one, so
+  nobody can tell from the hazard that the report held one back. Nothing ever drew one: the hazard is on the map, and its
+  photos are inside it. A launch's or a lot's photos are the same.
 
 **Related:** D42, D58, D478, D485, [`phase-B03`](./phases/B03-skater-web.md) §8.60.

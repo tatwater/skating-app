@@ -3546,9 +3546,10 @@ nothing to run. Decision: D746.
 
 | | Before | Now |
 | --- | --- | --- |
-| **A photo the app placed within 150 m of the launch, or of either end of the track** | on the report's map, where it was taken | in the report, with no spot on the map |
+| **A photo the app placed within 150 m of the launch, of the lot they picked, or of either end of the track** | on the report's map, where it was taken | in the report, with no spot on the map |
 | **The same photo, for its author and staff** | on the map | on the map |
-| **One the author put there by hand** | on the map | on the map |
+| **Any photo the app placed, with no launch, lot or track to measure from** | on the map | in the report, with no spot on the map |
+| **One whose spot the author picked on the lake's map** | on the map | on the map |
 | **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
 | **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either |
 | **The same photo once a watch's track has gone with its author's account** | on the map | with no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
@@ -3558,14 +3559,18 @@ for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoU
 hidden, so a new reader has to answer too. Latest, a profile and a lake's page send pictures and no spots, and search sends neither.
 
 **Where it's measured from.** Where the report puts the launch, which for a recorded skate is the track's first point; where the
-lake's list has the launch it was matched to; and the track's two ends.
+lake's list has the launch it was matched to; the lot they parked at; and the track's two ends. With none of them, or with one that has
+been deleted since, no distance can be told and only the picked spots are sent. A report's `point` is the lake's default when
+nothing was picked (`pointPlaced` absent), so it's never measured from.
 
 **Photos on a hazard or a launch.** They are uploaded apart from the report's, by both apps, and never had a spot. The server would
-have sent one if a row had it. It sends none with them now, whatever a row says, so a hazard's own copy of a report's photo shows
-nothing the report's holds back. A hazard's own place is as public as it was.
+have sent one if a row had it. It sends none with them now, whatever a row says, so a photo that a report and a hazard both name
+shows nothing there, held back on the report or not. A hazard's own place is as public as it was.
 
-**Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. An edit of a report can take a posted photo off but
-not move one, so an edit marks only the photos it adds.
+**Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. It's sent for a draft photo marked `spotPicked`,
+which only a new spot from the lake's map sets and taking the photo off the map clears. The draft's older `hand` isn't enough: the
+phone stamps it on a photo put where its file says. A draft saved before the mark has none, so its photos count as the app's. An edit
+of a report can take a posted photo off but not move one, so an edit marks only the photos it adds.
 
 **As a watch's track is erased** (`releaseReportTrack`), the spots it held back come off in the same write, so a second run has nothing
 to do. A page looks at 300 photos at most, three full reports. It takes 25 tracks where it took 200: 110 of the longest tracks
@@ -3575,13 +3580,14 @@ were more than one write may read, and that account would never have finished be
 their server's deploy, so neither can get ahead. A phone build has to follow the deploy of the server it talks to. A pull
 request's preview talks to dev, so until this is merged a photo placed by hand can't be sent from there.
 
-**What the review found.** The matched launch wasn't measured from, and deleting an account would have shown the spots a watch's
-track had held back. Both are fixed.
+**What the reviews found.** The matched launch wasn't measured from, nor the lot; deleting an account would have shown the spots a
+watch's track had held back; the phone's *Place* passed for a spot picked by hand; and a report with nothing to measure from was
+covered by nothing. All are fixed.
 
 **What it left.**
 
-- With no launch picked and no track, the report's point is the lake's own, where nobody got on. Nothing is measured from it, and
-  the photos keep their spots.
+- On the phone, *Place* opens the lake's map only for a photo whose own location isn't on the water. One that has its location has
+  no way there to pick a spot, so near a hidden launch its author can't choose to show it. On the website they can.
 - The author isn't told, on the report or in the sheet, which of their photos others see without a spot.
 
 **Not tried:** a signed-in app, or a real phone.

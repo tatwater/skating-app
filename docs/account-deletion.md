@@ -397,7 +397,7 @@ ours. What stays and what goes:
 - **Its photos stay where they were placed**, a photo the track placed included: the position was
   the photo's own `coord` from the moment it was posted, and nothing draws a photo from the track.
   The exception is a photo whose place was held back from other readers, because the report hides where
-  its author got on and the app had placed it near there or near an end of the track (D746). Its place
+  its author got on and nobody had picked the photo's spot on the map (D746). Its place
   comes off it in the same transaction that erases the track, so closing an account never shows a spot
   that was hidden while it was open. The photo itself stays.
 - **Its pin and bays stay too** (the founder, 2026-12-21). A report filed from a track took its

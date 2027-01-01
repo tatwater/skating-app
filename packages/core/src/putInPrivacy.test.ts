@@ -24,12 +24,14 @@ describe('the copy', () => {
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(/still names the water body/);
   });
 
-  it('says what becomes of a photo near it, and that one they placed stays', () => {
+  it('says what becomes of a photo near it, or of every one, and that a spot they pick stays', () => {
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(
-      /near the put-in you picked, or near either end of that path/,
+      /near the put-in or parking lot you picked, or near either end of that path/,
     );
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/doesn't show other people where it was/);
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/unless you put it on the map yourself/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(
+      /none of those to go by, they won't see it for any photo/,
+    );
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/A spot you pick on the map for a photo always shows/);
   });
 
   it('says it is remembered only where it is: posting a new report, not changing one', () => {

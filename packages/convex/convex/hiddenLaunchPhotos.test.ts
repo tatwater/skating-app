@@ -224,7 +224,7 @@ describe('a report that hides where its author got on', () => {
     }
   });
 
-  test('a track gone with nobody having checked the photos near it: only a hand-placed spot is shown', async () => {
+  test('a track gone with nobody having checked the photos near it: only a picked spot is shown', async () => {
     const w = await world();
     const spots = [
       { coord: TRACK_END },
@@ -239,7 +239,11 @@ describe('a report that hides where its author got on', () => {
     ]);
     expect((await see(w, 'mod', reportId)).map((p) => p.placeOnMap)).toEqual([true, true, true]);
     // Checked as the track went (`accountDeletion`), what's left is shown, and nobody is told of it.
-    const checked = await addReport(w, spots, { source: 'activity', trackPhotosChecked: true });
+    const checked = await addReport(w, spots, {
+      source: 'activity',
+      trackPhotosChecked: true,
+      pointPlaced: undefined,
+    });
     expect((await see(w, 'skater', checked.reportId)).every((p) => p.placeOnMap)).toBe(true);
     const reader = w.t.withIdentity({ subject: 'skater' });
     const served = await reader.query(api.reports.get, { reportId: checked.reportId });
@@ -250,10 +254,77 @@ describe('a report that hides where its author got on', () => {
     expect((await see(w, 'skater', open.reportId)).every((p) => p.placeOnMap)).toBe(true);
   });
 
-  test('with no launch placed and no track, nobody got on at the lake’s middle: the spot stays', async () => {
+  const addLot = (w: World, coord: Coord, status: 'visible' | 'hidden' = 'visible') =>
+    w.t.run((ctx) =>
+      ctx.db.insert('parkingAreas', {
+        coord,
+        source: 'osm' as const,
+        status,
+        amenities: [],
+        createdAt: T0,
+      }),
+    );
+
+  test('the lot they parked at counts as the launch does, with or without one, listed or taken off', async () => {
     const w = await world();
-    const { reportId } = await addReport(w, [{ coord: from(50) }], { pointPlaced: undefined });
-    expect((await see(w, 'skater', reportId))[0]).toMatchObject({ coord: from(50) });
+    const lot = from(-500);
+    const spots = [
+      { coord: from(-560) },
+      { coord: from(-700) },
+      { coord: lot, placedByHand: true },
+    ];
+    for (const status of ['visible', 'hidden'] as const) {
+      const parkingAreaId = await addLot(w, lot, status);
+      for (const pointPlaced of [true, undefined]) {
+        const { reportId } = await addReport(w, spots, { parkingAreaId, pointPlaced });
+        const got = await see(w, 'skater', reportId);
+        expect(got.map((p) => p.placeOnMap)).toEqual([false, true, true]);
+        expect((await see(w, 'author', reportId)).every((p) => p.placeOnMap)).toBe(true);
+      }
+    }
+  });
+
+  test('with no launch, lot or track there is nothing to measure from: only a picked spot is shown', async () => {
+    const w = await world();
+    // `point` is the lake's own default, near the first photo and a mile from the second.
+    const spots = [
+      { coord: from(50) },
+      { coord: from(1_600) },
+      { coord: from(50), placedByHand: true },
+    ];
+    const { reportId } = await addReport(w, spots, { pointPlaced: undefined });
+    for (const subject of OTHERS) {
+      const got = await see(w, subject, reportId);
+      expect(got.map((p) => p.placeOnMap)).toEqual([false, false, true]);
+    }
+    expect((await see(w, 'mod', reportId)).every((p) => p.placeOnMap)).toBe(true);
+  });
+
+  test('a launch or a lot deleted since leaves nobody able to tell, so no spot comes out', async () => {
+    const w = await world();
+    const parkingAreaId = await addLot(w, from(-500));
+    const putInId = await w.t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: w.waterBodyId,
+        coord: from(-500),
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      }),
+    );
+    const near = [{ coord: from(-540) }];
+    const reports = [
+      await addReport(w, near, { parkingAreaId }),
+      await addReport(w, near, { putInId }),
+    ];
+    const shown = () =>
+      Promise.all(reports.map(async (r) => (await see(w, 'skater', r.reportId))[0]?.placeOnMap));
+    expect(await shown()).toEqual([false, false]);
+    await w.t.run(async (ctx) => {
+      await ctx.db.delete(parkingAreaId);
+      await ctx.db.delete(putInId);
+    });
+    expect(await shown()).toEqual([false, false]);
   });
 
   test('a report that shows its launch keeps every spot', async () => {
@@ -359,13 +430,21 @@ describe('who placed it, from the phone or the browser to the row', () => {
 describe('the same photo on something with a place of its own', () => {
   test('a hazard or a launch never hands out its photo’s spot; the hazard’s own place is unchanged', async () => {
     const w = await world();
-    const { photoIds } = await addReport(w, [{ coord: from(50) }]);
+    // One photo on a report and its hazard both is one row. Here: a spot the report holds back, one it
+    // shows, one picked by hand, and a photo that never had any.
+    const { reportId, photoIds } = await addReport(w, [
+      { coord: from(50) },
+      { coord: from(900) },
+      { coord: from(50), placedByHand: true },
+      {},
+    ]);
     const photoId = photoIds[0] as Id<'photos'>;
-    // The hazard's own copies of a report's photos, rows made whole: one the app placed, one by hand.
-    const copies = [
-      await addPhoto(w, { coord: from(50) }),
-      await addPhoto(w, { coord: from(50), placedByHand: true }),
-    ];
+    expect((await see(w, 'skater', reportId)).map((p) => p.placeOnMap)).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
     const { hazardId, putInId } = await w.t.run(async (ctx) => {
       const putInId = await ctx.db.insert('putIns', {
         waterBodyId: w.waterBodyId,
@@ -394,7 +473,7 @@ describe('the same photo on something with a place of its own', () => {
         confirmCount: 0,
         goneCount: 0,
         snowHidden: false,
-        photoIds: [photoId, ...copies],
+        photoIds,
         createdByUserId: w.author,
         createdAt: T0,
         firstReportedAt: T0,
@@ -408,7 +487,10 @@ describe('the same photo on something with a place of its own', () => {
       targetType: 'put_in',
       putInId,
     });
-    expect(onHazard).toHaveLength(3);
+    expect(onHazard.map((p) => p.photoId)).toEqual(photoIds);
+    // All four alike, so nothing there says which one the report held back.
+    const shapes = onHazard.map((p) => JSON.stringify({ ...p, photoId: 0, url: 0, thumbUrl: 0 }));
+    expect(new Set(shapes).size).toBe(1);
     for (const photo of [...onHazard, ...onLaunch]) {
       expect(photo?.url).toEqual(expect.any(String));
       expect(photo?.placeOnMap).toBe(false);

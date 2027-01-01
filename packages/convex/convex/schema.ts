@@ -3691,7 +3691,7 @@ export default defineSchema({
      * This report hides its launch and its track has been erased with its author's account (D485): as the
      * track went, the photos it held back near its ends lost their spots for good (D746), so the ones
      * left can be shown. Only ever `true`. Absent with the track gone ⇒ nobody checked them, and a
-     * reader gets only the spots placed by hand. Staff's only (`servedReport`).
+     * reader gets only the spots picked by hand. Staff's only (`servedReport`).
      */
     trackPhotosChecked: v.optional(v.boolean()),
     /**
@@ -6119,8 +6119,8 @@ export default defineSchema({
     coord: v.optional(latLng), // preserved only if placeOnMap == true (D42)
     placeOnMap: v.boolean(), // opt-in: pin at coord vs. report-only (D42)
     /**
-     * The author put this photo at `coord` themselves, so it keeps its spot near a hidden launch
-     * (D746). Only ever `true`, and only beside a `coord`. **Absent: the app placed it, or nobody can
+     * The author picked `coord` on the lake's map, so the photo keeps its spot near a hidden launch
+     * (D746). Only ever `true`, and only beside a `coord`. **Absent: nobody picked it, or nobody can
      * say** (a row from before the field, or from a phone that hasn't updated), and both are treated
      * as placed by the app.
      */

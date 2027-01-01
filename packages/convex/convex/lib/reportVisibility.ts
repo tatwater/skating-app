@@ -175,7 +175,8 @@ export async function redactPutIn(
 /**
  * **A report's photos as anyone may be handed them**: the one way out of the server for a report's
  * photos and where each was (D746). With `showPutIn === false`, everyone but the author and staff gets
- * a photo the app placed near the launch, or near either end of the track, without its spot. It comes
+ * a photo taken near the launch, the lot or either end of the track without its spot, unless its author
+ * picked that spot on the map. With none of those known, that's every photo nobody picked one for. It comes
  * as any photo that was never placed, so nothing says one was kept back. A `null` viewer is someone who
  * may see nothing more: a reader with no account, or an email.
  */
@@ -204,23 +205,30 @@ export async function servedReportPhotos(
  *
  * The launch is measured from both where the report puts it and where the lake has it: a track's first
  * point can be a way along the shore from the launch it was matched to. A `point` nobody placed is the
- * lake's default, where nobody got on, so it isn't one. A track that went with nobody checking the photos
- * near its ends (`trackPhotosChecked`) leaves `track_gone`: closing an account never shows a spot that was
- * held back while it was open.
+ * lake's default, where nobody got on, so it isn't one. The lot they parked at says where as plainly.
+ *
+ * `unknown`, so that every photo is held back, when there's nothing to measure from, or something it
+ * names is gone: a launch or a lot taken off the lake's list, or a track. A spot that was held back must
+ * not come out because of that. Once the photos were checked as the track was erased
+ * (`trackPhotosChecked`), what's left was already shown, and stays so.
  */
 export async function hiddenPlacesOf(
   ctx: QueryCtx,
   report: Doc<'reports'>,
   track: Doc<'gpsActivities'> | null,
 ): Promise<HiddenPlaces> {
-  if (track === null && report.source === 'activity' && report.trackPhotosChecked !== true) {
-    return 'track_gone';
-  }
-  const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : null;
-  return hiddenLaunchPlaces(
-    [report.pointPlaced === true ? report.point : undefined, launch?.coord],
-    track?.path?.type === 'LineString' ? (track.path as LineString) : undefined,
+  const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : undefined;
+  const lot =
+    report.parkingAreaId !== undefined ? await ctx.db.get(report.parkingAreaId) : undefined;
+  const path = track?.path?.type === 'LineString' ? (track.path as LineString) : undefined;
+  const places = hiddenLaunchPlaces(
+    [report.pointPlaced === true ? report.point : undefined, launch?.coord, lot?.coord],
+    path,
   );
+  if (report.trackPhotosChecked === true) return places;
+  const gone =
+    launch === null || lot === null || (report.source === 'activity' && path === undefined);
+  return gone || places.length === 0 ? 'unknown' : places;
 }
 
 /**

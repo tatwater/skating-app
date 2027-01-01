@@ -21,30 +21,30 @@ export function photoUploadCoord(
   return placeOnMap ? coord : undefined;
 }
 
-/** What a stored photo says of its spot: where, and whether a person put it there. */
+/** What a stored photo says of its spot: where, and whether a person picked it on the map. */
 export interface PhotoSpot {
   coord?: LatLng;
-  /** Absent: the app placed it, or its row can't say (one from before the mark, or an older app). */
+  /** Absent: nobody picked the spot, or its row can't say (one from before the mark, or an older app). */
   placedByHand?: boolean;
 }
 
 /**
- * What a report keeps its photos away from: places, or `track_gone` when its track went before anybody
- * took the spots near its ends off its photos, so where they were can't be told.
+ * What a report keeps its photos away from: places, or `unknown` when where its author got on can't be
+ * told (nothing was picked, or what was is gone), so no photo can be said to be far enough from it.
  */
-export type HiddenPlaces = readonly LatLng[] | 'track_gone';
+export type HiddenPlaces = readonly LatLng[] | 'unknown';
 
 /**
  * The places a report that hides where its author got on keeps photos away from (D746): where it says
- * they got on (`launches`), and both ends of its track, where D58 trims the line for the same reason.
+ * they got on or parked (`picked`), and both ends of its track, where D58 trims the line for the same reason.
  */
 export function hiddenLaunchPlaces(
-  launches: readonly (LatLng | undefined)[],
+  picked: readonly (LatLng | undefined)[],
   path: LineString | undefined,
 ): LatLng[] {
   const ends = [path?.coordinates[0], path?.coordinates.at(-1)];
   return [
-    ...launches.filter((p) => p !== undefined),
+    ...picked.filter((p) => p !== undefined),
     ...ends.flatMap((p) =>
       p?.[0] !== undefined && p[1] !== undefined ? [{ lat: p[1], lng: p[0] }] : [],
     ),
@@ -52,14 +52,14 @@ export function hiddenLaunchPlaces(
 }
 
 /**
- * Whether a photo's spot is kept from everyone but its author and staff (D746): the app placed it, and
- * it is within `PUT_IN_CLIP_M` of a place the report hides. One a person placed by hand stays, and one
- * that can't say who placed it counts as the app's. A distance that can't be told is too near, and with
- * the track gone none can.
+ * Whether a photo's spot is kept from everyone but its author and staff (D746): nobody picked it on the
+ * map, and it is within `PUT_IN_CLIP_M` of a place the report hides. One a person picked stays, and one
+ * that can't say counts as the app's. A distance that can't be told is too near, and with the places
+ * `unknown` none can.
  */
 export function photoSpotWithheld(spot: PhotoSpot, hidden: HiddenPlaces): boolean {
   const { coord, placedByHand } = spot;
   if (coord === undefined || placedByHand === true) return false;
-  if (hidden === 'track_gone') return true;
+  if (hidden === 'unknown') return true;
   return hidden.some((place) => !(haversineMeters(place, coord) > PUT_IN_CLIP_M));
 }

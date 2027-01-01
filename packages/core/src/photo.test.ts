@@ -65,11 +65,12 @@ describe('a photo near a hidden launch (D746)', () => {
     expect(hiddenLaunchPlaces([], { type: 'LineString', coordinates: [[], [1]] })).toEqual([]);
     expect(photoSpotWithheld({ coord: launch }, [{ lat: Number.NaN, lng: 0 }])).toBe(true);
     expect(photoSpotWithheld({}, [launch])).toBe(false);
+    expect(photoSpotWithheld({}, 'unknown')).toBe(false);
     expect(photoSpotWithheld({ coord: launch }, [])).toBe(false);
   });
 
-  it('with the track gone nothing can be measured, so only what a person placed stays', () => {
-    expect(photoSpotWithheld({ coord: launch }, 'track_gone')).toBe(true);
-    expect(photoSpotWithheld({ coord: launch, placedByHand: true }, 'track_gone')).toBe(false);
+  it('with nothing known to measure from, only what a person picked stays', () => {
+    expect(photoSpotWithheld({ coord: launch }, 'unknown')).toBe(true);
+    expect(photoSpotWithheld({ coord: launch, placedByHand: true }, 'unknown')).toBe(false);
   });
 });
