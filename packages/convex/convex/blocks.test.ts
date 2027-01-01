@@ -122,7 +122,7 @@ describe('blocks.myBlocks, of somebody on their way out', () => {
 });
 
 describe('blocks.blockedUserIds', () => {
-  test('unions both directions — outgoing AND incoming blocks (D32)', async () => {
+  test('the caller’s own blocks, and never that somebody blocked them (D719)', async () => {
     const t = convexTest(schema, modules);
     const me = await seedUser(t, 'me');
     const iBlocked = await seedUser(t, 'iBlocked');
@@ -132,7 +132,7 @@ describe('blocks.blockedUserIds', () => {
     await blockedMe.as.mutation(api.blocks.block, { targetUserId: me.id }); // incoming
 
     const ids = await me.as.query(api.blocks.blockedUserIds, {});
-    expect([...ids].sort()).toEqual([iBlocked.id, blockedMe.id].sort());
+    expect(ids).toEqual([iBlocked.id]);
     expect(ids).not.toContain(unrelated.id);
   });
 });

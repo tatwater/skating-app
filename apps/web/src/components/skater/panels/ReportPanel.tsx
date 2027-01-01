@@ -146,7 +146,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
   const landmarks = answerOf(landmarksRead);
-  // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
+  // Who the viewer blocked themselves (D719): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
   const units = useUnits();
   const blockedIds = useQuery(api.blocks.blockedUserIds, me ? {} : 'skip');
@@ -316,8 +316,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
-  // Whose marks those are. Held until it's known, so no name comes or goes as it's read. Nobody is named
-  // across a block, or once they've left: the hazard's own page doesn't name them either (D32).
+  // Whose marks those are. Held until it's known, so no name comes or goes as it's read. Nobody the
+  // reader blocked is named, or who has left: the hazard's own page doesn't name them either (D32).
   const markedBy: MarkedBy | null =
     me === undefined || authors === undefined || (me && blockedIds === undefined)
       ? null
