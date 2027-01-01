@@ -1250,7 +1250,6 @@ describe('the lists', () => {
         failuresInARow: 0,
         recent: [],
         changes: [],
-        changes: [],
         usualIntervalMs: HOUR,
       }),
     );
@@ -1526,7 +1525,6 @@ describe('one camera', () => {
         visitedAt: NOW - 60_000,
         failuresInARow: 0,
         recent: [],
-        changes: [],
         changes: [],
       }),
     );

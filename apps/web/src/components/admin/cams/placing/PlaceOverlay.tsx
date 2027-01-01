@@ -2,7 +2,7 @@ import { destinationPoint, type LatLng, VIEW_WEDGE_METERS, viewWedgeRing } from 
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useRef } from 'react';
 
 import { MapHandle } from '@/components/kit/map-handle';
-import { CameraMark } from '@/components/kit/map-marks';
+import { CamMark } from '@/components/kit/map-marks';
 import type { MapSurface, Point } from '@/lib/mapSurface';
 import { mapInkStyle } from '../../body/map/mapInks';
 import {
@@ -164,7 +164,7 @@ export function PlaceOverlay({
           className="absolute top-0 left-0"
           style={{ transform: `translate(${pin.x}px, ${pin.y}px) translate(-50%, -50%)` }}
         >
-          <CameraMark big />
+          <CamMark />
         </span>
       ) : (
         <>
@@ -184,12 +184,7 @@ export function PlaceOverlay({
               />
             </>
           )}
-          <MapHandle
-            kind="point"
-            face={<CameraMark big />}
-            aria-label="Where it stands"
-            {...move(pin)}
-          />
+          <MapHandle kind="point" face={<CamMark />} aria-label="Where it stands" {...move(pin)} />
         </>
       )}
     </div>

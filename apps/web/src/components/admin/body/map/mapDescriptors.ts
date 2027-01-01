@@ -106,7 +106,7 @@ export type MapPointMark =
   | 'dicey'
   | 'feature'
   | 'photo'
-  | 'camera'
+  | 'cam'
   /**
    * A skater's proposed landmark (Places): a dashed square with a question mark, since a proposal
    * has no kind until a moderator gives it one.

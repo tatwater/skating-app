@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { expect } from 'storybook/test';
 
 import {
-  CameraMark,
+  CamMark,
   HazardMark,
   LookalikeMark,
   LotMark,
@@ -24,7 +24,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The point marks every map draws: a put-in (ice, a dot), a lot (gray, a P), a photo (light, a lens), a lake cam (white, a camera) and a hazard (its tone: a warning, one healing over, or a reported crossing). Each is a 14–16 px square on a 2 px halo in the map’s ground (`--map-ground`, which the map sets), centered on its point. A hazard’s `count` is how many it stands for. `big` is the one being talked about; `dim` recedes behind a chosen one, never below half; `highlight` (or a hazard’s `selected`) adds the corner brackets; `glyph` is the map key’s 12 px face, no halo and no state.',
+          'The point marks every map draws: a put-in (ice, a dot), a lot (gray, a P), a photo (light, a lens), a lake cam (the map’s ink, a camera; hollow once it’s off) and a hazard (its tone: a warning, one healing over, or a reported crossing). Each is a 14–16 px square on a 2 px halo in the map’s ground (`--map-ground`, which the map sets), centered on its point. A hazard’s or a cam’s `count` is how many it stands for. `big` is the one being talked about; `dim` recedes behind a chosen one, never below half; `highlight` (or a hazard’s `selected`) adds the corner brackets; `glyph` is the map key’s 12 px face, no halo and no state.',
       },
     },
   },
@@ -37,7 +37,9 @@ const MARKS = [
   { key: 'putIn', label: 'Put-in' },
   { key: 'lot', label: 'Lot' },
   { key: 'photo', label: 'Photo' },
-  { key: 'camera', label: 'Lake cam' },
+  { key: 'cam', label: 'Lake cam' },
+  { key: 'cams', label: 'Three, or twelve, cams' },
+  { key: 'camOff', label: 'Cam that’s off' },
   { key: 'hazard', label: 'Hazard' },
   { key: 'several', label: 'Three, or twelve, hazards' },
   { key: 'healing', label: 'Healing' },
@@ -66,7 +68,9 @@ function Mark({ mark, state }: { mark: MarkKey; state: StateKey }) {
     putIn: <PutInMark big={big} {...props} />,
     lot: <LotMark big={big} {...props} />,
     photo: <PhotoMark big={big} {...props} />,
-    camera: <CameraMark big={big} {...props} />,
+    cam: <CamMark {...props} />,
+    cams: <CamMark count={big ? 12 : 3} {...props} />,
+    camOff: <CamMark off {...props} />,
     // A hazard has no `big`: it is always 16 px. Its "big" cell is the one an inset card is open on.
     hazard: <HazardMark selected={big} {...props} />,
     several: <HazardMark count={big ? 12 : 3} {...props} />,

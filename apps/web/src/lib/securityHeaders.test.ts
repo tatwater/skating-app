@@ -85,6 +85,17 @@ describe('contentSecurityPolicy', () => {
     ]);
   });
 
+  it('lets YouTube’s player in as a frame and nothing else of YouTube’s', () => {
+    for (const [name, hosts] of Object.entries(policy)) {
+      const youTube = hosts.filter((host) => /youtube|ytimg|googlevideo/u.test(host));
+      expect(youTube).toEqual(name === 'frame-src' ? ['https://www.youtube-nocookie.com'] : []);
+    }
+  });
+
+  it('shows the pictures Convex keeps, a lake cam’s among them', () => {
+    expect(policy['img-src']).toContain('https://dev-deployment-123.convex.cloud');
+  });
+
   it('lets the app reach Convex over HTTP and its socket, Sentry, PostHog and the map', () => {
     expect(policy['connect-src']).toEqual(
       expect.arrayContaining([

@@ -156,7 +156,7 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
     'frame-src': [
       'https://challenges.cloudflare.com',
       'https://*.protect.clerk.com',
-      // A live lake cam's player.
+      // A lake cam's live video, once somebody presses play (`CamPlayer`): the no-cookie player only.
       'https://www.youtube-nocookie.com',
     ],
     'frame-ancestors': ["'none'"],

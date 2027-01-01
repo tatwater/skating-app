@@ -77,7 +77,7 @@ export function camsMapScene(data: CamsData, lit: string | null): BodyMapScene {
       id: camLit(_id),
       layer: 'marks',
       at: [point.lng, point.lat],
-      mark: 'camera',
+      mark: 'cam',
       name,
       hoverKicker: 'Lake cam',
     };

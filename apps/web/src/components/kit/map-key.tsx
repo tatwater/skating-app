@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 import {
-  CameraMark,
+  CamMark,
   HazardMark,
   KEY_GLYPH,
   LotMark,
@@ -25,13 +25,13 @@ import {
 type MapKeyKind =
   | 'putIn'
   | 'lot'
+  | 'cam'
   | PlaceMarkKind
   | 'hazard'
   | 'healing'
   | 'passage'
   | 'dicey'
   | 'photo'
-  | 'camera'
   | 'trackMarks'
   | 'track'
   | 'yourTrack';
@@ -116,6 +116,7 @@ const place = (kind: PlaceMarkKind) => ({
 const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
   putIn: { label: 'Put-in', glyph: () => <PutInMark glyph /> },
   lot: { label: 'Lot', glyph: () => <LotMark glyph /> },
+  cam: { label: 'Lake cam', glyph: () => <CamMark glyph /> },
   island: place('island'),
   beach: place('beach'),
   bridge: place('bridge'),
@@ -136,7 +137,6 @@ const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
   passage: { label: 'Ridge crossing', glyph: () => <HazardMark glyph tone="passage" /> },
   dicey: { label: 'Crossing in doubt', glyph: () => <HazardMark glyph tone="dicey" /> },
   photo: { label: 'Photo', glyph: () => <PhotoMark glyph /> },
-  camera: { label: 'Lake cam', glyph: () => <CameraMark glyph /> },
   trackMarks: { label: 'Recent tracks', glyph: () => <TrackMarksGlyph /> },
   track: { label: 'Track', glyph: () => <LineGlyph dashed={false} /> },
   yourTrack: { label: 'Your track', glyph: () => <LineGlyph dashed /> },

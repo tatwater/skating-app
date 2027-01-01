@@ -2,7 +2,6 @@ import { LANDMARK_KINDS } from '@skating/core';
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
-  CameraMark,
   HazardMark,
   KEY_GLYPH,
   LookalikeMark,
@@ -83,14 +82,6 @@ describe('marks', () => {
     expect(container.querySelector('circle')?.getAttribute('class')).toBe('stroke-bg');
     rerender(<PhotoMark big />);
     expect(container.querySelectorAll('rect')[1]).toHaveAttribute('width', '14');
-  });
-
-  it('draws a lake cam as a white square with a camera in it', () => {
-    const { container, rerender } = render(<CameraMark />);
-    expect(container.querySelector('svg')).toHaveAttribute('data-kind', 'camera');
-    expect(container.querySelectorAll('rect')[1]?.getAttribute('class')).toBe('fill-fg');
-    rerender(<CameraMark big />);
-    expect(container.querySelectorAll('rect')[1]).toHaveAttribute('width', '18');
   });
 
   it('draws any mark as the key’s glyph: the face alone at 12 px, never dimmed or bracketed', () => {

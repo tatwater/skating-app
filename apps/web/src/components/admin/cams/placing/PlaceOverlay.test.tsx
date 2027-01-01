@@ -192,7 +192,7 @@ describe('with no pin', () => {
 it('only shows it to somebody who can’t move it', () => {
   draw(AT, true);
   expect(screen.queryByRole('button', { name: PIN })).toBeNull();
-  expect(document.querySelector('[data-slot=camera-mark]')).toBeInTheDocument();
+  expect(document.querySelector('[data-slot=cam-mark]')).toBeInTheDocument();
   expect(document.querySelector('[data-slot=cam-wedge]')).toBeInTheDocument();
 });
 
