@@ -16813,10 +16813,16 @@ yet sent". Before, a second press did nothing and said nothing, and a rating cou
 - **A notice already sent stays.** Giving the same rating again doesn't send another.
 - **A bounty it fulfilled stays fulfilled**, as when the rating is switched: the author did what was asked.
 - **A flag that *Not helpful* set off stays for the moderator.** Nobody can press a question away. The number of people on
-  it goes down by one, and can't be run up by pressing on and off.
+  it goes down by one, and can't be run up by pressing on and off while it's open. Pressed again after a moderator has
+  answered, it can still ask anew, as switching from *Helpful* always could.
+- **A taken-back *Helpful* leaves nothing in the points ledger**, and neither does one switched. Each time around used to
+  add two rows, and what counts a report's corroborations stops reading at a cap, so one person pressing on and off could bury
+  them.
 - **It can be taken back after a block, or once the report is hidden or gone.** It's their own, and always was.
 - **On a bounty, *Helpful* still casts when it's already theirs**, since that's how one given earlier fulfills it.
 - **No limit is spent or given back:** ratings have none.
+- **A second press within half a second of the first one landing is the same press.** On a slow connection nothing shows
+  until then, and somebody pressing again means it.
 - **The phone app isn't changed yet.** A second press there still does nothing.
 
 **Related:** D32, D50, D169, D170, D647.
@@ -16858,7 +16864,8 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
   opened it.
 - **An edit is kept like any words not sent yet** (`unsentWords.ts`): it is open again on the way back, and *Cancel* is
   what drops it. *Reply* never closes a box with words in it. Saving an edit that changes nothing sends nothing, so the
-  comment doesn't say "edited".
+  comment doesn't say "edited". While one is on its way *Cancel* waits: it can't be called back, and a box opened afresh would
+  send it twice.
 - **Esc while writing is out of the words, not out of the report.** The words stay and the focus rests beside the box; the
   next Esc closes the card. In a reply's or an edit's box with nothing new in it, Esc closes that box. From the empty box
   under a thread it closes the report, as before.

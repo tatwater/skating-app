@@ -2697,6 +2697,55 @@ opened. The phone app's half is on [the running list](./B04-skater-contributions
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
+### 8.39 Ratings, comments and a flag's note behave (2027-01-01)
+
+From the same look at reading reports as §8.38. Built for the web and the server; one optional field, nothing to run.
+Decisions: D665 and D668 are the founder's yes, D666 his words for deleting a comment, the rest the builder's calls.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Pressing *Helpful* again** | did nothing and said nothing | takes it back: the count, the points, and a notice not sent yet (D665) |
+| **Deleting a comment** | asked in a report's words, about the lake and the feed | "It comes off the report now, and you can’t bring it back. Replies to it stay." (D666) |
+| **A comment its author deleted, with replies** | "This comment is hidden.", as if a moderator had | "Deleted by the person who wrote it." |
+| **The second press of a delete** | 3 seconds, its words in four short lines beside the buttons | 10 seconds, on a line of its own (D667). The console's too |
+| ***Edit* on a comment** | the cursor wasn't in the box, and a typed space closed it | the cursor is after the last word, and nothing else is there to press |
+| **Esc in a half-written comment** | closed the whole report | leaves the words where they are. The next one closes the report |
+| **A comment or a flag's note of some length** | two or three lines, however much was written | grows to a limit, and says when a paste didn't fit (D669) |
+| **A flag's note, when its box closes** | gone | there when it opens again, until it's sent (D668) |
+| **Times on comments** | stood still while the report was open | move on |
+
+**What the build found.** Each time *Helpful* was switched off and on, the author's points ledger grew by two rows, and the
+reads that count a report's corroborations stop at 50 or 100 rows or never stop. One person pressing for a minute could have
+buried what others said. A rating given and taken back leaves nothing there now.
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a busy machine), a press on a report or hazard
+whose author has N reports, N hazards, N answers and N ratings of their own, against limits of 16 MiB and 32,000 documents
+read, 4,096 reads and 1 s of the function's own time:
+
+| | read | documents read | reads | |
+| --- | --- | --- | --- | --- |
+| giving a rating, N = 300 | 1.66 MB | 2,759 | 1,345 | lands |
+| taking it back, N = 300 | 1.65 MB | 2,710 | 1,343 | lands |
+| giving a rating, N = 500 | 2.76 MB | 4,559 | 2,145 | lands |
+| taking it back, N = 500 | 2.74 MB | 4,510 | 2,143 | lands |
+| giving a rating, N = 700 | | | | over 1 s, refused, as on main |
+
+Taking one back never costs more than giving it. It did on a hazard at first, where two people's badges were worked out in
+one write (3.29 MB at N = 300, and over 1 s at 500), so the second person's are a write of their own.
+
+**What it left.**
+- **A rating of somebody with about 700 reports and 700 hazards fails**, and did before: their badges are worked out from
+  their whole history in the same write (`computeBadgeStats`, A01). Nobody is near that.
+- Somebody else's new comment still pushes the box being typed in, and a notice about a comment still opens the report at
+  its top.
+- A flag a moderator has dismissed is asked again when one of the same people takes *Not helpful* back and gives it again, as
+  switching could.
+- A *Not helpful* from before this change doesn't say which flag it was counted on. Taken back and given again, it counts
+  once more on that flag, once.
+- The phone app's half is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
