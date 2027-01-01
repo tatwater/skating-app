@@ -534,6 +534,15 @@ describe('whichOfAlike', () => {
     const twice = [{ coord: at(0, 0) }, { coord: at(0, 0) }, { coord: at(0, -200) }];
     expect(twice.map((one) => whichOfAlike(one, twice))).toEqual(['1 of 3', '2 of 3', '3 of 3']);
   });
+  it.each([
+    ['a few steps from one of them', [at(0, 200), at(0, 0), at(2, -3)]],
+    ['a few steps from both', [at(0, 3), at(0, 0), at(1, -3)]],
+    ['much nearer one of them', [at(0, 1000), at(0, 0), at(20, -90)]],
+    ['much nearer one of them, each lying its own way', [at(0, 200), at(0, 0), at(-38, -22)]],
+  ])('numbers them where the one between is %s', (_, coords) => {
+    const row = coords.map((coord) => ({ coord }));
+    expect(row.map((one) => whichOfAlike(one, row))).toEqual(['1 of 3', '2 of 3', '3 of 3']);
+  });
   it('knows its ways', () => {
     expect(wayFrom(at(0, 0), at(100, 100))).toBe('northeast');
     expect(wayFrom(at(0, 0), at(-100, 0))).toBe('west');

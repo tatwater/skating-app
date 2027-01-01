@@ -26,6 +26,9 @@ export function useOnceLetGo(): (then: () => void) => void {
       then?.();
     };
     const onDown = (event: MouseEvent) => {
+      // A press whose end was never heard (a window over this one took it) is over by the next one.
+      clearTimeout(timer);
+      over();
       pressing.current =
         event.button === 0 && event.target instanceof Element && !!event.target.closest(OPENS);
     };

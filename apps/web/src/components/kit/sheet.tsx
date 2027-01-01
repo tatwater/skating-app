@@ -21,7 +21,8 @@ import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
  * - **Over `main` only.** Pass `container` (the main region, positioned) and the scrim and sheet sit
  *   inside it, so the rail and the status bar stay lit. Without one it covers the viewport. What opens
  *   from those lit bars covers the window, this sheet too: one in a container lies under every scrim
- *   that isn't.
+ *   that isn't. So never open one from a dialog, drawer or sheet that covers the window: it'd land
+ *   underneath.
  * - **The scrim token, no blur. No ×**: the head carries Close with its Esc key.
  * - **Stacked sheets**: a sheet opened from inside another (Change rate over Rates) is a nested
  *   dialog; the one beneath dims under the scrim while it's covered. Make the top one narrower. A

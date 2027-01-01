@@ -64,6 +64,19 @@ describe('useOnceLetGo', () => {
     expect(said).toHaveBeenCalledTimes(3);
   });
 
+  it('runs what waits before the next press, where the last one’s end was never heard', () => {
+    render(<Beside />);
+    pressed('on the card');
+    expect(said).not.toHaveBeenCalled();
+    // *Clear all filters* finds it in already, and it doesn't come back with a later press.
+    fireEvent.mouseDown(screen.getByText('a button'));
+    expect(said).toHaveBeenCalledOnce();
+    fireEvent.mouseDown(screen.getByText('on the card'));
+    act(() => void window.dispatchEvent(new Event('mouseup')));
+    act(() => vi.runAllTimers());
+    expect(said).toHaveBeenCalledOnce();
+  });
+
   it('loses nothing when the press leaves the page', () => {
     const { unmount } = render(<Beside />);
     pressed('the next page');
