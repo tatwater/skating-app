@@ -35,7 +35,9 @@ export const signInMethodsReadValidator = signInMethodsValidator.partial();
  * - **Older news is refused**, by the stamp the other mirrors keep (`clerkUpdatedAt`): a webhook retried
  *   after a later one. The stamp itself is theirs to write, never moved here: a write of this alone
  *   would make them refuse an address still on its way.
- * - **A suspended or banned person's is kept current**, unlike their address: nothing is sent by it.
+ * - **A suspended or banned person's is kept current**, unlike their address: nothing is sent by it. The
+ *   mirrors don't move their stamp, though, so two of their events landing out of order can leave the
+ *   older one standing until the next daily read.
  */
 export async function writeSignInMethods(
   ctx: MutationCtx,

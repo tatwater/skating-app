@@ -7,9 +7,11 @@
  * exists; Clerk's type for the webhook's user names no passkeys; and a delivery can be lost. So once a
  * day this walks Clerk's whole list, newest first, and writes what moved.
  *
- * - **One action.** A page of {@link CLERK_LIST_PAGE} is one request and a short write, so even
- *   {@link MAX_PAGES} of them fit under Convex's ten-minute action limit. Nothing to resume: a run that
- *   fails is a failed run on Health, what it had written stands, and the next day's starts over.
+ * - **One action.** A page of {@link CLERK_LIST_PAGE} is one request and a short write, so
+ *   {@link MAX_PAGES} of them fit under Convex's ten-minute action limit while Clerk answers quickly. On a
+ *   slow day the run stops itself at {@link RUN_DEADLINE_MS}, failed and with its counts, before Convex
+ *   kills it with none. Nothing to resume: a run that fails is a failed run on Health, what it had
+ *   written stands, and the next day's starts over.
  * - **The totals come from the walk**, of the people it found a living profile for, and are written only
  *   when it reached the end: a part is never saved as the whole. They are a UTC day's row of the
  *   `sign_in_methods` metric.
@@ -22,6 +24,7 @@ import {
   countSignIn,
   cronReportOf,
   isLeaving,
+  mergeSignInMethods,
   metricDay,
   NO_SIGN_IN_COUNTS,
   PEOPLE_COUNTS,
@@ -48,6 +51,8 @@ export const JOB = 'refresh sign-in methods';
 export const CLERK_LIST_PAGE = 200;
 /** Requests one run makes at most: 40,000 accounts. Past it the run fails and saves no totals. */
 export const MAX_PAGES = 200;
+/** No page is asked for past this: one request's timeout and its writes still fit under the limit. */
+export const RUN_DEADLINE_MS = 8 * 60_000;
 
 type ListedUser = {
   id: string;
@@ -82,48 +87,61 @@ export async function runHandler(ctx: ActionCtx): Promise<{ cronReport: CronRepo
     return { cronReport: reportOf() };
   }
 
-  const stop = (failure: string) =>
-    withCronReport(new Error(`Clerk’s list of accounts stopped short: ${failure}`), reportOf());
+  const startedAt = Date.now();
+  const stop = (failure: string) => new Error(`Clerk’s list of accounts stopped short: ${failure}`);
 
-  let place = CLERK_START;
-  for (;;) {
-    if (tally.clerkReads === MAX_PAGES) {
-      throw stop(`more than ${MAX_PAGES * CLERK_LIST_PAGE} accounts`);
+  try {
+    let place = CLERK_START;
+    for (;;) {
+      if (tally.clerkReads === MAX_PAGES) {
+        throw stop(`more than ${MAX_PAGES * CLERK_LIST_PAGE} accounts`);
+      }
+      if (Date.now() - startedAt >= RUN_DEADLINE_MS) {
+        throw stop(`not read whole in ${RUN_DEADLINE_MS / 60_000} minutes`);
+      }
+      tally.clerkReads++;
+      const upTo = place.before === undefined ? '' : `&created_at_before=${place.before}`;
+      const answer = await clerkRequest(key, `/users?limit=${CLERK_LIST_PAGE}${upTo}`, 'GET');
+      if (!answer.ok) throw stop(answer.failure);
+      if (!Array.isArray(answer.body)) throw stop('an answer that was not a list of users');
+
+      const users = answer.body.map(listedUser).filter((u) => u !== null);
+      const already = new Set(place.seen);
+      const fresh = users.filter((u) => !already.has(u.id));
+      // Clerk sends every list, empty ones too. One missing means its answer changed shape: said out
+      // loud, rather than totals that quietly leave people out.
+      if (fresh.some((u) => mergeSignInMethods(undefined, u.read) === null)) {
+        throw stop('an account with no word on some of its ways to sign in');
+      }
+      // A page at a time, or as much of one as a transaction's reads afford: it says how many it took.
+      for (let at = 0; at < fresh.length; ) {
+        const done = await ctx.runMutation(internal.clerkSignInMethods.applyPage, {
+          users: fresh.slice(at).map((u) => ({
+            clerkUserId: u.id,
+            read: u.read,
+            ...(u.updatedAt !== null && { updatedAt: u.updatedAt }),
+          })),
+        });
+        if (done.taken === 0) throw stop('a write that took no one');
+        at += done.taken;
+        tally.checked += done.taken;
+        tally.updated += done.updated;
+        tally.noProfile += done.noProfile;
+        tally.beingDeleted += done.beingDeleted;
+        counts = done.methods.reduce(countSignIn, counts);
+      }
+
+      const next = nextClerkPage(place, { users, listed: answer.body.length }, CLERK_LIST_PAGE);
+      if (next.kind === 'stuck') throw stop(next.failure);
+      if (next.kind === 'last') break;
+      place = next.place;
     }
-    tally.clerkReads++;
-    const upTo = place.before === undefined ? '' : `&created_at_before=${place.before}`;
-    const answer = await clerkRequest(key, `/users?limit=${CLERK_LIST_PAGE}${upTo}`, 'GET');
-    if (!answer.ok) throw stop(answer.failure);
-    if (!Array.isArray(answer.body)) throw stop('an answer that was not a list of users');
 
-    const users = answer.body.map(listedUser).filter((u) => u !== null);
-    const already = new Set(place.seen);
-    const fresh = users.filter((u) => !already.has(u.id));
-    // A page at a time, or as much of one as a transaction's reads afford: it says how many it took.
-    for (let at = 0; at < fresh.length; ) {
-      const done = await ctx.runMutation(internal.clerkSignInMethods.applyPage, {
-        users: fresh.slice(at).map((u) => ({
-          clerkUserId: u.id,
-          read: u.read,
-          ...(u.updatedAt !== null && { updatedAt: u.updatedAt }),
-        })),
-      });
-      if (done.taken === 0) throw stop('a write that took no one');
-      at += done.taken;
-      tally.checked += done.taken;
-      tally.updated += done.updated;
-      tally.noProfile += done.noProfile;
-      tally.beingDeleted += done.beingDeleted;
-      counts = done.methods.reduce(countSignIn, counts);
-    }
-
-    const next = nextClerkPage(place, { users, listed: answer.body.length }, CLERK_LIST_PAGE);
-    if (next.kind === 'stuck') throw stop(next.failure);
-    if (next.kind === 'last') break;
-    place = next.place;
+    await ctx.runMutation(internal.clerkSignInMethods.saveCounts, { counts });
+  } catch (err) {
+    // Whatever stopped it, a Convex write's own failure included, the run's counts go to Health.
+    throw withCronReport(err, reportOf());
   }
-
-  await ctx.runMutation(internal.clerkSignInMethods.saveCounts, { counts });
   return { cronReport: reportOf() };
 }
 

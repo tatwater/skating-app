@@ -31901,14 +31901,16 @@ What the build found, beside D648's rules:
 
 - **Clerk's list is walked by creation time**, newest first. The ban-lock check's pager moved to
   `lib/clerkUserPages.ts`, and both walks use it.
-- **One action, no chain.** 200 accounts a request and 200 requests at most, 40,000 accounts. Past that the run
-  fails and says so, and the walk needs steps of its own.
+- **One action, no chain.** 200 accounts a request and 200 requests at most, 40,000 accounts. Past that, or past
+  8 minutes, the run fails and says so, and the walk needs steps of its own.
 - **A patch reads its row again**, so each profile written is charged twice: a page's reads are held to half the
   transaction's budget. A test with profiles near 1 MB caught the first version passing Convex's 16 MB read limit.
 - **Older news is refused by `clerkUpdatedAt`**, the email and avatar mirrors' stamp, which this field's writer never
   moves. Moving it would make them refuse an address still on its way.
 - **Not known: whether `user.updated` fires when a passkey is added.** Clerk's webhook type names no passkeys. The
   daily read covers it either way, so a new passkey shows within a day.
+- **Not seen: Clerk's live list.** Its public API description has `passkeys` on every user. If an account comes without
+  one of the three lists, the run fails and says so, and no totals are saved. Check the first run on dev.
 
 ## Ruled out
 

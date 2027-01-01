@@ -467,7 +467,7 @@ describe('summary', () => {
     });
   });
 
-  test('within the read limits at its worst: 59 heartbeats with last runs, every failing job at its cap', async () => {
+  test('within the read limits at its worst: 60 heartbeats with last runs, every failing job at its cap', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
     for (const entry of CRON_JOBS) {

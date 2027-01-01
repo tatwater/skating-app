@@ -93,7 +93,7 @@ export const cappedWords = (c: CappedCount) => `${fig(c.n)}${c.capped ? '+' : ''
 
 // ── Each cron's counts ──────────────────────────────────────────────────────────────────────────
 
-/** The count a row's bars and its *Last 30 days* draw: the people reset, the rows drifted, repairs. */
+/** The count a row's bars and its *Last 30 days* draw: the people reset, the rows drifted, repairs, updates. */
 export const BAR_COUNT: Readonly<Record<PeopleJob, string>> = {
   [RESET_JOB]: 'reset',
   [RETRY_JOB]: 'reset',

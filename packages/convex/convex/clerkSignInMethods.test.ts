@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
-import { CLERK_LIST_PAGE, JOB, MAX_PAGES, runHandler } from './clerkSignInMethods';
+import { CLERK_LIST_PAGE, JOB, MAX_PAGES, RUN_DEADLINE_MS, runHandler } from './clerkSignInMethods';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import schema from './schema';
 
@@ -41,6 +41,9 @@ const apple = { ...ok, provider: 'oauth_apple' };
 const passkey = { ...ok, name: 'Her laptop' };
 const phone = { ...ok, phone_number: '+15555550100' };
 
+/** What Clerk sends for an account with only its email: every list, empty. */
+const NOTHING = { external_accounts: [], passkeys: [], phone_numbers: [] };
+
 type ClerkUser = Record<string, unknown> & { id: string; created_at: number | null };
 
 /** A Clerk whose list is `users`, newest first, answering as its API does. */
@@ -53,9 +56,7 @@ function fakeClerk() {
     const user = {
       id,
       created_at: CREATED_FROM + users.length * 1000,
-      external_accounts: [],
-      passkeys: [],
-      phone_numbers: [],
+      ...NOTHING,
       ...over,
     };
     users.push(user);
@@ -237,7 +238,9 @@ describe('the daily read', () => {
     await expect(run(t)).rejects.toThrow('not a list of users');
 
     clerk.state.answer = () =>
-      Response.json(Array.from({ length: CLERK_LIST_PAGE }, (_, i) => ({ id: `x${i}` })));
+      Response.json(
+        Array.from({ length: CLERK_LIST_PAGE }, (_, i) => ({ id: `x${i}`, ...NOTHING })),
+      );
     await expect(run(t)).rejects.toThrow('no creation time');
 
     clerk.asked.length = 0;
@@ -245,6 +248,7 @@ describe('the daily read', () => {
       Response.json(
         Array.from({ length: CLERK_LIST_PAGE }, (_, i) => ({
           id: `p${n}-${i}`,
+          ...NOTHING,
           created_at: CREATED_FROM - n * 1_000_000 - i,
         })),
       );
@@ -256,12 +260,23 @@ describe('the daily read', () => {
   test('an entry that names no one is passed over', async () => {
     const t = harness();
     const clerk = fakeClerk();
-    clerk.state.answer = () => Response.json([null, 'x', { created_at: 1 }, { id: 'ada' }]);
+    const ada = { id: 'ada', ...NOTHING };
+    clerk.state.answer = () => Response.json([null, 'x', { created_at: 1 }, ada]);
     await seed(t, 'ada');
-    // `ada`'s entry carried no lists at all: nothing is known, so nothing is kept or counted.
-    expect((await run(t)).cronReport.counts).toMatchObject({ checked: 1, updated: 0 });
-    expect((await totals(t))[0]?.meta).toMatchObject({ people: 0 });
+    expect((await run(t)).cronReport.counts).toMatchObject({ checked: 1, updated: 1 });
+    expect((await totals(t))[0]?.meta).toMatchObject({ people: 1 });
   });
+
+  test.each(['external_accounts', 'passkeys', 'phone_numbers'])(
+    'a list that leaves out %s fails the run: never totals with people quietly missing',
+    async (left) => {
+      const t = harness();
+      fakeClerk().add('ada', { [left]: undefined });
+      await seed(t, 'ada');
+      await expect(run(t)).rejects.toThrow('no word on some of its ways to sign in');
+      expect(await totals(t)).toEqual([]);
+    },
+  );
 
   test('with no key it reads nothing and saves nothing', async () => {
     const t = harness();
@@ -324,6 +339,43 @@ describe('the daily read', () => {
       cronReport?: CronReport;
     };
     expect(error.cronReport?.counts).toMatchObject({ clerkReads: 1 });
+  });
+
+  test('so does one a Convex write stopped, partway or at the totals', async () => {
+    const clerk = fakeClerk();
+    clerk.add('ada');
+    const page = { taken: 1, updated: 1, noProfile: 0, beingDeleted: 0, methods: [] };
+    for (const [answers, counts] of [
+      [[], { checked: 0, updated: 0, clerkReads: 1 }],
+      [[page], { checked: 1, updated: 1, clerkReads: 1 }],
+    ] as const) {
+      const left = [...answers];
+      const ctx = {
+        runMutation: async () => {
+          const answer = left.shift();
+          if (answer === undefined) throw new Error('the write failed');
+          return answer;
+        },
+      } as unknown as ActionCtx;
+      const error = (await runHandler(ctx).catch((e: unknown) => e)) as Error & {
+        cronReport?: CronReport;
+      };
+      expect(error.message).toBe('the write failed');
+      expect(error.cronReport?.counts).toMatchObject(counts);
+    }
+  });
+
+  test('a day Clerk is too slow to read whole stops itself, and saves no totals', async () => {
+    const t = harness();
+    const clerk = fakeClerk();
+    for (let i = 0; i < CLERK_LIST_PAGE * 2; i++) clerk.add(`u${i}`);
+    clerk.state.answer = () => {
+      vi.setSystemTime(Date.now() + RUN_DEADLINE_MS);
+      return null;
+    };
+    await expect(run(t)).rejects.toThrow('not read whole in 8 minutes');
+    expect(clerk.asked).toHaveLength(1);
+    expect(await totals(t)).toEqual([]);
   });
 
   test('a write that takes no one fails the run rather than asking for ever', async () => {

@@ -16809,8 +16809,8 @@ passkeys, how many just use email").** Clerk holds the ways in (D475). The conso
 - **What is kept** on the profile, mirrored from Clerk: Google or not, Apple or not, how many passkeys, and whether a
   phone number is confirmed. Nothing else: no Google or Apple address, no passkey's name, no phone number. Those
   stay with Clerk.
-- **Connected, not used.** Clerk says what an account holds, not which way somebody last came in, and every line
-  drawn from this says so.
+- **Connected, not used.** Clerk says what an account holds, not which way somebody last came in, and no line
+  drawn from this may say otherwise.
 - **A person's page** has *Signs in with* in its Account block (*Email · Google*, and *2 passkeys* under it), for admins and
   moderators alike. **The Overview's Metrics** has *Ways to sign in*: each way against everyone. Somebody with two is
   counted in both, so the numbers don't add up to everyone; *Email only* is the people with none of the others.

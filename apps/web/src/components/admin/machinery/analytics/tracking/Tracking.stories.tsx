@@ -75,7 +75,7 @@ export const OnThePage: Story = {
     const pane = slot(canvasElement, 'tracking-pane');
     await expect(all(pane, 'metric-row')).toHaveLength(44);
     await expect(all(pane, 'metric-group').map((g) => g.textContent)).toEqual([
-      'Activity12',
+      'Activity13',
       'Bounties7',
       'Trust3',
       'Disagreements4 · as they happen',
