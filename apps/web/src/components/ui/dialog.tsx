@@ -2,13 +2,19 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import type * as React from 'react';
+import { useDoublePress } from '@/components/kit/double-press';
 import { useOverlayBack } from '@/components/kit/overlay-back';
+import { OverlayRoot, useNestedScrim } from '@/components/kit/overlay-nesting';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 function Dialog(props: DialogPrimitive.Root.Props) {
-  const { root, scope } = useOverlayBack(props);
-  return scope(<DialogPrimitive.Root data-slot="dialog" {...root} />);
+  const { root, scope } = useOverlayBack(useDoublePress(props));
+  return scope(
+    <OverlayRoot kind="dialog">
+      <DialogPrimitive.Root data-slot="dialog" {...root} />
+    </OverlayRoot>,
+  );
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
@@ -24,11 +30,16 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
 }
 
 function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+  // Opened from a kit card (a moderator's actions on a report), it dims the window as the kit's own do.
+  const nested = useNestedScrim({});
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
+      forceRender={nested.forced}
+      render={nested.render}
       className={cn(
         'fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        nested.forced && 'bg-scrim supports-backdrop-filter:backdrop-blur-none',
         className,
       )}
       {...props}
@@ -50,7 +61,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+          'fixed top-[calc(50%+var(--overlay-top,0px)/2)] left-1/2 z-50 grid max-h-[calc(100%-var(--overlay-top,0px)-2rem)] w-full max-w-[calc(100%-2rem)] overflow-y-auto -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
           className,
         )}
         {...props}

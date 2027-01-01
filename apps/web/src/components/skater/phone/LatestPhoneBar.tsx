@@ -27,10 +27,13 @@ let left: { key: string; pane: LatestPhonePane } | null = null;
  */
 export function LatestPhoneBar({
   filterCount,
+  inert = false,
   className,
 }: {
   /** How many filters are on (`activeFilterCount`), shown beside their name. */
   filterCount: number;
+  /** A report is open over the page: the bar keeps its place under it, and takes no press. */
+  inert?: boolean;
   className?: string;
 }) {
   const phone = useIsPhone();
@@ -60,7 +63,12 @@ export function LatestPhoneBar({
   }, []);
 
   return (
-    <div data-slot="latest-phone-bar" className={cn('shrink-0 md:hidden', className)}>
+    <div
+      data-slot="latest-phone-bar"
+      data-page-bar=""
+      inert={inert || undefined}
+      className={cn('shrink-0 md:hidden', className)}
+    >
       <ToggleGroup
         aria-label="Latest columns"
         value={pane}

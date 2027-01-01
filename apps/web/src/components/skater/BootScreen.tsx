@@ -123,6 +123,8 @@ function BootLatestPage() {
   return (
     <div
       data-slot="boot-latest"
+      // The scroll bar's room, as the page keeps it, so the columns don't shift when it comes.
+      data-page-scrolls=""
       className="flex h-full min-h-0 justify-center gap-(--space-10) px-(--space-10) pt-(--space-7)"
     >
       <div className="w-(--size-latest-filters) shrink-0 flex-col gap-(--space-6) max-md:hidden md:flex">

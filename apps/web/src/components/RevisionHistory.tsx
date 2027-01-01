@@ -55,7 +55,7 @@ export function RevisionHistory({
         Edit history · {count}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[80vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               What the author changed{targetType === 'report' ? '' : ` on this ${targetType}`}

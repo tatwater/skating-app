@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils';
 import { PersonName } from '../PersonName';
 import { Button } from './button';
 import { FADE } from './dialog';
+import { useDoublePress } from './double-press';
 import { PhotoPin } from './map-marks';
 import { OverlayRoot } from './overlay-nesting';
 import {
@@ -57,7 +58,7 @@ import {
  * - **Zooms** by a pinch, a double tap, or a trackpad's pinch, and pans while zoomed. `touch-none`
  *   keeps every one of those from reaching the page.
  * - **Closes** by the ×, Esc, a press beside the photo, or a swipe down while the photo is whole.
- *   Back too, on a laptop as on a phone.
+ *   Back too, on a laptop as on a phone. A double press closes it and no more (`double-press`).
  * - **The gestures write styles straight to the elements**: a drag renders nothing, and what React
  *   knows is only which photo this is.
  * - Names and captions: never autocaptured (`ph-no-capture`, D240).
@@ -186,6 +187,7 @@ export function PhotoViewer({
   const at = Math.min(last.current.index, photos.length - 1);
   // At every width: on a laptop too, Back is expected to put away a photo over the whole page.
   const layer = useBackToClose({ open, onClose, enabled: true });
+  const root = useDoublePress({ open });
   const go = (to: number) => {
     const next = Math.min(Math.max(to, 0), photos.length - 1);
     if (next !== at) onIndexChange(next);
@@ -203,7 +205,7 @@ export function PhotoViewer({
   return (
     <BackLayerScope layer={layer}>
       <OverlayRoot kind="viewer">
-        <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
+        <DialogPrimitive.Root {...root} onOpenChange={(next) => !next && onClose()}>
           <DialogPrimitive.Portal>
             <DialogPrimitive.Popup
               data-slot="photo-viewer"
@@ -276,8 +278,9 @@ function Viewer({
         // A phone upright: the photo has the whole width, and the buttons sit by the thumb.
         'grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_minmax(0,1fr)_auto]',
         '[grid-template-areas:"count_close_close"_"stage_stage_stage"_"about_prev_next"]',
-        // Wider: a button on each side of the photo.
-        'md:grid-cols-[auto_minmax(0,1fr)_auto] md:[grid-template-areas:"count_count_close"_"prev_stage_next"_"about_about_about"]',
+        // Wider: a button on each side of the photo, in columns of one width, a button's and its margins'. So
+        // the photo is in the middle, however many buttons stand beside the × and with no arrows at all.
+        'md:grid-cols-[3.25rem_minmax(0,1fr)_3.25rem] md:[grid-template-areas:"count_count_close"_"prev_stage_next"_"about_about_about"]',
         // A phone on its side: no bar over the photo, its height is all there is.
         '[@media(max-height:30rem)]:grid-cols-[auto_minmax(0,1fr)_auto] [@media(max-height:30rem)]:grid-rows-[auto_minmax(0,1fr)_auto]',
         '[@media(max-height:30rem)]:[grid-template-areas:"count_stage_close"_"prev_stage_next"_"about_about_about"]',
