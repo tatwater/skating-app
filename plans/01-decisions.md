@@ -17677,6 +17677,8 @@ report's track with its credit, and its photos by number.
 - **Hazards are the lake's own map's, by its rules**: the same read, fading, marks for a crowd, and the one someone went
   through picked out. One outside the picture is counted on it. With none known it says nothing of that (D3).
 - **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
+- **The thin-ice warning comes before it**, at every width: under the picture, a phone would open with the warning far down the
+  page. Over the lake, where there's no picture, the warning stays by the report's claims.
 - **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
   What can't be drawn, or isn't read in ten seconds, is the link alone, and then no photo or reading is said to be on a map.
 - **With no signal, one that's drawn stays, and one that isn't says so in its room**: *No connection. The map will be here when

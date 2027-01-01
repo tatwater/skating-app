@@ -1632,6 +1632,15 @@ describe('its map as a picture, over Latest', () => {
     expect(drawn(link)).toBe(true);
   });
 
+  it('comes after the thin-ice warning, which it would push down', async () => {
+    withLake({ iceThickness: { readings: [{ valueCm: 3.8, method: 'drill' }] } });
+    overLatest();
+    const link = await picture();
+    const warnings = document.querySelectorAll('[data-attr="thin-ice-banner"]');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.compareDocumentPosition(link)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('is only the link when the lake can’t be drawn or its hazards can’t be read', async () => {
     withLake();
     fakes.queries.set('waterBodies:get', { available: false });

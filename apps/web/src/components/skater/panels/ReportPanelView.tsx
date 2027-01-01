@@ -137,6 +137,17 @@ export function ReportPanelView({
 }) {
   const filed = data.hazards.filter((hazard) => !hazard.also);
   const also = data.hazards.filter((hazard) => hazard.also);
+  const warning = data.thinIce !== null && (
+    <ThinIceBanner
+      thin={data.thinIce}
+      // Edge to edge of the card, its text in line with the rest: every bit of width it can have.
+      className={cn(
+        '-mx-(--card-pad) ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)',
+        // Against the lake's row over it, as the picture is against this.
+        picture !== undefined && '-mt-(--space-5_5)',
+      )}
+    />
+  );
   return (
     <>
       <CardHead
@@ -157,6 +168,8 @@ export function ReportPanelView({
         where={<span>{data.when}</span>}
       />
       {data.lake != null && <ReportLake lake={data.lake} />}
+      {/* Before the picture, which would push it down the page. */}
+      {picture !== undefined && warning}
       {picture}
       {data.author !== null && (
         <div
@@ -179,13 +192,7 @@ export function ReportPanelView({
         </div>
       )}
       <ClaimBadges claims={data.claims} explain />
-      {data.thinIce !== null && (
-        <ThinIceBanner
-          thin={data.thinIce}
-          // Edge to edge of the card, its text in line with the rest: every bit of width it can have.
-          className="-mx-(--card-pad) ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
-        />
-      )}
+      {picture === undefined && warning}
       {data.accident != null && (
         <AccidentStory
           story={data.accident}

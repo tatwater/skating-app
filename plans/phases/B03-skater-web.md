@@ -3173,6 +3173,7 @@ The founder's call after the same look. Built for the web only: nothing on the s
 | | Before | Now |
 | --- | --- | --- |
 | **A report opened from Latest** | no map | its map as a picture, under the way to its lake |
+| **The thin-ice warning, over Latest** | under the byline | over the map, where it's seen first |
 | **Hazards the report doesn't mention** | a count, in words | on the picture, where they are |
 | **Its photos' numbers** | only over its lake | here too, on the picture and on each photo |
 | **Where the ice was measured** | in words, where its author gave them | a plate with the figure at each spot, on this picture and on the map over the lake; a reading without one says so |

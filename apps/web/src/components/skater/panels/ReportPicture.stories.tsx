@@ -221,6 +221,12 @@ export const WhereItWasMeasured: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
       await expect(picture).toHaveAccessibleName(/3 photos, 4 thickness readings,/);
+      // The warning is over the picture, and against it.
+      const warning = must(quad.querySelector('[data-attr="thin-ice-banner"]'));
+      await expect(warning.nextElementSibling).toBe(picture);
+      await expect(
+        picture.getBoundingClientRect().top - warning.getBoundingClientRect().bottom,
+      ).toBeLessThan(1);
       const box = must(
         picture.querySelector('[data-slot="report-picture-map"]'),
       ).getBoundingClientRect();
