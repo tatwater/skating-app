@@ -165,9 +165,12 @@ function anchorOf(shape: StoredShape): { lat: number; lng: number } | null {
   return first === undefined ? null : { lat: first[1], lng: first[0] };
 }
 
+/** How far off a shape's first point a landmark can be and staff still read *Near* it. */
+const NEAR_LANDMARK_M = 500;
+
 /**
  * **The nearest landmark to a shape** (GR42): one lake's live landmarks (at most
- * `MAX_LANDMARKS_PER_BODY`), the nearest within the hazard radius (`nearestLandmarkWithin`); its
+ * `MAX_LANDMARKS_PER_BODY`), the nearest within {@link NEAR_LANDMARK_M}; its
  * name, or `null` with none near. *Near Black Point* — never a phrase between two landmarks.
  */
 export async function nearestLandmarkOf(
@@ -183,7 +186,7 @@ export async function nearestLandmarkOf(
       q.eq('waterBodyId', waterBodyId).eq('removedAt', undefined),
     )
     .take(MAX_LANDMARKS_PER_BODY);
-  return nearestLandmarkWithin(at, landmarks)?.name ?? null;
+  return nearestLandmarkWithin(at, landmarks, NEAR_LANDMARK_M)?.name ?? null;
 }
 
 /** A person as a row names them, read once a request; `null` when the profile is gone. */

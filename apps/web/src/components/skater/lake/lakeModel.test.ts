@@ -7,7 +7,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { BOARD_NOON, BOARD_NOW_NH } from '@/test/boardNow';
-import { hazardSeenParts, hazardSentence } from '../panels/panelTime';
+import { hazardSentence } from '../panels/panelTime';
 import {
   areaFact,
   axisLine,
@@ -267,10 +267,9 @@ describe('a hazard row', () => {
     expect(hazardRowModel({ ...h, lastConfirmedAt: seen }, at).line).toBe(
       'Reported Monday · nobody else has confirmed it yet',
     );
-    expect(hazardSeenParts({ ...h, lastConfirmedAt: at }, at)).toEqual({
-      when: 'Reported Monday',
-      again: 'last seen today',
-    });
+    expect(hazardRowModel({ ...h, lastConfirmedAt: at }, at).line).toMatch(
+      /^Reported Monday · last seen today/,
+    );
   });
 
   it('says when it was last seen, once that’s a later day than it was first', () => {
@@ -291,6 +290,25 @@ describe('a hazard row', () => {
     expect(
       hazardRowModel({ ...base, confirmCount: 0, clusterLastConfirmedAt: NOW - DAY }, NOW).line,
     ).toBe('Reported Thursday · last seen yesterday · nobody else has confirmed it yet');
+  });
+
+  it('never says nobody else has confirmed one that somebody else has seen', () => {
+    const line = (over: object) => hazardRowModel({ ...base, confirmCount: 0, ...over }, NOW).line;
+    const last = { seenByAnother: 'last' as const };
+    expect(line({ ...last, lastConfirmedAt: NOW - DAY })).toBe(
+      'Reported Thursday · last seen yesterday by another skater',
+    );
+    // The day it was posted, too: its date alone would say nobody had looked since.
+    const today = { firstReportedAt: NOW - HOUR, createdAt: NOW - HOUR, lastConfirmedAt: NOW };
+    expect(line({ ...last, ...today })).toBe('Reported today · last seen today by another skater');
+    // Theirs was before the reporter's own.
+    const own = { seenByAnother: 'before', seenAgainByReporter: true, lastConfirmedAt: NOW };
+    expect(line(own)).toBe('Reported Thursday · last seen today by the same skater');
+    expect(line({ ...own, ...today })).toBe('Reported today · last seen today by the same skater');
+    // Somebody standing behind it is said as ever.
+    expect(line({ ...last, confirmCount: 1, lastConfirmedAt: NOW })).toBe(
+      'Reported Thursday · last seen today · confirmed by 1 skater',
+    );
   });
 
   it('reads age as confidence, never as an all-clear (D3)', () => {

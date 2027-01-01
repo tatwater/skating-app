@@ -625,21 +625,24 @@ export const CORPUS_NAME_DISMISS_LABELS: Record<CorpusNameDismissReason, string>
 };
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
-// A hazard's place line (B03 §11) — "The Narrows, by Shaker Bridge"
+// A hazard's place line (B03 §11) — "In the Narrows, by Shaker Bridge"
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * How far a named landmark may be from a hazard and still be what the hazard is "by". Past this a
- * name stops orienting anyone — "by the island" half a mile off sends a skater looking in the wrong
- * place — so the line says nothing rather than something loose. Tunable.
+ * How far a named landmark may be from a hazard and still be what the hazard is "by", edge to edge
+ * (`hazardPlace`): past it, how far off and which way. Tunable.
+ *
+ * As near as a tap on the lake takes a landmark's name (`LANDMARK_SNAP_M`), so a report and a hazard at
+ * one spot are by the same place. It's room for a pin put down by eye, and less than two minutes' walk:
+ * whoever gets to the landmark is where they'd look.
  */
-export const HAZARD_LANDMARK_RADIUS_M = 500;
+export const HAZARD_LANDMARK_RADIUS_M = 150;
 
 /** The nearest of `landmarks` to `point` within `radiusM`, or `undefined`; ties keep the first. */
 export function nearestLandmarkWithin<L extends { point: LatLng }>(
   point: LatLng,
   landmarks: readonly L[],
-  radiusM: number = HAZARD_LANDMARK_RADIUS_M,
+  radiusM: number,
 ): L | undefined {
   let best: L | undefined;
   let bestM = Number.POSITIVE_INFINITY;
@@ -654,8 +657,14 @@ export function nearestLandmarkWithin<L extends { point: LatLng }>(
 }
 
 /**
+ * "In Mascoma North", "In the Narrows": a bay's name with more to come after it. The name alone, then how far
+ * off a landmark is, would say how far off the *bay* is.
+ */
+export const inBay = (bay: string): string => `In ${bay.replace(/^The\s/, 'the ')}`;
+
+/**
  * Where a hazard is, in the lake's own words, from data that already exists: its bay's name and the
- * nearest named landmark — `"The Narrows, by Shaker Bridge"`, `"The Narrows"`, `"By Shaker Bridge"`.
+ * nearest named landmark — `"In the Narrows, by Shaker Bridge"`, `"The Narrows"`, `"By Shaker Bridge"`.
  * A landmark that *is* the bay by name is said once. `undefined` when neither exists: no line beats
  * an invented one. A place, never a verdict about the ice there (D3).
  */
@@ -666,7 +675,7 @@ export function hazardPlaceLine(parts: {
   const bay = parts.subAreaName?.trim() || undefined;
   let landmark = parts.landmarkName?.trim() || undefined;
   if (bay && landmark && bay.toLowerCase() === landmark.toLowerCase()) landmark = undefined;
-  if (bay && landmark) return `${bay}, by ${landmark}`;
+  if (bay && landmark) return `${inBay(bay)}, by ${landmark}`;
   if (bay) return bay;
   if (landmark) return `By ${landmark}`;
   return undefined;

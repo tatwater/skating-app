@@ -247,6 +247,25 @@ describe('ReportPanel', () => {
     );
   });
 
+  it('says how far off the nearest place a hazard is, without loading the lake’s own', async () => {
+    seed();
+    const one = {
+      id: 'h6',
+      type: 'open_water',
+      fromLandmark: { name: 'Fox Point', meters: 499, way: 'south' },
+      firstReportedAt: Date.now(),
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+    };
+    fakes.queries.set('hazards:listForReport', [one]);
+    const loads = () =>
+      fakes.calls.some((c) => c.name === 'landmarks:listForBody' && c.args !== 'skip');
+    renderPanel();
+    expect(await screen.findByText(/About 1,650 ft south of Fox Point/)).toBeInTheDocument();
+    expect(loads()).toBe(false);
+  });
+
   it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
     const held = {
       focus: { bodyId: 'w1' },

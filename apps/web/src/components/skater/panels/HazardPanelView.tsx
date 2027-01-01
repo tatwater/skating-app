@@ -44,7 +44,7 @@ export interface HazardPanelData {
   /** "Mascoma North · Mascoma Lake", with the lake a link. */
   bodyId: string;
   bodyName: string | null;
-  /** The place before the lake: the bay, or the place line ("The Narrows, by Shaker Bridge"). */
+  /** The place before the lake: the bay, or the place line ("In the Narrows, by Shaker Bridge"). */
   subAreaName?: string;
   /**
    * Someone went in here (D503): the dated line, and the report to read when there's one this viewer
