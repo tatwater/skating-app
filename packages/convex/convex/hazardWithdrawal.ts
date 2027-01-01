@@ -29,9 +29,11 @@
  */
 
 import {
+  drawnHazardKey,
   type HazardVerdict,
   type HoldingAnswer,
   holdingAnswers,
+  isAnswerPin,
   type StaysUp,
   sightingKey,
   sightingsOf,
@@ -201,13 +203,21 @@ async function staysUp(
 }
 
 /**
- * The answer on its report that put this up, when its author had moved it since and the report still says it:
- * the report has stopped saying where that was, and has to say that it's gone (`movedThenTakenBack`).
+ * What its report keeps of one its author had moved since, so as to tell them that it's gone
+ * (`movedThenTakenBack`). Put up by an answer, that's the answer, while the report still says it: the report
+ * has stopped saying where that was. Filed with the hazard form, it's what it was: but not a crossing tied to a
+ * ridge, which moves when its ridge does, and may never have been moved by anybody.
  */
-function movedAnswerOf(hazard: Doc<'hazards'>, report: Doc<'reports'>): string | undefined {
+function movedThenGone(hazard: Doc<'hazards'>, report: Doc<'reports'>): string | undefined {
   const key = hazard.fromSighting;
+  if (hazard.movedAt === undefined) return undefined;
+  if (key === undefined)
+    return !isAnswerPin(hazard) &&
+      hazard.crossesHazardId === undefined &&
+      report.hazardIdsCreated.includes(hazard._id)
+      ? drawnHazardKey(hazard.type)
+      : undefined;
   // Two can have come of one answer, taken off and given again: this is the one that moved, or it isn't.
-  if (key === undefined || hazard.movedAt === undefined) return undefined;
   if (!report.movedSightings?.includes(key)) return undefined;
   if (report.movedThenTakenBack?.includes(key)) return undefined;
   return sightingsOf(report).some((s) => sightingKey(s) === key) ? key : undefined;
@@ -233,7 +243,7 @@ export async function withdrawHazard(
   const report = hazard.originReportId ? await ctx.db.get(hazard.originReportId) : null;
   if (report !== null) {
     const listed = report.hazardIdsCreated.includes(hazard._id);
-    const moved = movedAnswerOf(hazard, report);
+    const moved = movedThenGone(hazard, report);
     if (listed || moved !== undefined) {
       await ctx.db.patch(report._id, {
         ...(listed

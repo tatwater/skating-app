@@ -24,6 +24,7 @@
 
 import { type AccidentInput, validateAccident } from './accident';
 import { isValidCoord, type LatLng } from './geometry';
+import { shownQuality } from './howItWas';
 import { landmarkAsksAreSamePlace } from './landmarks';
 import {
   type ChipInput,
@@ -47,6 +48,7 @@ import {
   thinIceContextFor,
   thinIceOf,
 } from './thinIce';
+import { shownThinIceContext } from './thinIceReach';
 import {
   CONDITION_SOURCES,
   type ConditionSource,
@@ -929,7 +931,9 @@ export function validateReportInput(
   if (input.skateEndPrecision !== undefined) normalized.skateEndPrecision = input.skateEndPrecision;
   if (input.observedFrom !== undefined) normalized.observedFrom = input.observedFrom;
   if (sightings.length > 0) normalized.sightings = sightings;
-  if (input.skateQuality !== undefined) normalized.skateQuality = input.skateQuality;
+  // Left off rather than refused, so an older phone's *Great* from shore still posts (D703).
+  const quality = shownQuality(input);
+  if (quality !== undefined) normalized.skateQuality = quality;
   const readingsKept = { readings: normalizedReadings };
   const audience = audienceFor(input.suitability, readingsKept, {
     observedFrom: input.observedFrom,
@@ -939,7 +943,7 @@ export function validateReportInput(
   if (audience !== undefined) normalized.suitability = audience;
   // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them, all but
   // what they had with them when someone went through.
-  const context = thinIceContextFor(thinIceContext, {
+  const context = thinIceContextFor(shownThinIceContext(thinIceContext, input.observedFrom), {
     thin: thinIceOf(readingsKept) !== null,
     accident: accident !== undefined,
   });
@@ -1119,7 +1123,9 @@ export function minimumSetMessage(
   if (gaps.includes('accidentWho')) parts.push('who went through the ice');
   if (gaps.includes('howWasIt')) parts.push('how it was');
   if (gaps.includes('observation'))
-    parts.push('one thing you saw — an ice or surface chip, a thickness, or a hazard of your own');
+    parts.push(
+      `one thing ${observedFrom === 'secondhand' ? 'that was seen' : 'you saw'} — an ice or surface chip, a thickness, or a hazard of your own`,
+    );
   if (parts.length === 0) return '';
   const list =
     parts.length === 1

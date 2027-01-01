@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { hoursInWindow, placeHours, type WindowHour } from '@skating/core';
+import { hoursInWindow, localDayMsInZone, placeHours, type WindowHour } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toastLimitRefusal } from '../../../lib/limitToast';
@@ -35,13 +35,20 @@ export function useSkateWeather(
     endMs === undefined
       ? 0
       : Math.min(92, Math.max(2, Math.ceil((Date.now() - endMs) / dayMs) + 2));
-  const key = `${waterBodyId ?? ''}:${days}:${timeZone}`;
+  // The skate's own day, for its hours as they turned out: the later ones are nothing to it.
+  const settledDayMs =
+    endMs === undefined ? null : localDayMsInZone(Math.min(endMs, Date.now()), timeZone);
+  const key = `${waterBodyId ?? ''}:${days}:${settledDayMs}:${timeZone}`;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is the retry's re-run trigger.
   useEffect(() => {
     if (waterBodyId === undefined || days === 0) return;
     let cancelled = false;
-    getDays({ waterBodyId: waterBodyId as Id<'waterBodies'>, days })
+    getDays({
+      waterBodyId: waterBodyId as Id<'waterBodies'>,
+      days,
+      ...(settledDayMs !== null ? { settledDayMs } : {}),
+    })
       .then((res) => {
         if (cancelled) return;
         setHours({ key, hours: res ? placeHours(res.hours, timeZone) : [], failed: false });
@@ -55,7 +62,7 @@ export function useSkateWeather(
     return () => {
       cancelled = true;
     };
-  }, [getDays, waterBodyId, days, timeZone, key, attempt]);
+  }, [getDays, waterBodyId, days, settledDayMs, timeZone, key, attempt]);
 
   const failed = hours?.key === key && hours.failed;
   useEffect(() => {

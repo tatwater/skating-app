@@ -32,7 +32,7 @@ import { QuestionBlock, SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
 import { pinWords } from './spotWords';
-import { useNearBay } from './useBayBehind';
+import { nearestTo, useNearBay } from './useBayBehind';
 import { useComesIntoView } from './useComesIntoView';
 
 /**
@@ -82,6 +82,8 @@ export function AccessPanel({
   // The bay's own first, when they came to the lake by one; else nearest what they've said; else as the lake
   // has them.
   const inBay = useNearBay(body);
+  const gotOn = nearestTo(body, sheet.scalars, inBay);
+  const byBay = nearestTo(body, {}, inBay);
   const choosePutIn = (id: string | undefined) => {
     if (id === undefined) {
       // Un-choosing the launch un-places the pin with it: the point *was* the launch's coordinate,
@@ -228,7 +230,8 @@ export function AccessPanel({
             what="launch"
             pins={body?.putIns ?? []}
             body={body}
-            near={inBay ?? point}
+            by={byBay ?? gotOn}
+            says={byBay !== undefined}
             // The bay can come in after the launches do.
             resettle={spotKey(inBay)}
             chosenId={putInId}
@@ -284,9 +287,9 @@ export function AccessPanel({
             what="lot"
             pins={body.parking}
             body={body}
-            near={point ?? inBay}
+            by={gotOn}
             // Where they got on says which lots are likely. Settled again by that, and by nothing here.
-            resettle={spotKey(point ?? inBay)}
+            resettle={spotKey(gotOn?.near)}
             chosenId={parkingAreaId}
             onChoose={chooseLot}
             pointable={pointable}

@@ -381,7 +381,7 @@ export const SheetUnderTwo: Story = {
   },
 };
 
-/** Looked at from shore: *Don't go* is the one that's offered, with what was taken off said under it. */
+/** Looked at from shore: *Poor* and *Don't go* are the ones offered, with what was taken off said under it. */
 export const SheetFromShore: Story = {
   args: {} as never,
   render: () => (
@@ -407,6 +407,10 @@ export const SheetFromShore: Story = {
     );
     for (const name of ['Experienced only', 'Not for beginners', 'Beginner-friendly'])
       await expect(q.queryByRole('button', { name })).toBeNull();
+    // Nor is there a good word to give ice nobody was on.
+    for (const name of ['Great', 'Good', 'Fair'])
+      await expect(q.queryByRole('button', { name })).toBeNull();
+    await expect(q.getByRole('button', { name: 'Poor' })).toBeVisible();
     await expect(
       q.getByText(
         'You looked from shore, so we’ve taken off Beginner-friendly. You can pick Don’t go, or leave it blank.',

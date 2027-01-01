@@ -8,9 +8,10 @@
  * logic that reads them.
  */
 
+import { shownQuality } from './howItWas';
 import { type ChipInput, iceTypeKeys, toLocatedChip } from './reportFields';
 import { NEW_ACCOUNT_WINDOW_MS, TRUST_CLASS_THRESHOLDS, type TrustClass } from './reputationConfig';
-import type { IceType, SkateQuality } from './types';
+import type { IceType, ObservedFrom, SkateQuality } from './types';
 import { whereOverlaps } from './where';
 
 /** Ascending skate-quality rank so "within one ordinal step" is `|rankA − rankB| <= 1` (great is best). */
@@ -40,6 +41,8 @@ export function deriveTrustClass(points: number, accountAgeMs: number): TrustCla
  */
 export interface AgreeableReport {
   skateQuality?: SkateQuality;
+  /** Somebody who wasn't on the ice has no say in how well it skated (`shownQuality`). */
+  observedFrom?: ObservedFrom;
   iceTypes?: readonly ChipInput<IceType>[];
 }
 
@@ -85,8 +88,9 @@ function shareIceTypeKey(
  * carries a quality *and* they share no ice type, they don't agree — absence isn't agreement.
  */
 export function reportsAgree(a: AgreeableReport, b: AgreeableReport): boolean {
-  if (a.skateQuality !== undefined && b.skateQuality !== undefined) {
-    if (Math.abs(QUALITY_RANK[a.skateQuality] - QUALITY_RANK[b.skateQuality]) <= 1) return true;
+  const [one, other] = [shownQuality(a), shownQuality(b)];
+  if (one !== undefined && other !== undefined) {
+    if (Math.abs(QUALITY_RANK[one] - QUALITY_RANK[other]) <= 1) return true;
   }
   return shareIceType(a.iceTypes, b.iceTypes);
 }
@@ -102,8 +106,9 @@ export function reportsAgree(a: AgreeableReport, b: AgreeableReport): boolean {
  * the change before it counts (an honest "the ice changed" report is never a contradiction; D3/D50).
  */
 export function reportsContradict(a: AgreeableReport, b: AgreeableReport): boolean {
-  if (a.skateQuality === undefined || b.skateQuality === undefined) return false;
-  if (Math.abs(QUALITY_RANK[a.skateQuality] - QUALITY_RANK[b.skateQuality]) < 2) return false;
+  const [one, other] = [shownQuality(a), shownQuality(b)];
+  if (one === undefined || other === undefined) return false;
+  if (Math.abs(QUALITY_RANK[one] - QUALITY_RANK[other]) < 2) return false;
   // By key, not by `where` (§12.2): fewer awards for different places, no more flags for them.
   return !shareIceTypeKey(a.iceTypes, b.iceTypes);
 }

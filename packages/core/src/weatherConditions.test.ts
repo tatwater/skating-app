@@ -7,7 +7,7 @@ import {
   weatherHourOf,
   windDirToCompass,
 } from './weatherConditions';
-import { hourAt } from './weatherWindow';
+import { conditionsFromWindowHour, hourAt } from './weatherWindow';
 
 describe('windDirToCompass', () => {
   it('maps degrees to the nearest 8-point compass heading', () => {
@@ -89,5 +89,45 @@ describe('conditionsFromHour', () => {
       sky: 'clear',
       precip: 'none',
     });
+  });
+});
+
+describe('the sky of an hour', () => {
+  it('is the code’s before the cloud cover’s, as the sheet reads it', () => {
+    const sky = (weatherCode: number | undefined, cloudCoverPct: number) =>
+      conditionsFromHour({
+        temperatureC: 0,
+        windSpeedKph: 0,
+        cloudCoverPct,
+        ...(weatherCode !== undefined ? { weatherCode } : {}),
+      }).sky;
+    expect(sky(3, 10)).toBe('overcast');
+    expect(sky(0, 90)).toBe('clear');
+    expect(sky(2, 90)).toBe('partly_cloudy');
+    expect(sky(45, 10)).toBe('overcast');
+    expect(sky(48, 10)).toBe('overcast');
+    // Snow that came to nothing isn't said beside "None".
+    expect(sky(71, 90)).toBe('overcast');
+    // A code that says nothing of it, or none: the cloud cover.
+    expect(sky(9, 90)).toBe('overcast');
+    expect(sky(undefined, 10)).toBe('clear');
+  });
+
+  it('is the same on the report as on the sheet, for any hour with a code that names one', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 99 }),
+        fc.integer({ min: 0, max: 100 }),
+        fc.constantFrom(0, 0.4),
+        (weatherCode, cloudCoverPct, rainMm) => {
+          const hour = { temperatureC: 1, windSpeedKph: 4, rainMm, weatherCode };
+          const sheet = conditionsFromWindowHour({ ...hour, localHour: 9 }).sky;
+          fc.pre(sheet !== undefined);
+          const report = conditionsFromHour({ ...hour, cloudCoverPct });
+          expect(report.sky).toBe(sheet);
+          expect(report.sky === 'precip').toBe(report.precip !== 'none');
+        },
+      ),
+    );
   });
 });

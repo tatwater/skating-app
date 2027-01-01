@@ -46,6 +46,7 @@ import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import { startWithEnd } from './endTimeChips';
 import type { LatLng } from './geometry';
 import { type HazardVerdict, saysStillPresent } from './hazardLifecycle';
+import { offIceQualityReason, qualityChoices, shownQuality } from './howItWas';
 import type { LakeAxis } from './lakeParts';
 import {
   type MinimumSetTerm,
@@ -80,13 +81,16 @@ import {
   audienceFor,
   type OutThere,
   offIceAudienceReason,
+  THIN_ICE_REACH_LABELS,
   type ThinIce,
   type ThinIceContext,
+  type ThinIceReach,
   thicknessReadingLine,
   thinAudienceReason,
   thinIceContextFor,
   thinIceOf,
 } from './thinIce';
+import { reachChoices, shownThinIceContext } from './thinIceReach';
 import type {
   IceType,
   ObservedFrom,
@@ -1358,14 +1362,52 @@ export function sheetAudienceMovedByThinIce(state: ReportSheetState): boolean {
   );
 }
 
-/** What *How did you see it?* took off *Who is it for?*, said where it was answered; `null` for nothing. */
-export function sheetAudienceTakenOff(state: ReportSheetState): string | null {
-  return (
-    offIceAudienceReason(
-      selectedValues(state, 'suitability')[0],
-      selectedValues(state, 'observedFrom')[0],
-    )?.moved ?? null
+/** The answers *How was it?* offers with how they say they saw it. */
+export const sheetQualityChoices = (state: ReportSheetState): readonly SkateQuality[] =>
+  qualityChoices(selectedValues(state, 'observedFrom')[0]);
+
+/**
+ * How it was, as it will be posted. The author's own pick stays in the state as they left it, so *From shore*
+ * back to *On the ice* gives it back, as it does the audience (D703).
+ */
+export const sheetQuality = (state: ReportSheetState): SkateQuality | undefined =>
+  shownQuality({
+    skateQuality: selectedValues(state, 'quality')[0],
+    observedFrom: selectedValues(state, 'observedFrom')[0],
+  });
+
+/** Why *How was it?* offers only what it does; `null` with all four open. */
+export const sheetQualityReason = (state: ReportSheetState): string | null =>
+  offIceQualityReason(
+    selectedValues(state, 'quality')[0],
+    selectedValues(state, 'observedFrom')[0],
   );
+
+/**
+ * What *How did you see it?* took off the questions it has a say in, said where it was answered; `null` for
+ * nothing.
+ */
+export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
+  const [quality] = selectedValues(state, 'quality');
+  const audience = offIceAudienceReason(
+    selectedValues(state, 'suitability')[0],
+    selectedValues(state, 'observedFrom')[0],
+  )?.moved;
+  const reach = state.scalars.thinIceContext?.reach;
+  const gone = [
+    ...(quality !== undefined && sheetQuality(state) === undefined
+      ? [`How was it? no longer says ${SKATE_QUALITY_LABELS[quality]}`]
+      : []),
+    ...(audience != null ? [`Who is it for? no longer says ${audience}`] : []),
+    ...(reach !== undefined &&
+    sheetThinIce(state) !== null &&
+    !sheetReachChoices(state).includes(reach)
+      ? [`How far did you go? no longer says ${THIN_ICE_REACH_LABELS[reach]}`]
+      : []),
+  ];
+  const last = gone.pop();
+  if (last === undefined) return null;
+  return `${gone.length > 0 ? `${gone.join(', ')}, and ` : ''}${last}, since you weren’t out on the ice.`;
 }
 
 /**
@@ -1452,6 +1494,10 @@ export const sheetSeenOffIce = (state: ReportSheetState): boolean =>
 export const sheetSkateStart = (state: ReportSheetState): number | undefined =>
   sheetSeenOffIce(state) ? undefined : state.scalars.skateStartTime;
 
+/** The answers *How far did you go?* offers with how they say they saw it. */
+export const sheetReachChoices = (state: ReportSheetState): readonly ThinIceReach[] =>
+  reachChoices(selectedValues(state, 'observedFrom')[0]);
+
 /** What they said of the snow, as it posts. */
 function sheetSnow(state: ReportSheetState): Snow {
   const [coverage] = selectedValues(state, 'snowCoverage');
@@ -1470,7 +1516,7 @@ function sheetSnow(state: ReportSheetState): Snow {
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
 export function toReportInput(state: ReportSheetState): ReportInput {
   const s = state.scalars;
-  const [quality] = selectedValues(state, 'quality');
+  const quality = sheetQuality(state);
   const suitability = sheetAudience(state);
   const [observedFrom] = selectedValues(state, 'observedFrom');
   const sightings = selectedValues(state, 'sightings');
@@ -1480,7 +1526,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const snow = sheetSnow(state);
   const notes = s.notes.trim();
   const sameAs = saidSame(state);
-  const thinIceContext = thinIceContextFor(s.thinIceContext, {
+  const thinIceContext = thinIceContextFor(shownThinIceContext(s.thinIceContext, observedFrom), {
     thin: thinIceOf({ readings }) !== null,
     accident: s.accident !== undefined,
   });
@@ -1554,9 +1600,7 @@ export function sheetGaps(state: ReportSheetState): MinimumSetTerm[] {
 
 /** Is any extracted chip selected? Then the button reads *Confirm & Post* (D188). */
 export function hasExtracted(state: ReportSheetState): boolean {
-  return (Object.keys(FIELD_SECTION) as SheetFieldKey[]).some((key) =>
-    state.fields[key].chips.some((c) => c.tier === 'extracted'),
-  );
+  return confirmList(state).length > 0;
 }
 
 export interface ConfirmItem {
@@ -1578,8 +1622,9 @@ export function confirmList(state: ReportSheetState): ConfirmItem[] {
   for (const key of Object.keys(FIELD_SECTION) as SheetFieldKey[]) {
     for (const chip of state.fields[key].chips) {
       if (chip.tier !== 'extracted') continue;
-      // An audience a look from shore doesn't post isn't one to confirm.
+      // What a look from shore doesn't post isn't there to confirm.
       if (key === 'suitability' && sheetAudience(state) === undefined) continue;
+      if (key === 'quality' && sheetQuality(state) === undefined) continue;
       items.push({ field: key, chip: chip as SheetChip<unknown>, safety: SAFETY_FIELDS.has(key) });
     }
   }
@@ -1596,8 +1641,8 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
     case 'howWasIt':
-      // As it posts: a thin reading fills the audience in (D502), and a look from shore takes one off.
-      return selectedValues(state, 'quality').length > 0 || sheetAudience(state) !== undefined;
+      // As it posts: a thin reading fills the audience in (D502), and a look from shore takes answers off.
+      return sheetQuality(state) !== undefined || sheetAudience(state) !== undefined;
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(hazardAnswers(state)).length > 0;
     case 'access':
@@ -1658,7 +1703,7 @@ export function sectionSummary(
   if (!sectionFilled(state, section)) return '';
   switch (section) {
     case 'howWasIt': {
-      const [q] = selectedValues(state, 'quality');
+      const q = sheetQuality(state);
       const suit = sheetAudience(state);
       return [q && SKATE_QUALITY_LABELS[q], suit && SUITABILITY_LABELS[suit]]
         .filter(Boolean)

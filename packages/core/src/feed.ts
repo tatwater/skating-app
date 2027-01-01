@@ -11,6 +11,7 @@
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import { elsewhereLabel, type FilterFit, thicknessSpreadLine } from './filterGroups';
+import { shownQuality } from './howItWas';
 import type { ChipInput } from './reportFields';
 import { cardHazardLabels, thinIceLabel } from './reportHazards';
 import {
@@ -677,6 +678,7 @@ export function buildFeedCardView(
     ...(data.place !== undefined ? { place: data.place } : {}),
   });
   const audience = shownAudience(data);
+  const quality = shownQuality(data);
   const thinLabel = thinIceLabel(data, units);
   return {
     reportId: data.reportId,
@@ -689,7 +691,7 @@ export function buildFeedCardView(
     relativeTime: formatRelativeTime(data.skateEndTime, now),
     edited: data.edited === true,
     durationLabel: timeOnIce(data),
-    qualityLabel: data.skateQuality ? SKATE_QUALITY_LABELS[data.skateQuality] : null,
+    qualityLabel: quality ? SKATE_QUALITY_LABELS[quality] : null,
     suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
     vantageLabel:
       data.observedFrom && data.observedFrom !== 'on_ice'

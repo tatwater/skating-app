@@ -12,7 +12,7 @@ import {
 import { sheetReducer, sheetSkateStart, toReportInput } from './reportSheet';
 import { caretLabel } from './sheetTimeline';
 import type { ObservedFrom } from './types';
-import { seenMoment, seenOffIce } from './whenSeen';
+import { seenMoment, seenOffIce, seenQuestion } from './whenSeen';
 
 const NOW = Date.UTC(2027, 0, 16, 16, 52);
 const HOUR = 3_600_000;
@@ -57,6 +57,22 @@ describe('the time a report is of', () => {
     );
     expect(minimumSetMessage(['endTime'], 'secondhand')).toBe(
       'Before this can post, add when it was seen.',
+    );
+  });
+
+  it('asks what was seen of somebody who only heard, and what they saw of anybody who looked', () => {
+    expect([undefined, 'on_ice' as const, ...LOOKS].map(seenQuestion)).toEqual([
+      'What did you see?',
+      'What did you see but not skate?',
+      'What did you see?',
+      'What was seen?',
+    ]);
+    const rest = ' — an ice or surface chip, a thickness, or a hazard of your own.';
+    expect(minimumSetMessage(['observation'], 'shore')).toBe(
+      `Before this can post, add one thing you saw${rest}`,
+    );
+    expect(minimumSetMessage(['observation'], 'secondhand')).toBe(
+      `Before this can post, add one thing that was seen${rest}`,
     );
   });
 
