@@ -17045,6 +17045,9 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
   kit's, so the console's questions have it too.
 - **A box for words people write at length grows with them**, from two lines to 16 rem or four tenths of the window, and
   scrolls past that (the kit's `Textarea`, `grows`): a comment, a reply, an edit, and a flag's note.
+- **A double tap on "Delete comment" is its first press only** (`apart`, half a second): it deleted at once.
+- **Posting leaves the cursor in the box**, for the next comment. Under a finger it rests beside it, or the keyboard would
+  come up over the one just posted.
 - **Edit puts the cursor after the last word**, and so does coming back by keyboard to a comment left half written. A
   comment being edited has nothing else to press under it, and a box that closes hands the focus to the button that
   opened it.

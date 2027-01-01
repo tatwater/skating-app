@@ -9,6 +9,7 @@ import { Link } from '@tanstack/react-router';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { useCoarsePointer } from '../../../lib/useCoarsePointer';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,7 +32,7 @@ import { useRoomToWrite } from '../feedback/useRoomToWrite';
 import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
 import { useCardEscape } from './InsetCard';
 import { ageLabel } from './panelTime';
-import { writeError } from './RatingsRow';
+import { DOUBLE_TAP_MS, writeError } from './RatingsRow';
 import { type CommentPlace, editOf, type UnsentComments, useOwnComments } from './unsentComments';
 import { useCaretAtEnd } from './useCaretAtEnd';
 
@@ -402,6 +403,7 @@ function Compose({
   const ownField = useRef<HTMLInputElement>(null);
   const field = outerField ?? ownField;
   const toEnd = useCaretAtEnd();
+  const finger = useCoarsePointer();
   const valid = isValidCommentBody(box.body.trim());
   const label = placeholder.replace('…', '');
 
@@ -409,8 +411,10 @@ function Compose({
     const focus = document.activeElement;
     const heldFocus = focus === document.body || root.current?.contains(focus) === true;
     if (onClose) onClose(heldFocus);
-    // *Post* has nothing to press once the box is empty, and a button that goes dead drops the focus.
-    else if (heldFocus) root.current?.focus({ preventScroll: true });
+    // *Post* has nothing to press once the box is empty, and a button that goes dead drops the focus. Back
+    // in the box, what they type next is the next comment; under a finger that would raise the keyboard
+    // over the one just posted.
+    else if (heldFocus) (finger ? root : field).current?.focus({ preventScroll: true });
   };
   const cancel = () => {
     box.onDrop();
@@ -504,7 +508,14 @@ function Compose({
         </Button>
         {onClose !== undefined && (
           // What's on its way can't be called back, and a box opened afresh would send it twice.
-          <Button size="sm" variant="bare" disabled={box.sending} onClick={cancel}>
+          <Button
+            size="sm"
+            variant="bare"
+            // The height of what it's beside, and no bleed: that put its focus ring past the card's edge.
+            className="m-0 h-btn-sm"
+            disabled={box.sending}
+            onClick={cancel}
+          >
             Cancel
           </Button>
         )}
@@ -574,6 +585,7 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
           <AlertDialogCancel />
           <AlertDialogAction
             destructive
+            apart={DOUBLE_TAP_MS}
             loading={busy}
             data-attr="comment-delete-confirm"
             onClick={async () => {

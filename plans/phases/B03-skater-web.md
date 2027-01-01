@@ -2842,7 +2842,8 @@ one write (3.29 MB at N = 300, and over 1 s at 500), so the second person's are 
   once more on that flag, once.
 - The phone app's half is on [the running list](./B04-skater-contributions.md#the-running-list).
 
-**Not tried:** any of it in a signed-in app or on a phone.
+**Not tried:** taking a rating back in a signed-in app, which needs the server first, and any of it on a real phone. The
+rest was checked in a browser before it merged.
 
 ### 8.42 Latest scrolls as one page (2027-01-01)
 

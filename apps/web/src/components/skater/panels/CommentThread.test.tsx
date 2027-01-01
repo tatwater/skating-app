@@ -32,7 +32,10 @@ polyfillAnimate();
 async function confirmDelete() {
   const action = await screen.findByRole('button', { name: /Delete comment/ });
   await userEvent.click(action);
+  const later = performance.now() + 1000;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => later);
   await userEvent.click(screen.getByRole('button', { name: /Delete comment/ }));
+  clock.mockRestore();
 }
 
 const now = new Date(2027, 0, 16, 12, 0).getTime();
@@ -204,6 +207,24 @@ describe('CommentThreadView', () => {
     await waitFor(() => expect(box).toHaveValue(''));
   });
 
+  it('puts the cursor back in the box once it’s posted, and not where that raises a keyboard', async () => {
+    const coarse = vi.spyOn(window, 'matchMedia');
+    const finger = (on: boolean) =>
+      coarse.mockImplementation((query) => ({ matches: on, media: query }) as MediaQueryList);
+    finger(false);
+    view();
+    const box = screen.getByRole('textbox', { name: 'Add a comment' });
+    await userEvent.type(box, 'One.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(box).toHaveFocus());
+    finger(true);
+    await userEvent.keyboard('Two.');
+    expect(box).toHaveValue('Two.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Add a comment' })).toHaveFocus());
+    coarse.mockRestore();
+  });
+
   describe('a comment being edited', () => {
     const OWN = 'Same as Thursday from what I could see.';
     /** Their own, at the top level: it has a Reply as well. */
@@ -372,10 +393,12 @@ describe('CommentThreadView', () => {
     expect(reply).toHaveFocus();
     expect(onClose).not.toHaveBeenCalled();
 
-    // Posting leaves the focus beside the emptied box, not on the page.
+    // Posting leaves the focus in the emptied box, not on the page.
     await userEvent.type(screen.getByRole('textbox', { name: 'Add a comment' }), 'Nice.');
     await userEvent.click(screen.getByRole('button', { name: 'Post' }));
-    await waitFor(() => expect(screen.getByRole('group', { name: 'Add a comment' })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus(),
+    );
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledOnce();
   });
@@ -690,6 +713,26 @@ describe('DeleteComment', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('takes a double tap on it for one press', async () => {
+    const onDelete = vi.fn(() => Promise.resolve());
+    render(<DeleteComment onDelete={onDelete} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const action = await screen.findByRole('button', { name: /Delete comment/ });
+    let at = 5000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => at);
+    await userEvent.click(action);
+    for (let i = 0; i < 4; i++) {
+      at += 200;
+      await userEvent.click(action);
+    }
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(action).toHaveTextContent('again');
+    at += 600;
+    await userEvent.click(action);
+    expect(onDelete).toHaveBeenCalledOnce();
+    clock.mockRestore();
   });
 
   it('closes once the delete lands', async () => {

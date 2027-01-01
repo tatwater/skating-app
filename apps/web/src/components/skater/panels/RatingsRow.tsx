@@ -103,7 +103,7 @@ export function writeError(err: unknown, fallback: string): string {
  * their mind. Counted from when the first one landed: on a slow connection nothing has happened until then,
  * and somebody pressing again wants it more, not less.
  */
-const DOUBLE_TAP_MS = 500;
+export const DOUBLE_TAP_MS = 500;
 
 /**
  * The live thumbs: `ratings.summaryForTarget` for the counts, `ratings.rate` to cast, `ratings.takeBack`

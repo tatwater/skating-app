@@ -9,6 +9,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 
@@ -305,6 +306,8 @@ type AlertDialogActionProps = Omit<ButtonProps, 'variant' | 'armed' | 'style'> &
   waiting?: boolean;
   /** The armed window, in ms. */
   armFor?: number;
+  /** The least time between two presses, in ms: a sooner one is the other half of a double tap. */
+  apart?: number;
   /**
    * What a press would do, as a key: when it changes (a box that widens what goes), an armed press
    * doesn't survive it — the second press confirms only what the first was shown.
@@ -327,6 +330,7 @@ function AlertDialogAction({
   destructive = false,
   waiting = false,
   armFor = ARM_WINDOW_MS,
+  apart = 0,
   armedFor,
   disabled,
   onClick,
@@ -339,6 +343,7 @@ function AlertDialogAction({
   /** Its width as it was pressed: the armed label can be the narrower, and Cancel sits beside it. */
   const [pressedWidth, setPressedWidth] = useState<number>();
   const inert = waiting || disabled === true;
+  const pressedAt = useRef(0);
 
   useLayoutEffect(() => {
     setTwice(destructive);
@@ -370,11 +375,14 @@ function AlertDialogAction({
       disabled={inert}
       aria-keyshortcuts="Meta+Enter Control+Enter"
       onClick={(event) => {
+        const since = performance.now() - pressedAt.current;
+        pressedAt.current = performance.now();
         if (destructive && !armed) {
           setPressedWidth(event.currentTarget.offsetWidth);
           setArmed(true);
           return;
         }
+        if (isArmed && since < apart) return;
         setArmed(false);
         onClick?.(event);
       }}

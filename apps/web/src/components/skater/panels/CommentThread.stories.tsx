@@ -122,6 +122,40 @@ export const Edit: Story = {
   },
 };
 
+/** How far the focus ring stands out from a button. */
+const RING_PX = 4;
+
+/** *Cancel* is level with *Save* beside it, and the ring around it isn't cut by what it scrolls in. */
+async function cancelFits() {
+  await userEvent.click(await body.findByRole('button', { name: 'Edit' }));
+  const beside = within(await body.findByRole('group', { name: 'Edit your comment' }));
+  const cancel = beside.getByRole('button', { name: 'Cancel' });
+  const at = cancel.getBoundingClientRect();
+  const save = beside.getByRole('button', { name: 'Save' }).getBoundingClientRect();
+  await expect(Math.abs(at.top - save.top)).toBeLessThan(1);
+  await expect(Math.abs(at.bottom - save.bottom)).toBeLessThan(1);
+  for (let el = cancel.parentElement; el !== null; el = el.parentElement) {
+    if (getComputedStyle(el).overflowX === 'visible') continue;
+    const { left, right } = el.getBoundingClientRect();
+    await expect(at.right + RING_PX).toBeLessThanOrEqual(right);
+    await expect(at.left - RING_PX).toBeGreaterThanOrEqual(left);
+  }
+}
+
+export const CancelBesideSave: Story = {
+  render: () => <Report />,
+  play: cancelFits,
+};
+
+export const CancelBesideSaveOnAPhone: Story = {
+  render: () => <Report />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await sheetUp();
+    await cancelFits();
+  },
+};
+
 const HELD = 'Was the lead at the bridge any wider than it was on Thursday afternoon?';
 
 /** Words left half written: a finger put down in the middle of them starts there, not at the end. */
