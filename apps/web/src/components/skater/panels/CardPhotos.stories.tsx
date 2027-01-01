@@ -153,6 +153,12 @@ const flags = (size?: readonly [number, number]): Story => ({
     const stage = must(document.querySelector('[data-slot="photo-viewer-stage"]'));
     const box = stage.getBoundingClientRect();
     await expect(at.bottom <= box.top || at.left >= box.right).toBe(true);
+    // In the middle of a wide window, whatever stands beside the ×, and its arrow at the edge under it.
+    if (!size) {
+      await expect(Math.abs(box.left + box.right - window.innerWidth)).toBeLessThan(2);
+      const next = photo.getByRole('button', { name: 'Next photo' }).getBoundingClientRect();
+      await expect(Math.abs(next.left - close.left)).toBeLessThan(1);
+    }
 
     for (const leave of ['esc', 'back'] as const) {
       await userEvent.click(press);

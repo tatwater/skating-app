@@ -184,7 +184,7 @@ const closesOnly =
     }
   };
 
-function OverAPage() {
+function OverAPage({ slide }: { slide?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -199,13 +199,63 @@ function OverAPage() {
         The page
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="w-[calc(100%-60px)]">
+        <SheetContent
+          className="w-[calc(100%-60px)]"
+          {...(slide && { style: { '--duration-slow': slide } as React.CSSProperties })}
+        >
           <SheetTitle>A report</SheetTitle>
+          <button type="button" className="h-40 w-40" onClick={author}>
+            Who wrote it
+          </button>
         </SheetContent>
       </Sheet>
     </>
   );
 }
+
+/** A press in a sheet that's still sliding in, where a thing will be and isn't yet, neither closes it nor lands. */
+const waitsForTheSlide =
+  (screen: () => Promise<void>, by: 'finger' | 'mouse'): NonNullable<Story['play']> =>
+  async () => {
+    await screen();
+    const spot = async () => middle(await body.findByRole('button', { name: 'Who wrote it' }));
+    author.mockClear();
+    await realPointer().press(body.getByRole('button', { name: 'The page' }));
+    await body.findByRole('dialog', { name: 'A report' });
+    await wait(1500);
+    const there = await spot();
+    // Once it's there, it's pressed like anything else.
+    if (by === 'finger') await realFinger()([there]);
+    else await realPointer().press(body.getByRole('button', { name: 'Who wrote it' }));
+    await waitFor(() => expect(author).toHaveBeenCalledOnce());
+    for (const at of [there, { x: 8, y: there.y }]) {
+      for (const after of [100, 400, 700]) {
+        await realKeyboard().press('{Escape}');
+        await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+        author.mockClear();
+        await realPointer().press(body.getByRole('button', { name: 'The page' }));
+        const sheet = await body.findByRole('dialog', { name: 'A report' });
+        await wait(after);
+        const coming = sheet.getAnimations().some((a) => a.playState === 'running');
+        if (by === 'finger') await realFinger()([at]);
+        else await realPair()(at, { by, apart: 60 });
+        // A busy machine can be past the slide by now, which is another thing.
+        if (!coming || !sheet.getAnimations().some((a) => a.playState === 'running')) continue;
+        await wait(1500);
+        await expect(body.getByRole('dialog'), `${after} ms`).toHaveAttribute('data-open');
+        await expect(author, `${after} ms`).not.toHaveBeenCalled();
+      }
+    }
+  };
+
+export const AsItSlidesIn: Story = {
+  render: () => <OverAPage slide="1s" />,
+  play: waitsForTheSlide(() => phoneScreen(390, 844), 'finger'),
+};
+export const AsItSlidesInByAMouse: Story = {
+  render: () => <OverAPage slide="1s" />,
+  play: waitsForTheSlide(() => laptopScreen(1280, 700), 'mouse'),
+};
 
 export const OnTheScrim: Story = {
   render: () => <OverAPage />,

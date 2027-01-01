@@ -278,8 +278,9 @@ function Viewer({
         // A phone upright: the photo has the whole width, and the buttons sit by the thumb.
         'grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_minmax(0,1fr)_auto]',
         '[grid-template-areas:"count_close_close"_"stage_stage_stage"_"about_prev_next"]',
-        // Wider: a button on each side of the photo.
-        'md:grid-cols-[auto_minmax(0,1fr)_auto] md:[grid-template-areas:"count_count_close"_"prev_stage_next"_"about_about_about"]',
+        // Wider: a button on each side of the photo, in columns of one width, a button's and its margins'. So
+        // the photo is in the middle, however many buttons stand beside the × and with no arrows at all.
+        'md:grid-cols-[3.25rem_minmax(0,1fr)_3.25rem] md:[grid-template-areas:"count_count_close"_"prev_stage_next"_"about_about_about"]',
         // A phone on its side: no bar over the photo, its height is all there is.
         '[@media(max-height:30rem)]:grid-cols-[auto_minmax(0,1fr)_auto] [@media(max-height:30rem)]:grid-rows-[auto_minmax(0,1fr)_auto]',
         '[@media(max-height:30rem)]:[grid-template-areas:"count_stage_close"_"prev_stage_next"_"about_about_about"]',

@@ -13,6 +13,8 @@ interface Press {
   x: number;
   y: number;
   lifted: number | null;
+  /** Made on a sheet still on its way in. */
+  early: boolean;
 }
 
 /** The last press on the page. `null` once a key has been pressed since, or a finger's has become a scroll. */
@@ -34,8 +36,28 @@ function pressBehind(event: MouseEvent): Press | null {
   return late ? null : last;
 }
 
+/**
+ * Whether this is a sheet still sliding in, or its scrim. Nothing in it is where it will be: a press aimed at
+ * a button lands on the scrim, or on whatever is going by. One on its way out passes presses to the page.
+ */
+function comingIn(target: EventTarget | null): boolean {
+  const part = (target as Element | null)?.closest?.(
+    '[data-slot="sheet-scrim"], [data-slot="sheet-content"]',
+  );
+  const sheet = part?.matches('[data-slot="sheet-scrim"]')
+    ? part.parentElement?.querySelector(':scope > * > [data-slot="sheet-content"]')
+    : part;
+  if (!sheet) return false;
+  return (
+    sheet.hasAttribute('data-starting-style') ||
+    (sheet.getAnimations?.() ?? []).some(
+      (each) => (each as CSSTransition).transitionProperty === 'translate',
+    )
+  );
+}
+
 function broughtUnder(press: Press, target: EventTarget | null): boolean {
-  if (turner !== null && isSecondOf(press, turner)) return true;
+  if (press.early || (turner !== null && isSecondOf(press, turner))) return true;
   for (let el = target as Node | null; el instanceof Element; el = el.parentNode) {
     const by = broughtBy.get(el);
     if (by !== undefined && isSecondOf(press, by)) return true;
@@ -48,7 +70,8 @@ function broughtUnder(press: Press, target: EventTarget | null): boolean {
  * whatever has come up under the finger: the scrim, which closed it again, or a button nobody had read. One
  * on the scrim closes it, and the second lands on the page that was under it. So a press close behind the one
  * that opened or closed something, in time and in place, is nothing, whatever it's on. Anything else works at
- * once: a press anywhere else, a key, a screen reader's press.
+ * once: a press anywhere else, a key, a screen reader's press. Except on a sheet that's still sliding in,
+ * where a press is nothing wherever it is, until the sheet has stopped.
  *
  * Heard here before anything else on the page hears it, so there's one rule for the scrim, a button and a
  * link. Only the press: a finger's drag is a drag from the start. It's told by the presses' own times, since
@@ -59,7 +82,7 @@ if (typeof document !== 'undefined') {
     const { timeStamp: at, clientX: x, clientY: y } = event;
     if (event.type === 'pointerdown') {
       // At no place in particular, it's a screen reader's or a script's.
-      last = x === 0 && y === 0 ? null : { at, x, y, lifted: null };
+      last = x === 0 && y === 0 ? null : { at, x, y, lifted: null, early: comingIn(event.target) };
     } else if (event.type === 'pointercancel') last = null;
     else if (last !== null) last.lifted = at;
   };

@@ -2897,6 +2897,9 @@ over puts the page at its top with the column's head still over it; scrolling up
   about a double press counts the press that closes something too, a photo as well.
 - For a moment after a sheet closed, a wheel over the top bar moved nothing and `/` didn't open search: one on its way
   out still counted as open.
+- A quick press for something in a report still sliding in closed it, or hit a button on its way past. A sheet takes no
+  press until it has stopped.
+- An open photo with *Flag* beside its × stood 24 px left of the middle of a wide window.
 - **Left:** a double tap on the × of a report beside its lake also zooms the map, which hears a finger for itself.
 - The map opened from a hazard beside its lake had the page bright round its edge.
 
