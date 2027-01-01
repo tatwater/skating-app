@@ -6,6 +6,7 @@ import {
   POST_MAX_REPORTS,
   type PostSheet,
   postSheetForEdit,
+  type ReportSheetState,
   removeReport,
   reportEndMs,
   type SheetReport,
@@ -155,7 +156,7 @@ import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { carryHazard, StackedHazard } from './StackedHazard';
 import { SHEET_FRAME } from './sheetFrame';
-import { lakeIsTracks, setReportBody } from './sheetModel';
+import { lakeIsTracks, setReportBody, withLake } from './sheetModel';
 import { SheetContainerProvider, type TakesFiles } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 
@@ -535,6 +536,40 @@ describe('Another report', () => {
     expect(addAnotherVisit(blank, blank.reports[0]?.id as string, NOW, mint)).toBeNull();
     const other = addDifferentLake(post, NOW, mint);
     expect(other.post.reports[1]?.sheet.waterBodyId).toBeUndefined();
+  });
+
+  it('starts the next with how the last was seen and its day, whichever way it’s added', () => {
+    const post = updateReport(lakeSheet(), lakeSheet().reports[0]?.id ?? '', (r) => r);
+    const answered = {
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: [
+          { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' } as const,
+          { type: 'select', field: 'quality', key: 'fair', value: 'fair' } as const,
+          {
+            type: 'select',
+            field: 'endTime',
+            key: 'chosen',
+            value: { ms: NOW - 30 * 3_600_000, precision: 'minute' },
+          } as const,
+        ].reduce((sheet, action) => sheetReducer(sheet, action), r.sheet),
+      })),
+    };
+    const first = answered.reports[0]?.id as string;
+    const added = [
+      addAnotherVisit(answered, first, NOW, mint)?.post,
+      addDifferentLake(answered, NOW, mint).post,
+      withLake(answered, { waterBodyId: 'morey', name: 'Lake Morey' }, NOW, mint),
+    ];
+    const day = (ms: number) => new Date(ms).toDateString();
+    for (const next of added) {
+      const sheet = next?.reports[1]?.sheet as ReportSheetState;
+      expect(selectedValues(sheet, 'observedFrom')).toEqual(['shore']);
+      expect(day(sheet.endDayMs ?? 0)).toBe(day(NOW - 30 * 3_600_000));
+      expect(selectedValues(sheet, 'endTime')).toEqual([]);
+      expect(selectedValues(sheet, 'quality')).toEqual([]);
+    }
   });
 
   it('the menu adds a Report and opens its tab, by keyboard', async () => {
@@ -1152,7 +1187,7 @@ describe('one GPX file, one Report', () => {
     expect(reportsNow()).toMatchObject([{ id }, { id: blank }]);
   });
 
-  const FULL = "A post can carry at most 10 reports, so this file wasn't added.";
+  const FULL = `A post can carry at most ${POST_MAX_REPORTS} reports, so this file wasn't added.`;
   const fillTo = (n: number) =>
     act(() => {
       while (reportsNow().length < n)
@@ -1165,7 +1200,7 @@ describe('one GPX file, one Report', () => {
   it('refuses the files a Post has no room for before sending them, once it’s sure', async () => {
     const server = slowServer();
     openWith();
-    fillTo(9);
+    fillTo(POST_MAX_REPORTS - 1);
     const photo = new File(['not a track'], 'IMG_1.jpg');
     give(named('a.gpx'), photo, named('b.gpx', 200), named('c.gpx', 300), named('d.gpx', 400));
     // Room for two, and which of the four it's for waits on the server.
@@ -1175,7 +1210,7 @@ describe('one GPX file, one Report', () => {
     await server.answer(1, 'act_1');
     await server.asked(3);
     await server.answer(2, 'act_2');
-    await waitFor(() => expect(reportsNow()).toHaveLength(10));
+    await waitFor(() => expect(reportsNow()).toHaveLength(POST_MAX_REPORTS));
     await waitFor(() =>
       expect(toasts()).toEqual([
         {
@@ -1283,7 +1318,7 @@ describe('one GPX file, one Report', () => {
   it('files are taken in the order they were given, however long each takes to read', async () => {
     const server = slowServer();
     const { id } = openWith();
-    fillTo(9);
+    fillTo(POST_MAX_REPORTS - 1);
     const slow = slowFile('slow.gpx');
     give(slow.file);
     give(named('b.gpx'));
@@ -1294,7 +1329,7 @@ describe('one GPX file, one Report', () => {
     await server.answer(0, 'act_1');
     await server.asked(2);
     await server.answer(1, 'act_2');
-    await waitFor(() => expect(reportsNow()).toHaveLength(10));
+    await waitFor(() => expect(reportsNow()).toHaveLength(POST_MAX_REPORTS));
     expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_1' });
   });
 
@@ -1302,7 +1337,7 @@ describe('one GPX file, one Report', () => {
     const server = slowServer();
     const onImported = vi.fn();
     const { id } = openWith({ onImported });
-    fillTo(10);
+    fillTo(POST_MAX_REPORTS);
     const slow = slowFile('slow.gpx');
     give(slow.file);
     give(named('c.gpx'));
@@ -1310,7 +1345,7 @@ describe('one GPX file, one Report', () => {
     await server.asked(1);
     await server.answer(0, 'act_1');
     await waitFor(() => expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_1' }));
-    expect(reportsNow()).toHaveLength(10);
+    expect(reportsNow()).toHaveLength(POST_MAX_REPORTS);
     expect(toasts()).toHaveLength(1);
     expect(onImported).toHaveBeenCalledTimes(1);
   });
@@ -1663,13 +1698,13 @@ describe('one GPX file, one Report', () => {
     openWith();
     give(named('a.gpx'), named('b.gpx', 200));
     await server.asked(2);
-    fillTo(10);
+    fillTo(POST_MAX_REPORTS);
     await server.answer(0, 'act_1');
     await server.answer(1, 'act_2');
     await waitFor(() =>
       expect(toasts()).toEqual([{ title: `b.gpx: ${FULL}`, tone: 'bad', timeout: 0 }]),
     );
-    expect(reportsNow()).toHaveLength(10);
+    expect(reportsNow()).toHaveLength(POST_MAX_REPORTS);
   });
 
   it('a file given to a Report that already has its track starts another', async () => {

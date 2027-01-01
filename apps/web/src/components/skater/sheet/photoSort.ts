@@ -32,6 +32,7 @@ import {
   reportEndMs,
   type SheetReport,
   sheetReducer,
+  startedWith,
   unassignedPhotos,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -283,6 +284,7 @@ export function applyPhotoTabs(
             waterBodyId: tab.waterBodyId,
             bodyName: tab.name,
             ...(showPutIn !== undefined ? { showPutIn } : {}),
+            startsWith: startedWith(last?.sheet, opts.timeZone),
           },
           opts.now,
           opts.mint,

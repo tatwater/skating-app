@@ -13,6 +13,7 @@ import {
   thicknessAnswerTyped,
   unplacedByTheApp,
   type Where,
+  withoutStart,
 } from '@skating/core';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { authoredEndMs } from './endGuess';
@@ -146,7 +147,8 @@ const only = (each: readonly (readonly [words: string, there: boolean])[]): stri
  * they gave: a question nobody answered isn't named, nor one still standing on its default.
  */
 export function answersGiven(report: SheetReport): string[] {
-  const { sheet } = report;
+  // Nor what it was started with, from the lake before.
+  const { sheet } = withoutStart(report);
   const { scalars } = sheet;
   const readings = selectedValues(sheet, 'thickness');
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);

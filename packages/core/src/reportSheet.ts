@@ -550,8 +550,11 @@ export function startForEnd(
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
   const next = withDidntCheck(reduce(state, action), action);
-  // An end time chosen, or taken back, has the last word on its day too.
-  return (action.type === 'select' || action.type === 'deselect') && action.field === 'endTime'
+  // An end time chosen, or taken back, has the last word on its day too. The sheet's own guess at one has not.
+  const guess = action.type === 'select' && action.defaulted === true;
+  return (action.type === 'select' || action.type === 'deselect') &&
+    action.field === 'endTime' &&
+    !guess
     ? withoutEndDay(next)
     : next;
 }
@@ -1453,6 +1456,15 @@ function formatEndTime(value: EndTimeValue, timeZone: string): string {
   return value.precision === 'half_hour' ? `about ${time}` : time;
 }
 
+/** A day with no time of its own: "Sat, Jan 16". */
+const dayAlone = (ms: number, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(ms);
+
 /**
  * The one-line summary a filled section collapses to. Never a safety verdict (D3): it repeats the
  * author's own chips and nothing more. Empty string for an unfilled section.
@@ -1469,12 +1481,10 @@ export function sectionSummary(
   // The time someone went in stands for the end nobody gave (D503), so the day it makes this report's is
   // said here, where the day is changed.
   if (section === 'endTime' && s.accident?.at !== undefined && !sectionFilled(state, section))
-    return new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    }).format(s.accident.at);
+    return dayAlone(s.accident.at, timeZone);
+  // The day they've said it was, before they say when.
+  if (section === 'endTime' && state.endDayMs !== undefined && !sectionFilled(state, section))
+    return dayAlone(state.endDayMs, timeZone);
   if (!sectionFilled(state, section)) return '';
   switch (section) {
     case 'howWasIt': {

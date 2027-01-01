@@ -5,6 +5,8 @@ import {
   type PostSheet,
   type SheetReport,
   sheetSkateStart,
+  updateReport,
+  withoutStart,
 } from '@skating/core';
 import { addDifferentLake } from './AnotherReport';
 import { authoredEndMs } from './endGuess';
@@ -37,10 +39,12 @@ const DAY_MS = 24 * 3_600_000;
  * sheet's defaulted "now" — takes the track's times, if a start the author chose fits them.
  */
 export function trackMisfit(
-  report: SheetReport,
+  begun: SheetReport,
   { plan, lake }: Pick<TrackToPlace, 'plan' | 'lake'>,
   timeZone: string,
 ): TrackMisfit | null {
+  // The day it was started with was the last lake's, and the track says this one's.
+  const report = withoutStart(begun);
   if (report.activityId !== undefined) return 'other';
   const chosen = report.sheet.waterBodyId;
   if (chosen !== undefined && lake?.waterBodyId !== chosen) return 'lake';
@@ -62,15 +66,20 @@ export function trackMisfit(
  * A Report nobody has begun, that a track without one can have. One waiting for its lake with photos
  * or an answer on it is about a skate of its own (`removeLake` and `withoutNoLake` leave these).
  */
-const isOpenToAny = (r: SheetReport) =>
-  isBlank(r) &&
-  r.activityId === undefined &&
-  r.photos.length === 0 &&
-  r.sheet.endDayMs === undefined &&
-  Object.keys(r.sheet.touchedScalars).length === 0 &&
-  (Object.values(r.sheet.fields) as ChipField<unknown>[]).every(
-    (f) => !f.touched && f.chips.every((c) => c.tier === 'ghost' || c.defaulted),
+const isOpenToAny = (begun: SheetReport) => {
+  // What it was started with, from the Report before it, is nothing said on this one.
+  const r = withoutStart(begun);
+  return (
+    isBlank(r) &&
+    r.activityId === undefined &&
+    r.photos.length === 0 &&
+    r.sheet.endDayMs === undefined &&
+    Object.keys(r.sheet.touchedScalars).length === 0 &&
+    (Object.values(r.sheet.fields) as ChipField<unknown>[]).every(
+      (f) => !f.touched && f.chips.every((c) => c.tier === 'ghost' || c.defaulted),
+    )
   );
+};
 
 /** How many more tracks the Post can take: the Reports that could still have one, and the new ones. */
 export function roomForTracks(post: PostSheet, givenTo: string): number {
@@ -117,13 +126,22 @@ export function reportForTrack(
   if (given === undefined) return 'gone';
   if (post.reports.some((r) => r.activityId === track.activityId) || onPost(post)) return 'already';
   const misfit = trackMisfit(given, track, timeZone);
-  if (misfit === null) return { post, reportId: givenTo, misfit, before: given };
+  // The track says how it was seen and when, over what the Report was started with.
+  const clear = (id: string) => updateReport(post, id, withoutStart);
+  if (misfit === null) return { post: clear(givenTo), reportId: givenTo, misfit, before: given };
   const blank = post.reports.find(
     (r) => isOpenToAny(r) && !expected(r.id) && trackMisfit(r, track, timeZone) === null,
   );
-  if (blank !== undefined) return { post, reportId: blank.id, misfit, before: blank };
+  if (blank !== undefined)
+    return { post: clear(blank.id), reportId: blank.id, misfit, before: blank };
   if (post.reports.length >= POST_MAX_REPORTS) return 'full';
-  return { ...addDifferentLake(post, now, mint), misfit, before: null };
+  const added = addDifferentLake(post, now, mint);
+  return {
+    ...added,
+    post: updateReport(added.post, added.reportId, withoutStart),
+    misfit,
+    before: null,
+  };
 }
 
 /** A track on a Report other than the one it was given to. */

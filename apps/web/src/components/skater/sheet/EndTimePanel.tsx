@@ -126,15 +126,20 @@ export function EndTimePanel({
   const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
   // Nothing before there's a lake: photos may name it, and their day with it.
   const known = sheet.waterBodyId !== undefined || report.coord !== undefined;
+  // A guess of another day than the one they've said it was is no guess at all.
+  const wanted =
+    known &&
+    guess !== undefined &&
+    (sheet.endDayMs === undefined ||
+      dayStartOf(guess, timeZone) === dayStartOf(sheet.endDayMs, timeZone))
+      ? guess
+      : undefined;
   // Not once someone went through (D503): the time they say that happened stands for this one.
   const [chip] = selectedChips(sheet, 'endTime');
   const untouched =
     (chip === undefined || chip.defaulted === true) &&
     !sheet.fields.endTime.touched &&
-    // They've said it was another day than the one the guess is of.
-    sheet.endDayMs === undefined &&
     sheet.scalars.accident === undefined;
-  const wanted = known ? guess : undefined;
   const chosenMs = chosen?.ms;
   const startMs = sheet.scalars.skateStartTime;
   /** A start the sheet moved, from where they had it, said under *Started* for as long as it's there. */

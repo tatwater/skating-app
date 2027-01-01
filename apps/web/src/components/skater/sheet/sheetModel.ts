@@ -24,6 +24,7 @@ import {
   updateReport,
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
+import { deviceZone } from './deviceZone';
 import { lakeChangeWords, reportRemovalWords, unplaced, withoutLake } from './offItsLake';
 import { roomInPost } from './postLimit';
 
@@ -248,7 +249,13 @@ export function withLake(
     ? setReportBody(post, waiting.id, lake)
     : roomInPost(post) <= 0
       ? post
-      : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
+      : addLake(
+          post,
+          { waterBodyId: lake.waterBodyId, bodyName: lake.name },
+          now,
+          mint,
+          deviceZone(),
+        );
 }
 
 /**
