@@ -1380,10 +1380,10 @@ describe('the send and its watch', () => {
 // ── The worst case ──────────────────────────────────────────────────────────────────────────────
 
 describe('the claim at its edge', () => {
-  test('ten reports on ten big lakes, each with the longest track: claimed and drawn inside the limits', async () => {
+  test('as many reports as a post holds, on as many big lakes, each with the longest track: claimed and drawn inside the limits', async () => {
     const w = await world();
     // A big lake's outline: rings of 8,000 points (a ring is one Convex array), the shore ragged so
-    // the simplification has work to do. One ring each is the most a ten-report post can be made on:
+    // the simplification has work to do. One ring each is the most a full post can be made on:
     // with two, `posts.create`'s own reads pass Convex's 16 MiB, so no bigger post exists to claim.
     // The claim reads each lake once, where the create reads it more; the drawing is the send's.
     const RINGS = 1;
@@ -1449,8 +1449,8 @@ describe('the claim at its edge', () => {
     expect(claim?.email.sections).toHaveLength(POST_MAX_REPORTS);
     expect(claim?.email.sections.every((x) => x.map !== undefined)).toBe(true);
     // The result goes back to the action: well under Convex's limit on a function's value.
-    expect(JSON.stringify(claim).length).toBeLessThan(4 * 1024 * 1024);
-    // And the send draws all ten, each lake read on its own (the claim let go, so it claims again).
+    expect(JSON.stringify(claim).length).toBeLessThan(8 * 1024 * 1024);
+    // And the send draws every one, each lake read on its own (the claim let go, so it claims again).
     await w.t.mutation(internal.groupShares.release, {
       shareId,
       claimedAt: claim?.claimedAt as number,

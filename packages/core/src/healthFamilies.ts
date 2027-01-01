@@ -144,6 +144,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'retry parked suspension resets': 'people',
   'repair people rows drift': 'people',
   'reconcile clerk ban locks': 'people',
+  'refresh sign-in methods': 'people',
   // Geometry (built, B01-8i).
   'compute body geometry facts': 'geometry',
   'retry parked body geometry': 'geometry',
@@ -212,6 +213,7 @@ export const HEALTH_TITLE_OF: Readonly<Record<string, string>> = {
   'retry parked suspension resets': 'Retry parked suspension resets',
   'repair people rows drift': 'Repair People rows drift',
   'reconcile clerk ban locks': 'Reconcile Clerk ban locks',
+  'refresh sign-in methods': 'Refresh sign-in methods',
   'compute body geometry facts': 'Compute body geometry facts',
   'retry parked body geometry': 'Retry parked body geometry',
   'repair body geometry drift': 'Repair body geometry drift',

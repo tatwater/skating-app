@@ -701,7 +701,7 @@ describe('sections', () => {
         key: 'not_for_beginners',
         value: 'not_for_beginners',
       },
-      { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+      { type: 'select', field: 'observedFrom', key: 'on_ice', value: 'on_ice' },
       { type: 'select', field: 'sightings', key: 'open', value: { type: 'open' } },
       { type: 'select', field: 'endTime', key: 'p', value: { ms: OPENED, precision: 'half_hour' } },
       {
@@ -740,7 +740,7 @@ describe('sections', () => {
     ]);
     expect(sectionSummary(s, 'howWasIt', TZ)).toBe('Great · Not for beginners');
     // A sighting says what the card and the detail say (`describeSighting`), not the raw key.
-    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore · Open water');
+    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('On the ice · Open water');
     expect(sectionSummary(s, 'endTime', TZ)).toBe('about 4:12 PM');
     expect(sectionSummary(s, 'iceAndSurface', TZ)).toBe(
       'Black ice, patches north end · Glass, middle',
@@ -1279,7 +1279,7 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
       ],
       surfaceTags: [{ type: 'glass' }],
       skateQuality: 'good',
-      suitability: 'experienced_only',
+      // Nor the audience it was kept with from before a look had only *Don't go* (`shownAudience`).
       iceThickness: { readings: stored.iceThickness.readings, scope: 'at_spot' },
       snow: stored.snow,
       notes: 'Fine.',

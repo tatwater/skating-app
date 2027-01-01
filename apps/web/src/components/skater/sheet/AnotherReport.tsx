@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faClock, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
-import { type Mint, openReport, type PostSheet } from '@skating/core';
+import { type Mint, openReport, type PostSheet, startedWith } from '@skating/core';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,13 +10,15 @@ import {
 } from '@/components/kit/dropdown-menu';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
+import { deviceZone } from './deviceZone';
 import { roomInPost } from './postLimit';
 import type { AnotherReportSlotProps } from './sheetSlots';
 
 /**
  * *Another report* (5.16/5.17): the same lake at another time, inserted after the Report it is about
  * (the tabs sort by time once it has one), or a different lake — a fresh Report on the same full
- * *Which lake?* the top bar opens. Pure over the Post, so the two adds are unit-tested.
+ * *Which lake?* the top bar opens. Either starts with how the Report before it was seen and that one's day
+ * (`startedWith`). Pure over the Post, so the two adds are unit-tested.
  *
  * A post holds only so many: as it fills, the note beside this says how many it has (`LimitNote`), and
  * once it's full there's no button at all.
@@ -36,11 +38,14 @@ export function addAnotherVisit(
       waterBodyId: source.sheet.waterBodyId,
       ...(source.bodyName !== undefined ? { bodyName: source.bodyName } : {}),
       ...(showPutIn !== undefined ? { showPutIn } : {}),
+      startsWith: startedWith(source.sheet, deviceZone()),
     },
     now,
     mint,
   );
-  const reports = [...post.reports.slice(0, at + 1), report, ...post.reports.slice(at + 1)];
+  // The same lake, so its map opens where the first one's did.
+  const visit = source.bayId === undefined ? report : { ...report, bayId: source.bayId };
+  const reports = [...post.reports.slice(0, at + 1), visit, ...post.reports.slice(at + 1)];
   return { post: { ...post, reports, dirty: true }, reportId: report.id };
 }
 
@@ -49,8 +54,16 @@ export function addDifferentLake(
   now: number,
   mint: Mint,
 ): { post: PostSheet; reportId: string } {
-  const showPutIn = post.reports[post.reports.length - 1]?.sheet.scalars.showPutIn;
-  const report = openReport({ ...(showPutIn !== undefined ? { showPutIn } : {}) }, now, mint);
+  const last = post.reports.at(-1)?.sheet;
+  const showPutIn = last?.scalars.showPutIn;
+  const report = openReport(
+    {
+      ...(showPutIn !== undefined ? { showPutIn } : {}),
+      startsWith: startedWith(last, deviceZone()),
+    },
+    now,
+    mint,
+  );
   return {
     post: { ...post, reports: [...post.reports, report], dirty: true },
     reportId: report.id,

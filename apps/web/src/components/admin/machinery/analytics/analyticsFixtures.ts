@@ -440,11 +440,13 @@ function rowOf(
   const at =
     writer === 'coverage'
       ? lastDue('sweep water-body coverage', NOW) + 40 * MIN
-      : writer === 'counter'
-        ? NOW - 2 * DAY - 3 * HOUR
-        : stale.has(metric)
-          ? rollupAt - 20 * HOUR
-          : rollupAt + 2_000;
+      : writer === 'clerk'
+        ? Date.UTC(2026, 9, 14, 10, 25)
+        : writer === 'counter'
+          ? NOW - 2 * DAY - 3 * HOUR
+          : stale.has(metric)
+            ? rollupAt - 20 * HOUR
+            : rollupAt + 2_000;
   return {
     metric,
     date: key(Math.floor(at / DAY) * DAY),

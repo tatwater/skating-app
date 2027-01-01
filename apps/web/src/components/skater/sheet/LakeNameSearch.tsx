@@ -39,12 +39,14 @@ const reducedMotion = mediaQueryStore('(prefers-reduced-motion: reduce)');
 export interface PickedLake {
   waterBodyId: string;
   name: string;
+  /** The bay it was found by, when it was one. */
+  bayId?: string;
 }
 
 /**
  * The lake by its name (5.2), in *From a search*'s card: the bounded name search
  * (`waterBodies.searchByName`, lakes and their bays). A bay picks its lake — a report is about a water
- * body; where on it is the where questions'. `/` focuses it while the sheet is open.
+ * body; where on it is the where questions' — and is where the report's map then opens. `/` focuses it while the sheet is open.
  *
  * A lake's row says what the search plate's says, in the same words (`lakeHitWords`): where it is,
  * then how big, then what it is where there's room. A bay's says its lake and where that is. The
@@ -141,6 +143,7 @@ export function LakeNameSearch({
     onPick({
       waterBodyId: hit.waterBodyId,
       name: hit.kind === 'subArea' ? (hit.parentName ?? hit.name) : hit.name,
+      ...(hit.kind === 'subArea' ? { bayId: hit._id } : {}),
     });
   };
 

@@ -15,7 +15,7 @@ export const roomInPost = (post: Pick<PostSheet, 'reports'>): number =>
 export const POST_HOLDS = `A post holds ${POST_MAX_REPORTS} reports.`;
 
 /**
- * The note in the row of lakes as a post fills, in two short lines: "9 of 10 lake reports", "allowed per
+ * The note in the row of lakes as a post fills, in two short lines: "19 of 20 lake reports", "allowed per
  * post". `null` before it's worth knowing, and for a draft over the limit, whose own notice says what to
  * do (`overLimitWords`).
  */

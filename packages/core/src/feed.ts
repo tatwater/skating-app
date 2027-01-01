@@ -21,7 +21,8 @@ import {
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
 import { describeSightings } from './sightingHazards';
-import type { ThinIce } from './thinIce';
+import { type ThicknessFound, thicknessLabels } from './thicknessFound';
+import { shownAudience, type ThinIce } from './thinIce';
 import type {
   HazardType,
   IceType,
@@ -231,6 +232,8 @@ export interface FeedCardData {
   conflicting?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
+  /** The same, a way of checking at a time, as the card says it (`thicknessFoundOf`). Absent on an older card. */
+  thicknessFound?: ThicknessFound[];
   /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
   /** Its author marked thin ice on the map there that day (D655): the warning, with no figure to give. */
@@ -497,6 +500,8 @@ export interface FeedCardView {
   thinIceLabel: string | null;
   /** The hazards its author marked, the worst named and the rest counted (`cardHazardLabels`). */
   hazardLabels: string[];
+  /** `3″ · measured once`: what the author found, or nothing where the thin-ice mark says it (D628). */
+  thicknessLabels: string[];
   /** `Went through the ice`, the first mark on the card, or `null` (D503). */
   accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
@@ -628,6 +633,8 @@ export function buildFeedCardView(
     bodyName: data.bodyName,
     ...(data.place !== undefined ? { place: data.place } : {}),
   });
+  const audience = shownAudience(data);
+  const thinLabel = thinIceLabel(data, units);
   return {
     reportId: data.reportId,
     waterBodyId: data.waterBodyId,
@@ -640,15 +647,18 @@ export function buildFeedCardView(
     edited: data.edited === true,
     durationLabel: timeOnIce(data),
     qualityLabel: data.skateQuality ? SKATE_QUALITY_LABELS[data.skateQuality] : null,
-    suitabilityLabel: data.suitability ? SUITABILITY_LABELS[data.suitability] : null,
+    suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
     vantageLabel:
       data.observedFrom && data.observedFrom !== 'on_ice'
         ? OBSERVED_FROM_LABELS[data.observedFrom]
         : null,
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: describeSightings(data),
-    isDontGo: data.suitability === 'dont_go',
-    thinIceLabel: thinIceLabel(data, units),
+    isDontGo: audience === 'dont_go',
+    thinIceLabel: thinLabel,
+    // Said once: a report with the warning has its thinnest there, and nothing softer beside it. One whose
+    // author marked thin ice and gave no thin figure has a warning too, and no figure to go by on its card.
+    thicknessLabels: thinLabel === null ? thicknessLabels(data.thicknessFound, units) : [],
     hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     conflicting: data.conflicting === true,

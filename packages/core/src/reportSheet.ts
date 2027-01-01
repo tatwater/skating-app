@@ -78,6 +78,8 @@ import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
   audienceChoices,
   audienceFor,
+  type OutThere,
+  offIceAudienceReason,
   type ThinIce,
   type ThinIceContext,
   thicknessReadingLine,
@@ -550,8 +552,11 @@ export function startForEnd(
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
   const next = withDidntCheck(reduce(state, action), action);
-  // An end time chosen, or taken back, has the last word on its day too.
-  return (action.type === 'select' || action.type === 'deselect') && action.field === 'endTime'
+  // An end time chosen, or taken back, has the last word on its day too. The sheet's own guess at one has not.
+  const guess = action.type === 'select' && action.defaulted === true;
+  return (action.type === 'select' || action.type === 'deselect') &&
+    action.field === 'endTime' &&
+    !guess
     ? withoutEndDay(next)
     : next;
 }
@@ -1178,26 +1183,34 @@ export function sheetThinIce(state: ReportSheetState): ThinIce | null {
   return thinIceOf({ readings: selectedValues(state, 'thickness') });
 }
 
-/** The audiences the author may pick with these readings (`audienceChoices`). */
+/** What this sheet says of whether its author was on the ice. */
+const sheetOutThere = (state: ReportSheetState): OutThere => ({
+  observedFrom: selectedValues(state, 'observedFrom')[0],
+  skateStartTime: sheetSkateStart(state),
+  accident: state.scalars.accident,
+});
+
+/** The audiences the author may pick with these answers (`audienceChoices`). */
 export function sheetAudienceChoices(state: ReportSheetState): readonly Suitability[] {
-  return audienceChoices(
-    { readings: selectedValues(state, 'thickness') },
-    state.scalars.accident !== undefined,
-  );
+  return audienceChoices({ readings: selectedValues(state, 'thickness') }, sheetOutThere(state));
 }
 
 /**
  * The audience the report will be posted with. The author's own chip stays in the state as they left
- * it, so correcting a reading upward gives their choice back.
+ * it, so correcting a reading upward, or *From shore* back to *On the ice*, gives their choice back.
  */
 export function sheetAudience(state: ReportSheetState): Suitability | undefined {
   const [chosen] = selectedValues(state, 'suitability');
   return audienceFor(
     chosen,
     { readings: selectedValues(state, 'thickness') },
-    state.scalars.accident !== undefined,
+    sheetOutThere(state),
   );
 }
+
+/** What it posts with nobody picked: the answer there's nothing to take off under. */
+export const sheetAudienceUnpicked = (state: ReportSheetState): Suitability | undefined =>
+  audienceFor(undefined, { readings: selectedValues(state, 'thickness') }, sheetOutThere(state));
 
 /** Is the audience it will be posted with one we set, over the author's own answer or none? */
 export function sheetAudienceSet(state: ReportSheetState): boolean {
@@ -1205,14 +1218,41 @@ export function sheetAudienceSet(state: ReportSheetState): boolean {
   return audience !== undefined && audience !== selectedValues(state, 'suitability')[0];
 }
 
+/** Did a thin reading move the author off an audience they had picked? Said where the reading is. */
+export function sheetAudienceMovedByThinIce(state: ReportSheetState): boolean {
+  return (
+    sheetThinIce(state)?.throughout === true &&
+    selectedValues(state, 'suitability').length > 0 &&
+    sheetAudienceSet(state)
+  );
+}
+
+/** What *How did you see it?* took off *Who is it for?*, said where it was answered; `null` for nothing. */
+export function sheetAudienceTakenOff(state: ReportSheetState): string | null {
+  return (
+    offIceAudienceReason(
+      selectedValues(state, 'suitability')[0],
+      selectedValues(state, 'observedFrom')[0],
+    )?.moved ?? null
+  );
+}
+
 /**
- * Why a choice in *Who is it for?* is struck through, and what we set it to where we did; `null` with
- * all four open. Thin ice holds it tighter than an accident does, so where both are true its reason is
- * the one given.
+ * Why a choice in *Who is it for?* isn't open, and what we did to it where we did; `null` with all four
+ * open. Off the ice comes first, then thin ice, which holds it tighter than an accident does: where more
+ * than one is true the tightest gives its reason.
  */
 export function sheetAudienceReason(state: ReportSheetState, units: Units = 'us'): string | null {
   const [chosen] = selectedValues(state, 'suitability');
-  const thin = thinAudienceReason({ readings: selectedValues(state, 'thickness') }, chosen, units);
+  const out = sheetOutThere(state);
+  const offIce = offIceAudienceReason(chosen, out.observedFrom);
+  if (offIce !== null) return offIce.row;
+  const thin = thinAudienceReason(
+    { readings: selectedValues(state, 'thickness') },
+    chosen,
+    units,
+    out,
+  );
   if (thin !== null) return thin;
   if (state.scalars.accident === undefined) return null;
   return sheetAudienceSet(state)
@@ -1407,6 +1447,8 @@ export function confirmList(state: ReportSheetState): ConfirmItem[] {
   for (const key of Object.keys(FIELD_SECTION) as SheetFieldKey[]) {
     for (const chip of state.fields[key].chips) {
       if (chip.tier !== 'extracted') continue;
+      // An audience a look from shore doesn't post isn't one to confirm.
+      if (key === 'suitability' && sheetAudience(state) === undefined) continue;
       items.push({ field: key, chip: chip as SheetChip<unknown>, safety: SAFETY_FIELDS.has(key) });
     }
   }
@@ -1423,8 +1465,8 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
     case 'howWasIt':
-      // A thin reading fills the audience in for them (D502).
-      return anySelected || sheetAudience(state) !== undefined;
+      // As it posts: a thin reading fills the audience in (D502), and a look from shore takes one off.
+      return selectedValues(state, 'quality').length > 0 || sheetAudience(state) !== undefined;
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(hazardAnswers(state)).length > 0;
     case 'access':
@@ -1453,6 +1495,15 @@ function formatEndTime(value: EndTimeValue, timeZone: string): string {
   return value.precision === 'half_hour' ? `about ${time}` : time;
 }
 
+/** A day with no time of its own: "Sat, Jan 16". */
+const dayAlone = (ms: number, timeZone: string): string =>
+  new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(ms);
+
 /**
  * The one-line summary a filled section collapses to. Never a safety verdict (D3): it repeats the
  * author's own chips and nothing more. Empty string for an unfilled section.
@@ -1469,12 +1520,10 @@ export function sectionSummary(
   // The time someone went in stands for the end nobody gave (D503), so the day it makes this report's is
   // said here, where the day is changed.
   if (section === 'endTime' && s.accident?.at !== undefined && !sectionFilled(state, section))
-    return new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    }).format(s.accident.at);
+    return dayAlone(s.accident.at, timeZone);
+  // The day they've said it was, before they say when.
+  if (section === 'endTime' && state.endDayMs !== undefined && !sectionFilled(state, section))
+    return dayAlone(state.endDayMs, timeZone);
   if (!sectionFilled(state, section)) return '';
   switch (section) {
     case 'howWasIt': {

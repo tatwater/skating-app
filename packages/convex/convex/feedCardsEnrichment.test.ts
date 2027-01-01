@@ -180,6 +180,11 @@ describe('the B03 card fields (§11)', () => {
     expect(card).toMatchObject({
       reportId,
       thickness: { readingCount: 2, minCm: 9, maxCm: 12, methods: ['measured', 'estimated'] },
+      // And a way of checking at a time, as the card says it.
+      thicknessFound: [
+        { method: 'measured', count: 1 },
+        { method: 'estimated', count: 1 },
+      ],
       notesExcerpt: 'Glass from the ramp to the island. Snow beyond.',
       helpfulCount: 1,
       commentCount: 1,
@@ -268,6 +273,7 @@ describe('the B03 card fields (§11)', () => {
     expect(cards[1]?.putInName).toBeUndefined();
     expect(cards[2]?.putInName).toBe('N launch');
     expect(cards[0]?.thickness).toBeUndefined();
+    expect(cards[0]?.thicknessFound).toBeUndefined();
     expect(cards[0]?.notesExcerpt).toBeUndefined();
   });
 });

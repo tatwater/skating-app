@@ -9,7 +9,8 @@
  * lake's too, once they ask for it.
  */
 
-import { type BBox, haversineMeters, type LatLng } from './geometry';
+import type { BBox, LatLng } from './geometry';
+import { type NearPlace, nearestFirst } from './nearPlace';
 
 /** How many hazards are asked about when there's no track to say which ones they went past. */
 export const OFFERED_HAZARDS_MAX = 8;
@@ -22,7 +23,7 @@ export function keepOrder(shown: readonly string[], wanted: readonly string[]): 
 /** The nearest to `near` first, a handful; as the lake lists them where there's nowhere to go by. */
 export function nearestHazards(
   hazards: readonly { id: string; bbox: BBox }[],
-  near: LatLng | undefined,
+  near: NearPlace | undefined,
 ): string[] {
   return byDistance(hazards, near).slice(0, OFFERED_HAZARDS_MAX);
 }
@@ -30,24 +31,27 @@ export function nearestHazards(
 /** All of them, the nearest to `near` first. */
 function byDistance(
   hazards: readonly { id: string; bbox: BBox }[],
-  near: LatLng | undefined,
+  near: NearPlace | undefined,
 ): string[] {
-  const from = ({ minLat, maxLat, minLng, maxLng }: BBox) =>
-    near === undefined
-      ? 0
-      : haversineMeters(near, { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 });
-  return hazards
-    .map(({ id, bbox }) => ({ id, meters: from(bbox) }))
-    .sort((a, b) => a.meters - b.meters)
-    .map(({ id }) => id);
+  return nearestFirst(hazards, near, ({ bbox: { minLat, maxLat, minLng, maxLng } }) => ({
+    lat: (minLat + maxLat) / 2,
+    lng: (minLng + maxLng) / 2,
+  })).map(({ id }) => id);
 }
 
-/** What the sheet goes by for where they were: a launch by its name if it has one, a spot, or the lake's middle. */
-export type OfferedFrom = { is: 'launch'; name?: string } | { is: 'spot' } | { is: 'middle' };
+/**
+ * What the sheet goes by for where they were: a launch by its name if it has one, a spot, the bay they found
+ * the lake by, or the lake's middle.
+ */
+export type OfferedFrom =
+  | { is: 'launch'; name?: string }
+  | { is: 'spot' }
+  | { is: 'bay'; name: string }
+  | { is: 'middle' };
 
 /** What a list was in order of when it was first looked at. It never changes, as the order it's of doesn't. */
 export interface OfferedOrder {
-  near: LatLng;
+  near: NearPlace;
   from: OfferedFrom;
 }
 
@@ -56,7 +60,7 @@ export interface OfferedList {
   /** Every row there has been, in the order they came in: one off the map for now keeps its place. */
   shown: readonly string[];
   /** Where the list on screen was settled from. Absent while nobody is looking at one. */
-  from?: { near: LatLng | undefined };
+  from?: { near: NearPlace | undefined };
   /** Absent where there was no distance to go by: nowhere to measure from, a track to follow, or just one row. */
   order?: OfferedOrder;
   /** They've asked for the rest of the lake's, so there is no handful any more. */
@@ -77,8 +81,8 @@ export interface OfferedFacts {
   passed: readonly string[];
   /** The ones this report has an answer for, wherever on the sheet it was given. */
   answered: readonly string[];
-  /** Where the report has them getting on, or the lake's middle. */
-  near: LatLng | undefined;
+  /** Where the report has them getting on, or the bay they found the lake by, or the lake's middle. */
+  near: NearPlace | undefined;
   /** What `near` is, for the list to say what it's in order of. */
   from?: OfferedFrom;
   /**
@@ -152,6 +156,7 @@ export function offeredOrderWords({ near, from }: OfferedOrder, now: LatLng | un
           ? 'your launch'
           : 'the launch you had before',
     spot: still ? 'the spot you marked' : 'the spot you had before',
+    bay: from.is === 'bay' ? from.name : '',
     middle: 'the middle of the lake',
   }[from.is];
   return `Starts with the ones nearest ${which}`;

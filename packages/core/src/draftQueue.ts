@@ -36,6 +36,7 @@ import {
   isAccessConditionChoice,
 } from './accessAlert';
 import type { LatLng } from './geometry';
+import type { StartedWith } from './nextReport';
 import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
 import {
@@ -211,6 +212,11 @@ export interface ReportDraft {
    */
   sheet?: ReportSheetState;
   form?: ReportFormState;
+  /**
+   * What its sheet was begun with, from the Report before it (`SheetReport.startedWith`), so a reopened draft
+   * still knows that from what its author said. Never sent.
+   */
+  startedWith?: StartedWith;
   photos: DraftPhoto[];
   /**
    * The **local** id of a recorded track this report describes (Phase 08). Both may be captured offline

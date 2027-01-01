@@ -26,6 +26,7 @@ import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { PlacingFrameView } from './PlacingFrame';
 import { limitNote } from './postLimit';
+import { RemoveLakeDialog } from './RemoveLakeDialog';
 import { LeaveDialog, SheetFoot, SheetTop } from './ReportSheet';
 import { SectionMeter } from './SectionMeter';
 import { SheetPanel } from './SheetPanel';
@@ -88,6 +89,16 @@ const LAKES = [
   'Lake Tarleton',
   'Eastman Pond',
   'Halfmoon Pond',
+  'Lake Morey',
+  'Lake Fairlee',
+  'Mink Brook Pond',
+  'Stinson Lake',
+  'Spectacle Pond',
+  'Lake Armington',
+  'Long Pond',
+  'Cummins Pond',
+  'Reservoir Pond',
+  'Clark Pond',
 ];
 function post(lakes: number): PostSheet {
   const first = openPostSheet('body', { waterBodyId: 'b0', bodyName: LAKES[0] }, NOW, () => 'r0');
@@ -126,13 +137,15 @@ function Frame({
   refused?: boolean;
 }) {
   const [active, setActive] = useState(open);
+  const [asked, setAsked] = useState<PostSheet['reports'][number] | null>(null);
+  const [gone, setGone] = useState<string[]>([]);
   const standing = postRefusals(post(lakes), NOW);
   return (
     <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
       <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
         <SheetTop
           phone={phone}
-          ordered={post(lakes).reports}
+          ordered={post(lakes).reports.filter((r) => !gone.includes(r.id))}
           activeId={active}
           refusals={refused ? standing : []}
           standing={standing}
@@ -140,8 +153,21 @@ function Frame({
           inert={false}
           saved={{ tone: 'solid', text: 'Saved on this device · just now', short: 'Saved' }}
           onSelect={setActive}
-          onRemove={fn()}
+          onRemove={setAsked}
           onClose={fn()}
+        />
+        <RemoveLakeDialog
+          open={asked !== null}
+          lake={asked?.bodyName ?? ''}
+          changing={lakes === 1}
+          says="You haven’t said anything about it yet. The rest of your post stays."
+          pinsStay={null}
+          container={undefined}
+          onKeep={() => setAsked(null)}
+          onRemove={() => {
+            if (asked !== null) setGone([...gone, asked.id]);
+            setAsked(null);
+          }}
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="min-h-svh shrink-0" />
@@ -362,12 +388,13 @@ const manyLakes = (lakes: number, phone: boolean, size: [number, number]): Story
 });
 export const ThreeLakesListed = manyLakes(3, false, [1440, 900]);
 export const SixLakesAtADesk = manyLakes(6, false, [1440, 900]);
-export const TenLakesAtADesk = manyLakes(10, false, [1440, 900]);
-export const TenLakesOnATablet = manyLakes(10, false, [768, 1024]);
+export const TwentyLakesAtADesk = manyLakes(20, false, [1440, 900]);
+export const TwentyLakesOnASmallLaptop = manyLakes(20, false, [1024, 768]);
+export const TwentyLakesOnATablet = manyLakes(20, false, [768, 1024]);
 export const ThreeLakesListedOnAPhone = manyLakes(3, true, [390, 844]);
 export const SixLakesOnAPhone = manyLakes(6, true, [390, 844]);
-export const TenLakesOnAPhone = manyLakes(10, true, [390, 844]);
-export const TenLakesOnASmallPhone = manyLakes(10, true, [320, 568]);
+export const TwentyLakesOnAPhone = manyLakes(20, true, [390, 844]);
+export const TwentyLakesOnASmallPhone = manyLakes(20, true, [320, 568]);
 
 /** The one that's open, chosen from the list after the row was scrolled away from it, is brought back. */
 export const TheOpenLakeIsBroughtBack: Story = {
@@ -426,6 +453,50 @@ export const TheRowByKeyboard: Story = {
   },
 };
 
+/** Delete on a lake and then Enter, with nothing read, takes no report away: the question starts on *Keep it*. */
+export const DeleteThenEnterKeepsTheLake: Story = {
+  render: () => <Frame lakes={3} phone={false} open="r1" />,
+  play: async () => {
+    await phoneScreen(1440, 900);
+    const tabs = () => document.querySelectorAll('[role="tab"]').length;
+    openTab().focus();
+    await userEvent.keyboard('{Delete}');
+    const question = await waitFor(() => slot('alert-dialog-content'));
+    await expect(question).toHaveTextContent(`Remove ${LAKES[1]}?`);
+    await waitFor(() =>
+      expect(within(question).getByRole('button', { name: 'Keep it' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+    await expect(tabs()).toBe(3);
+    // Remove is still a Tab away for somebody who means it.
+    openTab().focus();
+    await userEvent.keyboard('{Delete}');
+    await waitFor(() =>
+      expect(
+        within(slot('alert-dialog-content')).getByRole('button', { name: 'Keep it' }),
+      ).toHaveFocus(),
+    );
+    await userEvent.tab({ shift: true });
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(tabs()).toBe(2));
+  },
+};
+
+/** The post's only lake is changed, not removed: asked the same way, and Enter changes nothing. */
+export const ChangeTheLakeStartsOnKeepIt: Story = {
+  render: () => <Frame phone={false} />,
+  play: async () => {
+    await phoneScreen(1440, 900);
+    await userEvent.click(attr('sheet-tab-remove'));
+    const question = await waitFor(() => slot('alert-dialog-content'));
+    await expect(question).toHaveTextContent('Change the lake?');
+    await waitFor(() =>
+      expect(within(question).getByRole('button', { name: 'Keep it' })).toHaveFocus(),
+    );
+  },
+};
+
 /** After a refused Post, what each lake needs is in amber, and the line beside Post is one to press. */
 export const RefusedWithTenLakes: Story = {
   render: () => (
@@ -453,8 +524,8 @@ const goThere = fn();
  * the open lake, its × and Close with it. At the limit it's where *Another report* was; on a phone it's
  * the count that opens the list.
  */
-const filling = (lakes: number, phone: boolean, size: [number, number]): Story => ({
-  render: () => <Frame lakes={lakes} phone={phone} open="r3" />,
+const filling = (lakes: number, phone: boolean, size: [number, number], open = 'r3'): Story => ({
+  render: () => <Frame lakes={lakes} phone={phone} open={open} />,
   play: async () => {
     await phoneScreen(...size);
     const another = document.querySelector<HTMLElement>('[data-attr="sheet-another-report"]');
@@ -479,6 +550,14 @@ export const AlmostFullAtADesk = filling(POST_MAX_REPORTS - 2, false, [1440, 900
 export const AlmostFullOnALaptop = filling(POST_MAX_REPORTS - 1, false, [1280, 800]);
 export const AlmostFullOnASmallLaptop = filling(POST_MAX_REPORTS - 1, false, [1024, 768]);
 export const AlmostFullOnATablet = filling(POST_MAX_REPORTS - 1, false, [768, 1024]);
+/** The longest name there, on the narrowest row two panes have. */
+export const AlmostFullOnATabletOnALongName = filling(
+  POST_MAX_REPORTS - 1,
+  false,
+  [768, 1024],
+  'r1',
+);
+export const FullPostOnASmallLaptop = filling(POST_MAX_REPORTS, false, [1024, 768], 'r19');
 export const AlmostFullOnAPhone = filling(POST_MAX_REPORTS - 1, true, [390, 844]);
 export const FullPostAtADesk = filling(POST_MAX_REPORTS, false, [1440, 900]);
 export const FullPostOnATablet = filling(POST_MAX_REPORTS, false, [768, 1024]);

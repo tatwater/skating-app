@@ -22,6 +22,7 @@ import {
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
   seasonOf,
+  shownAudience,
   thicknessReadingLine,
   thicknessTestedLine,
   thinIceContextLine,
@@ -189,6 +190,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const hazards = reportHazardsView(filed, around, markedBy, { lakeName: bodyName, units });
   // This report's own only: a Post over several lakes warns on the one that was thin.
   const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
+  const audience = shownAudience(report);
   const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
   const contextLine = thinIceContextLine(thinIceContextOf(report), {
     gearSaid: report.accident !== undefined,
@@ -275,16 +277,16 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           then the vantage when it was not the ice (D191), and what the author saw rather than
           skated, each where it was (D210). */}
       {accident ||
-      report.suitability ||
+      audience ||
       report.skateQuality ||
       (report.observedFrom && report.observedFrom !== 'on_ice') ||
       sightingLines.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
           {/* Someone went through (D503): ahead of all of it. */}
           {accident ? <AccidentMark /> : null}
-          {report.suitability ? (
-            <Badge tone={report.suitability === 'dont_go' ? 'danger' : 'solid'}>
-              {SUITABILITY_LABELS[report.suitability]}
+          {audience ? (
+            <Badge tone={audience === 'dont_go' ? 'danger' : 'solid'}>
+              {SUITABILITY_LABELS[audience]}
             </Badge>
           ) : null}
           {report.skateQuality ? (

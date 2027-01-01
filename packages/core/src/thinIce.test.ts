@@ -172,12 +172,12 @@ describe('thinIceOf', () => {
 });
 
 describe('who it is for', () => {
-  it('is held to Experienced only under 2″, stated or not, and Don’t go always stands', () => {
+  it('is held to Experienced only under 2″, stated or not, for one who was out there, and Don’t go always stands', () => {
     const thin = { readings: [inches(1.5)] };
     expect(audienceChoices(thin)).toEqual(['dont_go', 'experienced_only']);
     expect(audienceFor('beginner_friendly', thin)).toBe('experienced_only');
     expect(audienceFor('not_for_beginners', thin)).toBe('experienced_only');
-    expect(audienceFor(undefined, thin)).toBe('experienced_only');
+    expect(audienceFor(undefined, thin, { observedFrom: 'on_ice' })).toBe('experienced_only');
     expect(audienceFor('dont_go', thin)).toBe('dont_go');
   });
 
@@ -202,7 +202,8 @@ describe('who it is for', () => {
 
 describe('why who it’s for is held', () => {
   const HELD = 'so we’ve set this to Experienced only. You can make it Don’t go.';
-  const why = (...readings: ThicknessReadingInput[]) => thinAudienceReason({ readings }, undefined);
+  const why = (...readings: ThicknessReadingInput[]) =>
+    thinAudienceReason({ readings }, undefined, 'us', { observedFrom: 'on_ice' });
 
   it('says what is true of what was typed: a number, a range, a floor, a poke test', () => {
     expect(why(inches(1.5))).toBe(`The thinnest you found was under 2″, ${HELD}`);
@@ -466,8 +467,12 @@ describe('thicknessTestedLine', () => {
     );
   });
   it('falls back to the scope, then to the count', () => {
-    expect(thicknessTestedLine({ readings: [{}], scope: 'at_spot' })).toBe(
-      '1 reading, at one spot',
+    expect(thicknessTestedLine({ readings: [{}], scope: 'at_spot' })).toBe('One record');
+    expect(thicknessTestedLine({ readings: [{ method: 'measured' }], scope: 'at_spot' })).toBe(
+      'Measured once',
+    );
+    expect(thicknessTestedLine({ readings: [{}, {}], scope: 'at_spot' })).toBe(
+      '2 readings, all in one place',
     );
     expect(thicknessTestedLine({ readings: [{}, {}], scope: 'everywhere_tested' })).toBe(
       '2 readings, everywhere they tested',
@@ -593,13 +598,13 @@ describe('thicknessReadingLine', () => {
     ).toMatch(/^Didn’t hold, .*Mill Bay$/);
   });
 
-  it('says a tapped point was one spot, not a part of the lake', () => {
+  it('says a tapped point was one record, not a part of the lake', () => {
     expect(
       thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
-    ).toBe('Didn’t hold, at one spot');
+    ).toBe('Didn’t hold, one record');
     expect(
       thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(5), where: { point } }),
-    ).toBe('5″ (measured), at one spot');
+    ).toBe('5″ (measured once)');
     // In a bay this page has no name for, a point is still a point.
     expect(
       thicknessReadingLine({
@@ -607,7 +612,7 @@ describe('thicknessReadingLine', () => {
         supportable: true,
         where: { subAreaId: 'x', point },
       }),
-    ).toBe('Held, at one spot');
+    ).toBe('Held, one record');
     // A point with a name is said by it.
     expect(
       thicknessReadingLine({
@@ -742,7 +747,7 @@ describe('for somebody who reads in centimeters', () => {
 
   it('says why the audience is held, true of a typed 5 as well', () => {
     const why = (...readings: ThicknessReadingInput[]) =>
-      thinAudienceReason({ readings }, undefined, 'metric');
+      thinAudienceReason({ readings }, undefined, 'metric', { observedFrom: 'on_ice' });
     expect(why(cm(5))).toMatch(/^The thinnest you found was 5 cm or less, so we’ve set/);
     expect(why({ method: 'told', valueCm: 5 })).toMatch(/^The thinnest you were told of was 5 cm/);
     expect(why(range(1))).toMatch(/^At least 3 cm could still be 5 cm or less, so/);

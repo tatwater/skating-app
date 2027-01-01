@@ -996,6 +996,15 @@ describe('collect — what a bundle carries', () => {
     expect(after).not.toContain('0.4321');
   });
 
+  test('carries the ways to sign in we keep a note of', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    const signInMethods = { google: true, apple: false, passkeys: 2, phone: false };
+    await t.run((ctx) => ctx.db.patch(user.id, { signInMethods }));
+    const data = await t.query(internal.dataExport.collect, { userId: user.id });
+    expect(data.profile).toMatchObject({ signInMethods });
+  });
+
   test('omits the Clerk subject', async () => {
     const t = harness();
     const user = await seedUser(t, 'exporter');

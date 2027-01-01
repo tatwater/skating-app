@@ -38,6 +38,7 @@ import {
   seasonOf,
   seasonStartMs,
   seasonsBetween,
+  seenOffIce,
   selectRecommended,
   sightingKey,
   type TrustClass,
@@ -559,7 +560,7 @@ export const recommended = query({
       // Cheap mandatory gates first (each also re-checked by `isRecommendable`): never break blocks (D3),
       // then the exact quality / ice / photo bar — so we only pay for trust + corroboration on survivors.
       if (blocked.has(r.authorId)) continue;
-      if (r.skateQuality !== 'great') continue;
+      if (r.skateQuality !== 'great' || seenOffIce(r.observedFrom)) continue;
       if (!iceTypeKeys(r.iceTypes).includes('black_ice')) continue;
       if (r.photoIds.length < RECOMMENDED_MIN_PHOTOS) continue;
       // The strip *recommends* a lake, so the lake has to be one we push (A07b). Cached per body
@@ -586,6 +587,7 @@ export const recommended = query({
         waterBodyId: r.waterBodyId,
         skateEndTime: r.skateEndTime,
         ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
+        observedFrom: r.observedFrom,
         // The located chips, so the bar can ask whether black ice was claimed of the lake (§12.2).
         iceTypes: r.iceTypes,
         // The bar leaves out a report under 2″ (D502).

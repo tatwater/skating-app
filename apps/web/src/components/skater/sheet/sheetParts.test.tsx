@@ -469,7 +469,13 @@ describe('LakeNameSearch — the keyboard path', () => {
     await user.type(box, 'masc');
     await screen.findByRole('button', { name: /Mascoma North/ });
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowDown}{Enter}');
-    expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
+    expect(onPick).toHaveBeenCalledWith({
+      waterBodyId: 'b1',
+      name: 'Mascoma Lake',
+      bayId: 's1',
+    });
+    await user.click(screen.getByRole('button', { name: /^Mascoma Lake/ }));
+    expect(onPick).toHaveBeenLastCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
   });
 
   describe('what a row says', () => {
@@ -1244,12 +1250,15 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     wentIn = false,
     lake = 'b1',
     photoEnd,
+    startsOn,
     editing = false,
   }: {
     sunset?: number;
     wentIn?: boolean;
     lake?: string | null;
     photoEnd?: number | null;
+    /** The day the lake before it was seen. */
+    startsOn?: number;
     editing?: boolean;
   }) {
     const [report, setReport] = useState<SheetReport>(() => ({
@@ -1259,7 +1268,9 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
         ...emptySheet(Date.now(), lake ?? undefined),
         collapsed: { ...emptySheet(0).collapsed },
         ...(wentIn ? { scalars: { ...emptySheet(0, 'b1').scalars, accident: { who: [] } } } : {}),
+        ...(startsOn !== undefined ? { endDayMs: startsOn } : {}),
       },
+      ...(startsOn !== undefined ? { startedWith: { endDayMs: startsOn } } : {}),
       photos: [],
       keptPhotoIds: [],
       bundleCandidateIds: [],
@@ -1322,6 +1333,15 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     coarsePointer();
     render(<Panel lake={null} />);
     expect(ends()).toEqual([]);
+  });
+
+  it('under a finger, a photo’s day wins over the last lake’s, and the sheet’s own guess doesn’t', () => {
+    coarsePointer();
+    const yesterday = NOW - 27 * 3_600_000;
+    const { rerender } = render(<Panel startsOn={NOW - 3 * 24 * 3_600_000} />);
+    expect(ends()).toEqual([]);
+    rerender(<Panel startsOn={NOW - 3 * 24 * 3_600_000} photoEnd={yesterday} />);
+    expect(ends()).toEqual([yesterday]);
   });
 
   it('under a finger, a photo’s own time wins over the guess, and never over the author', () => {
@@ -1571,7 +1591,10 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     const yesterday = days.filter((d) => !(d as HTMLButtonElement).disabled).at(-2) as HTMLElement;
     fireEvent.click(yesterday);
     expect(ends()).toEqual([]);
-    expect(sectionSummary((latest as SheetReport).sheet, 'endTime', NH)).toBe('');
+    // Folded, the question says the day and no time.
+    expect(sectionSummary((latest as SheetReport).sheet, 'endTime', NH)).toMatch(
+      /^\w{3}, \w{3} \d{1,2}$/,
+    );
     // That day is up, with its half hours to choose from.
     expect(screen.queryByRole('button', { name: /^Today/ })).toBeNull();
     const chips = screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ });
@@ -1580,6 +1603,17 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(chosen?.precision).toBe('half_hour');
     expect(NOW - (chosen?.ms ?? 0)).toBeGreaterThan(12 * 3_600_000);
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+  });
+
+  it('under a finger, guesses the time on the day the report was started with, and no other', () => {
+    coarsePointer();
+    render(<Panel />);
+    const guess = ends();
+    expect(guess).toHaveLength(1);
+    act(() => panelDispatch?.({ type: 'pickEndDay', ms: NOW - 86_400_000 }));
+    expect(ends()).toEqual([]);
+    act(() => panelDispatch?.({ type: 'pickEndDay', ms: NOW }));
+    expect(ends()).toEqual(guess);
   });
 
   it('an end set off the chips is said under them, and Reset has the guess back', () => {

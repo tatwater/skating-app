@@ -1424,12 +1424,16 @@ describe('what a report found at its lot (D197)', () => {
     const { t, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot();
     const read = () => reader.as.query(api.accessAlerts.forReport, { reportId });
     await t.run((ctx) => ctx.db.patch(reportId, { parkingAreaId }));
-    expect(await read()).toEqual({ places: [], notes: [], parkedAt: { name: 'Church lot' } });
+    expect(await read()).toEqual({
+      places: [],
+      notes: [],
+      parkedAt: { id: parkingAreaId, name: 'Church lot' },
+    });
     // Beside what they found at the launch, and not twice once the lot has something of its own.
     await file('plank_needed', putInId);
     expect(await read()).toMatchObject({
       places: [{ reasons: ['plank_needed'] }],
-      parkedAt: { name: 'Church lot' },
+      parkedAt: { id: parkingAreaId, name: 'Church lot' },
     });
     const icy = await file('icy_lot');
     expect((await read())?.places).toHaveLength(2);
@@ -1439,7 +1443,7 @@ describe('what a report found at its lot (D197)', () => {
       await ctx.db.patch(icy, { status: 'retracted' });
       await ctx.db.patch(parkingAreaId, { name: ' ' });
     });
-    expect((await read())?.parkedAt).toEqual({ name: null });
+    expect((await read())?.parkedAt).toEqual({ id: parkingAreaId, name: null });
   });
 
   test('names the launch they got on at, whatever else they said of it', async () => {
@@ -1494,7 +1498,7 @@ describe('what a report found at its lot (D197)', () => {
     const as = (who: typeof reader) => who.as.query(api.accessAlerts.forReport, { reportId });
     await t.run((ctx) => ctx.db.patch(reportId, { parkingAreaId }));
     expect(await as(reader)).toBeNull();
-    expect((await as(author))?.parkedAt).toEqual({ name: 'Church lot' });
+    expect((await as(author))?.parkedAt).toEqual({ id: parkingAreaId, name: 'Church lot' });
     await t.run((ctx) => ctx.db.patch(parkingAreaId, { status: 'hidden' }));
     expect(await as(author)).toBeNull();
     await t.run((ctx) => ctx.db.delete(parkingAreaId));

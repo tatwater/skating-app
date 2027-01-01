@@ -287,7 +287,7 @@ describe('a report on thin ice', () => {
       thinIceContext: {},
     });
     expect(facts).toEqual([
-      { label: 'Thickness', value: '2 pokes (poke test)', sub: '1 reading, at one spot' },
+      { label: 'Thickness', value: '2 pokes (poke test)', sub: 'One record' },
     ]);
   });
 

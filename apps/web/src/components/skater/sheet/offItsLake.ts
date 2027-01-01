@@ -8,11 +8,15 @@ import {
   type ReportSheetState,
   type SheetFieldKey,
   type SheetReport,
+  seenMoment,
+  seenOffIce,
   selectedChips,
   selectedValues,
+  sheetAudience,
   thicknessAnswerTyped,
   unplacedByTheApp,
   type Where,
+  withoutStart,
 } from '@skating/core';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { authoredEndMs } from './endGuess';
@@ -45,6 +49,7 @@ export function unplaced(photos: readonly DraftPhoto[]): DraftPhoto[] {
 export function withoutLake(report: SheetReport, idempotencyKey: string): SheetReport {
   const {
     bodyName: _name,
+    bayId: _bay,
     coord: _coord,
     savedHazardRefs: _refs,
     savedWithoutUnticks: _unticks,
@@ -147,21 +152,23 @@ const only = (each: readonly (readonly [words: string, there: boolean])[]): stri
  * they gave: a question nobody answered isn't named, nor one still standing on its default.
  */
 export function answersGiven(report: SheetReport): string[] {
-  const { sheet } = report;
+  // Nor what it was started with, from the lake before.
+  const { sheet } = withoutStart(report);
   const { scalars } = sheet;
   const readings = selectedValues(sheet, 'thickness');
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
+  // How it was seen is still what the rest of it is told by.
+  const [from] = selectedValues(report.sheet, 'observedFrom');
   return only([
-    ['how it was', has('quality', 'suitability')],
-    ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
     [
-      selectedValues(sheet, 'observedFrom')[0] === 'on_ice'
-        ? 'what you saw but didn’t skate'
-        : 'what you saw',
-      has('sightings'),
+      'how it was',
+      has('quality') || (has('suitability') && sheetAudience(report.sheet) !== undefined),
     ],
+    ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
+    [from === 'on_ice' ? 'what you saw but didn’t skate' : 'what you saw', has('sightings')],
     [
-      'when you were out',
+      // Somebody who looked from shore wasn't out (`seenMoment`).
+      seenOffIce(from) ? `when ${seenMoment(from)}` : 'when you were out',
       authoredEndMs(report) !== undefined ||
         scalars.skateStartTime !== undefined ||
         sheet.endDayMs !== undefined,

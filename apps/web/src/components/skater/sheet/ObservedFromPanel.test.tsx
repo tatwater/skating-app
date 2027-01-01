@@ -151,6 +151,28 @@ describe('How did you see it?', () => {
   });
 });
 
+it('says what it took off Who is it for?, where it was answered, and takes the words back with it', () => {
+  const get = renderPanel([
+    {
+      type: 'select',
+      field: 'suitability',
+      key: 'not_for_beginners',
+      value: 'not_for_beginners',
+    },
+  ]);
+  const words =
+    'Who is it for? no longer says Not for beginners, since you weren’t out on the ice.';
+  expect(screen.queryByText(words)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(screen.getByText(words)).toBeVisible();
+  const looked = post(get());
+  expect(looked.ok && looked.normalized).not.toHaveProperty('suitability');
+  fireEvent.click(screen.getByRole('button', { name: 'On the ice' }));
+  expect(screen.queryByText(words)).toBeNull();
+  const skated = post(get());
+  expect(skated.ok && skated.normalized.suitability).toBe('not_for_beginners');
+});
+
 it('how it was seen taken back leaves what was seen in view, and says what’s wanted', () => {
   const get = renderPanel([
     { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },

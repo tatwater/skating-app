@@ -12,11 +12,17 @@ export interface AccessFound {
 
 /**
  * The lot they parked at, when they said nothing of how it was. Just that they parked there: a lot
- * with nothing said of it isn't one with nothing wrong (D3).
+ * with nothing said of it isn't one with nothing wrong (D3). One with no name is told by
+ * where it is (`lotSpot`), as it was when they picked it.
  */
-export function parkedLine(view: Pick<ReportAccess, 'parkedAt'>): string | null {
+export function parkedLine(
+  view: Pick<ReportAccess, 'parkedAt'>,
+  spot: string | null = null,
+): string | null {
   if (view.parkedAt === undefined) return null;
-  return `Parked at ${view.parkedAt.name ?? 'one of the lake’s lots'}`;
+  const { name } = view.parkedAt;
+  if (name === null && spot !== null) return `Parked at the lot ${spot}`;
+  return `Parked at ${name ?? 'one of the lake’s lots'}`;
 }
 
 /** The launch they got on at, by its name. */

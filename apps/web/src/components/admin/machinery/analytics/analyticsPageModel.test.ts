@@ -76,8 +76,15 @@ const states = ANALYTICS_CRONS.map((cron) => ({
 })) as unknown as Parameters<typeof headTilesOf>[0]['crons'];
 
 describe('the page’s counts, from core’s tables', () => {
-  test('43 metrics: 35 rolled up, 2 swept weekly, 5 counted as they happen, 1 catalog', () => {
-    expect(METRIC_KINDS).toEqual({ total: 43, rolled: 35, swept: 2, counted: 5, catalog: 1 });
+  test('44 metrics: 35 rolled up, 2 swept weekly, 1 read daily, 5 counted as they happen, 1 catalog', () => {
+    expect(METRIC_KINDS).toEqual({
+      total: 44,
+      rolled: 35,
+      swept: 2,
+      daily: 1,
+      counted: 5,
+      catalog: 1,
+    });
     // The head's rolled-up count is the rollup's own, the one its Rolled up tile names.
     expect(METRIC_KINDS.rolled).toBe(ROLLUP_METRICS);
     expect(METRIC_KINDS.total).toBe(METRIC_KEYS.length);
@@ -124,7 +131,7 @@ describe('What we track’s row', () => {
   test('before catalog is in (or after it failed): the count alone, never a zero or Never', () => {
     expect(trackingRowOf(undefined, NOW)).toEqual({
       tone: 'unknown',
-      sub: [{ text: '43 metrics', tone: null }],
+      sub: [{ text: '44 metrics', tone: null }],
       when: A.UNKNOWN,
     });
   });
@@ -132,7 +139,7 @@ describe('What we track’s row', () => {
   test('all fresh: quiet, the newest write’s age', () => {
     const row = trackingRowOf(QUIET_CATALOG, NOW);
     expect(row.tone).toBe('ok');
-    expect(row.sub).toEqual([{ text: '43 metrics', tone: null }]);
+    expect(row.sub).toEqual([{ text: '44 metrics', tone: null }]);
     expect(row.when).toBe('2 min');
     expect(newestWriteOf(QUIET_CATALOG)).toBe(ROLLUP_TICK + 2_000);
   });
@@ -140,7 +147,7 @@ describe('What we track’s row', () => {
   test('stale and partial counted, amber', () => {
     const row = trackingRowOf(CAPPED_CATALOG, NOW);
     expect(row.tone).toBe('amber');
-    expect(row.sub.map((p) => p.text)).toEqual(['43 metrics', '2 stale', '2 partial']);
+    expect(row.sub.map((p) => p.text)).toEqual(['44 metrics', '2 stale', '2 partial']);
     expect(row.sub.slice(1).every((p) => p.tone === 'warn')).toBe(true);
   });
 
@@ -173,9 +180,9 @@ describe('the head’s tiles', () => {
     expect(tiles.map((t) => [t.key, t.value, t.unit ?? null, t.sub])).toEqual([
       [
         'metrics',
-        '43',
+        '44',
         null,
-        '35 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog',
+        '35 rolled up · 2 swept weekly · 1 read daily · 5 counted as they happen · 1 catalog',
       ],
       ['rolled', '14:10', null, 'Today and yesterday, UTC · 35 metrics'],
       ['coverage', 'Saturday 01:00', null, 'Next run · 24,953 listed bodies · 5 states'],
@@ -207,7 +214,7 @@ describe('the head’s tiles', () => {
     }));
     const tiles = headTilesOf({ catalog: blank, crons: never, now: NOW, timeZone: ZONE });
     expect(tiles.map((t) => [t.key, t.value, t.tone ?? null])).toEqual([
-      ['metrics', '43', null],
+      ['metrics', '44', null],
       ['rolled', A.NOT_YET, 'dim'],
       ['coverage', A.UNKNOWN, 'dim'],
       ['edh', A.NOT_MEASURED, 'dim'],

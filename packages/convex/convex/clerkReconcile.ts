@@ -70,6 +70,7 @@ import {
   type MutationCtx,
 } from './_generated/server';
 import { type ClerkAnswer, clerkRequest, type LockWish, lockWish, retryOrPage } from './clerkAdmin';
+import { nextClerkPage } from './lib/clerkUserPages';
 import { runChanged } from './lib/cronDayCounts';
 import { CLERK_UNFINISHED_KEY } from './lib/cronJobState';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
@@ -190,7 +191,8 @@ type UsersAnswer =
  * makes likely: the page's last user may be the very one it just unlocked, and a user may be deleted
  * during a retry's back-off. Paging by creation time is defined whatever happened to any one user:
  * each page asks for what was created at or before the last one's millisecond, and skips the ids
- * already read at that millisecond (`seen`), so ties across a page boundary are read once each.
+ * already read at that millisecond (`seen`), so ties across a page boundary are read once each
+ * (`lib/clerkUserPages`).
  */
 async function readUsers(key: string, query: string): Promise<UsersAnswer> {
   const answer = await clerkRequest(key, `/users?${query}`, 'GET');
@@ -550,36 +552,19 @@ export async function runHandler(
           else if (wish === false) toUnlock.push(id);
         });
         await nominate(toUnlock, false);
-        // The last page is the one Clerk answered short — counted by what it listed, read or not;
-        // then the Convex side.
-        if (answer.listed < CLERK_PAGE) {
+        // The last page is the one Clerk answered short; then the Convex side.
+        const next = nextClerkPage({ before, seen }, answer, CLERK_PAGE);
+        if (next.kind === 'stuck') {
+          return await fail({ ok: false, failure: next.failure, retryable: false });
+        }
+        if (next.kind === 'last') {
           side = 'convex';
           cursor = null;
           before = undefined;
           seen = [];
           continue;
         }
-        const edge = answer.users.at(-1)?.createdAt ?? null;
-        if (edge === null) {
-          return await fail({
-            ok: false,
-            failure: 'a full page whose last user has no creation time',
-            retryable: false,
-          });
-        }
-        // The next page: created at or before this page's last millisecond, skipping who was read
-        // there. A full page that adds no one is more than a page of users created in one
-        // millisecond — the list can't be walked past it.
-        if (answer.users.every((u) => already.has(u.id))) {
-          return await fail({
-            ok: false,
-            failure: `more than ${CLERK_PAGE} locked users share one creation time`,
-            retryable: false,
-          });
-        }
-        const atEdge = answer.users.filter((u) => u.createdAt === edge).map((u) => u.id);
-        seen = before === edge + 1 ? [...new Set([...seen, ...atEdge])] : atEdge;
-        before = edge + 1;
+        ({ before, seen } = next.place);
       }
     }
     // Reported before the next step is scheduled, so it carries what this one counted.

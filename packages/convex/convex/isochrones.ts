@@ -69,6 +69,7 @@ import {
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from './_generated/server';
 import { ORS_PROVIDER, recordApiCall } from './lib/apiMeter';
 import { isochronesSpent } from './lib/limits';
@@ -485,15 +486,13 @@ function lacksZones(profile: Doc<'profiles'>, now: number): boolean {
 }
 
 /**
- * **The daily retry of zones that couldn't be worked out** (`recurringJobs.retryParkedDaily`): the
- * longest waiting first, by their last real try, whether parked or left with no quick retry coming (a
- * quota spent, or one lost, `lostAfterMs`). One queue and not two, so no kind of failure can keep
- * another waiting. It asks a service, which a mutation can't, so each one's recompute is scheduled,
- * `dailyRetryGapMs` apart; that takes the row away, or puts it at the back. Nothing is written here:
- * one the day has no room for has to keep its place. Returns how many it asked for.
+ * **The zones the daily retry takes**, last tried before `cutoff`: the longest waiting first, by their
+ * last real try, whether parked or left with no quick retry coming (a quota spent, or one lost,
+ * `lostAfterMs`). One queue and not two, so no kind of failure can keep another waiting. *Run now*
+ * counts these too, so it never says there's nothing to retry while a run would find some.
  */
-export async function askAgainDaily(ctx: MutationCtx, cutoff: number): Promise<number> {
-  const rows = await ctx.db
+export const dueForDailyRetry = (ctx: QueryCtx, cutoff: number) =>
+  ctx.db
     .query('jobFailures')
     .withIndex('by_job_last_failed', (q) =>
       q.eq('job', 'driveTimeZones').lt('lastFailedAt', cutoff),
@@ -504,8 +503,16 @@ export async function askAgainDaily(ctx: MutationCtx, cutoff: number): Promise<n
         q.neq(q.field('parkedAt'), undefined),
         q.lt(q.field('lastFailedAt'), cutoff - ISOCHRONES.lostAfterMs),
       ),
-    )
-    .take(ISOCHRONES.dailyRetries);
+    );
+
+/**
+ * **The daily retry of zones that couldn't be worked out** (`recurringJobs.retryParkedDaily`), those
+ * {@link dueForDailyRetry}. It asks a service, which a mutation can't, so each one's recompute is scheduled,
+ * `dailyRetryGapMs` apart; that takes the row away, or puts it at the back. Nothing is written here:
+ * one the day has no room for has to keep its place. Returns how many it asked for.
+ */
+export async function askAgainDaily(ctx: MutationCtx, cutoff: number): Promise<number> {
+  const rows = await dueForDailyRetry(ctx, cutoff).take(ISOCHRONES.dailyRetries);
   for (const [i, row] of rows.entries()) {
     await ctx.scheduler.runAfter(i * ISOCHRONES.dailyRetryGapMs, internal.isochrones.recompute, {
       userId: row.key as Id<'profiles'>,

@@ -1,4 +1,11 @@
-import { haversineMeters, keepOrder, type LatLng, whichOfAlike } from '@skating/core';
+import {
+  haversineMeters,
+  keepOrder,
+  type LatLng,
+  type NearPlace,
+  nearestFirst,
+  whichOfAlike,
+} from '@skating/core';
 import { type LakePlaces, type NamedPin, pinSaid, pinSpot } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
@@ -45,16 +52,6 @@ export function pinNames(
   return names;
 }
 
-/** Nearest to there first; as the lake lists them when there's nowhere to go by. */
-export function pinsFrom<T extends { coord: LatLng }>(
-  pins: readonly T[],
-  near: LatLng | undefined,
-): T[] {
-  if (near === undefined) return [...pins];
-  const away = new Map(pins.map((p) => [p, haversineMeters(near, p.coord)]));
-  return [...pins].sort((a, b) => (away.get(a) ?? 0) - (away.get(b) ?? 0));
-}
-
 /**
  * The order to name them in, and how many: what's on the screen already where it is, then the rest, nearest
  * first. The likeliest few by somewhere they've said since are named as well, after what was there: a lot
@@ -62,10 +59,10 @@ export function pinsFrom<T extends { coord: LatLng }>(
  */
 export function settlePins<T extends { id: string; coord: LatLng }>(
   pins: readonly T[],
-  near: LatLng | undefined,
+  near: NearPlace | undefined,
   shown: readonly string[],
 ): { ordered: T[]; count: number } {
-  const nearest = pinsFrom(pins, near);
+  const nearest = nearestFirst(pins, near, (p) => p.coord);
   const byId = new Map(nearest.map((p) => [p.id, p]));
   const still = shown.filter((id) => byId.has(id));
   const likely = nearest.slice(0, PIN_HANDFUL).map((p) => p.id);

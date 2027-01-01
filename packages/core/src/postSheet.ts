@@ -33,6 +33,7 @@ import {
 import { endNotYet } from './endTimeChips';
 import { type LatLng, polygonBBox } from './geometry';
 import { hazardIdOfRef, hazardRefFor, optOutsFromSavedRefs } from './hazardBundle';
+import { type StartedWith, sheetStartedWith, startedWith } from './nextReport';
 import type { PassedTrackPoint } from './passedHazards';
 import { type AssignCandidate, assignPhoto, onWater } from './photoAssignment';
 import { placementInstant } from './photoTime';
@@ -79,6 +80,11 @@ export interface SheetReport {
   idempotencyKey: string;
   sheet: ReportSheetState;
   bodyName?: string;
+  /**
+   * The bay they found the lake by, in the search. The report is the lake's and says nothing of the bay: it's
+   * where their map opens, and what its lists begin with. So it's never sent.
+   */
+  bayId?: string;
   /** Device GPS at capture, for a lake the cache could not name — the flush resolves it (D30). */
   coord?: LatLng;
   /** Photos picked on this device, not yet uploaded — the draft's own files once saved. */
@@ -118,6 +124,8 @@ export interface SheetReport {
    * leaving one says it stays, where it says the rest goes.
    */
   hazardsChanged?: true;
+  /** What it was begun with, from the Report before it (`startedWith`). Not something said on this one. */
+  startedWith?: StartedWith;
 }
 
 /** What a file's track answered on the Report, so taking it off takes only that. */
@@ -214,6 +222,8 @@ export interface OpenReportArgs {
   showPutIn?: boolean;
   /** GPS-known end/start (a track door), stamped `gps` (D192). */
   gpsWindow?: { endMs: number; startMs?: number };
+  /** What it starts with, from the Report before it. */
+  startsWith?: StartedWith;
 }
 
 /** One fresh Report sheet for a door. */
@@ -221,6 +231,7 @@ export function openReport(args: OpenReportArgs, openedAtMs: number, mint: Mint)
   let sheet = emptySheet(openedAtMs, args.waterBodyId, {
     ...(args.showPutIn !== undefined ? { showPutIn: args.showPutIn } : {}),
   });
+  if (args.startsWith !== undefined) sheet = sheetStartedWith(sheet, args.startsWith);
   if (args.gpsWindow !== undefined) {
     sheet = {
       ...sheet,
@@ -253,6 +264,7 @@ export function openReport(args: OpenReportArgs, openedAtMs: number, mint: Mint)
     ...(args.activityId !== undefined ? { activityId: args.activityId } : {}),
     bundleCandidateIds: [],
     unbundledHazardIds: [],
+    ...(args.startsWith !== undefined ? { startedWith: args.startsWith } : {}),
   };
 }
 
@@ -315,6 +327,7 @@ export function postSheetFromDraft(draft: PostDraft, openedAtMs: number): PostSh
         : {}),
       ...(r.sentPins !== undefined ? { sentPins: r.sentPins } : {}),
       ...(r.sentPinIds !== undefined ? { sentPinIds: r.sentPinIds } : {}),
+      ...(r.startedWith !== undefined ? { startedWith: r.startedWith } : {}),
     });
   }
   if (reports.length === 0) return null;
@@ -487,15 +500,24 @@ export function updateReport(
   return opts.quiet ? { ...post, reports } : { ...post, reports, dirty: true };
 }
 
-/** *Add another lake* (§4.3): a fresh Report sheet after the last, on another body. */
+/**
+ * *Add another lake* (§4.3): a fresh Report sheet after the last, on another body, started with how that one
+ * was seen and, given a zone to tell it in, its day (`startedWith`).
+ */
 export function addLake(
   post: PostSheet,
   body: { waterBodyId: string; bodyName: string },
   openedAtMs: number,
   mint: Mint,
+  timeZone?: string,
 ): PostSheet {
   const report = openReport(
-    { waterBodyId: body.waterBodyId, bodyName: body.bodyName, showPutIn: lastShowPutIn(post) },
+    {
+      waterBodyId: body.waterBodyId,
+      bodyName: body.bodyName,
+      showPutIn: lastShowPutIn(post),
+      startsWith: startedWith(post.reports.at(-1)?.sheet, timeZone),
+    },
     openedAtMs,
     mint,
   );
@@ -508,6 +530,7 @@ export function addEarlierVisit(
   afterId: string,
   openedAtMs: number,
   mint: Mint,
+  timeZone?: string,
 ): PostSheet {
   const source = post.reports.find((r) => r.id === afterId);
   if (!source) return post;
@@ -516,6 +539,7 @@ export function addEarlierVisit(
       ...(source.sheet.waterBodyId !== undefined ? { waterBodyId: source.sheet.waterBodyId } : {}),
       ...(source.bodyName !== undefined ? { bodyName: source.bodyName } : {}),
       showPutIn: lastShowPutIn(post),
+      startsWith: startedWith(source.sheet, timeZone),
     },
     openedAtMs,
     mint,
@@ -614,6 +638,7 @@ export function toPostDraft(
     const sentPinIds = sent?.sentPinIds ?? r.sentPinIds;
     return {
       ...report,
+      ...(r.startedWith !== undefined ? { startedWith: r.startedWith } : {}),
       ...(sentPins !== undefined ? { sentPins } : {}),
       ...(sentPinIds !== undefined ? { sentPinIds } : {}),
     };

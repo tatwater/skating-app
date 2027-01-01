@@ -7,7 +7,7 @@ import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentInput } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { LONG_LAKE, landmarkNamed } from './longLakeStoryData';
-import { PlacingFrameView } from './PlacingFrame';
+import { PlacingFrame, PlacingFrameView } from './PlacingFrame';
 import { closeTopSheetLayer } from './sheetLayers';
 import type { SheetBody } from './useSheetBody';
 
@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   coarse: true,
   pick: null as null | ((c: { lat: number; lng: number }) => void),
   input: null as unknown,
+  body: null as unknown,
   maps: 0,
 }));
 vi.mock('@/lib/useCoarsePointer', () => ({ useCoarsePointer: () => h.coarse }));
@@ -54,6 +55,8 @@ vi.mock('./InstrumentMap', async () => {
   };
 });
 vi.mock('./InstrumentOverlay', () => ({ InstrumentOverlay: () => null }));
+vi.mock('./useSheetBody', () => ({ useSheetBody: () => h.body }));
+vi.mock('./useMovedSightings', () => ({ useMovedSightings: () => undefined }));
 
 const LAUNCH: LatLng = { lat: 43.6, lng: -72.15 };
 const LOT: LatLng = { lat: 43.7, lng: -72.15 };
@@ -134,6 +137,27 @@ it('opens on the bay whose page is behind it, and on the lake otherwise', () => 
   act(() => behind('wb2', 'bay1'));
   expect(framed()).toBeUndefined();
   view.unmount();
+});
+
+it('opens on the bay the lake was found by, whatever page is behind it', () => {
+  const bbox = { minLat: 43.6, maxLat: 43.62, minLng: -72.2, maxLng: -72.18 };
+  h.body = { ...body, bays: [{ id: 'bay1', name: 'Long Bay', bbox }] };
+  behind('wb1');
+  const opened = (bayId?: string) => {
+    const { unmount } = render(
+      <PlacingFrame
+        mode={photoMode().mode}
+        report={{ ...report, ...(bayId === undefined ? {} : { bayId }) }}
+        container={null}
+        onClose={vi.fn()}
+      />,
+    );
+    const { frame } = h.input as InstrumentInput;
+    unmount();
+    return frame;
+  };
+  expect(opened('bay1')).toEqual(bbox);
+  expect(opened()).toBeUndefined();
 });
 
 it('opens on what was picked before, when that isn’t in the bay', () => {

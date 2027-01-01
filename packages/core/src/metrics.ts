@@ -465,6 +465,13 @@ export const METRICS = {
     kind: 'rollup',
     shape: 'scalar',
   },
+  sign_in_methods: {
+    label: 'Ways to sign in',
+    description:
+      'Of everyone with an account, how many have only their email, and how many have Google, Apple, a passkey or a phone number connected. Somebody with two is counted in both. It says what is connected, not what was used.',
+    kind: 'rollup',
+    shape: 'meta',
+  },
   season_reach: {
     label: 'Season reach',
     description:

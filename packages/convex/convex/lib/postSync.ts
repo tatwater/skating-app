@@ -69,20 +69,31 @@ export async function syncPostPhotos(
 }
 
 /**
+ * The most of a Post's words a search looks through. Twenty reports with every note at its limit type most
+ * of a million characters, which a row of its own copy of them can't hold and every read of the Post would
+ * carry. No real day comes near it.
+ */
+export const POST_SEARCH_TEXT_MAX_CHARS = 150_000;
+
+/**
  * What a search of Latest can find in one Post: its title and prose, and the words typed on its
  * **visible** members — the report's notes, each thickness reading's note and each ice, surface and
  * sighting chip's, the words any of those was placed by, an accident's two (all places `reportRedaction` clears, so a purge takes every
  * word this reads). A hidden member is out because a match on its words would hand back a Post whose card
  * doesn't show them, which says what the hidden Report said. Lake and bay names are out on purpose:
  * the top bar's search finds places, and a rename would have to re-stamp every Post on the lake.
+ *
+ * Past {@link POST_SEARCH_TEXT_MAX_CHARS} a note that doesn't fit is left out whole, the chips' and readings'
+ * before anybody's own telling of the day.
  */
 export function postSearchText(
   post: Pick<Doc<'posts'>, 'title' | 'body'>,
   members: readonly Doc<'reports'>[],
 ): string | undefined {
   const words: (string | undefined)[] = [post.title, post.body];
+  const small: (string | undefined)[] = [];
   const typed = (part: { note?: string; where?: { words?: string } }) =>
-    words.push(part.note, part.where?.words);
+    small.push(part.note, part.where?.words);
   for (const member of members) {
     if (member.moderationStatus !== 'visible') continue;
     words.push(member.notes);
@@ -93,7 +104,14 @@ export function postSearchText(
     // An accident's story, and never who helped (D503): nobody's name is a search result.
     words.push(member.accident?.whyNote, member.accident?.gotOutNote);
   }
-  const text = words.filter((word) => word !== undefined && word !== '').join('\n');
+  let room = POST_SEARCH_TEXT_MAX_CHARS;
+  const text = [...words, ...small]
+    .filter((word) => {
+      if (word === undefined || word === '' || word.length >= room) return false;
+      room -= word.length + 1;
+      return true;
+    })
+    .join('\n');
   return text === '' ? undefined : text;
 }
 
@@ -112,4 +130,28 @@ export async function refreshPostSearchText(ctx: MutationCtx, postId: Id<'posts'
   }
   const searchText = postSearchText(post, members);
   if (searchText !== post.searchText) await ctx.db.patch(postId, { searchText });
+}
+
+/**
+ * Both of a Post's fields that follow its members' verdicts, its sort key and its search words, from one
+ * read of them: for a move that took the whole Post ({@link refreshPostLatestSkateEnd} and
+ * {@link refreshPostSearchText} for one member's).
+ */
+export async function refreshMovedPost(ctx: MutationCtx, postId: Id<'posts'>): Promise<void> {
+  const post = await ctx.db.get(postId);
+  if (!post) return;
+  const members: Doc<'reports'>[] = [];
+  for (const id of post.reportIds) {
+    const member = await ctx.db.get(id);
+    if (member) members.push(member);
+  }
+  const shown = members.filter((member) => member.moderationStatus === 'visible');
+  // With none showing the sort key is left alone, as one member's move leaves it.
+  const latestSkateEndTime =
+    shown.length === 0
+      ? post.latestSkateEndTime
+      : Math.max(...shown.map((member) => member.skateEndTime));
+  const searchText = postSearchText(post, members);
+  if (latestSkateEndTime !== post.latestSkateEndTime || searchText !== post.searchText)
+    await ctx.db.patch(postId, { latestSkateEndTime, searchText });
 }
