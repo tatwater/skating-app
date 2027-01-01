@@ -26,7 +26,7 @@ GLI · SKATE.REPORT
 "
 `;
 
-exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"3707456e04b6b211fe8f866b2c009cc11d6213fb79476ec8c801fd16deca6f9f"`;
+exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"4bcf580dad859b34041f2357f0f9ba4858085ae58c55e7e6b7c1ff1f2b138105"`;
 
 exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > text 1`] = `
 "GLI · SHARED FROM GLI
@@ -71,7 +71,8 @@ Explore in Gli: https://skate.report/water/w-mascoma
 ICE TYPES:  Black ice
 SURFACE:    Wind-roughened after noon
 THICKNESS:  5″ (measured)
-4″ (measured)
+            4″ (measured)
+            2 measurements
 SNOW:       A dusting
 WEATHER:    18°F, overcast, wind 8 mph NW
 PUT-IN:     Mascoma Lake Boat Launch, Enfield, NH

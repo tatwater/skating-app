@@ -10,7 +10,13 @@ import type {
   LatestGroup,
   PostCardData,
 } from '@skating/core';
-import { LOAD_MORE, LOAD_MORE_NONE, openGroup, warningsInGroups } from '@skating/core';
+import {
+  LOAD_MORE,
+  LOAD_MORE_NONE,
+  NOT_LOADED_HEADING,
+  openGroup,
+  warningsInGroups,
+} from '@skating/core';
 
 export type GroupedItem =
   | { kind: 'warned'; key: string; line: string }
@@ -42,27 +48,31 @@ export interface GroupPaging {
 }
 
 /**
- * What's said over the first group: the warnings further down, then what the thickness left out
- * (`leftOutLine`). `null` with nothing to say.
+ * What's said over the first group: the warnings further down, what the thickness left out (`leftOutLine`),
+ * and the posts that came without their reports (`notLoadedLine`). `null` with nothing to say.
  */
 export function topLine(
   groups: readonly LatestGroup[],
   leftOut: string | null = null,
+  notLoaded: string | null = null,
 ): string | null {
-  return [warningsInGroups(groups)?.line, leftOut].filter(Boolean).join(' ') || null;
+  return [warningsInGroups(groups)?.line, leftOut, notLoaded].filter(Boolean).join(' ') || null;
 }
 
 /**
  * The rows, or none at all with nothing loaded and nothing to say: the list's own empty line speaks then. `top` is the
  * line over them as it was, for a reader further down: one that came or grew there would push what they're
  * reading. Nothing else above them changes height either, so a foot with no more to load keeps its row.
+ * `notLoaded`: the posts that came without their reports (D705), which are in no group, after the last.
  */
 export function groupedItems(
   groups: readonly LatestGroup[],
   paging: GroupPaging,
   top: string | null = topLine(groups),
+  notLoaded: readonly PostCardData[] = [],
 ): GroupedItem[] {
-  const empty = groups.every((g) => g.rows.length === 0 && g.held.length === 0);
+  const empty =
+    notLoaded.length === 0 && groups.every((g) => g.rows.length === 0 && g.held.length === 0);
   if (groups.length === 0 || (empty && top === null)) return [];
   const { canLoadMore, loadingMore, asked, noneFor } = paging;
   return [
@@ -120,6 +130,14 @@ export function groupedItems(
             : []),
       ];
     }),
+    ...(notLoaded.length > 0
+      ? [
+          { kind: 'header' as const, key: 'header:not-loaded', label: NOT_LOADED_HEADING },
+          ...notLoaded.map(
+            (data): GroupedItem => ({ kind: 'card', key: `not-loaded:${data.postId}`, data }),
+          ),
+        ]
+      : []),
   ];
 }
 

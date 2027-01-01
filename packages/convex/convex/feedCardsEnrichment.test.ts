@@ -193,6 +193,27 @@ describe('the B03 card fields (§11)', () => {
     expect(card?.helpfulCountCapped).toBeUndefined();
   });
 
+  test('beside the thin-ice warning a card has all that was found, or nothing where the warning is all', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'author');
+    const body = await seedBody(t);
+    const thin = { valueCm: 3.81, method: 'measured' as const };
+    await seedReport(t, author.id, body, {
+      iceThickness: { readings: [thin, { valueCm: 10.16, method: 'measured' }] },
+    });
+    await seedReport(t, author.id, body, {
+      skateEndTime: T0 - 1,
+      iceThickness: { readings: [thin] },
+    });
+    const [both, alone] = await cardsFor(t.withIdentity(READER), body);
+    expect(both).toMatchObject({
+      thinIce: { found: '1.5″' },
+      thicknessFound: [{ method: 'measured', count: 2, figure: { minCm: 3.81, maxCm: 10.16 } }],
+    });
+    expect(alone?.thinIce?.found).toBe('1.5″');
+    expect(alone?.thicknessFound).toBeUndefined();
+  });
+
   test("a blocked author's comments aren't counted for the viewer who can't see them", async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'author');

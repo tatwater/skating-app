@@ -646,7 +646,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   report* offers one past it (twenty since D626), and only *Post* refuses it. Core has the number (`POST_MAX_REPORTS`). *Not yet planned.*
 - **2027-01-01 · left by** the build of B03 §8.39 — **Latest can't load a page where about nine of its twenty posts hold
   twenty reports each.** Its card reads every report of its post with its hazards and photos, about 21 index ranges a
-  report of the 4,096 one read may use. The ways out are fewer posts a page, or a card that opens with its first few lakes and reads the rest when asked. *Not yet planned.*
+  report of the 4,096 one read may use. The ways out are fewer posts a page, or a card that opens with its first few lakes and reads the rest when asked. *Done 2027-01-01 (D705, B03 §8.52): fewer
+  posts a page, when they are big.*
+- **2027-01-01 · left by** the build of B03 §8.52 — **the phone app's card** opens a report from the report's own block
+  alone; the web's opens it from the title and the words too (D716). *Not yet planned.*
+- **2027-01-01 · left by** the same build — **the phone app's card never says how thick it was** unless it warns or a thickness filter
+  is on. The web's always does (D628, D704), and core has the words (`thicknessForCard`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app says "Off the ice"** of a report by someone who only looked,
   and its *When* asks them when they got off (D622). It no longer asks them for a start or a length. Core has the words (`seenOffIce`, `seenMoment`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app's map search** still lists an inactive lake of the exact name

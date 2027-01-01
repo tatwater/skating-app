@@ -118,7 +118,7 @@ export const GROUP_POST_TWO_LAKES: GroupPostInput = {
       facts: [
         { label: 'Ice types', value: 'Black ice' },
         { label: 'Surface', value: 'Wind-roughened', note: ' after noon' },
-        { label: 'Thickness', value: '5″ (measured)\n4″ (measured)' },
+        { label: 'Thickness', value: '5″ (measured)\n4″ (measured)', sub: '2 measurements' },
         { label: 'Snow', value: 'A dusting' },
         { label: 'Weather', value: '18°F, overcast, wind 8 mph NW' },
         { label: 'Put-in', value: 'Mascoma Lake Boat Launch, Enfield, NH' },
@@ -272,7 +272,7 @@ export const GROUP_POST_ONE_LAKE: GroupPostInput = {
       facts: [
         { label: 'Ice types', value: 'Black ice' },
         { label: 'Surface', value: 'Wind-roughened', note: ' after noon' },
-        { label: 'Thickness', value: '5″ (measured)\n4″ (measured)' },
+        { label: 'Thickness', value: '5″ (measured)\n4″ (measured)', sub: '2 measurements' },
         { label: 'Snow', value: 'A dusting' },
         { label: 'Weather', value: '18°F, overcast, wind 8 mph NW' },
         { label: 'Put-in', value: 'Example Pond landing' },

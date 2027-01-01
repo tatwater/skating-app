@@ -17,7 +17,13 @@ import {
   latestFeedGroups,
   latestFeedSections,
   leftOutLine,
+  MORE_NOT_LOADED,
   noHomeLine,
+  notLoadedLine,
+  notLoadedPosts,
+  onFilteredCard,
+  POST_STILL_NOT_LOADED,
+  POST_TRY_AGAIN,
   type PostCardData,
   postCardForCachedReport,
   type SoughtPage,
@@ -25,7 +31,7 @@ import {
   seasonOf,
   splitLeftOut,
 } from '@skating/core';
-import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
+import { useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -40,6 +46,7 @@ import { PostCard } from '../../src/components/PostCard';
 import { ProfileSearch } from '../../src/components/ProfileSearch';
 import { RecommendedCard } from '../../src/components/RecommendedCard';
 import { ReportDetail } from '../../src/components/ReportDetail';
+import { useToast } from '../../src/components/Toast';
 import { recommendedBesideStrip, stripCards } from '../../src/lib/accidentStrip';
 import { useHiddenAccidents } from '../../src/lib/accidentStripStore';
 import { useFeedFilters } from '../../src/lib/feedFiltersStore';
@@ -56,11 +63,12 @@ import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
 import { useUnits } from '../../src/lib/unitsStore';
 import { useMinuteTick } from '../../src/lib/useMinuteTick';
+import { usePagesThatFit } from '../../src/lib/usePagesThatFit';
 
 /** The strip above the list (D503), through `useQueries`: a failed read shows none and costs no feed. */
 const STRIP_QUERY = { strip: { query: api.accidents.strip, args: {} } };
 
-/** Feed page size per `usePaginatedQuery` load. */
+/** How many posts a page asks for, until one has to be smaller (`usePagesThatFit`). */
 const PAGE_SIZE = 20;
 
 /**
@@ -79,7 +87,7 @@ type FeedListItem =
 
 /**
  * Latest tab (Phase 05, renamed from Newsfeed by A06h/D159) — the mobile mirror of web's `/feed`.
- * Reads `posts.listFeed` (global, newest skate-end time first; Posts since A10 / D186) via `usePaginatedQuery` into a
+ * Reads `posts.listFeed` (global, newest skate-end time first; Posts since A10 / D186) via `usePagesThatFit` into a
  * `FlatList` with pull-to-refresh and infinite scroll, and opens a tapped report in a
  * `@gorhom/bottom-sheet` (the Phase 02a drawer pattern, reusing the shared `ReportDetail`) so the
  * feed scroll position survives. All reports are public (D13); a blocked author's report still
@@ -95,6 +103,7 @@ type FeedListItem =
  */
 export default function NewsfeedScreen() {
   const theme = useTheme();
+  const toast = useToast();
   const router = useRouter();
   const filters = useFeedFilters();
   // Moves by itself, so a screen left open over midnight has its headings right (D678).
@@ -114,8 +123,12 @@ export default function NewsfeedScreen() {
     results: items,
     status,
     loadMore,
-  } = usePaginatedQuery(api.posts.listFeed, useSignedInArgs({ filters: askLeftOut(asking) }), {
+    tryAgain,
+    trying,
+    failed,
+  } = usePagesThatFit(api.posts.listFeed, useSignedInArgs({ filters: askLeftOut(asking) }), {
     initialNumItems: PAGE_SIZE,
+    onRefused: (what) => toast(what === 'again' ? POST_STILL_NOT_LOADED : MORE_NOT_LOADED),
   });
   const { posts: results, leftOut } = useMemo(() => splitLeftOut(items), [items]);
   const units = useUnits();
@@ -269,12 +282,14 @@ export default function NewsfeedScreen() {
     recommendedIds,
   };
   const groups = inGroups ? latestFeedGroups({ ...loaded, filters: asking, units, stops }) : [];
+  const notLoaded = inGroups ? notLoadedPosts(results) : [];
   const [sought, setSought] = useState<SoughtPage>();
   // Gone with its list too, which asks for nothing when it's come back to.
   if (sought !== undefined && sought.list !== filtersKey) setSought(undefined);
   const rowsFor = (of: FilterGroup | 'list') => {
     const group = groups.find((g) => g.key === of);
-    return group && group.rows.length + group.held.length;
+    // One that came without its reports may be this group's: nobody can say there was nothing.
+    return group && group.rows.length + group.held.length + notLoaded.length;
   };
   const moreInGroup = (group: FilterGroup) => {
     const next = moreOfGroup(groups, group, stops, loaded);
@@ -295,6 +310,7 @@ export default function NewsfeedScreen() {
           above: recommendedIds,
         })
       : null,
+    notLoadedLine(notLoaded.length),
   );
   const headHeight = useRef(Number.POSITIVE_INFINITY);
   const [keptTop, setKeptTop] = useState<{ list: string; line: string | null }>();
@@ -308,7 +324,8 @@ export default function NewsfeedScreen() {
     asked: asked?.list === filtersKey ? asked.last : undefined,
     noneFor: cameUpEmpty(sought, {
       list: filtersKey,
-      canLoadMore: status === 'CanLoadMore',
+      // Not of a page that didn't come.
+      canLoadMore: status === 'CanLoadMore' && !failed,
       rowsFor,
     }),
   };
@@ -316,6 +333,7 @@ export default function NewsfeedScreen() {
     groups,
     paging,
     keptTop?.list === filtersKey ? keptTop.line : top,
+    notLoaded,
   );
   // The filters this list has been scrolled under. Until it has, nothing of it was read past, so the
   // pages that fill a short one go straight into their groups.
@@ -387,6 +405,8 @@ export default function NewsfeedScreen() {
         onEndReached={() => {
           // Only under the live list, once it draws: a held or cached list would read pages unseen.
           if (isOfflineFallback || !headsKnown || status !== 'CanLoadMore') return;
+          // One that didn't come is asked for again by a press: the list's end is reached again by itself.
+          if (failed) return;
           // The end of a list in groups is its last group's.
           const last = groups[groups.length - 1];
           if (last && groupItems.length > 0 && scrolledUnder.current === filtersKey)
@@ -500,7 +520,15 @@ export default function NewsfeedScreen() {
               />
             );
           }
-          return <PostCard data={item.data} now={now} onOpenReport={setSelectedReportId} />;
+          return (
+            <PostCard
+              data={item.data}
+              now={now}
+              onOpenReport={setSelectedReportId}
+              onTryAgain={tryAgain}
+              retrying={trying.includes(item.data.postId)}
+            />
+          );
         }}
         ListEmptyComponent={
           listStatus === 'LoadingFirstPage' ? (
@@ -525,6 +553,12 @@ export default function NewsfeedScreen() {
             <YStack padding="3" alignItems="center">
               <Spinner color="primary" />
             </YStack>
+          ) : failed && groupItems.length === 0 && !isOfflineFallback ? (
+            <YStack padding="3" alignItems="center">
+              <Button size="sm" variant="outlined" onPress={() => loadMore(PAGE_SIZE)}>
+                {POST_TRY_AGAIN}
+              </Button>
+            </YStack>
           ) : undefined
         }
       />
@@ -543,7 +577,14 @@ export default function NewsfeedScreen() {
         <BottomSheetScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
           {selectedReportId ? (
             <MapSelectionProvider>
-              <ReportDetail reportId={selectedReportId} />
+              <ReportDetail
+                reportId={selectedReportId}
+                askedCm={
+                  !isOfflineFallback && onFilteredCard(selectedReportId, results, recommendedIds)
+                    ? asking.thicknessFloorCm
+                    : undefined
+                }
+              />
             </MapSelectionProvider>
           ) : null}
         </BottomSheetScrollView>
@@ -560,7 +601,7 @@ export default function NewsfeedScreen() {
  * a February report under today's date, unlabelled, is the "tell the difference from opacity alone"
  * problem this phase exists to end.
  *
- * Derived from the cards because `usePaginatedQuery` flattens the pages and drops what else the page
+ * Derived from the cards because the paging flattens the pages and drops what else the page
  * carried. One season is served per read, so the first card answers for all of them.
  */
 function PastSeasonNotice({
