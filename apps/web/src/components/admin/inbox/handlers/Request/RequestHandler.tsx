@@ -1,6 +1,7 @@
 import { Link, useRouterState } from '@tanstack/react-router';
 import { InspectorFrame } from '../../../inspector/InspectorFrame';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
+import { SuggestedCam } from '../../cams/SuggestedCam';
 import type { InboxHandlerProps } from '../../inspector/handlerRegistry';
 import { ItemMap } from '../../map/ItemMap';
 import { requestSlots } from './RequestView';
@@ -17,6 +18,9 @@ import { useRequestServer, useRequestWrites } from './useRequestWrites';
 export function RequestHandler({ item, locked, now }: InboxHandlerProps) {
   // The registry hands this handler only `request` items (its one key).
   if (item.kind !== 'request') return null;
+  if (item.requestKind === 'suggest_camera') {
+    return <SuggestedCam item={item} locked={locked} now={now} />;
+  }
   return <RequestInspector item={item} locked={locked} now={now} />;
 }
 
