@@ -529,8 +529,35 @@ describe('/know-before-you-go', () => {
     expect(screen.getByText('Winter 2026–27')).toBeInTheDocument();
     expect(screen.queryByText('3 of 5')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
-    expect(m.capture).toHaveBeenCalledWith('season_check_signed_out');
     await waitFor(() => expect(m.signOut).toHaveBeenCalledOnce());
+    expect(m.capture).toHaveBeenCalledWith('season_check_signed_out');
+  });
+
+  it('counts a season’s Not now only when they do sign out, not when they cancel the question', async () => {
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { ...LIVE, knowBeforeYouGoAt: Date.UTC(2025, 10, 16) });
+    fakes.queries.set('consent:watchAnchor', {
+      season: 'winter-2026-27',
+      label: 'Winter 2026–27',
+      openedAt: Date.UTC(2026, 10, 20),
+    });
+    let arrive = () => {};
+    void sending('comment', new Promise<void>((done) => (arrive = done)));
+    render(<KnowBeforeYouGoPage />);
+    await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Sign out before it’s sent?')).toBeNull());
+    expect(m.capture).not.toHaveBeenCalledWith('season_check_signed_out');
+    expect(m.signOut).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
+    const asked = within(await screen.findByRole('dialog'));
+    await user.click(asked.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(m.signOut).toHaveBeenCalledOnce());
+    expect(
+      m.capture.mock.calls.filter(([name]) => name === 'season_check_signed_out'),
+    ).toHaveLength(1);
+    await act(async () => arrive());
   });
 
   it.each([

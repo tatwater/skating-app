@@ -30,9 +30,16 @@ function currentDraft(sheet: PostSheet | null, attempt: PostDraft | null): Unsen
  * only in its tab's memory, and the session ending takes it there too). `request` signs out once nothing
  * would be lost — after the other tabs' bounded wait — and otherwise opens the confirm, whose props are
  * `dialog`. `onFailed` hears that Clerk didn't answer (the console says so in a toast; the skater app
- * passes nothing, as before).
+ * passes nothing, as before). `onLeaving` hears that a sign-out is beginning: not one still asked about,
+ * canceled, or refused for want of a connection.
  */
-export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}): {
+export function useGuardedSignOut({
+  onFailed,
+  onLeaving,
+}: {
+  onFailed?: () => void;
+  onLeaving?: () => void;
+} = {}): {
   request: () => void;
   open: boolean;
   dialog: Omit<SignOutDialogProps, 'onOpenDraft'>;
@@ -50,6 +57,7 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
 
   const out = useCallback(async () => {
     setBusy(true);
+    if (!noWayToSignOut()) onLeaving?.();
     try {
       await signOut();
     } catch {
@@ -58,7 +66,7 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
     } finally {
       setBusy(false);
     }
-  }, [signOut, onFailed]);
+  }, [signOut, onFailed, onLeaving]);
 
   const request = useCallback(() => {
     // Nothing to ask about: `signOut` only says that it can't be done now.

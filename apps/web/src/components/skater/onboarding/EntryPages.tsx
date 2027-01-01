@@ -168,8 +168,18 @@ function localZone(): string {
  */
 export function KnowBeforeYouGoPage() {
   const email = useEmail();
-  const [signOut, question] = useSignOutQuestion();
   const analytics = useAnalytics();
+  /** Which *Sign out* was pressed: the season card's own is counted, once they do leave. */
+  const fromSeason = useRef(false);
+  const [signOut, question] = useSignOutQuestion({
+    onLeaving: () => {
+      if (fromSeason.current) analytics.capture('season_check_signed_out');
+    },
+  });
+  const signOutFrom = (season: boolean) => () => {
+    fromSeason.current = season;
+    signOut();
+  };
   const { sessionId } = useAuth();
   const profile = useQuery(api.profiles.current, {});
   const watch = useQuery(api.consent.watchAnchor, {});
@@ -267,11 +277,8 @@ export function KnowBeforeYouGoPage() {
         busy={busy}
         email={email}
         onComplete={() => void onComplete()}
-        onSeasonSignOut={() => {
-          analytics.capture('season_check_signed_out');
-          signOut();
-        }}
-        onSignOut={signOut}
+        onSeasonSignOut={signOutFrom(true)}
+        onSignOut={signOutFrom(false)}
       />
       {question}
     </>
