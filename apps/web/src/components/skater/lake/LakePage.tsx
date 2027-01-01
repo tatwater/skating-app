@@ -110,17 +110,19 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     nav.replace(nav.with({ act: null, band: null, frame: null, hazard: null }));
   useEscapeToClose(act !== undefined, closeAct);
 
-  // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads.
+  // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads. Another lake
+  // is somewhere new in it (`view`), and opens at half with its map showing, however tall the last was left.
+  const view = `lake:${mapId}`;
   if (result === undefined) {
     return (
-      <PhoneLakeDrawer label="Loading the lake">
+      <PhoneLakeDrawer view={view} label="Loading the lake">
         <LakeSidebarSkeleton key="loading" />
       </PhoneLakeDrawer>
     );
   }
   if (result === null || !result.available) {
     return (
-      <PhoneLakeDrawer label="Lake unavailable">
+      <PhoneLakeDrawer view={view} label="Lake unavailable">
         <LakeUnavailable
           key="unavailable"
           kind={result === null ? 'not-found' : 'unavailable'}
@@ -154,7 +156,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
 
   return (
     <PhoneLakeDrawer
-      view={inDrawer ? 'imagery' : 'lake'}
+      view={inDrawer ? 'imagery' : view}
       label={inDrawer ? 'Latest imagery' : bay ? bay.name : lakeName}
       escapes={act === undefined}
       {...(inDrawer ? { onClose: closeAct } : {})}

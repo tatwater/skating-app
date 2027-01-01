@@ -153,6 +153,34 @@ describe('a lake still loading', () => {
   });
 });
 
+describe('the next lake, in the same sheet', () => {
+  const lake = (id: string, name: string) =>
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: { _id: id, name, type: 'lakePond', states: ['NH'] },
+    });
+  const page = (id: string, tab: LakeTab = 'reports') => (
+    <LakePage id={id} search={lakeSearchSchema.parse({ tab })} />
+  );
+
+  it('opens at half with its map showing, whatever height the last was left at', () => {
+    fakes.location = { pathname: '/water/mascoma', searchStr: '' };
+    lake('mascoma', 'Mascoma Lake');
+    const { rerender } = render(page('mascoma'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more of Mascoma Lake' }));
+    // The same lake's next tab is the same place, and stays as tall as they made it.
+    rerender(page('mascoma', 'about'));
+    expect(snap()).toBe('full');
+    fakes.queries.delete('waterBodies:get');
+    rerender(page('sunapee'));
+    expect(snap()).toBe('half');
+    lake('sunapee', 'Lake Sunapee');
+    rerender(page('sunapee'));
+    expect(snap()).toBe('half');
+    expect(screen.getByRole('heading', { name: 'Lake Sunapee', level: 1 })).toBeInTheDocument();
+  });
+});
+
 describe('Explore on a phone', () => {
   it('is the bare map, whatever is in view: no list, and nothing over its foot', () => {
     fakes.location = { pathname: '/', searchStr: '' };
