@@ -498,13 +498,14 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   // `imageryOn` goes through the fold for the same reason web passes it. Mobile unmounts
   // `FreezeUpFrames` with the toggle so the layers go anyway, but a hold that survives the toggle
   // would show the old picture for a frame on the way back in, and the scrubber's caption reads off
-  // this too.
+  // this too. A band with no pass at all here (`[]`, not "not loaded") drops it as well: what's held
+  // is another band's picture, and it would stay up under words that read its colors wrong.
   useLayoutEffect(() => {
     foldFreezeUpFrames({
       bodyId: highlightWaterBodyId ?? null,
       stops: freezeUpTimeline?.stops,
       selected: freezeUpStop,
-      revealing: imageryOn,
+      revealing: imageryOn && freezeUpTimeline?.stops.length !== 0,
     });
   }, [highlightWaterBodyId, freezeUpTimeline, freezeUpStop, imageryOn]);
   const freezeUpSelected = freezeUpRendered.primary;

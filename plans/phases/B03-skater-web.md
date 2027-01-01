@@ -166,7 +166,7 @@ that keep the two surfaces one system:
 | Path | Search params (zod) | What renders |
 |---|---|---|
 | `/` | `act?: 'request'` · `layers?` → **no**, layers aren't in the URL (they're chrome, §2) | Nothing chosen: the *In view* lake list in the sidebar, the map beside it (1.1, 1.4/1.5) |
-| `/water/$id` | `tab: 'reports'\|'weather'\|'access'\|'about'` (default `reports`) · `sub?: subAreaId` (bay, 1.10) · `act?: 'hazard'\|'bounty'\|'imagery'\|'access-problem'` · `band?: 'tc'\|'vh'` (imagery) · `frame?: yyyy-mm-dd` (imagery) | The lake sidebar: header, (alert), the four tabs (1.2–1.14); actions open as views over it (3.1–3.16) |
+| `/water/$id` | `tab: 'reports'\|'weather'\|'access'\|'about'` (default `reports`) · `sub?: subAreaId` (bay, 1.10) · `act?: 'hazard'\|'bounty'\|'imagery'\|'access-problem'` · `band?: 'tc'\|'fc'\|'sw'\|'vh'` (imagery; the two in the middle since D750) · `frame?: yyyy-mm-dd` (imagery) | The lake sidebar: header, (alert), the four tabs (1.2–1.14); actions open as views over it (3.1–3.16) |
 | `/report/$id` | none | The report as an **inset card** over its lake's sidebar ("‹ Back to Mascoma Lake · Esc"), 2.4/2.5 |
 | `/hazard/$id` | `action?: 'confirm'` (kept from today) | Hazard inset card, 2.1–2.3 |
 | `/bounty/$id` | none | Bounty inset card, 2.6/2.7 |

@@ -80,6 +80,28 @@ describe('the cutter and the apps agree on the pictures', () => {
     expect(loops).toEqual(['falsecolor shortwave', 'falsecolor shortwave']);
   });
 
+  it('⚠ starts without an earlier cut’s bands and pictures, which it would take as its own', () => {
+    const transform = CUTTER.slice(CUTTER.indexOf('transform_granule() {'));
+    const start = transform.slice(0, transform.indexOf('asset_href visual'));
+    const bands = [...CUTTER.matchAll(/^\s+compose_picture \w+ (.+)$/gm)].flatMap((m) =>
+      (m[1] as string).split(' '),
+    );
+    expect(bands).toContain('swir22');
+    for (const band of bands) expect(start).toContain(` ${band}.tif`);
+    for (const name of composed) {
+      expect(start).toContain(` ${name}-rgb.tif`);
+      expect(start).toContain(` ${name}.pmtiles`);
+    }
+  });
+
+  it('a fan-out passes the cutter’s picture switches on to its Machines', () => {
+    const switches = [...new Set([...CUTTER.matchAll(/\$\{(EMIT_\w+):-1\}/g)].map((m) => m[1]))];
+    expect(switches).toContain('EMIT_INFRARED_FRAMES');
+    for (const name of switches) {
+      expect(read('fan-out.sh')).toContain(`\${${name}:+--env "${name}=$${name}"}`);
+    }
+  });
+
   it('⚠ every picture has a name and a how-to-read line, or a skater sees its raw id', () => {
     for (const band of composed) {
       expect(frameSourceLabel(band)).not.toBe(band);

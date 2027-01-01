@@ -265,8 +265,9 @@ uses.
 
 A nine-season backfill spans January 2022, so a hardcoded offset puts a **step change at the baseline
 switch that is indistinguishable from a climate signal**, in a series whose whole purpose is comparing
-seasons. Both values are read per granule from STAC's `raster:bands`, and `measure_ndsi` skips NDSI
-entirely rather than assuming them — `null` is recoverable, a plausible wrong number is not.
+seasons. Both values are read per granule from its STAC item, the offset only through `reflectance.sh`
+(the listed one is usually already off the pixels; see *The infrared pictures*), and `measure_ndsi` skips
+NDSI entirely rather than assuming them — `null` is recoverable, a plausible wrong number is not.
 
 ### Scale
 

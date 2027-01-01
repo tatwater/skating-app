@@ -204,6 +204,10 @@ describe('ImageryTabView', () => {
     rerender(<ImageryTabView {...base} rows={[]} />);
     expect(screen.getByText('No satellite pass reached this body this winter')).toBeVisible();
     expect(screen.queryByText('Passes')).toBeNull();
+    // Another band's empty list is missing pictures, not missing passes.
+    rerender(<ImageryTabView {...base} band="shortwave" rows={[]} />);
+    expect(screen.getByText('No shortwave pictures of this body this winter')).toBeVisible();
+    expect(screen.queryByText(/No satellite pass/)).toBeNull();
   });
 
   it('holds the archive’s note as Trying again… while it is tried again', () => {
@@ -386,5 +390,21 @@ describe('ImageryDockView', () => {
     );
     expect(screen.getByText('No satellite passes over this body this winter')).toBeVisible();
     expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('with no pictures in the chosen band, names the band and keeps the switch', () => {
+    render(
+      <ImageryDockView
+        rows={[]}
+        selected={-1}
+        onSelect={vi.fn()}
+        bands={['visual', 'falsecolor']}
+        band="falsecolor"
+        onBandChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('No false color pictures of this body this winter')).toBeVisible();
+    expect(screen.queryByText(/No satellite pass/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'True color' })).toBeVisible();
   });
 });

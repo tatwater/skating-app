@@ -228,6 +228,22 @@ describe('the infrared pictures', () => {
     expect(screen.getByRole('button', { name: 'False color' })).toBeInTheDocument();
   });
 
+  it('⚠ a lake whose passes lack the picture is never told no satellite passed', () => {
+    hooks.timeline.index = index('visual', 'falsecolor', 'vh');
+    hooks.timeline.timeline = { season: 'winter-2026-27', stops: [] };
+    mount({ band: 'fc' });
+    expect(screen.getByText('No false color pictures of this lake this season.')).toBeVisible();
+    expect(screen.queryByText(/No satellite passes/)).toBeNull();
+  });
+
+  it('⚠ with nothing usable in the new band, the old band’s picture comes down', () => {
+    const { rerender, onSearch } = mount();
+    expect(hooks.frames.at(-2)).toMatchObject({ frame: { key: 'k12' } });
+    hooks.timeline = { ...hooks.timeline, timeline: { season: 'winter-2026-27', stops: [] } };
+    rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} band="sw" />);
+    expect(hooks.frames.at(-2)).toMatchObject({ frame: null });
+  });
+
   it('a season with nothing published yet says no passes, as before', () => {
     hooks.timeline.index = index();
     hooks.timeline.timeline = { season: 'winter-2027-28', stops: [] };

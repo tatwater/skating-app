@@ -42,9 +42,10 @@ import {
 
 /**
  * Latest imagery (boards 3.14/3.15): the lake's freeze-up timeline — Sentinel-2 in true color, false
- * color or shortwave infrared, or Sentinel-1 radar — with the chosen pass painted over the lake (D146: imagery is body-scoped
- * content, the base map never changes). `?band=` and `?frame=` carry the view (D242); the frames
- * come from the archive (`env.imageryArchiveUrl`), never from the admin-only live lane.
+ * color or shortwave infrared, or Sentinel-1 radar — with the chosen pass painted over the lake
+ * (D146: imagery is body-scoped content, the base map never changes). `?band=` and `?frame=` carry
+ * the view (D242); the frames come from the archive (`env.imageryArchiveUrl`), never from the
+ * admin-only live lane.
  *
  * **Pictures, never verdicts** (D3, D147): the words say what each band can and can't tell apart,
  * and nothing reads a picture as "frozen" or "safe". Contours stand down while a picture is up (D81)
@@ -119,7 +120,15 @@ export function ImageryView({
       );
       break;
     case 'empty':
-      body = <Note>No satellite passes recorded over this lake this season.</Note>;
+      // Only true color stands for every pass: a pass can be there without this picture of it (a
+      // season partly cut again, D750), and then saying none went over would be false.
+      body = (
+        <Note>
+          {band === 'tc'
+            ? 'No satellite passes recorded over this lake this season.'
+            : `No ${BAND_LABELS[band].toLowerCase()} pictures of this lake this season.`}
+        </Note>
+      );
       break;
     case 'unpublished':
       body = <Note>This season has no {BAND_LABELS[band].toLowerCase()} pictures.</Note>;
@@ -269,10 +278,13 @@ export function ImageryPane({
     return () => on(false);
   }, []);
 
-  // The picture never goes away mid-scrub: a pass that isn't ready holds the last good frame.
+  // The picture never goes away mid-scrub: a pass that isn't ready holds the last good frame. With no
+  // usable pass at all in this band there's nothing to hold for: what's up is another band's picture,
+  // and the words here would read its colors wrong.
   const [rendered, fold] = useReducer(holdFrames, NO_HELD_FRAMES);
   useLayoutEffect(() => {
-    fold({ bodyId: waterBodyId, stops, selected, revealing: true });
+    const nothingUsable = stops !== undefined && selected === null;
+    fold({ bodyId: waterBodyId, stops, selected, revealing: !nothingUsable });
   }, [waterBodyId, stops, selected]);
 
   const { map, loaded } = useMapInstance();

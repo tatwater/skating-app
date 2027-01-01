@@ -942,6 +942,12 @@ transform_granule() {
     return 0
   fi
 
+  # A work dir an earlier cut ran in still holds that pass's files, and these are used if they're there
+  # (`warp_band`, the picture and SCL steps, the uploads): start without them, or this pass goes out
+  # with another date's picture.
+  rm -f scl.tif scl.pmtiles green.tif nir.tif red.tif swir22.tif \
+    falsecolor-rgb.tif shortwave-rgb.tif falsecolor.pmtiles shortwave.pmtiles
+
   local href
   href="$(asset_href visual)"
   [[ -n "$href" ]] || die "no 'visual' (TCI) asset on $GRANULE_ID"

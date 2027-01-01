@@ -175,6 +175,16 @@ export const BAND_WORD: Readonly<Record<string, string>> = {
   vh: 'Radar',
 };
 
+/**
+ * An empty band's line. Only true color can say no pass came: any other band may be missing its
+ * pictures of passes that did.
+ */
+export function noPassWords(band: string): string {
+  return band === 'visual'
+    ? 'No satellite passes over this body this winter'
+    : `No ${(BAND_WORD[band] ?? band).toLowerCase()} pictures of this body this winter`;
+}
+
 /** The satellite link's assist line: the rule, and where this body falls under it. */
 export function satelliteAssist(
   name: string | undefined,

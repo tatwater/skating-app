@@ -461,8 +461,8 @@ pipelines diverge completely**, because a radar pass is not a picture:
 
 | Kept | Discarded |
 | --- | --- |
-| The masked color picture, per optical pass | The raw scenes — re-readable free, forever |
-| The `VH` gray image, per radar pass | The nine optical bands `visual` doesn't use |
+| The masked true color, false color and shortwave pictures, per optical pass | The raw scenes — re-readable free, forever |
+| The `VH` gray image, per radar pass | The optical bands themselves, once the pictures and numbers are made |
 | Per-lake numbers, per pass — `clearPct`, `snowIcePct`, `waterPct`, `vvDb`, `vhDb`, `coveragePct` | The `VV` image (its number survives) |
 | The SCL classification image, per optical pass | Every working file in between — warps, masks, distance ramps |
 | Where the satellite actually had pixels | |

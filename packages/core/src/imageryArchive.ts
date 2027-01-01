@@ -72,8 +72,9 @@ export interface IndexedFrame {
    * Which band this frame renders — **and, by implication, which mission it came from.**
    *
    * ⚠ **One index holds both missions**, so `band` is the discriminator and a consumer must never
-   * assume. Today: `visual` is Sentinel-2's true-color composite, `falsecolor` and `shortwave` its two
-   * infrared pictures, `scl` ESA's classification; `vh` is Sentinel-1's calibrated radar brightness. A timeline built without filtering on this interleaves photographs and radar
+   * assume. Today: `visual` is Sentinel-2's true-color composite, `falsecolor` and `shortwave` its
+   * two infrared pictures, `scl` ESA's classification; `vh` is Sentinel-1's calibrated radar
+   * brightness. A timeline built without filtering on this interleaves photographs and radar
    * greyscale on one scrubber, which is not a rendering glitch but two different measurements
    * presented as one series.
    *
