@@ -21,6 +21,8 @@ import {
 
 /** How near and far from the mark the turning handle may stand, however far the map is zoomed. */
 const TURN_PX = { least: 84, most: 220 };
+/** How near the map's edge it may come, where there's room to hold it in. */
+const EDGE_PX = 24;
 /** The widening handle stands this much of the way out, so the two never meet on a thin wedge. */
 const WIDEN_AT = 0.58;
 
@@ -35,6 +37,14 @@ const along = (from: Point, deg: number, px: number): Point => ({
   x: from.x + px * Math.sin((deg * Math.PI) / 180),
   y: from.y - px * Math.cos((deg * Math.PI) / 180),
 });
+
+/** How far a line from `from` runs before it's {@link EDGE_PX} from the map's edge. */
+function roomAlong(from: Point, deg: number, { width, height }: MapSurface): number {
+  const { x, y } = along({ x: 0, y: 0 }, deg, 1);
+  const across = x > 0 ? (width - EDGE_PX - from.x) / x : (EDGE_PX - from.x) / x;
+  const down = y > 0 ? (height - EDGE_PX - from.y) / y : (EDGE_PX - from.y) / y;
+  return Math.min(x === 0 ? Infinity : across, y === 0 ? Infinity : down);
+}
 
 const WHITE = { '--handle': 'var(--fg)' } as CSSProperties;
 
@@ -111,9 +121,10 @@ export function PlaceOverlay({
   const ring = facing === null ? [] : viewWedgeRing(point, facing).map((c) => surface.project(c));
   const edge = destinationPoint(point, 0, VIEW_WEDGE_METERS);
   const far = surface.project([edge.lng, edge.lat]);
-  const out = Math.min(
-    TURN_PX.most,
-    Math.max(TURN_PX.least, Math.hypot(far.x - pin.x, far.y - pin.y)),
+  const room = facing === null ? 0 : roomAlong(pin, facing.bearingDeg, surface);
+  const out = Math.max(
+    TURN_PX.least,
+    Math.min(TURN_PX.most, room, Math.hypot(far.x - pin.x, far.y - pin.y)),
   );
   const turnAt = facing === null ? null : along(pin, facing.bearingDeg, out);
   return (

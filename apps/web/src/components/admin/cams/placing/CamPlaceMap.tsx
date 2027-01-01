@@ -120,6 +120,7 @@ export function CamPlaceMap({
   ...props
 }: CamPlaceMapProps & { mode: BodyMapMode }) {
   const drawn = useShore(lake);
+  const { point } = props.shown;
   const canvas = useBodyMapCanvas({
     bbox: frame.frame,
     mode,
@@ -128,6 +129,7 @@ export function CamPlaceMap({
     reach: frame.reach,
     aerial: true,
     maxZoom: HEAD_MAP_MAX_ZOOM,
+    zoomAbout: point === null ? null : [point.lng, point.lat],
   });
   return (
     <Frame
