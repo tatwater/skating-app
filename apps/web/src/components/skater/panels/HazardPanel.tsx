@@ -236,15 +236,14 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     archived ? 'Retired' : null,
   ].filter((b): b is string => b !== null);
 
-  // Where the pin is in the lake's own words — its bay and the nearest named landmark ("The Narrows,
-  // by Shaker Bridge", `hazards.get`'s `placeLine`), else the bare bay stamp.
-  const place = hazard.placeLine ?? hazard.subAreaName;
+  // Where the pin is in the lake's own words: its bay and the nearest named landmark, as `hazards.get` has it.
   const told = tellHazardsApart(
     [
       {
         id: hazardId,
         type: hazard.type,
-        placeLine: place,
+        placeLine: hazard.placeLine ?? hazard.subAreaName,
+        fromLandmark: hazard.fromLandmark,
         bbox: hazard.bbox,
         ...(hazard.geometry ? { shape: hazard as unknown as HazardShape } : {}),
         clippedFootprint: hazard.clippedFootprint,
@@ -259,7 +258,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     title: hazardTypeLabel(hazard.type),
     bodyId: bodyId ?? hazard.waterBodyId,
     bodyName: lakeName,
-    ...(place !== undefined ? { subAreaName: place } : {}),
+    ...(told?.where !== undefined ? { subAreaName: told.where } : {}),
     accident:
       wentThroughAt !== undefined && lakeZone !== undefined
         ? {

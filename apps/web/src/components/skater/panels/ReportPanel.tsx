@@ -178,8 +178,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const phone = useIsPhone();
   const bodyBbox = body?.available ? body.body.bbox : undefined;
   const spot = useMemo(
-    () => (report?.accident === undefined ? null : accidentSpotOf(hazards, now)),
-    [report?.accident, hazards, now],
+    () => (report?.accident === undefined ? null : accidentSpotOf(hazards, now, units)),
+    [report?.accident, hazards, now, units],
   );
   const awaitingSpot = report?.accident !== undefined && hazards === undefined;
   const phoneFit = useMemo(() => {

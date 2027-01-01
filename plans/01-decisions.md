@@ -16910,3 +16910,21 @@ passkeys, how many just use email").** Clerk holds the ways in (D475). The conso
   banned people's stay current.
 
 **Related:** D174, D277, D475.
+
+---
+
+## D680 — A hazard is "by" a place within 150 m of it, and past that says how far and which way (B03)
+
+**Decided (2027-01-01, the builder's call):** a hazard up to 1,640 ft out was "By Glen Falls Brook", measured from the
+middle of what was drawn. Somebody standing at the brook would have looked in the wrong place.
+
+- **"By" reaches 150 m (about 500 ft)**, one number (`HAZARD_LANDMARK_RADIUS_M`). It's as far as a tap on the lake takes a
+  landmark's name, so a report and a hazard at one spot are by the same place. It leaves room for a pin put down by eye.
+- **Edge to edge.** From the nearest part of what was drawn, and less the place's own size where its source drew it:
+  three islands in four are under 150 m from middle to shore. The size is taken as round, and never counts for more than 150 m.
+- **Past that, how far and which way**, on every page that names the place: "About 1,650 ft north of Glen Falls Brook".
+  In a bay, after its name: "The Narrows, about 985 ft north of Shaker Bridge". Beyond 5 miles it isn't said.
+- **The server sends the distance and the page says it**, in the reader's own units.
+- **The console's *Near* keeps its 500 m.** It points staff at a part of the lake, and nobody walks by it.
+
+**Related:** D202, D616, [`phase-B03`](./phases/B03-skater-web.md).

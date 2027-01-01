@@ -629,17 +629,20 @@ export const CORPUS_NAME_DISMISS_LABELS: Record<CorpusNameDismissReason, string>
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * How far a named landmark may be from a hazard and still be what the hazard is "by". Past this a
- * name stops orienting anyone — "by the island" half a mile off sends a skater looking in the wrong
- * place — so the line says nothing rather than something loose. Tunable.
+ * How far a named landmark may be from a hazard and still be what the hazard is "by", edge to edge
+ * (`hazardPlace`): past it, how far off and which way. Tunable.
+ *
+ * As near as a tap on the lake takes a landmark's name (`LANDMARK_SNAP_M`), so a report and a hazard at
+ * one spot are by the same place. It's room for a pin put down by eye, and less than two minutes' walk:
+ * whoever gets to the landmark is where they'd look.
  */
-export const HAZARD_LANDMARK_RADIUS_M = 500;
+export const HAZARD_LANDMARK_RADIUS_M = 150;
 
 /** The nearest of `landmarks` to `point` within `radiusM`, or `undefined`; ties keep the first. */
 export function nearestLandmarkWithin<L extends { point: LatLng }>(
   point: LatLng,
   landmarks: readonly L[],
-  radiusM: number = HAZARD_LANDMARK_RADIUS_M,
+  radiusM: number,
 ): L | undefined {
   let best: L | undefined;
   let bestM = Number.POSITIVE_INFINITY;

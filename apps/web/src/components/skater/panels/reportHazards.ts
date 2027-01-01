@@ -7,6 +7,7 @@ import {
   type LatLng,
   movedLine,
   type PlaceNamesNear,
+  placeWords,
   reportAnswerWords,
   seasonOf,
   tellHazardsApart,
@@ -67,13 +68,14 @@ export const onTheMap = (hazard: ListedHazard, now: number): boolean =>
 export function accidentSpotOf(
   hazards: readonly ReportHazard[] | undefined,
   now: number,
+  units?: Units,
 ): ReportSpot | null {
   const spot = hazards?.find((h) => h.wentThrough !== undefined);
   if (spot?.wentThrough === undefined) return null;
-  const { placeLine, coord } = spot.wentThrough;
+  const place = placeWords(spot.wentThrough, units);
   return {
-    story: { hazardId: spot.id, ...(placeLine !== undefined ? { place: placeLine } : {}) },
-    coord,
+    story: { hazardId: spot.id, ...(place !== undefined ? { place } : {}) },
+    coord: spot.wentThrough.coord,
     drawn: onTheMap(spot, now),
   };
 }

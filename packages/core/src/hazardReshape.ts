@@ -285,7 +285,7 @@ const isPosition = (value: unknown): value is Position =>
   Array.isArray(value) && typeof value[0] === 'number';
 
 /** Every position of a drawing, however its kind nests them. */
-const positionsOf = (coordinates: unknown): LatLng[] =>
+export const positionsOf = (coordinates: unknown): LatLng[] =>
   isPosition(coordinates)
     ? [{ lat: coordinates[1] as number, lng: coordinates[0] as number }]
     : (coordinates as unknown[]).flatMap(positionsOf);

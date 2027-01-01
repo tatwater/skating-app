@@ -38,8 +38,9 @@ import {
   HAZARD_DEFAULT_RADIUS_M,
   HAZARD_OFF_WATER_WORDS,
   type HazardConsensus,
+  type HazardPlace,
   type HazardShape,
-  hazardPlaceLine,
+  hazardPlace,
   heldByLake,
   initialLifecycleState,
   isInSeason,
@@ -48,7 +49,6 @@ import {
   isPassageMarker,
   isUnconfirmed,
   isValidHazardShape,
-  nearestLandmarkWithin,
   promotionTargetFor,
   REPORT_MAX_CHIPS_PER_FIELD,
   rankPromotionCandidates,
@@ -555,11 +555,13 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   promotedFeatureType?: string;
   /**
    * Where the pin is, in the lake's own words (B03 §11): its bay and the nearest named landmark
-   * within `HAZARD_LANDMARK_RADIUS_M` — "The Narrows, by Shaker Bridge" (`hazardPlaceLine`).
+   * within `HAZARD_LANDMARK_RADIUS_M` — "The Narrows, by Shaker Bridge" (`hazardPlace`).
    * Single-hazard path only, like `promotedFeatureType`: a body's landmarks are up to 1,500 rows, a
    * read the map's live list must not pay per subscription. Absent when nothing derivable exists.
    */
-  placeLine?: string;
+  placeLine?: string | undefined;
+  /** Too far from any to be by one: how far it is from the nearest, for the reader's own units to say. */
+  fromLandmark?: HazardPlace['fromLandmark'];
   /**
    * Set only when this hazard shares a cluster with at least one other pin (D80). `confirmCount` on
    * this view is then the **pooled** number and these two say so, which is what lets the drawer print
@@ -1098,21 +1100,15 @@ const centerOf = ({ bbox }: Pick<Doc<'hazards'>, 'bbox'>) => ({
   lng: (bbox.minLng + bbox.maxLng) / 2,
 });
 
-/**
- * The place line, from data that already exists: the bay stamp and the live landmarks. The footprint's
- * box center stands for the pin: for a line or an area it is the middle of what was drawn, which is what
- * "by" should be measured from.
- */
-function placeLineOf(
+/** Where it is, from data that already exists: the bay stamp and the live landmarks. */
+const placeOfPin = (
   hazard: Doc<'hazards'>,
   landmarks: Awaited<ReturnType<typeof liveLandmarksForBody>>,
-): string | undefined {
-  const landmark = nearestLandmarkWithin(centerOf(hazard), landmarks);
-  return hazardPlaceLine({
-    ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
-    ...(landmark ? { landmarkName: landmark.name } : {}),
-  });
-}
+): HazardPlace =>
+  hazardPlace(
+    { subAreaName: hazard.subAreaName, coord: centerOf(hazard), shape: drawnShapeOf(hazard) },
+    landmarks,
+  );
 
 /**
  * A single hazard for its detail drawer. `null` when missing or moderator-hidden.
@@ -1171,8 +1167,8 @@ export const get = query({
       if (feature?.active) view.promotedFeatureType = feature.type;
     }
 
-    const placeLine = placeLineOf(hazard, await liveLandmarksForBody(ctx, hazard.waterBodyId));
-    if (placeLine !== undefined) view.placeLine = placeLine;
+    const landmarks = await liveLandmarksForBody(ctx, hazard.waterBodyId);
+    Object.assign(view, placeOfPin(hazard, landmarks));
 
     // Resolve "reported by <name>", withheld when the viewer and the author have blocked each other
     // (D32) — the drawer just omits the line then, exactly as a blocked comment's author is withheld.
@@ -1192,11 +1188,10 @@ export const get = query({
 });
 
 /** One of a report's hazards, as its page and its sheet list them. */
-export interface ReportHazard {
+export interface ReportHazard extends HazardPlace {
   /** The pin the map draws for it: its own, or the one it was folded into. */
   id: Id<'hazards'>;
   type: Doc<'hazards'>['type'];
-  placeLine?: string;
   /** Its middle, the kind of drawing it is and how big: what tells it from another of its kind there. */
   coord: { lat: number; lng: number };
   geometryKind: Doc<'hazards'>['geometryKind'];
@@ -1223,7 +1218,7 @@ export interface ReportHazard {
    * This is where the report says someone went through (D542): the author's own spot, in words and as a
    * point, wherever the pin that draws it now sits.
    */
-  wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
+  wentThrough?: HazardPlace & { coord: { lat: number; lng: number } };
   /** What its author wrote on it, whatever pin draws it now. None of one made from an answer: nobody wrote that. */
   words?: string;
 }
@@ -1239,7 +1234,6 @@ export async function listedHazard(
   /** Whose sighting it's dated by, when that isn't the pin the map draws for it. */
   seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt' | 'createdByUserId'> = live,
 ): Promise<ListedHazard> {
-  const placeLine = placeLineOf(live, near);
   const drawn = drawnShapeOf(live);
   const [extentMeters, shore] = [
     drawnExtent(drawn),
@@ -1257,7 +1251,7 @@ export async function listedHazard(
   return {
     id: live._id,
     type: live.type,
-    ...(placeLine !== undefined ? { placeLine } : {}),
+    ...placeOfPin(live, near),
     coord: centerOf(live),
     geometryKind: live.geometryKind,
     ...(extentMeters !== undefined ? { extentMeters } : {}),
@@ -1304,10 +1298,7 @@ async function reportHazards(
       near = await liveLandmarksForBody(ctx, live.waterBodyId);
       landmarks.set(live.waterBodyId, near);
     }
-    const spotLine = marked ? placeLineOf(pin, near) : undefined;
-    const wentThrough = marked
-      ? { ...(spotLine !== undefined ? { placeLine: spotLine } : {}), coord: centerOf(pin) }
-      : undefined;
+    const wentThrough = marked ? { ...placeOfPin(pin, near), coord: centerOf(pin) } : undefined;
     if (already !== undefined) {
       if (wentThrough !== undefined) already.wentThrough = wentThrough;
       continue;
