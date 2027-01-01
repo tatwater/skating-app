@@ -28,7 +28,7 @@ import { holdMoved, refreshEraseClock } from './lib/eraseClock';
 import { subjectOfTarget } from './lib/flagSubject';
 import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
 import { takeLimit } from './lib/limits';
-import { openFlagLike, ownOpenFlags } from './lib/openFlags';
+import { flagBodyId, openFlagLike, ownOpenFlags } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
 import { isSeedProfile } from './lib/seedPeople';
 import { type FlaggedReportFacts, safetyFlagAlert } from './lib/staffAlerts';
@@ -300,16 +300,57 @@ export const myAccessFlags = query({
   },
 });
 
+/** How many of its uploader's next hazards are looked at for the one a photo is on. */
+const HAZARDS_AFTER_PHOTO = 5;
+
+/**
+ * The lake of a photo that's on no report: a launch's, or a hazard's. A hazard's photo has no way back to
+ * it, so this looks at what its uploader marked next, since a photo goes up just before its hazard does.
+ * `null` where that isn't it (one added to an old hazard later).
+ */
+async function elsewherePhotoBody(
+  ctx: MutationCtx,
+  photo: Doc<'photos'>,
+): Promise<Id<'waterBodies'> | null> {
+  const access = await ctx.db
+    .query('accessPhotos')
+    .withIndex('by_photo', (q) => q.eq('photoId', photo._id))
+    .first();
+  if (access) {
+    return access.putInId ? ((await ctx.db.get(access.putInId))?.waterBodyId ?? null) : null;
+  }
+  const next = await ctx.db
+    .query('hazards')
+    .withIndex('by_author_created', (q) =>
+      q.eq('createdByUserId', photo.uploaderId).gte('createdAt', photo.createdAt),
+    )
+    .take(HAZARDS_AFTER_PHOTO);
+  return next.find((h) => h.photoIds.includes(photo._id))?.waterBodyId ?? null;
+}
+
 /**
  * What a safety flag's alert says about what was flagged (B08): a report's lake, place, time, calls
- * and author; anything else by its kind. Three point reads at most.
+ * and author; anything else by its kind, its lake and whoever it's by. A handful of point reads.
  */
 async function flaggedFacts(
   ctx: MutationCtx,
   targetType: (typeof FLAG_TARGET_TYPES)[number],
   target: Doc<TableNames>,
 ): Promise<FlaggedReportFacts | { what: string; author?: string }> {
-  if (targetType !== 'report') return { what: `A ${targetType.replace(/_/g, ' ')}` };
+  if (targetType !== 'report') {
+    const what = `A ${targetType.replace(/_/g, ' ')}`;
+    if (targetType === 'user') return { what };
+    const bodyId =
+      (await flagBodyId(ctx, { targetType, targetId: target._id })) ??
+      (targetType === 'photo' ? await elsewherePhotoBody(ctx, target as Doc<'photos'>) : null);
+    const lake = bodyId ? await resolveSurvivor(ctx, bodyId) : null;
+    const by = subjectOfTarget(targetType, target._id, target);
+    const person = by ? await ctx.db.get(by) : null;
+    return {
+      what: lake?.name ? `${what} · ${lake.name}` : what,
+      ...(person ? { author: person.displayName } : {}),
+    };
+  }
   const report = target as Doc<'reports'>;
   const [body, author] = await Promise.all([
     ctx.db.get(report.waterBodyId),

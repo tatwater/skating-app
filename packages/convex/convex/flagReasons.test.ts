@@ -141,7 +141,7 @@ const itemOf = (t: T, id: FlagId) =>
 const staffEmails = async (t: T) =>
   (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
     .filter((j) => /^operatorAlerts:(send|broadcastToStaff)$/.test(j.name))
-    .map((j) => j.args[0] as { kind: string; ref?: string });
+    .map((j) => j.args[0] as { kind: string; ref?: string; hud?: unknown });
 
 const queued = (t: T) => t.run((ctx) => ctx.db.query('notificationQueue').collect());
 
@@ -236,6 +236,77 @@ describe('another reason is another flag', () => {
     expect(await staffEmails(t)).toEqual([]);
     await expect(flag(ana, 'not_their_photo')).rejects.toThrow(ONLY_A_PHOTO);
     expect(await flags(t)).toHaveLength(1);
+  });
+
+  test('a photo flagged as dangerously false tells staff its lake and whose it is, wherever it was put', async () => {
+    const { t, author, ana, waterBodyId, reportId } = await world();
+    const photo = (reportOf?: Id<'reports'>) =>
+      t.run((ctx) =>
+        ctx.db.insert('photos', {
+          uploaderId: author.id,
+          storageId: 's1',
+          thumbStorageId: 's2',
+          placeOnMap: false,
+          moderationStatus: 'visible',
+          createdAt: 1,
+          ...(reportOf === undefined ? {} : { reportId: reportOf }),
+        }),
+      );
+    const onReport = await photo(reportId);
+    const atLaunch = await photo();
+    const atLot = await photo();
+    const onHazard = await photo();
+    const nowhere = await photo();
+    await t.run(async (ctx) => {
+      const putInId = await ctx.db.insert('putIns', {
+        waterBodyId,
+        coord: { lat: 0.5, lng: 0.5 },
+        source: 'official',
+        status: 'visible',
+        createdAt: 1,
+      });
+      await ctx.db.insert('accessPhotos', {
+        targetType: 'put_in',
+        putInId,
+        photoId: atLaunch,
+        uploaderId: author.id,
+        createdAt: 1,
+      });
+      await ctx.db.insert('accessPhotos', {
+        targetType: 'parking_area',
+        photoId: atLot,
+        uploaderId: author.id,
+        createdAt: 1,
+      });
+      await ctx.db.insert('hazards', {
+        waterBodyId,
+        createdByUserId: author.id,
+        type: 'open_water',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+        bbox: { minLat: 0.5, minLng: 0.5, maxLat: 0.5, maxLng: 0.5 },
+        firstReportedAt: 2,
+        lastConfirmedAt: 2,
+        confirmCount: 0,
+        goneCount: 0,
+        status: 'active',
+        photoIds: [onHazard],
+        moderationStatus: 'visible',
+        createdAt: 2,
+      } as never);
+    });
+    for (const targetId of [onReport, atLaunch, atLot, onHazard, nowhere]) {
+      await ana.as.mutation(api.contentFlags.flag, {
+        targetType: 'photo',
+        targetId,
+        reason: 'unsafe_false_report',
+      });
+    }
+    const sent = await staffEmails(t);
+    const said = sent.map(({ hud }) => JSON.stringify(hud));
+    for (const at of [0, 1, 3]) expect(said[at]).toContain('A photo · Pond');
+    for (const at of [2, 4]) expect(said[at]).toContain('"A photo"');
+    for (const words of said) expect(words).toContain('author Test-Person');
   });
 
   test('an automatic flag that names them never stands in for one they file', async () => {
