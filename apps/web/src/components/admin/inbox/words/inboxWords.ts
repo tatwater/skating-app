@@ -295,6 +295,8 @@ export const NO_SUCH_ITEM = 'No such item';
 /** A ref to nothing (coined, People's shape). */
 export const NO_SUCH_ITEM_BODY =
   'Nothing in the inbox matches this link. It may have been withdrawn by the person who filed it.';
+/** Over the one line a link to a flag about the reader opens (coined). */
+export const ABOUT_YOU_HEAD = 'For another moderator';
 /** A ref while the server prepares the items: not yet, never "no such" (coined). */
 export const ITEM_PENDING = 'Still being prepared';
 export const ITEM_PENDING_BODY =
@@ -424,6 +426,7 @@ export const COINED = [
   'A staff member',
   'Untitled',
   'No such item',
+  'For another moderator',
   'Nothing in the inbox matches this link. It may have been withdrawn by the person who filed it.',
   'The inbox is still being prepared. This item will open once it is ready.',
   'This item didn’t load.',

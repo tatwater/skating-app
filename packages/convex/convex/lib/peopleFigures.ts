@@ -178,8 +178,8 @@ export async function listablePeople(
 }
 
 /** The open flag queue, read once for a page: the Overview's and the lanes' one read. */
-export function readOpenFlagQueue(ctx: QueryCtx) {
-  return readOpenFlags(ctx, LANE_COUNT_CAP);
+export function readOpenFlagQueue(ctx: QueryCtx, viewerId: Id<'profiles'>) {
+  return readOpenFlags(ctx, LANE_COUNT_CAP, viewerId);
 }
 
 /**

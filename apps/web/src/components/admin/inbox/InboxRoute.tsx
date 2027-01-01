@@ -160,9 +160,11 @@ export function InboxRoute() {
           : itemValue === undefined
             ? { kind: 'loading' }
             : itemValue.item === null
-              ? itemValue.pending
-                ? { kind: 'pending' }
-                : { kind: 'missing' }
+              ? itemValue.aboutYou === true
+                ? { kind: 'aboutYou' }
+                : itemValue.pending
+                  ? { kind: 'pending' }
+                  : { kind: 'missing' }
               : { kind: 'item', item: itemValue.item, phase: nextState.phase };
 
   // ── The filter's searches ───────────────────────────────────────────────────────────────────

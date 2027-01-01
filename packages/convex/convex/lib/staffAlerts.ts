@@ -13,6 +13,8 @@ import {
   accidentLead,
   EXCERPT_EMPTY,
   isGraveOutcome,
+  roleMeets,
+  type UserRole,
 } from '@skating/core';
 import {
   type HudBlock,
@@ -83,6 +85,37 @@ export function safetyFlagAlert(input: {
       },
     ],
     button: { label: 'Review the flag', path: `/admin/inbox?item=flag:${input.flagId}` },
+  };
+}
+
+/**
+ * A flag's alert, with the reference its record keeps, by whom the flag is about (D688). It goes to one
+ * address, and nothing here can tell whose: when the flag is about somebody on staff, or something they
+ * wrote, that may be theirs. So then the email says that one waits and nothing more (not who sent it,
+ * why, or what it's on) and opens the Inbox rather than the flag, which everybody it isn't about can
+ * read there.
+ */
+export function flagAlertFor(
+  subject: { role: UserRole } | null,
+  flagId: string,
+  alert: StaffContent,
+): { hud: StaffContent; ref?: string } {
+  if (subject === null || !roleMeets(subject.role, 'moderator')) {
+    return { hud: alert, ref: `flag:${flagId}` };
+  }
+  return {
+    hud: {
+      subject: 'A flag about somebody on staff is waiting',
+      channel: 'FLAG',
+      title: 'A flag about somebody on staff is waiting',
+      blocks: [
+        {
+          kind: 'lede',
+          text: "It's for a moderator it isn't about. They'll find it in the inbox, and the sooner the better.",
+        },
+      ],
+      button: { label: 'Open the inbox', path: '/admin/inbox' },
+    },
   };
 }
 

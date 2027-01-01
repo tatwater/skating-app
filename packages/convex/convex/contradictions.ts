@@ -38,7 +38,7 @@ import {
   internalQuery,
   type MutationCtx,
 } from './_generated/server';
-import { contradictionAlert } from './lib/staffAlerts';
+import { contradictionAlert, flagAlertFor } from './lib/staffAlerts';
 
 /** Reports the settle cluster loads around one anchor (±2× the corroboration window on one body). */
 const CLUSTER_REPORT_CAP = 200;
@@ -176,14 +176,17 @@ async function flagContradictionPattern(
   if (await seedSideOf(ctx).isSeed(authorId)) return;
   const author = await ctx.db.get(authorId);
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-    hud: contradictionAlert({
-      flagId: result.flagId,
-      who: author?.displayName ?? 'A contributor',
-      joinedAt: author?._creationTime ?? Date.now(),
-      occurrences: result.occurrences,
-    }),
+    ...flagAlertFor(
+      author,
+      result.flagId,
+      contradictionAlert({
+        flagId: result.flagId,
+        who: author?.displayName ?? 'A contributor',
+        joinedAt: author?._creationTime ?? Date.now(),
+        occurrences: result.occurrences,
+      }),
+    ),
     kind: 'contradiction',
-    ref: `flag:${result.flagId}`,
   });
 }
 

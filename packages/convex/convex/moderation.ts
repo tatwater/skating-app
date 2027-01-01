@@ -63,7 +63,9 @@ import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
+import { readOpenFlags } from './lib/openFlags';
 import { ownContentRefusal } from './lib/ownContent';
+import { withoutOwnFlagRows } from './lib/ownFlags';
 import {
   assertWrite,
   bountyLimitAlreadyIs,
@@ -1894,13 +1896,9 @@ export const listFlags = query({
     standard: FlagView[];
     accessReports: AccessReportGroup[];
   }> => {
-    await requireCapability(ctx, 'inbox.read');
-    const open = await ctx.db
-      .query('contentFlags')
-      .withIndex('by_status', (q) => q.eq('status', 'open'))
-      .take(QUEUE_LIMIT);
-    // Oldest first so the queue is a true work order.
-    const rows = [...open].sort((a, b) => a.createdAt - b.createdAt);
+    const viewer = await requireCapability(ctx, 'inbox.read');
+    // Oldest first so the queue is a true work order, and none about the viewer (`lib/ownFlags`).
+    const { flags: rows } = await readOpenFlags(ctx, QUEUE_LIMIT, viewer._id);
 
     const accessRows = rows.filter(
       (f) => f.targetType === 'waterbody' && f.reason === 'no_public_access',
@@ -2122,7 +2120,8 @@ export async function listActionsPage(
   }
 
   // Who holds a grant is for its holders only (D227, D426), in History as on the People row.
-  const visible = withoutHiddenGrantRows(viewer, rows);
+  // Nor is a decision on a flag about the viewer theirs to read (`lib/ownFlags`).
+  const visible = await withoutOwnFlagRows(ctx, viewer._id, withoutHiddenGrantRows(viewer, rows));
   // At most one label read per distinct target and one profile read per distinct actor, plus each
   // row's undo state (a few indexed reads) — a full page of 100 stays well inside 4,096 calls.
   // The labels and the page's undo states at once — the undo states in one reading, their refusal

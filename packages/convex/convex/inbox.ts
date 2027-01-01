@@ -67,12 +67,15 @@ import {
   itemView,
   MEDIAN_CAP,
   metersBetween,
+  notAbout,
+  ownFlagItems,
   personRef,
   placeOf,
   readInboxLanes,
   rowLabel,
   TODAY_CAP,
 } from './lib/inboxViews';
+import { itemAbout } from './lib/ownFlags';
 import { CHARGED_QUERY_BUDGET, requestBudget } from './lib/readBudget';
 import { CALIBRATION_WINDOW_DAYS, stefanWindowFor } from './lib/stefanWindow';
 import { literals } from './lib/validators';
@@ -965,7 +968,12 @@ export type InboxItemView = ItemBase &
  * while the backfill runs: a ref may name a source row whose item isn't stored yet, so a `null` then
  * reads *Not yet*, not *No such item*.
  */
-export type InboxItemRead = { item: InboxItemView | null; pending: boolean };
+export type InboxItemRead = {
+  item: InboxItemView | null;
+  pending: boolean;
+  /** The ref is an open flag about the viewer or something they wrote: that it waits, and nothing else. */
+  aboutYou?: true;
+};
 
 // ── A row (`inbox.listPage`, `inbox.tail`) ─────────────────────────────────────────────────────
 
@@ -1135,6 +1143,11 @@ export type InboxLanesView = {
   today: Count;
   /** When the median open item was filed, for the client to age on its own clock; null when empty. */
   medianFiledAt: number | null;
+  /**
+   * A flag about the viewer, or about something they wrote, is waiting for somebody else. No count,
+   * lane or time with it, and none of the figures above include it: any of them could say which.
+   */
+  aboutYou?: true;
   pending: boolean;
 };
 
@@ -1431,7 +1444,9 @@ export const listPage = query({
     const ageFloor =
       filter && 'minAgeDays' in filter ? now - Math.max(0, filter.minAgeDays) * DAY_MS : null;
     const scoped = filter !== undefined && !('minAgeDays' in filter);
-    if (ageFloor !== null || scoped || !support) {
+    // A flag about the viewer is left out of every list they ask for, whatever filters it.
+    const own = await ownFlagItems(ctx, budget, viewer._id, status);
+    if (ageFloor !== null || scoped || !support || own.length > 0) {
       filtered = filtered || ageFloor !== null || scoped;
       query = query.filter((q) => {
         const parts = [];
@@ -1439,12 +1454,13 @@ export const listPage = query({
         if (scoped && order !== null) parts.push(q.eq(q.field('laneOrder'), order));
         if (scoped && facet !== null) parts.push(q.eq(q.field('facet'), facet));
         if (!support) parts.push(q.neq(q.field('laneOrder'), INBOX_LANE_ORDER.support));
+        if (own.length > 0) parts.push(notAbout(q, viewer._id));
         return parts.length === 0 ? true : q.and(...parts);
       });
     }
     const cursor = args.cursor ?? null;
     const endCursor = args.endCursor ?? null;
-    budget.reserve('small', filtered ? SCAN_ROWS : pageSize);
+    budget.reserve('small', filtered ? SCAN_ROWS : pageSize + own.length);
     const page = await query.paginate({
       cursor,
       numItems: pageSize,
@@ -1473,6 +1489,7 @@ export const lanes = query({
     const viewer = await requireCapability(ctx, 'inbox.read');
     const now = clockOf(args.now);
     const figures = await readInboxLanes(ctx, {
+      viewerId: viewer._id,
       support: hasCapability(viewer, 'inbox.support.read'),
       dayStart: heldDayStart(args.dayStart, now),
       ageFloorsAt: now,
@@ -1490,6 +1507,9 @@ export const tail = query({
     const now = clockOf(args.now);
     const order = INBOX_LANE_ORDER[args.lane];
     const budget = budgetOf(ctx);
+    const own = await ownFlagItems(ctx, budget, viewer._id, 'decided');
+    // The rows passed over are the viewer's own, paid for beside the ones returned.
+    budget.reserve('small', own.length);
     const items = await budget.take('small', TAIL_ROWS + 1, (n) =>
       ctx.db
         .query('inboxItems')
@@ -1500,6 +1520,7 @@ export const tail = query({
             .gte('decidedAt', now - 7 * DAY_MS),
         )
         .order('desc')
+        .filter((q) => notAbout(q, viewer._id))
         .take(n),
     );
     const r = new InboxReader(ctx, budget, now, viewer._id, hasCapability(viewer, 'content.read'));
@@ -1522,6 +1543,13 @@ export const item = query({
     const pending = await inboxPending(ctx);
     const found = await itemOfRef(ctx, args.ref);
     if (!found) return { item: null, pending };
+    if (itemAbout(found, viewer._id)) {
+      return {
+        item: null,
+        pending,
+        ...(found.status === 'open' ? { aboutYou: true as const } : {}),
+      };
+    }
     if (found.lane === 'support') requireSupportRead(viewer);
     const r = new InboxReader(
       ctx,
@@ -1573,7 +1601,7 @@ export const itemMap = query({
     if (args.ref.startsWith('ticket:')) requireSupportRead(viewer);
     const pending = await inboxPending(ctx);
     const found = await itemOfRef(ctx, args.ref);
-    if (!found) return { map: null, pending };
+    if (!found || itemAbout(found, viewer._id)) return { map: null, pending };
     if (found.lane === 'support') requireSupportRead(viewer);
     const r = new InboxReader(
       ctx,
@@ -1595,6 +1623,7 @@ export const today = query({
     const now = clockOf(args.now);
     const since = heldDayStart(args.dayStart, now);
     const seen = (lane: InboxLane) => support || lane !== 'support';
+    const shown = (i: Doc<'inboxItems'>) => seen(i.lane) && !itemAbout(i, viewer._id);
     // Every range below is charged at its worst and sized to the request's budget (`itemsUpTo`): a
     // range the budget cut short is said as capped, as one past its cap is.
     const budget = budgetOf(ctx);
@@ -1607,7 +1636,7 @@ export const today = query({
     const decidedCapped = decidedRows.length > TODAY_CAP || decidedShort;
     const decided = decidedRows
       .slice(0, TODAY_CAP)
-      .filter((i) => seen(i.lane))
+      .filter(shown)
       .map((i) => ({
         at: i.decidedAt ?? i.lastActivityAt,
         filedAt: i.filedAt,
@@ -1646,7 +1675,7 @@ export const today = query({
         rows = read.rows;
         filedCapped ||= rows.length > TODAY_CAP || read.short;
       }
-      for (const i of rows) filed.push({ at: i.filedAt, lane: i.lane });
+      for (const i of rows.filter(shown)) filed.push({ at: i.filedAt, lane: i.lane });
     }
     for (const d of decided) if (d.filedAt >= since) filed.push({ at: d.filedAt, lane: d.lane });
     filed.sort((a, b) => a.at - b.at);
@@ -1654,7 +1683,7 @@ export const today = query({
       filed.length = TODAY_CAP;
       filedCapped = true;
     }
-    const figures = await readInboxLanes(ctx, { support, dayStart: null });
+    const figures = await readInboxLanes(ctx, { viewerId: viewer._id, support, dayStart: null });
     const openFiledToday = filed.length - decided.filter((d) => d.filedAt >= since).length;
     const openAtStart =
       filedCapped || decidedCapped

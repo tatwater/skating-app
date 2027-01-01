@@ -9,6 +9,7 @@
 import type { Doc, Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { FLAG_REASONS } from './enums';
+import { flagAbout } from './ownFlags';
 
 /** The statuses a flag waits in. `actioned` and `dismissed` are decided. */
 export const OPEN_FLAG_STATUSES = ['open'] as const;
@@ -16,11 +17,13 @@ export const OPEN_FLAG_STATUSES = ['open'] as const;
 /**
  * Every open flag, oldest first, read through `by_status` one status at a time and capped: each
  * status reads at most `cap + 1` rows, and `capped` says the true count is larger than `flags`
- * holds. `flags` is at most `cap` long.
+ * holds. `flags` is at most `cap` long. For a staff member's own page, `viewerId` leaves out the ones
+ * about them or something they wrote (`lib/ownFlags`), after the read, so a capped read may hold fewer.
  */
 export async function readOpenFlags(
   ctx: QueryCtx,
   cap: number,
+  viewerId?: Id<'profiles'>,
 ): Promise<{ flags: Doc<'contentFlags'>[]; capped: boolean }> {
   const rows: Doc<'contentFlags'>[] = [];
   let capped = false;
@@ -33,7 +36,11 @@ export async function readOpenFlags(
     rows.push(...page);
   }
   rows.sort((a, b) => a.createdAt - b.createdAt);
-  return { flags: rows.slice(0, cap), capped: capped || rows.length > cap };
+  const kept = rows.slice(0, cap);
+  capped ||= rows.length > cap;
+  if (viewerId === undefined) return { flags: kept, capped };
+  const own = await Promise.all(kept.map((f) => flagAbout(ctx, f, viewerId)));
+  return { flags: kept.filter((_, i) => !own[i]), capped };
 }
 
 /**

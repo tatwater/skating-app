@@ -299,7 +299,8 @@ describe('the skater strip', () => {
   });
 
   it('open flags: on content, on the person under it; pending while the subjects backfill', () => {
-    expect(openFlagsFact(ROB.strip.openFlags, false)).toMatchObject({
+    const robs = ROB.strip.openFlags as NonNullable<typeof ROB.strip.openFlags>;
+    expect(openFlagsFact(robs, false)).toMatchObject({
       value: '1',
       unit: 'on content',
       tone: 'bad',
@@ -307,7 +308,7 @@ describe('the skater strip', () => {
     });
     const none = { onUser: { count: 0, capped: false }, onContent: { count: 0, capped: false } };
     expect(openFlagsFact(none, false).tone).toBe('default');
-    expect(openFlagsFact(ROB.strip.openFlags, true)).toMatchObject({
+    expect(openFlagsFact(robs, true)).toMatchObject({
       state: 'pending',
       sub: `${PENDING_WORDS} · 0 on the person`,
     });

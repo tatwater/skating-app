@@ -44,7 +44,11 @@ export const overview = query({
     // ── Inbox: the stored items' counts (B01-5) — the lanes' own read, so the card and the
     // Inbox's lanes agree by construction; one item per question, never per flag or per ask.
     const supportRead = hasCapability(viewer, 'inbox.support.read');
-    const figures = await readInboxLanes(ctx, { support: supportRead, dayStart: null });
+    const figures = await readInboxLanes(ctx, {
+      viewerId: viewer._id,
+      support: supportRead,
+      dayStart: null,
+    });
     const laneCount = (lane: InboxLane): Count => ({
       count: figures.lanes.find((l) => l.lane === lane)?.open ?? 0,
       capped: false,
@@ -54,7 +58,7 @@ export const overview = query({
       .filter((at): at is number => at !== null);
 
     // Metrics' flag figures and the People card still read the open flags themselves.
-    const { flags, capped: flagsCapped } = await readOpenFlags(ctx, COUNT_CAP);
+    const { flags, capped: flagsCapped } = await readOpenFlags(ctx, COUNT_CAP, viewer._id);
 
     // ── People: the People lanes' own reads (`lib/peopleFigures`), so the card and the lanes agree ──
     const people = await peopleCardFigures(
