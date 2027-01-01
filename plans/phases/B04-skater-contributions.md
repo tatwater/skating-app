@@ -639,7 +639,14 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-31 · left by** the build of B03 §8.34 — **open water on Champlain's north, east or west side or its middle, or
   on three sides of Lac Saint-François, makes no hazard**, and the sheet says it will. Made as simple as we go (160 m),
   each still has 504 to 588 corners, and a hazard may have 500. Going to 320 m where 160 m isn't enough fits all seven.
-  Leaving out the smallest islands, which only makes the hazard bigger, fits all but Champlain's east. *Waits on which.*
+  Leaving out the smallest islands, which only makes the hazard bigger, fits all but Champlain's east. *Settled
+  2026-12-31 (D625, B03 §8.37): those lakes are asked for a place instead. An old report that says such a side still
+  makes none, and *Edit* says so.*
+- **2026-12-31 · left by** the build of B03 §8.37 — **the phone's big map opens with Android's Back still meaning "leave
+  the map"**: the question is waiting there when they come back to it, and nothing in the report is lost, but *Cancel* is
+  the way to put it away. The accident's spot does the same. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **words the reading of a skater's writing put in for a place** still ask to be
+  answered, and there's no "keep as is". Neither app reads writing yet, so nobody sees it. *Waits on that reading.*
 - **2026-12-31 · left by** the build of B03 §8.36 — **the phone app's report page** shows neither what its author wrote on
   a hazard nor, to its author, that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
   by the track (`howFarOff`, in core); and **its *Edit*** keeps something to save after a change is put back (`editUndone`,
