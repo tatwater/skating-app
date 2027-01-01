@@ -1,9 +1,10 @@
-import { cameraLink, cameraShowsNow, cameraStanding } from '@skating/core';
+import { cameraLink, cameraShowsNow } from '@skating/core';
 
 import type { CommandGroup } from '@/components/kit/command-palette';
 import { shortAge } from '@/lib/ages';
 import { bodyConsoleHref } from '../../body/frame/bodySearch';
 import { camLit } from '../../body/tabs/cams/camsModel';
+import { standingOf } from '../../cams/camStanding';
 import type { StaffCam, StaffCamRow } from '../../cams/camTypes';
 import { hideFacts, type TakeDownFact, takeDownFacts } from '../../cams/camWords';
 import { placingSearchFor } from '../../cams/placing/placingSearch';
@@ -75,7 +76,7 @@ export function askLine(cam: StaffCam, wants: CamWants): string {
 /** What the button they need will do, until it's done. */
 export function askFacts(cam: StaffCam, wants: CamWants): TakeDownFact[] {
   if (askDone(cam, wants)) return [];
-  const standing = cameraStanding({ ...cam.camera, kind: cam.camera.source.kind });
+  const standing = standingOf(cam.camera);
   return wants === 'nothing'
     ? hideFacts(standing, 'owner_wants_no_link')
     : takeDownFacts(standing, cameraLink(cam.camera) !== null);

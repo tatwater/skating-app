@@ -283,8 +283,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **Files owed:** retry `lakeCamStates.filesOwed` at each look.
 - **YouTube's units** are in `externalApiCalls` under the provider `youtube` (`YOUTUBE_PROVIDER`), one a
   `videos.list`. Searches aren't in it: count them from `lakeCamChannels.searches`.
-- **In Health** both jobs are the family `lakeCams`, whose page is `mocked`. Whoever builds the page marks it
-  `built` and gives it a path in `HEALTH_FAMILY_PATH`.
+- **In Health** both jobs are the family `lakeCams`, whose page is `/admin/machinery/lake-cams` (§6).
 
 #### `lakeCamsStaff.ts`
 
@@ -347,6 +346,12 @@ changes.
 - `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
   isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one, and
   an address's own erase finds it: support's, and that of an account that had the address.
+- The ticket keeps what they asked for as `lakeCamWants`. It's absent on one staff picked a camera for.
+- **`support.setCamera({ ticketId, cameraId })`** → `null`: staff say which camera an emailed conversation is about, or
+  `null` for none. Whoever may add a note may. Refused where the owner asked from the camera itself.
+- **`inboxWrites.fixedFlags({ itemId })`**: *Fixed*. The flag was right and the camera has been put right, so the item's
+  open flags close as `actioned` and each flagger hears. One undo reopens them. For a camera's flags only.
+- **A `shows_a_home` flag goes to the Safety lane,** above everything else. A camera's other flags go to Content.
 - Both answer `null`, and both refuse a camera deleted or hidden. One already down to its link still takes an ask.
 - `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
   back. An owner's ticket stays open.
@@ -595,13 +600,21 @@ A *Lake cams* page in the console's Machinery (D736), one row for each camera, t
 - **Health marks:** how fast it answers; stuck on one picture; a blank or black picture; a sudden change in
   the picture's size; a new address or a certificate about to lapse; embedding switched off; open flags. The
   blank check looks at brightness only, and never at the ice.
-- **Across the top:** how many are showing, live, fresh and off, and the day's YouTube units.
+- **Across the top:** how many are showing, live, fresh and off, and the day's YouTube searches.
 - **"Usually" is learned from each camera,** so one that changes every two minutes and one that changes
   hourly are each late by their own clock. What skaters see keeps to six hours, a day and three days.
 - **Opens are counts by day, never who.** They come from our own table, so the page needs no analytics tool.
 - **Actions:** check now, edit, take it down.
 
-Two of these need an answer before they're built: the blank check and YouTube's uptime (§14.1).
+**As built:**
+
+- **The YouTube figure is searches over any 24 hours,** out of our budget of 80 (§2.1). Searches run out; units don't.
+- **The figures are out of the cameras we may show,** those that are off included. Links are counted apart.
+- **A YouTube camera has no uptime and no usual pace,** and lists only what's wrong with it now (§14.1).
+- **A link has no health but its flags,** since we never check one.
+- *Edit* opens the camera on its lake's console page. A camera on no lake has no such page, so no *Edit*.
+- *Hide it completely* is beside *Take it down*, from the same `TakeDownCam` the Inbox uses.
+- **The two jobs' runs** open from the page's head, because Health's rows for them now lead here.
 
 ## §7 — Suggestions
 
@@ -899,11 +912,11 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
   on production alone, and dev checks a camera only when staff press *Check now*. Both still need a key.
 - **Settled for now: a very small file is trouble, and nothing is decoded.** Core's cleaner never decodes one (D449).
   Either the check goes, or something new decodes pixels. A very small file is a cheap stand-in.
-- **YouTube's uptime on Machinery.** YouTube's
+- **Settled: no uptime for YouTube on Machinery.** YouTube's
   [developer policies](https://developers.google.com/youtube/terms/developer-policies) don't allow new
   metrics made from its data. "Up for 27
-  of the last 30 days" may be such a metric. Suggested: for a YouTube camera, keep when we last saw it live
-  and our own failed checks, and no percentage.
+  of the last 30 days" may be such a metric. A YouTube camera shows when we last saw it live and what's wrong with
+  it now, and no percentage.
 - **Settled: the checker stores *Made for Kids* with the stream** (`video.madeForKids`). The same policies want that looked up for every video we embed, with
   tracking off when it is. The checker can read it in the call it already makes.
 - **Our terms and privacy notice.** The same policies (III.A) want our terms to link

@@ -62,6 +62,16 @@ describe('whether what they asked for is done', () => {
     expect(askFacts(MOREY_DOWN, 'nothing').length).toBeGreaterThan(0);
     expect(askFacts(MOREY_DOWN, 'link_only')).toEqual([]);
   });
+
+  it('says what stops as the camera’s own page does, for a picture we may not fetch', () => {
+    const source = { kind: 'still', from: 'address', url: 'https://example.com/cam.jpg' } as const;
+    const shut = {
+      ...MOREY_CAM,
+      camera: { ...MOREY_CAM.camera, source: { ...source, robotsDisallowed: true } },
+    };
+    // Skaters only ever had the link, so there's no picture to promise them the end of.
+    expect(askFacts(shut, 'link_only')).not.toEqual(askFacts(MOREY_CAM, 'link_only'));
+  });
 });
 
 describe('the answer we start', () => {

@@ -176,6 +176,31 @@ describe('what’s the matter', () => {
     expect(matter({ ...stuck, openFlags: 1 })).toBe('');
   });
 
+  it('says where a moved address went, and the day a certificate ends', () => {
+    const open = (
+      trouble: StaffCam['troubles'][number]['trouble'],
+      rest: Partial<StaffCam> = {},
+    ) => {
+      const cam = { ...SHOWING, troubles: [{ trouble, startedAt: NOW - HOUR }], ...rest };
+      return matterWords(cam, NOW, ZONE)[0];
+    };
+    expect(open('address_moved', { movedTo: 'https://new.example.com/cam.jpg' })).toBe(
+      'Its address now sends us to https://new.example.com/cam.jpg. Check it still shows the same view.',
+    );
+    expect(open('address_moved')).toContain('another one');
+    const ends = Date.UTC(2027, 2, 20, 16);
+    const ahead = { ...SHOWING, troubles: [{ trouble: 'certificate' as const, startedAt: ends }] };
+    const at = (now: number) =>
+      matterWords({ ...ahead, certificateEndsAt: ends, shows: OFF.shows }, now, ZONE)[0];
+    expect(at(ends - DAY)).toBe(
+      'Its site’s certificate runs out on 20 Mar 2027. Once it does, we can’t get the picture.',
+    );
+    expect(at(ends)).toBe(
+      'Its site’s certificate ran out on 20 Mar 2027, so we can’t get the picture.',
+    );
+    expect(open('certificate')).toContain('runs out soon');
+  });
+
   it('has a sentence for a stream we can’t pick out', () => {
     expect(matter(UNCLEAR)).toContain('More than one of their streams');
   });
@@ -275,10 +300,30 @@ describe('its health', () => {
     ).toMatchObject({ 'Picture changes': '!late' });
   });
 
+  it('gives a certificate its last day, and says when it’s past', () => {
+    const ends = Date.UTC(2027, 2, 20, 16);
+    const cert = (cam: StaffCam, at: number) =>
+      healthMarks(cam, at, ZONE).find((m) => m.label === 'Certificate');
+    const known = { ...SHOWING, certificateEndsAt: ends };
+    expect(cert(known, NOW)).toEqual({ label: 'Certificate', value: 'good until 20 Mar 2027' });
+    const bad = { ...known, troubles: [{ trouble: 'certificate' as const, startedAt: NOW }] };
+    expect(cert(bad, ends - 1)).toMatchObject({ value: 'runs out soon', warn: true });
+    expect(cert(bad, ends)).toMatchObject({ value: 'ran out', warn: true });
+  });
+
+  it('says when YouTube didn’t answer', () => {
+    expect(marks(LIVE)['YouTube answers']).toBe('yes');
+    expect(marks({ ...LIVE, noAnswerAt: NOW - 10 * MINUTE })['YouTube answers']).toBe(
+      '!no, 10 min ago',
+    );
+    expect(marks({ ...LIVE, visitedAt: null })['YouTube answers']).toBe('not known yet');
+  });
+
   it('claims nothing of a camera nobody has looked at', () => {
     const unseen = { ...SHOWING, visitedAt: null, recent: [], pace: 'unknown' as const };
     expect(new Set(Object.values(marks(unseen)))).toEqual(new Set(['not known yet', 'none']));
     expect(marks({ ...LIVE, visitedAt: null, shows: { as: 'off', lastSeenAt: null } })).toEqual({
+      'YouTube answers': 'not known yet',
       'Live now': 'not known yet',
       'Plays on other sites': 'not known yet',
       'Which stream is its': 'not known yet',
@@ -288,6 +333,7 @@ describe('its health', () => {
 
   it('reads a stream by what can go wrong with one', () => {
     expect(marks(LIVE)).toEqual({
+      'YouTube answers': 'yes',
       'Live now': 'yes',
       'Plays on other sites': 'yes',
       'Which stream is its': 'clear',

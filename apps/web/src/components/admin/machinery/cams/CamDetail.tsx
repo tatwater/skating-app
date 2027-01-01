@@ -179,7 +179,7 @@ export function CamDetail({
           </Note>
         )}
         {matter.length > 0 && (
-          <Note data-slot="cam-matter" tone="warn">
+          <Note data-slot="cam-matter" tone="warn" className="[overflow-wrap:anywhere]">
             {matter.join(' ')}
           </Note>
         )}
@@ -260,7 +260,7 @@ export function CamDetail({
             data-slot="cam-health"
             className={cn('m-0 grid gap-x-(--space-8)', !narrow && 'grid-cols-2')}
           >
-            {healthMarks(cam, at).map(({ label, value, warn }) => (
+            {healthMarks(cam, at, timeZone).map(({ label, value, warn }) => (
               <div
                 key={label}
                 className="flex min-w-0 items-baseline justify-between gap-(--space-3) border-0 border-b border-dotted border-line py-(--space-2)"

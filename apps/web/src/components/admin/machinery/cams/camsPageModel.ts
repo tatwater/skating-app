@@ -182,6 +182,20 @@ const MATTER: Readonly<Record<CameraTrouble, string>> = {
     'More than one of their streams has its words in the title, so we can’t tell which it is.',
 };
 
+/** The same, with what we know of it: where its address went, or the day its certificate ends. */
+function matterOf(cam: StaffCam, trouble: CameraTrouble, at: number, timeZone?: string): string {
+  if (trouble === 'address_moved' && cam.movedTo !== null) {
+    return `Its address now sends us to ${cam.movedTo}. Check it still shows the same view.`;
+  }
+  if (trouble === 'certificate' && cam.certificateEndsAt !== null) {
+    const day = dayMonthYear(cam.certificateEndsAt, timeZone);
+    return cam.certificateEndsAt <= at
+      ? `Its site’s certificate ran out on ${day}, so we can’t get the picture.`
+      : `Its site’s certificate runs out on ${day}. Once it does, we can’t get the picture.`;
+  }
+  return MATTER[trouble];
+}
+
 /** When a time still to come is: "today at 14:20", or its day. */
 function whenAhead(then: number, at: number, timeZone?: string): string {
   const time = clock(then, timeZone);
@@ -209,7 +223,7 @@ function agingWords(
 /** What's the matter with it now, if anything is. */
 export function matterWords(cam: StaffCam, at: number, timeZone?: string): string[] {
   const shows = cameraShowsNow(cam.shows, at);
-  const found = openTroubles(cam).map((t) => MATTER[t.trouble]);
+  const found = openTroubles(cam).map((t) => matterOf(cam, t.trouble, at, timeZone));
   const stuck =
     cam.pace === 'late' && found.length === 0 ? ['Its picture is late by its own clock.'] : [];
   const unchecked =
@@ -300,7 +314,7 @@ const FAILURE_WORDS: Readonly<Record<LookFailure, string>> = {
 export type HealthMark = { label: string; value: string; warn?: boolean };
 
 /** How it's answering, mark by mark. Nothing is claimed of a camera nobody has looked at. */
-export function healthMarks(cam: StaffCam, at: number): HealthMark[] {
+export function healthMarks(cam: StaffCam, at: number, timeZone?: string): HealthMark[] {
   const flags: HealthMark = {
     label: 'Flags from skaters',
     value: cam.openFlags === 0 ? 'none' : `${cam.openFlags} open`,
@@ -315,6 +329,13 @@ export function healthMarks(cam: StaffCam, at: number): HealthMark[] {
   if (cam.kind === 'youtube') {
     const live = cameraShowsNow(cam.shows, at).as === 'video';
     return [
+      cam.noAnswerAt === null
+        ? { label: 'YouTube answers', value: looked ? 'yes' : 'not known yet' }
+        : {
+            label: 'YouTube answers',
+            value: `no, ${shortAge(at - cam.noAnswerAt)} ago`,
+            warn: true,
+          },
       { label: 'Live now', value: live ? 'yes' : looked ? 'no' : 'not known yet' },
       mark('Plays on other sites', 'embedding_off', 'turned off', 'yes'),
       mark('Which stream is its', 'unclear_match', 'more than one fits', 'clear'),
@@ -340,7 +361,14 @@ export function healthMarks(cam: StaffCam, at: number): HealthMark[] {
     answers,
     mark('Blank or black', 'tiny_file', 'probably', 'no'),
     mark('Address', 'address_moved', 'moved', 'same since added'),
-    mark('Certificate', 'certificate', 'runs out soon', 'fine'),
+    mark(
+      'Certificate',
+      'certificate',
+      cam.certificateEndsAt !== null && cam.certificateEndsAt <= at ? 'ran out' : 'runs out soon',
+      cam.certificateEndsAt === null
+        ? 'fine'
+        : `good until ${dayMonthYear(cam.certificateEndsAt, timeZone)}`,
+    ),
     cam.pace === 'late'
       ? {
           label: 'Picture changes',
