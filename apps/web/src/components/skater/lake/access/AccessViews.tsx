@@ -292,8 +292,8 @@ export function TakeBackAccess({
 
 export interface AccessPhotoModel {
   id: string;
-  /** The photo's own id, for flagging it: `id` is its place at this launch. */
-  photoId?: string;
+  /** The photo's own id, where this reader can flag it: `id` is its place at this launch. */
+  flagId?: string;
   thumbUrl: string | null;
   /** The full photo; `null` when only its thumbnail is left. */
   url: string | null;
@@ -326,7 +326,7 @@ export function AccessPhotoStrip({
   error: string | null;
   onAdd: ((files: FileList) => void) | null;
   onRemove: ((id: string) => void) | null;
-  /** Flags one they can't take down themselves, from the viewer. Absent signed out. */
+  /** Flags somebody else's, from the viewer. Absent signed out. */
   flag?: FlagPhoto | undefined;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -341,8 +341,8 @@ export function AccessPhotoStrip({
             thumb: photo.thumbUrl,
             src: photo.url ?? photo.thumbUrl,
             caption: name,
-            ...(flag !== undefined && photo.photoId !== undefined && !photo.canRemove
-              ? { action: flag(photo.photoId) }
+            ...(flag !== undefined && photo.flagId !== undefined
+              ? { action: flag(photo.flagId) }
               : {}),
           },
         ],

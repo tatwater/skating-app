@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type PostCardData, waterBodyDisplayName } from '@skating/core';
+import { isLeaving, type PostCardData, waterBodyDisplayName } from '@skating/core';
 import { useQueries, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import {
@@ -144,7 +144,12 @@ function PostPhotoViewer({
   const all = post === undefined ? [] : postPhotos(post);
   // Who's looking is asked only once a photo is open, like the photos.
   const me = useQuery(api.profiles.current, post === undefined ? 'skip' : {});
-  const theirs = me != null && post !== undefined && me.username !== post.author.username;
+  // Somebody leaving has no name on their own posts any more, so a nameless one could be theirs.
+  const theirs =
+    me != null &&
+    post !== undefined &&
+    me.username !== post.author.username &&
+    !(post.author.deleted === true && isLeaving(me));
   const photos = withServed(all, served, theirs ? flag : undefined);
   const index = open === null ? null : placeOf(open.photoId, all, photos);
   const onClose = useCallback(() => onChange(null), [onChange]);

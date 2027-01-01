@@ -410,7 +410,7 @@ function ConnectedPhotos({
       name={name}
       photos={photos.map((p) => ({
         id: String(p.accessPhotoId),
-        photoId: p.photoId,
+        ...(p.canFlag ? { flagId: p.photoId } : {}),
         thumbUrl: p.thumbUrl ?? null,
         url: p.url,
         canRemove: p.canRemove,

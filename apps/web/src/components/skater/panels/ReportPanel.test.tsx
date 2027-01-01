@@ -456,6 +456,19 @@ describe('ReportPanel', () => {
     expect(within(foot).getByRole('button', { name: 'Flag' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['somebody else’s report', 'u2', true],
+    ['their own', 'u1', false],
+  ])('a photo on %s can be flagged by itself: %s is %s', async (_, me, can) => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: me, status: 'active', displayName: 'Kate' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Open photo 2 of 2/ }));
+    await screen.findByRole('button', { name: 'Close photo' });
+    expect(screen.queryByRole('button', { name: 'Flag this photo' }) !== null).toBe(can);
+  });
+
   it('is read in the reader’s own units, and as it was typed by an author who shares them', async () => {
     seed({
       iceThickness: {

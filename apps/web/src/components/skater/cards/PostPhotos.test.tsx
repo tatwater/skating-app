@@ -109,6 +109,19 @@ describe('a post’s photos', () => {
     expect(within(await viewer()).queryByRole('button', { name: /Flag/ })).toBeNull();
   });
 
+  it('can’t be flagged by somebody leaving on a post with no name, which could be theirs', async () => {
+    answers({ r1: [full(1), full(2), full(3)] });
+    fakes.queries.set('profiles:current', { username: 'kdonovan', deletionRequestedAt: 1 });
+    const nameless = { ...ONE, author: { ...ONE.author, username: '', deleted: true as const } };
+    render(
+      <PostPhotoHost flag={flagPhoto}>
+        <PostThumbs post={nameless} />
+      </PostPhotoHost>,
+    );
+    press('Open photo 2 of 3');
+    expect(within(await viewer()).queryByRole('button', { name: /Flag/ })).toBeNull();
+  });
+
   it('stays on the photo it closed on while it fades, though its post has been let go', async () => {
     answers({ r1: [full(1), full(2, 'The islands'), full(3)] });
     render(
