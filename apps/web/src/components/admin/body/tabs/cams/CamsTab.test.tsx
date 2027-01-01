@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   calls: [] as [string, Record<string, unknown>][],
   refuse: null as string | null,
+  hold: null as Promise<void> | null,
   can: true,
   announce: vi.fn(async () => {}),
   toasts: [] as { title: string; description?: string }[],
@@ -26,6 +27,7 @@ vi.mock('convex/react', () => ({
     ),
   useMutation: (ref: Parameters<typeof getFunctionName>[0]) => async (args: never) => {
     m.calls.push([getFunctionName(ref), args]);
+    await m.hold;
     if (m.refuse !== null) throw new ConvexError(m.refuse);
     return getFunctionName(ref) === 'lakeCamsStaff:add' ? { cameraId: 'new1' } : null;
   },
@@ -52,7 +54,7 @@ import { resetConsoleReads } from '../../../reads/consoleReads';
 import { FAILED_READ } from '../../../reads/readFailureFixtures';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { CAMS_TAB, CamsTab } from './CamsTab';
-import { BEACH, DOWN, HIDDEN, LINK, MASCOMA_CAMS } from './camsFixtures';
+import { BEACH, DOWN, HIDDEN, LINK, LIVE, MASCOMA_CAMS } from './camsFixtures';
 import { camLit } from './camsModel';
 
 beforeAll(stubJsdomAnimations);
@@ -66,6 +68,7 @@ beforeEach(() => {
   m.toasts.length = 0;
   m.went.length = 0;
   m.refuse = null;
+  m.hold = null;
   m.can = true;
   m.announce.mockClear();
   lit = null;
@@ -184,6 +187,20 @@ describe('adding one', () => {
     expect(sent('add')[0]).toMatchObject({ privateHome: true });
   });
 
+  it('leads nowhere for somebody who went back while it was being added', async () => {
+    let land = () => {};
+    m.hold = new Promise<void>((done) => {
+      land = done;
+    });
+    open();
+    fill();
+    fireEvent.click(button(/Add it/));
+    fireEvent.click(button(/Back to lake cams/));
+    await act(async () => land());
+    await waitFor(() => expect(m.announce).toHaveBeenCalled());
+    expect(m.went).toHaveLength(0);
+  });
+
   it('keeps what was typed when it’s refused', async () => {
     m.refuse = 'We already have that camera: Beach.';
     open();
@@ -294,11 +311,42 @@ describe('editing one', () => {
     open(BEACH);
     fireEvent.click(button(/^Edit/));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'crystal' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Crystal Lake/ }));
-    await waitFor(() =>
-      expect(sent('edit')).toEqual([{ cameraId: BEACH._id, waterBodyId: 'other' }]),
-    );
+    const hit = await screen.findByRole('button', { name: /Crystal Lake/ });
     expect(screen.queryByRole('button', { name: /Mascoma Lake/ })).toBeNull();
+    fireEvent.click(hit);
+    fireEvent.click(hit);
+    expect(screen.queryByText(/It moves to/)).toBeNull();
+    fireEvent.click(hit);
+    expect(screen.getByText('It moves to Crystal Lake')).toBeInTheDocument();
+    expect(m.calls).toHaveLength(0);
+    // What else was typed goes with it.
+    type('Name', 'Crystal dock');
+    fireEvent.click(button(/^Save/));
+    await waitFor(() =>
+      expect(sent('edit')).toEqual([
+        { cameraId: BEACH._id, name: 'Crystal dock', waterBodyId: 'other' },
+      ]),
+    );
+  });
+
+  it('leaves alone what a colleague changed while it was open', async () => {
+    open(BEACH);
+    fireEvent.click(button(/^Edit/));
+    cams = [{ ...BEACH, camera: { ...BEACH.camera, ownerName: 'The yacht club' } }];
+    draw();
+    type('Notes', 'Ring them in May');
+    fireEvent.click(button(/^Save/));
+    await waitFor(() =>
+      expect(sent('edit')).toEqual([{ cameraId: BEACH._id, notes: 'Ring them in May' }]),
+    );
+  });
+
+  it('won’t save with a title word half typed', () => {
+    open(LIVE);
+    fireEvent.click(button(/^Edit/));
+    type('Words its title always has', 'north');
+    expect(screen.getByText('Add “north” or clear it')).toBeInTheDocument();
+    expect(button(/^Save/)).toBeDisabled();
   });
 
   it('leaves a feed’s own camera id alone', () => {
@@ -394,6 +442,17 @@ describe('down, hidden, off and gone', () => {
     await waitFor(() => expect(sent('sayOn')).toHaveLength(1));
   });
 
+  it('can say a taken-down one is off, and any that was said off is on again', async () => {
+    open(DOWN);
+    fireEvent.click(button(/It’s off/));
+    await waitFor(() => expect(sent('sayOff')).toHaveLength(1));
+    cams = [{ ...BEACH, camera: { ...BEACH.camera, saidOff: { at: CAM_NOW } } }];
+    lit = camLit(BEACH._id);
+    draw();
+    fireEvent.click(button(/It’s on again/));
+    await waitFor(() => expect(sent('sayOn')).toHaveLength(1));
+  });
+
   it('removes one only on a second press', async () => {
     open(BEACH);
     fireEvent.click(button(/^Remove/));
@@ -454,5 +513,7 @@ describe('the card', () => {
     m.answers['lakeCamsStaff:get'] = () => FAILED_READ;
     draw();
     expect(screen.getByText('This camera couldn’t be read.')).toBeInTheDocument();
+    fireEvent.click(button(/Back to lake cams/));
+    expect(screen.queryByText('This camera couldn’t be read.')).toBeNull();
   });
 });

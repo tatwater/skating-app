@@ -18,6 +18,7 @@ import { InsetCard, InsetCardFoot } from '@/components/kit/inset-card';
 import { Kbd } from '@/components/kit/kbd';
 import { Section } from '@/components/kit/section-slug';
 import { CamPicture } from '../../../cams/CamPicture';
+import { standingOf } from '../../../cams/camStanding';
 import type { StaffCam } from '../../../cams/camTypes';
 import {
   HIDDEN_WORDS,
@@ -76,7 +77,6 @@ export function CamCard({
   const [asking, setAsking] = useState<'yes' | 'remove' | null>(null);
   const [sending, setSending] = useState(false);
   const [yesOn, setYesOn] = useState(() => isoDay(now));
-  const isLink = camera.source.kind === 'link';
   // An owner's "no" and a hidden camera are where we remember what not to show.
   const removable = ownerNo === undefined && hidden === undefined;
   const run = async (act: () => Promise<boolean>) => {
@@ -88,7 +88,8 @@ export function CamCard({
   };
   const idle = actions !== undefined && asking === null && !sending;
   const onOff = saidOff === undefined ? actions?.sayOff : actions?.sayOn;
-  const mayOnOff = isLink && removable;
+  // Where skaters only get a link, nobody but staff can say it's off. Coming back on is always theirs to say.
+  const mayOnOff = saidOff !== undefined || (hidden === undefined && standingOf(camera) !== 'play');
   useTabKeys(pane, [
     { key: 'E', run: () => actions?.edit(), enabled: idle },
     { key: 'B', run: () => setAsking('yes'), enabled: idle && ownerNo !== undefined },

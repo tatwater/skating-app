@@ -38,10 +38,11 @@ export function useCheckNow(
   const { checking, visitedAt, servedAt } = cam;
   useEffect(() => {
     if (!checking || visitedAt === null) return;
-    const left = visitedAt + LOOK_TAKES_MS - Date.now();
+    // By the server's clock: this computer's own may be minutes out.
+    const left = visitedAt + LOOK_TAKES_MS - servedAt;
     const wait = setTimeout(() => setLapsed(visitedAt), Math.max(0, left));
     return () => clearTimeout(wait);
-  }, [checking, visitedAt]);
+  }, [checking, visitedAt, servedAt]);
   const looking = checking && (visitedAt === null || lapsed !== visitedAt);
   return {
     checking: asking || looking,
@@ -54,9 +55,10 @@ export function useCheckNow(
         (description) => ({ title: `Not checked · ${cam.name}`, description }),
       );
       setAsking(false);
-      if (!sent.landed || sent.value.started || sent.value.why === 'checking') return;
+      if (!sent.landed || sent.value.started) return;
       const { why, nextAt } = sent.value;
-      if (why === 'never_checked') toast({ title: `We don’t check this one · ${cam.name}` });
+      if (why === 'checking') toast({ title: `Already checking · ${cam.name}` });
+      else if (why === 'never_checked') toast({ title: `We don’t check this one · ${cam.name}` });
       else {
         toast({
           title: `Checked a moment ago · ${cam.name}`,

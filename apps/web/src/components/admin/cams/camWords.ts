@@ -45,9 +45,11 @@ export function takeDownFacts(standing: CameraStanding, hasLink: boolean): TakeD
     },
     {
       label: 'Stays',
-      value: hasLink
-        ? 'The mark, with a link to their site'
-        : 'Nothing for skaters: we have no page of theirs to link to',
+      value: !hasLink
+        ? 'Nothing for skaters: we have no page of theirs to link to'
+        : standing === 'hidden'
+          ? 'Skaters still see nothing of it'
+          : 'The mark, with a link to their site',
     },
     { label: 'Later', value: 'Can’t be added back without their yes' },
   ];

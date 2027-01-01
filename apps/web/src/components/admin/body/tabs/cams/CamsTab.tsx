@@ -3,7 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { searchQueryArg } from '@skating/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
-import { type RefObject, useMemo, useRef, useState } from 'react';
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   isFailed,
@@ -13,6 +13,7 @@ import {
   useConsoleReadSet,
 } from '@/components/admin/reads/consoleReads';
 import { ReadNote } from '@/components/admin/reads/ReadNote';
+import { InsetCard } from '@/components/kit/inset-card';
 import { SkeletonBlock } from '@/components/kit/skeleton';
 import { useResting } from '@/lib/useResting';
 import { useRole } from '@/lib/useRole';
@@ -28,6 +29,7 @@ import { InspectorProvider } from '../../../inspector/inspectorContext';
 import { useMinuteNow } from '../../../shell/presence';
 import { useTabPane } from '../../frame/tabKeys';
 import type { BodyTabProps, BodyTabRegistration } from '../../frame/tabRegistry';
+import { TabBody } from '../tabParts';
 import { type TabReceipt, useTabAction } from '../useTabAction';
 import { CamCard } from './CamCard';
 import { CamForm, OVER_TAB } from './CamForm';
@@ -76,6 +78,14 @@ export function CamsTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const root = useRef<HTMLDivElement | null>(null);
+  // Somebody who has gone back, or gone elsewhere, while it was being added stays where they are.
+  const waiting = useRef(false);
+  useEffect(() => {
+    waiting.current = adding;
+    return () => {
+      waiting.current = false;
+    };
+  }, [adding]);
   const open = adding ? null : litCam(data, lit);
 
   const addIt = async (draft: CamDraft) => {
@@ -94,7 +104,7 @@ export function CamsTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
       fields.name,
     );
     setBusy(false);
-    if (!landed || cameraId === null) return;
+    if (!landed || cameraId === null || !waiting.current) return;
     setAdding(false);
     if (draft.privateHome) onLitChange?.(camLit(cameraId));
     else {
@@ -158,13 +168,15 @@ function OpenCam({
   const pane = useTabPane(root);
   if (isFailed(cam) || cam === undefined || cam === null) {
     return (
-      <div className={`${OVER_TAB} bg-panel p-(--space-4)`}>
-        {isFailed(cam) ? (
-          <ReadNote reads={[cam]}>This camera couldn’t be read.</ReadNote>
-        ) : (
-          <SkeletonBlock aria-label="Loading the camera" className="h-[14rem]" />
-        )}
-      </div>
+      <InsetCard back="Back to lake cams" onBack={onBack} className={OVER_TAB}>
+        <TabBody>
+          {isFailed(cam) ? (
+            <ReadNote reads={[cam]}>This camera couldn’t be read.</ReadNote>
+          ) : (
+            <SkeletonBlock aria-label="Loading the camera" className="h-[14rem]" />
+          )}
+        </TabBody>
+      </InsetCard>
     );
   }
   return (
@@ -198,7 +210,13 @@ function LoadedCam({
   const sayOff = useMutation(api.lakeCamsStaff.sayOff);
   const sayOn = useMutation(api.lakeCamsStaff.sayOn);
   const remove = useMutation(api.lakeCamsStaff.remove);
-  const [editing, setEditing] = useState(false);
+  // The camera as it was when editing began: a colleague's edit since is theirs, not one of these.
+  const [was, setWas] = useState<StaffCam['camera'] | null>(null);
+  const [lake, setLake] = useState<FoundLake | null>(null);
+  const openForm = (on: StaffCam['camera'] | null) => {
+    setWas(on);
+    setLake(null);
+  };
   const [busy, setBusy] = useState(false);
   const target = { targetType: 'lakeCam', targetId: cameraId } as const;
   const receipt = (did: string) => ({ title: `${did} · ${name}`, target });
@@ -207,31 +225,36 @@ function LoadedCam({
     setBusy(true);
     const landed = await write(sends, receipt(did), name);
     setBusy(false);
-    if (landed) setEditing(false);
+    if (landed) openForm(null);
   };
-  if (editing) {
+  if (was !== null) {
     return (
       <CamForm
         adding={false}
-        opensOn={draftOf(camera, now)}
+        opensOn={draftOf(was, now)}
         busy={busy}
         lake={
           <MoveLake
             not={bodyId}
-            onPick={(lake) =>
-              void save(
-                () => edit({ cameraId, waterBodyId: lake.id as Id<'waterBodies'> }),
-                `Moved to ${lake.name}`,
-              )
-            }
+            picked={lake?.id ?? null}
+            onPick={(found) => setLake(found.id === lake?.id ? null : found)}
           />
         }
+        also={lake === null ? undefined : `It moves to ${lake.name}`}
         onSave={(draft) => {
-          const edits = editsOf(camera, draft, Date.now());
-          if (Object.keys(edits).length === 0) setEditing(false);
-          else void save(() => edit({ cameraId, ...edits }), 'Saved');
+          const edits = {
+            ...editsOf(was, draft, Date.now()),
+            ...(lake !== null && { waterBodyId: lake.id as Id<'waterBodies'> }),
+          };
+          if (Object.keys(edits).length === 0) openForm(null);
+          else {
+            void save(
+              () => edit({ cameraId, ...edits }),
+              lake === null ? 'Saved' : `Moved to ${lake.name}`,
+            );
+          }
         }}
-        onBack={() => setEditing(false)}
+        onBack={() => openForm(null)}
       />
     );
   }
@@ -247,7 +270,7 @@ function LoadedCam({
       actions={
         may
           ? {
-              edit: () => setEditing(true),
+              edit: () => openForm(camera),
               ownersYes: (note, at) =>
                 write(
                   () => restore({ cameraId, ownersYes: { note, at } }),
@@ -268,8 +291,16 @@ function LoadedCam({
 const SEARCH_REST_MS = 250;
 const SEARCH_HITS = 8;
 
-/** *Another lake*, for a camera put on the wrong one: the pick moves it there and then. */
-function MoveLake({ not, onPick }: { not: string; onPick: (lake: FoundLake) => void }) {
+/** *Another lake*, for a camera put on the wrong one. *Save* moves it. */
+function MoveLake({
+  not,
+  picked,
+  onPick,
+}: {
+  not: string;
+  picked: string | null;
+  onPick: (lake: FoundLake) => void;
+}) {
   const [query, setQuery] = useState('');
   const asked = searchQueryArg(useResting(query, SEARCH_REST_MS), SEARCH_HITS);
   const { reads, retry } = useConsoleReadSet({
@@ -287,7 +318,7 @@ function MoveLake({ not, onPick }: { not: string; onPick: (lake: FoundLake) => v
   return (
     <AnotherLake
       search={{ query, onQueryChange: setQuery, hits, onRetry: retry }}
-      picked={null}
+      picked={picked}
       onPick={onPick}
     />
   );

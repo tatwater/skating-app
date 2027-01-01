@@ -95,8 +95,13 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
   useEffect(() => {
     if (pick !== null) go(pick);
   }, [pick]);
-  const onScreen = useRef(item);
-  onScreen.current = item;
+  const onScreen = useRef<string | null>(null);
+  useEffect(() => {
+    onScreen.current = item;
+    return () => {
+      onScreen.current = null;
+    };
+  }, [item]);
   const next = item === null ? null : nextWaiting(grown, item, waiting);
   const back = item === null ? null : previousOf(grown, item);
 
@@ -121,7 +126,9 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
       leaveLabel={from === null ? 'Back to Corpus' : 'Back to the lake'}
     >
       <InspectorProvider value={{ pane, decidedOnOpen: false, now, linkFor }}>
-        {isFailed(list) || isFailed(shown) || isFailed(cam.lake) ? (
+        {!mayRead ? (
+          <Said>You don’t have access to lake cams</Said>
+        ) : isFailed(list) || isFailed(shown) || isFailed(cam.lake) ? (
           <ReadNote reads={[list, shown, cam.lake]} className="px-gutter pt-(--space-4)">
             This camera couldn’t be read.
           </ReadNote>
@@ -152,9 +159,11 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
               saved.current = shown._id;
               const landed = await save(shown, write);
               if (!landed) saved.current = null;
-              else if (from !== null) leave();
-              // Somebody who has gone on to another camera stays there.
-              else if (onScreen.current === shown._id) go(next);
+              // Somebody who has gone on to another camera, or off this page, stays there.
+              else if (onScreen.current === shown._id) {
+                if (from !== null) leave();
+                else go(next);
+              }
               return landed;
             }}
             onNext={next === null ? undefined : () => go(next)}
