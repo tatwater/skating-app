@@ -82,6 +82,9 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'hazards.ts#listClusterMembers': unnamedHazard,
   'hazardConfirmations.ts#listForHazard': unnamedHazard,
   'photos.ts#getHazardUrls': hazardPhotos,
+  'reports.ts#lakeOfLink': {
+    open: 'A shared link’s lake, by name (D672): nothing else of the report, and null for a hidden one.',
+  },
   'reports.ts#seasonsForBody': { open: 'The seasons a lake has reports in: a list of years.' },
   'reports.ts#recentCountsForBodies': {
     open: 'The map labels’ counts ("3 reports · today"): numbers, never a report’s content.',
@@ -116,6 +119,12 @@ function clientSources(dir: string): string[] {
 describe('public queries serving reports, photo addresses or names', () => {
   test('each is gated for signed-out callers or says why it stays open', () => {
     expect(readProblems(buildGraph(), RULES)).toEqual([]);
+  });
+
+  // A link preview and a tab's title are read signed out, by machines that keep them (D672).
+  test('a report’s page sets no title or preview of its own', () => {
+    const route = readFileSync(join(REPO, 'apps/web/src/routes/_skater.report.$id.tsx'), 'utf8');
+    expect(route).not.toMatch(/\bhead\b|\bmeta\b/);
   });
 
   test('a new ungated one fails, a gate the handler lost fails, and so does an open name', async () => {
