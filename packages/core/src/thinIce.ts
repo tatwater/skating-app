@@ -361,7 +361,8 @@ export function thinIceContextLine(
 /**
  * One reading in words, with where it was: `1.5″ (measured), held, north end`. A spot marked only
  * *held* or *didn't hold* is nothing without its place, so one that can't be named still says how much
- * of the lake it speaks for: a tapped point is one spot, anything wider is part of the lake. `null` for
+ * of the lake it speaks for: a tapped point is `measured once` or `one record`, anything wider is part of the
+ * lake. `null` for
  * a reading that carries nothing.
  */
 export function thicknessReadingLine(
@@ -374,9 +375,17 @@ export function thicknessReadingLine(
   if (words === null || reading.where === undefined) return words;
   const place = describeWhere(reading.where, bayNames, axisDeg);
   if (place) return `${words}, ${place}`;
-  if (reading.where.point !== undefined) return `${words}, at one spot`;
+  if (reading.where.point !== undefined) {
+    const measured = ` (${THICKNESS_METHOD_LABELS.measured})`;
+    return words.includes(measured)
+      ? words.replace(measured, ` (${MEASURED_ONCE})`)
+      : `${words}, one record`;
+  }
   return whereCoversBody(reading.where) ? words : `${words}, part of the lake`;
 }
+
+/** How little one figure rests on, as it's said of it wherever it's read. */
+export const MEASURED_ONCE = 'measured once';
 
 /** The most places the line names before it only counts them. */
 const PLACES_NAMED = 2;
@@ -407,7 +416,10 @@ export function thicknessTestedLine(
   }
   // Some readings carry no place in words, so the author's scope is the most that can be said.
   if (places.some((p) => p !== '')) return count;
-  if (iceThickness?.scope === 'at_spot') return `${count}, at one spot`;
+  if (iceThickness?.scope === 'at_spot') {
+    if (readings.length > 1) return `${count}, all in one place`;
+    return readings[0]?.method === 'measured' ? 'Measured once' : 'One record';
+  }
   // Where the author tested says nothing of a figure somebody else gave them.
   if (iceThickness?.scope === 'everywhere_tested' && !readings.some((r) => r.method === 'told'))
     return `${count}, everywhere they tested`;

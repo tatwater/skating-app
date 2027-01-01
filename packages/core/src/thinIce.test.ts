@@ -466,8 +466,12 @@ describe('thicknessTestedLine', () => {
     );
   });
   it('falls back to the scope, then to the count', () => {
-    expect(thicknessTestedLine({ readings: [{}], scope: 'at_spot' })).toBe(
-      '1 reading, at one spot',
+    expect(thicknessTestedLine({ readings: [{}], scope: 'at_spot' })).toBe('One record');
+    expect(thicknessTestedLine({ readings: [{ method: 'measured' }], scope: 'at_spot' })).toBe(
+      'Measured once',
+    );
+    expect(thicknessTestedLine({ readings: [{}, {}], scope: 'at_spot' })).toBe(
+      '2 readings, all in one place',
     );
     expect(thicknessTestedLine({ readings: [{}, {}], scope: 'everywhere_tested' })).toBe(
       '2 readings, everywhere they tested',
@@ -593,13 +597,13 @@ describe('thicknessReadingLine', () => {
     ).toMatch(/^Didn’t hold, .*Mill Bay$/);
   });
 
-  it('says a tapped point was one spot, not a part of the lake', () => {
+  it('says a tapped point was one record, not a part of the lake', () => {
     expect(
       thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
-    ).toBe('Didn’t hold, at one spot');
+    ).toBe('Didn’t hold, one record');
     expect(
       thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(5), where: { point } }),
-    ).toBe('5″ (measured), at one spot');
+    ).toBe('5″ (measured once)');
     // In a bay this page has no name for, a point is still a point.
     expect(
       thicknessReadingLine({
@@ -607,7 +611,7 @@ describe('thicknessReadingLine', () => {
         supportable: true,
         where: { subAreaId: 'x', point },
       }),
-    ).toBe('Held, at one spot');
+    ).toBe('Held, one record');
     // A point with a name is said by it.
     expect(
       thicknessReadingLine({

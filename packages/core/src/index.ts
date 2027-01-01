@@ -260,6 +260,7 @@ export * from './termsOpening';
 export * from './textCaps';
 export * from './textLengths';
 export * from './thicknessEntry';
+export * from './thicknessFound';
 export * from './thicknessShown';
 export * from './thinIce';
 export * from './tileSurvey';

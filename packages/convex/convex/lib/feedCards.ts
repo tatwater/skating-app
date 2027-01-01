@@ -39,6 +39,7 @@ import {
   standingOf,
   surfaceTagKeys,
   type ThinIce,
+  thicknessFoundOf,
   thicknessSummaryOf,
   thinIceOf,
   viewerDriveTime,
@@ -255,6 +256,7 @@ export async function toFeedCard(
 ): Promise<FeedCardData> {
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
   const thickness = thicknessSummaryOf(r.iceThickness);
+  const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
   return {
     reportId: r._id,
@@ -291,6 +293,7 @@ export async function toFeedCard(
     // put-in's name. The excerpt is author content and rides only because the card does — a card is
     // only ever built for a visible report, the same gate the full report sits behind.
     ...(thickness ? { thickness } : {}),
+    ...(thicknessFound.length > 0 ? { thicknessFound } : {}),
     // From the readings as stored, so a report from before the warning carries it too (D502).
     ...markFields(r),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
