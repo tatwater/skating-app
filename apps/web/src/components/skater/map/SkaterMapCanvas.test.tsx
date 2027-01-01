@@ -717,10 +717,12 @@ describe('the spec, applied', () => {
         { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} },
       ],
     };
-    const view = await mount(panelMapSpec('mascoma', { photos: { key: 'r1', data } }));
-    expect(map().sources.get('photo-pins')).toBe(data);
+    const view = await mount(panelMapSpec('mascoma', { track: { key: 'r1', data } }));
+    expect(map().sources.get('overlay-track')).toBe(data);
     view.rerender(<Harness spec={panelMapSpec('mascoma')} />);
-    expect((map().sources.get('photo-pins') as GeoJSON.FeatureCollection).features).toHaveLength(0);
+    expect((map().sources.get('overlay-track') as GeoJSON.FeatureCollection).features).toHaveLength(
+      0,
+    );
   });
 
   it('re-applies everything on a theme switch, without framing the lake again', async () => {
@@ -1742,6 +1744,60 @@ describe('clicks', () => {
       const [[[west], [east]]] = map().fitBounds.mock.calls[0] as [[[number], [number]]];
       expect(west).toBeLessThan(east);
       expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('over an open report', () => {
+    const feature = (geometry: GeoJSON.Geometry, properties = {}): GeoJSON.FeatureCollection => ({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', geometry, properties }],
+    });
+    const LAKE_HIT = { layer: { id: 'water-fill' }, properties: { _id: 'mascoma' } };
+    const TRACK_HIT = { layer: { id: 'overlay-track' }, properties: {} };
+    /** The report's one photo, on the map at (500, 200). */
+    const photos = {
+      key: 'p',
+      data: feature({ type: 'Point', coordinates: [-72, 43.6] }, { photoId: 'p1', n: 1 }),
+    };
+    const press = (x: number, rendered: unknown[] = [LAKE_HIT]) => {
+      map().rendered = rendered;
+      map().fire('click', { point: { x, y: 200 }, lngLat: { lng: -72, lat: 43.6 } });
+    };
+
+    it('its photo’s pin opens that photo, and hands over the pin for the focus to come back to', async () => {
+      const onOpenPhoto = vi.fn();
+      function WithPhotos() {
+        useMapSpec(panelMapSpec('mascoma', { photos }), { onOpenPhoto });
+        return <SkaterMapCanvas />;
+      }
+      render(<WithPhotos />);
+      await act(async () => map().fire('load'));
+      const pin = screen.getByRole('button', { name: 'Open photo number 1' });
+      fireEvent.click(pin);
+      expect(onOpenPhoto).toHaveBeenCalledExactlyOnceWith('p1', pin);
+    });
+
+    it('a press that just misses a pin leaves the report open, and one well off it is the lake’s', async () => {
+      await mount(panelMapSpec('mascoma', { photos }));
+      press(520);
+      expect(navigate).not.toHaveBeenCalled();
+      press(530);
+      expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'mascoma' } });
+    });
+
+    it('so does one on its track, but a hazard there still opens', async () => {
+      const line: GeoJSON.LineString = { type: 'LineString', coordinates: [] };
+      await mount(panelMapSpec('mascoma', { track: { key: 't', data: feature(line) } }));
+      press(100, [TRACK_HIT, LAKE_HIT]);
+      expect(navigate).not.toHaveBeenCalled();
+      press(100, [{ layer: { id: 'hazard-fill' }, properties: { hazardId: 'h9' } }, TRACK_HIT]);
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { id: 'h9' } }));
+    });
+
+    it('a track no report is showing holds nothing back', async () => {
+      await mount(lakeMapSpec('mascoma'));
+      press(100, [TRACK_HIT, LAKE_HIT]);
+      expect(navigate).toHaveBeenCalledOnce();
     });
   });
 

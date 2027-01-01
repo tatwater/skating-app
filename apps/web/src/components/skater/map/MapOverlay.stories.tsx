@@ -33,6 +33,7 @@ import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './M
 import { fitPaddingFor, middleOver } from './mapCover';
 import type { HazardMarkModel } from './mapDerive';
 import { pressOpened } from './openedPress';
+import type { PhotoPinModel } from './photoPins';
 
 /**
  * What lies over the map, over a real MapLibre: a plain ground with no tiles, and MapLibre's own
@@ -65,6 +66,7 @@ const OFF_THE_MAP = [
 const openHazard = fn();
 const openPutIn = fn();
 const chooseHazard = fn();
+const openPhoto = fn();
 const pressMap = fn();
 const zoomIn = fn();
 let live: MapLibreMap | null = null;
@@ -126,10 +128,12 @@ function RealMap({
 
 const OverARealMap = ({
   hazards = HAZARDS,
+  photos = [],
   covers,
   still = false,
 }: {
   hazards?: readonly HazardMarkModel[];
+  photos?: readonly PhotoPinModel[];
   covers?: () => readonly Rect[];
   still?: boolean;
 }) => (
@@ -143,6 +147,8 @@ const OverARealMap = ({
             labels={[]}
             putIns={PUT_INS}
             hazards={hazards}
+            photos={photos}
+            onOpenPhoto={openPhoto}
             {...(covers ? { covers } : {})}
             onOpenHazard={openHazard}
             onChooseHazard={chooseHazard}
@@ -224,7 +230,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function ready(root: HTMLElement) {
   await waitFor(() => must(root.querySelector('[data-pin="b"]')), { timeout: 10_000 });
   const map = must(live);
-  for (const spy of [openHazard, openPutIn, pressMap, zoomIn]) spy.mockClear();
+  for (const spy of [openHazard, openPutIn, openPhoto, pressMap, zoomIn]) spy.mockClear();
   const pin = (id: string) => must(root.querySelector<HTMLElement>(`[data-pin="${id}"]`));
   const slot = (name: string) => must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
   /** The map as it began, still, once MapLibre has let go of the last wheel. */
@@ -421,6 +427,82 @@ export const Taps: Story = {
     await twice(zoom);
     await waitFor(() => expect(zoomIn).toHaveBeenCalledTimes(2));
     await wait(400);
+    await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
+/** Two taken on one spot, one on its own, and one right beside a hazard. */
+const PHOTOS: readonly PhotoPinModel[] = [
+  { id: 'f1', n: 1, lng: -72.2, lat: 43.4, also: [2] },
+  { id: 'f2', n: 2, lng: -72.2, lat: 43.4, also: [1] },
+  { id: 'f3', n: 3, lng: -71.8, lat: 43, also: [] },
+  { id: 'f4', n: 4, lng: -72.44, lat: 44, also: [] },
+];
+
+/** A report's photos open from their pins, and a hazard beside one is still the hazard's to press (D3). */
+export const AReportsPhotos: Story = {
+  render: () => <OverARealMap photos={PHOTOS} />,
+  play: async ({ canvasElement }) => {
+    const { map, pin, reset } = await ready(canvasElement);
+    await expectOnTheirSpots(map, PHOTOS, pin);
+    pin('f3').click();
+    await expect(openPhoto).toHaveBeenLastCalledWith('f3', pin('f3'));
+    // A drag from one is the map's.
+    openPhoto.mockClear();
+    await mouseDrag(pin('f3'), 80);
+    await waitFor(() => expect(map.getCenter().lng).toBeLessThan(START.center[0] - 0.3));
+    await reset();
+    await expect(openPhoto).not.toHaveBeenCalled();
+    // Each of the two on one spot is a stop for a key, and comes to the front.
+    for (const id of ['f2', 'f1']) {
+      pin(id).focus();
+      await realKeyboard().press('{Enter}');
+      await expect(openPhoto).toHaveBeenLastCalledWith(id, pin(id));
+      const { x, y } = middle(pin(id));
+      await expect(pin(id)).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
+    }
+    await expect(pressMap).not.toHaveBeenCalled();
+  },
+};
+
+export const AReportsPhotosOnAPhone: Story = {
+  render: () => <OverARealMap photos={PHOTOS} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    await waitFor(() => expect(pin('p').localName).toBe('button'));
+    await reset(TAP_APART);
+    const tap = async (at: { x: number; y: number }) => {
+      // Past the time a press that opened something keeps a second one from what came up under it.
+      await wait(1300);
+      openHazard.mockClear();
+      openPhoto.mockClear();
+      await realFinger()([at]);
+      await wait(100);
+    };
+    // 44 px of it, edge to edge.
+    const alone = middle(pin('f3'));
+    for (const [dx, dy] of [
+      [-21, 0],
+      [21, 0],
+      [0, -21],
+      [0, 21],
+    ] as const) {
+      await tap({ x: alone.x + dx, y: alone.y + dy });
+      await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f3', pin('f3'));
+    }
+    await tap(middle(pin('f2')));
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f1', pin('f1'));
+    // Beside a hazard: a tap on the photo is the photo's, and one on or nearer the hazard is the hazard's.
+    await tap(middle(pin('f4')));
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f4', pin('f4'));
+    const hazard = middle(pin('a'));
+    for (const dx of [0, -14]) {
+      await tap({ x: hazard.x + dx, y: hazard.y });
+      await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
+      await expect(openPhoto).not.toHaveBeenCalled();
+    }
+    await expect(pressMap).not.toHaveBeenCalled();
     await expect(map.getZoom()).toBe(START.zoom);
   },
 };

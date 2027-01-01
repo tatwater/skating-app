@@ -3,7 +3,7 @@ import type { MapOverlay } from '../map/mapSpec';
 
 /**
  * What an open report draws on the region map (board 2.4): its own path over the lake, when it has
- * one, and its placed photos as numbered pins — the numbers match the photos' order in the card.
+ * one, and its placed photos as numbered pins, which open them — the numbers match the photos' order in the card.
  * Keyed by what they draw, so the map re-sources only when the drawing changes.
  */
 
@@ -15,6 +15,8 @@ export interface ReportTrack {
 export interface PlacedPhoto {
   photoId: string;
   coord?: { lat: number; lng: number };
+  /** `null` when its file is gone: there's nothing to open, so it has no pin. */
+  thumbUrl?: string | null;
 }
 
 export function trackOverlay(
@@ -36,7 +38,9 @@ export function photosOverlay(
   photos: readonly PlacedPhoto[] | undefined,
 ): MapOverlay | null {
   const placed = (photos ?? []).flatMap((photo, i) =>
-    photo.coord === undefined ? [] : [{ photo, n: i + 1, coord: photo.coord }],
+    photo.coord === undefined || photo.thumbUrl === null
+      ? []
+      : [{ photo, n: i + 1, coord: photo.coord }],
   );
   if (placed.length === 0) return null;
   return {

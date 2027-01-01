@@ -43,6 +43,11 @@ describe('reportMap', () => {
     });
   });
 
+  it('pins no photo whose file is gone: there’s nothing for the pin to open', () => {
+    const coord = { lat: 43.65, lng: -72.33 };
+    expect(photosOverlay('r1', [{ photoId: 'p1', coord, thumbUrl: null }])).toBeNull();
+  });
+
   it('draws no pins when none is placed', () => {
     expect(photosOverlay('r1', [{ photoId: 'p1' }])).toBeNull();
     expect(photosOverlay('r1', undefined)).toBeNull();

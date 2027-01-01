@@ -737,6 +737,99 @@ describe('MapMarksLayer', () => {
     expect(faded()).toEqual([]);
   });
 
+  describe('a report’s photos', () => {
+    const pins = [
+      { id: 'f1', n: 1, lng: 5, lat: 5, also: [2] },
+      { id: 'f2', n: 2, lng: 5, lat: 5, also: [1] },
+      { id: 'f3', n: 3, lng: 7, lat: 5, also: [] },
+    ];
+    const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+    const draw = (hazards: HazardMarkModel[] = []) => {
+      const onOpenPhoto = vi.fn();
+      const onOpenHazard = vi.fn();
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[]}
+          hazards={hazards}
+          photos={pins}
+          onOpenPhoto={onOpenPhoto}
+          onOpenHazard={onOpenHazard}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      const pin = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
+      return { onOpenPhoto, onOpenHazard, pin };
+    };
+
+    it('are pins on their spots that say what they open, the first of two on a spot on top', () => {
+      const { pin } = draw();
+      expect(pin('f3')).toHaveAccessibleName('Open photo number 3');
+      expect(pin('f3').style.transform).toBe('translate(683px, 483px)');
+      expect(pin('f1')).toHaveAccessibleName('Open photo number 1, on the same spot as number 2');
+      expect(Number(pin('f1').style.zIndex)).toBeGreaterThan(Number(pin('f2').style.zIndex));
+    });
+
+    it('open by a mouse and by a key, each its own', () => {
+      const { onOpenPhoto, pin } = draw();
+      fireEvent.pointerEnter(pin('f1'), { pointerType: 'mouse' });
+      expect(plate()).toHaveTextContent('Numbers 1 and 2');
+      fireEvent.click(pin('f1'), { detail: 1, clientX: 500, clientY: 500 });
+      expect(onOpenPhoto).toHaveBeenLastCalledWith('f1', pin('f1'));
+      // Its name doesn't wait over the map for the viewer to close.
+      expect(plate()).toBeNull();
+      fireEvent.click(pin('f2'), { detail: 0 });
+      expect(onOpenPhoto).toHaveBeenLastCalledWith('f2', pin('f2'));
+    });
+
+    it('say their number to a key that comes to them', () => {
+      const { pin } = draw();
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => pin('f3').focus());
+      expect(plate()).toHaveTextContent('Number 3');
+      act(() => pin('f3').blur());
+      expect(plate()).toBeNull();
+    });
+
+    describe('under a finger', () => {
+      const wasMedia = window.matchMedia;
+      beforeEach(() => {
+        window.matchMedia = ((query: string) => ({
+          ...wasMedia(query),
+          matches: query === '(pointer: coarse)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })) as typeof window.matchMedia;
+      });
+      afterEach(() => {
+        window.matchMedia = wasMedia;
+      });
+      const press = (el: HTMLElement, x: number) =>
+        fireEvent.click(el, { detail: 1, clientX: x, clientY: 500 });
+
+      it('the first of two on a spot is the one that opens, whichever the finger leans to', () => {
+        const { onOpenPhoto, pin } = draw();
+        press(pin('f2'), 520);
+        expect(onOpenPhoto).toHaveBeenCalledExactlyOnceWith('f1', pin('f1'));
+      });
+
+      it('a press near a hazard is the hazard’s, unless it’s on a photo and not on the hazard (D3)', () => {
+        // 16 px from the third photo, and drawn over it.
+        const { onOpenPhoto, onOpenHazard, pin } = draw([hazard({ id: 'h', lng: 7.16, lat: 5 })]);
+        press(pin('h'), 707);
+        expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('h');
+        forgetPress();
+        press(pin('h'), 740);
+        expect(onOpenHazard).toHaveBeenCalledTimes(2);
+        forgetPress();
+        press(pin('h'), 698);
+        expect(onOpenHazard).toHaveBeenCalledTimes(2);
+        expect(onOpenPhoto).toHaveBeenCalledExactlyOnceWith('f3', pin('f3'));
+      });
+    });
+  });
+
   describe('under a finger', () => {
     const wasMedia = window.matchMedia;
     beforeEach(() => {

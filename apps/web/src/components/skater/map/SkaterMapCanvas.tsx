@@ -66,6 +66,7 @@ import {
   LAYER_GROUPS,
   matchId,
   OVERLAY_SOURCES,
+  REPORT_TRACK_LAYER,
   SOURCES,
   SUB_AREA_SELECTED_LAYER,
   WATER_FILL_LAYER,
@@ -87,6 +88,7 @@ import {
   resolveMapSpec,
 } from './mapSpec';
 import { forgetPress, pressOpened } from './openedPress';
+import { photoPinsOf } from './photoPins';
 import { onceStill, showOnMap } from './showOnMap';
 import { activeMapHandlers, publishMapInstance, useLatest } from './useMapSpec';
 import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
@@ -319,6 +321,27 @@ export default function SkaterMapCanvas() {
       const isWater = (at: { x: number; y: number }) => isUnlistedWater(hitsAt([at.x, at.y]));
       return near && waterBetween(point, near.shore, isWater) ? near.id : undefined;
     };
+    // On or beside a pin or the track the view draws for itself, by what's pressing.
+    const onReportsOwn = (at: { x: number; y: number }): boolean => {
+      const { photos, track } = specRef.current.overlays;
+      const finger = window.matchMedia('(pointer: coarse)').matches;
+      const pin = finger ? 2 * TOUCH_SLOP : TOUCH_SLOP;
+      const near = photoPinsOf(photos).some(({ lng, lat }) => {
+        const { x, y } = map.project([lng, lat]);
+        return Math.hypot(x - at.x, y - at.y) <= pin;
+      });
+      if (near || track === null) return near;
+      const by = finger ? TOUCH_SLOP : TOUCH_SLOP / 2;
+      return map
+        .queryRenderedFeatures(
+          [
+            [at.x - by, at.y - by],
+            [at.x + by, at.y + by],
+          ],
+          { layers: [REPORT_TRACK_LAYER] },
+        )
+        .some((hit) => hit.layer?.id === REPORT_TRACK_LAYER);
+    };
     // What lies over the map is inside it (`MapOverlay`), so its presses come here too.
     leaveControls(map, () => keysMoveMap(specRef.current.interactions));
     map.on('click', (e) => {
@@ -336,6 +359,9 @@ export default function SkaterMapCanvas() {
         onUnlistedWater,
       });
       const coord = { lng: e.lngLat.lng, lat: e.lngLat.lat };
+      // A miss beside what the open report has on the map isn't a press of the lake under it, which would put
+      // the report away.
+      if ((action.kind === 'body' || action.kind === 'request') && onReportsOwn(e.point)) return;
       switch (action.kind) {
         case 'capture':
           activeMapHandlers().onCapture?.(coord);
@@ -468,6 +494,8 @@ export default function SkaterMapCanvas() {
           break;
         }
         case 'overlay': {
+          // A report's photos are marks to press, drawn by the React tree below.
+          if (op.name === 'photos') break;
           const source = map.getSource(OVERLAY_SOURCES[op.name]) as
             | maplibregl.GeoJSONSource
             | undefined;
@@ -835,6 +863,7 @@ export default function SkaterMapCanvas() {
     ? data.hazardMarks.filter((mark) => choice.ids.some((id) => standsFor(mark, id)))
     : [];
   const map = mapRef.current;
+  const photoPins = useMemo(() => photoPinsOf(spec.overlays.photos), [spec.overlays.photos]);
   const handlers = activeMapHandlers();
   const focusId = spec.focus?.bodyId;
   const focusSub = spec.focus?.subAreaId;
@@ -851,6 +880,8 @@ export default function SkaterMapCanvas() {
             map={map}
             labels={data.labels}
             putIns={spec.layers.putIns ? data.putInMarks : []}
+            photos={photoPins}
+            onOpenPhoto={(id, pin) => activeMapHandlers().onOpenPhoto?.(id, pin)}
             hazards={data.hazardMarks}
             selectedHazardId={spec.focus?.hazardId ?? null}
             onOpenHazard={openHazard}

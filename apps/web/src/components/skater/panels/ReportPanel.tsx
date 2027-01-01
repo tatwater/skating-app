@@ -51,6 +51,7 @@ import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpe
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
+import type { OpenCardPhoto } from './CardPhotos';
 import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
@@ -229,7 +230,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       phoneFit,
     ],
   );
-  useMapSpec(spec);
+  // A photo's pin on the map opens it here, in the report's own viewer.
+  const photoOpener = useRef<OpenCardPhoto>(null);
+  useMapSpec(spec, { onOpenPhoto: (photoId, pin) => photoOpener.current?.(photoId, pin) });
 
   usePanelViewed('report_viewed', reportId);
   const loaded = report !== undefined;
@@ -473,6 +476,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     <Card {...common} backTo={backTo} foot={foot}>
       <ReportPanelView
         data={data}
+        photoOpener={photoOpener}
         weather={weather}
         share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}
         {...(canChange ? { onSaveRescue: saveRescue } : {})}

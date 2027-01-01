@@ -1,3 +1,5 @@
+import { type Ref, useImperativeHandle } from 'react';
+
 import { PhotoGrid, PhotoViewer, type ViewerPhoto } from '../../kit/photo-viewer';
 import { usePhotoViewer } from '../usePhotoViewer';
 import { CardSection } from './InsetCard';
@@ -11,6 +13,9 @@ export interface CardPhoto {
   caption?: string;
 }
 
+/** Opens a photo by its id, from something other than its thumbnail: the focus goes back to `from` after. */
+export type OpenCardPhoto = (photoId: string, from: HTMLElement) => void;
+
 /**
  * A card's photos: the thumbnails, and the viewer they open. It holds only what the card was served
  * (a photo taken down is never in it), and what the photo's own file knows of when and where stays
@@ -20,6 +25,7 @@ export function CardPhotos({
   photos,
   by,
   label,
+  opener,
   'data-attr': attr,
 }: {
   photos: readonly CardPhoto[];
@@ -27,10 +33,16 @@ export function CardPhotos({
   by?: string | undefined;
   /** A heading over them, on a card that heads its sections. */
   label?: string;
+  /** Filled with the way to open one from the card's map. */
+  opener?: Ref<OpenCardPhoto> | undefined;
   'data-attr'?: string;
 }) {
   const shown = viewerPhotos(photos, by);
   const { open, viewer } = usePhotoViewer(shown);
+  useImperativeHandle(opener, () => (photoId, from) => {
+    const index = shown.findIndex(({ id }) => id === photoId);
+    if (index !== -1) open(index, from);
+  });
   if (shown.length === 0) return null;
   const grid = (
     <PhotoGrid
