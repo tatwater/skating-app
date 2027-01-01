@@ -17452,6 +17452,7 @@ emptied Latest and said only that no reports matched.
   set a home yet. We can't tell how far any lake is without one, so these are from any distance."), with *Set home*.
 - **"These are from any distance" is said only over reports that show it.** Over an empty list, or nothing but favorites, which
   a drive time never leaves out, the line stops at why.
+- **The apps don't ask for it, either**, so a server from before this lists every report too.
 - **The choice is kept**, and works once a home is set and its 30 and 60 minute zones are worked out. Until they are, a drive
   time under 90 minutes leaves out all but favorites, as it did before this.
 - **The filter says "No home set yet"**, where it had said "From your home".
@@ -17472,9 +17473,11 @@ Thursday afternoon's reports were under *Today*, and the same report, opened, sa
 
 - **A heading is a day, by the rule of [D243](#d243--the-test-clock-is-a-pinned-instant-not-the-runners-amends-d40)**:
   midnight to midnight in the reader's own zone. *Earlier this week* is two to six days back, as far as a day is called by
-  its name, *Earlier this month* seven to 29, and *Older than a month* the rest.
-- **One function counts the days** (`calendarDaysBetween` in core), for the headings, the cards and an opened report. A day the
-  clocks change on is a day.
+  its name.
+- **Past a week, a heading goes by the month on that calendar**: *Earlier this month* is this month alone, *Last month* is
+  new, and *Older than a month* is the rest. On January 1, most of December had been under *Earlier this month*.
+- **One function counts the days** (`calendarDaysBetween` in core) and one beside it the months (`calendarMonthsBetween`),
+  for the headings, the cards and an opened report. A day the clocks change on is a day.
 - **The order of the reports is the same.** What moves is where a heading falls, and so which favorites lead under it.
 - **The server still reads the favorites that lead in spans of 24 hours**, since it doesn't know the reader's zone. Two spans
   can fall in one day, so the five that may lead a section are counted where it's drawn.

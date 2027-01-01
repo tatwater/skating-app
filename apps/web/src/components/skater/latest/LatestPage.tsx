@@ -95,7 +95,14 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const query = textSearch ? search.q : undefined;
   const skater = skaterFilter ? search.skater : undefined;
   const searching = query !== undefined;
-  const value = filters.value;
+  const chosen = filters.value;
+  // One clock for the page, which moves by itself: left open over midnight, *Today* is *Yesterday* (D678).
+  const now = useMinuteNow();
+  // A drive time with nowhere to start leaves nothing out, and the page says so (D677). It isn't asked for,
+  // either: a server from before that would answer with no reports.
+  const profile = useQuery(api.profiles.current, useSignedInArgs({}));
+  const homeless = profile != null && driveOrigin(profile, now) === undefined;
+  const value = homeless ? withUsableRadius(chosen, undefined) : chosen;
   const skaterArg = skater !== undefined ? { skater } : {};
 
   // ── The feed: the filtered list, or the search over it ───────────────────────────────────────
@@ -203,8 +210,6 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     [wantedRows],
   );
 
-  // One clock for the page, which moves by itself: left open over midnight, *Today* is *Yesterday* (D678).
-  const now = useMinuteNow();
   const status = page.status as PageStatus;
   const { posts, leftOut: outOfReach } = splitLeftOut(page.results as PostCardData[]);
   const bodies = bodyResults?.results ?? [];
@@ -268,10 +273,6 @@ export function LatestPage({ search }: { search: LatestSearch }) {
       })
     : 'loading';
 
-  // A drive time with nowhere to start leaves nothing out, and the page says so (D677).
-  const profile = useQuery(api.profiles.current, useSignedInArgs({}));
-  const homeless = profile != null && driveOrigin(profile, now) === undefined;
-
   // 4.10: nothing reported this season — show the lakes with a recent run of cold nights.
   const recentCold = useQuery(
     api.weatherDiscovery.listBodyResults,
@@ -284,12 +285,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const [refiltered, setRefiltered] = useState(0);
   const setFilters = useCallback(
     (next: FeedFilters) => {
-      const changed = changedFilters(value, next);
+      const changed = changedFilters(chosen, next);
       for (const filter of changed) analytics.capture('latest_filter_changed', { filter });
       filters.set(next);
       if (changed.length > 0) setRefiltered((times) => times + 1);
     },
-    [analytics, filters, value],
+    [analytics, filters, chosen],
   );
 
   const setSearch = useCallback(
@@ -361,10 +362,10 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   if (search.view === 'map') {
     return (
       <LatestMapView
-        filters={homeless ? withUsableRadius(value, undefined) : value}
+        filters={value}
         asOfDayMs={discovery?.asOfDayMs ?? null}
         onBack={() => setSearch({ view: undefined })}
-        onClearWeather={() => setFilters(withoutWeatherFilter(value))}
+        onClearWeather={() => setFilters(withoutWeatherFilter(chosen))}
       />
     );
   }
@@ -395,12 +396,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   return (
     <PostPhotoHost flag={flagPhoto}>
       <LatestFrame
-        filterCount={activeFilterCount(value)}
+        filterCount={activeFilterCount(chosen)}
         listing={[query && `q=${query}`, skater && `skater=${skater}`].filter(Boolean).join('&')}
         refiltered={refiltered}
         filters={
           <FilterColumn
-            filters={value}
+            filters={chosen}
             onChange={setFilters}
             weather={discovery}
             search={
@@ -439,7 +440,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
               above: leftOut,
             })}
             noHome={
-              homeless && value.radiusMinutes !== undefined
+              homeless && chosen.radiusMinutes !== undefined
                 ? { line: noHomeLine(posts, bodies), onSet: () => goTo('/settings/home') }
                 : undefined
             }
@@ -462,7 +463,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             selectedReportId={search.report}
             onOpenLake={openLake}
             onClearFilters={() => setFilters({})}
-            onWeatherOff={() => setFilters(withoutWeatherFilter(value))}
+            onWeatherOff={() => setFilters(withoutWeatherFilter(chosen))}
             onOpenMap={() => goTo('/')}
             onClearSearch={() => setSearch({ q: undefined }, { replace: true })}
             onClearSkater={() => setSearch({ skater: undefined }, { replace: true })}

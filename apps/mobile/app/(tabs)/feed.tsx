@@ -22,6 +22,7 @@ import {
   saysGroups,
   seasonOf,
   splitLeftOut,
+  withUsableRadius,
 } from '@skating/core';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
@@ -95,30 +96,30 @@ export default function NewsfeedScreen() {
   const theme = useTheme();
   const router = useRouter();
   const filters = useFeedFilters();
-  const weatherActive = hasWeatherFilter(filters.value);
+  // Moves by itself, so a screen left open over midnight has its headings right (D678).
+  const now = useMinuteTick();
+  // A drive time with nowhere to start leaves nothing out, and the filters say so (D677). It isn't asked
+  // for, either: a server from before that would answer with no reports.
+  const profile = useQuery(api.profiles.current, useSignedInArgs({}));
+  const homeUnset = profile != null && driveOrigin(profile, now) === undefined;
+  const asking = homeUnset ? withUsableRadius(filters.value, undefined) : filters.value;
+  const weatherActive = hasWeatherFilter(asking);
   const discovery = useQuery(api.weatherDiscovery.status, {});
-  const wantBodies = weatherActive && !filters.value.onlyReports;
+  const wantBodies = weatherActive && !asking.onlyReports;
   const bodyResults = useQuery(
     api.weatherDiscovery.listBodyResults,
-    wantBodies ? { filters: filters.value } : 'skip',
+    wantBodies ? { filters: asking } : 'skip',
   );
   const {
     results: items,
     status,
     loadMore,
-  } = usePaginatedQuery(
-    api.posts.listFeed,
-    useSignedInArgs({ filters: askLeftOut(filters.value) }),
-    { initialNumItems: PAGE_SIZE },
-  );
+  } = usePaginatedQuery(api.posts.listFeed, useSignedInArgs({ filters: askLeftOut(asking) }), {
+    initialNumItems: PAGE_SIZE,
+  });
   const { posts: results, leftOut } = useMemo(() => splitLeftOut(items), [items]);
-  // Moves by itself, so a screen left open over midnight has its headings right (D678).
-  const now = useMinuteTick();
   const units = useUnits();
-  const asksGroups = filtersGroup(filters.value);
-  // A drive time with nowhere to start leaves nothing out, and the filters say so (D677).
-  const profile = useQuery(api.profiles.current, useSignedInArgs({}));
-  const homeUnset = profile != null && driveOrigin(profile, now) === undefined;
+  const asksGroups = filtersGroup(asking);
 
   // Offline read-cache (decision #8): cache the feed cards we render, and fall back to the cache when
   // the live query has nothing yet (on the ice with no signal). Cached cards load once on mount.
@@ -146,7 +147,7 @@ export default function NewsfeedScreen() {
   // The viewer's favorite Posts, up front: the only ones lifted to the top of their section (D292).
   // Through `useQueries`, which hands a failure back instead of throwing: a failed read lifts
   // nothing and the feed stays up. Keyed on the filters' content: a new object re-subscribes.
-  const filtersKey = JSON.stringify(filters.value);
+  const filtersKey = JSON.stringify(asking);
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the filters' content, not identity.
   const favoriteQueries = useMemo(
     () =>
@@ -157,7 +158,7 @@ export default function NewsfeedScreen() {
             favorites: {
               query: api.posts.listFavoritePosts,
               // `useQueries` types its args as plain values; the filters are a plain JSON object.
-              args: { filters: filters.value as Record<string, Value> },
+              args: { filters: asking as Record<string, Value> },
             },
           },
     [filtersKey],
@@ -267,9 +268,7 @@ export default function NewsfeedScreen() {
     exhausted: status === 'Exhausted',
     recommendedIds,
   };
-  const groups = inGroups
-    ? latestFeedGroups({ ...loaded, filters: filters.value, units, stops })
-    : [];
+  const groups = inGroups ? latestFeedGroups({ ...loaded, filters: asking, units, stops }) : [];
   const moreInGroup = (group: FilterGroup) => {
     const next = moreOfGroup(groups, group, stops, loaded);
     setAsked({ list: filtersKey, last: group, stops: next.stops });
@@ -280,7 +279,7 @@ export default function NewsfeedScreen() {
     groups,
     inGroups
       ? leftOutLine(leftOut, {
-          filters: filters.value,
+          filters: asking,
           units,
           exhausted: status === 'Exhausted',
           listed: groups.some((g) => g.rows.length > 0 || g.held.length > 0),

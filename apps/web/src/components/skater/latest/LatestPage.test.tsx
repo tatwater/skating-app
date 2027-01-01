@@ -733,6 +733,39 @@ describe('LatestPage · a drive time with no home (D677)', () => {
     expect(fakes.push).toHaveBeenCalledWith('/settings/home');
   });
 
+  it('doesn’t ask for a drive time there’s nowhere to measure from, and keeps the choice', () => {
+    m.filters = {
+      radiusMinutes: 60,
+      qualityFloor: 'good',
+      weather: { thresholdF: 20, minNights: 3 },
+    };
+    page();
+    const asked = () =>
+      JSON.stringify([fakes.paginatedArgs, fakes.calls.map((c) => [c.name, c.args])]);
+    expect(asked()).toContain('"qualityFloor":"good"');
+    expect(asked()).toContain('weatherDiscovery:listBodyResults');
+    expect(asked()).not.toContain('radiusMinutes');
+    // Another filter touched, and the drive time is still theirs for when there is a home.
+    fireEvent.click(screen.getByRole('button', { name: 'Great' }));
+    expect(setFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ radiusMinutes: 60, qualityFloor: 'great' }),
+    );
+    expect(fakes.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for it with a home', () => {
+    fakes.queries.set('profiles:current', { homeCoord: { lat: 44, lng: -72 } });
+    page();
+    expect(fakes.paginatedArgs).toContainEqual({ filters: { radiusMinutes: 60 } });
+  });
+
+  it('never says an empty list is for want of a match, with only a drive time picked', () => {
+    fakes.paginated = { results: [], status: 'Exhausted', loadMore: vi.fn() };
+    page();
+    expect(screen.queryByText(/match/)).toBeNull();
+    expect(screen.getByText(/No reports yet/)).toBeInTheDocument();
+  });
+
   it('says over an empty list only why, since nothing there is from any distance', () => {
     fakes.paginated = { results: [], status: 'Exhausted', loadMore: vi.fn() };
     page();

@@ -35,7 +35,7 @@ import type {
   ThicknessMethod,
 } from './types';
 import type { Units } from './units';
-import { calendarDaysBetween } from './zonedTime';
+import { calendarDaysBetween, calendarMonthsBetween } from './zonedTime';
 
 /**
  * A feed/report author's public attribution + cosmetic trust (D50). `trustClass` drives the `TrustAvatar`
@@ -550,7 +550,7 @@ export interface FeedCardView {
  * six in the morning, as it is on the report once it's opened.
  */
 export interface FeedSectionMeta {
-  key: 'today' | 'yesterday' | 'this-week' | 'this-month' | 'older';
+  key: 'today' | 'yesterday' | 'this-week' | 'this-month' | 'last-month' | 'older';
   label: string;
 }
 
@@ -567,7 +567,11 @@ export function feedSectionForTime(
   if (days < 1) return { key: 'today', label: 'Today' };
   if (days < 2) return { key: 'yesterday', label: 'Yesterday' };
   if (days < 7) return { key: 'this-week', label: 'Earlier this week' };
-  if (days < 30) return { key: 'this-month', label: 'Earlier this month' };
+  // By the month on the calendar too: on January 1 nothing of December's was this month.
+  const months = calendarMonthsBetween(skateEndTime, now, timeZone);
+  if (months < 1) return { key: 'this-month', label: 'Earlier this month' };
+  if (months < 2) return { key: 'last-month', label: 'Last month' };
+  // A whole month lies between, so this is so even of January 31 on March 1.
   return { key: 'older', label: 'Older than a month' };
 }
 
@@ -587,7 +591,8 @@ const SECTION_RANK: Readonly<Record<FeedSectionMeta['key'], number>> = {
   yesterday: 1,
   'this-week': 2,
   'this-month': 3,
-  older: 4,
+  'last-month': 4,
+  older: 5,
 };
 
 /** A section's place in the feed, newest first: `today` is 0. */

@@ -51,8 +51,9 @@ scroll-divider headers:
 | today | 0 | "Today" |
 | yesterday | 1 | "Yesterday" |
 | this-week | 2 to 6 | "Earlier this week" |
-| this-month | 7 to 29 | "Earlier this month" |
-| older | 30 or more | "Older than a month" |
+| this-month | 7 or more, in this calendar month | "Earlier this month" |
+| last-month | 7 or more, in the calendar month before | "Last month" |
+| older | any month before that | "Older than a month" |
 
 This is a **step function on age** — same *shape* as hazard freshness tiers, but the opposite
 *consequence*: it **reorders**, it never fades or hides. A clock-skew "future" report falls

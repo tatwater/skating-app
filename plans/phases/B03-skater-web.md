@@ -3010,6 +3010,7 @@ Built 2027-01-01 for the web and the phone app. The server's answers gained one 
 | **Enter in the thickness box** | nothing | applies it |
 | **A drive time with no home set** | an empty page that said no reports matched | every report, why, and *Set home* (D677) |
 | **Thursday afternoon's report, at six on Friday morning** | under *Today*, and "Yesterday" once opened | under *Yesterday* (D678) |
+| **December 20's report, on January 1** | under *Earlier this month* | under *Last month* (D678) |
 
 **Who decides the group.** The server does, as it builds a card, since it holds every reading and a card doesn't. It sends
 the group and, for the middle one, two figures and a place in words (`filterFit`). Core's `latestFeedGroups` lays them out
@@ -3044,6 +3045,7 @@ the filters, which an older server reads past. An older page or phone app never 
 - **A 3 in reading is 8 cm on the report itself**, and "just under 8 cm" only beside the filter's figure.
 - **The phone app's line about a warning further down doesn't go to it.** It says so and no more.
 - **A home just set, whose zones aren't worked out yet,** leaves a 30 or 60 minute list with favorites alone, and no word why.
+- **With several filters on, a *Load more* that finds nothing says nothing**: the button comes back and the list is as it was.
 
 **Not tried:** a real phone.
 

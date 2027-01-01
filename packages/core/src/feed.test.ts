@@ -15,6 +15,7 @@ import {
   type PostCardData,
   splitLocationLine,
 } from './feed';
+import { zonedParts } from './zonedTime';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -53,7 +54,77 @@ describe('feedSectionForTime', () => {
     ).toBe('today');
     // Six days back is this week, as far as a day is called by its name, and a seventh isn't.
     expect(keyAt('2026-12-26T00:00:00-05:00', friday)).toBe('this-week');
-    expect(keyAt('2026-12-25T23:59:00-05:00', friday)).toBe('this-month');
+    expect(keyAt('2026-12-25T23:59:00-05:00', friday)).toBe('last-month');
+  });
+
+  it('says "this month" only of this month, on the calendar (D678)', () => {
+    const labelAt = (t: string, at: string, zone = NEW_YORK) =>
+      feedSectionForTime(Date.parse(t), Date.parse(at), zone).label;
+    // January 1: the week comes first, then December is last month, and November older.
+    const newYear = '2027-01-01T12:00:00-05:00';
+    expect(labelAt('2026-12-27T12:00:00-05:00', newYear)).toBe('Earlier this week');
+    expect(labelAt('2026-12-20T12:00:00-05:00', newYear)).toBe('Last month');
+    expect(labelAt('2026-12-01T00:00:00-05:00', newYear)).toBe('Last month');
+    expect(labelAt('2026-11-30T23:59:59-05:00', newYear)).toBe('Older than a month');
+    // The 31st: the 1st is thirty days back and still this month.
+    expect(labelAt('2027-01-01T00:00:00-05:00', '2027-01-31T12:00:00-05:00')).toBe(
+      'Earlier this month',
+    );
+    // February is short: January 31 is 29 days before March 1, with all of February between.
+    expect(labelAt('2027-01-31T12:00:00-05:00', '2027-03-01T12:00:00-05:00')).toBe(
+      'Older than a month',
+    );
+    // Last January isn't this month.
+    expect(labelAt('2026-01-20T12:00:00-05:00', '2027-01-20T12:00:00-05:00')).toBe(
+      'Older than a month',
+    );
+    // The month is the reader's: one instant, still December in Los Angeles and January in New York.
+    const turn = '2027-01-10T12:00:00-05:00';
+    expect(labelAt('2027-01-01T01:00:00-05:00', turn)).toBe('Earlier this month');
+    expect(labelAt('2027-01-01T01:00:00-05:00', turn, 'America/Los_Angeles')).toBe('Last month');
+  });
+
+  it('property: no heading is untrue of the date under it, and they run one way in time', () => {
+    const order = ['today', 'yesterday', 'this-week', 'this-month', 'last-month', 'older'];
+    const zone = fc.constantFrom(NEW_YORK, 'America/Los_Angeles', 'Pacific/Auckland', 'UTC');
+    // Weighted to the days around a month's turn, and a year's.
+    const at = fc.oneof(
+      fc.integer({ min: Date.UTC(2026, 0, 1), max: Date.UTC(2029, 0, 1) }),
+      fc
+        .tuple(fc.integer({ min: 0, max: 35 }), fc.integer({ min: -2 * DAY, max: 2 * DAY }))
+        .map(([month, off]) => Date.UTC(2026, month, 1) + off),
+    );
+    const back = fc.integer({ min: 0, max: 100 * DAY });
+    fc.assert(
+      fc.property(at, back, back, zone, (now, a, b, timeZone) => {
+        const t = now - a;
+        const on = (ms: number) => {
+          const p = zonedParts(ms, timeZone);
+          return { month: p.year * 12 + p.month, day: Date.UTC(p.year, p.month - 1, p.day) / DAY };
+        };
+        const then = on(t);
+        const today = on(now);
+        const days = today.day - then.day;
+        const months = today.month - then.month;
+        const { key } = feedSectionForTime(t, now, timeZone);
+        const isTrue: Record<typeof key, boolean> = {
+          today: days === 0,
+          yesterday: days === 1,
+          'this-week': days >= 2 && days <= 6,
+          'this-month': days >= 7 && months === 0,
+          'last-month': days >= 7 && months === 1,
+          // No date in the month before, nor any nearer than the shortest month.
+          older: months >= 2 && days > 28,
+        };
+        expect(isTrue[key]).toBe(true);
+        // The older of two is never under the newer one's heading or one above it.
+        const other = feedSectionForTime(now - b, now, timeZone).key;
+        expect(Math.sign(order.indexOf(key) - order.indexOf(other)) * Math.sign(a - b)).not.toBe(
+          -1,
+        );
+      }),
+      { numRuns: 500 },
+    );
   });
 
   it('counts a day of 23 hours and one of 25 as a day', () => {
@@ -88,7 +159,7 @@ describe('groupFeedSections', () => {
       { id: 'a', t: now - 1000 },
       { id: 'b', t: now - 2000 },
       { id: 'c', t: now - 1.5 * DAY },
-      { id: 'd', t: now - 40 * DAY },
+      { id: 'd', t: now - 60 * DAY },
     ];
     const sections = groupFeedSections(items, time, now, never);
     expect(sections.map((s) => s.key)).toEqual(['today', 'yesterday', 'older']);
@@ -102,7 +173,7 @@ describe('groupFeedSections', () => {
   });
 
   it('draws each header once, newest section first, even from an out-of-order list (D292)', () => {
-    const items = [now - 1000, now - 40 * DAY, now - 1.5 * DAY, now - 2000];
+    const items = [now - 1000, now - 60 * DAY, now - 1.5 * DAY, now - 2000];
     const sections = groupFeedSections(items, (t) => t, now, never);
     expect(sections.map((s) => s.key)).toEqual(['today', 'yesterday', 'older']);
     expect(sections[0]?.items).toEqual([now - 1000, now - 2000]);
@@ -139,7 +210,7 @@ describe('groupFeedSections', () => {
   });
 
   it('property: any order in, each key once, ranked, favorites leading, every row kept', () => {
-    const rank = ['today', 'yesterday', 'this-week', 'this-month', 'older'];
+    const rank = ['today', 'yesterday', 'this-week', 'this-month', 'last-month', 'older'];
     const row = fc.record({
       id: fc.uuid(),
       // Spans the future (clock skew) through well past a month.

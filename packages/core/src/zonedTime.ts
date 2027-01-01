@@ -268,3 +268,19 @@ export function calendarDaysBetween(earlier: number, later: number, timeZone?: s
   };
   return Math.round((dayAt(later) - dayAt(earlier)) / DAY_MS);
 }
+
+/**
+ * **Calendar months between two instants** (0 = the same month of the same year), in the device's zone or the
+ * one given: what *this month* and *last month* mean to a reader (D678).
+ */
+export function calendarMonthsBetween(earlier: number, later: number, timeZone?: string): number {
+  const monthAt = (ms: number) => {
+    if (timeZone === undefined) {
+      const d = new Date(ms);
+      return d.getFullYear() * 12 + d.getMonth();
+    }
+    const { year, month } = zonedParts(ms, timeZone);
+    return year * 12 + month - 1;
+  };
+  return monthAt(later) - monthAt(earlier);
+}
