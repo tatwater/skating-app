@@ -42,7 +42,7 @@ export function FeaturesHandler({ item, locked, now }: CorpusHandlerProps) {
       bodyLink={
         <LinkChip
           link={linkFor?.(path) ?? <a href={path}>{path}</a>}
-          label={OPEN_IN_BODY.replace(/ →$/, '')}
+          label={OPEN_IN_BODY}
           slot="open-in-body"
         />
       }
