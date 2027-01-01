@@ -1,7 +1,7 @@
 import type { FeedFilters, PostCardData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Sheet, SheetContent, SheetTitle } from '../../kit/sheet';
 import {
@@ -277,8 +277,8 @@ function Filtered({ to, initial = {} }: { to: Listed; initial?: FeedFilters }) {
     <Page
       wanted
       initial={initial}
-      feed={LONG_FEED}
       {...(list === null ? {} : LISTS[list])}
+      feed={{ ...LONG_FEED, ...(list === null ? {} : LISTS[list].feed), onOpenReport: opened }}
       onFilters={() => {
         setList('loading');
         setTimeout(() => setList(to), 300);
@@ -286,6 +286,36 @@ function Filtered({ to, initial = {} }: { to: Listed; initial?: FeedFilters }) {
     />
   );
 }
+
+const opened = fn();
+
+/**
+ * A card pressed straight after a figure is typed opens, though leaving the box starts the list over: the
+ * figure goes in once the press is done. Pressed anywhere else, it goes in at once.
+ */
+export const ACardPressedAfterTyping: Story = {
+  args: {} as never,
+  render: () => inWindow(<Filtered to="more" />),
+  play: async ({ canvasElement }) => {
+    opened.mockClear();
+    await laptopScreen(1280, 800);
+    const q = within(canvasElement);
+    const box = q.getByLabelText('Thickness at least');
+    const loading = () => canvasElement.querySelector('[data-slot="latest-loading"]');
+    await userEvent.type(box, '3');
+    await realPointer().press(openCard(canvasElement));
+    await expect(opened).toHaveBeenCalledExactlyOnceWith(CARD_PAT.reportId);
+    await expect(await q.findByRole('heading', { name: 'Filters · 1' })).toBeVisible();
+    await expect(box).toHaveValue('3');
+    await waitFor(() => expect(loading()).toBeNull());
+
+    await userEvent.clear(box);
+    await userEvent.type(box, '4');
+    await realPointer().press(q.getByRole('button', { name: 'Clear all' }));
+    await expect(await q.findByRole('heading', { name: 'Filters' })).toBeVisible();
+    await expect(box).toHaveValue('');
+  },
+};
 
 /** The weather's own checkbox, near the foot of the filters. */
 const noSnow = (root: HTMLElement) => within(root).getByRole('checkbox', { name: 'No snow cover' });
