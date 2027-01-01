@@ -43,14 +43,39 @@ import {
   STILL,
 } from './camFixtures';
 import type { LakeCamView } from './useLakeCams';
+import { BEAT_MS } from './useLiveStart';
 
 const wasMedia = window.matchMedia;
-const onAPhone = () => {
+const mediaIs = (...matching: string[]) => {
   window.matchMedia = ((query: string) => ({
     ...wasMedia(query),
-    matches: query === PHONE_QUERY,
+    matches: matching.includes(query),
+    addEventListener: () => {},
+    removeEventListener: () => {},
   })) as typeof window.matchMedia;
 };
+const onAPhone = () => mediaIs(PHONE_QUERY);
+
+/** How much of a player's place is in view, and what lies over the middle of it. */
+const sight = { ratio: 1, over: null as Element | null, tell: new Set<() => void>() };
+class Sight {
+  tell: () => void;
+  constructor(heard: (entries: { intersectionRatio: number }[]) => void) {
+    this.tell = () => heard([{ intersectionRatio: sight.ratio }]);
+  }
+  observe() {
+    sight.tell.add(this.tell);
+    setTimeout(() => sight.tell.has(this.tell) && this.tell());
+  }
+  disconnect() {
+    sight.tell.delete(this.tell);
+  }
+}
+const inView = (ratio: number) =>
+  act(() => {
+    sight.ratio = ratio;
+    for (const tell of sight.tell) tell();
+  });
 
 beforeEach(() => {
   resetFakes();
@@ -61,10 +86,15 @@ beforeEach(() => {
     finished: Promise.resolve(),
   })) as never;
   vi.useFakeTimers({ now: BOARD_NOON });
+  Object.assign(sight, { ratio: 1, over: null });
+  vi.stubGlobal('IntersectionObserver', Sight);
+  document.elementFromPoint = () =>
+    sight.over ?? document.querySelector('[data-slot="cam-stage"] > *');
   useSkaterMapStore.setState({ specs: { view: null, flow: null } });
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   window.matchMedia = wasMedia;
   useSkaterMapStore.setState({ specs: { view: null, flow: null } });
 });
@@ -130,6 +160,9 @@ const later = (ms: number) =>
     vi.setSystemTime(BOARD_NOON + ms);
     vi.advanceTimersByTime(MINUTE);
   });
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+/** Long enough on a live camera for it to start. */
+const beat = () => wait(BEAT_MS);
 /** The form that's open. */
 const question = () => document.querySelector('[data-slot="inset-card"], [data-slot="phone-card"]');
 const player = () => document.querySelector('iframe');
@@ -141,81 +174,150 @@ describe('a live camera', () => {
       ...document.querySelectorAll('iframe, script, link, img, source, video, [style*="url("]'),
     ].filter((el) => /youtube|ytimg|googlevideo|google/i.test(el.outerHTML));
 
-  it('sends nothing to YouTube until somebody presses play', () => {
+  const TOWN_DOCK = camera({
+    ...LIVE,
+    _id: 'cam9',
+    name: 'Town Dock',
+    shows: { as: 'video', videoId: 'zzzzzzzzzzz', confirmedAt: BOARD_NOON },
+  });
+
+  it('starts by itself when it’s opened, and sends nothing to YouTube before the beat', () => {
     open([LIVE]);
-    expect(pane()).toHaveTextContent('Live when we checked at 11:57 AM. Plays from YouTube.');
+    expect(within(pane()).queryByRole('button', { name: 'Watch live' })).toBeNull();
+    // What's said of it doesn't change as it starts.
+    expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+    wait(BEAT_MS - 1);
     expect(reaches()).toEqual([]);
     // Nor the picture YouTube keeps for it.
     expect(within(pane()).queryByRole('img')).toBeNull();
-    press('Watch live');
+    wait(1);
     expect(reaches()).toHaveLength(1);
+    expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
   });
 
-  it('plays from the no-cookie address, telling it our site and nothing of the lake or the viewer', () => {
+  it('sends nothing while no more than half of it is in view, or while it’s on its way', () => {
+    sight.ratio = 0.5;
     open([LIVE]);
-    press('Watch live');
+    wait(MINUTE);
+    expect(reaches()).toEqual([]);
+    inView(0.8);
+    wait(BEAT_MS - 1);
+    inView(0.3);
+    wait(MINUTE);
+    expect(reaches()).toEqual([]);
+    inView(0.8);
+    beat();
+    expect(reaches()).toHaveLength(1);
+    // Scrolled past, one that's playing is left alone.
+    inView(0);
+    wait(MINUTE);
+    expect(player()).not.toBeNull();
+  });
+
+  it('sends nothing from under something of ours, or from a tab nobody is looking at', () => {
+    sight.over = document.body;
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    open([LIVE]);
+    wait(MINUTE);
+    expect(reaches()).toEqual([]);
+    sight.over = null;
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    wait(MINUTE);
+    expect(reaches()).toEqual([]);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    beat();
+    expect(reaches()).toHaveLength(1);
+    hidden.mockRestore();
+  });
+
+  it('sends nothing from the lake’s page, the list, or a camera that isn’t live', () => {
+    const { go } = open([STILL, LIVE, LINKED, OFF], '');
+    wait(MINUTE);
+    for (const query of ['', '&cam=cam1', '&cam=cam3', '&cam=cam4']) {
+      go(`/water/mascoma?act=cams${query}`);
+      expect(pane()).toBeInTheDocument();
+      wait(MINUTE);
+      expect(reaches()).toEqual([]);
+    }
+  });
+
+  it('gone past with the arrows loads nothing; the one they stop on starts, alone', () => {
+    const third = { ...TOWN_DOCK, _id: 'cam8' as never, name: 'Boathouse' };
+    open([LIVE, TOWN_DOCK, third], 'act=cams&cam=cam2');
+    wait(BEAT_MS - 100);
+    press('Next camera');
+    wait(BEAT_MS - 100);
+    press('Next camera');
+    wait(BEAT_MS - 100);
+    press('Previous camera');
+    expect(reaches()).toEqual([]);
+    beat();
+    expect(screen.getByRole('heading', { name: 'Town Dock' })).toBeInTheDocument();
+    expect(document.querySelectorAll('iframe')).toHaveLength(1);
+    expect(player()?.src).toContain('/embed/zzzzzzzzzzz');
+  });
+
+  it('plays from the no-cookie address without sound, telling it our site and nothing of the lake or the viewer', () => {
+    open([LIVE]);
+    beat();
     const src = new URL(player()?.src ?? '');
     expect(src.origin).toBe('https://www.youtube-nocookie.com');
     expect(src.pathname).toBe('/embed/abcdefghijk');
     expect(Object.fromEntries(src.searchParams)).toEqual({
       autoplay: '1',
+      mute: '1',
       playsinline: '1',
       rel: '0',
     });
     expect(player()).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     expect(player()).toHaveAccessibleName('Sunset Cam, live on YouTube');
-    expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
   });
 
   it('has nothing of ours in the player’s box', () => {
     open([LIVE, STILL], 'act=cams&cam=cam2');
-    press('Watch live');
+    beat();
     const stage = player()?.closest('[data-slot="cam-stage"]');
     expect(stage?.querySelectorAll('*')).toHaveLength(2);
     expect(stage).toHaveTextContent(/^$/);
   });
 
-  it('is one at a time, and each asks for a press of its own', () => {
-    const other = camera({
-      ...LIVE,
-      _id: 'cam9',
-      name: 'Town Dock',
-      shows: { as: 'video', videoId: 'zzzzzzzzzzz', confirmedAt: BOARD_NOON },
-    });
-    open([LIVE, other], 'act=cams&cam=cam2');
-    press('Watch live');
+  it('goes when it’s left, for another, for the list or with the plate, and starts again on coming back', () => {
+    const { go } = open([LIVE, STILL], 'act=cams&cam=cam2');
+    beat();
     press('Next camera');
-    expect(screen.getByRole('heading', { name: 'Town Dock' })).toBeInTheDocument();
     expect(player()).toBeNull();
-    press('Watch live');
-    expect(document.querySelectorAll('iframe')).toHaveLength(1);
-    // Back to the first: it doesn't start by itself.
     press('Previous camera');
     expect(player()).toBeNull();
-  });
-
-  it('asks again on coming back to it, with nothing else played in between', () => {
-    open([STILL, LIVE], 'act=cams&cam=cam2');
-    press('Watch live');
-    press('Next camera');
-    press('Previous camera');
-    expect(screen.getByRole('heading', { name: 'Sunset Cam' })).toBeInTheDocument();
+    beat();
+    expect(player()).not.toBeNull();
+    press(/^1 of 2/);
     expect(player()).toBeNull();
+    go('/water/mascoma?act=cams&cam=cam2');
+    beat();
+    expect(player()).not.toBeNull();
+    press('Close lake cams');
+    wait(MINUTE);
+    expect(reaches()).toEqual([]);
   });
 
-  it('asks again when its stream goes off and the same one comes back', () => {
+  it('starts again when its stream goes off and comes back', () => {
     const { again } = open([LIVE]);
-    press('Watch live');
+    beat();
     serve([{ ...LIVE, shows: OFF.shows }]);
     again();
+    expect(player()).toBeNull();
     serve([LIVE]);
     again();
     expect(player()).toBeNull();
+    beat();
+    expect(player()).not.toBeNull();
   });
 
-  it('a new stream asks again, and a new answer about the same one keeps it playing', () => {
+  it('a new stream starts in its place, and a new answer about the same one keeps it playing', () => {
     const { again } = open([LIVE]);
-    press('Watch live');
+    beat();
     const playing = player();
     serve([{ ...LIVE, shows: { as: 'video', videoId: 'abcdefghijk', confirmedAt: BOARD_NOON } }]);
     again();
@@ -223,12 +325,49 @@ describe('a live camera', () => {
     serve([{ ...LIVE, shows: { as: 'video', videoId: 'newstream00', confirmedAt: BOARD_NOON } }]);
     again();
     expect(player()).toBeNull();
-    expect(inPane('Watch live')).toBeInTheDocument();
+    beat();
+    expect(player()?.src).toContain('/embed/newstream00');
+  });
+
+  describe('where the browser asks for less', () => {
+    const asksForLess: [string, () => void][] = [
+      ['motion', () => mediaIs('(prefers-reduced-motion: reduce)')],
+      ['data', () => mediaIs('(prefers-reduced-data: reduce)')],
+      [
+        'data, by its own saver',
+        () =>
+          Object.defineProperty(navigator, 'connection', {
+            value: Object.assign(new EventTarget(), { saveData: true }),
+            configurable: true,
+          }),
+      ],
+      [
+        'nothing, but can’t say what’s in view',
+        () => vi.stubGlobal('IntersectionObserver', undefined),
+      ],
+    ];
+    afterEach(() => void Reflect.deleteProperty(navigator, 'connection'));
+
+    it.each(asksForLess)('%s: waits for a press, each time', (_, ask) => {
+      ask();
+      open([LIVE, TOWN_DOCK], 'act=cams&cam=cam2');
+      expect(pane()).toHaveTextContent('Live when we checked at 11:57 AM. Plays from YouTube.');
+      wait(MINUTE);
+      expect(reaches()).toEqual([]);
+      press('Watch live');
+      expect(reaches()).toHaveLength(1);
+      expect(pane()).toHaveTextContent('Live from North Dock Marina, on YouTube');
+      press('Next camera');
+      press('Previous camera');
+      wait(MINUTE);
+      expect(reaches()).toEqual([]);
+      expect(inPane('Watch live')).toBeInTheDocument();
+    });
   });
 
   it('goes off the page, playing or not, once nobody has seen it live for three hours', () => {
     open([LIVE]);
-    press('Watch live');
+    beat();
     later(3 * HOUR);
     expect(player()).toBeNull();
     expect(pane()).toHaveTextContent('This camera is off. Last seen today.');
@@ -236,7 +375,7 @@ describe('a live camera', () => {
 
   it('fills the screen only where the browser can, by its own player', () => {
     open([LIVE]);
-    press('Watch live');
+    beat();
     expect(within(pane()).queryByRole('button', { name: 'Full screen' })).toBeNull();
   });
 
@@ -245,7 +384,7 @@ describe('a live camera', () => {
     const ask = vi.fn().mockRejectedValue(new Error('no'));
     HTMLElement.prototype.requestFullscreen = ask;
     open([LIVE]);
-    press('Watch live');
+    beat();
     press('Full screen');
     await act(async () => {});
     expect(ask).toHaveBeenCalledOnce();
@@ -369,7 +508,7 @@ describe('a camera that’s off', () => {
 describe('a camera taken down while it’s open', () => {
   it('goes at once, with its player and its question, and leads to the others', () => {
     const { again } = open([STILL, LIVE], 'act=cams&cam=cam2');
-    press('Watch live');
+    beat();
     press(/Something’s wrong/);
     serve([STILL]);
     again();
@@ -484,7 +623,7 @@ describe('the page around them', () => {
 
   it('asks what’s wrong beside the camera, which stays as it was, and isn’t counted again', async () => {
     open([LIVE]);
-    press('Watch live');
+    beat();
     const playing = player();
     press(/Something’s wrong/);
     expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2&ask=wrong');
@@ -524,7 +663,7 @@ describe('the page around them', () => {
     // The sheet has the one ×.
     expect(within(pane()).queryByRole('button', { name: 'Close lake cams' })).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Close/ })).toHaveLength(1);
-    press('Watch live');
+    beat();
     press('It’s my camera');
     expect(player()).toBeNull();
     expect(question()).not.toBeNull();

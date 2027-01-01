@@ -70,6 +70,8 @@ requests (§12), the tests (§13), and what is still open (§14).
     once more. The founder read the exact wording and approved it as written (§14.1).
 19. **A flag that a camera shows somebody's home emails nobody.** It goes to the Inbox only, at the top, in the
     Safety lane (§5).
+20. **A live camera starts by itself, without sound, when it's opened** (§3.1). The plan first had it wait for
+    a tap. The privacy notice's two lines about it moved with this, in words the founder approved.
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -141,7 +143,7 @@ reliable says which lake a camera is on. Every camera we show has an owner we ca
 
 | Kind | In the viewer | What the skater is told |
 | --- | --- | --- |
-| **Live video** (YouTube) | YouTube's own player, started by a tap | "Live", the channel's name, when we last checked |
+| **Live video** (YouTube) | YouTube's own player, which starts by itself without sound (§3.1) | "Live", the channel's name, when we last checked |
 | **Still picture** (USGS, roads, any owner who hasn't said no) | Our viewer, refreshed while open | How old the picture is, always |
 | **Link** (an owner who says no, or a player we can't use) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
 
@@ -473,7 +475,7 @@ sees a skater's address. The builder picks, and the privacy notice follows.
   at Schoodic Lake has been stuck since June 23, 2026, and its page still shows the picture.
 - **YouTube's poster is never shown as the lake.** Many are old photos: Chocorua's shows summer water, and
   Champlain Marina's is dated September 2023. A card for a YouTube camera has our own drawing of the
-  lake and *Watch live*, never the poster.
+  lake until the player starts, never the poster.
 
 ### §2.4 — A dark camera (D732)
 
@@ -549,14 +551,25 @@ Not proven: real YouTube answers, which need the key, and a real certificate's e
   but the way to suggest one (§7).
 - **YouTube's rules shape the screen.** Nothing may cover the player, so our time and credit go beside it.
   The player is at least 200 by 200 pixels. Only one on a screen may start by itself, so a list of cameras
-  shows pictures and plays nothing until it's tapped.
-- **YouTube's player loads on a tap,** through YouTube's privacy-enhanced address, because YouTube learns
-  something about the viewer once it loads. The page must send its address along (the `Referer` header);
-  YouTube's minimum requirements ask for it. Send the site's address only, never the lake's page.
-- **A tap every time.** Going to another camera and back, or a stream that stops and starts, waits for a new tap.
+  shows pictures and plays nothing.
+- **A live camera starts by itself when it's opened,** from the map, the list, the arrows or a shared link,
+  and without sound: the viewer turns that on with YouTube's own controls.
+  - **The player loads after a beat** (half a second) on one camera with more than half of its place in view and
+    nothing over it. So going past cameras with the arrows loads nothing, and neither does a phone's sheet on
+    its way up. Our drawing holds the place until then.
+  - **A browser that asks for less motion or less data gets a *Watch live* button instead.**
+  - **Leaving the camera takes the player away,** and coming back starts it again.
+  - **The silent start is `mute=1` in the player's address,** which YouTube honors and doesn't document (§14.1).
+    If it stops working, browsers refuse a start with sound, and YouTube's own play button waits there. Nothing
+    of ours covers it or tries again. The documented way, YouTube's player API, was turned down: its script
+    would run in our page and be allowed on every page, and it sets youtube.com cookies, which the address alone
+    doesn't.
+- **Nothing of YouTube's loads before that:** no script, no poster, and never from the lake's page or the list
+  alone, because YouTube learns something about the viewer once its player loads. It comes through YouTube's
+  privacy-enhanced address. The page must send its address along (the `Referer` header); YouTube's minimum
+  requirements ask for it. Send the site's address only, never the lake's page.
 - **We send YouTube no name and no account.** Nothing about the viewer goes in the player's address or its
-  settings, and nothing of YouTube's loads before the tap: no script, no poster. The privacy notice
-  promises this.
+  settings. The privacy notice promises this.
 
 ### §3.2 — The map mark
 
@@ -945,7 +958,8 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
 - A takedown: the stored file is deleted, the keeper refuses its address, the camera still shows as a link,
   and no suggestion, edit or checker run brings the picture back without the owner's yes.
 - Merging, splitting and removing a lake.
-- YouTube gets nothing before the tap, and no name, account or lake page address after it.
+- YouTube gets nothing until a live camera has been the one open for a beat and is in view, and no name,
+  account or lake page address after that.
 - A takedown request is erased with the rest of support, and the camera's "no" outlives it without naming
   who asked.
 - Every web piece at a phone's width, in the browser tests.
@@ -962,11 +976,16 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
   [developer policies](https://developers.google.com/youtube/terms/developer-policies) want that looked up for
   every video we embed, with tracking off when it is. The checker reads it in the call it already makes, and stores it with
   the stream (`video.madeForKids`).
+- **The silent start isn't in YouTube's documentation, for the legal batch.** `mute=1` in the player's address is
+  honored and widely used, but YouTube's page of the address's settings doesn't list it (checked 2027-01-01).
+  Its [minimum requirements](https://developers.google.com/youtube/terms/required-minimum-functionality) say: "You
+  must not make changes to the YouTube player that are not explicitly described by the API documentation." The documented way to start without sound is the
+  player API, which sets more of YouTube's cookies (§3.1). The lawyer looks at this with the *Made for Kids* question.
 - **Our terms and privacy notice** (the same policies, III.A). The founder approved YouTube's line in the
   terms, knowing everyone accepts again once, then read both texts and approved them as written (2027-01-01).
   Not a word changes without asking again. They ship in the pull request that shows the first YouTube camera.
   If that merges on a later day, both dates and both pinned hashes move with it, and the words don't.
-  What the notice promises is a requirement here: the tap and what YouTube isn't sent (§3.1), counts with no
+  What the notice promises is a requirement here: when the player loads and what YouTube isn't sent (§3.1), counts with no
   person (§6), and a takedown message kept like any support mail (§5).
 
 ### §14.2 — Not checked

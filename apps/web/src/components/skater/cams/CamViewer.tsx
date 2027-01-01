@@ -9,7 +9,7 @@ import {
   faXmark,
 } from '@fortawesome/sharp-light-svg-icons';
 import { faPlay } from '@fortawesome/sharp-solid-svg-icons';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
 import { clockLabel } from '../panels/panelTime';
@@ -30,6 +30,7 @@ import {
   whereWords,
 } from './camWords';
 import type { LakeCamView } from './useLakeCams';
+import { useLiveStart } from './useLiveStart';
 
 /**
  * A lake's cameras, one open (boards 1.2–1.6, 2.2–2.6): what it shows, how old that is, whose it is,
@@ -111,9 +112,10 @@ export function LiveDot() {
 }
 
 /** The camera's place on the plate: a picture's shape, and never under the least a player may be. */
-function Stage({ children }: { children: ReactNode }) {
+function Stage({ ref, children }: { ref?: Ref<HTMLDivElement>; children: ReactNode }) {
   return (
     <div
+      ref={ref}
       data-slot="cam-stage"
       className="relative aspect-video min-h-[12.5rem] w-full shrink-0 overflow-hidden bg-raise"
     >
@@ -133,14 +135,14 @@ function OnDrawing({
   children?: ReactNode;
 }) {
   return (
-    <Stage>
+    <>
       <CamDrawing cam={cam} outline={outline} />
       {children && (
         <div className="absolute inset-x-(--space-4) bottom-(--space-5) flex justify-center">
           {children}
         </div>
       )}
-    </Stage>
+    </>
   );
 }
 
@@ -169,18 +171,18 @@ export function CamViewer({
 }: CamViewerProps) {
   const { shows } = cam;
   // Each is for one thing only, by its address: the next camera, a new stream and a new picture start over,
-  // and so does this one on coming back to it. YouTube's player waits for a press every time.
-  const [watching, setWatching] = useState<string | null>(null);
+  // and so does this one on coming back to it.
   const [broken, setBroken] = useState<string | null>(null);
   const [large, setLarge] = useState<string | null>(null);
   const player = useRef<HTMLDivElement>(null);
   const streamKey = shows.as === 'video' ? `${cam._id} ${shows.videoId}` : null;
-  const playing = streamKey !== null && watching === streamKey;
+  const { playing, startsItself, stage, watch } = useLiveStart(streamKey);
+  // Said from the start of one that's about to play, so its words don't change under a reader.
+  const live = playing || (streamKey !== null && startsItself);
   const picture = shows.as === 'picture' && broken !== shows.url ? shows : null;
-  if (watching !== null && !playing) setWatching(null);
   if (large !== null && (large !== cam._id || picture === null)) setLarge(null);
   const credit = creditWords(cam);
-  const where = whereWords(cam, !playing);
+  const where = whereWords(cam, !live);
   const site = shows.as === 'off' || shows.as === 'link' ? null : cam.pageUrl;
   const canFill = playing && typeof document !== 'undefined' && document.fullscreenEnabled === true;
 
@@ -240,29 +242,33 @@ export function CamViewer({
 
       <CamsBody>
         {shows.as === 'video' ? (
-          playing ? (
-            <Stage>
+          <Stage ref={stage}>
+            {playing ? (
               <CamPlayer key={streamKey} ref={player} videoId={shows.videoId} name={cam.name} />
-            </Stage>
-          ) : (
-            <OnDrawing cam={cam} outline={outline}>
-              <Button
-                variant="primary"
-                className={INK_PRIMARY}
-                data-attr="cams-watch"
-                onClick={() => setWatching(streamKey)}
-              >
-                <FontAwesomeIcon icon={faPlay} aria-hidden="true" />
-                Watch live
-              </Button>
-            </OnDrawing>
-          )
+            ) : (
+              <OnDrawing cam={cam} outline={outline}>
+                {!startsItself && (
+                  <Button
+                    variant="primary"
+                    className={INK_PRIMARY}
+                    data-attr="cams-watch"
+                    onClick={watch}
+                  >
+                    <FontAwesomeIcon icon={faPlay} aria-hidden="true" />
+                    Watch live
+                  </Button>
+                )}
+              </OnDrawing>
+            )}
+          </Stage>
         ) : shows.as === 'link' ? (
-          <OnDrawing cam={cam} outline={outline}>
-            <SiteLink url={shows.url} primary>
-              Open {siteOf(shows.url)}
-            </SiteLink>
-          </OnDrawing>
+          <Stage>
+            <OnDrawing cam={cam} outline={outline}>
+              <SiteLink url={shows.url} primary>
+                Open {siteOf(shows.url)}
+              </SiteLink>
+            </OnDrawing>
+          </Stage>
         ) : picture !== null ? (
           <>
             <Stage>
@@ -294,7 +300,9 @@ export function CamViewer({
             </p>
           </>
         ) : (
-          <OnDrawing cam={cam} outline={outline} />
+          <Stage>
+            <OnDrawing cam={cam} outline={outline} />
+          </Stage>
         )}
 
         <div className="flex flex-col gap-(--space-3) p-(--space-4) max-md:px-(--space-5)">
@@ -309,7 +317,7 @@ export function CamViewer({
             </div>
             {site !== null && <SiteLink url={site} iconOnly={phone} />}
           </div>
-          <Says cam={cam} now={now} playing={playing} broken={shows.as === 'picture' && !picture} />
+          <Says cam={cam} now={now} live={live} broken={shows.as === 'picture' && !picture} />
           {shows.as !== 'off' && (
             <p className="m-0 text-assist leading-normal text-fg2">{ONE_VIEW}</p>
           )}
@@ -414,12 +422,12 @@ function SiteLink({
 function Says({
   cam: { shows, ownerName, kind },
   now,
-  playing,
+  live,
   broken,
 }: {
   cam: LakeCamView;
   now: number;
-  playing: boolean;
+  live: boolean;
   broken: boolean;
 }) {
   const line = 'm-0 text-row leading-normal';
@@ -434,7 +442,7 @@ function Says({
         <p className={cn(line, 'text-fg1')}>
           <LiveDot />
           <span className="text-fg">Live</span>
-          {playing
+          {live
             ? `${ownerName === null ? '' : ` from ${ownerName}`}, on YouTube`
             : ` when we checked at ${clockLabel(shows.confirmedAt)}. Plays from YouTube.`}
         </p>

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { BOARD_NOON } from '@/test/boardNow';
 import { must, phoneScreen } from '../../kit/storyKit';
 import { pairQuads, SkaterPair } from '../storySupport';
@@ -8,6 +8,7 @@ import { CamList } from './CamList';
 import { CamViewer, type CamViewerProps } from './CamViewer';
 import { LAST, LINKED, LIVE, MANY, MINUTE, OFF, OLD, OUTLINE, ROAD, STILL } from './camFixtures';
 import { agedCams, type LakeCamView } from './useLakeCams';
+import { withoutYouTube } from './withoutYouTube';
 
 /**
  * A lake's cameras (boards 1.2–2.6), dark and light: the plate that floats over the map, and the same
@@ -17,6 +18,7 @@ const meta = {
   title: 'Skater/Lake cams',
   globals: { surface: 'skater', mode: 'light' },
   parameters: { layout: 'fullscreen' },
+  beforeEach: withoutYouTube,
 } satisfies Meta;
 
 export default meta;
@@ -90,9 +92,23 @@ async function inkOf(root: HTMLElement, token: string) {
 }
 
 export const RoadCamera: Story = { render: () => viewer(ROAD, { place: PLACE }) };
+/** It starts by itself. What's drawn here is the player's place: a story never asks YouTube for it. */
+export const Live: Story = { render: () => viewer(LIVE, { place: PLACE }) };
+/** For somebody whose browser asks for less motion, or less data. */
 export const BeforeYouPressPlay: Story = {
   render: () => viewer(LIVE, { place: PLACE }),
+  beforeEach: () => {
+    const { matchMedia } = window;
+    window.matchMedia = (query) =>
+      matchMedia.call(window, query.includes('reduced-data') ? 'all' : query);
+    return () => {
+      window.matchMedia = matchMedia;
+    };
+  },
   play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getAllByRole('button', { name: 'Watch live' })).toHaveLength(
+      pairQuads(canvasElement).length,
+    );
     await expect(canvasElement.querySelector('iframe')).toBeNull();
   },
 };
@@ -132,7 +148,7 @@ async function playerIsClear(root: HTMLElement) {
       ).toBe(player);
 }
 
-/** The player's own box, at a phone's width, the smallest phone's and a desktop's. Its address isn't fetched here. */
+/** The player's own box, at a phone's width, the smallest phone's and a desktop's. */
 export const PlayerIsNeverCovered: Story = {
   tags: ['!dev'],
   render: () => (
@@ -149,23 +165,16 @@ export const PlayerIsNeverCovered: Story = {
     </section>
   ),
   play: async ({ canvasElement }) => {
-    const real = HTMLIFrameElement.prototype.setAttribute;
-    HTMLIFrameElement.prototype.setAttribute = function (name: string, value: string) {
-      real.call(this, name, name === 'src' ? 'about:blank' : value);
-    };
-    try {
-      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Watch live' }));
-      for (const [width, height] of [
-        [390, 844],
-        [320, 568],
-        [1440, 900],
-      ] as const) {
-        await phoneScreen(width, height);
-        must(canvasElement.querySelector('iframe')).scrollIntoView({ block: 'nearest' });
-        await waitFor(() => playerIsClear(canvasElement));
-      }
-    } finally {
-      HTMLIFrameElement.prototype.setAttribute = real;
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+      [1440, 900],
+    ] as const) {
+      await phoneScreen(width, height);
+      const player = await waitFor(() => must(canvasElement.querySelector('iframe')));
+      await expect(player.dataset.src).toMatch(/^https:\/\/www\.youtube-nocookie\.com\/embed\//);
+      player.scrollIntoView({ block: 'nearest' });
+      await waitFor(() => playerIsClear(canvasElement));
     }
   },
 };

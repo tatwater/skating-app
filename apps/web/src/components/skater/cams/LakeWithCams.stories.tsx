@@ -27,6 +27,7 @@ import { camera, changed, HOUR, LAST, LIVE, MANY, OFF, OLD, OUTLINE, STILL } fro
 import { CAMS_CLOSED, camsEdit } from './camsNav';
 import { agedCams, type LakeCamView } from './useLakeCams';
 import { openCams } from './useOpenCams';
+import { withoutYouTube } from './withoutYouTube';
 
 /**
  * Lake cams where a skater meets them (boards 1.1–2.6): the marks on the lake with the way each one
@@ -37,6 +38,7 @@ const meta = {
   title: 'Skater/Lake with cams',
   globals: { surface: 'skater' },
   parameters: { layout: 'fullscreen' },
+  beforeEach: withoutYouTube,
 } satisfies Meta;
 
 export default meta;
@@ -309,6 +311,24 @@ export const PhoneSheet: Story = {
     });
     const picture = within(canvasElement.ownerDocument.body).getByRole('img', { name: /Shaker/ });
     await expect(picture.getBoundingClientRect().top).toBeLessThan(600);
+  },
+};
+
+/** On a phone the player starts where the sheet rests, big enough for YouTube's rules and all but clear of the edge. */
+export const LiveOnAPhone: Story = {
+  ...lakeStory(SEVERAL, `act=cams&cam=${LIVE._id}`),
+  tags: ['!dev'],
+  play: async () => {
+    await phoneScreen(390, 844);
+    useChromeStore.setState({ phoneDrawerSnap: 'half' });
+    const player = await waitFor(() => must(document.querySelector('iframe')));
+    await waitFor(() => {
+      const box = player.getBoundingClientRect();
+      expect(box.width).toBeGreaterThanOrEqual(200);
+      expect(box.height).toBeGreaterThanOrEqual(200);
+      const shown = Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0);
+      expect(shown / box.height).toBeGreaterThan(0.5);
+    });
   },
 };
 
