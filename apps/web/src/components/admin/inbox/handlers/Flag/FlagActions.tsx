@@ -4,7 +4,7 @@ import { type ReactNode, type RefObject, useState } from 'react';
 import { ActionBar, type ActionBarGroup, type ActionBarItem } from '@/components/kit/action-bar';
 
 import { AskDialog } from '../../../people/person/AskDialog';
-import { type FlagVerb, targetNoun, verbGroups } from './flagModel';
+import { type FlagVerb, refusedWhy, targetNoun, verbGroups } from './flagModel';
 import type { FlagItem } from './flagTypes';
 import { FLAG_WORDS as W } from './flagWords';
 import { twinStillShownLine } from './photoModel';
@@ -16,7 +16,8 @@ import type { FlagWrite } from './useFlagWrites';
  * Unpin, Retract · *Flag* Dismiss): the kit `ActionBar` at the inspector's foot, each button's key
  * its letter, acting only while the inspector pane has focus. A button is drawn only when the item's
  * `can` says `null` for its verb — a sentence is the server's refusal, and the button is not drawn
- * (D217); with nothing to draw there is no bar at all (the viewer's own content, D269, included).
+ * (D217), and the sentence stands where a whole group of them would be (D686); with nothing to draw
+ * there is no bar at all (the viewer's own content, D269, included).
  *
  * - **A reason when something is taken away** (D226): Hide, Remove, Unpin and Retract ask it in the
  *   console's reason dialog (People's `AskDialog`, by import); Dismiss offers one but asks none;
@@ -55,7 +56,19 @@ export function FlagActions({ item, onWrite, pane, author }: FlagActionsProps) {
   const [serial, setSerial] = useState(0);
   const [busy, setBusy] = useState<FlagVerb | null>(null);
   const groups = verbGroups(item);
-  if (groups.length === 0) return null;
+  const why = refusedWhy(item);
+  const refused =
+    why.length === 0 ? null : (
+      <div
+        data-slot="flag-refused"
+        className="flex flex-col gap-(--space-1) border-0 border-t border-solid border-line px-gutter py-(--space-3) text-row leading-list text-fg2"
+      >
+        {why.map((sentence) => (
+          <span key={sentence}>{sentence}</span>
+        ))}
+      </div>
+    );
+  if (groups.length === 0) return refused;
 
   const run = async (verb: FlagVerb, write: FlagWrite): Promise<boolean> => {
     setBusy(verb);
@@ -129,6 +142,7 @@ export function FlagActions({ item, onWrite, pane, author }: FlagActionsProps) {
 
   return (
     <>
+      {refused}
       <ActionBar
         data-slot="flag-actions"
         aria-label={W.bar}

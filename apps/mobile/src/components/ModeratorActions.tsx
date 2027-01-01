@@ -2,7 +2,7 @@ import { api } from '@skating/convex/api';
 import { isLeaving } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
-import { Button, Text, XStack, YStack } from 'tamagui';
+import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { TextArea } from './ThemedInputs';
 
 /** Whether the current user is at least a moderator (D37). Read-only chrome only — see below. */
@@ -24,6 +24,10 @@ export function useCanModerate(): boolean {
   const hasRole = profile?.role === 'moderator' || profile?.role === 'admin';
   return hasRole && !isLeaving(profile);
 }
+
+/** What happens to the flags on it, in the web box's words. */
+const FLAGS =
+  'Any flags open on it are closed, and whoever sent them is told. One you sent yourself stays open for another moderator.';
 
 /**
  * Role-gated inline moderator takedown (D32/D37) — hide/remove a visible report/comment with a
@@ -63,6 +67,12 @@ export function ModeratorActions({
     setReason('');
   };
 
+  // A post's author is told by the reports it takes down, so of one with none in it nobody is.
+  const told =
+    targetType === 'post'
+      ? 'If there are reports in it, their author is told too, but not who did it or why.'
+      : 'Its author is told too, but not who did it or why.';
+
   return (
     <YStack
       gap="2"
@@ -72,6 +82,7 @@ export function ModeratorActions({
       borderRadius="4"
       backgroundColor="surfaceMuted"
     >
+      <Paragraph color="foregroundMuted">{`${FLAGS} ${told}`}</Paragraph>
       <Text color="foreground">Reason (required)</Text>
       <TextArea
         value={reason}

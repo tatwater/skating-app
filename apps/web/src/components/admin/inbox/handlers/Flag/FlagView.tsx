@@ -68,6 +68,8 @@ export type FlagViewProps = {
   map?: ReactNode;
   /** *What happened* on a report someone went through (D503), read by the handler. */
   accidentOf?: (reportId: string) => ReactNode;
+  /** The hazards a report marked (`ReportHazards`). */
+  hazardsOf?: (reportId: string) => ReactNode;
   onWrite: (write: FlagWrite) => Promise<boolean>;
   /** The inspector pane the bar's keys act in. */
   pane?: RefObject<HTMLElement | null>;
@@ -166,6 +168,7 @@ export function FlagBodyView({
   retry,
   map,
   accidentOf,
+  hazardsOf,
   pane,
 }: FlagViewProps) {
   const { target } = item;
@@ -218,6 +221,9 @@ export function FlagBodyView({
         subject = (
           <ReportSubject
             report={target.report}
+            postTitle={target.postTitle}
+            open={target.moderationStatus === 'visible' && target.withdrawnAt === null}
+            {...(hazardsOf !== undefined && { hazards: hazardsOf(target.report.reportId) })}
             safety={safety}
             {...(accidentOf !== undefined && { accident: accidentOf(target.report.reportId) })}
             {...(weather !== undefined && { weather })}
@@ -241,8 +247,10 @@ export function FlagBodyView({
       case 'post':
         subject = (
           <PostSubject
-            down={down !== null}
+            wordsHeld={target.wordsHeld === true}
             post={target.post}
+            withdrawn={target.withdrawnAt !== null}
+            {...(hazardsOf !== undefined && { hazardsOf })}
             safety={safety}
             {...(accidentOf !== undefined && { accidentOf })}
             {...(timeZone !== undefined && { timeZone })}
@@ -253,7 +261,7 @@ export function FlagBodyView({
         subject = (
           <CommentSubject
             comment={target.comment}
-            down={down !== null}
+            wordsHeld={target.wordsHeld === true}
             {...(timeZone !== undefined && { timeZone })}
           />
         );
@@ -261,7 +269,7 @@ export function FlagBodyView({
       case 'hazard':
         subject = (
           <HazardSubject
-            down={down !== null}
+            wordsHeld={target.wordsHeld === true}
             hazard={target.hazard}
             {...(map !== undefined && { map })}
             {...(timeZone !== undefined && { timeZone })}
@@ -398,7 +406,7 @@ export function FlagBodyView({
       ) : (
         down !== null && (
           <div className="px-gutter pt-(--space-4)">
-            <DownNote status={down} />
+            <DownNote status={down} canRestore={allows(item.can, 'restore')} />
           </div>
         )
       )}

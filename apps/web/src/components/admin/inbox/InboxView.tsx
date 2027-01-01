@@ -13,6 +13,7 @@ import { Note } from '@/components/kit/note';
 import { isTextEntry } from '@/lib/keys';
 import { cn } from '@/lib/utils';
 
+import { FLAG_ABOUT_YOU } from '../bodies/askWords';
 import { ConsoleStatus } from '../shell/ConsoleShell';
 import { useColumnsFit, usePaneFocus } from '../shell/columnsFit';
 import { historyWhen } from '../shell/consoleTime';
@@ -223,6 +224,8 @@ export function InboxView({
     setFollow((f) => ({ id, seq: (f?.seq ?? 0) + 1 }));
   }, [decidedKey]);
   const facts = statusFacts(lanes);
+  const aboutYou = lanes?.aboutYou === true;
+  const listPending = list.pending && list.status !== 'loading';
   const ageCounts = ageCountsFor(lanes, lane);
   const atZero = zero !== null;
 
@@ -328,12 +331,15 @@ export function InboxView({
             {...(onNamed !== undefined && { onNamed })}
           />
         )}
-        {list.pending && list.status !== 'loading' && (
+        {(listPending || aboutYou) && (
           <div
             data-slot="inbox-notes"
-            className="shrink-0 border-0 border-b border-solid border-line px-gutter py-(--space-3)"
+            className="flex shrink-0 flex-col gap-(--space-2) border-0 border-b border-solid border-line px-gutter py-(--space-3)"
           >
-            <Note data-slot="inbox-pending">{LIST_PENDING}</Note>
+            {/* The same in every list, whatever is open or filtered: said in one lane alone, it would
+                say what kind of flag it is. */}
+            {aboutYou && <Note data-slot="inbox-about-you">{FLAG_ABOUT_YOU}</Note>}
+            {listPending && <Note data-slot="inbox-pending">{LIST_PENDING}</Note>}
           </div>
         )}
         <InboxList

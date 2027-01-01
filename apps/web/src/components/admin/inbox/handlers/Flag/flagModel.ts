@@ -94,6 +94,27 @@ export function verbGroups(item: Pick<FlagItem, 'can' | 'target'>): VerbGroup[] 
 export const hasAnyVerb = (item: Pick<FlagItem, 'can' | 'target'>): boolean =>
   verbGroups(item).length > 0;
 
+/**
+ * Why a group of the bar has nothing in it, in the server's own sentences (`can`), each once: said where
+ * the buttons would be, since "nothing here" reads as a fault. Nothing for content its author took back,
+ * whose own note says why, nor for a group that still offers something else of its own.
+ */
+export function refusedWhy(item: Pick<FlagItem, 'can' | 'target'>): string[] {
+  const { can, target } = item;
+  const drawn = new Set(verbGroups(item).map((g) => g.id));
+  const verbs: FlagVerb[] = drawn.has('flag') ? [] : ['dismiss'];
+  if (!drawn.has('content') && target.exists && target.withdrawnAt === null) {
+    if (target.targetType === 'accessAlert') {
+      if (target.alert.status !== 'retracted') verbs.push('pin', 'unpin', 'retract');
+    } else {
+      verbs.push(
+        ...(isDown(target) !== null ? (['restore'] as const) : (['hide', 'remove'] as const)),
+      );
+    }
+  }
+  return [...new Set(verbs.map((v) => can[v]).filter((why) => typeof why === 'string'))];
+}
+
 // ── The pane head ──────────────────────────────────────────────────────────────────────────────
 
 /** Where an item's history lives (D226): a report's in Reports (not built), a person's in People. */

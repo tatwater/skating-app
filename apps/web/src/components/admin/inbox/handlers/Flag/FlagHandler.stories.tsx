@@ -14,9 +14,12 @@ import {
   COMMENT_ITEM,
   DECIDED_ITEM,
   DOWN_ITEM,
+  DOWN_NO_NOTES_ITEM,
+  DOWN_REFUSED_ITEM,
   ERASED_COMMENT_ITEM,
   GONE_ITEM,
   HAZARD_AUTO_ITEM,
+  MARKED_HAZARDS,
   OWN_FILING_ELSEWHERE_ITEM,
   OWN_ITEM,
   PERSON_ITEM,
@@ -27,6 +30,7 @@ import {
   SAFETY_ITEM,
   SAFETY_MANY,
   SAFETY_WITH_CLOSED,
+  TITLED_ITEM,
   UNPINNED_ALERT_ITEM,
   UNREADABLE_ITEM,
   UNVOTED_HAZARD_ITEM,
@@ -73,6 +77,42 @@ const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')
 const sheet = () => document.querySelector<HTMLElement>('[data-slot="around-sheet"]');
 
 const SAFETY_ARGS = { item: SAFETY_ITEM, weather: WEATHER, around: AROUND };
+
+/** A complaint about a report: its title, the hazards it marked, and the way to it in the app. */
+export const TitleHazardsAndLink: Story = {
+  args: { ...SAFETY_ARGS, item: TITLED_ITEM, hazards: MARKED_HAZARDS },
+  render: (args) => (
+    <div style={{ width: 360 }}>
+      <FlagBoard {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'post-title')).toHaveTextContent(
+      'North end before the wind picked up',
+    );
+    await expect(slots(canvasElement, 'report-hazard').map((h) => h.textContent)).toEqual([
+      'Open water / lead · South end, past the islandOpen from the point to the island.',
+      'Pressure ridge · Off the map now',
+    ]);
+    const link = within(slot(canvasElement, 'flag-subject')).getByRole('link', {
+      name: /Open in the app/,
+    });
+    await expect(link).toHaveAttribute('href', '/report/r_black_ice');
+    await expect(link).toHaveAttribute('target', '_blank');
+    const pane = slot(canvasElement, 'flag-subject');
+    await expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
+  },
+};
+
+/** One that marked none says so. */
+export const NoHazards: Story = {
+  args: { ...SAFETY_ARGS, hazards: [] },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'report-hazards')).toHaveTextContent(
+      'No hazards from it on the map',
+    );
+  },
+};
 
 /**
  * Board 2.1 at 360 px: the Stefan estimate's *How it is calculated* link stays inside its cell (it
@@ -497,11 +537,15 @@ export const KeyboardUnpin: Story = {
 
 /** A content flag on a Post: its reports as 2.1's blocks; two reasons, each over its flag. */
 export const PostFlag: Story = {
-  args: { item: POST_ITEM },
+  args: { item: POST_ITEM, hazards: MARKED_HAZARDS },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'flag-head')).toHaveTextContent('Flag on a Post');
     await expect(slot(canvasElement, 'flag-head-sub')).toHaveTextContent('Spam · Harassment ·');
     await expect(slots(canvasElement, 'post-report')).toHaveLength(2);
+    await expect(slots(canvasElement, 'report-hazards')).toHaveLength(2);
+    await expect(
+      within(canvasElement).getAllByRole('link', { name: /Open in the app/ }),
+    ).toHaveLength(2);
     await expect(slots(canvasElement, 'flag-reason').map((r) => r.textContent)).toEqual([
       'Spam',
       'Harassment',
@@ -599,13 +643,34 @@ export const AlreadyDown: Story = {
   args: { item: DOWN_ITEM },
   play: async ({ canvasElement, args }) => {
     await expect(slot(canvasElement, 'subject-down')).toHaveTextContent(
-      'Hidden before this flag was read',
+      'Hidden: skaters don’t see it',
     );
     await expect(barButtons(canvasElement)).toEqual(['Dismiss', 'Restore']);
     pane(canvasElement).focus();
     await userEvent.keyboard('r');
     await waitFor(() => expect(args.onWrite).toHaveBeenCalledWith({ kind: 'restore' }));
     await expect(dialog()).toBeNull();
+  },
+};
+
+/** Hidden, and the viewer sent the flag: the reason, and no word of a Restore they don't have. */
+export const DownAndRefused: Story = {
+  args: { item: DOWN_REFUSED_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(bar(canvasElement)).toBeNull();
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent('You filed this');
+    await expect(slot(canvasElement, 'subject-down')).not.toHaveTextContent('Restoring it');
+  },
+};
+
+/** A hidden report nobody wrote notes on: that, and not that they are kept from the viewer. */
+export const DownWithNoNotes: Story = {
+  args: { ...SAFETY_ARGS, item: DOWN_NO_NOTES_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText('No notes on this report')).toBeVisible();
+    // Its page in the app shows nothing of it while it's down.
+    await expect(within(canvasElement).queryByRole('link', { name: /Open in the app/ })).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="words-hidden"]')).toBeNull();
   },
 };
 
@@ -618,11 +683,15 @@ export const ContentGone: Story = {
   },
 };
 
-/** A viewer whose `can` refuses every verb: no bar, and no key acts. */
+/** A viewer whose `can` refuses every verb: no bar, and no key acts. Why is said once, in its place. */
 export const EveryVerbRefused: Story = {
   args: SAFETY_ARGS && { ...SAFETY_ARGS, item: REFUSED_ITEM },
   play: async ({ canvasElement }) => {
     await expect(bar(canvasElement)).toBeNull();
+    await expect(slot(canvasElement, 'flag-refused')).toBeVisible();
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent(
+      /^You filed this, so another staff member decides it$/,
+    );
     pane(canvasElement).focus();
     await userEvent.keyboard('h');
     await expect(dialog()).toBeNull();
@@ -648,6 +717,7 @@ export const OwnFilingElsewhere: Story = {
     await expect(barButtons(canvasElement)).toEqual(['Dismiss']);
     await expect(within(canvasElement).queryByRole('button', { name: /^Hide/ })).toBeNull();
     await expect(within(canvasElement).queryByRole('button', { name: /^Remove/ })).toBeNull();
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent('You filed this');
     // Nor does its key act.
     pane(canvasElement).focus();
     await userEvent.keyboard('h');
@@ -725,6 +795,8 @@ export const RetractedAlert: Story = {
   args: { item: RETRACTED_ALERT_ITEM },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'subject-retracted')).toHaveTextContent('Retracted on 14 Oct');
+    // Its own note says why: it isn't said twice.
+    await expect(canvasElement.querySelector('[data-slot="flag-refused"]')).toBeNull();
     await expect(barButtons(canvasElement)).toEqual(['Dismiss']);
     await waitFor(() =>
       expect(slots(canvasElement, 'life-station').at(-1)).toHaveTextContent('Retracted'),

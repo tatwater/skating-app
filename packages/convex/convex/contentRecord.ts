@@ -1363,6 +1363,9 @@ export async function itemPane(
         ])
       : [unlinkedBody(target, opensOn, names), null];
     const shownFlags = hasCapability(viewer, 'inbox.read') ? flags : { ...flags, flagId: null };
+    // On something the viewer wrote, no flag is counted or opened, and the pane doesn't say one
+    // waits either: here it would say on what (`lib/ownFlags`).
+    const own = itemSubjectOf(targetType, target, decisions) === viewer._id;
     return {
       targetType,
       targetId,
@@ -1404,7 +1407,7 @@ export async function itemPane(
         body: opensBody,
         reports: opensReports(reportId, report, post, memberRead, names),
         alertAt,
-        flags: shownFlags,
+        flags: own ? { count: 0, capped: false, flagId: null } : shownFlags,
       },
       decisions: shown.map(({ d, decision, ending }) => ({
         kind: d.kind,

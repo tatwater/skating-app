@@ -146,10 +146,11 @@ describe('inbox.listPage', () => {
     const t = harness();
     const mod = await person(t, 'mod', 'moderator');
     const filer = await person(t, 'filer');
+    const author = await person(t, 'author');
     const a = await lake(t, 'osm/A', 0);
     const flags: Id<'contentFlags'>[] = [];
     for (let i = 0; i < 6; i++) {
-      const r = await report(t, mod.id, a, NOW - (10 - i) * DAY);
+      const r = await report(t, author.id, a, NOW - (10 - i) * DAY);
       flags.push(
         await filer.as.mutation(api.contentFlags.flag, {
           targetType: 'report',
@@ -196,8 +197,8 @@ describe('inbox.listPage', () => {
       expect(row.reasons).toEqual(['spam']);
       expect(row.target.exists).toBe(true);
     }
-    // The moderator authored the reports: the own-content rule refuses them (D269).
-    expect(row?.can.dismiss).toMatch(/yours/);
+    // Somebody else's reports: theirs to decide. (Their own aren't listed: `ownFlags.test.ts`.)
+    expect(row?.can.dismiss).toBeNull();
   });
 
   test('All open flows lane by lane; Support is drawn for every staff member (B06)', async () => {
@@ -460,10 +461,12 @@ describe('inbox.lanes and the Overview’s Inbox card', () => {
     const mod = await person(t, 'mod', 'moderator');
     const admin = await person(t, 'admin', 'admin');
     const s = await person(t, 's');
+    const flagged = await person(t, 'flagged');
     const ticket = await s.as.mutation(api.support.create, { category: 'bug', body: 'x' });
     const f = await s.as.mutation(api.contentFlags.flag, {
       targetType: 'user',
-      targetId: admin.id,
+      // Not either reader: a flag about them would be in neither's figures.
+      targetId: flagged.id,
       reason: 'spam',
     });
     await admin.as.mutation(api.support.resolve, { ticketId: ticket });

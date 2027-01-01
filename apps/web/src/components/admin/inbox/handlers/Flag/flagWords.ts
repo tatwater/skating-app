@@ -79,6 +79,11 @@ export const FLAG_WORDS = {
   postReports: (n: number) => (n === 1 ? '1 report in this Post' : `${n} reports in this Post`),
   untitledPost: 'Untitled Post',
   noNotes: 'No notes on this report',
+  /** What the report put on the map, as its readers see it there now. */
+  hazards: 'Hazards it marked',
+  hazardsNone: 'No hazards from it on the map',
+  hazardOff: 'Off the map now',
+  hazardsFailed: 'Couldn’t load the hazards it marked.',
   wordsHidden: 'Its words are shown only to staff who can read hidden content',
   withdrawn: (day: string) => `Withdrawn on ${day}`,
   /** Which withdrawal it was (the view's `withdrawal`): the author's delete, or the 30-day erasure. */
@@ -95,8 +100,8 @@ export const FLAG_WORDS = {
   gone: 'This content is gone',
   goneSub: 'Its author deleted it, or it was erased. The flags on it are still open.',
   down: {
-    hidden: 'Hidden before this flag was read',
-    removed: 'Removed before this flag was read',
+    hidden: 'Hidden: skaters don’t see it',
+    removed: 'Removed: skaters don’t see it',
   },
   downSub: 'Restoring it brings it back and dismisses the flags here.',
   hazardVotesTitle: 'Votes, as skaters cast them',

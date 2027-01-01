@@ -102,6 +102,14 @@ type ParsedPayload =
       note?: string;
     }
   | { kind: 'alert_retracted'; accessAlertId: string; waterBodyId: string }
+  | {
+      kind: 'content_moderated';
+      about: 'report' | 'comment';
+      outcome: 'hidden' | 'removed' | 'restored';
+      reportId: string;
+      waterBodyId: string;
+      count: number;
+    }
   /** An email to support arrived (D432): the payload holds nothing else, by design. */
   | { kind: 'email_arrived' };
 
@@ -116,6 +124,14 @@ function parseDecision(p: Record<string, unknown>): ParsedPayload | null {
   if (p.kind === 'alert_retracted') {
     if (!isString(p.accessAlertId) || !isString(p.waterBodyId)) return null;
     return { kind: 'alert_retracted', accessAlertId: p.accessAlertId, waterBodyId: p.waterBodyId };
+  }
+  if (p.kind === 'content_moderated') {
+    const { about, outcome, reportId, waterBodyId } = p;
+    if (about !== 'report' && about !== 'comment') return null;
+    if (outcome !== 'hidden' && outcome !== 'removed' && outcome !== 'restored') return null;
+    if (!isString(reportId) || !isString(waterBodyId)) return null;
+    const count = isNumber(p.count) ? p.count : 1;
+    return { kind: 'content_moderated', about, outcome, reportId, waterBodyId, count };
   }
   if (p.kind !== 'request_decided' || !isString(p.about)) return null;
   const drawn = p.about === 'drawn';
@@ -589,6 +605,16 @@ async function resolveOne(
         ...(place !== undefined ? { place } : {}),
       };
     }
+    case 'content_moderated':
+      return {
+        ...base,
+        type: 'moderator_decision',
+        about: payload.about,
+        outcome: payload.outcome,
+        body: await bodyRef(load, payload.waterBodyId),
+        reportId: payload.reportId,
+        count: payload.count,
+      };
     case 'email_arrived':
       return { ...base, type: 'support_email_received' };
   }

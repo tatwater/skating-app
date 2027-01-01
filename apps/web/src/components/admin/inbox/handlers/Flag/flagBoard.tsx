@@ -17,6 +17,7 @@ import type { FlagItem } from './flagTypes';
 import type { WeatherState } from './parts';
 import { PHOTO_REVEAL } from './photoFixtures';
 import { PhotoRevealContext } from './photoRevealContext';
+import { type MarkedHazard, ReportHazardsView } from './ReportHazards';
 import type { FlagWrite } from './useFlagWrites';
 
 /**
@@ -42,6 +43,8 @@ export type FlagFixtureReads = {
   /** The drawer's answers, by days (1, 3, 7). */
   drawer?: Partial<Record<number, AroundState>>;
   map?: boolean;
+  /** What every report in the item marked. */
+  hazards?: readonly MarkedHazard[];
   /** What the map slot holds instead of the stand-in (a story's `ItemMapView` over fixtures). */
   mapSlot?: ReactNode;
   levers?: readonly MenuLever[];
@@ -62,6 +65,7 @@ export function StoryFlagInspector({
   map = true,
   mapSlot,
   levers,
+  hazards,
   onWrite,
   onRetry,
 }: FlagFixtureReads & { item: FlagItem; now: number }) {
@@ -81,6 +85,7 @@ export function StoryFlagInspector({
     ...(map &&
       item.target.exists &&
       HAS_PLACE.has(item.target.targetType) && { map: mapSlot ?? <MapStandIn /> }),
+    ...(hazards !== undefined && { hazardsOf: () => <ReportHazardsView hazards={hazards} /> }),
     onWrite,
     pane,
     bodyLink: (id) => storyLink(`/admin/body/${id}`),

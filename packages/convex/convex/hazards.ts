@@ -1365,9 +1365,7 @@ export const listForReport = query({
     if (await signedOut(ctx)) return [];
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
-    if (report === null) return [];
-    const { pins } = await filedPins(ctx, report, oneReportCache(AROUND_BYTES).budget);
-    return reportHazards(ctx, pins, (await getCurrentProfile(ctx))?._id, report._id);
+    return report === null ? [] : hazardsFiledBy(ctx, report);
   },
 });
 
@@ -1537,6 +1535,25 @@ export const aroundReport = query({
     };
   },
 });
+
+/**
+ * The same list for staff deciding a complaint about the report, on one hidden or removed too: its hazards
+ * are their own rows and stay on the map when it goes (D687).
+ */
+export const listForReportAsStaff = query({
+  args: { reportId: v.id('reports') },
+  handler: async (ctx, { reportId }): Promise<ReportHazard[]> => {
+    await requireCapability(ctx, 'content.read');
+    const report = await ctx.db.get(reportId);
+    return report === null ? [] : hazardsFiledBy(ctx, report);
+  },
+});
+
+/** Every hazard `report` filed or had attached, as a reader sees them now. Who may ask is the caller's. */
+async function hazardsFiledBy(ctx: QueryCtx, report: Doc<'reports'>): Promise<ReportHazard[]> {
+  const { pins } = await filedPins(ctx, report, oneReportCache(AROUND_BYTES).budget);
+  return reportHazards(ctx, pins, (await getCurrentProfile(ctx))?._id, report._id);
+}
 
 /**
  * What the caller put on the map among `hazardIds`: the hazards of a report still being written. The ids

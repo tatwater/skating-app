@@ -265,6 +265,24 @@ const SOME_DECISION: DecisionCopy = {
   lede: 'A moderator made a decision on something you sent.',
 };
 
+/** A person's own report or comment, hidden, removed or brought back (D689): never why, or by whom. */
+function takedownCopy(view: DecisionView): DecisionCopy {
+  const what = view.about === 'comment' ? 'COMMENT' : 'REPORT';
+  const because = view.about === 'comment' ? 'you wrote a comment' : 'you posted a report';
+  const lede = describeNotification(view).detail;
+  if (lede === undefined) return SOME_DECISION;
+  switch (view.outcome) {
+    case 'hidden':
+      return { channel: `YOUR ${what} / HIDDEN`, lede, because };
+    case 'removed':
+      return { channel: `YOUR ${what} / REMOVED`, lede, because };
+    case 'restored':
+      return { channel: `YOUR ${what} / BACK UP`, lede, because };
+    default:
+      return SOME_DECISION;
+  }
+}
+
 /** The words for one decision: by what it was about and what the moderator did. */
 export function decisionCopy(view: DecisionView): DecisionCopy {
   const lake = view.body?.name ?? null;
@@ -278,6 +296,7 @@ export function decisionCopy(view: DecisionView): DecisionCopy {
         }
       : SOME_DECISION;
   }
+  if (view.about === 'report' || view.about === 'comment') return takedownCopy(view);
   if (view.about === 'drawn') {
     const because = 'you drew a lake on Gli';
     switch (view.outcome) {
@@ -455,6 +474,9 @@ export function notificationEmailContent(
         ...(note ? { note } : {}),
         ...(copy.lakeButton && view.body
           ? { button: { label: `See ${view.body.name}`, href: `${base}/water/${view.body.id}` } }
+          : {}),
+        ...(view.reportId !== undefined && view.outcome !== 'removed'
+          ? { button: { label: 'Open the report', href: `${base}/report/${view.reportId}` } }
           : {}),
         ...(copy.caution !== undefined ? { caution: copy.caution } : {}),
         ...(copy.because !== undefined ? { because: copy.because } : {}),

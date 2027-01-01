@@ -422,7 +422,7 @@ const TREND_REACTION_READ_BUDGET = 12_000;
 export const contributorTrend = query({
   args: { userId: v.id('profiles') },
   handler: async (ctx, { userId }) => {
-    await requireCapability(ctx, 'people.read');
+    const viewer = await requireCapability(ctx, 'people.read');
     const target = await ctx.db.get(userId);
     if (!target) return null;
 
@@ -507,10 +507,14 @@ export const contributorTrend = query({
 
     // Upheld safety flags naming this user, bucketed by when the moderator ruled — the month the
     // finding was made, not the month the accusation was filed.
-    const flags = await ctx.db
-      .query('contentFlags')
-      .withIndex('by_target', (q) => q.eq('targetType', 'user').eq('targetId', userId))
-      .take(TREND_REPORT_CAP);
+    // Left out of a staff member's own trend: what was decided about them isn't theirs to read.
+    const flags =
+      userId === viewer._id
+        ? []
+        : await ctx.db
+            .query('contentFlags')
+            .withIndex('by_target', (q) => q.eq('targetType', 'user').eq('targetId', userId))
+            .take(TREND_REPORT_CAP);
     for (const flag of flags) {
       if (flag.status !== 'actioned' || flag.reason !== 'unsafe_false_report') continue;
       bucket(flag.resolvedAt ?? flag.createdAt).bad++;
