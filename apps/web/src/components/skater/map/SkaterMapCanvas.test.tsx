@@ -1142,15 +1142,40 @@ describe('data into the map', () => {
       expect(map().panBy).not.toHaveBeenCalled();
     });
 
-    it('leaves a map that somebody takes over while it’s still on its way', async () => {
-      const { rerender } = await mount();
-      at(1400, 400);
-      vi.spyOn(map(), 'isMoving').mockReturnValue(true);
-      rerender(<Harness spec={opened()} />);
-      // MapLibre says the wheel has turned, and then stops the map for it.
-      act(() => map().fire('wheel', { originalEvent: { target: null, deltaX: 0, deltaY: 1 } }));
-      act(() => map().fire('moveend'));
-      expect(map().panBy).not.toHaveBeenCalled();
+    it.each(['wheel', 'mousedown', 'touchstart'])(
+      'leaves a map that somebody takes over while it’s still on its way, by %s',
+      async (hold) => {
+        const { rerender } = await mount();
+        at(1400, 400);
+        const moving = vi.spyOn(map(), 'isMoving').mockReturnValue(true);
+        rerender(<Harness spec={opened()} />);
+        // MapLibre says it has heard it, and then stops the map for it.
+        const originalEvent = { target: null, deltaX: 0, deltaY: 1, detail: 1, touches: [{}] };
+        act(() => map().fire(hold, { originalEvent, preventDefault: () => {} }));
+        moving.mockReturnValue(false);
+        act(() => map().fire('moveend'));
+        // Nor once what's in the new view has been read.
+        results.set('hazards:listForBody', [
+          ...(results.get('hazards:listForBody') as Record<string, unknown>[]),
+        ]);
+        rerender(<Harness spec={opened({ photos: { key: 'p', data: NO_PHOTOS } })} />);
+        expect(map().panBy).not.toHaveBeenCalled();
+      },
+    );
+
+    it('leaves a map moved while its card was still loading, by the map’s own buttons too', async () => {
+      for (const moves of [
+        () => map().fire('movestart', { originalEvent: {} }),
+        () => fireEvent.click(screen.getByRole('button', { name: 'Zoom in' })),
+      ]) {
+        // The card says which hazard only once it's read.
+        const { rerender, unmount } = await mount();
+        at(1400, 400);
+        act(moves);
+        rerender(<Harness spec={opened()} />);
+        expect(map().panBy).not.toHaveBeenCalled();
+        unmount();
+      }
     });
 
     it('waits for the page’s own frame', async () => {
@@ -1831,6 +1856,12 @@ describe('clicks', () => {
       expect(navigate).not.toHaveBeenCalled();
       press(530);
       expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'mascoma' } });
+    });
+
+    it('a press on another lake beside one is still that lake’s', async () => {
+      await mount(panelMapSpec('mascoma', { photos }));
+      press(520, [{ ...LAKE_HIT, properties: { _id: 'crystal' } }]);
+      expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'crystal' } });
     });
 
     it('so does one on its track, but a hazard there still opens', async () => {

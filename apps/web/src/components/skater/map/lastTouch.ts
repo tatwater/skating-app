@@ -10,6 +10,9 @@ let last = { keyed: false, at: Number.NEGATIVE_INFINITY };
 /** Where the mouse was last, and whether it has lain there since Tab was pressed. */
 let mouse = { x: Number.NaN, y: Number.NaN, still: false };
 let arrived = Number.NEGATIVE_INFINITY;
+/** The window itself: whether another has the keys, and when this one last got them back. */
+let away = false;
+let back = Number.NEGATIVE_INFINITY;
 
 /** How long after a press, or a page opening, the focus may still be that one's doing, ms. */
 const SETTLED = 1500;
@@ -30,6 +33,16 @@ const keyed = ({ key }: KeyboardEvent) => {
   else if (['Enter', ' ', 'Escape'].includes(key)) pressed();
 };
 
+// A browser gives the focus again to what had it, as its window comes back from behind another.
+const left = () => {
+  away = true;
+  last = { ...last, keyed: false };
+};
+const returned = () => {
+  away = false;
+  back = performance.now();
+};
+
 let listening = 0;
 
 /** Listens for as long as anything needs the answer. Returns how to stop. */
@@ -40,6 +53,8 @@ export function watchTouch(): () => void {
     document.addEventListener('pointerup', pressed, true);
     document.addEventListener('pointermove', moved, true);
     document.addEventListener('keydown', keyed, true);
+    window.addEventListener('blur', left);
+    window.addEventListener('focus', returned);
   }
   return () => {
     listening -= 1;
@@ -48,13 +63,21 @@ export function watchTouch(): () => void {
     document.removeEventListener('pointerup', pressed, true);
     document.removeEventListener('pointermove', moved, true);
     document.removeEventListener('keydown', keyed, true);
+    window.removeEventListener('blur', left);
+    window.removeEventListener('focus', returned);
+    away = false;
   };
 }
 
-/** Another page was opened: what it does with the focus is its own. */
+/** Another page was opened, by the browser's own Back too: what it does with the focus is its own, until the next Tab. */
 export function pageArrived(): void {
   arrived = performance.now();
+  last = { ...last, keyed: false };
 }
+
+/** Whether the focus that has just landed only came back with the window, and not by Tab since. */
+export const cameWithWindow = (): boolean =>
+  !last.keyed && (away || performance.now() - back <= SETTLED);
 
 /** Whether the focus that has just landed was moved there by Tab. */
 export const focusedByKey = (): boolean => last.keyed;
@@ -72,5 +95,5 @@ export const mouseLiesStill = (at: { clientX: number; clientY: number }): boolea
  */
 export function wentThere(): boolean {
   const now = performance.now();
-  return last.keyed || (now - last.at > SETTLED && now - arrived > SETTLED);
+  return last.keyed || (now - last.at > SETTLED && now - arrived > SETTLED && !cameWithWindow());
 }

@@ -112,7 +112,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
 
   // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads. Another lake
   // is somewhere new in it (`view`), and opens at half with its map showing, however tall the last was left.
-  const view = `lake:${mapId}`;
+  const view = `lake:${id}`;
   if (result === undefined) {
     return (
       <PhoneLakeDrawer view={view} label="Loading the lake">

@@ -261,7 +261,7 @@ export function MapMarksLayer({
       const at = pin && centers.current.get(pin);
       if (pin === undefined || !at) return mark;
       // Every other mark is over the pins: a press that reached one was near none of them.
-      const onPhoto = away(pin) <= MARK_FACE && (isPhoto(mark) || !isOn(mark));
+      const onPhoto = away(pin) <= MARK_FACE && !keys.some((key) => !isPhoto(key) && isOn(key));
       if (!isPhoto(own) && !onPhoto) return mark;
       // Of those on one spot, the one on top, however the press leaned: the one it landed on, or the first.
       const here = keys.filter((key) => {
@@ -318,8 +318,13 @@ export function MapMarksLayer({
       showOnMap(map, centers.current.get(key), covers());
       sliding.current = map.isMoving?.() === true;
     };
-    if (sliding.current) show();
-    else callOff.current = onceStill(map, show);
+    if (!sliding.current) {
+      callOff.current = onceStill(map, show);
+      return;
+    }
+    show();
+    // In view as it is, it may not be by the time the slide to the last one is over.
+    callOff.current = onceStill(map, show);
   };
   useEffect(() => {
     const stopped = () => {
@@ -440,7 +445,8 @@ export function MapMarksLayer({
   };
   /** The mouse is on a pin, or has moved on it: what it says is of the one a press there would open. */
   const pointAtPhoto = (own: string, event: ReactPointerEvent) => {
-    if (event.pointerType === 'touch' || slidUnder(event)) return;
+    // With a button down it's a drag, which takes the name off for as long as it lasts.
+    if (event.pointerType === 'touch' || event.buttons !== 0 || slidUnder(event)) return;
     const key = aimed(own, event);
     if (hover?.key !== key) showPhoto(key);
   };
@@ -676,7 +682,7 @@ export function MapMarksLayer({
                 aria-label={
                   photo.also.length === 0
                     ? `Open photo number ${photo.n}`
-                    : `Open photo number ${photo.n}, on the same spot as number ${numbers(photo.also)}`
+                    : `Open photo number ${photo.n}, on the same spot as ${photo.also.length > 1 ? 'numbers' : 'number'} ${numbers(photo.also)}`
                 }
                 style={{ zIndex: photos.length - i }}
                 onMouseDown={(e) => keepFocus(key, e)}

@@ -1,6 +1,13 @@
 import { fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { focusedByKey, mouseLiesStill, pageArrived, watchTouch, wentThere } from './lastTouch';
+import {
+  cameWithWindow,
+  focusedByKey,
+  mouseLiesStill,
+  pageArrived,
+  watchTouch,
+  wentThere,
+} from './lastTouch';
 
 const LONG = 10_000;
 
@@ -51,6 +58,32 @@ describe('lastTouch', () => {
     vi.advanceTimersByTime(LONG);
     expect(wentThere()).toBe(true);
     expect(focusedByKey()).toBe(false);
+  });
+
+  it('takes the focus a window gives back for nobody’s, until the next Tab', () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    fireEvent.blur(window);
+    vi.advanceTimersByTime(LONG);
+    // Before the window has said that it's back, and after.
+    for (const says of [() => {}, () => fireEvent.focus(window)]) {
+      says();
+      expect(cameWithWindow()).toBe(true);
+      expect(wentThere()).toBe(false);
+      expect(focusedByKey()).toBe(false);
+    }
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(cameWithWindow()).toBe(false);
+    expect(wentThere()).toBe(true);
+    fireEvent.pointerDown(document.body);
+    vi.advanceTimersByTime(LONG);
+    expect(wentThere()).toBe(true);
+  });
+
+  it('a Tab on the last page isn’t one on this', () => {
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    pageArrived();
+    expect(focusedByKey()).toBe(false);
+    expect(wentThere()).toBe(false);
   });
 
   it('knows a mouse that has lain still since Tab', () => {

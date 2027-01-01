@@ -359,7 +359,10 @@ export default function SkaterMapCanvas() {
       const coord = { lng: e.lngLat.lng, lat: e.lngLat.lat };
       // A miss beside what the open report has on the map isn't a press of the lake under it, which would put
       // the report away.
-      if ((action.kind === 'body' || action.kind === 'request') && onReportsOwn(e.point)) return;
+      const under =
+        action.kind === 'request' ||
+        (action.kind === 'body' && action.bodyId === current.focus?.bodyId);
+      if (under && onReportsOwn(e.point)) return;
       switch (action.kind) {
         case 'capture':
           activeMapHandlers().onCapture?.(coord);
@@ -413,13 +416,15 @@ export default function SkaterMapCanvas() {
       setChoice(null);
       if (e.originalEvent) {
         movedByHand.current = true;
-        reveal.current.left = true;
+        leftToThem.current = true;
       }
     });
-    // Heard before the map stops for it, and so before anything that waited for it to stop.
-    map.on('wheel', () => {
-      reveal.current.left = true;
-    });
+    // Taken hold of on its way somewhere. Heard before the map stops for it, and so before anything that waited
+    // for it to stop.
+    for (const hold of ['mousedown', 'touchstart', 'wheel'] as const)
+      map.on(hold, () => {
+        if (map.isMoving()) leftToThem.current = true;
+      });
     // Camera → store, once it rests: this session's view, never the URL (D242).
     map.on('moveend', () => {
       if (cameraTimer.current) clearTimeout(cameraTimer.current);
@@ -458,12 +463,17 @@ export default function SkaterMapCanvas() {
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
   /** The same, as of this commit rather than the next. */
   const aboutToFit = useRef(false);
-  /** The hazard the map is to show, over how much of a sheet it last did, and whether somebody has moved it since. */
-  const reveal = useRef<{ hazardId: string | null; over: number | null; left: boolean }>({
+  /** The hazard the map is to show, and over how much of a sheet it last did. */
+  const reveal = useRef<{ hazardId: string | null; over: number | null }>({
     hazardId: null,
     over: null,
-    left: false,
   });
+  /** Somebody has moved the map since this page was opened, while it loaded too: where it is now is where they want it. */
+  const leftToThem = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page's change is the cue.
+  useEffect(() => {
+    leftToThem.current = false;
+  }, [pathname]);
 
   useEffect(() => {
     const map = liveMap();
@@ -739,6 +749,12 @@ export default function SkaterMapCanvas() {
   }, [depthDrawn, focusBody, imageryOn, palette, liveMap]);
 
   // ── The dock's camera actions ─────────────────────────────────────────────────────────────────
+  /** One of the map's own buttons moves it: as much somebody's own move as a drag. */
+  const byButton = (move: (map: maplibregl.Map) => void) => {
+    if (!mapRef.current) return;
+    leftToThem.current = true;
+    move(mapRef.current);
+  };
   const [locating, setLocating] = useState(false);
   const locate = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -750,7 +766,7 @@ export default function SkaterMapCanvas() {
       (pos) => {
         setLocating(false);
         const frame = frameForCoord({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        if (frame) mapRef.current?.flyTo(frame);
+        if (frame) byButton((map) => map.flyTo(frame));
         else toast({ title: 'You’re outside the area Gli covers, so the map stayed put.' });
       },
       () => {
@@ -822,13 +838,13 @@ export default function SkaterMapCanvas() {
   const openedHazard = spec.focus?.reveal ? (spec.focus.hazardId ?? null) : null;
   useEffect(() => {
     if (reveal.current.hazardId !== openedHazard)
-      reveal.current = { hazardId: openedHazard, over: null, left: false };
+      reveal.current = { hazardId: openedHazard, over: null };
     const { over } = reveal.current;
     const map = liveMap();
     const mark = data.hazardMarks.find((m) => standsFor(m, openedHazard));
     if (!map || !mark || over === cover || pendingFit || aboutToFit.current) return;
     return onceStill(map, () => {
-      if (reveal.current.left) return;
+      if (leftToThem.current) return;
       reveal.current.over = cover;
       showOnMap(map, map.project([mark.lng, mark.lat]), covers());
     });
@@ -950,8 +966,8 @@ export default function SkaterMapCanvas() {
         <div ref={dockRef}>
           <MapDockControls
             controls={dock}
-            onZoomIn={() => mapRef.current && stepZoom(mapRef.current, 1, middleOver(cover))}
-            onZoomOut={() => mapRef.current && stepZoom(mapRef.current, -1, middleOver(cover))}
+            onZoomIn={() => byButton((map) => stepZoom(map, 1, middleOver(cover)))}
+            onZoomOut={() => byButton((map) => stepZoom(map, -1, middleOver(cover)))}
             atMaxZoom={zoomBounds.atMax}
             atMinZoom={zoomBounds.atMin}
             onLocate={locate}
@@ -961,7 +977,9 @@ export default function SkaterMapCanvas() {
             depthBands={bands}
             trackKey={spec.trackKey}
             onReturnToRegion={() =>
-              mapRef.current?.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 })
+              byButton((map) =>
+                map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 }),
+              )
             }
             lakeName={focusBody?.name ?? null}
             contourCredit={contourCreditLine}

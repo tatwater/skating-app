@@ -661,11 +661,23 @@ describe('MapMarksLayer', () => {
       expect(panBy).not.toHaveBeenCalled();
       act(() => map.rest());
       expect(panBy).toHaveBeenCalledExactlyOnceWith([48, 0]);
+      // In plain view as the last slide began, and off the edge by its end: the map goes back for it.
+      panBy.mockClear();
+      act(() => mark('here').focus());
+      expect(panBy).not.toHaveBeenCalled();
+      act(() => map.pan(-700));
+      act(() => map.rest());
+      expect(panBy).toHaveBeenCalledExactlyOnceWith([-240, 0]);
+      act(() => map.pan(700));
       // Its own slide is no move to wait for: the next one takes over from it.
       act(() => mark('off').focus());
       expect(panBy).toHaveBeenLastCalledWith([340, 0]);
       // Once that has ended, somebody else's is.
+      act(() => map.pan(-340));
+      isMoving.mockReturnValue(false);
       act(() => map.rest());
+      act(() => map.pan(340));
+      isMoving.mockReturnValue(true);
       panBy.mockClear();
       act(() => mark('under').focus());
       act(() => mark('under').blur());
@@ -769,6 +781,24 @@ describe('MapMarksLayer', () => {
       { id: 'f2', n: 2, lng: 5, lat: 5, also: [1] },
       { id: 'f3', n: 3, lng: 7, lat: 5, also: [] },
     ];
+    it('on a spot with two others, its name says so', () => {
+      const three = [{ id: 'f1', n: 1, lng: 5, lat: 5, also: [2, 3] }];
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[]}
+          hazards={[]}
+          photos={three}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('button')).toHaveAccessibleName(
+        'Open photo number 1, on the same spot as numbers 2 and 3',
+      );
+    });
+
     const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
     const draw = (hazards: HazardMarkModel[] = []) => {
       const onOpenPhoto = vi.fn();
@@ -869,6 +899,15 @@ describe('MapMarksLayer', () => {
       expect(plate()).toHaveTextContent('Numbers 1 and 2');
     });
 
+    it('a drag that began on one keeps its name away', () => {
+      const { pin } = draw();
+      const at = { pointerType: 'mouse', clientX: 700, clientY: 500 };
+      fireEvent.pointerMove(pin('f3'), { ...at, buttons: 1 });
+      expect(plate()).toBeNull();
+      fireEvent.pointerMove(pin('f3'), at);
+      expect(plate()).toHaveTextContent('Number 3');
+    });
+
     it('say their number to a key that comes to them', () => {
       const { pin } = draw();
       fireEvent.keyDown(document.body, { key: 'Tab' });
@@ -922,6 +961,16 @@ describe('MapMarksLayer', () => {
         at(two.pin('h'), 708, 500);
         expect(two.onChooseHazard).toHaveBeenCalledOnce();
         expect(two.onOpenPhoto).not.toHaveBeenCalled();
+        cleanup();
+        forgetPress();
+        // On a number's edge, with another hazard's middle nearer: no photo's either.
+        const three = draw([
+          hazard({ id: 'h', lng: 6.86, lat: 4.86 }),
+          hazard({ id: 'i', lng: 6.86, lat: 4.86 }),
+          hazard({ id: 'j', lng: 7.14, lat: 5.04 }),
+        ]);
+        at(three.pin('j'), 700, 500);
+        expect(three.onOpenPhoto).not.toHaveBeenCalled();
       });
 
       it('a press near a hazard is the hazard’s, unless it’s on a photo and not on the hazard (D3)', () => {

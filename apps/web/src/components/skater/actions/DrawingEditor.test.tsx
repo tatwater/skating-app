@@ -312,6 +312,12 @@ describe('what’s been put down stays in sight', () => {
     expect(eased).toHaveBeenCalledOnce();
     // From the middle of the map, as far as the point was from a handle's room inside its right edge.
     expect(xy(eased.mock.calls[0]?.[0].center).x).toBeCloseTo(300 + 1100 - 560);
+    // Its window comes back from behind another, and gives it the focus again: nobody went there.
+    act(() => point('Point 1 of 2').blur());
+    fireEvent.blur(window);
+    act(() => point('Point 1 of 2').focus());
+    expect(eased).toHaveBeenCalledOnce();
+    fireEvent.focus(window);
   });
 
   it('and the map keeps still for one that’s in it, in part or whole, or gone', () => {

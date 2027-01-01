@@ -19,6 +19,7 @@ import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
+import { cameWithWindow, watchTouch } from '../map/lastTouch';
 import { panToShow } from '../map/showOnMap';
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
 import {
@@ -305,6 +306,8 @@ function Handles({
     return Math.hypot(clientX - frame.left - x, clientY - frame.top - y) <= CLOSE_PX[reach];
   };
 
+  useEffect(watchTouch, []);
+
   /** Every handle there is, as they're drawn. */
   const stands: Stand[] = [];
   /**
@@ -340,7 +343,7 @@ function Handles({
       'data-handle': keyOf(handle),
       // Gone to by a key, and off the map or under something: the map goes to it.
       onFocus: (e: FocusEvent<HTMLButtonElement>) => {
-        if (!e.currentTarget.matches(':focus-visible')) return;
+        if (!e.currentTarget.matches(':focus-visible') || cameWithWindow()) return;
         const { width, height } = projection;
         const by = panToShow(
           { x, y },
