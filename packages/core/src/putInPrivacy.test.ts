@@ -21,17 +21,16 @@ describe('the copy', () => {
     for (const text of [SHOW_PUT_IN_LABEL, SHOW_PUT_IN_EXPLAINER, SHOW_PUT_IN_SETTING_EXPLAINER]) {
       expect(text).not.toMatch(/hide (your|the) report|private report|anonymous/i);
     }
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/still names the water body/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/still names the lake/);
   });
 
   it('says what becomes of a photo near it, or of every one, and that a spot they pick stays', () => {
+    // Each place it's measured from is named: with a lot and no launch, the launch itself isn't one.
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(
-      /near the put-in or parking lot you picked, or near either end of that path/,
+      /near the launch or lot you picked, or near either end of your path/,
     );
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(
-      /none of those to go by, they won't see it for any photo/,
-    );
-    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/A spot you pick on the map for a photo always shows/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/unless you chose it on the map yourself/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/With no launch, lot or path, that goes for every photo/);
   });
 
   it('says it is remembered only where it is: posting a new report, not changing one', () => {

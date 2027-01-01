@@ -26,7 +26,7 @@ export const SHOW_PUT_IN_LABEL = 'Show where I got on the ice';
 
 /** What the switch does and doesn't do, on the report form. */
 export const SHOW_PUT_IN_EXPLAINER =
-  "Off keeps the exact spot you got on off the map — the report still names the water body, and a skate path posted with it is trimmed near the shore. Other people won't see where a photo was taken if it's near the put-in or parking lot you picked, or near either end of that path. With none of those to go by, they won't see it for any photo. A spot you pick on the map for a photo always shows. Use it for private property or a launch you'd rather not advertise.";
+  "Turn this off for private property, or a launch you'd rather not advertise. Your report still names the lake, and both ends of your path are trimmed. Photos taken near the launch or lot you picked, or near either end of your path, won't show their spot to other people, unless you chose it on the map yourself. With no launch, lot or path, that goes for every photo.";
 
 /** Posting a new report remembers the switch. Changing one that's up is about that report alone. */
 export const SHOW_PUT_IN_REMEMBERED = 'Remembered for your next report.';

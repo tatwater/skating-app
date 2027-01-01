@@ -1,4 +1,12 @@
-import { emptySheet, type SheetReport, sectorFrame, sheetReducer } from '@skating/core';
+import {
+  emptySheet,
+  SHOW_PUT_IN_LABEL,
+  SHOW_PUT_IN_OFF_NOTE,
+  type SheetReport,
+  sectorFrame,
+  sheetReducer,
+  showPutInExplainer,
+} from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
 import { useRef, useState } from 'react';
@@ -164,6 +172,29 @@ export const OnAPhone: StoryObj = {
     more.click();
     await expect(await c.findByRole('searchbox')).toHaveFocus();
     await expect(await c.findByRole('searchbox')).toBeVisible();
+  },
+};
+
+/** The switch over where they got on, and all that's printed under it, in one look at the narrowest phone. */
+export const TheSwitchOnANarrowPhone: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const c = within(canvasElement);
+    const box = c.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL });
+    const row = must(box.closest<HTMLElement>('[data-slot="show-put-in"]'));
+    row.scrollIntoView({ block: 'start' });
+    await drawn();
+    const was = box.getBoundingClientRect().top;
+    await expect(c.getByText(showPutInExplainer(false))).toBeVisible();
+    box.click();
+    await drawn();
+    // Off, with the second note under it: the switch hasn't moved, and both are on the screen with it.
+    await expect(Math.abs(box.getBoundingClientRect().top - was)).toBeLessThan(1);
+    const note = c.getByText(SHOW_PUT_IN_OFF_NOTE).getBoundingClientRect();
+    // Short of the 568, for the sheet's own top and foot.
+    await expect(note.bottom - row.getBoundingClientRect().top).toBeLessThan(400);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
   },
 };
 
