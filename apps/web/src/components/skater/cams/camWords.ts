@@ -61,11 +61,21 @@ function lastSeenDay(at: number, now: number): string {
   return new Intl.DateTimeFormat('en-US', options).format(at);
 }
 
-/** A camera that's off: that it is, and that we're still looking. */
+/** A camera that's off: that it is, and that we're still looking, unless it's one we only link to and can't. */
 export function offWords(
   { lastSeenAt }: CamShowing<'off'>,
   now: number,
+  kind: LakeCamView['kind'],
 ): { off: string; next: string } {
+  if (kind === 'link') {
+    return {
+      off:
+        lastSeenAt === null
+          ? 'This camera is off.'
+          : `This camera is off. Last seen ${lastSeenDay(lastSeenAt, now)}.`,
+      next: 'We can’t check this one ourselves. If it’s back on, let us know.',
+    };
+  }
   return lastSeenAt === null
     ? {
         off: 'This camera is off. We haven’t seen it working yet.',

@@ -1520,6 +1520,32 @@ describe('MapMarksLayer', () => {
       expect(document.querySelector('[data-slot="map-hover-plate"]')).toBeNull();
     });
 
+    it('hand on the focus when one’s mark joins another’s, and take none they didn’t have', () => {
+      const props = { labels: [], putIns: [], hazards: [], onOpenCams: vi.fn() };
+      const { map } = fakeMap();
+      const layer = (cams: React.ComponentProps<typeof MapMarksLayer>['cams']) => (
+        <MapMarksLayer
+          {...props}
+          map={map}
+          cams={cams}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />
+      );
+      const beach = { ...one, id: 'Beach', lng: 5.5, cams: [placed('Beach')] };
+      const both = { ...one, cams: [placed('Dock'), placed('Beach')], off: true };
+      const { rerender } = render(layer([one, beach]));
+      const button = (name: string) => screen.getByRole('button', { name });
+      button('Lake cam: Beach').focus();
+      rerender(layer([both]));
+      expect(button('2 lake cams: Dock, Beach, all off')).toHaveFocus();
+      rerender(layer([one, beach]));
+      button('Lake cam: Beach').focus();
+      button('Lake cam: Beach').blur();
+      rerender(layer([both]));
+      expect(document.body).toHaveFocus();
+    });
+
     it('are drawn under every hazard, whatever order they came in', () => {
       draw({}, [hazard({ id: 'h' })]);
       const marks = screen.getAllByRole('button').map((el) => el.getAttribute('aria-label'));

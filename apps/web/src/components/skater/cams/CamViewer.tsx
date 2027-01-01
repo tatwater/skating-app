@@ -168,14 +168,17 @@ export function CamViewer({
   onClose,
 }: CamViewerProps) {
   const { shows } = cam;
-  // Each is for one thing only, by its address: the next camera, a new stream and a new picture start over.
+  // Each is for one thing only, by its address: the next camera, a new stream and a new picture start over,
+  // and so does this one on coming back to it. YouTube's player waits for a press every time.
   const [watching, setWatching] = useState<string | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
-  const [large, setLarge] = useState(false);
+  const [large, setLarge] = useState<string | null>(null);
   const player = useRef<HTMLDivElement>(null);
   const streamKey = shows.as === 'video' ? `${cam._id} ${shows.videoId}` : null;
   const playing = streamKey !== null && watching === streamKey;
   const picture = shows.as === 'picture' && broken !== shows.url ? shows : null;
+  if (watching !== null && !playing) setWatching(null);
+  if (large !== null && (large !== cam._id || picture === null)) setLarge(null);
   const credit = creditWords(cam);
   const where = whereWords(cam, !playing);
   const site = shows.as === 'off' || shows.as === 'link' ? null : cam.pageUrl;
@@ -227,7 +230,7 @@ export function CamViewer({
             icon={faExpand}
             attr="cams-full-screen"
             onClick={() => {
-              if (picture !== null) setLarge(true);
+              if (picture !== null) setLarge(cam._id);
               // The browser may say no, and the player has a button of its own.
               else void player.current?.requestFullscreen().catch(() => {});
             }}
@@ -334,13 +337,13 @@ export function CamViewer({
         </div>
       </CamsBody>
 
-      {large && picture !== null && (
+      {large !== null && picture !== null && (
         <CamFullScreen
           name={cam.name}
           picture={picture}
           credit={credit}
           now={now}
-          onClose={() => setLarge(false)}
+          onClose={() => setLarge(null)}
         />
       )}
     </>
@@ -409,7 +412,7 @@ function SiteLink({
 
 /** What there is to say about the state it's in. */
 function Says({
-  cam: { shows, ownerName },
+  cam: { shows, ownerName, kind },
   now,
   playing,
   broken,
@@ -443,7 +446,7 @@ function Says({
         </p>
       );
     case 'off': {
-      const { off, next } = offWords(shows, now);
+      const { off, next } = offWords(shows, now, kind);
       return (
         <>
           <p className="m-0 text-body leading-normal text-fg">{off}</p>

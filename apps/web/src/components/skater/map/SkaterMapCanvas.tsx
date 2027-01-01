@@ -229,10 +229,15 @@ export default function SkaterMapCanvas() {
     if (onOpenCams) return onOpenCams(ids);
     const bodyId = focusBody?._id;
     if (bodyId === undefined) return;
+    // Its own page keeps the bay and the tab it's on; from a card, the bay the card is in.
+    const { pathname, searchStr } = router.latestLocation;
+    const page = `/water/${bodyId}`;
+    const bay = spec.focus?.subAreaId;
+    const search = pathname === page ? searchStr : bay === undefined ? '' : `?sub=${bay}`;
     // It was pressed on the map, so the map is where they want it: its lake isn't framed afresh.
-    lastFitKey.current = fitKey(bodyFit(bodyId));
+    lastFitKey.current = fitKey(bodyFit(bodyId, bay));
     kept.current = true;
-    router.history.push(camsHref(`/water/${bodyId}`, '', ids));
+    router.history.push(camsHref(page, search, ids));
   }
 
   function openHazard(id: string) {
@@ -627,12 +632,12 @@ export default function SkaterMapCanvas() {
   useEffect(() => {
     const turned = wasPhone.current !== phone;
     wasPhone.current = phone;
+    // The map hears its new size only in a while, and would go to the lake or its camera for the old one.
+    if (turned) liveMap()?.resize();
     const { fit } = specRef.current;
     if ((cover === 0 && !turned) || movedByHand.current || fit?.kind !== 'body') return;
     if (kept.current) return;
     if (lastFitKey.current !== fitKey(fit)) return;
-    // The map hears its new size only in a while, and would frame the lake for the old one.
-    if (turned) liveMap()?.resize();
     setPendingFit(fit);
   }, [cover, phone]);
 

@@ -74,5 +74,8 @@ describe('a lake’s cameras on the map', () => {
     expect(words(LIVE)).toEqual([{ title: 'Lake cam', body: 'Sunset Cam' }]);
     expect(words(at('Dock', 0, { shows: OFF.shows }))[0]?.body).toBe('Dock · Off');
     expect(words(at('A', 0), at('B', 1))).toEqual([{ title: '2 lake cams', body: 'A, B' }]);
+    const off = { shows: OFF.shows };
+    expect(words(at('A', 0, off), at('B', 1))[0]?.body).toBe('A, B');
+    expect(words(at('A', 0, off), at('B', 1, off))[0]?.body).toBe('A, B · All off');
   });
 });

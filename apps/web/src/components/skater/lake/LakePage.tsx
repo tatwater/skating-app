@@ -190,7 +190,13 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   const inDrawer = floated && phone;
   const drawerLabel = camsOn ? 'Lake cams' : 'Latest imagery';
   const camsMap = camsOn && (
-    <CamsMap waterBodyId={lake._id} subAreaId={liveSub} cam={cams.cam} onOpenCams={onOpenCams} />
+    <CamsMap
+      waterBodyId={lake._id}
+      subAreaId={mapSub}
+      askedSubAreaId={askedSub}
+      cam={cams.cam}
+      onOpenCams={onOpenCams}
+    />
   );
   const question = ask !== undefined && cams.cam !== undefined && (
     <CamAsk kind={ask} cam={cams.cam} onClose={closeAsk} />

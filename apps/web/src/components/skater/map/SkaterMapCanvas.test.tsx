@@ -223,7 +223,11 @@ const navigate = vi.fn();
 /** Where the router is: Explore, unless a test says. */
 const router = vi.hoisted(() => ({
   history: { push: vi.fn() },
-  latestLocation: { pathname: '/', state: {} as Record<string, unknown> },
+  latestLocation: { pathname: '/', state: {} } as {
+    pathname: string;
+    searchStr?: string;
+    state: Record<string, unknown>;
+  },
   /** The page that's drawn, which a navigation is a beat ahead of. */
   state: { resolvedLocation: { pathname: '/' } },
 }));
@@ -806,6 +810,34 @@ describe('a lake’s cameras', () => {
     expect(router.history.push).toHaveBeenCalledWith('/water/mascoma?act=cams&cam=cam1');
   });
 
+  it('open in the bay they were pressed from, and on the tab, where the page has them', async () => {
+    onTestFinished(() => {
+      router.latestLocation = { pathname: '/', state: {} };
+    });
+    const fromCard = { ...panelMapSpec('mascoma', { hazardId: 'h1' }) };
+    const { unmount } = await mount({
+      ...fromCard,
+      focus: { bodyId: 'mascoma', subAreaId: 'bay1' },
+    });
+    const mark = () => screen.getByRole('button', { name: /^Lake cam:/ });
+    fireEvent.click(mark());
+    expect(router.history.push).toHaveBeenLastCalledWith(
+      '/water/mascoma?sub=bay1&act=cams&cam=cam1',
+    );
+    unmount();
+    // Over its imagery, which has no viewer either, the page's own address is what's kept.
+    router.latestLocation = {
+      pathname: '/water/mascoma',
+      searchStr: '?sub=bay1&tab=weather&act=imagery&band=ndsi',
+      state: {},
+    };
+    await mount(fromCard);
+    fireEvent.click(mark());
+    expect(router.history.push).toHaveBeenLastCalledWith(
+      '/water/mascoma?sub=bay1&tab=weather&act=cams&cam=cam1',
+    );
+  });
+
   it('change nothing on a lake with none', async () => {
     results.set('lakeCams:listForBody', listOf([]));
     await mount(lakeMapSpec('mascoma'), { onOpenCams: vi.fn() });
@@ -898,7 +930,21 @@ describe('a lake’s cameras', () => {
       results.set('hazards:listForBody', []);
       see(open('cam1'));
       await act(async () => void vi.advanceTimersByTime(LABEL_CLOCK_MS * 2));
+      // Nor when the lake gets another camera.
+      results.set('lakeCams:listForBody', fresh(false));
+      see(open('cam1'));
+      await act(async () => void vi.advanceTimersByTime(LABEL_CLOCK_MS * 2));
       expect(map().panBy).toHaveBeenCalledOnce();
+    });
+
+    it('is called off by a wheel turned while the map is on its way', async () => {
+      const { see } = await lake();
+      map().isMoving = () => true;
+      see(open('cam1'));
+      act(() => map().fire('wheel', { originalEvent: {} }));
+      map().isMoving = () => false;
+      act(() => map().fire('moveend'));
+      expect(map().panBy).not.toHaveBeenCalled();
     });
 
     it('waits for a map on its way somewhere, and is called off by a hand on it', async () => {
@@ -946,6 +992,37 @@ describe('a lake’s cameras', () => {
       expect(map().panBy.mock.calls).toEqual([[[0, 266], PAN]]);
       see(lakeMapSpec('mascoma'));
       cover(400);
+      zoomKept();
+    });
+
+    it('a phone turned on its side is measured as it is now, not as it was', async () => {
+      const was = window.matchMedia;
+      let turn: () => void = () => {};
+      let phone = true;
+      window.matchMedia = ((query: string) => ({
+        ...was(query),
+        get matches() {
+          return query === PHONE_QUERY && phone;
+        },
+        addEventListener: (_: string, f: () => void) => {
+          if (query === PHONE_QUERY) turn = f;
+        },
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+      onTestFinished(() => {
+        window.matchMedia = was;
+      });
+      const { see } = await lake();
+      see(open('cam1'));
+      map().resize.mockClear();
+      map().panBy.mockClear();
+      points[PIN.lng] = { x: 420, y: 500 };
+      phone = false;
+      act(() => turn());
+      expect(map().panBy).toHaveBeenCalledOnce();
+      expect(map().resize.mock.invocationCallOrder[0]).toBeLessThan(
+        map().panBy.mock.invocationCallOrder[0] as number,
+      );
       zoomKept();
     });
 

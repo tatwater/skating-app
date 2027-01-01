@@ -67,7 +67,7 @@ describe('how old a picture is', () => {
 
 describe('a camera that’s off', () => {
   it('says when it was last seen, by its day', () => {
-    const off = (ago: number) => offWords({ as: 'off', lastSeenAt: NOW - ago }, NOW).off;
+    const off = (ago: number) => offWords({ as: 'off', lastSeenAt: NOW - ago }, NOW, 'still').off;
     expect(off(HOUR)).toBe('This camera is off. Last seen today.');
     expect(off(DAY)).toBe('This camera is off. Last seen yesterday.');
     expect(off(19 * DAY)).toBe('This camera is off. Last seen December 28.');
@@ -75,7 +75,18 @@ describe('a camera that’s off', () => {
   });
 
   it('says so of one nobody has seen working', () => {
-    expect(offWords({ as: 'off', lastSeenAt: null }, NOW).off).toMatch(/haven’t seen it working/);
+    expect(offWords({ as: 'off', lastSeenAt: null }, NOW, 'youtube').off).toMatch(
+      /haven’t seen it working/,
+    );
+  });
+
+  it('never says we keep checking one we only link to', () => {
+    for (const lastSeenAt of [null, NOW - 19 * DAY]) {
+      const { off, next } = offWords({ as: 'off', lastSeenAt }, NOW, 'link');
+      expect(off).toMatch(lastSeenAt === null ? /is off\.$/ : /Last seen December 28\.$/);
+      expect(next).toMatch(/can’t check this one/);
+      expect(next).not.toMatch(/keep checking|by itself/);
+    }
   });
 });
 
@@ -107,8 +118,11 @@ it('no words of ours say the ice is anything (D3)', () => {
   const all = [
     ONE_VIEW,
     ...[7, 27, 50].map((h) => oldPictureWords(picture(h * HOUR, h > 24 ? 'old' : 'last'), NOW)),
-    ...Object.values(offWords({ as: 'off', lastSeenAt: null }, NOW)),
-    ...Object.values(offWords({ as: 'off', lastSeenAt: NOW }, NOW)),
+    ...(['still', 'link'] as const).flatMap((kind) =>
+      [null, NOW].flatMap((lastSeenAt) =>
+        Object.values(offWords({ as: 'off', lastSeenAt }, NOW, kind)),
+      ),
+    ),
   ].join(' ');
   expect(all).not.toMatch(/\b(safe|safely|skateable|skatable|good to go|solid|clear)\b/i);
   expect(ONE_VIEW).toMatch(/can’t show how thick/);

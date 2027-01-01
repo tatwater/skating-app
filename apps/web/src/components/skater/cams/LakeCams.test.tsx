@@ -194,6 +194,25 @@ describe('a live camera', () => {
     expect(player()).toBeNull();
   });
 
+  it('asks again on coming back to it, with nothing else played in between', () => {
+    open([STILL, LIVE], 'act=cams&cam=cam2');
+    press('Watch live');
+    press('Next camera');
+    press('Previous camera');
+    expect(screen.getByRole('heading', { name: 'Sunset Cam' })).toBeInTheDocument();
+    expect(player()).toBeNull();
+  });
+
+  it('asks again when its stream goes off and the same one comes back', () => {
+    const { again } = open([LIVE]);
+    press('Watch live');
+    serve([{ ...LIVE, shows: OFF.shows }]);
+    again();
+    serve([LIVE]);
+    again();
+    expect(player()).toBeNull();
+  });
+
   it('a new stream asks again, and a new answer about the same one keeps it playing', () => {
     const { again } = open([LIVE]);
     press('Watch live');
@@ -278,6 +297,26 @@ describe('a picture', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(pane()).toBeInTheDocument();
+  });
+
+  it('large, doesn’t come back by itself once it has gone', () => {
+    const { again } = open([STILL]);
+    press('Full screen');
+    fireEvent.error(document.querySelector('[data-slot="cams-plate"] img') as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    serve([{ ...STILL, shows: { ...changed(0), url: 'https://pictures.example/next' } as never }]);
+    again();
+    expect(inPane('Full screen')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('large, is that camera’s alone, wherever the address goes', () => {
+    const { again } = open([STILL, ROAD], 'act=cams&cam=cam1');
+    press('Full screen');
+    fakes.location.searchStr = '?act=cams&cam=cam5';
+    again();
+    expect(pane()).toHaveTextContent(ROAD.name);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('large, closes back to the camera', () => {

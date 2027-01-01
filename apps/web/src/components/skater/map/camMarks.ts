@@ -92,5 +92,6 @@ export function camMarkWords({ cams, off }: CamMarkModel): { title: string; body
   if (cams.length === 1 && only) {
     return { title: 'Lake cam', body: `${only.name}${off ? ' · Off' : ''}` };
   }
-  return { title: `${cams.length} lake cams`, body: cams.map(({ name }) => name).join(', ') };
+  const names = cams.map(({ name }) => name).join(', ');
+  return { title: `${cams.length} lake cams`, body: `${names}${off ? ' · All off' : ''}` };
 }

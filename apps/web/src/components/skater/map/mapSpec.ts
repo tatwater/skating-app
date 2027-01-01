@@ -269,9 +269,15 @@ export function lakeMapSpec(
 
 /**
  * While a lake's cameras are open: the lake as it was, in the lake's own frame, so neither opening them,
- * going from one to the next nor closing them moves the zoom. `camId` is the one that's open.
+ * going from one to the next nor closing them moves the zoom. `camId` is the one that's open, and `asked`
+ * the bay the link names, as `lakeMapSpec` takes it.
  */
-export function camsMapSpec(bodyId: string, subAreaId?: string, camId?: string): MapSpec {
+export function camsMapSpec(
+  bodyId: string,
+  subAreaId?: string,
+  camId?: string,
+  asked: string | undefined = subAreaId,
+): MapSpec {
   return defineMapSpec({
     id: 'cams',
     focus: {
@@ -280,7 +286,7 @@ export function camsMapSpec(bodyId: string, subAreaId?: string, camId?: string):
       ...(camId !== undefined ? { camId } : {}),
     },
     layers: ALL_LAYERS,
-    fit: { ...bodyFit(bodyId, subAreaId), keep: true },
+    fit: { ...bodyFit(bodyId, asked), keep: true },
     dock: { zoom: true, layers: true },
   });
 }

@@ -673,6 +673,14 @@ export function MapMarksLayer({
     wentIn.current = true;
   }, [within]);
 
+  // The same for a camera whose mark has joined another's, which took its button with it.
+  const lostCam = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const own = cams.find((mark) => mark.cams.some(({ id }) => id === lostCam.current));
+    lostCam.current = null;
+    if (own) markNodes.current.get(camKey(own.id))?.focus({ preventScroll: true });
+  }, [cams]);
+
   // Measure after every render that changed the set, then lay out; and again once the fonts land
   // (a lockup measured in the fallback face is the wrong width — the mock's Review 4 note).
   // biome-ignore lint/correctness/useExhaustiveDependencies: a put-in is another element under a finger, and that one hasn't been placed.
@@ -708,6 +716,15 @@ export function MapMarksLayer({
       if (node) store.set(key, node as HTMLDivElement);
       else store.delete(key);
     };
+
+  /** A camera's node, noting one that goes while it has the focus: React lets go of it before it's out of the page. */
+  const camRef = (id: string) => (node: HTMLElement | null) => {
+    const held = markNodes.current.get(camKey(id));
+    if (node) {
+      if (lostCam.current === id) lostCam.current = null;
+    } else if (held !== undefined && held === document.activeElement) lostCam.current = id;
+    ref(markNodes.current, camKey(id))(node);
+  };
 
   // All of a hazard's words at once: its small print over what it stood for before a zoom was the old mark's.
   // One that's off the map has none, and no plate.
@@ -819,12 +836,12 @@ export function MapMarksLayer({
         return (
           <button
             key={mark.id}
-            ref={ref(markNodes.current, key)}
+            ref={camRef(mark.id)}
             type="button"
             data-slot="cam"
             data-pin={mark.id}
             data-attr="map-cam"
-            aria-label={`${title}: ${body.replace(' · Off', ', off')}`}
+            aria-label={`${title}: ${body.replace(/ · (Off|All off)$/, (_, off) => `, ${off.toLowerCase()}`)}`}
             aria-current={open ? 'true' : undefined}
             onMouseDown={(e) => keepFocus(key, e)}
             onClick={(e) => press(key, e)}
