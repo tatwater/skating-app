@@ -301,7 +301,8 @@ changes.
 | `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
 
 - `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
-  isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one.
+  isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one, and
+  an address's own erase finds it: support's, and that of an account that had the address.
 - Both answer `null`, and both refuse a camera deleted or hidden. One already down to its link still takes an ask.
 - `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
   back. An owner's ticket stays open.
