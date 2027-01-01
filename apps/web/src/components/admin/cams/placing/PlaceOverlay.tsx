@@ -1,18 +1,12 @@
 import { destinationPoint, type LatLng, VIEW_WEDGE_METERS, viewWedgeRing } from '@skating/core';
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useRef } from 'react';
+import type { CSSProperties } from 'react';
 
 import { MapHandle } from '@/components/kit/map-handle';
 import { CamMark } from '@/components/kit/map-marks';
+import { along, bearingOnScreen, useHold } from '@/lib/mapHold';
 import type { MapSurface, Point } from '@/lib/mapSurface';
 import { mapInkStyle } from '../../body/map/mapInks';
-import {
-  bearingOnScreen,
-  facingOf,
-  type Placement,
-  turnedTo,
-  widenedTo,
-  widthToEdge,
-} from './placing';
+import { facingOf, type Placement, turnedTo, widenedTo, widthToEdge } from './placing';
 
 /**
  * The camera on the map, to take hold of: its mark moves it, the handle on the wedge's far edge turns it,
@@ -26,18 +20,6 @@ const EDGE_PX = 24;
 /** The widening handle stands this much of the way out, so the two never meet on a thin wedge. */
 const WIDEN_AT = 0.58;
 
-const ARROWS: Readonly<Record<string, readonly [number, number]>> = {
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-};
-
-const along = (from: Point, deg: number, px: number): Point => ({
-  x: from.x + px * Math.sin((deg * Math.PI) / 180),
-  y: from.y - px * Math.cos((deg * Math.PI) / 180),
-});
-
 /** How far a line from `from` runs before it's {@link EDGE_PX} from the map's edge. */
 function roomAlong(from: Point, deg: number, { width, height }: MapSurface): number {
   const { x, y } = along({ x: 0, y: 0 }, deg, 1);
@@ -47,40 +29,6 @@ function roomAlong(from: Point, deg: number, { width, height }: MapSurface): num
 }
 
 const WHITE = { '--handle': 'var(--fg)' } as CSSProperties;
-
-/** One handle's pointer and arrow keys. `grab` is how far off its middle it was taken hold of. */
-function useHold(
-  onDrag: (to: Point) => void,
-  onNudge: (dx: number, dy: number, far: boolean) => void,
-) {
-  const grab = useRef<{ id: number; dx: number; dy: number } | null>(null);
-  return (at: Point) => ({
-    x: at.x,
-    y: at.y,
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
-      if (e.button !== 0 || !e.isPrimary) return;
-      grab.current = { id: e.pointerId, dx: e.clientX - at.x, dy: e.clientY - at.y };
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-    },
-    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
-      const held = grab.current;
-      if (held?.id !== e.pointerId) return;
-      onDrag({ x: e.clientX - held.dx, y: e.clientY - held.dy });
-    },
-    onPointerUp: () => {
-      grab.current = null;
-    },
-    onPointerCancel: () => {
-      grab.current = null;
-    },
-    onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
-      const way = ARROWS[e.key];
-      if (way === undefined || e.altKey || e.ctrlKey || e.metaKey) return;
-      e.preventDefault();
-      onNudge(way[0], way[1], e.shiftKey);
-    },
-  });
-}
 
 export function PlaceOverlay({
   surface,
