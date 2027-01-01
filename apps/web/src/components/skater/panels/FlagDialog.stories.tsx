@@ -4,6 +4,7 @@ import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { BOARD_NOON } from '@/test/boardNow';
 import { expectControlsInside, must, phoneScreen } from '../../kit/storyKit';
 import { Toaster } from '../../kit/toast';
 import { FlagDialogView } from './FlagDialogView';
@@ -29,14 +30,14 @@ const SENT: SentFlag[] = [
     flagId: 'f1',
     reason: 'unsafe_false_report',
     note: 'I was at the Narrows an hour after this and there was open water from the bridge to the point.\n\nSomeone else has put a lead on the map there since.',
-    sentAt: Date.now() - 2 * HOUR,
+    sentAt: BOARD_NOON - 2 * HOUR,
     canTakeBack: true,
     emailedStaff: true,
   },
   {
     flagId: 'f2',
     reason: 'harassment',
-    sentAt: Date.now() - 5 * 60_000,
+    sentAt: BOARD_NOON - 5 * 60_000,
     canTakeBack: true,
     emailedStaff: false,
   },
@@ -49,13 +50,14 @@ function Flag({ already = SENT }: { already?: SentFlag[] }) {
       <FlagDialogView
         target="report"
         sent={sent}
+        now={BOARD_NOON}
         onSubmit={async (reason, note) =>
           setSent((was) => [
             ...was,
             {
               flagId: `f${was.length + 1}`,
               reason,
-              sentAt: Date.now(),
+              sentAt: BOARD_NOON,
               canTakeBack: true,
               emailedStaff: false,
               ...(note !== undefined ? { note } : {}),

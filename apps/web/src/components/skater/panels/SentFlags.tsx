@@ -1,4 +1,3 @@
-import { useMinuteNow } from '@/lib/useMinuteNow';
 import { Button } from '../../kit/button';
 import { type FlagReason, reasonWords } from './flagReasons';
 import { agoInSentence } from './panelTime';
@@ -22,6 +21,7 @@ export function SentFlags({
   flags,
   taking,
   gone,
+  now,
   onTakeBack,
 }: {
   flags: readonly SentFlag[];
@@ -29,9 +29,9 @@ export function SentFlags({
   taking: string | null;
   /** The one just taken back. */
   gone: SentFlag | null;
+  now: number;
   onTakeBack: (flag: SentFlag) => void;
 }) {
-  const now = useMinuteNow();
   return (
     <>
       {/* Always here, so that what comes into it is read out. Empty, it takes no room. */}

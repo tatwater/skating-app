@@ -46,6 +46,8 @@ export interface FlagDialogViewProps {
   onTakeBack?: (flagId: string) => Promise<void>;
   /** It opened, or has closed and gone: what was sent is only asked for in between. */
   onShown?: (shown: boolean) => void;
+  /** The instant its ages are read against: the live clock's, but for a story. */
+  now?: number;
 }
 
 const NONE_SENT: readonly SentFlag[] = [];
@@ -68,6 +70,7 @@ export function FlagDialogView({
   unsent,
   onTakeBack,
   onShown,
+  now: pinned,
   ...given
 }: FlagDialogViewProps) {
   // Left out, there's nothing to read; `undefined`, it's still being read.
@@ -84,7 +87,8 @@ export function FlagDialogView({
   const popup = useRef<HTMLDivElement>(null);
   const open = useRef(false);
   const toEnd = useCaretAtEnd();
-  const now = useMinuteNow();
+  const live = useMinuteNow();
+  const now = pinned ?? live;
 
   if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
   const done = state === 'sent' || state === 'added';
@@ -210,6 +214,7 @@ export function FlagDialogView({
               flags={shown}
               taking={taking?.flagId ?? null}
               gone={gone}
+              now={now}
               onTakeBack={(it) => void takeBack(it)}
             />
           ) : (
