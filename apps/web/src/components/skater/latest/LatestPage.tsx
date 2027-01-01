@@ -232,15 +232,15 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   );
 
   // ── Navigation ───────────────────────────────────────────────────────────────────────────────
-  // Counted, not read off the filters: the saved ones arriving change them too, and move nothing.
+  // Counted, not read off the filters: the saved ones arriving change them too, and move nothing. Nor
+  // does a box left as it was, which says its number again when the reader presses a post far below.
   const [refiltered, setRefiltered] = useState(0);
   const setFilters = useCallback(
     (next: FeedFilters) => {
-      for (const filter of changedFilters(value, next)) {
-        analytics.capture('latest_filter_changed', { filter });
-      }
+      const changed = changedFilters(value, next);
+      for (const filter of changed) analytics.capture('latest_filter_changed', { filter });
       filters.set(next);
-      setRefiltered((times) => times + 1);
+      if (changed.length > 0) setRefiltered((times) => times + 1);
     },
     [analytics, filters, value],
   );

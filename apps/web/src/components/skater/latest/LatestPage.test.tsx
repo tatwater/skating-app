@@ -494,6 +494,29 @@ describe('LatestPage · text search (latest-text-search)', () => {
     expect(scroller.scrollTop).toBe(640);
   });
 
+  it('stays where it is when a box says the same number again, as it does on losing the focus', () => {
+    const set = vi.fn((next: Record<string, unknown>) => {
+      m.filters = next;
+    });
+    m.setFilters = set;
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
+    const say = (...typed: string[]) => {
+      const box = screen.getByRole('textbox', { name: 'Thickness at least' });
+      fireEvent.focus(box);
+      for (const value of typed) fireEvent.change(box, { target: { value } });
+      scroller.scrollTop = 640;
+      fireEvent.blur(box);
+      rerender(inFrame({}));
+    };
+    say('5');
+    expect(scroller.scrollTop).toBe(0);
+    expect(m.filters).toHaveProperty('thicknessFloorCm');
+    say('50', '5');
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(scroller.scrollTop).toBe(640);
+  });
+
   it('says it is showing the closest hundred, and never counts under a filter', () => {
     m.flags['latest-text-search'] = true;
     m.filters = { qualityFloor: 'good' };
