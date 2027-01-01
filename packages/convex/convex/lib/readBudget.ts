@@ -914,9 +914,19 @@ export async function bytesAfford(ctx: Metered, bytes: number, reserve = 0): Pro
 export const SETTLE_CHUNK_IDS = 500;
 
 /**
+ * Convex's own refusals of a value too big to keep, which it throws as a plain `Error`: the class
+ * alone would say nothing. Told apart by the words Convex fixes (the sizes in them are left behind).
+ */
+const TOO_BIG = [
+  ['ArrayTooLong', /Array length is too long \(\d+ > maximum length \d+\)/],
+  ['ValueTooLarge', /Value is too large \(/],
+] as const;
+
+/**
  * What kind of failure this was — its class, never its message (a message can carry content). A
  * failure that crossed a nested call arrives as a `ConvexError` carrying the class as data
- * ({@link asFailure}), since an error leaves a nested call with its class lost.
+ * ({@link asFailure}), since an error leaves a nested call with its class lost. A plain `Error` that
+ * is Convex refusing a value's size gets a class of its own ({@link TOO_BIG}).
  */
 export function errorClassOf(err: unknown): string {
   if (err && typeof err === 'object' && 'data' in err) {
@@ -925,7 +935,10 @@ export function errorClassOf(err: unknown): string {
       return String((data as { failed: unknown }).failed);
     }
   }
-  if (err instanceof Error) return err.constructor.name || 'Error';
+  if (err instanceof Error) {
+    const name = err.constructor.name || 'Error';
+    return (name === 'Error' && TOO_BIG.find(([, words]) => words.test(err.message))?.[0]) || name;
+  }
   return 'unknown';
 }
 

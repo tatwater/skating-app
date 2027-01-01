@@ -42,6 +42,14 @@ import {
 } from './cronJobs';
 import { TICK_ROW_MAX, watchUnrecordedCrons } from './cronRuns';
 import {
+  cronWorkOf,
+  ERASURE_SETTLE_CRON,
+  HEALTH_WORK_CAP,
+  HEALTH_WORK_OF,
+  NO_WORK,
+} from './lib/cronJobState';
+import type { FailingJob } from './lib/enums';
+import {
   CRON_JOB_NAMES,
   cronJobViews,
   cronLivenessInputOf,
@@ -1092,5 +1100,176 @@ describe('a cron whose schedule a deploy moved (Ma250)', () => {
     const view = await verdict(as, Date.UTC(2026, 11, 7, 1, 0));
     expect(view?.inputs.scheduleSince).toBe(KEPT);
     expect(view?.liveness.state).toBe('ok');
+  });
+});
+
+// ── What's stuck, and why ───────────────────────────────────────────────────────────────────────
+
+describe('work: what a cron has failing or parked, and why', () => {
+  const RETRY = 'retry parked recurring work';
+  const fail = (t: T, job: FailingJob, key: string, over: Partial<Doc<'jobFailures'>> = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job,
+        key,
+        attempts: 1,
+        errorClass: 'Error',
+        firstFailedAt: NOW - HOUR,
+        lastFailedAt: NOW - HOUR,
+        ...over,
+      }),
+    );
+
+  test('is an admin’s', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'moderator');
+    await expect(mod.as.query(api.machineryCrons.work, { names: [RETRY] })).rejects.toThrow(
+      'Requires admin role',
+    );
+  });
+
+  test('groups what fails the same way, parked first, and never says whose', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin');
+    await fail(t, 'driveTimeZones', 'someone', { errorClass: 'Http503', lastFailedAt: NOW - 5 });
+    await fail(t, 'driveTimeZones', 'person-a', {
+      errorClass: 'ArrayTooLong',
+      attempts: 3,
+      firstFailedAt: NOW - 3 * HOUR,
+      parkedAt: NOW - HOUR,
+    });
+    await fail(t, 'driveTimeZones', 'person-b', {
+      errorClass: 'ArrayTooLong',
+      attempts: 5,
+      firstFailedAt: NOW - 2 * HOUR,
+      lastFailedAt: NOW - MINUTE,
+      parkedAt: NOW - MINUTE,
+    });
+    // Another cron's: not this one's.
+    await fail(t, 'prompts', 'person-c');
+    const views = await admin.as.query(api.machineryCrons.work, {
+      names: [RETRY, RETRY, FLUSH, 'not a cron'],
+    });
+    expect(views).toEqual([
+      {
+        job: RETRY,
+        parked: 2,
+        failing: 1,
+        capped: false,
+        groups: [
+          {
+            what: 'driveTimeZones',
+            errorClass: 'ArrayTooLong',
+            parked: true,
+            count: 2,
+            capped: false,
+            attempts: 5,
+            since: NOW - 3 * HOUR,
+            lastAt: NOW - MINUTE,
+          },
+          {
+            what: 'driveTimeZones',
+            errorClass: 'Http503',
+            parked: false,
+            count: 1,
+            capped: false,
+            attempts: 1,
+            since: NOW - HOUR,
+            lastAt: NOW - 5,
+          },
+        ],
+      },
+      { job: FLUSH, parked: 0, failing: 0, capped: false, groups: [] },
+    ]);
+    expect(JSON.stringify(views)).not.toContain('person-');
+  });
+
+  test('counts exactly what Health counts, for every cron that owns work', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin');
+    for (const job of Object.keys(HEALTH_WORK_OF) as FailingJob[]) {
+      await fail(t, job, '!run');
+      await fail(t, job, 'parked', { attempts: 3, parkedAt: NOW - HOUR });
+    }
+    const crons = [...new Set(Object.values(HEALTH_WORK_OF))];
+    const health = await t.run(async (ctx) => [...(await cronWorkOf(ctx, crons))]);
+    const views = await admin.as.query(api.machineryCrons.work, { names: crons });
+    expect(views).toHaveLength(crons.length);
+    for (const { job, groups } of views) {
+      const sum = (parked: boolean) =>
+        groups.filter((g) => g.parked === parked).reduce((n, g) => n + g.count, 0);
+      const { parked, failing } = health.find(([cron]) => cron === job)?.[1] ?? NO_WORK;
+      expect([job, sum(true), sum(false)]).toEqual([job, parked, failing]);
+    }
+  });
+
+  test('the Clerk reconcile’s unfinished run is found behind a week of its repairs', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin');
+    const clerk = HEALTH_WORK_OF.clerkMirror;
+    for (let i = 0; i <= HEALTH_WORK_CAP; i++) {
+      await fail(t, 'clerkMirror', `1.${i}`, { errorClass: 'LockRepaired' });
+    }
+    const work = () => admin.as.query(api.machineryCrons.work, { names: [clerk] });
+    // Repairs are done work: nothing failing, and nothing more to count.
+    expect(await work()).toEqual([
+      { job: clerk, parked: 0, failing: 0, capped: false, groups: [] },
+    ]);
+    await fail(t, 'clerkMirror', '!run', { errorClass: 'Unfinished' });
+    expect(await work()).toMatchObject([
+      { capped: false, groups: [{ errorClass: 'Unfinished', parked: false, count: 1 }] },
+    ]);
+  });
+
+  test('stops at Health’s cap, and says so', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin');
+    for (let i = 0; i <= HEALTH_WORK_CAP; i++) await fail(t, 'driveTimeZones', `p${i}`);
+    await fail(t, 'driveTimeZones', 'parked', { parkedAt: NOW - HOUR });
+    const [view] = await admin.as.query(api.machineryCrons.work, { names: [RETRY] });
+    // Only the kind that has more says its count is a floor.
+    expect(view).toMatchObject({
+      capped: true,
+      groups: [
+        { parked: true, count: 1, capped: false },
+        { parked: false, count: HEALTH_WORK_CAP, capped: true },
+      ],
+    });
+  });
+
+  test('several jobs under the cap apiece are counted together, as Health counts them', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin');
+    const each = HEALTH_WORK_CAP - 5;
+    for (const job of ['driveTimeZones', 'featureMembers'] as const) {
+      for (let i = 0; i < each; i++) await fail(t, job, `p${i}`, { parkedAt: NOW - HOUR });
+    }
+    const [view] = await admin.as.query(api.machineryCrons.work, { names: [RETRY] });
+    expect(view).toMatchObject({
+      parked: HEALTH_WORK_CAP,
+      failing: 0,
+      capped: true,
+      groups: [
+        { count: each, capped: false },
+        { count: each, capped: false },
+      ],
+    });
+  });
+
+  test('work parked outside the failure record is counted, though nothing here says why', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin');
+    await t.run((ctx) =>
+      ctx.db.insert('photoSettlementQueue', {
+        uploaderId: admin.id,
+        queuedAt: NOW - HOUR,
+        phase: 'take',
+        attempts: 3,
+        parkedAt: NOW - HOUR,
+      }),
+    );
+    expect(await admin.as.query(api.machineryCrons.work, { names: [ERASURE_SETTLE_CRON] })).toEqual(
+      [{ job: ERASURE_SETTLE_CRON, parked: 1, failing: 0, capped: false, groups: [] }],
+    );
   });
 });

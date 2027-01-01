@@ -262,6 +262,86 @@ export async function cronWorkOf(
   return work;
 }
 
+/**
+ * Pieces of one job's work that fail the same way, counted together: what they are, why the last try
+ * failed (its class), and how long it has gone on. Never an id or a name.
+ */
+export type CronWorkGroup = {
+  what: FailingJob;
+  errorClass: string;
+  /** Out of tries, as Health counts it; else still being tried. */
+  parked: boolean;
+  count: number;
+  /** There are more than were read, so the count is a floor. */
+  capped: boolean;
+  /** The most failures in a row among them. */
+  attempts: number;
+  /** When the first of them first failed, and when the newest last did. */
+  since: number;
+  lastAt: number;
+};
+
+/**
+ * One job's parked or failing rows, to one past the cap. The Clerk reconcile's is its one unfinished
+ * row, by its key: its repairs are done work, and a week of them could fill the range and hide it.
+ */
+async function workRowsOf(ctx: QueryCtx, job: FailingJob, range: 'parked' | 'failing') {
+  if (job === 'clerkMirror') {
+    const row =
+      range === 'failing'
+        ? await ctx.db
+            .query('jobFailures')
+            .withIndex('by_job_key', (q) => q.eq('job', job).eq('key', CLERK_UNFINISHED_KEY))
+            .first()
+        : null;
+    return row === null ? [] : [row];
+  }
+  return await ctx.db
+    .query('jobFailures')
+    .withIndex('by_job_parked', (q) =>
+      range === 'parked'
+        ? q.eq('job', job).gt('parkedAt', 0)
+        : q.eq('job', job).eq('parkedAt', undefined),
+    )
+    .take(HEALTH_WORK_CAP + 1);
+}
+
+/**
+ * **What a cron's failing and parked work is, and why** — the rows {@link healthWorkOf} counts, by the
+ * same rules (the Clerk reconcile's one row; a job its own walk retries is never parked), grouped by
+ * job, class and standing: parked first, then the longest failing. Only the work kept in `jobFailures`:
+ * the erasure's and the library's are listed on their own pages. Same bounds as {@link cronWorkOf},
+ * whose count is the one to show for the cron: each group here is held to the cap on its own.
+ */
+export async function workGroupsOf(ctx: QueryCtx, cron: string): Promise<CronWorkGroup[]> {
+  const groups = new Map<string, CronWorkGroup>();
+  for (const [job, owner] of Object.entries(HEALTH_WORK_OF) as [FailingJob, string][]) {
+    if (owner !== cron) continue;
+    for (const range of ['parked', 'failing'] as const) {
+      const rows = await workRowsOf(ctx, job, range);
+      const over = rows.length > HEALTH_WORK_CAP;
+      for (const row of rows.slice(0, HEALTH_WORK_CAP)) {
+        const parked = range === 'parked' && !RETRIED_BY_ITS_WALK.has(job);
+        const key = `${job}:${parked}:${row.errorClass}`;
+        const g = groups.get(key);
+        groups.set(key, {
+          what: job,
+          errorClass: row.errorClass,
+          parked,
+          count: (g?.count ?? 0) + 1,
+          capped: over || g?.capped === true,
+          attempts: Math.max(g?.attempts ?? 0, row.attempts),
+          since: Math.min(g?.since ?? row.firstFailedAt, row.firstFailedAt),
+          lastAt: Math.max(g?.lastAt ?? row.lastFailedAt, row.lastFailedAt),
+        });
+      }
+    }
+  }
+  return [...groups.values()].sort(
+    (a, b) => Number(b.parked) - Number(a.parked) || a.since - b.since,
+  );
+}
+
 /** A cron's work from the map ({@link NO_WORK} when it owns none). */
 export const workOf = (work: ReadonlyMap<string, CronWork>, cron: string): CronWork =>
   work.get(cron) ?? NO_WORK;

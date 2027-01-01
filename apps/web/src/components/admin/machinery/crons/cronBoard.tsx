@@ -22,12 +22,14 @@ import {
   pollTicks,
   pumpRuns,
   pumpTicks,
+  RETRY,
+  retryTicks,
   runLines,
   SEASON_START,
   ZONE,
 } from './cronFixtures';
 import type { CronWork } from './cronModel';
-import type { CronJobView, CronRunView, CronTickView } from './cronViews';
+import type { CronJobView, CronRunView, CronTickView, CronWorkView } from './cronViews';
 import { CRON_WORDS } from './cronWords';
 
 /**
@@ -75,6 +77,13 @@ const FIXTURES: Record<string, Fixture> = {
     label: CRON_WORDS.stripLast(12),
     columns: [],
   },
+  [RETRY]: {
+    ticks: retryTicks(),
+    runs: [],
+    from: NOW - 30 * 24 * HOUR,
+    label: CRON_WORDS.stripDays(30),
+    columns: [],
+  },
 };
 
 const LABELS: Record<string, string> = {
@@ -106,6 +115,8 @@ export type CronBoardProps = {
   container?: HTMLElement | null;
   /** The failing and parked work a page counted, by cron (Health's tabs pass it). */
   work?: Readonly<Record<string, CronWork>>;
+  /** What the open cron has stuck, and why. */
+  stuck?: CronWorkView;
 };
 
 export function CronBoard({
@@ -118,6 +129,7 @@ export function CronBoard({
   now = NOW,
   container,
   work,
+  stuck,
 }: CronBoardProps) {
   const [job, setJob] = useState(initialJob);
   const [filter, setFilter] = useState<CronRunsFilterView>(initialFilter);
@@ -131,7 +143,9 @@ export function CronBoard({
     <CronRunsView
       open
       onClose={() => {}}
-      title={CRON_WORDS.drawerTitle(job === FLUSH ? 'Notifications' : 'Imagery')}
+      title={CRON_WORDS.drawerTitle(
+        job === FLUSH ? 'Notifications' : job === RETRY ? 'Machinery' : 'Imagery',
+      )}
       tabs={
         jobs === 'loading'
           ? undefined
@@ -148,6 +162,7 @@ export function CronBoard({
         setJob(j);
         setFilter('all');
       }}
+      stuck={stuck}
       strip={{ ticks, truncated: false, from: fixture.from, to: now, label: fixture.label }}
       filter={filter}
       onFilterChange={setFilter}
@@ -167,7 +182,7 @@ export function CronBoard({
         />
       )}
       foot={
-        job === POLL ? (
+        job === POLL || job === RETRY ? (
           <Button variant="primary" data-slot="story-run-now">
             Run now
             <Kbd variant="dim" aria-hidden="true">

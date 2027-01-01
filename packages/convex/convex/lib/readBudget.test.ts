@@ -3,11 +3,12 @@
  * its page was sized for, `measured` and `takeWeighed` charge a read as it really weighs, `sizePage`
  * sizes that page, and `traced` never lets a failed pass go quiet.
  */
-import { getDocumentSize } from 'convex/values';
+import { ConvexError, getDocumentSize } from 'convex/values';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   CannotAdvance,
   DOC_MAX,
+  errorClassOf,
   inTurn,
   OverBudget,
   RangeWalk,
@@ -22,6 +23,23 @@ import {
 } from './readBudget';
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('errorClassOf', () => {
+  test('Convex refusing a value’s size has a class of its own, without the sizes', () => {
+    const tooLong =
+      'Invalid arguments for isochrones.js:storeBands: Array length is too long (8207 > maximum length 8192)';
+    expect(errorClassOf(new Error(tooLong))).toBe('ArrayTooLong');
+    expect(errorClassOf(new Error('Value is too large (1.2 MiB > maximum size 1 MiB)'))).toBe(
+      'ValueTooLarge',
+    );
+  });
+
+  test('any other error is its class, whatever it says', () => {
+    expect(errorClassOf(new Error('Array length is too long'))).toBe('Error');
+    expect(errorClassOf(new RangeError('Value is too large (x)'))).toBe('RangeError');
+    expect(errorClassOf(new ConvexError({ failed: 'Http503' }))).toBe('Http503');
+  });
+});
 
 describe('ReadBudget.row', () => {
   test('a row that charges what it declared returns its result', async () => {
