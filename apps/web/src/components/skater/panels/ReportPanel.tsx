@@ -82,7 +82,7 @@ import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { type PictureDrawn, ReportPicture } from './ReportPicture';
-import { accidentSpotOf, onTheMap, reportPageHazards, tellsOfHazards } from './reportHazards';
+import { accidentSpotOf, onTheMap, type ReportTold, reportPageHazards } from './reportHazards';
 import {
   photoNumbers,
   photoPlace,
@@ -307,7 +307,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     readings$,
     spot,
   ]);
-  // All at once, so it's drawn once: in the frame it will keep, and with its track's credit under it. What's
+  // All at once, so it's drawn once: in the frame it will keep, and with whose track it is under it. What's
   // around the report only widens that frame, so a refusal is enough: then it says there may be more hazards.
   const pictureKnown =
     hosted &&
@@ -317,27 +317,38 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     answers !== undefined &&
     aroundRead !== undefined &&
     (track === null || keyTitle !== null);
-  const told =
-    !!report &&
-    tellsOfHazards(report, {
-      listed: listed.size + (answers?.length ?? 0),
-      thinIceMarked: around?.thinIceMarked === true,
-    });
+  // All that its *Hazards* lists, and what it says of the ice: one answer, for both of its maps.
+  const told = useMemo<ReportTold | null>(
+    () =>
+      report && hazards !== undefined && answers !== undefined && aroundRead !== undefined
+        ? {
+            report,
+            listed: [
+              ...hazards,
+              ...answers,
+              ...(around?.also ?? []),
+              ...(isOwn ? sightingsTakenBack(report) : []),
+            ],
+            thinIceMarked: around?.thinIceMarked === true,
+          }
+        : null,
+    [report, hazards, answers, aroundRead, around, isOwn],
+  );
   // The same words over its full map as under its picture, which led here.
   const onLake = answerOf(lakeRead);
   const hazardWords =
-    hosted || onLake === undefined || hazards === undefined || answers === undefined || !aroundRead
+    hosted || onLake === undefined || told === null
       ? null
       : noneLine({
           shown: onLake.length,
           outside: 0,
           unsure: aroundRead instanceof Error,
-          tellsOfHazards: told,
+          told,
           readings: { dots: readingsOf(readings$) },
         });
   const pictured = useMemo<PictureDrawn | undefined>(
     () =>
-      pictureKnown
+      pictureKnown && told !== null
         ? {
             track: track$,
             photos: photos$,
@@ -346,15 +357,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             openHazardId: spot?.drawn ? spot.story.hazardId : null,
             listed,
             unsure: aroundRead instanceof Error,
-            tellsOfHazards: told,
-            trackKey:
-              keyTitle === null
-                ? null
-                : {
-                    title: keyTitle,
-                    // The watch is named once, beside whoever skated it, just over this. With nobody there, here.
-                    ...(credit !== undefined && author === null ? { credit } : {}),
-                  },
+            told,
+            trackKey: keyTitle === null ? null : { title: keyTitle },
             trackClipped,
           }
         : undefined,
@@ -369,8 +373,6 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       listed,
       aroundRead,
       keyTitle,
-      credit,
-      author,
       trackClipped,
     ],
   );

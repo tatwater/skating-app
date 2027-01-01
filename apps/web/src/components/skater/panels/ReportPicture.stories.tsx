@@ -27,6 +27,7 @@ import {
   PICTURE_WATER,
   pictureHazard,
   spotAt,
+  toldBy,
 } from './pictureFixtures';
 import { NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
@@ -60,7 +61,11 @@ const PAT: ReportPanelData = {
   },
 };
 
-type Shown = Partial<Parameters<typeof ReportPictureView>[0]>;
+type Picture = Parameters<typeof ReportPictureView>[0];
+/** What the report tells of hazards is never a story's to say: it's the card's own list ({@link toldBy}). */
+type Shown = Partial<Omit<Picture, 'drawn'>> & {
+  drawn?: Omit<NonNullable<Picture['drawn']>, 'told'> | undefined;
+};
 
 const Foot = () => (
   <>
@@ -71,7 +76,14 @@ const Foot = () => (
   </>
 );
 
-function Sheet({ data = PAT, ...over }: Shown & { data?: ReportPanelData }) {
+function Sheet(props: Shown & { data?: ReportPanelData }) {
+  const { data: report = PAT, drawn: given, ...over } = props;
+  // A lake with no hazard has no more of them either: the page counts both by one rule.
+  const data =
+    over.hazards?.length === 0 && report.lake != null
+      ? { ...report, lake: { ...report.lake, others: null } }
+      : report;
+  const drawn = 'drawn' in props ? given : PICTURE_DRAWN;
   return (
     <PanelDrawer
       backTo="Latest"
@@ -88,7 +100,7 @@ function Sheet({ data = PAT, ...over }: Shown & { data?: ReportPanelData }) {
             over="Latest"
             lake="Mascoma Lake"
             water={PICTURE_WATER}
-            drawn={PICTURE_DRAWN}
+            drawn={drawn && { ...drawn, told: toldBy(data) }}
             hazards={PICTURE_HAZARDS}
             {...over}
           />
@@ -311,12 +323,16 @@ function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
 export const MarksClose: Story = crowdedLake('narrow');
 export const MarksCloseOnABigLake: Story = crowdedLake('broad');
 
-/** No hazard known: an empty map under *Good* could look clear, so it says what that doesn't mean. */
+/** No hazard known, and none in the report: an empty map under *Good* could look clear, so it says what that doesn't mean. */
 export const NoneKnown: Story = {
   render: () => (
     <SkaterPair height="48rem">
       {() => (
-        <Open data={REPORT_PAT} hazards={[]} drawn={{ ...PICTURE_DRAWN, trackClipped: true }} />
+        <Open
+          data={{ ...PAT, hazards: [] }}
+          hazards={[]}
+          drawn={{ ...PICTURE_DRAWN, trackClipped: true }}
+        />
       )}
     </SkaterPair>
   ),
@@ -333,18 +349,15 @@ export const NoneKnown: Story = {
   },
 };
 
-/** No hazard on the lake's map, and the report says all of it is open: that's what's said, never that none is known. */
+/** The report lists a ridge that the lake's map doesn't have by now: that's what's said, never that none is known. */
 export const OnlyInTheReport: Story = {
-  render: () => (
-    <SkaterPair height="48rem">
-      {() => <Open hazards={[]} drawn={{ ...PICTURE_DRAWN, tellsOfHazards: true }} />}
-    </SkaterPair>
-  ),
+  render: () => <SkaterPair height="60rem">{() => <Open hazards={[]} />}</SkaterPair>,
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
+      await expect(within(quad).getByText('Pressure ridge')).toBeVisible();
       await expect(within(picture).getByText(NOT_ON_THE_MAP)).toBeVisible();
-      await expect(picture).not.toHaveTextContent(/No known hazards/);
+      await expect(quad).not.toHaveTextContent(/No known hazards|more known hazards/);
     }
   },
 };

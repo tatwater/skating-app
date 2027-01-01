@@ -1676,6 +1676,136 @@ describe('the photos’ numbers', () => {
   });
 });
 
+describe('with no hazard on the lake’s map, under a report that lists one', () => {
+  const ROW = {
+    id: 'h1',
+    type: 'pressure_ridge',
+    placeLine: 'The Narrows',
+    firstReportedAt: Date.now(),
+    createdAt: Date.now(),
+    retired: false,
+    expired: false,
+  };
+  const AROUND = { also: [], thinIceMarked: false, markedToo: [], onLake: [] };
+  const own = { _id: 'u1', status: 'active', displayName: 'Pat Lacasse' };
+  const fullMap = async () => {
+    renderPanel();
+    await waitFor(() =>
+      expect(useSkaterMapStore.getState().specs.view?.hazardWords ?? null).not.toBeNull(),
+    );
+    return useSkaterMapStore.getState().specs.view?.hazardWords;
+  };
+  const smallMap = async () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(168);
+    render(
+      <PanelDrawerHost
+        drawer={<ReportPanel reportId="r1" host={{ onClose: vi.fn(), backTo: 'Latest' }} />}
+      >
+        <p>Latest</p>
+      </PanelDrawerHost>,
+    );
+    const words = () => document.querySelector('[data-slot="report-picture-none"]');
+    await waitFor(() => expect(words()).not.toBeNull());
+    return words()?.textContent;
+  };
+  beforeEach(() => {
+    seed({ sightings: [] });
+    fakes.queries.set('profiles:current', { ...own, _id: 'u2' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: { _id: 'w1', name: 'Mascoma Lake', polygon: PICTURE_WATER },
+    });
+    fakes.queries.set('hazards:listForBody', []);
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('hazards:aroundReport', AROUND);
+  });
+
+  describe.each([
+    ['its full map', fullMap],
+    ['its small map', smallMap],
+  ])('%s', (_, said) => {
+    it.each<[string, () => void]>([
+      ['up as far as the report knows', () => fakes.queries.set('hazards:listForReport', [ROW])],
+      [
+        'taken off the map since',
+        () => fakes.queries.set('hazards:listForReport', [{ ...ROW, retired: true }]),
+      ],
+      [
+        'expired since',
+        () => fakes.queries.set('hazards:listForReport', [{ ...ROW, expired: true }]),
+      ],
+      [
+        'somebody else’s, that it answered about',
+        () => fakes.queries.set('hazardAnswers:inReport', [{ ...ROW, verdict: 'still_there' }]),
+      ],
+      [
+        'that its author marked there apart from it',
+        () => fakes.queries.set('hazards:aroundReport', { ...AROUND, also: [ROW] }),
+      ],
+      [
+        'that its author moved and then took back',
+        () => {
+          fakes.queries.set('profiles:current', own);
+          seed({ sightings: [], movedThenTakenBack: [drawnHazardKey('pressure_ridge')] });
+          fakes.queries.set('waterBodies:get', {
+            available: true,
+            body: { _id: 'w1', name: 'Mascoma Lake', polygon: PICTURE_WATER },
+          });
+        },
+      ],
+    ])('says it isn’t on the map, and never that none is known: one %s', async (_why, given) => {
+      given();
+      expect(await said()).toBe(NOT_ON_THE_MAP);
+      expect((await screen.findByText('Hazards')).closest('section')).toHaveTextContent(
+        'Pressure ridge',
+      );
+      expect(screen.queryByText(/No known hazards/)).toBeNull();
+    });
+
+    it('says none is known only where the report lists none either', async () => {
+      expect(await said()).toBe('No known hazards. That does not mean the ice is safe.');
+      expect(screen.queryByText('Hazards')).toBeNull();
+    });
+  });
+});
+
+describe('the watch that drew the line', () => {
+  const watched = (named: boolean) => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Sam' });
+    if (!named) fakes.queries.set('profiles:publicByIds', {});
+    fakes.queries.set('gpsActivities:getForReport', {
+      ...(fakes.queries.get('gpsActivities:getForReport') as object),
+      credit: 'Garmin fēnix 8',
+    });
+  };
+  const credit = async () =>
+    (await screen.findByText('Garmin fēnix 8')).closest('[data-slot="device-credit"]');
+
+  // On a phone the full map has no key, so the card's head is all that says it.
+  it.each([
+    ['a phone', true],
+    ['anything wider', false],
+  ])('is in the head of the card on %s, with the author named or not', async (_, phone) => {
+    const restore = phone ? stubPhone() : () => {};
+    try {
+      watched(true);
+      const first = renderPanel();
+      expect(await credit()).toHaveTextContent('via Garmin fēnix 8');
+      first.unmount();
+      watched(false);
+      renderPanel();
+      expect(await credit()).toHaveTextContent('Recorded on Garmin fēnix 8');
+      expect((await credit())?.closest('[data-slot="card-head"]')).not.toBeNull();
+      expect(useSkaterMapStore.getState().specs.view?.trackKey?.credit).toBe('Garmin fēnix 8');
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe('its map as a picture, over Latest', () => {
   const host = { onClose: vi.fn(), backTo: 'Latest' };
   const someoneElse = { _id: 'u2', status: 'active', displayName: 'Sam' };
@@ -1738,7 +1868,7 @@ describe('its map as a picture, over Latest', () => {
     ).toBeInTheDocument();
   });
 
-  it('names the watch under the map when there’s nobody to name it beside', async () => {
+  it('names the watch in the head when there’s nobody to name it beside, and not again under the map', async () => {
     withLake();
     fakes.queries.set('profiles:publicByIds', {});
     fakes.queries.set('gpsActivities:getForReport', {
@@ -1748,8 +1878,10 @@ describe('its map as a picture, over Latest', () => {
     });
     overLatest();
     const link = await picture();
-    await waitFor(() => expect(link).toHaveTextContent('Recorded on Garmin fēnix 8'));
-    expect(screen.getAllByText('Garmin fēnix 8')).toHaveLength(1);
+    await waitFor(() => expect(drawn(link)).toBe(true));
+    const credit = screen.getByText('Garmin fēnix 8').closest('[data-slot="device-credit"]');
+    expect(credit).toHaveTextContent('Recorded on Garmin fēnix 8');
+    expect(link).not.toContainElement(credit as HTMLElement);
   });
 
   it('says the track’s ends are hidden where the put-in was kept back', async () => {

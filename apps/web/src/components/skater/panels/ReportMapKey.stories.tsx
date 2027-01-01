@@ -11,11 +11,18 @@ import { panelMapSpec } from '../map/mapSpec';
 import { MapStill, type StillView } from '../map/mapStill';
 import { MapCredits } from '../map/mapStillCredits';
 import { MASCOMA_RINGS, NEARBY_RINGS } from '../map/mapStoryData';
-import { MASCOMA_CONTOURS, MASCOMA_TRACK } from '../map/mapStoryDepth';
+import {
+  MASCOMA_CONTOURS,
+  MASCOMA_RIDGE,
+  MASCOMA_TRACK,
+  type StoryHazard,
+} from '../map/mapStoryDepth';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { REPORT_PAT } from './panelFixtures';
-import { ReportPanelView } from './ReportPanelView';
+import { wordsOver } from './pictureFixtures';
+import { NOT_ON_THE_MAP } from './pictureModel';
+import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { trackKeyTitle } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -52,14 +59,16 @@ function ReportPage({
   credit,
   narrow = false,
   depth = true,
-  none = false,
+  data = REPORT_PAT,
+  onMap = [MASCOMA_RIDGE],
 }: {
   mode: Mode;
   credit?: string;
   narrow?: boolean;
   depth?: boolean;
-  /** No hazard known on the lake. */
-  none?: boolean;
+  data?: ReportPanelData;
+  /** The hazards the lake's map has. What the key says of them is the page's own rule for the two. */
+  onMap?: readonly StoryHazard[];
 }) {
   // The spec the report declares, so the still shows the controls and the key the page would.
   const spec = panelMapSpec('mascoma', {
@@ -68,7 +77,7 @@ function ReportPage({
       title: trackKeyTitle({ own: false, displayName: 'Pat Lacasse' }),
       ...(credit !== undefined ? { credit } : {}),
     },
-    hazardWords: none ? NO_KNOWN_HAZARDS_SHORT : null,
+    hazardWords: wordsOver(data, onMap.length),
   });
   return (
     <div
@@ -79,9 +88,7 @@ function ReportPage({
         <StoryRouter>
           <PanelColumn>
             <InsetCard backTo="Mascoma Lake" onClose={() => {}} returnKey="story" label="Report">
-              <ReportPanelView
-                data={{ ...REPORT_PAT, ...(credit !== undefined ? { credit } : {}) }}
-              />
+              <ReportPanelView data={{ ...data, ...(credit !== undefined ? { credit } : {}) }} />
             </InsetCard>
           </PanelColumn>
         </StoryRouter>
@@ -102,7 +109,7 @@ function ReportPage({
             },
             { rings: NEARBY_RINGS['Crystal Lake'] ?? [] },
           ]}
-          overlays={{ track: MASCOMA_TRACK }}
+          overlays={{ track: MASCOMA_TRACK, hazards: onMap }}
         >
           {() => (
             <>
@@ -238,23 +245,33 @@ export const NoDepth: Story = {
   },
 };
 
-/** With no hazard known on the lake, the key says what that means, as the small map over Latest does. */
-export const NoKnownHazards: Story = {
+/** What the key says with no hazard on the lake's map, as the small map over Latest does. */
+const withNoneOnIt = (data: ReportPanelData, said: string): Story => ({
   render: () => (
     <SkaterPair columns="one">
-      {(mode) => <ReportPage mode={mode} narrow credit="Garmin fēnix 8" none />}
+      {(mode) => <ReportPage mode={mode} narrow credit="Garmin fēnix 8" data={data} onMap={[]} />}
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const map = one(quad, '[data-slot="story-map"]');
-      const words = within(map).getByText(NO_KNOWN_HAZARDS_SHORT);
+      const words = one(map, '[data-slot="map-hazard-words"]');
+      await expect(words).toHaveTextContent(said);
       await expect(words).toBeVisible();
       await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth + 1);
       await expectClear(map);
     }
   },
-};
+});
+
+/** None known, and none in the report: what that doesn't mean. */
+export const NoKnownHazards: Story = withNoneOnIt(
+  { ...REPORT_PAT, hazards: [] },
+  NO_KNOWN_HAZARDS_SHORT,
+);
+
+/** The report lists a ridge that the map doesn't have: it says so, and never that none is known. */
+export const OnlyInTheReport: Story = withNoneOnIt(REPORT_PAT, NOT_ON_THE_MAP);
 
 /** A track from a phone or a GPX file: the key names the track alone. */
 export const NoDevice: Story = {

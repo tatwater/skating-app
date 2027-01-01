@@ -3,8 +3,10 @@ import { BOARD_NOON } from '@/test/boardNow';
 
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { MASCOMA_HAZARDS, MASCOMA_TRACK } from '../map/mapStoryDepth';
-import type { PictureHazard, PictureInput } from './pictureModel';
+import { noneLine, type PictureHazard, type PictureInput } from './pictureModel';
+import type { ReportPanelData } from './ReportPanelView';
 import type { PictureDrawn } from './ReportPicture';
+import type { ReportTold } from './reportHazards';
 import { photosOverlay, placedReadings, readingsOverlay, trackOverlay } from './reportMap';
 
 /** Story and test fixtures for a report's picture of its lake (`ReportPicture`), on the dev outline of one. */
@@ -70,10 +72,27 @@ export const PICTURE_PHOTOS = [
   { photoId: 'p3', coord: { lat: 43.6142, lng: -72.1358 }, thumbUrl: 'c' },
 ];
 
+type Told = Pick<ReportPanelData, 'hazards' | 'takenBack' | 'thinIce'>;
+
+/** A report that tells of no hazard. */
+export const NOTHING_TOLD: ReportTold = { report: {}, listed: [], thinIceMarked: false };
+
+/** What the report on a card tells of, by its own list, as its page has it from the same rows. */
+export const toldBy = ({ hazards, takenBack, thinIce }: Told): ReportTold => ({
+  report: {},
+  listed: [...hazards, ...takenBack],
+  thinIceMarked: thinIce !== null,
+});
+
+/** What a report's full map says with this many hazards on it: by the page's own rule, never typed into a story. */
+export const wordsOver = (data: Told, shown: number): string | null =>
+  noneLine({ shown, outside: 0, unsure: false, told: toldBy(data), readings: { dots: [] } });
+
 export const PICTURE_DRAWN: PictureDrawn = {
   track: trackOverlay('r1', { path: { type: 'LineString', coordinates: ring(MASCOMA_TRACK) } }),
   photos: photosOverlay('r1', PICTURE_PHOTOS),
   trackKey: { title: 'Pat’s track' },
+  told: NOTHING_TOLD,
 };
 
 const at = (lng: number, lat: number) => ({ point: { coord: { lat, lng }, radiusMeters: 20 } });
@@ -96,6 +115,7 @@ export const PICTURE_INPUT: PictureInput = {
   hazards: PICTURE_HAZARDS,
   track: PICTURE_DRAWN.track,
   photos: PICTURE_DRAWN.photos,
+  told: NOTHING_TOLD,
   width: 500,
   height: 208,
 };
@@ -120,7 +140,7 @@ function crowded(
   hazards: readonly LngLat[][],
   readings: readonly (readonly [inches: number, spot: Square])[],
   photos: readonly Square[],
-): Omit<PictureInput, 'width' | 'height'> {
+): Omit<PictureInput, 'width' | 'height' | 'told'> {
   return {
     water: { type: 'Polygon', coordinates: [[...ring(lake), ring(lake)[0] as number[]]] },
     hazards: hazards.map((points, i) => pictureHazard(`h${i}`, points)),

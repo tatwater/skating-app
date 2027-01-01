@@ -8,6 +8,7 @@ vi.mock('@tanstack/react-router', () => panelRouter);
 
 import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import {
+  NOTHING_TOLD,
   PICTURE_DRAWN,
   PICTURE_HAZARDS,
   PICTURE_READ,
@@ -132,7 +133,12 @@ describe('a report’s map over Latest', () => {
   });
 
   it('with a hazard only the report tells of, says so and never that none is known', () => {
-    render(view({ hazards: [], drawn: { ...PICTURE_DRAWN, tellsOfHazards: true } }));
+    render(
+      view({
+        hazards: [],
+        drawn: { ...PICTURE_DRAWN, told: { ...NOTHING_TOLD, listed: [{ id: 'gone' }] } },
+      }),
+    );
     expect(link()).toHaveTextContent(NOT_ON_THE_MAP);
     expect(link()).not.toHaveTextContent(/No known hazards/);
     expect(link()).not.toHaveAccessibleName(/No known hazards/);
@@ -148,15 +154,6 @@ describe('a report’s map over Latest', () => {
     rerender(view({ drawn: { ...PICTURE_DRAWN, track: null, photos } }));
     expect(link()).toHaveTextContent(PART_OF_LAKE);
     expect(link()).toHaveAccessibleName(/^Map of part of Mascoma Lake:/);
-  });
-
-  it('names a watch under the map only where it’s told to', () => {
-    const { rerender } = render(view());
-    expect(link()).not.toHaveTextContent(/recorded on/i);
-    const trackKey = { title: 'This skater’s track', credit: 'Garmin fēnix 8' };
-    rerender(view({ drawn: { ...PICTURE_DRAWN, trackKey } }));
-    expect(link()).toHaveTextContent('Recorded on Garmin fēnix 8');
-    expect(link()).toHaveAccessibleName(/This skater’s track, recorded on Garmin fēnix 8\./);
   });
 
   it('tells the page when it’s the link alone, so that nothing there is said to be on a map', () => {

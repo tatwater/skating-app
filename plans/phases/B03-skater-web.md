@@ -3217,6 +3217,9 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
 - **At a desktop's width the full map fitted the whole of a big lake**, and its put-ins covered the track and the readings. It uses the
   picture's rule now (`partOfLake`).
 - **The full map said nothing of hazards where the picture says none is known.** Its key does now (`hazardWords`).
+- **An author who had moved a hazard and then taken it back still read *No known hazards*** over it, though their report lists it
+  for them. What's said goes by that whole list now, on both maps.
+- **On a phone's full map, with nobody to name, no one was told which watch drew the line.** The card says it now.
 - ***Open lake detail* and *More reports* open the same view.** Neither lost its target: the lake's page opens on its *Reports* tab. Known
   hazards come first there, and going straight to the list would pass them by, so it's left.
 - **Left: a phone on its side, under a title of three lines, shows none of the thin-ice warning** until it's scrolled (390 px tall, 32 of

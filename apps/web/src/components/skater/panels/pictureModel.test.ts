@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type Box, boxAround } from '../map/readingSpots';
 import {
   CROWDED_LAKES,
+  NOTHING_TOLD,
   PICTURE_HAZARDS,
   PICTURE_INPUT,
   PICTURE_READ,
@@ -162,7 +163,8 @@ describe('a report’s picture', () => {
   )(
     'has every figure in the clear where marks are close: a %s lake on %s',
     (lake, _, width, height) => {
-      const { hazards, readings, photos } = drawPicture({ ...CROWDED_LAKES[lake], width, height });
+      const drew = drawPicture({ ...CROWDED_LAKES[lake], told: NOTHING_TOLD, width, height });
+      const { hazards, readings, photos } = drew;
       const marks = hazards.map((mark) => boxAround(mark, 10));
       expect(marks.length).toBeGreaterThanOrEqual(3);
       for (const { box, more } of readings.tags) {
@@ -290,14 +292,6 @@ describe('what the picture says', () => {
     expect(pictureWords('Lake Morey', picture, { trackTitle: 'Your track' })).toBe(
       'Map of Lake Morey: 4 hazards known now, 3 photos, Your track. Open the full map',
     );
-    expect(
-      pictureWords('Lake Morey', picture, {
-        trackTitle: 'Your track',
-        credit: 'Garmin fēnix 8',
-      }),
-    ).toBe(
-      'Map of Lake Morey: 4 hazards known now, 3 photos, Your track, recorded on Garmin fēnix 8. Open the full map',
-    );
   });
 
   it('with no hazard known, says that it doesn’t mean the ice is safe', () => {
@@ -311,7 +305,11 @@ describe('what the picture says', () => {
   });
 
   it('with a hazard only the report tells of, says that, and never that none is known', () => {
-    const told = drawPicture({ ...ALONE, hazards: [], tellsOfHazards: true });
+    const told = drawPicture({
+      ...ALONE,
+      hazards: [],
+      told: { ...NOTHING_TOLD, listed: [{ id: 'gone' }] },
+    });
     expect(noneLine(told)).toBe(NOT_ON_THE_MAP);
     expect(pictureWords('Lake Morey', told, none)).toBe(
       'Map of Lake Morey. This report has hazards that aren’t on the map. Open the full map',
@@ -323,7 +321,7 @@ describe('what the picture says', () => {
       tags: [],
       dots: [{ letter: 'A', thin, x: 50, y: 50 }],
     });
-    const plain = { ...told, tellsOfHazards: false };
+    const plain = { ...told, told: NOTHING_TOLD };
     expect(noneLine({ ...plain, readings: readings(true) })).toBeNull();
     expect(noneLine({ ...plain, readings: readings(false) })).toBe(NO_KNOWN_HAZARDS_SHORT);
   });

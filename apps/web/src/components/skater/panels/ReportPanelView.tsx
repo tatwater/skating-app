@@ -165,7 +165,15 @@ export function ReportPanelView({
         }
         where={
           data.author === null ? (
-            <span>{data.when}</span>
+            // The watch is named in the head either way: on a phone it's all that says it of the line on the map.
+            <span className="flex min-w-0 flex-col">
+              {data.credit !== undefined && (
+                <span>
+                  <DeviceCredit credit={data.credit} lead="recordedOn" />
+                </span>
+              )}
+              <span>{data.when}</span>
+            </span>
           ) : (
             <Byline author={data.author} blocked={data.authorBlocked} credit={data.credit}>
               {data.when}

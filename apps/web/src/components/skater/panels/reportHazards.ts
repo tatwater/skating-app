@@ -87,17 +87,23 @@ type ToldOfIce = Parameters<typeof sightingsOf>[0] & {
   iceThickness?: { readings: readonly (ThicknessReading & Parameters<typeof readingSpot>[0])[] };
 };
 
+/** All a report has to say of hazards, for what either of its maps says with none on it. */
+export interface ReportTold {
+  report: ToldOfIce;
+  /** Every one under its *Hazards*, whatever has become of it since: retired, folded, or on another lake. */
+  listed: readonly unknown[];
+  /** Its author marked thin ice there that day. */
+  thinIceMarked: boolean;
+}
+
 /**
  * Does a report tell of a hazard that the map can be without? One it lists may have gone, or be a past winter's;
  * open water on the whole lake never had a mark (D695), nor has skim ice in words, thin ice with no spot, or an
  * accident nobody placed. Over a lake with no hazard up, a report with any of these must not be followed by
  * *No known hazards*.
  */
-export const tellsOfHazards = (
-  report: ToldOfIce,
-  { listed, thinIceMarked }: { listed: number; thinIceMarked: boolean },
-): boolean =>
-  listed > 0 ||
+export const tellsOfHazards = ({ report, listed, thinIceMarked }: ReportTold): boolean =>
+  listed.length > 0 ||
   thinIceMarked ||
   report.accident !== undefined ||
   sightingsOf(report).some(({ type }) => type === 'open' || type === 'skim') ||

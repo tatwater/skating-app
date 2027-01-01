@@ -32,6 +32,7 @@ import type { MapOverlay } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
 import { boxAround, type PlacedTag, placeReadings, readingsOf } from '../map/readingSpots';
 import { overlaysBox } from './panelPhoneFit';
+import { type ReportTold, tellsOfHazards } from './reportHazards';
 
 /**
  * **A report's map as a picture**, for the report open over Latest, where there's no map to look at: the lake,
@@ -62,11 +63,14 @@ export interface PictureInput {
   listed?: ReadonlySet<string>;
   /** What's around the report couldn't be read, so its page says there may be more hazards, and so does this. */
   unsure?: boolean;
-  /** The report tells of a hazard that may have no mark, like open water on the whole lake. */
-  tellsOfHazards?: boolean;
+  /** What the report says of hazards, some of which may have no mark, like open water on the whole lake. */
+  told: ReportTold;
   width: number;
   height: number;
 }
+
+/** What its frame is worked out from: nothing in words. */
+type Framing = Omit<PictureInput, 'told'>;
 
 interface At {
   x: number;
@@ -115,8 +119,8 @@ export interface Picture {
   outside: number;
   /** There may be others. */
   unsure: boolean;
-  /** The report itself tells of some. */
-  tellsOfHazards: boolean;
+  /** What the report itself says of them. */
+  told: ReportTold;
   /** Some of the lake is outside it. */
   partOfLake: boolean;
 }
@@ -168,18 +172,18 @@ function grown(box: BBox): BBox {
  * photo can be from the road, or from another place altogether: then it's the whole lake, with the photo on it
  * while the lake is still of a size to be looked at, and without it past that.
  */
-export const pictureFrame = (input: PictureInput): BBox => framed(input).box;
+export const pictureFrame = (input: Framing): BBox => framed(input).box;
 
 /**
  * The part of its lake a report is about, for a map to go to: what the picture goes in to, and `null` where the
  * picture would be of the whole lake.
  */
-export function partOfLake(input: PictureInput): BBox | null {
+export function partOfLake(input: Framing): BBox | null {
   const { box, close } = framed(input);
   return close ? box : null;
 }
 
-function framed(input: PictureInput): { box: BBox; close: boolean } {
+function framed(input: Framing): { box: BBox; close: boolean } {
   const { water, hazards, track, photos, readings = null, spot = null, listed } = input;
   const { width, height } = input;
   const lake = polygonBBox(water);
@@ -328,7 +332,7 @@ function drawOver(input: PictureInput, foot: number): Picture {
     shown,
     outside: input.hazards.length - shown,
     unsure: input.unsure === true,
-    tellsOfHazards: input.tellsOfHazards === true,
+    told: input.told,
     partOfLake:
       lake.minLng < view.minLng ||
       lake.maxLng > view.maxLng ||
@@ -378,18 +382,21 @@ export const NOT_ON_THE_MAP = 'This report has hazards that aren’t on the map.
  * Under a picture with no hazard on it: an empty one under *Good* would look like a clear lake. Never where some
  * are outside it or there may be more, which the line on the picture says ({@link footLine}), nor beside a plate in
  * the warning's color, which says what was found.
+ *
+ * Both of a report's maps say this, its small one and its full one. What the report tells of isn't optional: a
+ * caller without it can't say that none is known.
  */
 export const noneLine = ({
   shown,
   outside,
   unsure,
-  tellsOfHazards,
+  told,
   readings,
-}: Pick<Picture, 'shown' | 'outside' | 'unsure' | 'tellsOfHazards'> & {
+}: Pick<Picture, 'shown' | 'outside' | 'unsure' | 'told'> & {
   readings: { dots: readonly Pick<PictureDot, 'thin'>[] };
 }): string | null => {
   if (shown > 0 || outside > 0 || unsure) return null;
-  if (tellsOfHazards) return NOT_ON_THE_MAP;
+  if (tellsOfHazards(told)) return NOT_ON_THE_MAP;
   return readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
 };
 
@@ -403,7 +410,7 @@ export const PART_OF_LAKE = 'Part of the lake';
 export function pictureWords(
   lake: string,
   picture: Picture,
-  { trackTitle, credit }: { trackTitle: string | null; credit?: string | undefined },
+  { trackTitle }: { trackTitle: string | null },
 ): string {
   const photos = picture.photos.reduce((n, { under }) => n + 1 + under, 0);
   const parts = [
@@ -412,10 +419,7 @@ export function pictureWords(
     ...(picture.readings.dots.length > 0
       ? [counted(picture.readings.dots.length, 'thickness reading', 'thickness readings')]
       : []),
-    // With the device wherever the line is drawn, for somebody who hears it too.
-    ...(picture.track !== null && trackTitle !== null
-      ? [trackTitle, ...(credit?.trim() ? [`recorded on ${credit.trim()}`] : [])]
-      : []),
+    ...(picture.track !== null && trackTitle !== null ? [trackTitle] : []),
   ];
   const foot = footLine(picture) ?? noneLine(picture)?.replace(/\.$/, '');
   return [

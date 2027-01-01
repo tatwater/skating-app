@@ -17697,15 +17697,17 @@ report's track with its credit, and its photos by number.
   read. Where what's around it is the one missing, the page says there may be more known hazards, and the picture says so
   along its foot, so neither looks complete. Without the lake's own read there's the link alone.
 - **The watch is named once, beside whoever skated it** (*by Pat Lacasse via Garmin fēnix 8*), in view together with the picture.
-  Where nobody is named, it's under the picture instead, and in the name a screen reader gives the link. The full map names it
-  by the track, as before. Who may see a track is the server's to say.
+  Where nobody is named, it's there on its own, over when they skated (*Recorded on Garmin fēnix 8*). A phone's full map has no key
+  for the track, so the card is all that names it there. A wider one's key names it too, as before. Who may see a track is the
+  server's to say.
 - **A track whose put-in was kept back says *ends hidden* beside its name**, or it would pass for the whole skate (D58). So does the full
   map's key.
 - **The full map goes to the same part of a big lake**, where it used to fit the whole of it at a desktop's width and hide the
   report under put-ins. On a lake the picture shows whole, it's framed as the lake's own page is, and opening a report from there
   doesn't move it. On a phone it always goes to what the report drew, and to the hazards it lists.
 - **The full map says the same words on hazards**, in its key, and over the report's sheet on a phone: with none known, or with some
-  that only the report tells of.
+  that only the report tells of. One rule words both (`noneLine`), from everything the report lists under *Hazards*, whatever has
+  become of it since.
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.
 

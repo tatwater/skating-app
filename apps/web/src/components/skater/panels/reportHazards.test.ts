@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   accidentSpotOf,
   type ReportHazard,
+  type ReportTold,
   reportPageHazards,
   tellsOfHazards,
 } from './reportHazards';
@@ -58,9 +59,9 @@ describe('accidentSpotOf', () => {
 });
 
 describe('tellsOfHazards', () => {
-  type Report = Parameters<typeof tellsOfHazards>[0];
+  type Report = ReportTold['report'];
   const tells = (report: Report, around = {}) =>
-    tellsOfHazards(report, { listed: 0, thinIceMarked: false, ...around });
+    tellsOfHazards({ report, listed: [], thinIceMarked: false, ...around });
   const thin = { valueCm: 2.54, method: 'measured' as const };
 
   it.each<[string, Report]>([
@@ -75,7 +76,7 @@ describe('tellsOfHazards', () => {
   });
 
   it('is so of one that lists a hazard, or whose author marked thin ice there that day', () => {
-    expect(tells({}, { listed: 1 })).toBe(true);
+    expect(tells({}, { listed: [hazard({ retired: true })] })).toBe(true);
     expect(tells({}, { thinIceMarked: true })).toBe(true);
   });
 

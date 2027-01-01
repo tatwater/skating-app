@@ -45,7 +45,8 @@ import { trackTitle } from './reportMap';
 
 /** What it draws besides the lake's hazards; `undefined` while that's being read. */
 export type PictureDrawn = Omit<PictureInput, 'hazards' | 'width' | 'height' | 'water'> & {
-  trackKey: MapTrackKey | null;
+  /** Whose track it is. The watch that drew it is in the head, just over this. */
+  trackKey: Pick<MapTrackKey, 'title'> | null;
   /** The put-in was kept back, so the line stops short at both ends (D58). */
   trackClipped?: boolean;
 };
@@ -258,7 +259,6 @@ export function ReportPictureView({
               trackTitle:
                 trackKey &&
                 (clipped ? `${trackKey.title} with its start and end hidden` : trackKey.title),
-              credit: trackKey?.credit,
             })
       }
     >
@@ -296,7 +296,6 @@ export function ReportPictureView({
       >
         {trackKey !== null && (
           <TrackKey
-            {...trackKey}
             // The page says why, but far below: here the line would pass for the whole skate.
             title={trackTitle(trackKey.title, clipped)}
             className="p-0"
