@@ -228,9 +228,10 @@ describe('AddressField', () => {
           row.querySelector('b')?.textContent ?? '',
           row.querySelector('span > span')?.textContent,
         ]);
-    // Every step a skater types through: a match on part of the street, on all of it, on one row
-    // only, on none.
-    for (const value of ['14 School Street', '14 Schoolh', '15', '14 School']) {
+    // Every step a skater types through: a match on a shorter part of every street (where the old
+    // line didn't crash, and read "14 Scho Street"), on all of a street, on one row only, on none,
+    // and on a part again.
+    for (const value of ['14 Scho', '14 School Street', '14 Schoolh', '15', '14 School']) {
       // What a page translator does, and a phone's address detection: each run of text is taken out
       // and an element of its own put in its place.
       const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
