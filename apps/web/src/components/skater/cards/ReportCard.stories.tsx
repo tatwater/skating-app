@@ -404,7 +404,22 @@ export const FromAWatch: Story = {
 
 /** Few, and then more than a card has room for: both with everything else a card can warn of. */
 const MARKED: FeedCardData[] = [
-  { ...CARD_PAT, reportId: 'r21', hazardTypes: ['pressure_ridge', 'open_water'] },
+  {
+    ...CARD_PAT,
+    reportId: 'r21',
+    hazardTypes: ['pressure_ridge', 'open_water'],
+    thicknessFound: thicknessFoundOf({
+      readings: [
+        { valueCm: 7.62, method: 'measured' },
+        { valueCm: 4.445, method: 'measured' },
+      ],
+    }),
+    filterFit: {
+      group: 'someUnder',
+      thickest: { valueCm: 7.62, method: 'measured' },
+      thinnest: { valueCm: 4.445, method: 'measured', place: 'by “the old boathouse inlet”' },
+    },
+  },
   {
     ...CARD_THIN,
     reportId: 'r22',

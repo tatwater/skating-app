@@ -21,7 +21,7 @@ import { type ThinIceContext, thinIceContextLine } from './thinIce';
 import type { ObservedFrom } from './types';
 import { aboutLength, formatHeight, type Units } from './units';
 import { seenOffIce } from './whenSeen';
-import { describeChipPlace } from './where';
+import { describeChipPlace, describeSightingPlace } from './where';
 
 /** A field on the content block, as a moderator reads it. */
 export interface RevisionChange {
@@ -190,7 +190,10 @@ export function describeRevisionValue(
       .map((chip) => {
         if (typeof chip === 'string') return chip.replace(/_/g, ' ');
         if (!isLocated(chip)) return String(chip);
-        const where = chip.where ? describeChipPlace(chip.where, opts.bayNames ?? {}) : '';
+        const where =
+          field === 'sightings'
+            ? describeSightingPlace(chip, opts.bayNames)
+            : chip.where && describeChipPlace(chip.where, opts.bayNames);
         return where ? `${chip.type.replace(/_/g, ' ')} (${where})` : chip.type.replace(/_/g, ' ');
       })
       .join(', ');

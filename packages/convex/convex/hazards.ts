@@ -1443,17 +1443,17 @@ export interface AroundReport {
 
 const NOTHING_AROUND: AroundReport = { also: [], thinIceMarked: false, markedToo: [], onLake: [] };
 
-/** The people besides the report's author whose pin is drawn as one with each of these. */
-async function markedTooOf(
+/**
+ * What each person is called where a report's page names whose hazard it is, for this reader: `null` across a
+ * block either way (D32), and for an account that's gone or going. Nobody is read twice.
+ */
+export async function hazardReporterNames(
   ctx: QueryCtx,
-  hazards: readonly Doc<'hazards'>[],
-  authorId: Id<'profiles'>,
   viewerId: Id<'profiles'> | undefined,
-  budget: MarksBudget,
-): Promise<MarkedToo[]> {
+): Promise<(id: Id<'profiles'>) => Promise<string | null>> {
   const blocked = await loadBlockedAuthorIds(ctx, viewerId ?? '');
   const names = new Map<Id<'profiles'>, string | null>();
-  const nameOf = async (id: Id<'profiles'>): Promise<string | null> => {
+  return async (id) => {
     let name = names.get(id);
     if (name === undefined) {
       const person = blocked.has(id) ? null : await ctx.db.get(id);
@@ -1463,6 +1463,17 @@ async function markedTooOf(
     }
     return name;
   };
+}
+
+/** The people besides the report's author whose pin is drawn as one with each of these. */
+async function markedTooOf(
+  ctx: QueryCtx,
+  hazards: readonly Doc<'hazards'>[],
+  authorId: Id<'profiles'>,
+  viewerId: Id<'profiles'> | undefined,
+  budget: MarksBudget,
+): Promise<MarkedToo[]> {
+  const nameOf = await hazardReporterNames(ctx, viewerId);
   const out: MarkedToo[] = [];
   for (const live of hazards) {
     // Names are the one thing here a reader can do without: the hazard is listed all the same.

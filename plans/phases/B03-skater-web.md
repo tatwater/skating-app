@@ -2898,7 +2898,8 @@ over puts the page at its top with the column's head still over it; scrolling up
 - For a moment after a sheet closed, a wheel over the top bar moved nothing and `/` didn't open search: one on its way
   out still counted as open.
 - A quick press for something in a report still sliding in closed it, or hit a button on its way past. A sheet takes no
-  press until it has stopped.
+  press until it has stopped. The first try (#404) knew a sheet by its slot's name, which a report's has of its own, so
+  it missed the report. A sheet says that it slides now (`SLIDES_IN`), and the stories press on a real report.
 - An open photo with *Flag* beside its × stood 24 px left of the middle of a wide window.
 - **Left:** a double tap on the × of a report beside its lake also zooms the map, which hears a finger for itself.
 - The map opened from a hazard beside its lake had the page bright round its edge.
@@ -3026,7 +3027,57 @@ accident's line, a card's hazards, and posting with one unticked.
 
 ### 8.45 Latest's filter groups (2027-01-01)
 
-*Built, and in review.*
+Four faults from the reading sessions: two about a thickness filter, one about a drive time and one about the headings.
+Built 2027-01-01 for the web and the phone app. The server's answers gained one optional field, and an item for a page that asks. Nothing to run.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"Thickness at least 3 in"** | reports with no thickness mixed in with those that gave one | three headings, in order (D675) |
+| **A report of 3 in, and 1.75 in by the inlet** | listed as a match, with neither figure on its card | under "Some readings are, or may be, under 3 in", with both (D676) |
+| **Load more** | one, at the end | one for each group; nothing goes in above what was read |
+| **A *Don't go* that leaves the detail out** | at its own day | in the last group, with a line at the top that goes to it |
+| **A report with no reading that reaches the figure** | left out without a word | left out, and counted at the top with how many of them warn, and of what (D676) |
+| **Enter in the thickness box** | nothing | applies it |
+| **A drive time with no home set** | an empty page that said no reports matched | every report, why, and *Set home* (D677) |
+| **Thursday afternoon's report, at six on Friday morning** | under *Today*, and "Yesterday" once opened | under *Yesterday* (D678) |
+| **December 20's report, on January 1** | under *Earlier this month* | under *Last month* (D678) |
+
+**Who decides the group.** The server does, as it builds a card, since it holds every reading and a card doesn't. It sends
+the group and, for the middle one, two figures and a place in words (`filterFit`). Core's `latestFeedGroups` lays them out
+for both apps.
+
+**How nothing jumps.** When one group asks for more, every other one stops where it is (`openGroup`). What comes later for a
+stopped group is held and counted at its foot.
+
+**How a page says what it left out.** Convex's paging hook hands on a page's items and nothing else of it, so they are one
+more item at the page's end, each report's id and its warnings, taken out before anything is drawn. It's asked for inside
+the filters, which an older server reads past. An older page or phone app never asks, and is never sent one.
+
+**What a check of the build in a browser found**, all since fixed:
+- On the server from before this, every report was under "No thickness given", over cards that gave one.
+- The last page moved what was being read up by 136 px: the earlier groups' buttons went. At a desk Chrome holds the page's
+  place by the column of filters, which doesn't move.
+- "Reported with no snow" held reports that never mention snow, and a 3 in reading said 8 cm under "Some readings under
+  8 cm".
+- Enter did nothing in the thickness box.
+
+**What a read of the whole change found**, all since fixed:
+- A *Don't go* could wait behind the first group's own *Show more* with nothing on the page saying so.
+- A filter changed and changed back kept where its groups had stopped, over pages that had started again.
+- *Show more* in one group, pressed while another's page was coming, took that page from it.
+- On the phone, a page asked for before the first scroll went in above the reader.
+- A page of posts with readings in dozens of bays each read every one of them, past Convex's limit. It's one a report now, and
+  the largest page a feed can have (20 posts of 10 lakes, hazards marked on each) reads about 1,600 ranges of 4,096, as many as
+  with no filter.
+- The phone's map measured a drive time from home while they were traveling.
+
+**What it left:**
+- **A 3 in reading is 8 cm on the report itself**, and "just under 8 cm" only beside the filter's figure.
+- **The phone app's line about a warning further down doesn't go to it.** It says so and no more.
+- **A home just set, whose zones aren't worked out yet,** leaves a 30 or 60 minute list with favorites alone, and no word why.
+- **With several filters on, a *Load more* that finds nothing says nothing**: the button comes back and the list is as it was.
+
+**Not tried:** a real phone.
 
 ### 8.46 Photo flags, and taking a flag back (2027-01-01)
 
@@ -3117,7 +3168,44 @@ was refused.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 
-*Built, and in review.*
+A lake with no ice at all, seen from the shore, read the same as a frozen one with a hole in it. Web, the phone app, core and
+the server; no new field, nothing to run. Decision: D695.
+
+| | Before | Now |
+| --- | --- | --- |
+| ***Where was the open water?*** | a part, a bay, a spot, or *Mostly* at the most | *The whole lake* as well, for somebody who wasn't on the ice |
+| **What a reader sees** | *Open water* | *Open water, the whole lake*, on the report, its cards, the group email, and for staff |
+| **Other places said of open water**, *Skim ice*, *Frozen over* and *Snow-covered* | | step aside, the sheet says so, and they're back if it's pressed again |
+| **One of those said after it** | | takes it off |
+| **Sent together by anything but the form** | taken | refused, in words |
+| **Open water with no place** | *Open water* | the same: never taken for the whole lake |
+| **Seen from the shore, then changed to *On the ice*** | | it no longer looks chosen, and where is to answer |
+| **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
+
+Two small things about an opened report's hazards went with it (D655):
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard the report only answered about** | *Seen Monday*, which read as the report author's | *Seen Monday by Noreen*, or *First seen Monday by another skater* |
+| **The author's other marks, with nothing above them** | *Also marked by* | *Marked by* |
+
+The phone app's report doesn't list the hazards it answered about, so the first is the web's alone.
+
+**What the review found.** Said on the second of two places, the *Open water* chip looked unpressed, and a press on it added
+another answer. A spot said again after the whole lake would have put a second hazard over the first. Words typed beside a
+place in a bay could have taken its hazard down and put another up. All are fixed.
+
+**What a browser found** (2027-01-01), on a laptop and at a phone's size: the whole lake could stand beside *Frozen over* and
+*Snow-covered*; a screen reader heard *Open water* alone; *All placed. Change one* read oddly with one lake to change; changed to
+*On the ice*, it still looked pressed; and the folded line on a phone was cut before it. All are fixed.
+
+**What it left.** Somebody who changes a spot to the whole lake reads that it goes "not on the map", and nothing there says the
+spot's own hazard stays; it's in the report's list of hazards. A kind of ice, a thickness or snow can still be on a report that
+says the whole lake is open.
+
+**With the founder:** whether that hazard should go instead, the line under the form, and those other answers.
+
+**Not tried:** a real phone, or larger text on one.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

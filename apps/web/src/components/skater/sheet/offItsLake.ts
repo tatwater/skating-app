@@ -127,7 +127,9 @@ function withoutPlaces(key: SheetFieldKey, field: ChipField<unknown>): ChipField
       if (seen.has(value.type)) return [];
       seen.add(value.type);
     }
-    return [{ ...chip, value }];
+    // What the whole of the last lake took the place of was on it too.
+    const { setAside: _aside, ...said } = chip;
+    return [{ ...said, value }];
   });
   return { ...field, chips };
 }

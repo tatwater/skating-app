@@ -16,6 +16,7 @@ import {
   TAKEN_BACK_SIGHTING_HINT,
   toReportInput,
   validateReportInput,
+  WHOLE_LAKE_PIN_HINT,
   type Where,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -283,6 +284,119 @@ describe('What did you see? — located sightings (D210)', () => {
     expect(screen.getByText('What did you see?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Frozen over/ }));
     expect(screen.queryByText('Where was it frozen over?')).not.toBeInTheDocument();
+    expect(post(get()).ok).toBe(true);
+  });
+});
+
+describe('open water on the whole lake (D695)', () => {
+  const ASIDE =
+    'Your other answers are set aside. Press “The whole lake” again to bring them back.';
+  const ashore: SheetAction = {
+    type: 'select',
+    field: 'observedFrom',
+    key: 'shore',
+    value: 'shore',
+  };
+  const open = (key: string, where?: Where): SheetAction => ({
+    type: 'select',
+    field: 'sightings',
+    key,
+    value: { type: 'open', ...(where !== undefined ? { where } : {}) },
+  });
+  const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const whole = () => screen.queryByRole('button', { name: 'The whole lake' });
+
+  it('is the one answer once it’s pressed, is said back, posts, and isn’t promised to the map', () => {
+    const get = renderPanel([ashore, open('open', { sector: 'N' }), open('open#2')], {
+      body: POND,
+    });
+    press('1 of 2 to answer');
+    press('The whole lake');
+    expect(whole()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Another place' })).toBeNull();
+    expect(screen.getByText(`${WHOLE_LAKE_PIN_HINT} ${ASIDE}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Mark the water/)).toBeNull();
+    press('Done');
+    expect(screen.getByRole('button', { name: 'The whole lake. Change it' })).toBeInTheDocument();
+    // Said on the second card, and the kind of thing seen is still the one that's pressed: and heard.
+    const kind = () => screen.getByRole('button', { name: 'Open water, the whole lake' });
+    expect(kind()).toHaveAttribute('aria-pressed', 'true');
+    expect(kind()).toHaveTextContent('◆ whole lake');
+    const sent = post(get());
+    expect(sent.ok && sent.normalized.sightings).toEqual([
+      { type: 'open', where: { extent: 'whole' } },
+    ]);
+  });
+
+  it('a place pressed after it takes its place, and the others are back', () => {
+    const get = renderPanel(
+      [ashore, open('open', { sector: 'N' }), open('open#2', { words: 'off the red barn' })],
+      { body: POND },
+    );
+    press('All placed. Change one');
+    press('The whole lake');
+    press('South end');
+    expect(whole()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('tab', { name: 'Open water (2)' })).toBeInTheDocument();
+    expect(selectedValues(get().sheet, 'sightings')).toEqual([
+      { type: 'open', where: { sector: 'S' } },
+      { type: 'open', where: { words: 'off the red barn' } },
+    ]);
+  });
+
+  it('with nothing else said, has nothing to say of what’s aside', () => {
+    renderPanel([ashore, open('open')], { body: POND });
+    press('1 of 1 to answer');
+    press('The whole lake');
+    expect(screen.getByText(WHOLE_LAKE_PIN_HINT)).toBeInTheDocument();
+  });
+
+  it('puts the rest of what they saw aside, and comes off when any of it is said after', () => {
+    const get = renderPanel([ashore, open('open')], { body: POND });
+    const lit = () =>
+      screen
+        .getAllByRole('button', { name: /^(Open water|Skim ice|Frozen over|Snow-covered)/ })
+        .filter((b) => b.getAttribute('aria-pressed') === 'true')
+        .map((b) => b.getAttribute('aria-label'));
+    press('Snow-covered');
+    press('2 of 2 to answer');
+    press('The whole lake');
+    expect(lit()).toEqual(['Open water, the whole lake']);
+    press('The whole lake');
+    expect(lit()).toEqual(['Open water', 'Snow-covered']);
+    press('The whole lake');
+    press('Frozen over');
+    expect(lit()).toEqual(['Open water', 'Frozen over', 'Snow-covered']);
+    expect(whole()).toHaveAttribute('aria-pressed', 'false');
+    expect(post(get()).ok).toBe(true);
+  });
+
+  it('isn’t asked of skim ice, or of somebody on the ice', () => {
+    renderPanel([
+      ashore,
+      { type: 'select', field: 'sightings', key: 'skim', value: { type: 'skim' } },
+    ]);
+    press('1 of 1 to answer');
+    expect(screen.getByRole('button', { name: 'Mostly' })).toBeInTheDocument();
+    expect(whole()).toBeNull();
+    press(/Skim ice/);
+    press(/On the ice|On ice/);
+    press(/Open water/);
+    expect(screen.getByRole('button', { name: 'Mostly' })).toBeInTheDocument();
+    expect(whole()).toBeNull();
+  });
+
+  it('said, and then they were on the ice: the place is asked for again, and it doesn’t look chosen', () => {
+    const get = renderPanel([ashore, open('open', { extent: 'whole' })], { body: POND });
+    press(/On the ice|On ice/);
+    expect(screen.getByText(`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`)).toBeInTheDocument();
+    expect(post(get()).ok).toBe(false);
+    press('1 of 1 to answer');
+    expect(whole()).toBeNull();
+    expect(screen.queryByText(/the whole lake/i)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open water' })).toBeInTheDocument();
+    press('South end');
     expect(post(get()).ok).toBe(true);
   });
 });

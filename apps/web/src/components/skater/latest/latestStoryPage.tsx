@@ -1,4 +1,14 @@
-import type { FeedCardData, FeedFilters, PostCardData } from '@skating/core';
+import {
+  DRIVE_TIME_NO_HOME,
+  type FeedCardData,
+  type FeedFilters,
+  type FilterGroup,
+  type GroupStops,
+  latestFeedGroups,
+  leftOutLine,
+  openGroup,
+  type PostCardData,
+} from '@skating/core';
 import { type ReactNode, useState } from 'react';
 
 import { Button } from '../../kit/button';
@@ -102,6 +112,8 @@ export interface PageProps {
   /** Wanted at one line a place, as the page asks for it where it leads the feed. */
   compact?: boolean;
   report?: ReactNode;
+  /** Nowhere to measure a drive time from (D677). */
+  homeUnset?: boolean;
   feed?: Partial<FeedColumnProps>;
   onFilters?: (next: FeedFilters) => void;
 }
@@ -115,6 +127,7 @@ export function Page({
   wanted = false,
   compact = false,
   report,
+  homeUnset = false,
   feed,
   onFilters,
 }: PageProps) {
@@ -152,6 +165,10 @@ export function Page({
     onOpenMap: noop,
     onClearSearch: noop,
     onClearSkater: noop,
+    noHome:
+      homeUnset && filters.radiusMinutes !== undefined
+        ? { line: DRIVE_TIME_NO_HOME.overReports, onSet: noop }
+        : undefined,
     header:
       search !== undefined ? (
         <p className="m-0 text-body text-fg1">
@@ -176,11 +193,8 @@ export function Page({
                 ) : undefined
               }
               onShowOnMap={noop}
-              homeLink={
-                <Button size="xs">
-                  <ChangeHomeLabel />
-                </Button>
-              }
+              homeUnset={homeUnset}
+              homeLink={<Button size="xs">{homeUnset ? 'Set home' : <ChangeHomeLabel />}</Button>}
             />
           }
           feed={<FeedColumn {...props} />}
@@ -210,6 +224,110 @@ export function Page({
         />
       </SkaterFrame>
     </StoryRouter>
+  );
+}
+
+/** The posts of a list under "at least 3 in", a minute apart, the first two pages' worth. */
+const GROUP_OF: readonly FilterGroup[] = ['gives', 'leavesOut', 'someUnder', 'leavesOut'];
+const IN_GROUPS: PostCardData[] = Array.from({ length: 24 }, (_, i) => {
+  const group = GROUP_OF[i % GROUP_OF.length] as FilterGroup;
+  return {
+    ...POST_ANA,
+    postId: `grouped-${i}`,
+    title: `${group} ${i}`,
+    latestSkateEndTime: PAT.latestSkateEndTime - i * 60_000,
+    reports: [
+      {
+        ...CARD_PAT,
+        reportId: `grouped-${i}`,
+        // One that warns, well down the last group.
+        ...(i === 7 ? { suitability: 'dont_go' } : {}),
+        filterFit:
+          group === 'someUnder'
+            ? {
+                group,
+                thickest: { valueCm: 7.62, method: 'measured' },
+                thinnest: { valueCm: 4.445, method: 'measured', place: 'by the inlet' },
+              }
+            : { group },
+      },
+    ],
+  } as PostCardData;
+});
+
+const THIN = { thinIce: { underTwo: true, throughout: true, found: '1.5″' } };
+const LEFT_OUT = leftOutLine(
+  [{ reportId: 'out-1', ...THIN }, { reportId: 'out-2', ...THIN }, { reportId: 'out-3' }],
+  {
+    filters: { thicknessFloorCm: 7.62 },
+    units: 'us',
+    exhausted: true,
+    listed: true,
+    above: new Set(),
+  },
+);
+
+/** The same first page with nothing to warn of, then a last one that's all for the last group, and warns. */
+const FOR_THE_LAST: PostCardData[] = IN_GROUPS.map((post, i) => ({
+  ...post,
+  reports: post.reports.map((report) => ({
+    ...report,
+    suitability: i === 14 ? 'dont_go' : CARD_PAT.suitability,
+    ...(i >= 12 ? { filterFit: { group: 'leavesOut' as const } } : {}),
+  })),
+}));
+
+/**
+ * Latest in its groups (D675), whose pages really come, half a second after they're asked for.
+ * `lastOnly`: everything the last page brings is for the last group.
+ */
+export function GroupsHarness({
+  lastOnly = false,
+  ...page
+}: Omit<PageProps, 'feed' | 'initial'> & { lastOnly?: boolean }) {
+  const all = lastOnly ? FOR_THE_LAST : IN_GROUPS;
+  const [filters, setFilters] = useState<FeedFilters>({
+    thicknessFloorCm: 7.62,
+    radiusMinutes: 60,
+  });
+  const [size, setSize] = useState(12);
+  const [loading, setLoading] = useState(false);
+  const [asked, setAsked] = useState<FilterGroup>();
+  const [stops, setStops] = useState<GroupStops>({});
+  const exhausted = size >= IN_GROUPS.length;
+  const loaded = {
+    posts: all.slice(0, size),
+    bodies: [],
+    exhausted,
+    recommendedIds: new Set<string>(),
+  };
+  const groups = latestFeedGroups({ ...loaded, filters, units: 'us', stops });
+  return (
+    <Page
+      {...page}
+      initial={filters}
+      onFilters={setFilters}
+      feed={{
+        sections: [],
+        groups,
+        canLoadMore: !exhausted && !loading,
+        loadingMore: loading,
+        loadingGroup: asked,
+        // The last page read past some, so the line at the top has more to say by then.
+        leftOut: lastOnly && exhausted ? LEFT_OUT : null,
+        exhausted,
+        onMoreInGroup: (key) => {
+          setStops(openGroup(stops, key, loaded));
+          setAsked(key);
+          if (groups.some((g) => g.key === key && g.held.length > 0)) return;
+          setLoading(true);
+          setTimeout(() => {
+            setSize(IN_GROUPS.length);
+            setLoading(false);
+          }, 500);
+        },
+      }}
+    />
   );
 }
 

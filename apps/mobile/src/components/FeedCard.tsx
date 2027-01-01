@@ -163,6 +163,13 @@ export function FeedCard({
         </XStack>
       ) : null}
 
+      {/* Both figures, where a reading is under the one the reader asked for (D676). */}
+      {card.thicknessSpread ? (
+        <Text color="foreground" fontSize={13}>
+          {card.thicknessSpread}
+        </Text>
+      ) : null}
+
       {card.photoThumbUrls.length > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <XStack gap="2">

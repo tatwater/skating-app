@@ -18,8 +18,8 @@
 
 import {
   FAVORITE_LIFT_PER_SECTION,
-  feedSectionForTime,
-  feedSectionWindows,
+  favoriteReadWindows,
+  favoriteWindowAt,
   isBrowsableSeason,
   isMinor,
   type PostCardData,
@@ -49,6 +49,7 @@ import {
   resolveFeedSkater,
   servedFeedSeason,
   toPostCard,
+  withLeftOut,
 } from './lib/feedCards';
 import { latestShareOf } from './lib/groupShares';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
@@ -371,7 +372,12 @@ export const listFeed = query({
     }
     // `season` + `isPastSeason` are what let the client label the fallback instead of silently mixing
     // two winters. Sent on every page so a client that started mid-scroll still knows what it's showing.
-    return { ...result, page, season: served, isPastSeason: served !== current };
+    return {
+      ...result,
+      page: withLeftOut(page, viewer),
+      season: served,
+      isPastSeason: served !== current,
+    };
   },
 });
 
@@ -396,7 +402,7 @@ export const FAVORITE_HYDRATIONS_CAP = 40;
  * `toPostCard` still calls it a favorite, so a lake favorite whose only member the filters hid is
  * not here. No skater argument: one skater's list promises newest first and lifts nothing.
  *
- * **Bounded, per section.** For each section's window (`feedSectionWindows`) it reads each of the
+ * **Bounded, per section.** For each section's window (`favoriteReadWindows`) it reads each of the
  * viewer's newest {@link FAVORITE_SOURCES_CAP} favorites' newest few visible Reports (a lake by its
  * Reports, a bay by the `reportSubAreas` join), walks the distinct Reports newest first, and builds a
  * card only for a Post that could still rank in its section's newest five; at most
@@ -432,13 +438,14 @@ export const listFavoritePosts = query({
     const seasonStart = seasonStartMs(served);
     const seasonEnd = seasonEndMs(served);
 
-    const kept = new Map<string, { card: PostCardData; createdAt: number }[]>();
+    const kept = new Map<number, { card: PostCardData; createdAt: number }[]>();
     const seen = new Set<Id<'posts'>>();
     let hydrations = 0;
-    const windows = feedSectionWindows(viewer.now);
+    const windows = favoriteReadWindows(viewer.now);
     // The windows are judged at this run's `now`; Convex doesn't re-run a query because time passed,
-    // so a quiet afternoon can leave them hours old. The client sections by its own clock: at worst a
-    // section lifts a few more or fewer than the cap, never one above a newer section.
+    // so a quiet afternoon can leave them hours old, and they're 24 hours each where a section is a day.
+    // The client sections by its own clock and calendar and holds each to the cap: at worst a section
+    // lifts a few fewer, or an older one where a newer kept its time slot, never one above a newer section.
     for (const [w, window] of windows.entries()) {
       // A section may spend the card budget down to a reserve for each section after it, enough to
       // fill that one's cap when nothing is filtered out: a filter that rejects most of Today reads
@@ -501,7 +508,7 @@ export const listFavoritePosts = query({
         // Walked by the favorite Report's time, but placed and ranked by the Post's newest member, so
         // a later candidate can still be newer than a full section's five: only one that can't be is
         // skipped, before its card is built.
-        const placed = kept.get(feedSectionForTime(post.latestSkateEndTime, viewer.now).key) ?? [];
+        const placed = kept.get(favoriteWindowAt(post.latestSkateEndTime, windows)) ?? [];
         const fifthNewest = placed.map((k) => k.card.latestSkateEndTime).sort((a, b) => b - a)[
           FAVORITE_LIFT_PER_SECTION - 1
         ];
@@ -511,7 +518,7 @@ export const listFavoritePosts = query({
         if (!card?.isFavorite) continue;
         // Placed by its own newest member, which can be a newer section than the window that found
         // it; every section keeps its newest five at the end, whichever window found them.
-        const key = feedSectionForTime(card.latestSkateEndTime, viewer.now).key;
+        const key = favoriteWindowAt(card.latestSkateEndTime, windows);
         kept.set(key, [...(kept.get(key) ?? []), { card, createdAt: post._creationTime }]);
       }
     }
@@ -624,7 +631,7 @@ export const searchFeed = query({
     }
     const last = posts[posts.length - 1];
     return {
-      page,
+      page: withLeftOut(page, viewer),
       isDone: start + size >= matches.length,
       continueCursor: last ? searchCursor(last) : '',
       matched: matches.length,

@@ -23,8 +23,12 @@ export interface CachedReportRow {
   data: string; // JSON.stringify(FeedCardData)
 }
 
-/** Turn a feed card into a cache row (thumbnails only — that's already what the card carries). */
-export function toCachedRow(data: FeedCardData, cachedAt: number): CachedReportRow {
+/**
+ * Turn a feed card into a cache row (thumbnails only — that's already what the card carries). Without where
+ * it went under the filters it was read with (D675): it's read back under others, or none.
+ */
+export function toCachedRow(card: FeedCardData, cachedAt: number): CachedReportRow {
+  const { filterFit: _filterFit, ...data } = card;
   return {
     reportId: data.reportId,
     waterBodyId: data.waterBodyId,

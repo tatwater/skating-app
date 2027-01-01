@@ -44,13 +44,16 @@ import {
   sectionSummary,
   selectedChips,
   selectedValues,
+  setAsideWords,
   sheetAudienceTakenOff,
   sheetReducer,
   sightingAllowedFrom,
   sightingPinHints,
   updateReport,
   whereCardsFor,
+  whereLineWords,
   whereMarkText,
+  wholeLakeSaid,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -200,7 +203,6 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
-  const unanswered = cards.filter(toAnswer).length;
   const takenOff = sheetAudienceTakenOff(sheet);
   return (
     <SheetSection
@@ -248,6 +250,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
             options={SIGHTINGS}
             label={(v) => SIGHTING_LABELS[v]}
             trailing={(key) => <WhereMark text={whereMarkText(sheet, 'sightings', key, body)} />}
+            spoken={(v) => (v === 'open' && wholeLakeSaid(sheet) ? 'the whole lake' : undefined)}
             onSelect={(v) => {
               dispatch({ type: 'select', field: 'sightings', key: v, value: { type: v } });
               if (from === 'on_ice') {
@@ -273,11 +276,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
               <SubLabel>Where?</SubLabel>
               <SheetChip
                 compact
-                label={
-                  unanswered === 0
-                    ? 'All placed. Change one'
-                    : `${unanswered} of ${cards.length} to answer`
-                }
+                label={whereLineWords(cards)}
                 onPress={() => {
                   setActiveCard(cards.find(toAnswer)?.id ?? (cards[0] as WhereCard).id);
                   setAsking(true);
@@ -314,7 +313,7 @@ function PinHints({ sheet, body }: { sheet: ReportSheetState; body: SheetBody | 
     const said = selectedValues(settled, 'sightings').filter(
       (s) => from !== 'on_ice' || sightingAllowedFrom(from, s.where),
     );
-    return sightingPinHints(said, ground, canPin);
+    return sightingPinHints(said, ground, canPin, setAsideWords(settled));
   }, [settled, ground, canPin]);
   return hints.map((hint) => <SheetHint key={hint}>{hint}</SheetHint>);
 }
@@ -361,7 +360,6 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   const whereMark = (field: 'iceTypes' | 'surfaceTags') => (key: string) => (
     <WhereMark text={whereMarkText(sheet, field, key, body)} />
   );
-  const unanswered = cards.filter(toAnswer).length;
 
   return (
     <SheetSection
@@ -419,11 +417,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
           <SubLabel>Where?</SubLabel>
           <SheetChip
             compact
-            label={
-              unanswered === 0
-                ? 'All placed. Change one'
-                : `${unanswered} of ${cards.length} to answer`
-            }
+            label={whereLineWords(cards)}
             onPress={() => {
               setActiveCard(cards.find(toAnswer)?.id ?? (cards[0] as WhereCard).id);
               setAsking(true);

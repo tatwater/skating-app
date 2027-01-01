@@ -60,11 +60,34 @@ describe('FilterColumn', () => {
     expect(onChange).toHaveBeenCalledWith({});
   });
 
-  it('has no clear-all when nothing is on, and says filters are floors', () => {
+  it('has no clear-all when nothing is on, and says a report without the detail still shows', () => {
     renderColumn({});
     expect(screen.getByRole('heading', { name: 'Filters' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
-    expect(screen.getByText(/filters only set a floor/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^A report that leaves one of these out still shows\.$/),
+    ).toBeInTheDocument();
+  });
+
+  it('takes the thickness on Enter, with the box still theirs, and only once', () => {
+    const { onChange } = renderColumn({});
+    const box = screen.getByLabelText('Thickness at least');
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: '5' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ thicknessFloorCm: 5 * 2.54 });
+    expect(box).toHaveFocus();
+  });
+
+  it('leaves the list alone when the thickness is entered again as it was', () => {
+    const { onChange } = renderColumn({ thicknessFloorCm: 5 * 2.54 });
+    const box = screen.getByLabelText('Thickness at least');
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: '5.' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    act(() => box.blur());
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('sets quality and posted from their segments, and Any drops them', () => {
@@ -338,6 +361,10 @@ describe('FeedColumn', () => {
     expect(screen.getByText(/Showing the 2 most recently matched lakes/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(props.onLoadMore).toHaveBeenCalled();
+    // With no home to measure from, narrowing it would show nobody another lake.
+    expect(screen.getByText(/Narrow the drive time/)).toBeInTheDocument();
+    rerender(<FeedColumn {...props} homeUnset />);
+    expect(screen.queryByText(/Narrow the drive time/)).toBeNull();
     expect(screen.queryByText('That’s everything')).toBeNull();
     rerender(<FeedColumn {...props} canLoadMore={false} loadingMore />);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
