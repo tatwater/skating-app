@@ -29,9 +29,10 @@ import {
   type AccessAlertModel,
   derivedPutIns,
   detectPlatform,
+  LOT,
   lotAlerts,
   lotDirections,
-  lotLine,
+  lotRowLine,
   otherParking,
   PUT_INS_PAGE,
   type PutInCardModel,
@@ -188,8 +189,8 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
             {lots.map((lot) => (
               <ParkingRow
                 key={lot.id}
-                name={named.get(lot.id) ?? lot.name ?? 'Parking lot'}
-                line={lotLine(lot)}
+                name={named.get(lot.id) ?? lot.name ?? LOT}
+                line={lotRowLine(lot)}
                 alerts={lotAlerts(access, lot, Date.now(), new Set(mine ?? [])).map((alert) => (
                   <ConnectedAlert key={alert.id} alert={alert} moderator={moderator} />
                 ))}
@@ -236,7 +237,7 @@ function useNames(
       (access?.parking ?? []).map((p) => ({
         id: p.id,
         coord: p.coord,
-        name: p.name ?? 'Parking lot',
+        name: p.name ?? LOT,
       })),
     ],
     [access],

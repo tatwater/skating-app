@@ -30,7 +30,6 @@ import {
   THIN_ICE_QUESTIONS,
   type ThinIce,
   thicknessReadingLine,
-  thicknessTestedLine,
   thinAudienceReason,
   thinFigureIn,
   thinFigureNudge,
@@ -44,7 +43,7 @@ import {
   thinIcePoints,
 } from './thinIce';
 import { SUITABILITIES } from './types';
-import { inchesToCm } from './units';
+import { inchesToCm, type Units } from './units';
 
 const inches = (v: number, more: Partial<ThicknessReadingInput> = {}): ThicknessReadingInput => ({
   method: 'measured',
@@ -455,43 +454,6 @@ describe('the author’s answers, as readers see them', () => {
   });
 });
 
-describe('thicknessTestedLine', () => {
-  const at = (sector: 'N' | 'S' | 'near_shore') => ({ where: { sector } });
-  it('counts, and names up to two places', () => {
-    expect(thicknessTestedLine({ readings: [at('near_shore')] })).toBe('1 reading, near shore');
-    expect(thicknessTestedLine({ readings: [at('N'), at('N'), at('S')] })).toBe(
-      '3 readings, north end and south end',
-    );
-    expect(thicknessTestedLine({ readings: [at('N'), at('S'), at('near_shore')] })).toBe(
-      '3 readings, 3 places',
-    );
-  });
-  it('falls back to the scope, then to the count', () => {
-    expect(thicknessTestedLine({ readings: [{}], scope: 'at_spot' })).toBe('One record');
-    expect(thicknessTestedLine({ readings: [{ method: 'measured' }], scope: 'at_spot' })).toBe(
-      'Measured once',
-    );
-    expect(thicknessTestedLine({ readings: [{}, {}], scope: 'at_spot' })).toBe(
-      '2 readings, all in one place',
-    );
-    expect(thicknessTestedLine({ readings: [{}, {}], scope: 'everywhere_tested' })).toBe(
-      '2 readings, everywhere they tested',
-    );
-    expect(thicknessTestedLine({ readings: [{}, at('N')], scope: 'everywhere_tested' })).toBe(
-      '2 readings',
-    );
-    expect(thicknessTestedLine({ readings: [{}] })).toBe('1 reading');
-    // They didn't test the one somebody told them of.
-    expect(
-      thicknessTestedLine({
-        readings: [{ method: 'measured' }, { method: 'told' }],
-        scope: 'everywhere_tested',
-      }),
-    ).toBe('2 readings');
-    expect(thicknessTestedLine(undefined)).toBeNull();
-  });
-});
-
 describe('the nudges', () => {
   it.each([
     ['Should be good to go tomorrow!', 'good to go tomorrow'],
@@ -598,13 +560,13 @@ describe('thicknessReadingLine', () => {
     ).toMatch(/^Didn’t hold, .*Mill Bay$/);
   });
 
-  it('says a tapped point was one record, not a part of the lake', () => {
+  it('says nothing of a tapped point with no name, nor how few there were: the line under them does', () => {
     expect(
       thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
-    ).toBe('Didn’t hold, one record');
+    ).toBe('Didn’t hold');
     expect(
       thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(5), where: { point } }),
-    ).toBe('5″ (measured once)');
+    ).toBe('5″ (measured)');
     // In a bay this page has no name for, a point is still a point.
     expect(
       thicknessReadingLine({
@@ -612,7 +574,7 @@ describe('thicknessReadingLine', () => {
         supportable: true,
         where: { subAreaId: 'x', point },
       }),
-    ).toBe('Held, one record');
+    ).toBe('Held');
     // A point with a name is said by it.
     expect(
       thicknessReadingLine({
@@ -736,9 +698,61 @@ describe('for somebody who reads in centimeters', () => {
       maxCm: 1.27,
       asTyped: { unit: 'in', low: '0', high: '½' },
     } as const;
-    expect(thinFound(of(half) as ThinIce)).toBe('under ½″');
+    expect(thinFound(of(half) as ThinIce)).toBe('up to ½″');
     expect(thinFound(top(0.4))).toBe('under 0.25″');
     expect(thinFound(of({ method: 'estimated', minCm: 0.2 }) as ThinIce)).toBe('at least 0″');
+  });
+
+  it('says “up to” of a top typed as “at most”, and “under” of one given as under (D715)', () => {
+    const found = (reading: ThicknessReadingInput, units?: 'us' | 'metric') =>
+      thinFound(of(reading) as ThinIce, units);
+    const atMost = (high: string, n: number, unit: 'in' | 'cm' = 'in'): ThicknessReadingInput => ({
+      method: 'measured',
+      minCm: 0,
+      maxCm: unit === 'in' ? inchesToCm(n) : n,
+      asTyped: { unit, low: '0', high },
+    });
+    expect(found(atMost('1/2', 0.5))).toBe('up to 1/2″');
+    expect(found(atMost('1/2', 0.5), 'metric')).toBe('up to 1 cm');
+    expect(found(atMost('2', 2))).toBe('up to 2″');
+    expect(found(atMost('2', 2), 'metric')).toBe('up to 5 cm');
+    expect(found(atMost('3', 3, 'cm'), 'metric')).toBe('up to 3 cm');
+    expect(found({ ...atMost('1', 1), method: 'told' })).toBe('up to 1″ (told by someone else)');
+    // The quick row's, and one picked out of *under an inch* in somebody's words: nothing was typed.
+    expect(found(thicknessBandReading('under_2'))).toBe('under 2″');
+    expect(found({ method: 'measured', minCm: 0, maxCm: inchesToCm(1) })).toBe('under 1″');
+    // Less than the smallest step keeps the word it comes with, however it was given.
+    expect(found(atMost('0.1', 0.1), 'metric')).toBe('under 1 cm');
+
+    const half = of(atMost('1/2', 0.5)) as ThinIce;
+    expect(thinIceMark(half)).toBe('Thin ice: up to 1/2″');
+    expect(thinIceLead(half)).toBe('Thin ice reported: up to 1/2″.');
+    // What an older app shows, and that the warning is the same one.
+    expect(half).toMatchObject({ found: 'up to 1/2″', underTwo: true, throughout: true });
+  });
+
+  it('property: a top’s word never changes whether there’s a warning, or its figure', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 60 }),
+        fc.constantFrom('us', 'metric'),
+        (tenths, units) => {
+          const maxCm = inchesToCm(tenths / 10);
+          const plain = of({ method: 'measured', minCm: 0, maxCm }) as ThinIce;
+          const typed = of({
+            method: 'measured',
+            minCm: 0,
+            maxCm,
+            asTyped: { unit: 'in', low: '0', high: `${tenths / 10}` },
+          }) as ThinIce;
+          expect([typed.underTwo, typed.throughout]).toEqual([plain.underTwo, plain.throughout]);
+          const bare = (said: string) => said.replace(/^(?:up to|under) /, '');
+          expect(bare(thinFound(typed, units as Units))).toBe(
+            bare(thinFound(plain, units as Units)),
+          );
+        },
+      ),
+    );
   });
 
   it('falls back to the words a cached list was saved with', () => {

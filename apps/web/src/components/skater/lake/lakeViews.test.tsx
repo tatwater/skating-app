@@ -7,6 +7,7 @@ import { convexReact } from '../testMocks';
 vi.mock('convex/react', () => convexReact);
 
 import { BOARD_NOW, CARD_PAT, CARD_SARAH } from '../panels/panelFixtures';
+import { focusReturnTarget } from '../panels/panelNavigation';
 import { IceHistoryView, iceHistoryLines, LinksView } from './AboutTab';
 import { ActionPane } from './ActionPane';
 import { AlertStripView } from './AlertStrip';
@@ -62,6 +63,22 @@ describe('Known hazards', () => {
     fireEvent.click(rows[0] as HTMLElement);
     expect(onOpen).toHaveBeenCalledWith('old1', expect.anything());
     expect(screen.getByRole('button', { name: 'Hide older markers' })).toBeInTheDocument();
+  });
+
+  it('is where the focus comes back to, on the row that opened the hazard', () => {
+    render(
+      <aside data-slot="lake-sidebar">
+        <HazardListView
+          hazards={[hazard('a', 'fresh'), hazard('b', 'fresh')]}
+          features={[]}
+          now={now}
+          hrefFor={(id) => `/hazard/${id}`}
+          onOpen={() => {}}
+        />
+      </aside>,
+    );
+    const back = focusReturnTarget({ opener: null, key: 'hazard:b' });
+    expect(back).toHaveAttribute('href', '/hazard/b');
   });
 
   it('names one older marker in the singular, beside the current ones', () => {

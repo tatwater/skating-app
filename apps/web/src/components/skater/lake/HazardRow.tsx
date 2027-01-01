@@ -5,6 +5,7 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { cn } from '@/lib/utils';
 
+import { panelTriggerProps } from '../panels/panelNavigation';
 import type { HazardRowModel } from './lakeModel';
 
 /**
@@ -28,6 +29,7 @@ export function HazardRow({
       onClick={onOpen}
       data-slot="hazard-row"
       data-attr="lake-hazard"
+      {...panelTriggerProps('hazard', row.id)}
       data-older={row.older ? '' : undefined}
       className={cn(
         'flex min-w-0 items-start gap-(--space-3) rounded-control p-(--space-3) no-underline outline-none',

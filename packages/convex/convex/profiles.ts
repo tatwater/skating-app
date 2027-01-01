@@ -24,6 +24,7 @@ import {
   normalizeUsername,
   type PostCardData,
   PROFILE_VISIBILITIES,
+  postsThatFit,
   sanitizeFeedFilters,
   storableAvatarUrl,
   TRAVEL_BASE_MAX_MS,
@@ -849,8 +850,9 @@ export const getPublicProfile = query({
     const feedViewer = await loadFeedViewer(ctx, undefined);
     const posts: PostCardData[] = [];
     let hydrated = 0;
-    for (const post of authored) {
-      if (post.moderationStatus !== 'visible') continue;
+    const readable = authored.filter((post) => post.moderationStatus === 'visible');
+    // And no more than one read can carry, where they're posts of many reports or photos (D705).
+    for (const post of readable.slice(0, postsThatFit(readable))) {
       // The budget is cut at a Post boundary — a card is a whole Post, never part of one — and
       // counted by the row's members before visibility, which is the read it costs.
       if (hydrated > 0 && hydrated + post.reportIds.length > PROFILE_HISTORY_LIMIT) break;
