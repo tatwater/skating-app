@@ -16800,3 +16800,50 @@ a possible grudge. The button was there all the same, and a press did nothing an
   should see is an open question.
 
 **Related:** D32, D50.
+
+---
+
+## D685 — Hiding or removing something where it stands says so, with an Undo (B03; extends D226, D268)
+
+**Decided (2027-01-01, the builder's call):** a moderator who hid a report from its own page saw the page turn into
+"This report may have been removed, or it isn't visible to you", with nothing to say it worked and no way back from there.
+
+- **The box says what goes and what stays** before either button: who stops seeing it, what its link says, that hazards stay
+  on the map, and how many reports go with a whole post.
+- **Once it lands, the console's own receipt says so, with its Undo**, over the skating app's pages as over the console's.
+- **The report's page then says who took it down**, "You hid this report" for your own, with the way to its author's page,
+  where it can be restored after the receipt has gone.
+- **Only staff who can read hidden content are told.** Everybody else reads the words they always did, and so does a
+  moderator whose own report it is: what a writer is told of a takedown is an open question, and the box doesn't say
+  either way.
+
+**Related:** D32, D37, D226, D268.
+
+---
+
+## D686 — Where a flag isn't yours to decide, it says why (B03; extends D217)
+
+**Decided (2027-01-01, the builder's call):** a button the server would refuse isn't drawn (D217), so somebody who had sent
+the flag themselves found a hidden report with no Restore and no reason.
+
+- **The server's sentence stands where the buttons would be**, when a whole group of them is missing. A group that still
+  offers something says nothing more.
+- **Content its author took back says nothing here**, since its own note already does.
+
+**Related:** D217, D269, D289.
+
+---
+
+## D687 — A complaint about a report shows its title, its hazards and a way to open it (B03; extends D289)
+
+**Decided (2027-01-01, the builder's call):** staff decided on a report from its notes alone.
+
+- **The title it was posted under, and every hazard it marked**, as the report's own page lists them: what each is, where,
+  the words on it, and that one is off the map now. A hidden report's are shown too, since hazards stay up when it goes.
+- **"Open in the app" opens it in a new tab, while skaters can see it.** One that is down has nothing on its page, so there
+  is no link. "Open in Reports" still says it's coming.
+- **A list that couldn't be read says so**, and one still loading says nothing: never "no hazards" before it's known (D3).
+- **Hidden content says only what always holds:** that skaters don't see it, and that its words were kept back when they
+  were.
+
+**Related:** D3, D205, D225, D289.
