@@ -16940,6 +16940,8 @@ thin ice from the lake's page and then wrote their report left readers of the re
   more hazards* beside the ones it names, an email the first of those, and a report *Known hazards on* its lake with no count.
   Where a report's page can't read what's around it at all, as from a server older than the app, it shows the rest in full and
   says *There may be more known hazards on* its lake.
+  One author's hazards may take a quarter of a page's read and no more, so nobody's drawings can leave the thin ice others
+  marked unsaid on their cards.
 
 Cards, a bounty's candidates, digest emails and the open report take this from one read (`lib/reportMarks.ts`). The email to
 the skating groups still gives its thin ice warning for a reading alone.

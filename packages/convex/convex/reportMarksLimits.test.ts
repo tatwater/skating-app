@@ -91,6 +91,31 @@ describe('the heaviest hazards there can be', () => {
     expect(cards.at(-1)).not.toHaveProperty('hazardTypes');
   });
 
+  test('one person’s take no room on a page from the thin ice others marked', async () => {
+    const { t, lake, author, reader } = await world();
+    const other = await seedPerson(t, 'Sam');
+    await other.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...pinArgs({ seenAt: OFF_ICE }),
+    } as never);
+    const theirs = await post(other, lake, PLAIN);
+    // Newer, so read first.
+    vi.setSystemTime(NOW + 60_000);
+    for (let i = 0; i < 19; i++) await post(author, lake, PLAIN);
+    await wide(t, author, lake, AUTHOR_PINS_READ);
+    const { page } = await reader.as.query(api.posts.listFeed, {
+      paginationOpts: { numItems: 20, cursor: null },
+    } as never);
+    const cards = page.flatMap((p: { reports: object[] }) => p.reports) as {
+      reportId: string;
+      hazardsUnread?: true;
+    }[];
+    expect(cards).toHaveLength(20);
+    expect(cards.at(-1)).toMatchObject({ reportId: theirs, thinIceMarked: true });
+    expect(cards.at(-1)).not.toHaveProperty('hazardsUnread');
+    expect(cards[0]).toMatchObject({ hazardsUnread: true });
+  });
+
   test('an open report still opens, and counts what it could of its lake’s', async () => {
     const { t, lake, author, reader } = await world();
     const reportId = await post(author, lake, PLAIN);

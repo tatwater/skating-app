@@ -108,7 +108,7 @@ import {
   filedPins,
   isSpent,
   type MarksBudget,
-  marksCache,
+  oneReportCache,
   pinsWithin,
   reportMarks,
   thinIceMarkedIn,
@@ -1358,7 +1358,7 @@ export const listForReport = query({
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return [];
-    const { pins } = await filedPins(ctx, report, marksCache(AROUND_BYTES).budget);
+    const { pins } = await filedPins(ctx, report, oneReportCache(AROUND_BYTES).budget);
     return reportHazards(ctx, pins, (await getCurrentProfile(ctx))?._id, report._id);
   },
 });
@@ -1498,7 +1498,7 @@ export const aroundReport = query({
     const now = Date.now();
     const viewerId = (await getCurrentProfile(ctx))?._id;
     const lake = await resolveSurvivor(ctx, report.waterBodyId);
-    const cache = marksCache(AROUND_BYTES);
+    const cache = oneReportCache(AROUND_BYTES);
     cache.lakes.set(report.waterBodyId, lake);
     const marks = await reportMarks(ctx, report, cache);
     const also = await reportHazards(

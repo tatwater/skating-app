@@ -41,15 +41,26 @@ const DAY_MS = 24 * 3_600_000;
  */
 export const MARKS_BYTES = 2 * DOC_MAX;
 const MARKS_ROWS = 8_000;
+/**
+ * One author's share of that, on a page of many people's reports. Without it, somebody who draws a few
+ * enormous hazards spends the page's room, and the thin ice others marked goes unsaid on their cards.
+ */
+const AUTHOR_SHARE = 1 / 4;
 
 export interface MarksBudget {
   bytes: number;
   rows: number;
+  /** What this is a share of, and is charged with it. */
+  within?: MarksBudget;
 }
-export const isSpent = ({ bytes, rows }: MarksBudget): boolean => bytes <= 0 || rows <= 0;
+export const isSpent = ({ bytes, rows, within }: MarksBudget): boolean =>
+  bytes <= 0 || rows <= 0 || (within !== undefined && isSpent(within));
 export function charge(budget: MarksBudget, row: Doc<'hazards'> | null): void {
-  budget.rows--;
-  if (row !== null) budget.bytes -= getDocumentSize(row);
+  const weight = row === null ? 0 : getDocumentSize(row);
+  for (let b: MarksBudget | undefined = budget; b !== undefined; b = b.within) {
+    b.rows--;
+    b.bytes -= weight;
+  }
 }
 
 /** One row at a time, so a read stops by what it weighs. `more`: there are rows it didn't get to. */
@@ -75,12 +86,31 @@ export interface MarksCache {
   lakes: Map<Id<'waterBodies'>, Doc<'waterBodies'> | null>;
   clocks: Map<Id<'waterBodies'>, string>;
   budget: MarksBudget;
+  /** What each author may take of it: all of it, where the query is about one report. */
+  perAuthor: { bytes: number; rows: number };
+  authors: Map<Id<'profiles'>, MarksBudget>;
 }
-export const marksCache = (bytes = MARKS_BYTES): MarksCache => ({
+const cacheOf = (bytes: number, authorShare: number): MarksCache => ({
   lakes: new Map(),
   clocks: new Map(),
   budget: { bytes, rows: MARKS_ROWS },
+  perAuthor: { bytes: bytes * authorShare, rows: MARKS_ROWS * authorShare },
+  authors: new Map(),
 });
+/** For a page of reports. */
+export const marksCache = (): MarksCache => cacheOf(MARKS_BYTES, AUTHOR_SHARE);
+/** For one report's own page. */
+export const oneReportCache = (bytes: number): MarksCache => cacheOf(bytes, 1);
+
+/** What's left for this author's pins. */
+function authorBudget(cache: MarksCache, authorId: Id<'profiles'>): MarksBudget {
+  let budget = cache.authors.get(authorId);
+  if (budget === undefined) {
+    budget = { ...cache.perAuthor, within: cache.budget };
+    cache.authors.set(authorId, budget);
+  }
+  return budget;
+}
 
 /** A pin its author put up, and the one the map draws for it now: itself, or the one it was folded into. */
 interface Mark {
@@ -161,6 +191,7 @@ async function alsoMarked(
   report: Doc<'reports'>,
   filed: readonly Mark[],
   cache: MarksCache,
+  budget: MarksBudget,
 ): Promise<{ marks: Mark[]; cut: boolean }> {
   let lake = cache.lakes.get(report.waterBodyId);
   if (lake === undefined) {
@@ -178,9 +209,9 @@ async function alsoMarked(
         .gte('_creationTime', from - DAY_SLACK_MS),
     ),
     AUTHOR_PINS_READ,
-    cache.budget,
+    budget,
   );
-  const up = await marksOf(ctx, theirs.pins, cache.budget);
+  const up = await marksOf(ctx, theirs.pins, budget);
   // They come in the order they were put up. Read to a day past the skate, and what's left was nearly all
   // seen later: somebody who marks forty more that winter doesn't make this report's short.
   const upTo = theirs.pins.at(-1)?._creationTime ?? 0;
@@ -217,9 +248,10 @@ export async function reportMarks(
   report: Doc<'reports'>,
   cache: MarksCache,
 ): Promise<ReportMarks> {
-  const pins = await filedPins(ctx, report, cache.budget);
-  const filed = await marksOf(ctx, pins.pins, cache.budget);
-  const also = await alsoMarked(ctx, report, filed.marks, cache);
+  const budget = authorBudget(cache, report.authorId);
+  const pins = await filedPins(ctx, report, budget);
+  const filed = await marksOf(ctx, pins.pins, budget);
+  const also = await alsoMarked(ctx, report, filed.marks, cache, budget);
   return { filed: filed.marks, also: also.marks, cut: pins.cut || filed.cut || also.cut };
 }
 
