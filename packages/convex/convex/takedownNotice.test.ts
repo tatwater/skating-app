@@ -423,3 +423,65 @@ describe('the writer’s own page for it', () => {
     expect(thread.map((n) => n.comment?.body)).toEqual(['Still up']);
   });
 });
+
+describe('a flag somebody took back', () => {
+  async function flagged() {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const author = await seedUser(t, 'author');
+    const [kept, back] = [await seedUser(t, 'kept'), await seedUser(t, 'back')];
+    const reportId = await seedReport(t, author.id);
+    const on = { targetType: 'report' as const, targetId: reportId };
+    await kept.as.mutation(api.contentFlags.flag, { ...on, reason: 'spam' });
+    const flagId = await back.as.mutation(api.contentFlags.flag, { ...on, reason: 'spam' });
+    const hide = () =>
+      mod.as.mutation(api.moderation.setModerationStatus, {
+        ...on,
+        status: 'hidden',
+        reason: 'Spam',
+      });
+    const heard = async () => {
+      const rows = await flushAllDue(t);
+      return rows.filter((n) => n.type === 'content_flag_resolved').map((n) => n.userId);
+    };
+    return { t, mod, kept, back, flagId, reportId, hide, heard };
+  }
+
+  test('leaves the moderator’s open list and its count, and the last one takes the row with it', async () => {
+    const { mod, kept, back, flagId, reportId } = await flagged();
+    const seen = async () => {
+      const page = await mod.as.query(api.inbox.listPage, { lane: 'all' });
+      const lanes = await mod.as.query(api.inbox.lanes, { dayStart: Date.now() - 3_600_000 });
+      const flags = (await mod.as.query(api.moderation.listFlags, {})).standard.length;
+      return { rows: page.rows.length, open: lanes.allOpen, flags };
+    };
+    expect(await seen()).toEqual({ rows: 1, open: 1, flags: 2 });
+    await back.as.mutation(api.contentFlags.retract, { flagId });
+    expect(await seen()).toEqual({ rows: 1, open: 1, flags: 1 });
+    const [left] = await kept.as.query(api.contentFlags.mine, {
+      targetType: 'report',
+      targetId: reportId,
+    });
+    await kept.as.mutation(api.contentFlags.retract, {
+      flagId: left?.flagId as Id<'contentFlags'>,
+    });
+    expect(await seen()).toEqual({ rows: 0, open: 0, flags: 0 });
+  });
+
+  test('before the hide: it isn’t closed, and its sender hears nothing', async () => {
+    const { back, kept, flagId, hide, heard } = await flagged();
+    await back.as.mutation(api.contentFlags.retract, { flagId });
+    expect(await hide()).toMatchObject({ flagsClosed: 1 });
+    expect(await heard()).toEqual([kept.id]);
+  });
+
+  test('between a hide undone and one that stands: its sender hears nothing of either', async () => {
+    const { t, mod, back, kept, flagId, hide, heard } = await flagged();
+    const { actionId } = await hide();
+    await mod.as.mutation(api.undo.run, { actionId: actionId as Id<'moderationActions'> });
+    await back.as.mutation(api.contentFlags.retract, { flagId });
+    expect(await hide()).toMatchObject({ flagsClosed: 1 });
+    expect(await heard()).toEqual([kept.id]);
+    expect((await t.run((ctx) => ctx.db.get(flagId)))?.status).toBe('retracted');
+  });
+});

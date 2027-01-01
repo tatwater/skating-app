@@ -4,6 +4,8 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { FIVE } from '../../kit/photoFixtures';
 import { must, phoneScreen } from '../../kit/storyKit';
 import { CardPhotos } from './CardPhotos';
+import type { FlagPhoto } from './FlagDialog';
+import { FlagDialogView } from './FlagDialogView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { REPORT_PAT } from './panelFixtures';
 import { ReportPanelView } from './ReportPanelView';
@@ -32,13 +34,17 @@ const PHOTOS = FIVE.map((photo) => ({
 
 const closeCard = fn();
 
+const flag: FlagPhoto = () => (
+  <FlagDialogView target="photo" label="Flag this photo" inViewer onSubmit={async () => {}} />
+);
+
 function Card() {
   return (
     <StoryRouter back>
       <div className="relative h-dvh w-full overflow-hidden bg-raise">
         <PanelColumn>
           <InsetCard backTo="Mascoma Lake" onClose={closeCard} returnKey="story" label="Report">
-            <ReportPanelView data={{ ...REPORT_PAT, photos: PHOTOS }} />
+            <ReportPanelView data={{ ...REPORT_PAT, photos: PHOTOS }} flagPhoto={flag} />
           </InsetCard>
         </PanelColumn>
       </div>
@@ -118,3 +124,64 @@ export const Desk: Story = backs();
 export const Phone390: Story = backs([390, 844]);
 export const Phone320: Story = backs([320, 568]);
 export const PhoneOnItsSide: Story = backs([740, 360]);
+
+/**
+ * One photo flagged from the viewer. The question is over the photo, its own keys stay its own (an arrow
+ * among the reasons is not the next photo), and Esc or Back puts away the question and not the photo.
+ */
+const flags = (size?: readonly [number, number]): Story => ({
+  args: {} as never,
+  ...(size ? { tags: ['!dev'] } : {}),
+  render: () => <Card />,
+  play: async () => {
+    if (size) await phoneScreen(...size);
+    closeCard.mockClear();
+    if (size) await fullSheet();
+    await userEvent.click(
+      await waitFor(() =>
+        within(document.body).getByRole('button', { name: /^Open photo 3 of 5/ }),
+      ),
+    );
+    await waitFor(() => expect(viewer()).toContainElement(document.activeElement as HTMLElement));
+    const photo = within(must(viewer()));
+    // Opened by the keyboard too, the × has the focus, never the flag.
+    const close = photo.getByRole('button', { name: 'Close photo' }).getBoundingClientRect();
+    const press = photo.getByRole('button', { name: 'Flag this photo' });
+    const at = press.getBoundingClientRect();
+    await expect(at.width).toBeGreaterThanOrEqual(44);
+    await expect(at.right <= close.left || at.top >= close.bottom).toBe(true);
+    const stage = must(document.querySelector('[data-slot="photo-viewer-stage"]'));
+    const box = stage.getBoundingClientRect();
+    await expect(at.bottom <= box.top || at.left >= box.right).toBe(true);
+
+    for (const leave of ['esc', 'back'] as const) {
+      await userEvent.click(press);
+      const dialog = await within(document.body).findByRole('dialog', { name: 'Flag this photo' });
+      const d = within(dialog);
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+      const reason = d.getByRole('radio', { name: 'Not their photo' });
+      // What's on top where the reason is drawn is the reason, not the photo.
+      await waitFor(() => {
+        const r = reason.getBoundingClientRect();
+        expect(
+          dialog.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+        ).toBe(true);
+      });
+      await userEvent.click(reason);
+      await userEvent.keyboard('{ArrowDown}{ArrowRight}');
+      await expect(d.getByRole('radio', { name: 'Harassment' })).toBeChecked();
+      if (leave === 'esc') await userEvent.keyboard('{Escape}');
+      else pressBack();
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+      await expect(viewer()).toHaveAccessibleName('Photo 3 of 5');
+      await expect(press).toHaveFocus();
+    }
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(viewer()).toBeNull());
+    await expect(closeCard).not.toHaveBeenCalled();
+  },
+});
+
+export const FlagDesk: Story = flags();
+export const FlagPhone: Story = flags([390, 844]);
+export const FlagPhoneOnItsSide: Story = flags([740, 360]);

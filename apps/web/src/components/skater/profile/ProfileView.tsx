@@ -7,7 +7,7 @@ import {
   type PostCardData,
 } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -33,8 +33,10 @@ export interface ProfileHeadModel {
 
 export type ProfileModel =
   | { kind: 'loading' }
-  /** Doesn't exist, or a block stands between you (6.9). */
+  /** Doesn't exist, or can't be seen (6.9). Somebody blocked reads this too, and is never told why. */
   | { kind: 'unavailable' }
+  /** You blocked them: said to you alone, with the way to undo it. */
+  | { kind: 'blocked'; name: string; unblocking: boolean; onUnblock: () => void }
   /** Your own, while the account is being deleted (6.7). */
   | { kind: 'leaving'; deletesOn: string }
   /** Someone else's private profile: the header and nothing else (6.6). */
@@ -78,6 +80,7 @@ export function ProfileView({
 }) {
   if (model.kind === 'loading') return <ProfileSkeleton />;
   if (model.kind === 'unavailable') return <Unavailable onNavigate={onNavigate} />;
+  if (model.kind === 'blocked') return <YouBlocked {...model} onNavigate={onNavigate} />;
 
   if (model.kind === 'leaving') {
     return (
@@ -300,24 +303,90 @@ function Stats({
   );
 }
 
-function Unavailable({ onNavigate }: { onNavigate: (href: string) => void }) {
+/** A page there's nothing to show of: what it is, why, and where to go. */
+function NothingHere({
+  title,
+  titleRef,
+  children,
+  actions,
+}: {
+  title: ReactNode;
+  titleRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+  actions: ReactNode;
+}) {
   return (
     <div className="mx-auto flex w-full max-w-[40rem] flex-col px-(--space-4) pt-(--space-20)">
       <div className="flex flex-col gap-(--space-3_5) border border-line border-solid px-(--space-7) pt-(--space-6) pb-(--space-7)">
         <span className="font-medium text-fg3 text-kick uppercase leading-none tracking-kick">
           Profile
         </span>
-        <h1 className="m-0 font-semibold text-fg text-h">Profile not available</h1>
-        <p className="m-0 text-body text-fg1 leading-body">
-          This profile doesn’t exist or isn’t visible to you.
-        </p>
-        <div className="flex gap-(--space-2)">
-          <Button variant="primary" className={INK_PRIMARY} onClick={() => onNavigate('/latest')}>
-            Back to Latest
-          </Button>
-        </div>
+        <h1
+          ref={titleRef}
+          tabIndex={titleRef ? -1 : undefined}
+          className="m-0 font-semibold text-fg text-h outline-none wrap-anywhere"
+        >
+          {title}
+        </h1>
+        <p className="m-0 text-body text-fg1 leading-body">{children}</p>
+        <div className="flex flex-wrap gap-(--space-2)">{actions}</div>
       </div>
     </div>
+  );
+}
+
+function Unavailable({ onNavigate }: { onNavigate: (href: string) => void }) {
+  return (
+    <NothingHere
+      title="Profile not available"
+      actions={
+        <Button variant="primary" className={INK_PRIMARY} onClick={() => onNavigate('/latest')}>
+          Back to Latest
+        </Button>
+      }
+    >
+      This profile doesn’t exist or isn’t visible to you.
+    </NothingHere>
+  );
+}
+
+/** Where a page was until you blocked the person, and where it is again once you undo that. */
+function YouBlocked({
+  name,
+  unblocking,
+  onUnblock,
+  onNavigate,
+}: {
+  name: string;
+  unblocking: boolean;
+  onUnblock: () => void;
+  onNavigate: (href: string) => void;
+}) {
+  const title = useRef<HTMLHeadingElement>(null);
+  // The page they were blocked from is gone, and the button that did it: start at the top of this one.
+  useEffect(() => {
+    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <NothingHere
+      titleRef={title}
+      title={
+        <>
+          You blocked <span className="ph-no-capture">{name}</span>
+        </>
+      }
+      actions={
+        <>
+          <Button loading={unblocking} onClick={onUnblock} data-attr="profile-unblock">
+            Unblock
+          </Button>
+          <Button onClick={() => onNavigate('/latest')}>Back to Latest</Button>
+        </>
+      }
+    >
+      You don’t see each other’s profiles or comments. Their ice reports are still on the map and in
+      Latest.
+    </NothingHere>
   );
 }
 

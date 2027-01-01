@@ -13,6 +13,7 @@ import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { type CardPhoto, CardPhotos, type OpenCardPhoto } from './CardPhotos';
+import type { FlagPhoto } from './FlagDialog';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
 import type { ReportHazardLine } from './reportHazards';
@@ -91,6 +92,7 @@ export const ACCESS_KEPT_BACK =
 export function ReportPanelView({
   data,
   weather,
+  flagPhoto,
   share,
   comments,
   onSaveRescue,
@@ -99,6 +101,8 @@ export function ReportPanelView({
   data: ReportPanelData;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
   weather?: ReactNode;
+  /** Flags one of its photos; absent on their own report, and signed out. */
+  flagPhoto?: FlagPhoto | undefined;
   /** The author's "Share to a skating group" block, above the comments. */
   share?: ReactNode;
   comments?: ReactNode;
@@ -302,6 +306,7 @@ export function ReportPanelView({
           photos={data.photos}
           by={data.author?.displayName}
           opener={photoOpener}
+          flag={flagPhoto}
           data-attr="report-photo"
         />
         {data.trackClipped && (

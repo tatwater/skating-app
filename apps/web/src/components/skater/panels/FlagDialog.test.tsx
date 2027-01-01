@@ -16,17 +16,51 @@ vi.mock('@/components/kit/toast', async (load) => ({
 
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { FlagDialog } from './FlagDialog';
-import { FLAG_REASONS, FlagDialogView } from './FlagDialogView';
+import { FlagDialogView } from './FlagDialogView';
+import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
 
 beforeEach(() => {
   resetFakes();
   forgetAccountScoped();
+  fakes.queries.set('contentFlags:mine', []);
 });
 
 describe('FlagDialog', () => {
-  it('leads with the safety reason', () => {
-    expect(FLAG_REASONS[0]?.value).toBe('unsafe_false_report');
+  it.each<[FlagTarget, FlagReason, RegExp]>([
+    ['report', 'unsafe_false_report', /A dangerously false ice report is treated as/],
+    ['comment', 'unsafe_false_report', /A dangerously false ice report is treated as/],
+    ['hazard', 'unsafe_false_report', /A dangerously false ice report is treated as/],
+    ['user', 'unsafe_false_report', /Dangerously false ice reports are treated as/],
+    // A picture says nothing about the ice by itself: that's its report's to be flagged for.
+    ['photo', 'not_their_photo', /A moderator reads every flag\.$/],
+  ])('leads with what matters for a %s: %s', async (target, first, said) => {
+    const reasons = flagReasons(target).map((r) => r.value);
+    expect(reasons[0]).toBe(first);
+    expect(reasons.includes('unsafe_false_report')).toBe(target !== 'photo');
+    expect(reasons.includes('not_their_photo')).toBe(target === 'photo');
+    render(<FlagDialog target={target} targetId="x1" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(said);
   });
+
+  it.each(['report', 'photo', 'comment', 'user', 'hazard'] as const)(
+    'flags a %s though what was sent before can’t be read, and says nothing of it',
+    async (target) => {
+      fakes.queries.set('contentFlags:mine', new Error('[CONVEX Q(contentFlags:mine)] no such'));
+      render(<FlagDialog target={target} targetId="x1" />);
+      await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+      // At once, with no wait for an answer that isn't coming.
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.queryByText(/already|Nothing you’ve sent|See what you sent/)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(fakes.mutations.get('contentFlags:flag')).toHaveBeenCalledWith({
+        targetType: target,
+        targetId: 'x1',
+        reason: 'spam',
+      });
+      expect(await screen.findByText('Thanks. A moderator will review it.')).toBeInTheDocument();
+    },
+  );
 
   it('asks for a reason, sends it with the note, then thanks', async () => {
     render(<FlagDialog target="report" targetId="r1" />);
@@ -205,6 +239,235 @@ describe('FlagDialog', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Close' }));
       await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
       expect(await screen.findByRole('textbox')).toHaveValue('They keep at it');
+    });
+  });
+
+  describe('on something they’ve flagged already', () => {
+    const SPAM = {
+      flagId: 'f1',
+      reason: 'spam',
+      note: 'Same post three times.',
+      sentAt: Date.now() - 2 * 60 * 60_000,
+      canTakeBack: true,
+      emailedStaff: false,
+    };
+    const UNSAFE = {
+      flagId: 'f2',
+      reason: 'unsafe_false_report',
+      sentAt: Date.now(),
+      canTakeBack: true,
+      emailedStaff: true,
+    };
+    const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }));
+    /** The server's list, and its answer to taking one back: the row goes, as a live read has it. */
+    const serve = (...flags: Array<Record<string, unknown>>) => {
+      let now = flags;
+      fakes.queries.set('contentFlags:mine', () => now);
+      fakes.mutations.set(
+        'contentFlags:retract',
+        vi.fn(async ({ flagId }: { flagId: string }) => {
+          now = now.filter((f) => f.flagId !== flagId);
+        }),
+      );
+      return {
+        set: (...next: typeof flags) => {
+          now = next;
+        },
+      };
+    };
+
+    it('asks only once it’s open, and says what they sent and when', async () => {
+      serve(SPAM, UNSAFE);
+      render(<FlagDialog target="report" targetId="r1" />);
+      expect(fakes.calls.filter((c) => c.name === 'contentFlags:mine')).toEqual([]);
+      await press('Flag');
+      const rows = await screen.findAllByRole('listitem');
+      expect(rows[0]).toHaveTextContent(/Spam.*Sent 2 hours ago.*Same post three times\./);
+      expect(rows[1]).toHaveTextContent(/Dangerously false ice report.*Sent just now/);
+      expect(screen.queryByRole('radio')).toBeNull();
+      expect(fakes.calls).toContainEqual({
+        name: 'contentFlags:mine',
+        args: { targetType: 'report', targetId: 'r1' },
+      });
+    });
+
+    it('has the form with no signal too, and what was sent over it once that comes', async () => {
+      fakes.queries.set('contentFlags:mine', undefined);
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.queryByRole('radio')).toBeNull();
+      await screen.findByRole('radio', { name: 'Spam' }, { timeout: 3_000 });
+      expect(screen.queryByText(/flagged this already/)).toBeNull();
+      serve(SPAM);
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      await press('See what you sent');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+    });
+
+    it('has the form if the list fails while it’s being read, and the list again once it comes', async () => {
+      serve(SPAM);
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+      fakes.queries.set('contentFlags:mine', new Error('down'));
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
+      expect(screen.queryByText(/already/)).toBeNull();
+      serve(SPAM);
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      await press('See what you sent');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+    });
+
+    it('takes each back by itself, and says an email to staff can’t be', async () => {
+      serve(SPAM, UNSAFE);
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Take it back: Spam');
+      expect(fakes.mutations.get('contentFlags:retract')).toHaveBeenCalledWith({ flagId: 'f1' });
+      const said = await screen.findByText(/^Taken back: Spam\./);
+      expect(said).toHaveTextContent('It’s off the moderators’ list.');
+      expect(said).toHaveRole('status');
+      expect(screen.getByRole('dialog')).toHaveFocus();
+      expect(screen.getAllByRole('listitem')).toHaveLength(1);
+
+      await press(/^Take it back: Dangerously/);
+      expect(await screen.findByText(/^Taken back: Dangerously/)).toHaveTextContent(
+        'Our staff got an email about it when you sent it, and that can’t be undone',
+      );
+      expect(screen.queryByRole('listitem')).toBeNull();
+      // And from there, the form.
+      await press('Flag it again');
+      expect(screen.getByRole('radio', { name: 'Spam' })).not.toBeChecked();
+    });
+
+    it('says why it couldn’t be, and keeps it', async () => {
+      serve(SPAM);
+      fakes.mutations.set(
+        'contentFlags:retract',
+        vi
+          .fn()
+          .mockRejectedValueOnce(new ConvexError('Too late'))
+          .mockRejectedValue(new Error('x')),
+      );
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      for (const title of ['Too late', 'Not taken back. Check your connection and try again.']) {
+        await press('Take it back: Spam');
+        await waitFor(() =>
+          expect(m.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title, tone: 'bad' })),
+        );
+      }
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+      expect(screen.queryByText(/^Taken back/)).toBeNull();
+    });
+
+    it('offers no way back for one that can’t be, and says when nothing’s waiting any more', async () => {
+      const server = serve({ ...SPAM, canTakeBack: false });
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+      expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
+      server.set();
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      // A moderator's decision or their own other tab: it says only what's true of both.
+      expect(
+        screen.getByText('Nothing you’ve sent about this is waiting for a moderator now.'),
+      ).toBeInTheDocument();
+    });
+
+    it('can say more, and thanks them for adding to it rather than for a new one', async () => {
+      serve(SPAM);
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      await userEvent.type(screen.getByRole('textbox'), 'And again.');
+      await press('Send');
+      expect(await screen.findByText(/added to the flag you sent before/)).toBeInTheDocument();
+    });
+
+    it('counts what’s left in the note they add to, and wants words to add', async () => {
+      serve({ ...SPAM, note: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 32) });
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText(/What you write here is added to it/)).toBeInTheDocument();
+      const box = screen.getByRole('textbox', { name: 'What to add' });
+      expect(box).toHaveAttribute('maxlength', '30');
+      expect(screen.getByText('30 characters left')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      await userEvent.type(box, 'One more.');
+      expect(screen.getByText('21 characters left')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('says how many too many when the words were written under a reason with more room', async () => {
+      serve({ ...SPAM, note: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 12) });
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      await userEvent.type(screen.getByRole('textbox'), 'eleven char');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText('1 character too many')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(screen.getByRole('textbox')).toHaveValue('eleven char');
+      await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('says where the rest can go when a note is full, and takes no more there', async () => {
+      const full = { ...SPAM, note: 'n'.repeat(FLAG_NOTE_MAX_CHARS) };
+      const server = serve(full);
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText(/no room left/)).toHaveTextContent(
+        'You can say the rest under another reason, or take it back and write it again.',
+      );
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      expect(screen.getByRole('textbox')).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
+      // One that can't be taken back isn't offered that.
+      server.set({ ...full, canTakeBack: false });
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText(/no room left/)).toHaveTextContent(/under another reason\.$/);
+    });
+
+    it('opens on words half written, with what was sent a press away', async () => {
+      serve(SPAM);
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.type(screen.getByRole('textbox'), 'And');
+      await press('Cancel');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await press('Flag');
+      expect(await screen.findByRole('textbox')).toHaveValue('And');
+      await press('See what you sent');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+    });
+
+    it('thanks them for a first one, though the list has it by then', async () => {
+      const server = serve();
+      fakes.mutations.set(
+        'contentFlags:flag',
+        vi.fn(async () => server.set(SPAM)),
+      );
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await userEvent.click(await screen.findByRole('radio', { name: 'Spam' }));
+      await press('Send');
+      expect(await screen.findByText('Thanks. A moderator will review it.')).toBeInTheDocument();
+      await press('Close');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await press('Flag');
+      expect(await screen.findByRole('listitem')).toHaveTextContent('Spam');
     });
   });
 

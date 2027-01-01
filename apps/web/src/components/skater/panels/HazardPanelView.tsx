@@ -20,6 +20,7 @@ import { PersonName } from '../../PersonName';
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
 import { useComesIntoView } from '../sheet/useComesIntoView';
 import { type CardPhoto, CardPhotos } from './CardPhotos';
+import type { FlagPhoto } from './FlagDialog';
 import { CardHead, CardNote, CardRule, PlaceGlyph, useCardEscape } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
 
@@ -104,6 +105,8 @@ export interface HazardPanelViewProps {
   takeBack?: ReactNode;
   /** The author's way to move or redraw it, or why it stays as it is. */
   reshape?: ReactNode;
+  /** Flags one of its photos; absent on their own hazard, and signed out. */
+  flagPhoto?: FlagPhoto | undefined;
   /** Moderator levers, below everything; they render nothing for anyone else. */
   moderator?: ReactNode;
 }
@@ -118,6 +121,7 @@ export function HazardPanelView({
   weather,
   takeBack,
   reshape,
+  flagPhoto,
   moderator,
 }: HazardPanelViewProps) {
   const passage = isPassageMarker(data.type);
@@ -216,7 +220,12 @@ export function HazardPanelView({
         </p>
       )}
       {weather}
-      <CardPhotos photos={data.photos} by={data.reporter?.displayName} data-attr="hazard-photo" />
+      <CardPhotos
+        photos={data.photos}
+        by={data.reporter?.displayName}
+        flag={flagPhoto}
+        data-attr="hazard-photo"
+      />
       {/* Both about how it's drawn, and well away from who saw it and when: a move is no sighting (D3). */}
       <div className="-mt-(--space-2_5) flex flex-col gap-(--space-1) text-[0.78125rem] leading-body">
         {data.moved != null && (

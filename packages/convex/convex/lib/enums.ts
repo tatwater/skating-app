@@ -256,6 +256,8 @@ export const FLAG_REASONS = [
   // the only reason in this list many people can independently make about the same target. That is
   // why it is the one reason the queue groups by target and ranks by how many said it.
   'no_public_access',
+  // A picture that is somebody else's (D670): for a photo only, refused on anything else.
+  'not_their_photo',
   'other',
 ] as const;
 // `retracted` is the filer's own withdrawal before a moderator decided it (D248): out of the queue,

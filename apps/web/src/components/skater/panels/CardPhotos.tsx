@@ -2,6 +2,7 @@ import { type Ref, useImperativeHandle } from 'react';
 
 import { PhotoGrid, PhotoViewer, type ViewerPhoto } from '../../kit/photo-viewer';
 import { usePhotoViewer } from '../usePhotoViewer';
+import type { FlagPhoto } from './FlagDialog';
 import { CardSection } from './InsetCard';
 
 /** A photo as its card was served it. */
@@ -28,6 +29,7 @@ export function CardPhotos({
   by,
   label,
   opener,
+  flag,
   'data-attr': attr,
 }: {
   photos: readonly CardPhoto[];
@@ -37,9 +39,13 @@ export function CardPhotos({
   label?: string;
   /** Filled with the way to open one from the card's map. */
   opener?: Ref<OpenCardPhoto> | undefined;
+  /** Flags one of them, from the viewer. Left out, they can't be: their own, or nobody's signed in. */
+  flag?: FlagPhoto | undefined;
   'data-attr'?: string;
 }) {
-  const shown = viewerPhotos(photos, by);
+  const shown = viewerPhotos(photos, by).map((photo) =>
+    flag === undefined ? photo : { ...photo, action: flag(photo.id) },
+  );
   const { open, viewer } = usePhotoViewer(shown);
   useImperativeHandle(opener, () => (photoId, from) => {
     const index = shown.findIndex(({ id }) => id === photoId);

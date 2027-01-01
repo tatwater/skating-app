@@ -101,7 +101,9 @@ function DialogContent({
         className={cn(
           position,
           POPUP_FACE,
-          viewer ? 'inset-(--space-8) z-(--z-viewer)' : ['z-(--z-sheet)', ...CENTERED],
+          viewer
+            ? 'inset-(--space-8) z-(--z-viewer)'
+            : ['z-(--z-sheet)', ...CENTERED, nested.popup],
           FADE,
           className,
         )}

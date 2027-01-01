@@ -685,6 +685,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2027-01-01 · left by** the same build — **a rating of somebody with a very long history fails** (about 700 reports and 700
   hazards): their badges are counted afresh from all of it in the write that saves the rating (`computeBadgeStats`). A count
   kept as it changes, or a write of its own, would end that. *Not yet planned.*
+- **2027-01-01 · left by** the build of B03 §8.46 — **the phone app can't flag one photo, or take a flag back** (D670, D671): it
+  has no photo viewer, and *Flag* there opens the empty form on something flagged before. The server has both
+  (`contentFlags.mine`, `contentFlags.retract`). *Not yet planned.*
+- **2027-01-01 · left by** the same build — **a flag on a hazard's photo or a launch's names no lake in the Inbox**: a photo
+  points back only to a report (`lib/openFlags.flagBodyId`), and a hazard's has no way back at all. *Not yet planned.*
 
 ---
 - **2026-12-31 · left by** the build of B03 §8.39 — **the phone app's cards don't say how thick the ice was found** (D628). Core has the

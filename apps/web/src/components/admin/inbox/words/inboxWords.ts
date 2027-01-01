@@ -160,6 +160,7 @@ export const REASON_CHIP: Readonly<Record<Doc<'contentFlags'>['reason'], string>
   inappropriate: 'inappropriate',
   auto_low_quality: 'rated unhelpful',
   no_public_access: 'no public access',
+  not_their_photo: 'not their photo',
   other: 'other',
 };
 

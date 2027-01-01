@@ -39,7 +39,7 @@ import { RevisionHistory } from '../../RevisionHistory';
 import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { useBayBehind } from './bayBehind';
-import { FlagDialog } from './FlagDialog';
+import { FlagDialog, flagPhoto } from './FlagDialog';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
@@ -344,6 +344,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         data={data}
         confirming={confirming}
         confirmError={confirmError}
+        flagPhoto={me && !isOwn ? flagPhoto : undefined}
         {...(answered !== undefined ? { answered } : {})}
         {...(action !== undefined ? { action } : {})}
         // A retired marker takes no verdicts, and neither does a leaving account (D62): withholding

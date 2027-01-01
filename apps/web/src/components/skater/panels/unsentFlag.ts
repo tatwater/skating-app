@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { FlagReason } from './FlagDialogView';
+import type { FlagReason } from './flagReasons';
 
 /** A flag being written: its reason, its note, and whether it's on its way to the server. */
 export interface HeldFlag {

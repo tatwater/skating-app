@@ -17,6 +17,7 @@ const photos = vi.hoisted(() => ({
 }));
 
 vi.mock('convex/react', () => convexReact);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@tanstack/react-router', () => panelRouter);
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('@/components/kit/toast', async (load) => ({ ...(await load<object>()), toast }));
@@ -584,6 +585,29 @@ describe('AccessTab', () => {
         tone: 'bad',
       }),
     );
+  });
+
+  it('offers a flag in the viewer on somebody else’s photo, and never on the reader’s own', async () => {
+    const one = { thumbUrl: 'https://x/t.jpg', url: null, canRemove: false };
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active' });
+    fakes.queries.set('accessPoints:listPhotos', [
+      { ...one, photoId: 'theirs', accessPhotoId: 'ap1', canFlag: true },
+      // Their own, which they can't take down while somebody's flag holds it.
+      { ...one, photoId: 'mine', accessPhotoId: 'ap2', canFlag: false },
+    ]);
+    fakes.queries.set('contentFlags:mine', []);
+    tab();
+    const launch = within(card('Mascoma Lake Boat Launch'));
+    fireEvent.click(launch.getByRole('button', { name: /^Open photo 1/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Flag this photo' }));
+    await screen.findByRole('dialog', { name: 'Flag this photo' });
+    expect(fakes.calls).toContainEqual({
+      name: 'contentFlags:mine',
+      args: { targetType: 'photo', targetId: 'theirs' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next photo' }));
+    expect(screen.queryByRole('button', { name: 'Flag this photo' })).toBeNull();
   });
 
   it('opens a photo full size under the launch’s name, and never by its Remove', async () => {

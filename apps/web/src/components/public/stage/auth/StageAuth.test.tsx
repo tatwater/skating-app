@@ -121,7 +121,7 @@ describe('the way in, on the stage', () => {
 
   it('opens on a held code, and says the last way in as part of its button', () => {
     const { unmount } = render(
-      wayIn({ lastUsed: 'google', methods: { social: async () => ok }, goingTo: 'lake' }),
+      wayIn({ lastUsed: 'google', methods: { social: async () => ok }, goingTo: { kind: 'lake' } }),
     );
     expect(button(/^Continue with Google ?, last used$/)).toBeInTheDocument();
     expect(screen.getByText('Sign in or create an account to see this lake.')).toBeInTheDocument();

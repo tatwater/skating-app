@@ -351,6 +351,27 @@ export const get = query({
 });
 
 /**
+ * **The lake a report's link is about, for somebody signed out** (D672): its name, and nothing else of
+ * the report. The sign-in card says it, so a person sent a link knows what they're signing in to see.
+ *
+ * `null` for a report nobody may read, for an id that is no report's, and for a lake with no name to
+ * give, all alike: the card then says what it says for a mistyped link, and can't be used to find out
+ * that a report was hidden. Never add a field here; who, when and what it said are for signed-in people.
+ */
+export const lakeOfLink = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<string | null> => {
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    if (reportId === null) return null;
+    const report = await getViewableReport(ctx, reportId);
+    if (report === null) return null;
+    const lake = await resolveSurvivor(ctx, report.waterBodyId);
+    if (lake === null || !isListed(lake)) return null;
+    return lake.name.trim() || null;
+  },
+});
+
+/**
  * The seasons a water body has anything to show — the season selector's option list, newest first.
  *
  * **One read.** The oldest visible report on the body, taken *ascending* off the index the lake page

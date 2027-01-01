@@ -65,7 +65,12 @@ function answer(ref: unknown, args: unknown): unknown {
 }
 
 export const convexReact = {
-  useQuery: (ref: unknown, args: unknown) => (args === 'skip' ? undefined : answer(ref, args)),
+  // An `Error` is thrown, as the real one does with a read that failed; `useQueries` hands it back.
+  useQuery: (ref: unknown, args: unknown) => {
+    const got = args === 'skip' ? undefined : answer(ref, args);
+    if (got instanceof Error) throw got;
+    return got;
+  },
   useQueries: (spec: Record<string, { query: unknown; args: unknown }>) => {
     // The one property of the real hook a fake has to carry: it is keyed on the object's identity.
     const last = useRef<{ spec: unknown; key: string } | null>(null);

@@ -19,6 +19,7 @@ export const REASON_HEAD = {
   inappropriate: 'Inappropriate',
   auto_low_quality: 'Rated unhelpful',
   no_public_access: 'No public access',
+  not_their_photo: 'Not their photo',
   other: 'Other',
 } as const;
 

@@ -588,10 +588,10 @@ describe('the call sites', () => {
     });
     const sends = await scheduledSends(t);
     expect(sends).toMatchObject([{ kind: 'safetyFlag', ref: `flag:${flagId}` }]);
-    // Anything but a report is named by its kind; the flagger by their display name.
+    // Anything but a report is named by its kind, and a person by their name too.
     const facts = sends[0]?.hud?.blocks.find((b) => b.kind === 'facts');
     expect(facts?.kind === 'facts' && facts.rows.map((r) => [r.label, r.value])).toEqual([
-      ['Flagged', 'A user'],
+      ['Flagged', 'A user · user_flagged'],
       ['Flagged as', 'Dangerously false'],
       ['Flagged by', expect.stringMatching(/^user_flagger · \d{1,2}:\d{2} [ap]m$/)],
     ]);
