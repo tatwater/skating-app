@@ -2982,6 +2982,35 @@ The rest was checked in a browser before it merged.
 
 *Built, and in review.*
 
+### 8.50 With no signal (2027-01-01)
+
+From reading reports in a browser on a bad connection. Web only; nothing stored, nothing to run. Decision: D700.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The offline notice** | floated over the page, and under any open report | a strip under the top bar that nothing in the page covers |
+| **A comment, flag, rating or hazard answer sent with no signal** | spun, or sat there | says it's waiting, and that Gli has to stay open for it |
+| **The signal back after more than a minute** | what had waited was refused: "You're signed out" | it goes out as the person who sent it |
+| **A reload or a closed tab with one waiting** | lost it without a word | the browser asks first |
+| ***Try again* with no network** | did nothing | "Still no signal" |
+| **A flag on its way** | *Cancel*, which didn't | *Close* |
+
+**What the build found.** The second row's promise was false until the third. A sign-in lasts a minute; when Convex couldn't
+renew it, it took that for a sign-out, and sent what was waiting as nobody. Against Convex's own server on one machine, with
+the connection cut for 150 seconds: five of five writes ran as nobody before, and five of five as the person after, 12 to 22
+seconds from the connection's return (Convex's own waits between tries).
+
+**What it left.**
+
+- A signal that comes back for a few seconds, renews the sign-in and goes again before Convex's server has heard of it: after
+  another minute Convex keeps offering the one that has run out, and nothing goes until the page is reloaded. That's
+  Convex's client, and was so before. The line under what's waiting keeps saying that it hasn't gone.
+- Asking for a bounty, following, blocking and the settings say nothing new while they wait, and the browser asks about them
+  only once they've left the page.
+- A flag sent and then left for another page opens blank there, with no *Thanks*.
+
+**Not tried:** in a signed-in app, or on a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

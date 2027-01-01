@@ -17366,12 +17366,17 @@ open report covered the one notice that said why.
 
 - **The offline notice has a strip of its own** under the top bar, and the page and any report, lake or hazard open in it
   start below it. It covers nothing, and nothing but a dialog over the whole window covers it.
-- **What's waiting says so where it was sent from**: a comment, a reply, an edit, a flag, a rating. At once when the browser knows
+- **What's waiting says so where it was sent from**: a comment, a reply, an edit, a flag and taking one back, a
+  rating, an answer on a hazard. At once when the browser knows
   there's no network: "No connection. Keep Gli open and it'll send when you're back online." Otherwise after four
   seconds, without blaming the connection: "Still trying to send it. Keep Gli open until it goes through." Never "sent" before
   it is, and never "failed" while it waits.
 - **"Keep Gli open" is the whole of the promise.** A waiting write, and the words of it, are in the page's memory. They
   outlast a move to another page of the app, and are lost when the tab is closed or reloaded. So the browser asks before
-  that (*Try again* reloads too), where it can: a phone that ends the tab by itself asks nobody.
+  that (*Try again* reloads too), where it can: a phone that ends the tab by itself asks nobody. It asks for those
+  writes only, never for the small ones the app makes by itself.
+- **It goes out as the person who sent it.** A sign-in lasts a minute, and Convex took "no new one, there's no network" for a
+  sign-out: after a longer gap it sent everything as nobody, and the server refused it. The app answers only once Clerk
+  can be reached. Refused for any other reason when it arrives (deleted, blocked, a daily limit), a toast says so.
 - **A flag on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
   switched off meanwhile, as it was.
