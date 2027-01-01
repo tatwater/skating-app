@@ -230,7 +230,7 @@ describe('set-variables', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
     // These, and the inbound mail key, which only its reader's module may name
     // (packages/guards' inboundKeyReader).
-    expect(secrets).toHaveLength(20);
+    expect(secrets).toHaveLength(21);
     expect(secrets).toEqual(
       expect.arrayContaining([
         'CLERK_SECRET_KEY',
@@ -252,6 +252,7 @@ describe('set-variables', () => {
         'RESEND_WEBHOOK_SECRET',
         'STRAVA_CLIENT_SECRET',
         'STRAVA_WEBHOOK_SECRET',
+        'YOUTUBE_API_KEY',
       ]),
     );
     for (const name of [

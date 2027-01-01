@@ -4,6 +4,7 @@ export * from './pace';
 export * from './placement';
 export * from './settings';
 export * from './shows';
+export * from './trouble';
 export * from './view';
 export * from './visits';
 export * from './vocabulary';

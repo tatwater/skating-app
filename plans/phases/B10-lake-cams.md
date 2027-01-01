@@ -176,7 +176,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 | `convex/lakeCams.ts` | built | What skaters read, and the open count |
 | `convex/lakeCamsLoad.ts` | built | The launch data's way in |
 | `convex/lib/lakeCams/rows.ts`, `fields.ts`, `validators.ts` | built | Every write of a camera goes through these |
-| `convex/lakeCamsChecker.ts`, and more in `lib/lakeCams/` | the checker | §2 |
+| `convex/lakeCamsChecker.ts`, `convex/lakeCamsFetch.ts` (Node, the pictures), and in `lib/lakeCams/` `looks.ts`, `files.ts`, `pictures.ts`, `request.ts`, `youtube.ts` | the checker, built | §2 |
 | `convex/lakeCamsStaff.ts` | the console | Staff's writes, and Machinery's reads |
 | `convex/lakeCamsAsks.ts` | flags and suggestions | §5's asks, §7 |
 
@@ -218,14 +218,16 @@ to write. A name or shape that has to change, changes here in the same commit.
   `cronJobs.ts` as `runsOn: 'production'` and in `PRODUCTION_ONLY_JOBS`, and each continuation asks
   `continuesHere`.
 - **`lakeCamsChecker.checkNow({ cameraId })`**, a mutation for staff on any deployment, and dev's only way to
-  check → `{ started: true } | { started: false; nextAt: number | null }`.
+  check → `{ started: true } | { started: false; nextAt: number | null }`. For a YouTube camera it refuses, in
+  plain words, where no key is set. It asks `body.cameras`, which the checker's build added.
 - **Both call `claimVisit(ctx, cameraId, now)` first**, which writes the visit down before it's made, so an
   owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
   feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
   out, and a stream we have no words for. The pace is `checkEveryMs`: staff's number, or else no faster than the
   picture changes or ten minutes, and thirty for a road feed.
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
-  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days.
+  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days. It also does
+  the schedule's tidying: marks that lapse by time alone, files owed, and files a cut-off run left.
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
   `claimSearch(ctx, channelId, why, now)` before its `search.list`, where `why` is `schedule`, `newly_down` or
   `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
@@ -233,16 +235,27 @@ to write. A name or shape that has to change, changes here in the same commit.
   `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found.
 - **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
   `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS
-  alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept.
+  alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept. The hash is
+  of the cleaned file, so a new date inside the same picture isn't a new picture. `picture.from` is the source
+  it came from: a camera pointed at another address starts over, and its first picture there proves nothing.
+- **Storing is two steps,** the file and then its row. `lakeCamChecks.storing` is written first, and the file's
+  content type carries the camera and that time (`files.ts`), so one left between the two is found and deleted.
+  `deleteCamera` refuses while `storing` holds anything: try again in a moment.
 - **`looksBlank(bytes)`** is trouble `tiny_file`: the picture isn't put up, and the last one ages.
+- **A look's own failure** is `why` on its row in `recent`, one of core's `LOOK_FAILURES`. What a look makes of a
+  camera's troubles is core's `stillTroubles`: *dark* is three failures in a row, dated from the first.
 - **A YouTube camera keeps no history:** no `recent`, `changes` or pace, and its trouble is deleted when it ends.
 - **`onSince`** is set when `cameraShows` starts to give a picture or a video, and cleared when it stops, also by
   time alone.
 - **Files owed:** retry `lakeCamStates.filesOwed` at each look.
+- **YouTube's units** are in `externalApiCalls` under the provider `youtube` (`YOUTUBE_PROVIDER`), one a
+  `videos.list`. Searches aren't in it: count them from `lakeCamChannels.searches`.
+- **In Health** both jobs are the family `lakeCams`, whose page is `mocked`. Whoever builds the page marks it
+  `built` and gives it a path in `HEALTH_FAMILY_PATH`.
 
 #### `lakeCamsStaff.ts`
 
-Writes need a new capability, `body.cameras` (moderator). Reads use `body.read`. Each write leaves an audit row with
+Writes need the capability `body.cameras` (moderator). Reads use `body.read`. Each write leaves an audit row with
 the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a `ConvexError` in plain words.
 
 | Function | Takes | Gives |
@@ -412,9 +425,9 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
 - **What keeps an off camera listed has to be ours:** the camera's name, its owner's name and the credit line
   as staff typed them, the channel's address as staff pasted it, its place, and when our own check last saw it
   working. The last is our reading of the rule, since it records our check and not YouTube's data.
-- **The channel can be asked about while its stream is off.** One `channels.list` call covers 50 channels for
-  one unit, so a daily one keeps every channel's name fresh. If YouTube no longer knows the channel, what came
-  from it is deleted, and staff are told.
+- **A channel's name comes with each of its streams,** so the build asks for it by no call of its own. While
+  every stream there is off the name isn't refreshed, and goes at 28 days like the rest. A channel YouTube no
+  longer knows shows as its cameras staying dark, which lists them for staff after a week.
 - **What a search returns is YouTube's data too,** under the same 30 days. The public feed isn't used (§2.1).
 - **No new metrics made from its data** (§14.1), and each embedded video is looked up for *Made for Kids*.
 - **No extra projects for more quota.** One for dev and one for production is allowed.

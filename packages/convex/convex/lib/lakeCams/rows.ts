@@ -120,6 +120,10 @@ export function checksOf(
     .unique();
 }
 
+/** Whether we may ask for this camera's picture or stream at all: shown by us, and fetchable. */
+export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
+  cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
+
 /**
  * **Leave to visit a camera's owner, taken before the visit**, so the schedule and a staff press can't
  * both go: one visit an interval, whoever asks. `cameraIds` are the cameras the one visit answers for,
@@ -131,8 +135,6 @@ export async function claimVisit(
   cameraId: Id<'lakeCams'>,
   now: number,
 ): Promise<{ go: true; cameraIds: Id<'lakeCams'>[] } | { go: false; nextAt: number | null }> {
-  const mayVisit = (c: Doc<'lakeCams'>) =>
-    cameraStanding(rightsOf(c)) === 'play' && isChecked(c.source);
   const camera = await ctx.db.get(cameraId);
   if (camera === null || !mayVisit(camera)) return { go: false, nextAt: null };
   const shared = sharedVisitKey(camera.source);
@@ -297,11 +299,15 @@ export async function deleteCamera(
 ): Promise<void> {
   const camera = await ctx.db.get(cameraId);
   if (camera === null) return;
+  const checks = await checksOf(ctx, cameraId);
+  // Its row is what finds a file left behind by a run that was cut off.
+  if ((checks?.storing ?? []).length > 0) {
+    throw new Error('Its picture is being fetched right now, so the camera was kept');
+  }
   if (!(await dropPicture(ctx, cameraId))) {
     throw new Error('Its picture could not be deleted, so the camera was kept');
   }
   const state = await stateOf(ctx, cameraId);
-  const checks = await checksOf(ctx, cameraId);
   // The day counts and old spells past these bounds are left: they name nobody, and no read finds them.
   const troubles = await ctx.db
     .query('lakeCamTroubles')

@@ -50,6 +50,7 @@ import * as clerkSignInMethods from './clerkSignInMethods';
 import * as hazardWeather from './hazardWeather';
 import * as imageryIngest from './imageryIngest';
 import * as imageryLive from './imageryLive';
+import * as lakeCamsChecker from './lakeCamsChecker';
 import { DRIFT_EVERY_MINUTES } from './lib/bodyLibrary';
 import { type DeploymentEnv, isProduction } from './lib/deployment';
 import * as waterBodies from './waterBodies';
@@ -102,6 +103,7 @@ export const CRON_PIPELINES = [
   'people',
   'consent',
   'geometry',
+  'lakeCams',
 ] as const;
 export type CronPipeline = (typeof CRON_PIPELINES)[number];
 
@@ -1500,6 +1502,38 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   },
 
   // ── B01-8b: the cron backbone's own retention (D343, D347) ──────────────────────────────────────
+
+  /**
+   * The lake cams' checker (Phase B10): what each camera is doing, and its newest picture. Each camera
+   * keeps its own pace (`claimVisit`, ten minutes for most); this only asks whose turn it is. Production
+   * only: an owner is promised one visitor, not two.
+   */
+  {
+    name: 'check lake cams',
+    schedule: { every: { minutes: 5 } },
+    kind: 'action',
+    fn: internal.lakeCamsChecker.checkDue,
+    handler: lakeCamsChecker.checkDueHandler,
+    args: {},
+    pipeline: 'lakeCams',
+    runsOn: 'production',
+    retention: CRON_RETENTION,
+    announces: true,
+    record: 'every',
+  },
+  // What YouTube told us goes before its 30 days are up, wherever it is held (B10 §2.5): dev holds
+  // some too, from a staff press. Daily, in the free five minutes between the two consent sweeps.
+  {
+    name: 'erase old youtube data',
+    schedule: { daily: { hourUTC: 10, minuteUTC: 35 } },
+    kind: 'mutation',
+    fn: internal.lakeCamsChecker.eraseOldYouTube,
+    args: {},
+    pipeline: 'lakeCams',
+    runsOn: 'both',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
 
   /**
    * The backbone's records past their `keepUntil` — tick rows (35 days), run rows (30, the imagery

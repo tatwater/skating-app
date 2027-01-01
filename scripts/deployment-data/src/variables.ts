@@ -163,6 +163,9 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'the PostHog project those deletions go to; no default, since a wrong one answers with success',
     'posthog',
   ),
+  // The lake cams (B10 §10.1): each deployment its own key. Unset, no YouTube camera is checked, so
+  // none is shown, and each scheduled run says so; still pictures go on without it.
+  YOUTUBE_API_KEY: v('launch', 'optional', 'checking lake cameras that stream on YouTube'),
 
   // Optional: `why` reads as what is off without it.
   EXPO_ACCESS_TOKEN: v(
@@ -217,6 +220,11 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'replaces Open-Meteo’s hosts, for a throwaway backend only',
   ),
   NWS_BASE_URL: v('never', 'never', 'replaces NWS’s alerts host, for a throwaway backend only'),
+  LAKE_CAMS_BASE_URL: v(
+    'never',
+    'never',
+    'replaces YouTube and every lake camera’s host, for a throwaway backend only',
+  ),
 };
 
 /** Set by Convex itself on every deployment; never ours to set. */

@@ -4781,8 +4781,15 @@ export default defineSchema({
         bytes: v.number(),
         width: v.optional(v.number()),
         height: v.optional(v.number()),
+        /** The `cameraSourceKey` it came from: another address's picture dates nothing here. */
+        from: v.optional(v.string()),
       }),
     ),
+    /**
+     * When each picture still being stored was begun: its file carries this camera and this time
+     * (`lib/lakeCams/files.ts`), so one left behind by a run that was cut off is found and deleted.
+     */
+    storing: v.optional(v.array(v.number())),
     /** Where the address now leads, when it has moved. */
     movedTo: v.optional(v.string()),
     certificateEndsAt: v.optional(v.number()),
