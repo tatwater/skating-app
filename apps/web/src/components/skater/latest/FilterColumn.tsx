@@ -227,7 +227,17 @@ export function FilterColumn({
         decimalComma
         data-attr="latest-filter-thickness"
         // On commit (blur, Enter, a step key), not per keystroke: every change is a saved write.
-        onValueCommitted={(typed) => set('thicknessFloorCm', thicknessFloorCmOf(typed, units))}
+        // The same figure again is no change: the list would go to its top for it.
+        onValueCommitted={(typed) => {
+          const floorCm = thicknessFloorCmOf(typed, units);
+          if (floorCm !== filters.thicknessFloorCm) set('thicknessFloorCm', floorCm);
+        }}
+        // Base UI commits what's typed only as the box is left, so Enter leaves it and comes back.
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.target instanceof HTMLElement)) return;
+          event.target.blur();
+          event.target.focus();
+        }}
       />
 
       <Field label="Ideal ice" group>

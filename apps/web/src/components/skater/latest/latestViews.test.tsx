@@ -69,6 +69,27 @@ describe('FilterColumn', () => {
     ).toBeInTheDocument();
   });
 
+  it('takes the thickness on Enter, with the box still theirs, and only once', () => {
+    const { onChange } = renderColumn({});
+    const box = screen.getByLabelText('Thickness at least');
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: '5' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ thicknessFloorCm: 5 * 2.54 });
+    expect(box).toHaveFocus();
+  });
+
+  it('leaves the list alone when the thickness is entered again as it was', () => {
+    const { onChange } = renderColumn({ thicknessFloorCm: 5 * 2.54 });
+    const box = screen.getByLabelText('Thickness at least');
+    act(() => box.focus());
+    fireEvent.change(box, { target: { value: '5.' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    act(() => box.blur());
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('sets quality and posted from their segments, and Any drops them', () => {
     const { onChange } = renderColumn({ qualityFloor: 'good' });
     fireEvent.click(screen.getByRole('button', { name: 'Great' }));
