@@ -875,7 +875,8 @@ describe('LatestPage · text search (latest-text-search)', () => {
     expect(scroller.scrollTop).toBe(0);
     expect(m.filters).toHaveProperty('thicknessFloorCm');
     say('50', '5');
-    expect(set).toHaveBeenCalledTimes(2);
+    // Nor is it saved again.
+    expect(set).toHaveBeenCalledTimes(1);
     expect(scroller.scrollTop).toBe(640);
   });
 

@@ -491,19 +491,20 @@ const inGroups = (screen: () => Promise<void>): Story => ({
     await realPointer().press(await q.findByRole('button', { name: 'Show it' }));
     const warned = must(page.querySelector('[data-panel-trigger="report:grouped-7"]'));
     await expect(warned).toHaveFocus();
-    await still(page);
-    await expect(warned.getBoundingClientRect().top).toBeGreaterThan(view.top);
-    await expect(warned.getBoundingClientRect().bottom).toBeLessThan(view.bottom);
+    await waitFor(() => {
+      expect(warned.getBoundingClientRect().top).toBeGreaterThan(view.top);
+      expect(warned.getBoundingClientRect().bottom).toBeLessThan(view.bottom);
+    }, DRAWN);
 
     // More of the last group: everything read stays exactly where it was, those above it too.
     more(none).scrollIntoView({ block: 'center' });
-    await still(page);
+    await frame();
     const before = cards().map((card) => card.offsetTop);
     const at = page.scrollTop;
     await realPointer().press(more(none));
     await expect(more(none)).toHaveAttribute('aria-busy', 'true');
     await waitFor(() => expect(cards()).toHaveLength(18));
-    await still(page);
+    await frame();
     await expect(page.scrollTop).toBe(at);
     await expect(
       cards()
@@ -515,7 +516,7 @@ const inGroups = (screen: () => Promise<void>): Story => ({
     // What came for the others waits at their own feet, counted, and goes in under what's there.
     await expect(more(some)).toHaveTextContent('Show 3 more');
     more(every).scrollIntoView({ block: 'center' });
-    await still(page);
+    await frame();
     const foot = more(every).getBoundingClientRect().top;
     await realPointer().press(more(every));
     await waitFor(() => expect(cards()).toHaveLength(21));
@@ -544,12 +545,12 @@ const lastPage = (screen: () => Promise<void>): Story => ({
     page.style.setProperty('overflow-anchor', 'none');
     const more = q.getByRole('button', { name: /: No thickness given$/ });
     more.scrollIntoView({ block: 'center' });
-    await still(page);
+    await frame();
     const read = must(page.querySelector('[data-panel-trigger="report:grouped-11"]'));
     const at = read.getBoundingClientRect().top;
     await realPointer().press(more);
     await waitFor(() => expect(page.querySelectorAll('[data-slot="feed-card"]')).toHaveLength(24));
-    await still(page);
+    await frame();
     await expect(Math.abs(read.getBoundingClientRect().top - at)).toBeLessThan(1);
     page.scrollTop = 0;
     await expect(await q.findByText(/further down has a warning/)).toBeVisible();
