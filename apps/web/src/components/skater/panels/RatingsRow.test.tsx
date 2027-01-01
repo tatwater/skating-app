@@ -117,13 +117,16 @@ describe('RatingsRow', () => {
     render(<RatingsRow targetType="report" targetId="r1" canRate />);
     const helpful = screen.getByRole('button', { name: 'Helpful, 0' });
     await userEvent.click(helpful);
+    at += 1500; // a slow connection
     expect(helpful).toHaveFocus();
     expect(helpful).toHaveAttribute('aria-disabled', 'true');
     land();
     await waitFor(() => expect(helpful).not.toHaveAttribute('aria-disabled', 'true'));
-    // It landed fast, and the other half of the tap comes after it.
-    at += 200;
-    await userEvent.click(helpful);
+    // Nothing showed until now, and the presses after it are the same wish.
+    for (let i = 0; i < 2; i++) {
+      at += 300;
+      await userEvent.click(helpful);
+    }
     expect(rate).toHaveBeenCalledOnce();
     at += 600;
     await userEvent.click(helpful);

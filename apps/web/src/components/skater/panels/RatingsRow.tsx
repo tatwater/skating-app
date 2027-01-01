@@ -98,7 +98,11 @@ export function writeError(err: unknown, fallback: string): string {
   return err instanceof ConvexError ? flushErrorMessage(err) : fallback;
 }
 
-/** A second press on the same one this soon is the other half of a double tap, and not somebody changing their mind. */
+/**
+ * A second press on the same one this soon is the other half of a double tap, and not somebody changing
+ * their mind. Counted from when the first one landed: on a slow connection nothing has happened until then,
+ * and somebody pressing again wants it more, not less.
+ */
 const DOUBLE_TAP_MS = 500;
 
 /**
@@ -135,8 +139,8 @@ export function RatingsRow({
   const onRate = async (verdict: 'helpful' | 'unhelpful') => {
     const at = performance.now();
     const last = pressed.current;
-    if (last?.verdict === verdict && at - last.at < DOUBLE_TAP_MS) return;
     pressed.current = { verdict, at };
+    if (last?.verdict === verdict && at - last.at < DOUBLE_TAP_MS) return;
     setPending(true);
     try {
       if (summary?.mine === verdict && !(verdict === 'helpful' && bountyId !== undefined)) {
@@ -149,6 +153,7 @@ export function RatingsRow({
           ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
         });
       }
+      pressed.current = { verdict, at: performance.now() };
     } catch (err) {
       // A toast, never words in the foot: there they'd push the buttons off a narrow card.
       if (!toastServerRefusal(err)) {
