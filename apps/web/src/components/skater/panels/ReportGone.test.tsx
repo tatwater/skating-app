@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BOARD_NOON } from '@/test/boardNow';
+import { pinBoardClock } from '@/test/pinBoardClock';
 import { fakes, resetFakes } from '../testMocks';
 import { convexWithActions, panelRouter, polyfillAnimate } from './panelTestMocks';
 
@@ -11,6 +13,7 @@ import { InsetCard, PanelColumn } from './InsetCard';
 import { ReportGone } from './ReportGone';
 
 polyfillAnimate();
+pinBoardClock();
 beforeEach(() => {
   resetFakes();
   fakes.queries.set('moderation:ownReportTakedown', null);
@@ -75,7 +78,7 @@ describe('a report that isn’t there', () => {
     title: 'Before the wind',
     notes: 'Glass to the island',
     lake: 'Lake Morey',
-    skateEndTime: Date.now(),
+    skateEndTime: BOARD_NOON,
   };
 
   it.each(['member', 'moderator'])(

@@ -100,6 +100,7 @@ import {
 import { clearFailure } from './lib/recurringWork';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
 import { isSeedProfile } from './lib/seedPeople';
+import { signedOut } from './lib/signedIn';
 import { type UndoState, undoState, undoStates } from './lib/undo';
 import { literals } from './lib/validators';
 import { syncWithdrawal } from './lib/withdrawals';
@@ -163,22 +164,6 @@ async function applyReportStatus(
   audit: CascadeAudit,
 ): Promise<void> {
   await ctx.db.patch(report._id, { moderationStatus: status });
-  // Its author hears of a moderator's hand on it, never of their own (D689).
-  if (status !== report.moderationStatus) {
-    await enqueueModeratorDecision(ctx, {
-      recipientId: report.authorId,
-      deciderId: audit.actorId,
-      trigger: {
-        kind: 'content_moderated',
-        content: {
-          type: 'report',
-          ids: [report._id],
-          ...(report.postId !== undefined ? { postId: report.postId } : {}),
-        },
-      },
-      now: audit.now,
-    });
-  }
   await bumpContributionCount(
     ctx,
     report.authorId,
@@ -192,6 +177,30 @@ async function applyReportStatus(
     await refreshPostSearchText(ctx, report.postId);
     await derivePostVisibility(ctx, report.postId, report._id, status, audit);
   }
+}
+
+/** {@link applyReportStatus} by a moderator's hand, which its author is told of (D689); their own isn't. */
+async function moderateReport(
+  ctx: MutationCtx,
+  report: Doc<'reports'>,
+  status: ModerationStatus,
+  audit: CascadeAudit,
+): Promise<void> {
+  await applyReportStatus(ctx, report, status, audit);
+  if (status === report.moderationStatus) return;
+  await enqueueModeratorDecision(ctx, {
+    recipientId: report.authorId,
+    deciderId: audit.actorId,
+    trigger: {
+      kind: 'content_moderated',
+      content: {
+        type: 'report',
+        ids: [report._id],
+        ...(report.postId !== undefined ? { postId: report.postId } : {}),
+      },
+    },
+    now: audit.now,
+  });
 }
 
 /**
@@ -769,6 +778,7 @@ export type OwnTakedown = {
 export const ownReportTakedown = query({
   args: { reportId: v.string() },
   handler: async (ctx, args): Promise<OwnTakedown | null> => {
+    if (await signedOut(ctx)) return null;
     const viewer = await getCurrentProfile(ctx);
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await ctx.db.get(reportId);
@@ -804,6 +814,7 @@ export const ownCommentTakedowns = query({
   ): Promise<
     { id: Id<'comments'>; status: 'hidden' | 'removed'; body: string | null; createdAt: number }[]
   > => {
+    if (await signedOut(ctx)) return [];
     const viewer = await getCurrentProfile(ctx);
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     if (viewer === null || reportId === null) return [];
@@ -987,7 +998,7 @@ export async function setContentStatus(
       if (typeof derived === 'string') clearsDerivedFromReportId = derived;
     }
     if (args.targetType === 'report') {
-      await applyReportStatus(ctx, target as Doc<'reports'>, args.status, audit);
+      await moderateReport(ctx, target as Doc<'reports'>, args.status, audit);
     } else if (args.targetType === 'post') {
       // A Post's verdict reaches its members (A10 §2.4): hidden ⇒ every visible Report hidden, each
       // with its own audit row naming the cascade; restored ⇒ the Reports *this* hide took down come
@@ -1212,7 +1223,7 @@ async function moveMember(
 ): Promise<PostCascade> {
   const from = report.moderationStatus;
   const mark = chosen ? ({ chosen: true } as const) : {};
-  await applyReportStatus(ctx, report, to, audit);
+  await moderateReport(ctx, report, to, audit);
   const actionId = await writeAudit(ctx, {
     actorId: audit.actorId,
     action: ACTION_FOR_STATUS[to],
