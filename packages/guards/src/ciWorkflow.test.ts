@@ -52,6 +52,7 @@ type Job = {
     run?: string;
     env?: Record<string, string>;
     'continue-on-error'?: unknown;
+    'timeout-minutes'?: unknown;
   }[];
 };
 /** The workflow parsed — the structural checks read this, not the text. */
@@ -411,6 +412,21 @@ test('Chromium is installed only where the stories run', () => {
   const installs = [...jobs()].filter(([, text]) => text.includes('playwright install'));
   expect(installs.map(([id]) => id)).toEqual(['test-web-stories']);
   expect(installs[0]?.[1]).toContain('--project=storybook');
+});
+
+test('no job installs system packages for Chromium, and its steps can’t wait on a slow server for long', () => {
+  // `--with-deps` runs apt on every run, for fonts no story draws with: a slow mirror held a job nine minutes.
+  for (const id of Object.keys(JOBS))
+    expect(scriptsOf(id), id).not.toMatch(/--with-deps|install-deps/);
+  const steps = JOBS['test-web-stories']?.steps ?? [];
+  const cache = steps.findIndex((step) => step.uses?.startsWith('actions/cache@'));
+  const install = steps.findIndex((step) => step.run?.includes('playwright install'));
+  // Kept by Playwright's version, so an upgrade never finds the old browser, and restored before the
+  // install, which downloads only what's missing.
+  expect(steps[cache]?.with?.key).toContain('steps.playwright.outputs.version');
+  expect(cache).toBeGreaterThan(-1);
+  expect(install).toBeGreaterThan(cache);
+  for (const at of [cache, install]) expect(steps[at]?.['timeout-minutes']).toBeLessThanOrEqual(3);
 });
 
 /** The zones the web units run in for an event, from the matrix's `fromJSON(a && b || c)`. */
