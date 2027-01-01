@@ -2735,16 +2735,30 @@ over puts the page at its top with the column's head still over it; scrolling up
   cuts its place to fit, and the filters took that for the reader turning round.
 - Where the feed landed after that was the browser's own doing. It starts at its top now.
 - Closing a report loaded at its address went to its card and then back to the top.
-- A wheel over the offline notice moved nothing, nor over a toast.
+- A wheel over the offline notice moved nothing, nor over a toast. Base UI gives a toast a dialog's role, so while one was
+  up the page also took no wheel from the top bar, and `/` didn't open search.
+- The first answer to the double tap was a half second in which a finger could press nothing in a new sheet. People in a
+  hurry lost presses, and a slow phone's double tap got through: it was timed when the page heard it. The rule is about the
+  double press now, by the presses' own times (`double-press`).
+
+**What the last review found**, also fixed:
+- With a question open over a report, Back left the question up and working while the report slid away.
+- A delete answered as the report slid out, or a second quick Esc, went back a page past Latest.
+- A phone turned on its side lost a half-typed filter.
+- The map opened from a hazard beside its lake had the page bright round its edge.
 
 **What it left:**
-- **A side column's place isn't kept through Back.** Far down the page it opens with its end showing.
+- **A side column's place isn't kept through Back.** Far down the page it opens with its end showing. Nor is a phone's
+  *Reports*, when Latest was left from *Filters* or *Wanted*.
+- **A double press on the scrim closes the sheet and presses what's under it**, since the page is live at once.
+- **No ring round the card when a report is closed with a mouse or a finger on its own button.** The focus is there; the
+  browser draws its ring for a keyboard.
 - **The card beside a lake has no motion** (D641).
 - **Typed words in *Flag* go when a press outside closes it.** That was so before, over the page; it's so over the report
   now too.
 - **The keys are the browser's own**, so they move the page only once it has been pressed or focused.
 
-**Not tried:** a real phone, Safari or Firefox, or a signed-in app.
+**Not tried:** a real phone, Safari or Firefox. Checked signed in on dev, at a desk's size and a phone's.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

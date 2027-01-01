@@ -16759,7 +16759,8 @@ page".
   share the page and each opens where it was left.
 - **A new width keeps the post at the top of the view there**, whatever steps in or out over the feed.
 - **A key moves the page only when nobody is typing.** On a Mac, Home and End in the search move its caret.
-- **The page under an open report doesn't move**, by a wheel over the scrim or over the bar.
+- **The page under an open report doesn't move**, by a wheel over the scrim or over the bar. A toast is over the page
+  and never in its way.
 
 **Why:** three scroll bars were three places to be, one of them drawn over the posts, and a wheel over a short column
 did nothing.
@@ -16777,12 +16778,15 @@ sheet's own now, at both sizes.
 
 - **Closing is done when it's pressed.** The address, the page, the focus and Back are there at once. The card on its way
   out keeps its words, takes no press, and can be opened again before it has gone.
-- **The press that opened it never closes it.** A double tap opens the report and leaves it open. The same goes for every
-  sheet, drawer and question: a finger's press outside in the first half second is nothing, nor is a double click's second.
-  Escape and Back work at once.
+- **A double press is one press.** A double tap opens the report and leaves it open. For every sheet, drawer and question,
+  a press within half a second and 30 px of the one that opened it is nothing, whatever it lands on, by a finger or a mouse.
+  Anything else works at once: a press anywhere else in what has opened, a key, a screen reader's.
+- **Back takes a question with the report it was asked from**, both at once.
 - **A page opened at a report's address shows it in place**, and so does one report opened from another. Closed, it leaves
   the list at that report's card.
 - **With less motion asked for, there is none.**
+
+**Not chosen:** a new sheet that no finger can press for half a second. It lost presses people meant, without a sign.
 
 **Not in this:** the card beside a lake, which still appears and goes at once. Each of its pages is its own route, so
 what keeps it while it leaves would have to sit above them, over the lake.
