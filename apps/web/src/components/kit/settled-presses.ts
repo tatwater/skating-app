@@ -3,19 +3,38 @@ import { type Ref, useCallback, useLayoutEffect, useRef } from 'react';
 /** How long something has to have been there before a finger can press it, ms. */
 export const SETTLED_MS = 500;
 
+/** A click comes this soon after its finger lifts, a browser's wait for a second tap included, ms. */
+const LIFTED_MS = 1000;
+
 /**
- * When a finger last came down, anywhere on the page: `null` once the last press was something
- * else's. One listener for the page, since a finger can be down before what it lands on is there.
+ * When a finger last came down, anywhere on the page, and when it lifted: `null` once the last press was
+ * something else's, or a scroll. One listener for the page, since a finger can be down before what it
+ * lands on is there.
  */
-let down: number | null = null;
+let finger: { down: number; lifted: number | null } | null = null;
 if (typeof document !== 'undefined') {
-  document.addEventListener(
-    'pointerdown',
-    (event) => {
-      down = event.pointerType === 'touch' ? performance.now() : null;
-    },
-    true,
-  );
+  const hear = (event: PointerEvent) => {
+    if (event.type === 'pointerdown') {
+      finger = event.pointerType === 'touch' ? { down: performance.now(), lifted: null } : null;
+    } else if (event.pointerType === 'touch' && finger !== null) {
+      if (event.type === 'pointercancel') finger = null;
+      else finger.lifted = performance.now();
+    }
+  };
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel'] as const) {
+    document.addEventListener(type, hear, true);
+  }
+}
+
+/**
+ * When the finger behind this click came down, or `null` when there was none: a mouse, a key, the page's
+ * own, or a screen reader, whose press can count as a click with no pointer before it. That one is never
+ * taken for the finger that last scrolled the page.
+ */
+function fingerBehind(event: MouseEvent): number | null {
+  if (finger === null || event.detail === 0) return null;
+  if (finger.lifted !== null && performance.now() - finger.lifted > LIFTED_MS) return null;
+  return finger.down;
 }
 
 /**
@@ -66,8 +85,8 @@ function settle(node: HTMLElement, whole: boolean): () => void {
   if (!whole) observer.observe(node, { childList: true, subtree: true });
 
   const onClick = (event: MouseEvent) => {
-    // No press behind it: a key, or the page's own.
-    if (down === null || event.detail === 0) return;
+    const down = fingerBehind(event);
+    if (down === null) return;
     for (let el = event.target as Node | null; el !== null; el = el.parentNode) {
       const since = arrived.get(el);
       if (since !== undefined && down - since < SETTLED_MS) {
@@ -130,6 +149,7 @@ function isOpeningPress({ reason, event }: Change, openedAt: number): boolean {
   if (reason !== 'outside-press' && reason !== 'close-press') return false;
   // No press behind it: a key on the close button, or the page's own.
   if (!(event instanceof MouseEvent) || event.detail === 0) return false;
+  const down = fingerBehind(event);
   if (down !== null) return down - openedAt < SETTLED_MS;
   return event.detail > 1 && performance.now() - openedAt < DOUBLE_CLICK_MS;
 }

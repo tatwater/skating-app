@@ -91,6 +91,21 @@ describe('useSettledPresses', () => {
     fireEvent.click(screen.getByText('first'));
     expect(onPress).toHaveBeenCalledTimes(2);
   });
+
+  it('leaves a screen reader alone, whose click counts as one with no pointer before it', async () => {
+    const onPress = vi.fn();
+    // A finger has touched the page, and another scrolled it.
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    fireEvent.pointerUp(document.body, { pointerType: 'touch' });
+    await later(2000);
+    render(<Sheet onPress={onPress} />);
+    fireEvent.click(screen.getByText('first'), { detail: 1 });
+    expect(onPress).toHaveBeenCalledOnce();
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    fireEvent.pointerCancel(document.body, { pointerType: 'touch' });
+    fireEvent.click(screen.getByText('first'), { detail: 1 });
+    expect(onPress).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('useSettledPresses, counted from the whole', () => {
