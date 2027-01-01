@@ -26,6 +26,7 @@ import { SuggestCam } from './SuggestCam';
 import { NoCamsYet, SuggestCamButton } from './SuggestCamButton';
 import { MASCOMA, stillMap } from './suggestMapStill';
 import { type LinkCheck, linkWords, SUGGEST as W } from './suggestWords';
+import { SETTLED_MS } from './useLinkCheck';
 
 const LINK = 'youtube.com/watch?v=jB4Iwn2GJS4';
 const have = (over: object = {}): LinkCheck => ({
@@ -167,6 +168,19 @@ describe('the link', () => {
     expect(await screen.findByText(linkWords(NEW('plays')))).toBeInTheDocument();
   });
 
+  it('typed another way while it’s being looked at, it waits for that answer', async () => {
+    let answer: (told: LinkCheck) => void = () => {};
+    m.check.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    show();
+    await type(`${LINK}&si=abc`);
+    expect(await screen.findByText(W.looking)).toBeInTheDocument();
+    await type(LINK);
+    await act(() => new Promise((done) => setTimeout(done, SETTLED_MS + 50)));
+    await act(async () => answer(NEW('plays')));
+    expect(await screen.findByText(linkWords(NEW('plays')))).toBeInTheDocument();
+    expect(m.check).toHaveBeenCalledOnce();
+  });
+
   it('a look that fails says nothing, and it can still be sent', async () => {
     m.check.mockRejectedValue(new Error('down'));
     show();
@@ -267,6 +281,27 @@ describe('where it is', () => {
     const { point, bearingDeg } = suggest.mock.calls[0]?.[0] ?? {};
     const at = surface.project([point.lng, point.lat]);
     expect([Math.round(at.x), Math.round(at.y), bearingDeg]).toEqual([500, 340, 90]);
+  });
+
+  it('a drag is the map’s alone: a phone’s sheet would take it as a swipe', async () => {
+    mapUp();
+    const swiped = vi.fn();
+    render(
+      <div onPointerDown={swiped} onPointerMove={swiped} onPointerUp={swiped} onTouchMove={swiped}>
+        <PanelColumn>
+          <SuggestCam
+            waterBodyId={'mascoma' as never}
+            another={false}
+            onShow={onShow}
+            onClose={onClose}
+          />
+        </PanelColumn>
+      </div>,
+    );
+    await link();
+    drag(handle(W.pin), [400, 300], [500, 340]);
+    fireEvent.touchMove(handle(W.pin));
+    expect(swiped).not.toHaveBeenCalled();
   });
 
   it('the arrow keys move it and turn it', async () => {

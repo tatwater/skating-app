@@ -16,6 +16,8 @@ export const SETTLED_MS = 600;
 export function useLinkCheck(waterBodyId: Id<'waterBodies'>, typed: string) {
   const check = useAction(api.lakeCamsAsks.checkLink);
   const answers = useRef(new Map<string, LinkCheck>());
+  // Still being looked at: the same link typed another way waits for that answer.
+  const asking = useRef(new Map<string, Promise<LinkCheck>>());
   const link = typed.trim();
   const key = addressKey(link) ?? link;
   const [state, setState] = useState<{ of: string; told: LinkCheck | 'looking' } | null>(null);
@@ -30,13 +32,17 @@ export function useLinkCheck(waterBodyId: Id<'waterBodies'>, typed: string) {
         return setState({ of: key, told: { did: 'not_a_link' } });
       }
       setState({ of: key, told: 'looking' });
-      check({ waterBodyId, address: link }).then(
-        (told) => {
-          answers.current.set(key, told);
-          if (current) setState({ of: key, told });
-        },
-        () => current && setState(null),
-      );
+      const asked = asking.current.get(key) ?? check({ waterBodyId, address: link });
+      asking.current.set(key, asked);
+      asked
+        .then(
+          (told) => {
+            answers.current.set(key, told);
+            if (current) setState({ of: key, told });
+          },
+          () => current && setState(null),
+        )
+        .finally(() => asking.current.delete(key));
     }, SETTLED_MS);
     return () => {
       current = false;

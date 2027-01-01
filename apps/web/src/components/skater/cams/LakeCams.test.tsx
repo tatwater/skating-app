@@ -887,6 +887,70 @@ describe('the page around them', () => {
     expect(answerCount()).toBe(1);
   });
 
+  describe('sending in another', () => {
+    const form = () => screen.queryByRole('dialog', { name: /^Know a/ });
+    const settle = () => act(() => void vi.advanceTimersByTime(100));
+
+    it.each([
+      ['a desk', () => {}],
+      ['a phone', onAPhone],
+    ])('takes the cameras’ place, and closing it gives back the one that was open: %s', (_, on) => {
+      on();
+      open([STILL, LIVE], 'act=cams&cam=cam2');
+      press('Know another one?');
+      expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2&ask=suggest');
+      expect(form()).not.toBeNull();
+      // Out of the way of the map, where the pin goes.
+      expect(screen.queryByRole('region', { name: 'Lake cams' })).toBeNull();
+      expect(useSkaterMapStore.getState().specs.flow?.id).not.toBe('cams');
+      settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(form()).toBeNull();
+      settle();
+      expect(inPane('Know another one?')).toHaveFocus();
+      expect(pane()).toHaveTextContent(LIVE.name);
+      expect(answerCount()).toBe(1);
+    });
+
+    it('is offered under the list, and where the one in the address is gone', () => {
+      const { go } = open(MANY);
+      expect(inPane('Know another one?')).toBeInTheDocument();
+      go('/water/mascoma?act=cams&cam=taken-down');
+      press('Know another one?');
+      expect(form()).not.toBeNull();
+      fireEvent.keyDown(form() as Element, { key: 'Escape' });
+      expect(form()).toBeNull();
+      expect(pane()).toHaveTextContent('We don’t show this camera any more.');
+    });
+
+    it('from About on a lake with none, and closing it goes back there', () => {
+      open([], 'tab=about');
+      expect(screen.getByText('We don’t know of a camera on this lake.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Know a camera here?' }));
+      expect(form()).not.toBeNull();
+      settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(fakes.replace).toHaveBeenLastCalledWith('/water/mascoma?tab=about');
+      settle();
+      expect(screen.getByRole('button', { name: 'Know a camera here?' })).toHaveFocus();
+    });
+
+    it('isn’t in About where the lake has one, or for somebody whose account is going', () => {
+      const { unmount } = open([STILL], 'tab=about');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      unmount();
+      fakes.queries.set('profiles:current', {
+        _id: 'me',
+        role: 'member',
+        deletionRequestedAt: 1,
+      });
+      const { go } = open([], 'tab=about');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+      go('/water/mascoma?act=cams');
+      expect(screen.queryByRole('button', { name: /^Know a/ })).toBeNull();
+    });
+  });
+
   it('opened again after a question, moves into the plate as it did the first time', () => {
     const { go } = open([STILL]);
     press(/Something’s wrong/);

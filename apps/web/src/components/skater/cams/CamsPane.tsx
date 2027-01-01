@@ -9,8 +9,9 @@ import { MapFloat } from '../map/MapFloat';
 import { restoreFocus } from '../panels/panelNavigation';
 import type { LakeOutline } from './CamDrawing';
 import { CamList } from './CamList';
-import { type CamAskKind, CamsHead, CamViewer } from './CamViewer';
+import { type CamsAsk, CamsHead, CamViewer } from './CamViewer';
 import { camsEdit } from './camsNav';
+import { SuggestCamButton } from './suggest/SuggestCamButton';
 import type { LakeCamView } from './useLakeCams';
 import type { OpenCams } from './useOpenCams';
 
@@ -24,7 +25,9 @@ export interface CamsPaneProps {
   large: boolean;
   onLarge: (large: boolean) => void;
   /** What was last asked about the open one. */
-  asked?: CamAskKind | undefined;
+  asked?: CamsAsk | undefined;
+  /** Opens the form for a camera we don't have. Absent for somebody who can't send one. */
+  onSuggest?: (() => void) | undefined;
   onClose: () => void;
 }
 
@@ -106,6 +109,7 @@ function Shown({
   nav,
   large,
   onLarge,
+  onSuggest,
   onClose,
   phone,
 }: CamsPaneProps & { phone: boolean }) {
@@ -145,6 +149,7 @@ function Shown({
         large={large}
         onLarge={onLarge}
         onAsk={(ask) => nav.push(nav.with({ cam: cam._id, ask }))}
+        onSuggest={onSuggest}
         onClose={onClose}
       />
     );
@@ -157,11 +162,16 @@ function Shown({
           <p role="status" className="m-0 text-body leading-normal text-fg">
             {gone ? 'We don’t show this camera any more.' : `No cameras on ${lakeName} right now.`}
           </p>
-          {cams.length > 0 && (
-            <Button size="sm" data-attr="cams-all" onClick={toList}>
-              {cams.length === 1 ? 'See the other one' : `See the other ${cams.length}`}
-            </Button>
-          )}
+          <div className="flex flex-wrap gap-(--space-2_5)">
+            {cams.length > 0 && (
+              <Button size="sm" data-attr="cams-all" onClick={toList}>
+                {cams.length === 1 ? 'See the other one' : `See the other ${cams.length}`}
+              </Button>
+            )}
+            {onSuggest !== undefined && (
+              <SuggestCamButton another={cams.length > 0} onOpen={onSuggest} />
+            )}
+          </div>
         </div>
       </>
     );
@@ -177,6 +187,7 @@ function Shown({
       {...(spot !== undefined && spot.length < cams.length
         ? { all: { total: cams.length, onAll: toList } }
         : {})}
+      onSuggest={onSuggest}
       onClose={onClose}
     />
   );

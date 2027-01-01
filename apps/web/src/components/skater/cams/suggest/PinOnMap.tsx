@@ -1,6 +1,6 @@
 import type { LatLng } from '@skating/core';
 import { DEFAULT_VIEW_WIDTH_DEG } from '@skating/core';
-import { type CSSProperties, useId, useMemo } from 'react';
+import { type CSSProperties, type SyntheticEvent, useId, useMemo } from 'react';
 
 import { MapHandle } from '@/components/kit/map-handle';
 import { CamMark } from '@/components/kit/map-marks';
@@ -34,6 +34,9 @@ function pinSpec(view: MapSpec): MapSpec {
     interactions: { ...view.interactions, select: false, requestLake: false, click: 'capture' },
   };
 }
+
+/** A press on a handle is the map's: React would send it up to the sheet, which takes a drag as its own. */
+const hold = (event: SyntheticEvent) => event.stopPropagation();
 
 /** The pin and the way it looks, over the lake's map. Draws nothing until there's a map. */
 export function PinOnMap({ waterBodyId, ...pin }: PinProps & { waterBodyId: string }) {
@@ -95,6 +98,13 @@ export function PinHandles({ map, place, start, onPlace }: PinProps & { map: Ove
       aria-label={SUGGEST.where}
       // The map leaves this slot's handles their own presses (`MapOverlay`).
       data-slot="drawing-editor"
+      onPointerDown={hold}
+      onPointerMove={hold}
+      onPointerUp={hold}
+      onPointerCancel={hold}
+      onTouchStart={hold}
+      onTouchMove={hold}
+      onTouchEnd={hold}
       className="pointer-events-none absolute inset-0 z-(--z-map-control) overflow-hidden *:pointer-events-auto"
     >
       <p id={hint} hidden>
@@ -133,7 +143,7 @@ export function PinHandles({ map, place, start, onPlace }: PinProps & { map: Ove
       )}
       <MapHandle
         kind="point"
-        face={<CamMark big />}
+        face={<CamMark />}
         aria-label={SUGGEST.pin}
         aria-describedby={hint}
         {...move(pin)}
