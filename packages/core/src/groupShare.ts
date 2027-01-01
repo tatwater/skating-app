@@ -356,7 +356,7 @@ function chipFact(
  * field the report left blank is left out, so a sparse report reads as one line or none. The
  * author's words throughout, never ours about the ice (D3).
  *
- * Under the thickness is how few readings it rests on, in the words of the app's own cards (D706). On thin
+ * Under the thickness is how few readings it rests on, in the words of the app's own cards (D712). On thin
  * ice (D502) a row says how the author went about it, and a report with no thin ice has none.
  */
 export function groupShareFacts(

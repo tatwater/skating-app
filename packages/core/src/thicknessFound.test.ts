@@ -238,7 +238,7 @@ describe('the thickness on a card', () => {
     expect(card(1)).toMatchObject({ thicknessLabels: range, thicknessSpread: null });
   });
 
-  it('has the same figure in the chip, in the filter’s line and on the report opened from it (D706)', () => {
+  it('has the same figure in the chip, in the filter’s line and on the report opened from it (D712)', () => {
     // 3″ is 7.62 cm, which is 8 until somebody asks for at least 8.
     const readings = [inches(3)];
     const report = { iceThickness: { readings }, skateEndTime: 0, iceTypes: [], surfaceTags: [] };

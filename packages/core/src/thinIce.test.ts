@@ -703,7 +703,7 @@ describe('for somebody who reads in centimeters', () => {
     expect(thinFound(of({ method: 'estimated', minCm: 0.2 }) as ThinIce)).toBe('at least 0″');
   });
 
-  it('says “up to” of a top typed as “at most”, and “under” of one given as under (D706)', () => {
+  it('says “up to” of a top typed as “at most”, and “under” of one given as under (D712)', () => {
     const found = (reading: ThicknessReadingInput, units?: 'us' | 'metric') =>
       thinFound(of(reading) as ThinIce, units);
     const atMost = (high: string, n: number, unit: 'in' | 'cm' = 'in'): ThicknessReadingInput => ({
