@@ -233,7 +233,7 @@ export const FLAG_TARGET_TYPES = [
   'accessAlert',
   // A06f — the first flag target that is a *place* rather than something somebody wrote. It rides this
   // table because the machinery it needs already exists here and nowhere else: one open flag per
-  // (flagger, target), which is exactly "one claim per person", so the open-row count *is* the
+  // (flagger, target, reason), which is exactly "one claim per person", so the open-row count *is* the
   // corroboration count and a votes table would only have re-implemented the dedup.
   //
   // ⚠ Adding a target type takes THREE edits, not one: this list, `TARGET_TABLE` in

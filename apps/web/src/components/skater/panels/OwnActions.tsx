@@ -6,6 +6,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useMutation } from 'convex/react';
 import { useState } from 'react';
 
+import { toastServerRefusal } from '../../../lib/limitToast';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,7 +23,6 @@ import {
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { DELETE_OWN_POST_WORDS, type LeftUp, staysUpWords } from './deleteWords';
-import { writeError } from './RatingsRow';
 
 /**
  * The author's own: Edit opens the report sheet over this card (`?post=<id>`, D242); Delete is
@@ -110,7 +110,8 @@ export function OwnActions({
                   onDeleted?.();
                 } catch (err) {
                   onDeleting?.(false);
-                  setError(writeError(err, 'Check your connection and try again.'));
+                  // A refusal is a toast, and the dialog stays to try again (D268).
+                  if (!toastServerRefusal(err)) setError('Check your connection and try again.');
                 } finally {
                   setBusy(false);
                 }

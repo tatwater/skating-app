@@ -1,4 +1,4 @@
-import type { PostCardData } from '@skating/core';
+import { FLAG_NOTE_MAX_CHARS, type PostCardData } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -182,6 +182,46 @@ describe('someone else’s profile', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('didn’t go through');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says why the server wouldn’t block in a toast, never that it’s the connection', async () => {
+    mutation('blocks:block').mockRejectedValueOnce(new ConvexError('You can’t block yourself'));
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Block' }));
+    const confirm = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Block' });
+    await act(async () => fireEvent.click(confirm()));
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: 'You can’t block yourself',
+      tone: 'bad',
+    });
+    // Still open, and ready to press again.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(confirm()).not.toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('says why the server wouldn’t take a flag in a toast, and keeps what was typed', async () => {
+    mutation('contentFlags:flag').mockRejectedValueOnce(
+      new ConvexError('Your flagging has been restricted'),
+    );
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
+    await pick('Spam');
+    const note = within(dialog).getByPlaceholderText(/Add any context/);
+    expect(note).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
+    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
+    expect(within(dialog).getByText('5 characters left')).toBeInTheDocument();
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
+    );
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: 'Your flagging has been restricted',
+      tone: 'bad',
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(note).toHaveValue('n'.repeat(FLAG_NOTE_MAX_CHARS - 5));
+    expect(within(dialog).getByRole('combobox', { name: 'Reason' })).toHaveTextContent('Spam');
   });
 
   it('flags with a reason and an optional note', async () => {
@@ -370,9 +410,18 @@ describe('your own profile', () => {
     );
     expect(screen.getByText('Smith Pond')).toBeInTheDocument();
     expect(toasts.toast).toHaveBeenLastCalledWith({
-      title: 'Your bounty wasn’t canceled. Try again in a moment.',
+      title: 'Your bounty wasn’t canceled. Check your connection and try again.',
       tone: 'bad',
     });
+  });
+
+  it('a cancel the server refuses says why', async () => {
+    mutation('bounties:cancel').mockRejectedValueOnce(new ConvexError('Bounty is not open'));
+    page('kdonovan');
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel the bounty on Smith Pond' })),
+    );
+    expect(toasts.toast).toHaveBeenLastCalledWith({ title: 'Bounty is not open', tone: 'bad' });
   });
 
   it('with no bounties, no section', () => {

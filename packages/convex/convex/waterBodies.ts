@@ -197,7 +197,7 @@ import {
   TX_LIMITS,
 } from './lib/mergeLoad';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
-import { OPEN_FLAG_STATUSES } from './lib/openFlags';
+import { OPEN_FLAG_STATUSES, openFlagLike } from './lib/openFlags';
 import { reasonFor } from './lib/peopleCan';
 import { ReadBudget } from './lib/readBudget';
 import {
@@ -4372,8 +4372,8 @@ function describePublicAccessChange(
  * How many distinct people have an open "no public access" report on this body, for the drawer.
  *
  * The count is the open-row count and nothing else: `contentFlags` dedups to one open flag per
- * (flagger, target), so the rows *are* the distinct people. That is the whole reason this rides the
- * flag table rather than a purpose-built votes table.
+ * (flagger, target, reason), and this counts one reason, so the rows *are* the distinct people. That
+ * is the whole reason this rides the flag table rather than a purpose-built votes table.
  *
  * Public — an unconfirmed report shows as "3 people have reported…" to everyone, which is the
  * annotate half of the design. What it does *not* do is change any pixel on the map for anyone but
@@ -4729,9 +4729,9 @@ function dedupFieldsOf(body: Doc<'waterBodies'>): MergeChangeSet['dedupBefore'][
 
 /**
  * Re-target what was asked of a merged-away body to its survivor: every request on it, its open place
- * names, and its open and in-review flags. A flag whose flagger already has an open or in-review flag
- * on the survivor, for any reason, stays where it is (one open flag per person per target is the flag
- * table's own rule), and is counted. Returns the ids moved, for the merge's change set.
+ * names, and its open flags. A flag whose flagger already has an open one on the survivor for the same
+ * reason stays where it is (one open flag per person, target and reason is the flag table's own rule,
+ * D645), and is counted. Returns the ids moved, for the merge's change set.
  */
 export async function retargetAsks(
   ctx: MutationCtx,
@@ -4753,32 +4753,17 @@ export async function retargetAsks(
 }
 
 /**
- * Whether `flaggerId` already has an open flag on the survivor — of any reason: the
- * table's rule is one open flag per (flagger, target), whatever it says, so a loser's flag by them
- * stays where it is. A point read per open status (`by_target_flagger_status_origin`'s four-field
- * prefix), never a scan of the survivor's flags — which grew with every flag moved onto it, so N flags
- * read N² rows (R11), and a survivor's unrelated flags were read once per loser flag. The merge's own
- * test, which the Shape tab's preview asks too.
+ * Whether the survivor already holds `flag`, one of the loser's: the same person's open flag for the
+ * same reason (D645), so the loser's stays where it is. One for another reason moves. Reads only that
+ * person's open flags on the survivor, never a scan of them all — which grew with every flag moved
+ * onto it, so N flags read N² rows (R11). The merge's own test, which the Shape tab's preview asks too.
  */
 export async function flaggedOnSurvivor(
   ctx: QueryCtx,
   survivorId: Id<'waterBodies'>,
-  flaggerId: Id<'profiles'>,
+  flag: Doc<'contentFlags'>,
 ): Promise<boolean> {
-  for (const status of OPEN_FLAG_STATUSES) {
-    const hit = await ctx.db
-      .query('contentFlags')
-      .withIndex('by_target_flagger_status_origin', (q) =>
-        q
-          .eq('targetType', 'waterbody')
-          .eq('targetId', survivorId)
-          .eq('flaggerId', flaggerId)
-          .eq('status', status),
-      )
-      .first();
-    if (hit !== null) return true;
-  }
-  return false;
+  return (await openFlagLike(ctx, { ...flag, targetId: survivorId })) !== null;
 }
 
 /**
@@ -4855,7 +4840,7 @@ async function retargetEach(
         .take(n),
     );
     for (const f of rows) {
-      if (await flaggedOnSurvivor(ctx, survivorId, f.flaggerId)) {
+      if (await flaggedOnSurvivor(ctx, survivorId, f)) {
         flagsLeft++;
         continue;
       }

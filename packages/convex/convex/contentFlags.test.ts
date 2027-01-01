@@ -2,6 +2,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { NOTHING_TO_FLAG } from './contentFlags';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -108,10 +109,10 @@ describe('contentFlags.flag', () => {
         targetId: 'not-a-real-id',
         reason: 'spam',
       }),
-    ).rejects.toThrow(/target not found/i);
+    ).rejects.toThrow(NOTHING_TO_FLAG);
   });
 
-  test('records a flag (incl. first-class unsafe_false_report) and dedupes to one open flag', async () => {
+  test('records a flag (incl. first-class unsafe_false_report) and dedupes the same reason to one open flag', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'a');
     const flagger = await seedUser(t, 'f');
@@ -126,7 +127,7 @@ describe('contentFlags.flag', () => {
     const second = await flagger.as.mutation(api.contentFlags.flag, {
       targetType: 'report',
       targetId: reportId,
-      reason: 'spam',
+      reason: 'unsafe_false_report',
     });
     expect(first).toBe(second); // dedupe: same open flag returned
     const rows = await t.run((ctx) => ctx.db.query('contentFlags').collect());

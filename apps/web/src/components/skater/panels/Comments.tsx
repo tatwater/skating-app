@@ -5,7 +5,6 @@ import { useMutation, useQuery } from 'convex/react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
-import { limitToasted } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { ModeratorActions } from '../../ModeratorActions';
 import { useUnsentComments } from '../unsentWords';
@@ -31,8 +30,7 @@ export function Comments({
   const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
   const me = useQuery(api.profiles.current, {});
   const { canModerate } = useRole();
-  // A limit's refusal is a toast too (B07-2); the box keeps the words either way.
-  const create = limitToasted(useMutation(api.comments.create));
+  const create = useMutation(api.comments.create);
   const edit = useMutation(api.comments.update);
   const remove = useMutation(api.comments.remove);
 

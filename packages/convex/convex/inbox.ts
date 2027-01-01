@@ -989,12 +989,14 @@ export type InboxRowView = RowBase &
         author: PersonRefView | null;
         /** The oldest member's filer; null for the app's own flag. */
         firstFiler: PersonRefView | null;
+        /** How many it came from, one person once whatever they flagged it for (a floor with the count). */
+        filers: number;
         autoFiled: boolean;
         occurrences: number;
       }
     | {
         kind: 'access';
-        /** Distinct reporters (`memberCount`, by the one-flag-per-flagger rule; a floor with it). */
+        /** Distinct reporters (`memberCount`: one reason, so one flag a person; a floor with it). */
         reporters: number;
         latestNote: string | null;
         /** The standing ruling these reports came after (*disputes 12 Sep*). */

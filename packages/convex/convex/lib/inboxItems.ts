@@ -385,6 +385,26 @@ export function rankKeyOf(lane: InboxLane, memberCount: number, filedAt: number)
   return (MAX_MEMBERS - Math.min(memberCount, MAX_MEMBERS)) * RANK_TIER + filedAt;
 }
 
+/**
+ * How many people a flag item's members come from, where that is fewer than the members (D645); a
+ * member no person filed (the app's flag) counts as one. `undefined` where they are the same, and on
+ * every other kind of item, which keeps one member a person by its own rules or counts its asks.
+ */
+export function filersOf(
+  lane: InboxLane,
+  members: readonly Pick<Doc<'inboxItemMembers'>, 'filedByUserId'>[],
+): number | undefined {
+  if (lane !== 'safety' && lane !== 'contentFlags') return undefined;
+  const people = new Set<string>();
+  let app = 0;
+  for (const m of members) {
+    if (m.filedByUserId) people.add(m.filedByUserId);
+    else app++;
+  }
+  const filers = people.size + app;
+  return filers < members.length ? filers : undefined;
+}
+
 /** What an item's count rows are read from. */
 type CountedItem = Pick<Doc<'inboxItems'>, 'status' | 'lane' | 'facet' | 'waiting'>;
 
@@ -787,15 +807,15 @@ async function refreshItemNow(
         .withIndex('by_item_status', (q) => q.eq('itemId', itemId).eq('status', status))
         .take(n),
     );
-  const countOf = async (status: 'open' | 'closed') =>
-    (
-      await reads.take('small', MEMBER_BOUND.members, (n) =>
-        ctx.db
-          .query('inboxItemMembers')
-          .withIndex('by_item_status', (q) => q.eq('itemId', itemId).eq('status', status))
-          .take(n),
-      )
-    ).length;
+  const counted = async (status: 'open' | 'closed') => {
+    const members = await reads.take('small', MEMBER_BOUND.members, (n) =>
+      ctx.db
+        .query('inboxItemMembers')
+        .withIndex('by_item_status', (q) => q.eq('itemId', itemId).eq('status', status))
+        .take(n),
+    );
+    return { memberCount: members.length, filers: filersOf(item.lane, members) };
+  };
   const [firstOpen] = await firstOf('open');
   // `waiting` is written whenever facts are (absent clears it); without facts it stays as it was.
   const facetFields = facts
@@ -806,7 +826,7 @@ async function refreshItemNow(
       }
     : {};
   if (firstOpen) {
-    const memberCount = await countOf('open');
+    const { memberCount, filers } = await counted('open');
     const lane = item.lane;
     // A decided ticket's item opening again is a reopen: recorded with the decision it clears, so the
     // item's history keeps the span it was closed (`reopenedAt`, `priorDecidedAt`; the schema says
@@ -821,6 +841,7 @@ async function refreshItemNow(
       ...reopen,
       status: 'open' as const,
       memberCount,
+      filers,
       filedAt: firstOpen.filedAt,
       rankKey: rankKeyOf(lane, memberCount, firstOpen.filedAt),
       lastActivityAt: Math.max(item.lastActivityAt, firstOpen.filedAt, facts?.filedAt ?? 0),
@@ -840,7 +861,7 @@ async function refreshItemNow(
     await moveCounts(ctx, before, null);
     return;
   }
-  const memberCount = await countOf('closed');
+  const { memberCount, filers } = await counted('closed');
   // The item's stored decision stands only while a member of it still records that decision: an
   // undo that reopens the deciding member into a newer open item on the key leaves this item decided
   // by its other members — and its decision is then theirs, never a row none of them carries.
@@ -861,6 +882,7 @@ async function refreshItemNow(
     ...facetFields,
     status: 'decided' as const,
     memberCount,
+    filers,
     filedAt: firstClosed.filedAt,
     rankKey: rankKeyOf(item.lane, memberCount, firstClosed.filedAt),
     lastActivityAt: Math.max(item.lastActivityAt, decision?.decidedAt ?? now),
@@ -1311,6 +1333,8 @@ export function reopenReads(ctx: QueryCtx): ReopenReads {
 export type DerivedItem = {
   status: 'open' | 'decided' | 'empty';
   memberCount: number;
+  /** {@link filersOf} them; absent where that is `memberCount`. */
+  filers?: number | undefined;
   filedAt: number | null;
   rankKey: number | null;
 };
@@ -1335,6 +1359,7 @@ export async function deriveItem(
   return {
     status: open.length > 0 ? 'open' : 'decided',
     memberCount: rows.length,
+    filers: filersOf(item.lane, rows),
     filedAt,
     rankKey: rankKeyOf(item.lane, rows.length, filedAt),
   };

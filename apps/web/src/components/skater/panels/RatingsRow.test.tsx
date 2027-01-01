@@ -93,6 +93,21 @@ describe('RatingsRow', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('offers no Not helpful on somebody you blocked, unless it’s yours from before', () => {
+    const summary = { helpful: 2, unhelpful: 0, mine: null, blockedByYou: true };
+    fakes.queries.set('ratings:summaryForTarget', summary);
+    const { unmount } = render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    expect(screen.getByRole('button', { name: 'Helpful, 2' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Not helpful' })).toBeNull();
+    unmount();
+    fakes.queries.set('ratings:summaryForTarget', { ...summary, mine: 'unhelpful' });
+    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    expect(screen.getByRole('button', { name: 'Not helpful' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
   it('holds its place while the counts load', () => {
     render(<RatingsRow targetType="report" targetId="r1" canRate />);
     expect(screen.getByRole('button', { name: 'Helpful, 0' })).toBeDisabled();
@@ -105,6 +120,10 @@ describe('writeError', () => {
       'Bounty is not open',
     );
     expect(writeError(new Error('network'), 'fallback')).toBe('fallback');
+    // A refusal that carries more than its words is still said in them.
+    expect(writeError(new ConvexError({ code: 'x', message: 'Not today' }), 'fallback')).toBe(
+      'Not today',
+    );
   });
 
   it('never blames the connection for a failure inside the server (B07)', () => {

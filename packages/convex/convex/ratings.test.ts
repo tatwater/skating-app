@@ -371,4 +371,37 @@ describe('ratings.summaryForTarget', () => {
     });
     expect(theirs.mine).toBeNull();
   });
+
+  test.each(['report', 'hazard'] as const)(
+    'says when the viewer blocked the author of a %s, and never when the author blocked them',
+    async (targetType) => {
+      const t = harness();
+      const author = await seedUser(t, 'author');
+      const blocker = await seedUser(t, 'blocker');
+      const blocked = await seedUser(t, 'blocked');
+      const waterBodyId = await seedBody(t);
+      const targetId =
+        targetType === 'report'
+          ? await seedReport(author, waterBodyId)
+          : await author.as.mutation(api.hazards.create, {
+              waterBodyId,
+              type: 'open_water',
+              geometryKind: 'point_radius',
+              geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+              radiusMeters: 40,
+            });
+      await t.run(async (ctx) => {
+        const createdAt = Date.now();
+        await ctx.db.insert('blocks', { blockerId: blocker.id, blockedId: author.id, createdAt });
+        await ctx.db.insert('blocks', { blockerId: author.id, blockedId: blocked.id, createdAt });
+      });
+      const read = (who: Pick<typeof author.as, 'query'>) =>
+        who.query(api.ratings.summaryForTarget, { targetType, targetId });
+      expect((await read(blocker.as)).blockedByYou).toBe(true);
+      // What the blocked person is told is what anybody is.
+      expect(await read(blocked.as)).toEqual(await read(author.as));
+      expect((await read(blocked.as)).blockedByYou).toBe(false);
+      expect((await read(t)).blockedByYou).toBe(false);
+    },
+  );
 });

@@ -30,6 +30,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
@@ -44,7 +45,7 @@ import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
 import { agoInSentence, dayInSentence, dayLabel, hazardSentence, hazardWhen } from './panelTime';
-import { RatingsRow, writeError } from './RatingsRow';
+import { RatingsRow } from './RatingsRow';
 import { ReshapeHazard } from './ReshapeHazard';
 import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
@@ -301,8 +302,10 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
       analytics.capture('hazard_verdict_submitted', { verdict: VERDICT_EVENT[verdict] });
     } catch (err) {
       // Web has no offline queue: a vote that didn't land must say so, or the skater walks away
-      // believing they warned the next person.
-      setConfirmError(writeError(err, 'Not sent. Check your connection and try again.'));
+      // believing they warned the next person. A refusal says why in a toast (D268).
+      if (!toastServerRefusal(err)) {
+        setConfirmError('Not sent. Check your connection and try again.');
+      }
     } finally {
       setConfirming(false);
     }

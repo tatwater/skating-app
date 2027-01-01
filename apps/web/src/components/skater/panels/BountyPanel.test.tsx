@@ -412,7 +412,11 @@ describe('BountyPanel', () => {
     await userEvent.click(action()); // arms
     expect(cancel).not.toHaveBeenCalled();
     await userEvent.click(action()); // acts
-    expect(await screen.findByText('Bounty is not open')).toBeInTheDocument();
+    // Refused, it says why in a toast, and the dialog stays to try again.
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({ title: 'Bounty is not open', tone: 'bad' }),
+    );
+    expect(screen.queryByText('Not canceled.')).toBeNull();
     await userEvent.click(action());
     await userEvent.click(action());
     await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));

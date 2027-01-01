@@ -200,7 +200,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 
 | Table | For |
 | --- | --- |
-| `contentFlags` | abuse and safety reports on any target; dedup per target *is* the corroboration count (A06f); corrections dedup per reason (D180); each names its subject — the person, or the author of the flagged content (D257) — D32 |
+| `contentFlags` | abuse and safety reports on any target; one open flag per person, thing and reason (D645), so the rows for one reason *are* its corroboration count (A06f); each names its subject — the person, or the author of the flagged content (D257) — D32 |
 | `moderationActions` | the audit log: who did what, why — D37; an author's own takedown is `author_delete` — A10-3; an undo is a new row pointing at the one it undoes (`undoesActionId`) — D226 |
 | `contentVerdicts` | a moderator's hide or remove on someone's content, kept with the person: standing until a moderator reverses it (restore, undo, overturn), never ended by the author's deletion; a standing verdict holds withdrawn content back from the 30-day erasure — staff-only, never reputation — D248 |
 | `contentWithdrawals` | one row per item its author took back (deleted, or an alert retracted by its author), dropped by the eraser, with `held` — whether a moderator's decision stands on it — kept beside every verdict write; the record sheet's Deleted list and its exact count read the unheld rows (`lib/withdrawals`, the one writer) — staff-only — D282 |

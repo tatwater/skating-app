@@ -1,10 +1,17 @@
-import { render, screen } from '@testing-library/react';
+import { FLAG_NOTE_MAX_CHARS, limitRefusal, SERVER_TROUBLE_WORDS } from '@skating/core';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
+const m = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: m.toast,
+}));
 
 import { FLAG_REASONS, FlagDialog, FlagDialogView } from './FlagDialog';
 
@@ -55,5 +62,49 @@ describe('FlagDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
     expect(await screen.findByRole('button', { name: 'Send' })).toBeDisabled();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    [
+      'a refusal',
+      new ConvexError('Your flagging has been restricted'),
+      'Your flagging has been restricted',
+    ],
+    [
+      'a limit',
+      new ConvexError(limitRefusal('flag', 10_000, 0)),
+      limitRefusal('flag', 10_000, 0).message,
+    ],
+    ['a failure inside it', new Error('[Request ID: abc] Server Error'), SERVER_TROUBLE_WORDS],
+  ])(
+    'says what the server said in a toast (%s), and keeps what was picked and typed',
+    async (_, error, words) => {
+      m.toast.mockClear();
+      render(<FlagDialogView target="report" onSubmit={vi.fn().mockRejectedValue(error)} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+      await userEvent.click(await screen.findByRole('radio', { name: 'Spam' }));
+      const note = screen.getByRole('textbox', { name: 'Note (optional)' });
+      await userEvent.type(note, 'Same post');
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await waitFor(() =>
+        expect(m.toast).toHaveBeenLastCalledWith(
+          expect.objectContaining({ title: words, tone: 'bad' }),
+        ),
+      );
+      expect(screen.queryByText(/connection/)).toBeNull();
+      expect(note).toHaveValue('Same post');
+      expect(screen.getByRole('radio', { name: 'Spam' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    },
+  );
+
+  it('stops the note at its limit, and counts down the last of it', async () => {
+    render(<FlagDialogView target="report" onSubmit={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    const note = await screen.findByRole('textbox', { name: 'Note (optional)' });
+    expect(note).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
+    expect(screen.queryByText(/characters left/)).toBeNull();
+    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 20) } });
+    expect(screen.getByText('20 characters left')).toBeInTheDocument();
   });
 });

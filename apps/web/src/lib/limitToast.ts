@@ -1,8 +1,8 @@
 /**
  * **A limit's refusal reaches a toast** (B07-2, D268): the server refuses past a person's limit or a
  * shared ceiling with a coded `ConvexError` whose words say when to try again (core's
- * `limitRefusal`). Older skater pieces still show their own "couldn't send" state inline; wrapping
- * the call puts the server's words in a toast as well, and the piece's own handling still runs.
+ * `limitRefusal`). So does any other no the server gives: `toastServerRefusal` says whether there was
+ * one, and only when there wasn't may a piece say it's the connection (D646).
  */
 
 import {
@@ -14,6 +14,10 @@ import {
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { toast } from '../components/kit/toast';
+
+/** The server's word for a session that lapsed mid-call (`requireProfile`): no sentence for a skater. */
+const SIGNED_OUT = 'Not authenticated';
+const SIGNED_OUT_WORDS = 'You’re signed out. Sign in and try again.';
 
 /** Toast a refusal the server answered with rather than threw (the address field's). */
 export function toastRefusal(refusal: LimitRefusal): void {
@@ -37,21 +41,9 @@ export function toastLimitRefusal(error: unknown): boolean {
 export function toastServerRefusal(error: unknown): boolean {
   if (toastLimitRefusal(error)) return true;
   if (serverFailureIn(error)) toast({ title: SERVER_TROUBLE_WORDS, tone: 'bad' });
-  else if (error instanceof ConvexError) toast({ title: flushErrorMessage(error), tone: 'bad' });
-  else return false;
+  else if (error instanceof ConvexError) {
+    const said = flushErrorMessage(error);
+    toast({ title: said === SIGNED_OUT ? SIGNED_OUT_WORDS : said, tone: 'bad' });
+  } else return false;
   return true;
-}
-
-/** `fn`, with a limit's refusal toasted on its way out (and still thrown, for the caller's own catch). */
-export function limitToasted<A extends unknown[], R>(
-  fn: (...args: A) => Promise<R>,
-): (...args: A) => Promise<R> {
-  return async (...args) => {
-    try {
-      return await fn(...args);
-    } catch (error) {
-      toastLimitRefusal(error);
-      throw error;
-    }
-  };
 }

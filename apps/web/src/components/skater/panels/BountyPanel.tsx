@@ -39,7 +39,7 @@ import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 import { expiresLabel, whenLabel } from './panelTime';
-import { RatingsRow, writeError } from './RatingsRow';
+import { RatingsRow } from './RatingsRow';
 
 const STATUS: Record<string, string> = {
   open: 'Open',
@@ -377,7 +377,8 @@ export function CancelBounty({ bountyId }: { bountyId: string }) {
                 await cancel({ bountyId: bountyId as Id<'bounties'> });
                 setOpen(false);
               } catch (err) {
-                setError(writeError(err, 'Check your connection and try again.'));
+                // A refusal is a toast, and the dialog stays to try again (D268).
+                if (!toastServerRefusal(err)) setError('Check your connection and try again.');
               } finally {
                 setBusy(false);
               }

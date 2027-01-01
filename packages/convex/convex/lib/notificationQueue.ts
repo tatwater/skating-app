@@ -146,6 +146,12 @@ export function mergeTriggers(
         ? { ...incoming, actorIds: union(existing.actorIds, incoming.actorIds) }
         : incoming;
     case 'flag_resolved':
+      return existing.kind === 'flag_resolved'
+        ? flagsResolved([
+            ...flagDecisions(existing).filter((d) => d.flagId !== incoming.flagId),
+            ...flagDecisions(incoming),
+          ])
+        : incoming;
     case 'bounty_request':
     case 'activity':
     // A decision is scalar: a decline, its undo and a second decline inside one window are news about
@@ -154,6 +160,29 @@ export function mergeTriggers(
     case 'alert_retracted':
       return incoming;
   }
+}
+
+type FlagResolved = Extract<NotificationTrigger, { kind: 'flag_resolved' }>;
+type FlagDecision = Pick<FlagResolved, 'flagId' | 'resolution'>;
+
+/** Every flag a verdict's trigger stands for, the one it says last. */
+function flagDecisions(t: FlagResolved): FlagDecision[] {
+  return [...(t.others ?? []), { flagId: t.flagId, resolution: t.resolution }];
+}
+
+/**
+ * One notice for a person's flags on one thing, decided inside one window (D645; oldest decision
+ * first, never none). Something done about it is the news, whichever was decided last; the rest are
+ * kept beside it, so a decision undone before the notice goes takes only its own flag's answer away.
+ */
+function flagsResolved(decided: readonly FlagDecision[]): FlagResolved {
+  const said = decided.filter((d) => d.resolution === 'actioned').at(-1) ?? decided.at(-1);
+  const others = decided.filter((d) => d !== said);
+  return {
+    kind: 'flag_resolved',
+    ...(said as FlagDecision),
+    ...(others.length > 0 ? { others } : {}),
+  };
 }
 
 function union<T>(a: readonly T[], b: readonly T[]): T[] {
@@ -197,7 +226,8 @@ export function settleReadCost(trigger: NotificationTrigger): number {
   // A reminder written also reads back through its person's newest bell rows for the invitation's
   // (`dropInvitationBellRows`).
   const bell = trigger.kind === 'activity' && trigger.reminder === true ? INVITE_BELL_READ : 0;
-  return 1 + triggerCount(trigger) + bell;
+  const otherFlags = trigger.kind === 'flag_resolved' ? (trigger.others?.length ?? 0) : 0;
+  return 1 + triggerCount(trigger) + otherFlags + bell;
 }
 
 /**
@@ -275,7 +305,7 @@ export async function enqueueActorNotification(
     recipient?: Doc<'profiles'>;
     /** The person whose action this is, when there is one — for the self/block gates. */
     actorId?: Id<'profiles'>;
-    /** What the coalesce key is scoped to: the report, hazard, bounty, flag, or activity id. */
+    /** What the coalesce key is scoped to: the report, hazard, bounty, flagged thing, or activity id. */
     targetId: string;
     trigger: NotificationTrigger;
     now?: number;
@@ -470,7 +500,7 @@ export type ActorPayload =
  * | corroboration | your report is visible and ≥1 corroborating report still is |
  * | comment / reply | the report is visible and ≥1 listed comment still exists, visible, unblocked |
  * | hazard_lifecycle | the hazard is visible, its phase is still the one that triggered this, and ≥1 listed voter is unblocked |
- * | flag_resolved | the flag's status is still that resolution |
+ * | flag_resolved | the flag's status is still that resolution, or another's the notice stands for still is |
  * | bounty_request | the bounty is still open and the requester is unblocked |
  * | bounty_answered | the bounty is still open and ≥1 listed report still visible |
  * | activity | the activity exists and is still un-linked and un-dismissed |
@@ -577,9 +607,14 @@ export async function settleTrigger(
       return { kind: 'hazard_lifecycle', hazardId: trigger.hazardId, phase };
     }
     case 'flag_resolved': {
-      const flag = await ctx.db.get(trigger.flagId);
-      if (flag?.status !== trigger.resolution) return null;
-      return { kind: 'flag_resolved', flagId: trigger.flagId, resolution: trigger.resolution };
+      const standing: FlagDecision[] = [];
+      for (const decided of flagDecisions(trigger)) {
+        const flag = await ctx.db.get(decided.flagId);
+        if (flag?.status === decided.resolution) standing.push(decided);
+      }
+      if (standing.length === 0) return null;
+      const { flagId, resolution } = flagsResolved(standing);
+      return { kind: 'flag_resolved', flagId, resolution };
     }
     case 'bounty_request': {
       const bounty = await ctx.db.get(trigger.bountyId);

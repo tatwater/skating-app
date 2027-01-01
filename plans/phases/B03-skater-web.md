@@ -2656,6 +2656,47 @@ of the lake. A phone app from before this shows the answer without them: "Still 
 - On the phone, Android's Back leaves the map with the question still up there.
 - **Not tried:** a signed-in app, a real phone, or the website's map with its own tiles.
 
+### 8.38 A flag is never lost, and a refusal says why (2026-12-31)
+
+From a look at reading reports in a browser, as somebody who flags, comments and rates. Built for the web and the server;
+two optional fields, nothing to run. Decisions: D645, D646, D647.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Flagging a report as spam, then as dangerously false** | thanked both times, and the second was dropped: no flag, no email to staff | both are kept, the second in the Safety lane with its email |
+| **The same reason again, with more to say** | thanked, and the words were dropped | they're added to the note a moderator reads |
+| **The Inbox, when one person flags for two reasons** | couldn't happen | counted as one person |
+| **The answer, when a moderator decides both** | | one notice, and if one decision is undone first, it's about the other |
+| **A flag, block or comment the server won't take** | "Check your connection and try again" | the server's own reason in a toast, with what was typed still there |
+| **A flag's note** | could be sent over its limit, and was refused | stops at the limit, and counts down near it |
+| ***Not helpful* on somebody you blocked** | did nothing | isn't offered |
+
+**What the build found.** An automatic flag names the person whose rating set it off. It stood in for that person's own
+flag too, so theirs was dropped the same way.
+
+**Proved on a throwaway local backend** (2026-12-31, localhost only), every note at its longest (1,000 three-byte
+characters), against limits of 16 MiB read, 32,000 documents read and 1 s of the function's own time:
+
+| | read | documents read | written | function time |
+| --- | --- | --- | --- | --- |
+| a flag on a report whose Inbox item holds 500 | 0.18 MB | 512 | under 0.01 MB | 29 ms |
+| dismissing 500 flags: 125 people, four reasons each | 8.24 MB | 6,271 | 3.71 MB | 277 ms |
+| undoing that | 9.88 MB | 4,777 | 3.52 MB | 485 ms |
+| taking the report down: 500 of its 628 open flags, every lane | 8.82 MB | 6,281 | 3.71 MB | 485 ms |
+| undoing a dismissal of 500 people who have each flagged for all six other reasons since, page one of two | 8.77 MB | 4,423 | 1.88 MB | 696 ms |
+| a merge at the most flags it takes (90), each person with all six other reasons on the lake that stays | 3.57 MB | 1,607 | 0.54 MB | 126 ms |
+| undoing that merge | 1.77 MB | 1,092 | 0.54 MB | 114 ms |
+
+One flag more, and the merge is refused before it writes.
+
+**What it left.** A takedown closes at most 500 flags of a status, as before. In the Inbox's list, a row shows the first
+reason only, and one that starts with an automatic flag doesn't name who flagged it later; both are in the item once it's
+opened. The phone app's half is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**With the founder:** what somebody who was blocked should see when they press *Not helpful* (D647).
+
+**Not tried:** any of it in a signed-in app or on a phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

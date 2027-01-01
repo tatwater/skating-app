@@ -75,19 +75,20 @@ export async function blockedEitherWay(
   a: Id<'profiles'>,
   b: Id<'profiles'>,
 ): Promise<boolean> {
-  for (const [blockerId, blockedId] of [
-    [a, b],
-    [b, a],
-  ] as const) {
-    const row = await ctx.db
-      .query('blocks')
-      .withIndex('by_blocker_blocked', (q) =>
-        q.eq('blockerId', blockerId).eq('blockedId', blockedId),
-      )
-      .first();
-    if (row !== null) return true;
-  }
-  return false;
+  return (await hasBlocked(ctx, a, b)) || (await hasBlocked(ctx, b, a));
+}
+
+/** Whether `blockerId` blocked `blockedId`: one way, one point read. */
+export async function hasBlocked(
+  ctx: QueryCtx,
+  blockerId: Id<'profiles'>,
+  blockedId: Id<'profiles'>,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query('blocks')
+    .withIndex('by_blocker_blocked', (q) => q.eq('blockerId', blockerId).eq('blockedId', blockedId))
+    .first();
+  return row !== null;
 }
 
 /**

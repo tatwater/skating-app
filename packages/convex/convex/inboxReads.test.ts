@@ -212,7 +212,7 @@ describe('inbox.listPage', () => {
       targetId: victim.id,
       reason: 'spam',
     });
-    // One open flag per filer and target: a second person files the safety flag.
+    // A second person files the safety flag.
     const s2 = await person(t, 's2');
     await s2.as.mutation(api.contentFlags.flag, {
       targetType: 'user',

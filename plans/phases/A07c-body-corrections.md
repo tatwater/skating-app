@@ -374,7 +374,8 @@ outline writer in the app.
 
 1. **D180's split — by target kind, as proposed, or per reason everywhere?** The proposal keeps the
    content queue exactly as moderators know it. Per-reason everywhere is one line simpler and admits
-   five rows on one comment from one person.
+   five rows on one comment from one person. **Answered by D645 (2026-12-31): per reason everywhere**,
+   after a dangerously false flag was dropped behind the same person's spam flag. §1.1 is built with it.
 2. **The union's survivor default — larger, or the one with bathymetry?** Larger is proposed; a
    contour-linked smaller half is the case where it is wrong. Both are visible on the card either way.
 3. **Bays from a union — default ticked or unticked?** Ticked keeps the loser's name findable, which

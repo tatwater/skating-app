@@ -118,10 +118,11 @@ async function seed(t: T) {
         createdAt: NOW,
       });
     const movedFlag = await flag(skater, loser);
-    // The moderator flagged both bodies: their flag on the loser stays (one open flag per target) —
-    // though the survivor's says something else.
-    await flag(mod, survivor, 'other', 'open');
-    const keptFlag = await flag(mod, loser);
+    // The moderator flagged both bodies for two reasons: what the survivor already holds from them
+    // stays on the loser, and what they said only of the loser moves (D645).
+    await flag(mod, survivor, 'other');
+    const keptFlag = await flag(mod, loser, 'other');
+    const otherReason = await flag(mod, loser);
     return {
       mod,
       survivor,
@@ -132,6 +133,7 @@ async function seed(t: T) {
       dismissedName,
       movedFlag,
       keptFlag,
+      otherReason,
     };
   });
 }
@@ -162,6 +164,7 @@ describe('a merge moves the asks', () => {
       dismissedName: (await ctx.db.get(s.dismissedName))?.waterBodyId,
       movedFlag: (await ctx.db.get(s.movedFlag))?.targetId,
       keptFlag: (await ctx.db.get(s.keptFlag))?.targetId,
+      otherReason: (await ctx.db.get(s.otherReason))?.targetId,
       row: await ctx.db
         .query('bodyLibraryRows')
         .withIndex('by_body', (q) => q.eq('waterBodyId', s.survivor).eq('scope', '*'))
@@ -175,9 +178,11 @@ describe('a merge moves the asks', () => {
       dismissedName: s.loser,
       movedFlag: s.survivor,
       keptFlag: s.loser,
+      otherReason: s.survivor,
     });
-    // The survivor's asks now count what moved: the open request, the open name, and both flags on it.
-    expect(after.row?.asks).toBe(4);
+    // The survivor's asks now count what moved: the open request, the open name, and the three flags
+    // on it (its own, and the two that moved).
+    expect(after.row?.asks).toBe(5);
     const moved = after.changeSet?.moved.filter((m) =>
       ['waterBodyRequests', 'corpusPlaceNames', 'contentFlags'].includes(m.table),
     );
@@ -185,6 +190,7 @@ describe('a merge moves the asks', () => {
       ['waterBodyRequests', s.loser],
       ['waterBodyRequests', s.loser],
       ['corpusPlaceNames', s.loser],
+      ['contentFlags', s.loser],
       ['contentFlags', s.loser],
     ]);
   });
@@ -196,7 +202,7 @@ describe('a merge moves the asks', () => {
       ctx.db.patch(s.loser, { dedupStatus: 'merged', mergedIntoId: s.survivor }),
     );
     expect(await t.mutation(internal.waterBodies.retargetMergedAsks, {})).toEqual({
-      moved: 4,
+      moved: 5,
       isDone: true,
     });
     expect(await t.mutation(internal.waterBodies.retargetMergedAsks, {})).toEqual({
