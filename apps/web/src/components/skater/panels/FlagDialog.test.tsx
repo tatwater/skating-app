@@ -329,6 +329,58 @@ describe('FlagDialog', () => {
       expect(await screen.findByText(/added to the flag you sent before/)).toBeInTheDocument();
     });
 
+    it('counts what’s left in the note they add to, and wants words to add', async () => {
+      serve({ ...SPAM, note: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 32) });
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText(/What you write here is added to it/)).toBeInTheDocument();
+      const box = screen.getByRole('textbox', { name: 'What to add' });
+      expect(box).toHaveAttribute('maxlength', '30');
+      expect(screen.getByText('30 characters left')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      await userEvent.type(box, 'One more.');
+      expect(screen.getByText('21 characters left')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('says how many too many when the words were written under a reason with more room', async () => {
+      serve({ ...SPAM, note: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 12) });
+      render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      await userEvent.type(screen.getByRole('textbox'), 'eleven char');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText('1 character too many')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      expect(screen.getByRole('textbox')).toHaveValue('eleven char');
+      await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    it('says where the rest can go when a note is full, and takes no more there', async () => {
+      const full = { ...SPAM, note: 'n'.repeat(FLAG_NOTE_MAX_CHARS) };
+      const server = serve(full);
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      await press('Say more');
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText(/no room left/)).toHaveTextContent(
+        'You can say the rest under another reason, or take it back and write it again.',
+      );
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+      await userEvent.click(screen.getByRole('radio', { name: 'Other' }));
+      expect(screen.getByRole('textbox')).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
+      // One that can't be taken back isn't offered that.
+      server.set({ ...full, canTakeBack: false });
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.getByText(/no room left/)).toHaveTextContent(/under another reason\.$/);
+    });
+
     it('opens on words half written, with what was sent a press away', async () => {
       serve(SPAM);
       render(<FlagDialog target="report" targetId="r1" />);

@@ -1,7 +1,8 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFlag } from '@fortawesome/sharp-light-svg-icons';
-import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
+import { FLAG_NOTE_MAX_CHARS, flagNoteRoom } from '@skating/core';
 import { useRef, useState } from 'react';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import {
@@ -22,6 +23,7 @@ import { toast } from '../../kit/toast';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
 import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
+import { agoInSentence } from './panelTime';
 import { type SentFlag, SentFlags } from './SentFlags';
 import { type UnsentFlag, useOwnFlag } from './unsentFlag';
 import { useCaretAtEnd } from './useCaretAtEnd';
@@ -82,7 +84,7 @@ export function FlagDialogView({
   const popup = useRef<HTMLDivElement>(null);
   const open = useRef(false);
   const toEnd = useCaretAtEnd();
-  const room = useRoomToWrite(FLAG_NOTE_MAX_CHARS);
+  const now = useMinuteNow();
 
   if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
   const done = state === 'sent' || state === 'added';
@@ -93,6 +95,15 @@ export function FlagDialogView({
     taking === null || standing.some((f) => f.flagId === taking.flagId)
       ? standing
       : [...standing, taking];
+
+  // What's sent for the reason picked is what these words are added to, and share the room of. Not while
+  // they go out: the list has them before the thanks does.
+  const held = flag.sending ? undefined : standing.find((f) => f.reason === reason);
+  const most = held === undefined ? FLAG_NOTE_MAX_CHARS : flagNoteRoom(held.note);
+  const room = useRoomToWrite(most);
+  const words = note.trim();
+  const tooMany = Math.max(0, words.length - most);
+  const canSend = reason !== null && tooMany === 0 && (held === undefined || words !== '');
 
   // The button pressed goes, and the focus with it.
   const toTheTop = () => popup.current?.focus({ preventScroll: true });
@@ -122,10 +133,10 @@ export function FlagDialogView({
   const send = async () => {
     if (reason === null) return;
     setState('idle');
-    const adds = note.trim() !== '' && standing.some((f) => f.reason === reason);
+    const adds = held !== undefined;
     const out = flag.sent();
     try {
-      await onSubmit(reason, note.trim() === '' ? undefined : note.trim());
+      await onSubmit(reason, words === '' ? undefined : words);
       out.done();
       // Closed meanwhile, the next flag here is another one, and hasn't been sent.
       if (open.current) setState(adds ? 'added' : 'sent');
@@ -227,27 +238,50 @@ export function FlagDialogView({
                   <RadioRow key={r.value} value={r.value} label={r.label} />
                 ))}
               </RadioGroup>
-              <div ref={room.around} className="flex flex-col gap-(--space-3)">
-                <Textarea
-                  aria-label="Note (optional)"
-                  placeholder="Anything that helps a moderator (optional)"
-                  grows
-                  {...toEnd}
-                  value={note}
-                  maxLength={FLAG_NOTE_MAX_CHARS}
-                  onPaste={room.onPaste}
-                  onValueChange={(value) => {
-                    room.changed(value);
-                    flag.write({ note: value });
-                  }}
-                />
-                <CharactersLeft
-                  length={note.length}
-                  max={FLAG_NOTE_MAX_CHARS}
-                  cut={room.cut}
-                  className="self-end"
-                />
-              </div>
+              {/* Always here, so that what comes into it is read out. Empty, it takes no room. */}
+              <p
+                role="status"
+                className="m-0 text-assist leading-snug text-fg2 empty:-mb-(--space-3)"
+              >
+                {held !== undefined && addingWords(held, most, now)}
+              </p>
+              {/* Full, there's nothing to write in, but words already here are theirs to copy or move. */}
+              {(most > 0 || note !== '') && (
+                <div ref={room.around} className="flex flex-col gap-(--space-3)">
+                  <Textarea
+                    aria-label={held === undefined ? 'Note (optional)' : 'What to add'}
+                    placeholder={
+                      held === undefined
+                        ? 'Anything that helps a moderator (optional)'
+                        : 'Anything else a moderator should know'
+                    }
+                    grows
+                    {...toEnd}
+                    value={note}
+                    maxLength={most}
+                    onPaste={room.onPaste}
+                    onValueChange={(value) => {
+                      room.changed(value);
+                      flag.write({ note: value });
+                    }}
+                  />
+                  {tooMany > 0 ? (
+                    // Written under another reason, which had more room.
+                    <span role="status" className="self-end text-assist leading-snug text-fg1">
+                      {tooMany === 1
+                        ? '1 character too many'
+                        : `${tooMany.toLocaleString('en-US')} characters too many`}
+                    </span>
+                  ) : (
+                    <CharactersLeft
+                      length={note.length}
+                      max={most}
+                      cut={room.cut}
+                      className="self-end"
+                    />
+                  )}
+                </div>
+              )}
               {state === 'failed' && (
                 <p role="alert" className="m-0 text-assist text-bad">
                   Not sent. Check your connection and try again.
@@ -276,7 +310,7 @@ export function FlagDialogView({
               <Button
                 variant="primary"
                 data-attr="flag-send"
-                disabled={reason === null}
+                disabled={!canSend}
                 loading={flag.sending}
                 onClick={() => void send()}
               >
@@ -288,4 +322,13 @@ export function FlagDialogView({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** What writing more does for a reason they've sent, and where it can go when that one's note is full. */
+function addingWords(held: SentFlag, most: number, now: number): string {
+  const sent = `You sent this one ${agoInSentence(held.sentAt, now)}.`;
+  if (most > 0) return `${sent} What you write here is added to it.`;
+  return `${sent} There’s no room left in its note. You can say the rest under another reason${
+    held.canTakeBack ? ', or take it back and write it again' : ''
+  }.`;
 }
