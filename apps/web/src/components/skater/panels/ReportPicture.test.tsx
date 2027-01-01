@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, render, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexWithActions, panelRouter } from './panelTestMocks';
@@ -6,7 +6,7 @@ import { convexWithActions, panelRouter } from './panelTestMocks';
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
 
-import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_WATER } from './pictureFixtures';
+import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_READ, PICTURE_WATER } from './pictureFixtures';
 import { PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
 
 const view = (over: Partial<Parameters<typeof ReportPictureView>[0]> = {}) => (
@@ -54,6 +54,17 @@ describe('a report’s map over Latest', () => {
     act(() => vi.advanceTimersByTime(1));
     expect(document.querySelector('[data-slot="report-picture-map"]')).toBeNull();
     expect(link()).toHaveAccessibleName('Open the full map of Mascoma Lake');
+  });
+
+  it('is heard as its one name, with nothing in it read a second time', () => {
+    const { rerender } = render(view({ drawn: PICTURE_READ }));
+    expect(link()).toHaveAccessibleName(/4 thickness readings, Pat’s track, recorded on Garmin/);
+    expect(within(link() as HTMLElement).queryAllByRole('img')).toEqual([]);
+    rerender(view({ drawn: { ...PICTURE_DRAWN, track: null } }));
+    // No line, so nobody's device either.
+    expect(link()).toHaveAccessibleName(
+      'Map of Mascoma Lake: 4 known hazards, 3 photos. Open the full map',
+    );
   });
 
   it('tells the page when it’s the link alone, so that nothing there is said to be on a map', () => {

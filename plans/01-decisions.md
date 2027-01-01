@@ -17683,8 +17683,8 @@ report's track with its credit, and its photos by number.
   page is whole without: refused, or not on the server yet, the picture is still drawn, since its hazards are the lake's own
   read. Where what's around it is the one missing, the page says there may be more known hazards, and the picture says so
   along its foot, so neither looks complete. Without the lake's own read there's the link alone.
-- **A Garmin track's credit is right under it**, in view without scrolling within the picture. Who may see a track is the
-  server's to say, as before.
+- **A Garmin track's credit is right under it**, in view without scrolling within the picture, and in the name a screen reader
+  gives the link. Who may see a track is the server's to say, as before.
 - **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.
 
 **Related:** D3, D6, D651, D655, D656, [`phase-B03`](./phases/B03-skater-web.md) §8.48.

@@ -1566,7 +1566,7 @@ describe('its map as a picture, over Latest', () => {
     const link = await picture();
     await waitFor(() =>
       expect(link).toHaveAccessibleName(
-        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track. Open the full map',
+        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track, recorded on Garmin fēnix 8. Open the full map',
       ),
     );
     expect(link).toHaveAttribute('href', '/report/r1');

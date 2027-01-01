@@ -200,11 +200,14 @@ export function ReportPictureView({
       over={over}
       label={pictureWords(lake, picture, {
         trackTitle: trackKey?.title ?? null,
+        credit: trackKey?.credit,
         photos: photoPinsOf(drawn?.photos ?? null).length,
       })}
     >
+      {/* All of it is in the link's name: on its own, a mark in here would be heard again. */}
       <span
         ref={ref}
+        aria-hidden="true"
         data-slot="report-picture-map"
         className="relative block h-[13rem] overflow-hidden bg-map-earth max-md:h-[10.5rem]"
         style={{ '--map-ground': 'var(--map-earth)' } as CSSProperties}
@@ -219,7 +222,10 @@ export function ReportPictureView({
           </span>
         )}
       </span>
-      <span className="flex min-h-[3.25rem] items-center justify-between gap-x-(--space-4) px-(--card-pad) py-(--space-2)">
+      <span
+        aria-hidden="true"
+        className="flex min-h-[3.25rem] items-center justify-between gap-x-(--space-4) px-(--card-pad) py-(--space-2)"
+      >
         <span className="min-w-0">
           {trackKey !== null && <TrackKey {...trackKey} className="p-0" />}
         </span>

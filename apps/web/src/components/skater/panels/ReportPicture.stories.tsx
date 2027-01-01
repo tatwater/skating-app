@@ -88,7 +88,7 @@ export const FromAWatch: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
       await expect(picture).toHaveAccessibleName(
-        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track. Open the full map',
+        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track, recorded on Garmin fēnix 8. Open the full map',
       );
       await expect(picture).toHaveAttribute('href', '/report/r1');
       const credit = within(picture).getByText('Garmin fēnix 8');

@@ -335,7 +335,11 @@ export function footLine({
 export function pictureWords(
   lake: string,
   picture: Picture | null,
-  { trackTitle, photos }: { trackTitle: string | null; photos: number },
+  {
+    trackTitle,
+    credit,
+    photos,
+  }: { trackTitle: string | null; credit?: string | undefined; photos: number },
 ): string {
   const parts = [
     ...(picture && picture.shown > 0
@@ -345,7 +349,10 @@ export function pictureWords(
     ...(picture && picture.readings.dots.length > 0
       ? [counted(picture.readings.dots.length, 'thickness reading', 'thickness readings')]
       : []),
-    ...(picture?.track && trackTitle !== null ? [trackTitle] : []),
+    // With the device wherever the line is drawn, for somebody who hears it too.
+    ...(picture?.track && trackTitle !== null
+      ? [trackTitle, ...(credit?.trim() ? [`recorded on ${credit.trim()}`] : [])]
+      : []),
   ];
   const foot = picture && footLine(picture);
   return [

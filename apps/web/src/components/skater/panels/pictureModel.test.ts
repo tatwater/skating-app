@@ -183,6 +183,15 @@ describe('what the picture says', () => {
     expect(pictureWords('Lake Morey', picture, { trackTitle: 'Your track', photos: 1 })).toBe(
       'Map of Lake Morey: 4 known hazards, 1 photo, Your track. Open the full map',
     );
+    expect(
+      pictureWords('Lake Morey', picture, {
+        trackTitle: 'Your track',
+        credit: 'Garmin fēnix 8',
+        photos: 1,
+      }),
+    ).toBe(
+      'Map of Lake Morey: 4 known hazards, 1 photo, Your track, recorded on Garmin fēnix 8. Open the full map',
+    );
     expect(pictureWords('Lake Morey', null, { trackTitle: null, photos: 3 })).toBe(
       'Map of Lake Morey. Open the full map',
     );
