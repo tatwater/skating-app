@@ -45,6 +45,18 @@ describe('groupedItems (D675)', () => {
     ]);
   });
 
+  it('says at a group’s foot that the page it asked for had nothing for it', () => {
+    const feet = (paging: GroupPaging, stops = {}) =>
+      groupedItems(grouped(posts, stops), paging).flatMap((i) =>
+        i.kind === 'more' ? [i.label] : [],
+      );
+    const NONE = 'No more found. Look further back';
+    expect(feet({ ...OPEN, noneFor: 'someUnder' })).toEqual(['Load more', NONE, 'Load more']);
+    expect(feet({ ...OPEN, noneFor: 'list' })).toEqual(['Load more', 'Load more', 'Load more']);
+    const loading = { canLoadMore: false, loadingMore: true, asked: 'someUnder' as const };
+    expect(feet(loading)[1]).toBe('Loading…');
+  });
+
   it('has no foot, and a plain None, once everything is in', () => {
     const items = groupedItems(grouped(posts, {}, true), DONE);
     expect(items.some((i) => i.kind === 'more')).toBe(false);

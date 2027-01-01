@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { aMinuteLater, inMidwinter } from './clock.testing';
 import { foldTogether } from './hazardFold.testing';
 import schema from './schema';
 
@@ -487,6 +488,7 @@ describe('an answer that it’s gone leaves the clock alone', () => {
   );
 
   test('says whose the later sightings are, on the list as on the page', async () => {
+    inMidwinter();
     const { t, author, hazardId, waterBodyId } = await setup();
     const now = Date.now();
     await t.run((ctx) =>
@@ -563,6 +565,7 @@ describe('an answer that it’s gone leaves the clock alone', () => {
   });
 
   test('and once a pin is folded into it, by whose pin that was', async () => {
+    inMidwinter();
     const { t, author, hazardId, waterBodyId } = await setup();
     const now = Date.now();
     await t.run((ctx) =>
@@ -809,6 +812,7 @@ describe('gating', () => {
     const { t, hazardId } = await setup();
     const online = await seedUser(t, 'online');
     const offline = await seedUser(t, 'offline');
+    aMinuteLater();
     const now = Date.now();
 
     // Online skater confirms it "still here" at 10:00, refreshing the clock.

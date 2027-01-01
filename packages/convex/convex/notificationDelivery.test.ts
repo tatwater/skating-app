@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { aMinuteLater } from './clock.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -282,6 +283,8 @@ describe('notificationDelivery', () => {
       { match: /api\.resend\.com/, body: { id: 'email-1' } },
     ]);
 
+    // A token registered since the send is never turned off.
+    aMinuteLater();
     const result = await t.action(internal.notificationDelivery.deliverBatch, {
       notificationIds: [flag, thumb],
     });

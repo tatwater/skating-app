@@ -157,7 +157,8 @@ export const IceWordsOnAPhone: Story = {
     for (const word of words) {
       const { left, right, top, bottom, height } = word.getBoundingClientRect();
       const pad = Number.parseFloat(getComputedStyle(word, '::before').top);
-      await expect(height - 2 * pad).toBeGreaterThanOrEqual(44);
+      // Measured on a card still rising, 44 can read 43.99997.
+      await expect(height - 2 * pad).toBeGreaterThanOrEqual(44 - 0.5);
       if (bottom > window.innerHeight) continue;
       for (const x of [left + 1, right - 1])
         for (const y of [top + 1, bottom - 1])

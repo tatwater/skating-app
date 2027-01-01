@@ -12,6 +12,7 @@ import type { FeedFilters, FilterableReading, FilterableReport } from './feedFil
 import { type LakeAxis, partNoun } from './lakeParts';
 import { iceTypeKeys, surfaceTagKeys } from './reportFields';
 import { thinIceLabel } from './reportHazards';
+import { thicknessBandOf } from './reportSheet';
 import { humanizeEnum, SKATE_QUALITY_LABELS, THICKNESS_METHOD_LABELS } from './reportView';
 import { THICKNESS_BOX_UNIT } from './thicknessEntry';
 import {
@@ -201,7 +202,7 @@ function readingSaid(r: FilterableReading): ReadingSaid {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-/** `3 in`, `at least 2 in`, `under 4 in`, `through in 1 poke`, and whose it is when nobody measured it. */
+/** `3 in`, `at least 2 in`, `up to 3 1/2 in`, `through in 1 poke`, and whose it is when nobody measured it. */
 function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined): string {
   const { pokeCount, place: _place, ...figure } = said;
   const whose = said.method === 'measured' ? '' : ` (${THICKNESS_METHOD_LABELS[said.method]})`;
@@ -210,21 +211,19 @@ function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined
       ? 'through without a poke'
       : `through in ${pokeCount} ${pokeCount === 1 ? 'poke' : 'pokes'}`;
   const { valueCm, minCm, maxCm, asTyped } = figure;
-  // One with only a top is stored from nothing, and nobody said there was none.
+  // One with only a top is stored from nothing, and nobody said there was none. It's *at most* on the
+  // sheet, so its figure is one it may be: *up to*, as typed. The quick row's *Under 2″* says under.
   const topOnly = valueCm === undefined && minCm === 0 && maxCm !== undefined;
-  const top = asTyped?.high !== undefined ? { asTyped: { ...asTyped, low: asTyped.high } } : {};
+  const top = asTyped?.high ? { asTyped: { unit: asTyped.unit, low: asTyped.high } } : {};
   const shown = formatThickness(topOnly ? { valueCm: maxCm, ...top } : figure, units, askedCm);
   if (shown === null) return `a spot that didn’t hold${said.method === 'told' ? whose : ''}`;
   const floor = /\+/.test(shown);
   const text = shown.replace('+', '').replace('″', ` ${THICKNESS_BOX_UNIT.us.short}`);
-  const bound = floor
-    ? 'at least '
-    : !topOnly || text.startsWith('under ')
-      ? ''
-      : text.startsWith('just ')
-        ? 'up to '
-        : 'under ';
-  return `${bound}${text}${whose}`;
+  if (floor) return `at least ${text}${whose}`;
+  if (!topOnly || text.startsWith('under ')) return `${text}${whose}`;
+  const band =
+    asTyped === undefined && thicknessBandOf({ ...figure, method: said.method }) !== null;
+  return `${band ? 'under' : 'up to'} ${text}${whose}`;
 }
 
 /** A middle-group card's line: `3 in, and 1.75 in near the inlet`. `null` on every other card. */
