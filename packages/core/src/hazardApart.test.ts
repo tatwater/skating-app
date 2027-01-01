@@ -46,8 +46,13 @@ describe('hazardPlace', () => {
   it('keeps the bay’s name, and never says one name twice', () => {
     const inBay = (subAreaName: string, north: number) =>
       placeWords(hazardPlace({ subAreaName, coord: at(0, north) }, [BRIDGE]));
-    expect(inBay('The Narrows', 100)).toBe('The Narrows, by Shaker Bridge');
-    expect(inBay('The Narrows', 300)).toBe('The Narrows, about 985 ft north of Shaker Bridge');
+    expect(inBay('The Narrows', 100)).toBe('In the Narrows, by Shaker Bridge');
+    expect(inBay('The Narrows', 300)).toBe('In the Narrows, about 985 ft north of Shaker Bridge');
+    // Else the distance would read as how far off the bay is.
+    expect(inBay('Mascoma North', 300)).toBe(
+      'In Mascoma North, about 985 ft north of Shaker Bridge',
+    );
+    expect(inBay('Theo’s Cove', 100)).toBe('In Theo’s Cove, by Shaker Bridge');
     expect(inBay('Shaker bridge', 300)).toBe('Shaker bridge');
     expect(inBay('The Narrows', 9_000)).toBe('The Narrows');
   });
@@ -85,7 +90,7 @@ describe('hazardPlace', () => {
       'About 2,150 ft north of the middle of Long Island',
     );
     expect(placeWords(hazardPlace({ subAreaName: 'The Broads', coord: at(0, 650) }, island))).toBe(
-      'The Broads, about 2,150 ft north of the middle of Long Island',
+      'In the Broads, about 2,150 ft north of the middle of Long Island',
     );
     // Far enough off, its size hardly matters.
     expect(place(at(0, 3_000), undefined, island)).toBe('About 1.8 miles north of Long Island');
@@ -171,7 +176,7 @@ describe('tellHazardsApart', () => {
   it('says the bay and the landmark it’s by, as its own page does', () => {
     const place = { landmarks: [BRIDGE] };
     expect(whereOf([ridge('a', at(100, 0), { subAreaName: 'The Narrows' })], place)).toEqual([
-      'The Narrows, by Shaker Bridge',
+      'In the Narrows, by Shaker Bridge',
     ]);
     expect(whereOf([ridge('a', at(100, 0))], place)).toEqual(['By Shaker Bridge']);
     // The server's own line stands.

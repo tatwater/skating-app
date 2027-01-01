@@ -32,7 +32,7 @@ export interface ReportHazardLine {
   id: string;
   /** "Pressure ridge". */
   label: string;
-  /** "The Narrows, by Shaker Bridge · Seen yesterday, posted today · A line about 1,200 ft long". */
+  /** "In the Narrows, by Shaker Bridge · Seen yesterday, posted today · A line about 1,200 ft long". */
   detail: string;
   /** The kind and the place, for a button or a question about this one of them. */
   called: string;

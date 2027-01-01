@@ -594,7 +594,7 @@ export const HazardsOnTheMap: Story = {
                 {
                   id: 'h1' as ReportHazard['id'],
                   type: 'pressure_ridge',
-                  placeLine: 'The Narrows, by Shaker Bridge',
+                  placeLine: 'In the Narrows, by Shaker Bridge',
                   coord: { lat: 43.61, lng: -72.15 },
                   geometryKind: 'line',
                   extentMeters: 366,
@@ -609,7 +609,7 @@ export const HazardsOnTheMap: Story = {
                   // The same kind in the same place: told apart by which way each lies.
                   id: 'h2' as ReportHazard['id'],
                   type: 'pressure_ridge',
-                  placeLine: 'The Narrows, by Shaker Bridge',
+                  placeLine: 'In the Narrows, by Shaker Bridge',
                   coord: { lat: 43.609, lng: -72.15 },
                   geometryKind: 'line',
                   extentMeters: 122,
@@ -661,7 +661,7 @@ export const HazardsOnTheMap: Story = {
     for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-mode]')) {
       const list = must(quad.querySelector<HTMLElement>('[data-slot="sheet-hazards"]'));
       await expect(list).toHaveTextContent(
-        'The Narrows, by Shaker Bridge, the north one · Seen yesterday, posted today · A line about 1,200 ft long',
+        'In the Narrows, by Shaker Bridge, the north one · Seen yesterday, posted today · A line about 1,200 ft long',
       );
       // The one moved since is said where it is, and that it was moved.
       await expect(within(list).getByText('Moved by you, 2 hours ago')).toBeVisible();

@@ -556,7 +556,7 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   promotedFeatureType?: string;
   /**
    * Where the pin is, in the lake's own words (B03 §11): its bay and the nearest named landmark
-   * within `HAZARD_LANDMARK_RADIUS_M` — "The Narrows, by Shaker Bridge" (`hazardPlace`).
+   * within `HAZARD_LANDMARK_RADIUS_M` — "In the Narrows, by Shaker Bridge" (`hazardPlace`).
    * Single-hazard path only, like `promotedFeatureType`: a body's landmarks are up to 1,500 rows, a
    * read the map's live list must not pay per subscription. Absent when nothing derivable exists.
    */

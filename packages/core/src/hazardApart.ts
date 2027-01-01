@@ -5,7 +5,7 @@ import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
-import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine } from './landmarks';
+import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay } from './landmarks';
 import { type SectorFrame, sectorAt } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
@@ -187,7 +187,7 @@ export function hazardPlace(
 }
 
 /**
- * "By Shaker Bridge", "About 900 ft north of Shaker Bridge", "The Narrows, about 900 ft north of Shaker Bridge",
+ * "By Shaker Bridge", "About 900 ft north of Shaker Bridge", "In the Narrows, about 900 ft north of Shaker Bridge",
  * "About 0.6 miles north of the middle of Long Island".
  */
 export function placeWords(
@@ -197,7 +197,8 @@ export function placeWords(
   if (fromLandmark === undefined) return placeLine;
   const { name, meters, fromMiddle, way } = fromLandmark;
   const from = `bout ${aboutLength(meters, units)} ${way} of ${fromMiddle ? 'the middle of ' : ''}${name}`;
-  return placeLine === undefined ? `A${from}` : `${placeLine}, a${from}`;
+  // With a distance to say, the place line is the bay alone.
+  return placeLine === undefined ? `A${from}` : `${inBay(placeLine)}, a${from}`;
 }
 
 /** Nearer the middle of several than this share of the way out to the furthest is no way from it at all. */

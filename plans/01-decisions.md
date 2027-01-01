@@ -16928,7 +16928,10 @@ middle of what was drawn. Somebody standing at the brook would have looked in th
 - **A bay or a narrows reaches 500 m from its label**, as before. No source draws one, its label is out in its middle, and
   "north of" it would send somebody out of it.
 - **Past that, how far and which way**, on every page that names the place: "About 1,650 ft north of Glen Falls Brook".
-  In a bay, after its name: "The Narrows, about 985 ft north of Shaker Bridge". Beyond 5 miles it isn't said.
+  Beyond 5 miles it isn't said.
+- **A bay's name with more after it starts with "In"**: "In the Narrows, about 985 ft north of Shaker Bridge", and "In the
+  Narrows, by Shaker Bridge". The name alone, then a distance, read as how far off the bay was. A bay with nothing after it
+  is its name, as it was.
 - **The server sends the distance and the page says it**, in the reader's own units.
 - **The console's *Near* keeps its 500 m.** It points staff at a part of the lake, and nobody walks by it.
 

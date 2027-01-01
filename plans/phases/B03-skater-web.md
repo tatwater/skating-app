@@ -2764,7 +2764,7 @@ Two sentences on a hazard that weren't true. Web, with the words in core and two
 | **A hazard 1,640 ft from a brook** | "By Glen Falls Brook" | "About 1,650 ft north of Glen Falls Brook" |
 | **A long crack that starts at a bridge** | placed by its middle | "By Shaker Bridge" |
 | **One off the shore of a big island** | so far from the island's middle | "About 0.6 miles north of the middle of Long Island" |
-| **One in a bay, far from anything named** | the bay | the bay, then how far and which way from the nearest place |
+| **One in a bay, far from anything named** | the bay | "In Mascoma North, about 2,500 ft east of Mascoma Lake Campground" |
 | **One somebody else saw and later answered otherwise** | "last seen yesterday · nobody else has confirmed it yet" | "last seen yesterday by another skater" |
 
 Every list that names a place says it the same way: the lake's hazards, the map's *which one?*, a report's page and its

@@ -319,7 +319,7 @@ describe('hazards.get — the place line (B03 §11)', () => {
     );
   }
 
-  test("the bay and the nearest live landmark within the radius: 'The Narrows, by Shaker Bridge'", async () => {
+  test("the bay and the nearest live landmark within the radius: 'In the Narrows, by Shaker Bridge'", async () => {
     const t = convexTest(schema, modules);
     const author = await seedAuthor(t);
     const a = await seedBody(t, 44.0, -72.0);
@@ -336,7 +336,7 @@ describe('hazards.get — the place line (B03 §11)', () => {
       },
     );
     expect((await t.query(api.hazards.get, { hazardId: id }))?.placeLine).toBe(
-      'The Narrows, by Shaker Bridge',
+      'In the Narrows, by Shaker Bridge',
     );
   });
 

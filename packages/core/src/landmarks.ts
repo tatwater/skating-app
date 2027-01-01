@@ -625,7 +625,7 @@ export const CORPUS_NAME_DISMISS_LABELS: Record<CorpusNameDismissReason, string>
 };
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
-// A hazard's place line (B03 §11) — "The Narrows, by Shaker Bridge"
+// A hazard's place line (B03 §11) — "In the Narrows, by Shaker Bridge"
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -657,8 +657,14 @@ export function nearestLandmarkWithin<L extends { point: LatLng }>(
 }
 
 /**
+ * "In Mascoma North", "In the Narrows": a bay's name with more to come after it. The name alone, then how far
+ * off a landmark is, would say how far off the *bay* is.
+ */
+export const inBay = (bay: string): string => `In ${bay.replace(/^The\s/, 'the ')}`;
+
+/**
  * Where a hazard is, in the lake's own words, from data that already exists: its bay's name and the
- * nearest named landmark — `"The Narrows, by Shaker Bridge"`, `"The Narrows"`, `"By Shaker Bridge"`.
+ * nearest named landmark — `"In the Narrows, by Shaker Bridge"`, `"The Narrows"`, `"By Shaker Bridge"`.
  * A landmark that *is* the bay by name is said once. `undefined` when neither exists: no line beats
  * an invented one. A place, never a verdict about the ice there (D3).
  */
@@ -669,7 +675,7 @@ export function hazardPlaceLine(parts: {
   const bay = parts.subAreaName?.trim() || undefined;
   let landmark = parts.landmarkName?.trim() || undefined;
   if (bay && landmark && bay.toLowerCase() === landmark.toLowerCase()) landmark = undefined;
-  if (bay && landmark) return `${bay}, by ${landmark}`;
+  if (bay && landmark) return `${inBay(bay)}, by ${landmark}`;
   if (bay) return bay;
   if (landmark) return `By ${landmark}`;
   return undefined;

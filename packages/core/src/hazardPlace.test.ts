@@ -6,7 +6,7 @@ import { hazardPlaceLine, nearestLandmarkWithin } from './landmarks';
 describe('hazardPlaceLine (B03 §11)', () => {
   it('composes the bay and the landmark, either alone, or nothing', () => {
     expect(hazardPlaceLine({ subAreaName: 'The Narrows', landmarkName: 'Shaker Bridge' })).toBe(
-      'The Narrows, by Shaker Bridge',
+      'In the Narrows, by Shaker Bridge',
     );
     expect(hazardPlaceLine({ subAreaName: 'The Narrows' })).toBe('The Narrows');
     expect(hazardPlaceLine({ landmarkName: 'Shaker Bridge' })).toBe('By Shaker Bridge');
