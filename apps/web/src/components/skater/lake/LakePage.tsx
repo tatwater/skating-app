@@ -16,6 +16,7 @@ import {
   type ReactNode,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { type FavoriteTargetType, useAnalytics } from '@/lib/analytics';
@@ -25,6 +26,11 @@ import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { RequestButtons } from '../../RequestLake';
 import { LakeAction } from '../actions/LakeAction';
+import { CamAsk } from '../cams/CamAsk';
+import { CamsMap } from '../cams/CamsMap';
+import { CamsPane } from '../cams/CamsPane';
+import { CAMS_CLOSED, camsEdit } from '../cams/camsNav';
+import { useOpenCams } from '../cams/useOpenCams';
 import { withNewReport } from '../chrome';
 import { lakeMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
@@ -87,12 +93,24 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     () => (tab === 'weather' && body ? weatherSamplesOverlay(body, subAreas, liveSub) : null),
     [tab, body, subAreas, liveSub],
   );
+  const camsOn = act === 'cams';
+  const cams = useOpenCams(body?._id ?? null, camsOn, search);
+  // Asked of the camera that's open, so it goes when that one does.
+  const ask = camsOn && cams.cam !== undefined ? search.ask : undefined;
+  // Its button is a new one where a phone's sheet came back after the form: it's told it was the one.
+  const lastAsked = useRef(ask);
+  if (ask !== undefined || !camsOn) lastAsked.current = ask;
+  const onOpenCams = (ids?: readonly string[]) => {
+    // Its own mark, pressed again, isn't another page to go back through.
+    if (ids?.length === 1 && ids[0] === cams.cam?._id) return;
+    nav.push(nav.with(camsEdit(ids)));
+  };
   useMapSpec(
     useMemo(
       () => lakeMapSpec(mapId, mapSub, samples, askedSub),
       [mapId, mapSub, samples, askedSub],
     ),
-    { onOpenImagery: () => nav.push(nav.with({ act: 'imagery' })) },
+    { onOpenImagery: () => nav.push(nav.with({ act: 'imagery' })), onOpenCams },
   );
 
   // Arrival: which surface opened this lake (D240). Once per lake, taken on arrival.
@@ -107,60 +125,93 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   }, [id, tab, capture]);
 
   const closeAct = () =>
-    nav.replace(nav.with({ act: null, band: null, frame: null, hazard: null }));
-  useEscapeToClose(act !== undefined, closeAct);
+    nav.replace(nav.with({ ...CAMS_CLOSED, act: null, band: null, frame: null, hazard: null }));
+  // A question about a camera is a card, which takes its own Esc.
+  useEscapeToClose(act !== undefined && ask === undefined, closeAct);
+  const closeAsk = () => nav.replace(nav.with({ ask: null }));
+  // Taken down with its form open: the form goes, and doesn't come back by itself if the camera does.
+  const orphaned = camsOn && cams.gone && search.ask !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as it goes.
+  useEffect(() => {
+    if (orphaned) closeAsk();
+  }, [orphaned]);
 
   // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads. Another lake
   // is somewhere new in it (`view`), and opens at half with its map showing, however tall the last was left.
   const view = `lake:${id}`;
   if (result === undefined) {
-    return (
+    return inPage(
       <PhoneLakeDrawer view={view} label="Loading the lake">
         <LakeSidebarSkeleton key="loading" />
-      </PhoneLakeDrawer>
+      </PhoneLakeDrawer>,
     );
   }
   if (result === null || !result.available) {
-    return (
+    return inPage(
       <PhoneLakeDrawer view={view} label="Lake unavailable">
         <LakeUnavailable
           key="unavailable"
           kind={result === null ? 'not-found' : 'unavailable'}
           explore={nav.link('/')}
         />
-      </PhoneLakeDrawer>
+      </PhoneLakeDrawer>,
     );
   }
   const lake = result.body;
   const lakeName = waterBodyDisplayName(lake.name);
 
-  const action =
-    act !== undefined ? (
-      <LakeAction
-        act={act}
-        waterBodyId={lake._id}
-        lakeName={lakeName}
-        {...(liveSub !== undefined ? { subAreaId: liveSub } : {})}
-        {...(search.band !== undefined ? { band: search.band } : {})}
-        {...(search.frame !== undefined ? { frame: search.frame } : {})}
-        backTo={bay ? bay.name : lakeName}
-        nav={nav}
-        onBack={closeAct}
-      />
-    ) : null;
-  // Imagery floats over the map it paints (boards 3.14/3.15); every other action covers the tabs.
-  const floated = act === 'imagery';
-  // On a phone there's no map left to float over, so the timeline is what the drawer holds until
-  // it's closed, with the lake it paints framed above. Putting it away goes back to the lake.
+  const action = camsOn ? (
+    <CamsPane
+      open={cams}
+      lakeName={lakeName}
+      polygon={lake.polygon}
+      nav={nav}
+      asked={lastAsked.current}
+      onClose={closeAct}
+    />
+  ) : act !== undefined ? (
+    <LakeAction
+      act={act}
+      waterBodyId={lake._id}
+      lakeName={lakeName}
+      {...(liveSub !== undefined ? { subAreaId: liveSub } : {})}
+      {...(search.band !== undefined ? { band: search.band } : {})}
+      {...(search.frame !== undefined ? { frame: search.frame } : {})}
+      backTo={bay ? bay.name : lakeName}
+      nav={nav}
+      onBack={closeAct}
+    />
+  ) : null;
+  // Imagery floats over the map it paints (boards 3.14/3.15), and so do the cameras that stand on it;
+  // every other action covers the tabs.
+  const floated = act === 'imagery' || camsOn;
+  // On a phone there's no map left to float over, so either is what the drawer holds until
+  // it's closed, with the lake framed above. Putting it away goes back to the lake.
   const inDrawer = floated && phone;
+  const drawerLabel = camsOn ? 'Lake cams' : 'Latest imagery';
+  const camsMap = camsOn && (
+    <CamsMap
+      waterBodyId={lake._id}
+      subAreaId={mapSub}
+      askedSubAreaId={askedSub}
+      cam={cams.cam}
+      onOpenCams={onOpenCams}
+    />
+  );
+  const question = ask !== undefined && cams.cam !== undefined && (
+    <CamAsk kind={ask} cam={cams.cam} onClose={closeAsk} />
+  );
+  // On a phone the question is a sheet, in the cameras' place: nothing lies over a player.
+  if (question && phone) return inPage(camsMap, question);
 
-  return (
+  return inPage(
     <PhoneLakeDrawer
-      view={inDrawer ? 'imagery' : view}
-      label={inDrawer ? 'Latest imagery' : bay ? bay.name : lakeName}
+      view={inDrawer ? (camsOn ? 'cams' : 'imagery') : view}
+      label={inDrawer ? drawerLabel : bay ? bay.name : lakeName}
       escapes={act === undefined}
       {...(inDrawer ? { onClose: closeAct } : {})}
     >
+      {camsMap}
       {inDrawer ? (
         action
       ) : (
@@ -175,9 +226,21 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
           {floated && action}
         </>
       )}
-    </PhoneLakeDrawer>
+    </PhoneLakeDrawer>,
+    question,
   );
 }
+
+/**
+ * The page's two parts, each always in its own place: what somebody is typing about a camera is kept as
+ * a phone is turned, and the drawer is one drawer from loading to the lake.
+ */
+const inPage = (drawer: ReactNode, question: ReactNode = null) => (
+  <>
+    {drawer}
+    {question}
+  </>
+);
 
 /**
  * The lake's sidebar as drawn — header, alerts, tabs, the tab's body — with none of the page's side

@@ -117,9 +117,10 @@ export function isLegallyHeld(ticket: Pick<Doc<'supportTickets'>, 'legalHold'>):
 }
 
 /**
- * **The emailed tickets from one address that an erase may take** (B06, D458): those with no legal
- * hold, oldest first, at most `limit`, created at or before `through` when it is given — through
- * `by_from_email_hold_created`, `eq` on the address and `eq(undefined)` on the hold, so a held ticket
+ * **One address's tickets that an erase may take** (B06, D458): those emailed from it, then those
+ * filed in the app that asked to be answered at it (`replyToEmail`, B10), which no ticket is both of.
+ * Those with no legal hold, each kind oldest first, at most `limit` in all, created at or before
+ * `through` when it is given — through `by_from_email_hold_created` and `by_reply_to_hold_created`, `eq` on the address and `eq(undefined)` on the hold, so a held ticket
  * is never read, let alone skipped: an erase that deletes as it reads, with no cursor, would stop on a
  * skipped one and never pass it. Every erase door reads an address through this (a guard holds them
  * to it). The address is compared in `emailKeyOf` form; an empty one reads nothing.
@@ -132,18 +133,27 @@ export async function erasableFromEmail(
   const key = addressKey(fromEmail);
   if (key === null || opts.limit <= 0) return [];
   const { through } = opts;
-  return ctx.db
+  const from = await ctx.db
     .query('supportTickets')
     .withIndex('by_from_email_hold_created', (q) => {
       const free = q.eq('fromEmail', key).eq('legalHold', undefined);
       return through === undefined ? free : free.lte('createdAt', through);
     })
     .take(opts.limit);
+  if (from.length >= opts.limit) return from;
+  const answeredThere = await ctx.db
+    .query('supportTickets')
+    .withIndex('by_reply_to_hold_created', (q) => {
+      const free = q.eq('replyToEmail', key).eq('legalHold', undefined);
+      return through === undefined ? free : free.lte('createdAt', through);
+    })
+    .take(opts.limit - from.length);
+  return [...from, ...answeredThere];
 }
 
 /**
- * The emailed tickets from one address kept in one hold state (`by_from_email_hold_created`, `eq` on
- * both), oldest first, at most `limit`: the account erase's stamp of `held` ones, and the count an
+ * One address's tickets kept in one hold state, emailed from it or answered at it as
+ * {@link erasableFromEmail}'s are (`eq` on both fields), each kind oldest first, at most `limit`: the account erase's stamp of `held` ones, and the count an
  * address's Erase gives of the conversations it leaves.
  */
 export async function heldFromEmail(
@@ -154,10 +164,16 @@ export async function heldFromEmail(
 ): Promise<Doc<'supportTickets'>[]> {
   const key = addressKey(fromEmail);
   if (key === null || limit <= 0) return [];
-  return ctx.db
+  const from = await ctx.db
     .query('supportTickets')
     .withIndex('by_from_email_hold_created', (q) => q.eq('fromEmail', key).eq('legalHold', state))
     .take(limit);
+  if (from.length >= limit) return from;
+  const answeredThere = await ctx.db
+    .query('supportTickets')
+    .withIndex('by_reply_to_hold_created', (q) => q.eq('replyToEmail', key).eq('legalHold', state))
+    .take(limit - from.length);
+  return [...from, ...answeredThere];
 }
 
 /**

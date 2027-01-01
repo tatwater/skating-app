@@ -301,6 +301,25 @@ describe('the reading', () => {
     await readToEnd(caller(t, 'user_susp'));
   });
 
+  test('an older build can’t open or finish the terms it carries, once newer ones are accepted', async () => {
+    // A phone still bundling the last published version, its skater having accepted today's on the
+    // web. Both of its words and hash are real: the ledger holds them, and they still aren't current.
+    const [version, hash] = Object.entries(TERMS_HASHES).at(-2) as [string, string];
+    const t = harness();
+    await existingProfile(t, 'user_ada', { termsVersion: TERMS.version });
+    const as = caller(t);
+    const older = { termsVersion: version, termsHash: hash };
+    await expectRefusal(
+      as.mutation(api.consent.openTerms, { ...older, surface: 'android' }),
+      'client_outdated',
+    );
+    await expectRefusal(
+      as.mutation(api.consent.reachTermsEnd, { ...older, via: 'inline' }),
+      'client_outdated',
+    );
+    expect(await readings(t)).toEqual([]);
+  });
+
   test('other words are refused, and the end needs an opening', async () => {
     const t = harness();
     const as = caller(t);

@@ -1,3 +1,4 @@
+import { faVideo } from '@fortawesome/sharp-solid-svg-icons';
 import type { LandmarkKind } from '@skating/core';
 import type { ComponentProps, ReactNode } from 'react';
 
@@ -154,6 +155,63 @@ function LotMark({ big = false, ...props }: SizedMarkProps) {
         transform={big ? `scale(${r / 7})` : undefined}
         className="fill-bg"
       />
+    </Mark>
+  );
+}
+
+const [CAM_W, CAM_H, , , CAM_PATH] = faVideo.icon;
+/** How wide the camera is drawn in its 16 px plate. */
+const CAM_GLYPH = 9.2;
+
+/**
+ * A lake's camera: a light plate with a camera cut in it, in ink, since a camera is no warning and not
+ * the water. One that's `off` is hollow. `count`: how many stand on this spot, in place of the camera.
+ */
+function CamMark({
+  off = false,
+  count = 1,
+  ...props
+}: MarkSvgProps & MarkState & { off?: boolean; count?: number }) {
+  const ink = off ? 'fill-fg2' : 'fill-bg';
+  const scale = CAM_GLYPH / CAM_W;
+  return (
+    <Mark
+      slot="cam-mark"
+      kind="cam"
+      face={8}
+      {...(off ? { 'data-off': '' } : {})}
+      {...(count > 1 ? { 'data-count': count } : {})}
+      {...props}
+    >
+      {off ? (
+        <rect
+          x={-7.4}
+          y={-7.4}
+          width={14.8}
+          height={14.8}
+          strokeWidth={1.2}
+          className="fill-bg stroke-fg2"
+        />
+      ) : (
+        <rect x={-8} y={-8} width={16} height={16} className="fill-fg" />
+      )}
+      {count > 1 ? (
+        <text
+          y={count > 9 ? 3.4 : 4}
+          textAnchor="middle"
+          fontSize={count > 9 ? 9.5 : 11}
+          fontWeight={700}
+          className={cn(ink, 'font-(family-name:--family-sans)')}
+        >
+          {count}
+        </text>
+      ) : (
+        <path
+          d={CAM_PATH as string}
+          transform={`scale(${scale}) translate(${-CAM_W / 2} ${-CAM_H / 2})`}
+          className={ink}
+        />
+      )}
     </Mark>
   );
 }
@@ -595,6 +653,7 @@ function LookalikeMark(props: MarkSvgProps & MarkState) {
 }
 
 export {
+  CamMark,
   HazardMark,
   type HazardTone,
   KEY_GLYPH,

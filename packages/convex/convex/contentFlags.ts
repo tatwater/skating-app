@@ -8,6 +8,7 @@
 import {
   accessReportGateMessage,
   addToFlagNote,
+  cameraStanding,
   FLAG_NOTE_MAX_CHARS,
   flagRetraction,
   RETRACT_REFUSALS,
@@ -23,10 +24,11 @@ import { type MutationCtx, mutation, query } from './_generated/server';
 import { getCurrentProfile, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { queueLibraryRefresh } from './lib/bodyLibrary';
-import { FLAG_REASONS, FLAG_TARGET_TYPES } from './lib/enums';
+import { CAMERA_REASONS, FLAG_REASONS, FLAG_TARGET_TYPES } from './lib/enums';
 import { holdMoved, refreshEraseClock } from './lib/eraseClock';
 import { subjectOfTarget } from './lib/flagSubject';
 import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
+import { rightsOf } from './lib/lakeCams/rows';
 import { takeLimit } from './lib/limits';
 import { flagBodyId, openFlagLike, ownOpenFlags } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
@@ -47,6 +49,13 @@ export const NOTHING_TO_FLAG = 'That isn’t here any more, so there’s nothing
 /** What's said when *Not their photo* is given for something that isn't one (D670). */
 export const ONLY_A_PHOTO = 'Only a photo can be flagged as not theirs.';
 
+/** What's said when a reason doesn't go with what's flagged: a page out of date, never a person's pick. */
+export const NOT_A_REASON_FOR_IT =
+  'That reason doesn’t go with this. Reload the page and try again.';
+
+const isCameraReason = (reason: Doc<'contentFlags'>['reason']): boolean =>
+  (CAMERA_REASONS as readonly string[]).includes(reason);
+
 /** The table each flag target type refers to — used to validate the target actually exists. */
 const TARGET_TABLE: Record<(typeof FLAG_TARGET_TYPES)[number], TableNames> = {
   report: 'reports',
@@ -64,14 +73,162 @@ const TARGET_TABLE: Record<(typeof FLAG_TARGET_TYPES)[number], TableNames> = {
   // reason is N distinct people.
   waterbody: 'waterBodies',
   post: 'posts', // A10 (D186)
+  lakeCam: 'lakeCams', // B10
 };
+
+/** What a flag is, as its filer sends it. */
+export interface FlagArgs {
+  targetType: (typeof FLAG_TARGET_TYPES)[number];
+  targetId: string;
+  reason: Doc<'contentFlags'>['reason'];
+  note?: string;
+}
 
 /**
  * Flag content for abuse/safety review (D32). `requireProfile`; the target must exist; deduped to
  * **one open flag per (flagger, target, reason)** (D645): another reason is another flag, and does all
  * its reason does; the same reason again returns the open row, with any new words added to its note.
- * Resolution and the priority lane live in the Inbox's Safety lane.
+ * Resolution and the priority lane live in the Inbox's Safety lane. Every person's flag is filed here:
+ * {@link flag}'s, and a camera's (`lakeCamsAsks.flag`).
  */
+export async function fileFlag(ctx: MutationCtx, args: FlagArgs): Promise<Id<'contentFlags'>> {
+  const profile = await requireProfile(ctx);
+  // Flagging is a per-person right (D222), switched off from People; staff are exempt.
+  if (profile.canFlag === false && !roleMeets(profile.role, 'moderator')) {
+    throw new ConvexError(FLAGGING_RESTRICTED);
+  }
+  // Capped at the write, so a flag row has a known worst case for every read of it.
+  const noteTooLong = tooLongMessage('The note', args.note, FLAG_NOTE_MAX_CHARS);
+  if (noteTooLong !== null) throw new ConvexError(noteTooLong);
+
+  if (args.reason === 'not_their_photo' && args.targetType !== 'photo') {
+    throw new ConvexError(ONLY_A_PHOTO);
+  }
+  // A camera has its own reasons, and nothing else has them (B10).
+  if ((args.targetType === 'lakeCam') !== isCameraReason(args.reason)) {
+    throw new ConvexError(NOT_A_REASON_FOR_IT);
+  }
+
+  // Validate the target exists (and that targetId is a real id for its table).
+  const table = TARGET_TABLE[args.targetType];
+  const normalized = ctx.db.normalizeId(table, args.targetId);
+  if (!normalized) throw new ConvexError(NOTHING_TO_FLAG);
+  let target = await ctx.db.get(normalized as Id<TableNames>);
+  if (!target) throw new ConvexError(NOTHING_TO_FLAG);
+  // A merged-away body's asks are its survivor's (a merge moves them), so a flag filed through a
+  // stale id lands there too — normalized here, once, for every write below.
+  let targetId: string = normalized;
+  if (args.targetType === 'waterbody') {
+    const survivor = await resolveSurvivor(ctx, normalized as Id<'waterBodies'>);
+    if (!survivor) throw new ConvexError(NOTHING_TO_FLAG);
+    target = survivor;
+    targetId = survivor._id;
+  }
+  // An erased comment's placeholder is nobody's words any more (D248): there is nothing to report.
+  if ('erasedAt' in target && target.erasedAt !== undefined) {
+    throw new ConvexError(NOTHING_TO_FLAG);
+  }
+  // A photo the flagger can't see — hidden, removed or purged (B01-5e) — is gone to them, in the
+  // same words: no skater learns it exists, and a re-filed flag can't hold a removed photo's bytes.
+  if (args.targetType === 'photo') {
+    const photo = target as Doc<'photos'>;
+    if (!photoVisible(photo) || photo.purgedAt !== undefined) {
+      throw new ConvexError(NOTHING_TO_FLAG);
+    }
+  }
+
+  // A camera no skater is shown (hidden by staff, on no lake, nothing left to open) is gone to them.
+  if (
+    args.targetType === 'lakeCam' &&
+    cameraStanding(rightsOf(target as Doc<'lakeCams'>)) === 'hidden'
+  ) {
+    throw new ConvexError(NOTHING_TO_FLAG);
+  }
+
+  // ── The A06f re-reporting gate ────────────────────────────────────────────────────────────────
+  //
+  // Once a moderator has ruled that a body *does* have public access, reporting it again takes a
+  // note saying what changed. Not a block: land is sold and gates go up, and a body public in 2026
+  // may not be in 2029, so a permanent refusal would eventually be wrong and leave the person who
+  // just got turned away with nowhere to go. But a settled question that can be re-asked with one
+  // tap is a question that never stays settled — one sentence is the whole cost, and it is only
+  // charged to the second reporter.
+  if (args.targetType === 'waterbody' && args.reason === 'no_public_access') {
+    const body = target as Doc<'waterBodies'>;
+    if (body.publicAccess?.verdict === 'open' && !args.note?.trim()) {
+      throw new ConvexError(accessReportGateMessage(body.publicAccess));
+    }
+  }
+
+  // The same flag again, while it's open, is the one they have: no second row, no second email. Only
+  // the same *reason* makes it the same flag (D645). A person who flagged a report as spam and now
+  // says it's dangerously false has said something new, and a dropped one was a safety flag nobody
+  // ever read (D3).
+  const held = await openFlagLike(ctx, {
+    targetType: args.targetType,
+    targetId,
+    flaggerId: profile._id,
+    reason: args.reason,
+    origin: 'user',
+  });
+  if (held) {
+    const added = addToFlagNote(held.note, args.note);
+    if (added.kind === 'full') throw new ConvexError(added.message);
+    if (added.kind === 'added') {
+      await ctx.db.patch(held._id, { note: added.note });
+      await recordTextLength(ctx, 'flag_note', args.note);
+    }
+    return held._id;
+  }
+
+  // Only a new flag is counted (B07-2): the same one again, while it is open, returned above.
+  await takeLimit(ctx, profile, 'flag');
+
+  const flagId = await ctx.db.insert('contentFlags', {
+    flaggerId: profile._id,
+    targetType: args.targetType,
+    targetId,
+    reason: args.reason,
+    ...(args.note !== undefined ? { note: args.note } : {}),
+    status: 'open',
+    // Whose it is, for "flagged: the person or their content" (`lib/flagSubject`).
+    subjectUserId: subjectOfTarget(args.targetType, args.targetId, target),
+    origin: 'user', // a person pressed "report" — the one origin `content_flag_resolved` notifies
+    createdAt: Date.now(),
+  });
+  // The Inbox's item for this question (B01-5): the flag joins it, or starts it.
+  await fileMember(ctx, flagSource(flagId));
+  // A flag on a body is one of its asks: its library row moves with the minute cron (B01-3b).
+  if (args.targetType === 'waterbody') {
+    await queueLibraryRefresh(ctx, [targetId as Id<'waterBodies'>]);
+  }
+  // How long the note is, for the cap's record (counts only; a repeat above recorded what it added).
+  await recordTextLength(ctx, 'flag_note', args.note);
+  // An open complaint holds withdrawn content back from erasure (D248).
+  await holdMoved(ctx, args.targetType, targetId);
+
+  // Safety-priority alert (D38/D3): a dangerously-false "ice is great" flag is a safety incident, not
+  // FIFO spam — email the founder to the priority lane. Fire-and-forget; no-ops without Resend keys.
+  if (emailsStaff(args.reason, profile)) {
+    const subjectId = subjectOfTarget(args.targetType, args.targetId, target);
+    await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
+      ...flagAlertFor(
+        subjectId === null ? null : await ctx.db.get(subjectId),
+        flagId,
+        safetyFlagAlert({
+          flagId,
+          target: await flaggedFacts(ctx, args.targetType, target),
+          flagger: profile.displayName,
+          flaggedAt: Date.now(),
+          ...(args.note !== undefined ? { note: args.note } : {}),
+        }),
+      ),
+      kind: 'safetyFlag',
+    });
+  }
+  return flagId;
+}
+
 export const flag = mutation({
   args: {
     targetType: literals(FLAG_TARGET_TYPES),
@@ -79,131 +236,7 @@ export const flag = mutation({
     reason: literals(FLAG_REASONS),
     note: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
-    const profile = await requireProfile(ctx);
-    // Flagging is a per-person right (D222), switched off from People; staff are exempt.
-    if (profile.canFlag === false && !roleMeets(profile.role, 'moderator')) {
-      throw new ConvexError(FLAGGING_RESTRICTED);
-    }
-    // Capped at the write, so a flag row has a known worst case for every read of it.
-    const noteTooLong = tooLongMessage('The note', args.note, FLAG_NOTE_MAX_CHARS);
-    if (noteTooLong !== null) throw new ConvexError(noteTooLong);
-
-    if (args.reason === 'not_their_photo' && args.targetType !== 'photo') {
-      throw new ConvexError(ONLY_A_PHOTO);
-    }
-
-    // Validate the target exists (and that targetId is a real id for its table).
-    const table = TARGET_TABLE[args.targetType];
-    const normalized = ctx.db.normalizeId(table, args.targetId);
-    if (!normalized) throw new ConvexError(NOTHING_TO_FLAG);
-    let target = await ctx.db.get(normalized as Id<TableNames>);
-    if (!target) throw new ConvexError(NOTHING_TO_FLAG);
-    // A merged-away body's asks are its survivor's (a merge moves them), so a flag filed through a
-    // stale id lands there too — normalized here, once, for every write below.
-    let targetId: string = normalized;
-    if (args.targetType === 'waterbody') {
-      const survivor = await resolveSurvivor(ctx, normalized as Id<'waterBodies'>);
-      if (!survivor) throw new ConvexError(NOTHING_TO_FLAG);
-      target = survivor;
-      targetId = survivor._id;
-    }
-    // An erased comment's placeholder is nobody's words any more (D248): there is nothing to report.
-    if ('erasedAt' in target && target.erasedAt !== undefined) {
-      throw new ConvexError(NOTHING_TO_FLAG);
-    }
-    // A photo the flagger can't see — hidden, removed or purged (B01-5e) — is gone to them, in the
-    // same words: no skater learns it exists, and a re-filed flag can't hold a removed photo's bytes.
-    if (args.targetType === 'photo') {
-      const photo = target as Doc<'photos'>;
-      if (!photoVisible(photo) || photo.purgedAt !== undefined) {
-        throw new ConvexError(NOTHING_TO_FLAG);
-      }
-    }
-
-    // ── The A06f re-reporting gate ────────────────────────────────────────────────────────────────
-    //
-    // Once a moderator has ruled that a body *does* have public access, reporting it again takes a
-    // note saying what changed. Not a block: land is sold and gates go up, and a body public in 2026
-    // may not be in 2029, so a permanent refusal would eventually be wrong and leave the person who
-    // just got turned away with nowhere to go. But a settled question that can be re-asked with one
-    // tap is a question that never stays settled — one sentence is the whole cost, and it is only
-    // charged to the second reporter.
-    if (args.targetType === 'waterbody' && args.reason === 'no_public_access') {
-      const body = target as Doc<'waterBodies'>;
-      if (body.publicAccess?.verdict === 'open' && !args.note?.trim()) {
-        throw new ConvexError(accessReportGateMessage(body.publicAccess));
-      }
-    }
-
-    // The same flag again, while it's open, is the one they have: no second row, no second email. Only
-    // the same *reason* makes it the same flag (D645). A person who flagged a report as spam and now
-    // says it's dangerously false has said something new, and a dropped one was a safety flag nobody
-    // ever read (D3).
-    const held = await openFlagLike(ctx, {
-      targetType: args.targetType,
-      targetId,
-      flaggerId: profile._id,
-      reason: args.reason,
-      origin: 'user',
-    });
-    if (held) {
-      const added = addToFlagNote(held.note, args.note);
-      if (added.kind === 'full') throw new ConvexError(added.message);
-      if (added.kind === 'added') {
-        await ctx.db.patch(held._id, { note: added.note });
-        await recordTextLength(ctx, 'flag_note', args.note);
-      }
-      return held._id;
-    }
-
-    // Only a new flag is counted (B07-2): the same one again, while it is open, returned above.
-    await takeLimit(ctx, profile, 'flag');
-
-    const flagId = await ctx.db.insert('contentFlags', {
-      flaggerId: profile._id,
-      targetType: args.targetType,
-      targetId,
-      reason: args.reason,
-      ...(args.note !== undefined ? { note: args.note } : {}),
-      status: 'open',
-      // Whose it is, for "flagged: the person or their content" (`lib/flagSubject`).
-      subjectUserId: subjectOfTarget(args.targetType, args.targetId, target),
-      origin: 'user', // a person pressed "report" — the one origin `content_flag_resolved` notifies
-      createdAt: Date.now(),
-    });
-    // The Inbox's item for this question (B01-5): the flag joins it, or starts it.
-    await fileMember(ctx, flagSource(flagId));
-    // A flag on a body is one of its asks: its library row moves with the minute cron (B01-3b).
-    if (args.targetType === 'waterbody') {
-      await queueLibraryRefresh(ctx, [targetId as Id<'waterBodies'>]);
-    }
-    // How long the note is, for the cap's record (counts only; a repeat above recorded what it added).
-    await recordTextLength(ctx, 'flag_note', args.note);
-    // An open complaint holds withdrawn content back from erasure (D248).
-    await holdMoved(ctx, args.targetType, targetId);
-
-    // Safety-priority alert (D38/D3): a dangerously-false "ice is great" flag is a safety incident, not
-    // FIFO spam — email the founder to the priority lane. Fire-and-forget; no-ops without Resend keys.
-    if (emailsStaff(args.reason, profile)) {
-      const subjectId = subjectOfTarget(args.targetType, args.targetId, target);
-      await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-        ...flagAlertFor(
-          subjectId === null ? null : await ctx.db.get(subjectId),
-          flagId,
-          safetyFlagAlert({
-            flagId,
-            target: await flaggedFacts(ctx, args.targetType, target),
-            flagger: profile.displayName,
-            flaggedAt: Date.now(),
-            ...(args.note !== undefined ? { note: args.note } : {}),
-          }),
-        ),
-        kind: 'safetyFlag',
-      });
-    }
-    return flagId;
-  },
+  handler: (ctx, args) => fileFlag(ctx, args),
 });
 
 /**

@@ -101,6 +101,14 @@ describe('the text', () => {
     );
   });
 
+  it('binds people to YouTube’s terms and gives their address, which YouTube’s API asks for', () => {
+    // Developer policies, III.A (L21): the sentence and the address are both required.
+    const services = TERMS.sections.find((s) => s.heading === 'Third-party services');
+    expect(services?.blocks.map((b) => b.text)).toContain(
+      'Lake camera video: YouTube. By using Gli, you agree to be bound by the YouTube Terms of Service (https://www.youtube.com/t/terms).',
+    );
+  });
+
   it('never names a Code of Conduct', () => {
     // The only one is the repo's CODE_OF_CONDUCT.md, the contributors' covenant: neither app links
     // to it and no record's hash covers it, so the terms must not name it (D295's amendment). Bold

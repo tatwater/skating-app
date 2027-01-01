@@ -5,7 +5,7 @@ the app shows you to read before you accept them, and the version you accept is 
 recorded.
 
 <!-- terms:begin — generated from packages/core/src/legal/terms.ts (renderTermsMarkdown); edit the words there, not here -->
-**Version 2026-12-21**
+**Version 2027-01-01**
 
 ## 1. Gli is not a safety authority
 
@@ -58,6 +58,7 @@ If you believe something in Gli copies your work without permission, write to th
 Maps, imagery, routing, weather, and sign-in come from other services, each governed by its own terms and privacy policy, which also apply to your use of them. Gli uses:
 
 - Maps and imagery: OpenStreetMap contributors, Protomaps, USGS, and Copernicus Sentinel data.
+- Lake camera video: YouTube. By using Gli, you agree to be bound by the YouTube Terms of Service (https://www.youtube.com/t/terms).
 - Routing: OpenRouteService.
 - Address search: Geoapify.
 - Weather: Open-Meteo and the National Weather Service.

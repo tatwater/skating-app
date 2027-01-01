@@ -104,3 +104,5 @@ export const MAX_CAMERA_OWNER_CHARS = 120;
 export const MAX_CAMERA_CREDIT_CHARS = 200;
 export const MAX_CAMERA_NOTE_CHARS = 500;
 export const MAX_CAMERA_ADDRESS_CHARS = 2_000;
+/** What an owner may write when they ask about their camera. With our own words it still fits a ticket. */
+export const MAX_CAMERA_ASK_CHARS = 2_000;

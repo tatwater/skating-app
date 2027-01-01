@@ -444,6 +444,11 @@ export type FlagTargetView =
       | { targetType: 'photo'; photo: PhotoSubjectView }
       | { targetType: 'accessAlert'; alert: AlertSubjectView }
       | { targetType: 'waterbody'; body: BodyRefView }
+      | {
+          targetType: 'lakeCam';
+          /** A lake cam (B10), and the lake it's on, when it's on one. */
+          camera: { cameraId: Id<'lakeCams'>; name: string; body: BodyRefView | null };
+        }
       | { targetType: 'user'; person: AuthorBlockView }
     ));
 

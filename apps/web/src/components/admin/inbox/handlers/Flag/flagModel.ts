@@ -75,7 +75,11 @@ export function verbGroups(item: Pick<FlagItem, 'can' | 'target'>): VerbGroup[] 
     const label = TARGET_WORDS[target.targetType];
     if (target.targetType === 'accessAlert') {
       content = { id: 'content', label, verbs: pick(['pin', 'unpin', 'retract']) };
-    } else if (target.targetType !== 'user' && target.targetType !== 'waterbody') {
+    } else if (
+      target.targetType !== 'user' &&
+      target.targetType !== 'waterbody' &&
+      target.targetType !== 'lakeCam'
+    ) {
       content = {
         id: 'content',
         label,
@@ -146,7 +150,7 @@ export function historyLinkOf(target: FlagTarget, author: FlagItem['author']): H
     // People; a gone alert or body names no page the read can link.
     if (target.targetType === 'user')
       return author === null ? null : { kind: 'people', userId: author.person.userId };
-    if (target.targetType === 'accessAlert' || target.targetType === 'waterbody') return null;
+    if (['accessAlert', 'waterbody', 'lakeCam'].includes(target.targetType)) return null;
     return { kind: 'reports' };
   }
   switch (target.targetType) {
@@ -156,6 +160,10 @@ export function historyLinkOf(target: FlagTarget, author: FlagItem['author']): H
       return { kind: 'body', waterBodyId: target.alert.body.waterBodyId };
     case 'waterbody':
       return { kind: 'body', waterBodyId: target.body.waterBodyId };
+    case 'lakeCam':
+      return target.camera.body === null
+        ? null
+        : { kind: 'body', waterBodyId: target.camera.body.waterBodyId };
     default:
       return { kind: 'reports' };
   }
@@ -178,6 +186,8 @@ export function safetyTitle(item: Pick<FlagItem, 'target' | 'flags'>): string {
         ? W.flaggedAs.hazardNeverThere
         : W.flaggedAs.hazard;
     }
+    case 'lakeCam':
+      return W.flaggedAs.home;
     default:
       return W.flaggedAs.other;
   }
@@ -494,6 +504,8 @@ export function subjectOf(item: Pick<FlagItem, 'target' | 'author'>): string {
         return t.alert.body.name;
       case 'waterbody':
         return t.body.name;
+      case 'lakeCam':
+        return t.camera.name;
       case 'user':
         return t.person.person.displayName;
       default:

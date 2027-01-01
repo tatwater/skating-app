@@ -113,7 +113,12 @@ export interface StillOverlays {
   track?: Ring;
   /** The community tracks' hexagons (`trackMarks`); the still draws the lattice its zoom would. */
   trackMarks?: GeoJSON.FeatureCollection<GeoJSON.Polygon, TrackMarkProperties>;
+  /** The ways the lake's cameras look (`camViewFeatures`). */
+  camViews?: GeoJSON.FeatureCollection;
 }
+
+/** The zoom a view stands for: what the marks' own sizes on the water are worked out from. */
+export const zoomOf = (view: StillView) => stillZoom(stillProjection(view));
 
 /** The still's zoom: its scale against MapLibre's 512-pixel world at zoom 0. */
 const stillZoom = (project: Project) =>
@@ -408,6 +413,23 @@ export function MapStill({
             strokeWidth={body.selected ? 1.6 : body.hovered ? 1.4 : 1}
           />
         ))}
+        {/* cam-view-fill, cam-view-outline */}
+        {overlays.camViews?.features.map((f) => {
+          const open = f.properties?.open === true;
+          return (
+            <path
+              key={f.properties?.id}
+              data-cam-view={open ? 'open' : ''}
+              d={pathOf(project, (f.geometry as GeoJSON.Polygon).coordinates as unknown as Ring[])}
+              fill={palette.selected}
+              fillOpacity={open ? 0.34 : 0.13}
+              stroke={palette.selected}
+              strokeOpacity={open ? 0.95 : 0.45}
+              strokeWidth={open ? 1.4 : 1}
+              strokeLinejoin="round"
+            />
+          );
+        })}
         {/* sub-area-scrim, sub-area-outline, sub-area-selected, landmark-label, sub-area-label */}
         {overlays.bay && bayLake && (
           <g>
