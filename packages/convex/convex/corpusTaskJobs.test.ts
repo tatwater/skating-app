@@ -699,7 +699,7 @@ describe('the daily retry', () => {
     vi.spyOn(recurringWork, 'affords').mockImplementation(async (ctx, budget) =>
       budget.limits.documentsRead > 5000 ? false : realAffords(ctx, budget),
     );
-    expect(await retryDaily(t, RAW)).toEqual({ freed: 0, failed: 0, more: true });
+    expect(await retryDaily(t, RAW)).toMatchObject({ freed: 0, failed: 0, more: true });
     const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     expect(scheduled.at(-1)?.name).toContain('retryParkedDaily');
     expect(scheduled.at(-1)?.args[0]).toMatchObject({ at: 5, tried: 0 });

@@ -13,6 +13,11 @@ export type CronJobView = FunctionReturnType<typeof api.machineryCrons.jobs>[num
 /** A cron's last run, as its card reads it. */
 export type CronLastRun = CronJobView['lastRun'];
 
+/** `machineryCrons.work`: what a cron has failing or parked, and why. */
+export type CronWorkView = FunctionReturnType<typeof api.machineryCrons.work>[number];
+/** Pieces of a cron's work that fail the same way. */
+export type CronWorkGroup = CronWorkView['groups'][number];
+
 /** `machineryCrons.strip`: a cron's ticks over a range, oldest first. */
 export type CronStripView = FunctionReturnType<typeof api.machineryCrons.strip>;
 /** One tick: when, its outcome's code (core's `CRON_TICK_CODES`), and how long (`null`: a mutation job). */

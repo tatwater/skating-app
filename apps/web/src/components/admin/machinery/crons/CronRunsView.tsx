@@ -36,6 +36,7 @@ import { clock } from '../runs/runFormat';
 import { cronSubLine, stateWord } from './CronCard';
 import { CronCauseList } from './CronCauseList';
 import { CronTickStrip } from './CronTickStrip';
+import { CronWorkList } from './CronWorkList';
 import {
   type ChainTone,
   isOpenChain,
@@ -63,7 +64,7 @@ import {
   opensByItself,
   type RunsListRow,
 } from './cronModel';
-import type { CronJobView, CronRunRow, CronRunView, CronTickView } from './cronViews';
+import type { CronJobView, CronRunRow, CronRunView, CronTickView, CronWorkView } from './cronViews';
 import {
   CHAIN_WORDS,
   CRON_WORDS,
@@ -80,6 +81,8 @@ import {
  *
  * - **One tab per cron of the pipeline**, each mirroring its card: its square, its name, its state
  *   or last time, its schedule — so switching histories is one press.
+ * - **What's stuck** (`CronWorkList`), when the cron has work failing or parked: what it is, why, and
+ *   whether another try can help. A cron that runs fine can still hold some, so its runs don't say.
  * - **The strip** of the cron's ticks over the range (`CronTickStrip`).
  * - **The runs**: *All* (the runs, with the quiet ticks between them folded into one line each —
  *   *12 quiet checks · 13:54–14:00*), *Did something* (the runs alone) and *Failed*. The *Failed*
@@ -130,6 +133,8 @@ export type CronRunsViewProps = {
   /** The open cron's registered name. */
   job: string;
   onJobChange: (job: string) => void;
+  /** What the open cron has failing or parked, and why; nothing is drawn without any. */
+  stuck?: CronWorkView | undefined;
   strip: {
     ticks: readonly CronTickView[] | undefined;
     truncated: boolean;
@@ -195,6 +200,7 @@ function CronRunsBody({
   tabs,
   job,
   onJobChange,
+  stuck,
   strip,
   filter,
   onFilterChange,
@@ -226,6 +232,9 @@ function CronRunsBody({
     <>
       <CronTabs tabs={tabs} job={job} onJobChange={onJobChange} now={now} timeZone={timeZone} />
       <SheetBody className="gap-(--space-6) bg-panel pt-(--space-5_5)" onScroll={onScroll}>
+        {stuck !== undefined && stuck.parked + stuck.failing > 0 && (
+          <CronWorkList work={stuck} now={now} {...(timeZone !== undefined && { timeZone })} />
+        )}
         <CronTickStrip
           ticks={strip.ticks}
           from={strip.from}
@@ -560,6 +569,7 @@ function RunsSection({
                   row={row}
                   sparse={current?.record === 'sparse'}
                   span={span}
+                  now={now}
                   timeZone={timeZone}
                 />
               ) : (
@@ -892,18 +902,24 @@ function QuietRow({
   row,
   sparse,
   span,
+  now,
   timeZone,
 }: {
   row: Extract<RunsListRow, { kind: 'quiet' }>;
   sparse: boolean;
   span: number;
+  now: number;
   timeZone: string | undefined;
 }) {
   const count = sparse ? CRON_WORDS.quietHours(row.count) : CRON_WORDS.quietChecks(row.count);
+  // Over more than one day each end says its day: a daily cron's checks are all at one clock time.
+  const oneDay = dayWords(row.from, now, timeZone) === dayWords(row.to, now, timeZone);
   const range =
     row.from === row.to
-      ? clock(row.to, timeZone)
-      : `${clock(row.from, timeZone)}–${clock(row.to, timeZone)}`;
+      ? shortWhen(row.to, now, timeZone)
+      : oneDay
+        ? `${shortWhen(row.from, now, timeZone)}–${clock(row.to, timeZone)}`
+        : `${dayClock(row.from, now, timeZone)} – ${dayClock(row.to, now, timeZone)}`;
   return (
     <tr data-slot="cron-quiet" data-count={row.count}>
       <td

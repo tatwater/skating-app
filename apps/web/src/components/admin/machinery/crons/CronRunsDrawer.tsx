@@ -26,12 +26,14 @@ import {
   type CronRunRow,
   type CronRunsPage,
   type CronStripView,
+  type CronWorkView,
 } from './cronViews';
 import { CRON_WORDS } from './cronWords';
 
 /**
  * **The runs drawer, wired** — what a pipeline page mounts (Imagery now; Weather and Health later).
  * It reads its own data by the cron's name: the tabs' crons (`machineryCrons.jobs`, on the minute),
+ * what they have failing or parked (`work`),
  * the open cron's strip (`strip`, the range ending at the minute), its runs (`runsPage`, 25 a page
  * as a chain of cursor pages) and each open run's log (`runLog`, 200 a page, newest first, drawn
  * oldest first). Nothing is read while it is closed. Each read goes through the console's one read
@@ -137,6 +139,12 @@ export function CronRunsDrawer({
     jobs: open ? read(api.machineryCrons.jobs, { names: [...names], now: readNow }) : null,
   });
   const jobs = jobReads.jobs as Loadable<CronJobView[]>;
+  // What each has failing or parked: a tab reads *parked* by it, and the open cron's is explained.
+  const { reads: workReads } = useConsoleReadSet({
+    work: open ? read(api.machineryCrons.work, { names: [...names] }) : null,
+  });
+  const work = workReads.work as Loadable<CronWorkView[]>;
+  const workList = isFailed(work) ? undefined : work;
   const jobsList = isFailed(jobs) ? undefined : jobs;
   const current = jobsList?.find((j) => j.job === job) ?? null;
 
@@ -160,6 +168,8 @@ export function CronRunsDrawer({
     `strip:${job}`,
   );
 
+  useFailureToast(open && isFailed(work) ? work : null, CRON_WORDS.readFailed.work, `work:${job}`);
+
   const chooseJob = (next: string) => {
     if (onJobChange !== undefined) onJobChange(next);
     else setOwnJob(next);
@@ -170,11 +180,16 @@ export function CronRunsDrawer({
       open={open}
       onClose={onClose}
       title={CRON_WORDS.drawerTitle(pipeline ?? null)}
-      tabs={jobsList?.map((j) => ({
-        job: j,
-        label: labelOf?.(j.job) ?? j.title,
-        ...(jobHeadlineOf !== undefined && { headline: jobHeadlineOf(j) }),
-      }))}
+      tabs={jobsList?.map((j) => {
+        const held = workList?.find((w) => w.job === j.job);
+        return {
+          job: j,
+          label: labelOf?.(j.job) ?? j.title,
+          ...(jobHeadlineOf !== undefined && { headline: jobHeadlineOf(j) }),
+          ...(held !== undefined && { work: held }),
+        };
+      })}
+      stuck={workList?.find((w) => w.job === job)}
       job={job}
       onJobChange={chooseJob}
       strip={{

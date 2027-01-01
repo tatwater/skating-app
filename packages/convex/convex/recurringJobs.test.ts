@@ -596,7 +596,7 @@ describe('the retries and passes at their edges', () => {
     poisonItems(new Set([skater.id as string, bodyId as string]));
     const retryAt = T0 + 1_000;
     vi.setSystemTime(retryAt);
-    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toMatchObject({
       freed: 0,
       failed: 2,
       more: false,
@@ -610,17 +610,58 @@ describe('the retries and passes at their edges', () => {
     const card = await t.run((ctx) => ctx.db.query('bodySummaryRefreshes').first());
     expect(card).toMatchObject({ attempts: 4, parkedAt: retryAt, retriedAt: retryAt });
     // Once a run: tried again in the same run's continuation, it is past the cutoff.
-    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, { cutoff: retryAt })).toEqual({
+    expect(
+      await t.mutation(internal.recurringJobs.retryParkedDaily, { cutoff: retryAt }),
+    ).toMatchObject({
       freed: 0,
       failed: 0,
       more: false,
     });
   });
 
+  test('its run says what it tried, its continuations’ work with it; a day with nothing parked is quiet', async () => {
+    const t = harness();
+    const job = 'retry parked recurring work';
+    const runs = () => t.run((ctx) => ctx.db.query('cronRuns').collect());
+    await t.mutation(internal.cronRuns.tickMutation, { job });
+    expect(await runs()).toEqual([]);
+
+    const bodies = [await seedBody(t, 'osm/one'), await seedBody(t, 'osm/two')];
+    await t.run(async (ctx) => {
+      for (const waterBodyId of bodies) {
+        await ctx.db.insert('bodySummaryRefreshes', {
+          waterBodyId,
+          refreshAt: T0 - DAY,
+          attempts: 3,
+          lastErrorClass: 'Error',
+          parkedAt: T0 - DAY,
+        });
+      }
+    });
+    poisonItems(new Set([bodies[1] as string]));
+    const tickAt = T0 + DAY;
+    vi.setSystemTime(tickAt);
+    // The tick's own pass has room for one of the two: the next pass takes the other.
+    const affords = vi.spyOn(recurringWork, 'affords');
+    affords.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await t.mutation(internal.cronRuns.tickMutation, { job });
+    expect(await runs()).toMatchObject([
+      { job, startedAt: tickAt, outcome: 'ok', counts: { tried: 1 } },
+    ]);
+    const next = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).find(
+      (f) => f.name.includes('retryParkedDaily'),
+    );
+    await t.run((ctx) => ctx.scheduler.cancel(next?._id as Id<'_scheduled_functions'>));
+    await t.mutation(internal.recurringJobs.retryParkedDaily, next?.args[0]);
+    expect(await runs()).toMatchObject([
+      { counts: { tried: 2, freed: 1, failed: 1, askedAgain: 0, passes: 1 } },
+    ]);
+  });
+
   test('a retry out of budget continues itself from where it was', async () => {
     const t = harness();
     vi.spyOn(recurringWork, 'affords').mockResolvedValue(false);
-    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toMatchObject({
       freed: 0,
       failed: 0,
       more: true,
@@ -887,7 +928,7 @@ describe('the retries and passes at their edges', () => {
       }
       await ctx.db.delete(gone);
     });
-    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toMatchObject({
       freed: 2,
       failed: 0,
       more: false,
@@ -917,7 +958,7 @@ describe('the retries and passes at their edges', () => {
     const ceiling = vi.spyOn(standing, 'affordsUnderCeiling');
     ceiling.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     try {
-      expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+      expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toMatchObject({
         freed: 1,
         failed: 0,
         more: true,

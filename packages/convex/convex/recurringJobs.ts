@@ -31,7 +31,14 @@
  * | a person's drive-time zones (`isochrones.recompute`, no cron) | a person | `jobFailures` | tried again twice, minutes and an hour on; then parked, asked for again daily |
  */
 
-import { CORPUS_TASK_LANES, ROLLOVER_STANDING_JOB, seasonOf } from '@skating/core';
+import {
+  CORPUS_TASK_LANES,
+  type CronReport,
+  cronReportOf,
+  RECURRING_RETRY_COUNTS,
+  ROLLOVER_STANDING_JOB,
+  seasonOf,
+} from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
@@ -43,6 +50,7 @@ import {
   query,
 } from './_generated/server';
 import { COUNT_LIMITS } from './corpusTaskJobs';
+import { addToTickRun } from './cronRuns';
 import { retryParkedFeatureMembers } from './featureMembers';
 import { recordPromptFailure } from './gpsActivities';
 import { askAgainDaily } from './isochrones';
@@ -163,6 +171,8 @@ const DAILY_JOBS = [
   'bodyLibrary',
   'driveTimeZones',
 ] as const;
+/** Those tried one piece at a time in the run's own transaction ({@link retryOne}). */
+type RetriedHere = Exclude<(typeof DAILY_JOBS)[number], 'driveTimeZones'>;
 
 /**
  * **Parking heals itself** (D258): once a day, a few parked pieces of each job — a skater's prompt, a
@@ -186,7 +196,10 @@ const DAILY_JOBS = [
  *
  * People's drive-time zones are asked of a service, so theirs are scheduled rather than run here, all
  * the run's at once ({@link askAgainDaily}, which has a cap of its own), and count as neither freed nor
- * failed: each one's recompute says which.
+ * failed: each one's recompute says which. They are counted as `askedAgain`.
+ *
+ * **Its run says what it did** (core's `RECURRING_RETRY_COUNTS`): the tick's own pass reports to the
+ * dispatcher, and a continuation (told by its `cutoff`, the first pass's clock) adds to that run.
  */
 export const retryParkedDaily = internalMutation({
   args: {
@@ -195,7 +208,10 @@ export const retryParkedDaily = internalMutation({
     at: v.optional(v.number()),
     tried: v.optional(v.number()),
   },
-  handler: (ctx, args): Promise<{ freed: number; failed: number; more: boolean }> =>
+  handler: (
+    ctx,
+    args,
+  ): Promise<{ freed: number; failed: number; more: boolean; cronReport: CronReport }> =>
     traced('recurringJobs.retryParkedDaily', args, async () => {
       const now = Date.now();
       const cutoff = args.cutoff ?? now;
@@ -203,6 +219,18 @@ export const retryParkedDaily = internalMutation({
       let tried = args.tried ?? 0;
       let freed = 0;
       let failed = 0;
+      let askedAgain = 0;
+      const done = async (more: boolean) => {
+        const counts = { tried: freed + failed, freed, failed, askedAgain };
+        const cronReport = cronReportOf(RECURRING_RETRY_COUNTS, counts);
+        if (args.cutoff !== undefined && cronReport.worked) {
+          await addToTickRun(ctx, 'retry parked recurring work', cutoff, {
+            ...cronReport.counts,
+            passes: 1,
+          });
+        }
+        return { freed, failed, more, cronReport };
+      };
       for (; at < DAILY_JOBS.length; at++, tried = 0) {
         // The rollover's demotions write the shared corpus (B07 §2.3): retried only where the
         // rollover itself runs, so a deployment past the cutover never demotes a body by retry.
@@ -214,14 +242,14 @@ export const retryParkedDaily = internalMutation({
               at,
               tried,
             });
-            return { freed, failed, more: true };
+            return done(true);
           }
-          const outcome = await retryOne(
-            ctx,
-            DAILY_JOBS[at] as (typeof DAILY_JOBS)[number],
-            cutoff,
-            now,
-          );
+          const job = DAILY_JOBS[at] as (typeof DAILY_JOBS)[number];
+          if (job === 'driveTimeZones') {
+            askedAgain += await askAgainDaily(ctx, cutoff);
+            break;
+          }
+          const outcome = await retryOne(ctx, job, cutoff, now);
           if (outcome === 'none') break;
           if (outcome === 'defer') {
             // A lane's counts need more than this transaction has left: the next one starts fresh.
@@ -230,7 +258,7 @@ export const retryParkedDaily = internalMutation({
               at,
               tried,
             });
-            return { freed, failed, more: true };
+            return done(true);
           }
           tried++;
           if (outcome === 'freed') freed++;
@@ -254,7 +282,7 @@ export const retryParkedDaily = internalMutation({
           : null;
         return row?.attempts !== undefined;
       });
-      return { freed, failed, more: false };
+      return done(false);
     }),
 });
 
@@ -264,7 +292,7 @@ export const retryParkedDaily = internalMutation({
  */
 async function retryOne(
   ctx: MutationCtx,
-  job: (typeof DAILY_JOBS)[number],
+  job: RetriedHere,
   cutoff: number,
   now: number,
 ): Promise<'freed' | 'failed' | 'none' | 'defer'> {
@@ -329,10 +357,6 @@ async function retryOne(
   if (job === 'corpusBackfill') return retryCorpusBackfill(ctx, cutoff, now);
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
   if (job === 'bodyLibrary') return retryLibraryBody(ctx, cutoff, now);
-  if (job === 'driveTimeZones') {
-    await askAgainDaily(ctx, cutoff);
-    return 'none';
-  }
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
   // were last tried). Only what failed before the run began. Each under the walk's own body limits
   // and the walk's page ceiling — half of each transaction limit (D416): a retry that can't afford

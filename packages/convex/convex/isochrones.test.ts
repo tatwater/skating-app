@@ -308,7 +308,15 @@ describe('a recompute that fails (D514)', () => {
         stubOrs();
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
       },
-      'TypeError',
+      'Unreachable',
+    ],
+    [
+      'an answer that isn’t one',
+      () => {
+        stubOrs();
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>')));
+      },
+      'SyntaxError',
     ],
     [
       'no answer in time',
@@ -333,23 +341,71 @@ describe('a recompute that fails (D514)', () => {
     const t = convexTestWithGeo();
     const userId = await seedProfile(t, HOME);
     stubOrs(200, { features: orsResponse().features.slice(1) });
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await recompute(t, userId);
     expect((await profileOf(t, userId))?.cachedIsochrones).toEqual({ band60: square(1) });
+    // The drawer sends an admin to the logs for this class: they say which one, and no place.
+    expect(warned.mock.calls).toEqual([
+      ['ORS isochrone answer without a usable band30: BandsMissing'],
+    ]);
   });
 
-  test('polygons Convex won’t store are a failure too', async () => {
+  /** A road-shaped outline: `n` points in and out around a circle, closed. */
+  const jagged = (n: number, radius: number): Polygon => {
+    const ring = Array.from({ length: n - 1 }, (_, i) => {
+      const angle = (i / (n - 1)) * 2 * Math.PI;
+      const r = radius + (i % 2) * 0.0002;
+      return [r * Math.cos(angle), r * Math.sin(angle)];
+    });
+    return { type: 'Polygon', coordinates: [[...ring, ring[0] as number[]]] };
+  };
+  const bands = (band30: Polygon, band60: Polygon) => ({
+    features: [
+      { properties: { value: 1800 }, geometry: band30 },
+      { properties: { value: 3600 }, geometry: band60 },
+    ],
+  });
+
+  test('an outline with more points than Convex holds is simplified to fit, and the other left alone', async () => {
     const t = convexTestWithGeo();
     const userId = await seedProfile(t, HOME);
-    const ring = Array.from({ length: 8_200 }, (_, i) => [i / 10_000, 0]);
-    stubOrs(200, {
-      features: [1800, 3600].map((value) => ({
-        properties: { value },
-        geometry: { type: 'Polygon', coordinates: [ring] },
-      })),
-    });
+    // What production's first one had.
+    stubOrs(200, bands(square(0.5), jagged(8_207, 1)));
     await recompute(t, userId);
-    expect(await failures(t)).toMatchObject([{ key: userId, attempts: 1 }]);
-    expect((await profileOf(t, userId))?.cachedIsochrones).toBeUndefined();
+    expect(await failures(t)).toEqual([]);
+    const profile = await profileOf(t, userId);
+    expect(driveTimeZones(profile as Doc<'profiles'>, Date.now())).toBe('ready');
+    expect(profile?.cachedIsochrones?.band30).toEqual(square(0.5));
+    const band60 = profile?.cachedIsochrones?.band60 as Polygon | undefined;
+    const ring = band60?.coordinates[0] ?? [];
+    expect(ring.length).toBeLessThanOrEqual(8_192);
+    expect(ring.length).toBeGreaterThan(100);
+    // Still the same place: every kept point is one of the outline's own.
+    for (const [x = 0, y = 0] of ring) expect(Math.hypot(x, y)).toBeCloseTo(1, 3);
+  });
+
+  test('an outline that fits is stored as it came', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    const full = jagged(8_192, 1);
+    stubOrs(200, bands(square(0.5), full));
+    await recompute(t, userId);
+    expect((await profileOf(t, userId))?.cachedIsochrones?.band60).toEqual(full);
+  });
+
+  test('one no simplifying can fit is a failure that says so, and the other band is kept', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    const holes: Polygon = {
+      type: 'Polygon',
+      coordinates: Array.from({ length: 8_193 }, () => square(1).coordinates[0] as number[][]),
+    };
+    stubOrs(200, bands(square(0.5), holes));
+    await recompute(t, userId);
+    expect(await failures(t)).toMatchObject([
+      { key: userId, attempts: 1, errorClass: 'ArrayTooLong' },
+    ]);
+    expect((await profileOf(t, userId))?.cachedIsochrones).toEqual({ band30: square(0.5) });
   });
 
   test('keeps the zones already drawn from the same place', async () => {
@@ -678,7 +734,13 @@ describe('the daily retry of drive-time zones', () => {
     const userId = await seedProfile(t, HOME);
     await park(t, userId);
     stubOrs();
-    expect(await daily(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await daily(t)).toEqual({
+      freed: 0,
+      failed: 0,
+      more: false,
+      // Its run says it asked, so it never reads as a check that found nothing.
+      cronReport: { worked: true, counts: { tried: 0, freed: 0, failed: 0, askedAgain: 1 } },
+    });
     await runWaiting(t);
     expect(await failures(t)).toEqual([]);
     expect((await profileOf(t, userId))?.cachedIsochrones?.band30).toEqual(square(0.5));

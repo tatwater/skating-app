@@ -1529,7 +1529,7 @@ describe('a body whose refresh throws', () => {
     const t = harness();
     const older = await parkPoisoned(t, 'Older', NOW - 2 * DAY);
     const newer = await parkPoisoned(t, 'Newer', NOW - DAY);
-    expect(await retryDaily(t)).toEqual({ freed: 0, failed: 2, more: false });
+    expect(await retryDaily(t)).toMatchObject({ freed: 0, failed: 2, more: false });
     // Each failed once more by the queue's rule and was re-stamped as tried now: still parked.
     for (const id of [older, newer]) {
       expect(await queueRow(t, id)).toMatchObject({
@@ -1550,14 +1550,14 @@ describe('a body whose refresh throws', () => {
     // A fix lands for one: the next day's retry frees it, with nobody releasing anything by hand.
     await t.run((ctx) => ctx.db.patch(older, { polygon: square(0.01) }));
     vi.setSystemTime(NOW + DAY);
-    expect(await retryDaily(t)).toEqual({ freed: 1, failed: 1, more: false });
+    expect(await retryDaily(t)).toMatchObject({ freed: 1, failed: 1, more: false });
     expect(await queueRow(t, older)).toBeNull();
     expect((await rowsOf(t, older)).length).toBeGreaterThan(0);
 
     // The other fails for good: a week of daily retries never un-parks it — it stays a person's.
     for (let day = 2; day <= 8; day++) {
       vi.setSystemTime(NOW + day * DAY);
-      expect(await retryDaily(t)).toEqual({ freed: 0, failed: 1, more: false });
+      expect(await retryDaily(t)).toMatchObject({ freed: 0, failed: 1, more: false });
       expect(await queueRow(t, newer)).toMatchObject({
         attempts: MAX_REFRESH_ATTEMPTS + day + 1,
         parkedAt: triedAt(NOW + day * DAY),
@@ -1578,7 +1578,7 @@ describe('a body whose refresh throws', () => {
           ids.push(await parkPoisoned(t, `Parked ${i}`, NOW - 3 * DAY + i * 3_600_000));
         }
         const tried = Math.min(n, DAILY_RETRIES);
-        expect(await retryDaily(t)).toEqual({ freed: 0, failed: tried, more: false });
+        expect(await retryDaily(t)).toMatchObject({ freed: 0, failed: tried, more: false });
         for (const [i, id] of ids.entries()) {
           const row = await queueRow(t, id);
           if (i < tried) expect(row?.parkedAt).toEqual(triedAt(NOW));
@@ -1600,7 +1600,7 @@ describe('a body whose refresh throws', () => {
     const t = harness();
     const id = await parkPoisoned(t, 'Waiting', NOW - DAY);
     vi.spyOn(libraryLib, 'hasRefreshBudget').mockResolvedValueOnce(false);
-    expect(await retryDaily(t)).toEqual({ freed: 0, failed: 0, more: true });
+    expect(await retryDaily(t)).toMatchObject({ freed: 0, failed: 0, more: true });
     expect(await queueRow(t, id)).toMatchObject({
       attempts: MAX_REFRESH_ATTEMPTS,
       parkedAt: NOW - DAY,
