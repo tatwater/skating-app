@@ -6,7 +6,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
-import { OverlayRoot, useNestedScrim } from './overlay-nesting';
+import { COVERED, OverlayRoot, useCovered, useNestedScrim } from './overlay-nesting';
 
 /**
  * The kit's Dialog: shadcn's Base UI dialog, re-skinned to the console's modal.
@@ -23,8 +23,11 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
  * - **Scoped** when given a `container` (the inspector for an inset card, `main` for a task): the
  *   scrim and the dialog are positioned inside it instead of over the viewport. It takes presses
  *   even in a container that passes them through (a map's overlay layer), as every kit popup does.
- * - **Opened from a drawer or a sheet** it still draws its scrim (`overlay-nesting`), so the page
- *   behind, a phone's tab bar included, is dimmed and can't be pressed.
+ * - **Opened from a drawer, a sheet or another dialog** it still draws its scrim, over the whole
+ *   window and what asked it (`overlay-nesting`): all of it dimmed once, and a press on any of it is
+ *   the dialog's.
+ * - **Under the top bar** (`--overlay-top`, which the page's shell sets): centered in the room below
+ *   it, and never taller than that less the gutter; its body scrolls.
  * - **On a phone the foot stacks**: each action the full width, the one that finishes it on top.
  */
 
@@ -37,14 +40,20 @@ const POPUP_FACE =
   'flex flex-col data-open:pointer-events-auto rounded-container border border-solid border-line2 bg-panel font-(family-name:--family-sans) text-fg shadow-modal outline-none';
 
 /**
- * Centered in the viewport (or its container), at the reason dialog's width, never past the gutter —
- * a narrower one on a phone, where a 28 px margin inside a 28 px margin leaves too little for words.
+ * Centered in the window under its top bar (or in its container), at the reason dialog's width, never
+ * past the gutter — a narrower one on a phone, where a 28 px margin inside a 28 px margin leaves too
+ * little for words.
  */
 const CENTERED = [
-  'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2',
+  'top-[calc(50%+var(--overlay-top,0px)/2)] left-1/2 -translate-x-1/2 -translate-y-1/2',
   'max-md:max-w-[calc(100%-2*var(--space-4))]',
-  'w-sheet-sm max-w-[calc(100%-2*var(--gap-gutter))] max-h-[calc(100%-2*var(--gap-gutter))]',
+  'w-sheet-sm max-w-[calc(100%-2*var(--gap-gutter))]',
+  'max-h-[calc(100%-var(--overlay-top,0px)-2*var(--gap-gutter))]',
 ];
+
+/** What the layers are positioned against. A container has no top bar over it. */
+const place = (container: unknown) =>
+  container != null ? 'absolute [--overlay-top:0px]' : 'fixed';
 
 function Dialog(props: DialogPrimitive.Root.Props & OverlayBackProps) {
   const { root, scope } = useOverlayBack(props);
@@ -78,21 +87,24 @@ function DialogContent({
   ...props
 }: DialogContentProps) {
   // Inside a container the layers are positioned against it; the container must be positioned.
-  const position = container != null ? 'absolute' : 'fixed';
+  const position = place(container);
   const viewer = size === 'viewer';
-  const nested = useNestedScrim();
+  const nested = useNestedScrim({ scoped: container != null, viewer });
+  const covered = useCovered();
   return (
     <DialogPrimitive.Portal container={container}>
       <DialogPrimitive.Backdrop
         data-slot="dialog-scrim"
         forceRender={nested.forced}
+        render={nested.render}
+        data-covered={covered ? '' : undefined}
         className={cn(
           position,
           'inset-0 data-open:pointer-events-auto',
-          viewer
-            ? 'z-(--z-viewer-scrim) bg-scrim-deep'
-            : ['z-(--z-scrim) bg-scrim', nested.className],
+          viewer ? 'z-(--z-viewer-scrim) bg-scrim-deep' : 'z-(--z-scrim) bg-scrim',
+          nested.className,
           FADE,
+          COVERED,
         )}
       />
       <DialogPrimitive.Popup
@@ -272,4 +284,5 @@ export {
   FADE,
   OverlayBusy,
   POPUP_FACE,
+  place,
 };

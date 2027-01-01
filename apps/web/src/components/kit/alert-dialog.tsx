@@ -22,10 +22,11 @@ import {
   type DialogFooterProps,
   FADE,
   POPUP_FACE,
+  place,
 } from './dialog';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
-import { OverlayRoot, useNestedScrim } from './overlay-nesting';
+import { COVERED, OverlayRoot, useCovered, useNestedScrim } from './overlay-nesting';
 
 /**
  * The kit's AlertDialog: shadcn's Base UI alert dialog, re-skinned to **the reason dialog** — the
@@ -120,25 +121,25 @@ function AlertDialogContent({
   children,
   ...props
 }: AlertDialogContentProps) {
-  const position = container != null ? 'absolute' : 'fixed';
-  const drawn = container != null || layer === 'top';
-  const nested = useNestedScrim(drawn);
+  const position = place(container);
+  const nested = useNestedScrim({ scoped: container != null });
+  const covered = useCovered();
   return (
     <AlertDialogPrimitive.Portal container={container}>
       <AlertDialogPrimitive.Backdrop
         data-slot="alert-dialog-scrim"
-        // Base UI draws no backdrop for a dialog nested in another unless forced. Scoped inside a
-        // container (a question over a viewer, opened inside it), or on the top layer (over a viewer
-        // wherever it opens), the scrim is the only cover: without it the viewer stays undimmed and
-        // its raised controls take presses through the question. Opened from a drawer or a sheet it
-        // is forced too (`overlay-nesting`).
-        forceRender={drawn || nested.forced}
+        // Base UI draws no backdrop for a dialog nested in another unless forced, and it's the only
+        // cover: without it what asked stays undimmed, and takes presses through the question.
+        forceRender={nested.forced}
+        render={nested.render}
+        data-covered={covered ? '' : undefined}
         className={cn(
           position,
           'inset-0 bg-scrim data-open:pointer-events-auto',
           LAYERS[layer].scrim,
           layer !== 'top' && nested.className,
           FADE,
+          COVERED,
         )}
       />
       <AlertDialogPrimitive.Popup

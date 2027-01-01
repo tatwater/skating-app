@@ -66,15 +66,10 @@ export function useCardEscape(active: boolean, handler: () => void): void {
 /**
  * A card's own question (flag, delete, "Why it matters") is centered on the page, but it portals in
  * here beside the card — inside this column's stacking context, which the map paints over. So while
- * one is open the whole column rises over the page, under a scrim drawn across the viewport: Base UI
- * draws none for a dialog opened from a dialog. The scrim shares the question's layer and comes
- * first, so the question sits on it; the card steps down a layer (below) and dims.
+ * one is up, its fade out included, the whole column rises over the page, and the question's scrim
+ * with it, which covers the window (`overlay-nesting`). So does a photo opened large.
  */
-const QUESTION_OVER_PAGE = [
-  'has-[[data-nested-dialog-open]]:z-(--z-sheet)',
-  'has-[[data-nested-dialog-open]]:before:fixed has-[[data-nested-dialog-open]]:before:inset-0',
-  "has-[[data-nested-dialog-open]]:before:z-(--z-sheet) has-[[data-nested-dialog-open]]:before:bg-scrim has-[[data-nested-dialog-open]]:before:content-['']",
-];
+const QUESTION_OVER_PAGE = 'has-[[role$=dialog][data-nested]]:z-(--z-sheet)';
 
 /**
  * The lake sidebar's position (`--size-sidebar`, 29.5 rem): what the card sits over. `behind` is
@@ -388,8 +383,6 @@ export function InsetCard({
               // Above the scrim that dims what it covers. The column is its own stacking context
               // (`isolate`), so these layers never rise over the page's menus and tips.
               'inset-(--space-3) h-auto max-h-none w-auto max-w-none translate-x-0 translate-y-0 z-(--z-sheet)',
-              // Its own question open over the page: the card dims with everything else.
-              'data-nested-dialog-open:z-(--z-scrim)',
               // The ring that lifts it off the dimmed sidebar, and the corner squares of an inset card.
               'shadow-[0_0_0_5px_var(--bg),var(--box-shadow-modal)] corner-dots [--dot-color:var(--fg3)] [--dot-opacity:1]',
             )}

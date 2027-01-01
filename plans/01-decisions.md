@@ -16782,6 +16782,22 @@ what keeps it while it leaves would have to sit above them, over the lake.
 
 **Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
 
+---
+
+## D642 — A question dims the whole window once, fits under the top bar, and closes wherever you press outside it (B03; the kit's)
+
+**Decided (the founder, 2026-12-31):** "Why it matters" on a report ran up over the top bar, left the bar lit, and a press
+on the report beside it didn't close it. The rule is the kit's, so every question has it.
+
+- **One scrim, under whatever is on top.** It covers the window, with what asked the question, and the scrims beneath
+  step out while it's up. So nothing is dimmed twice and nothing is left lit.
+- **A press anywhere outside closes the question and only that.** Nothing under it hears the press. A question that takes
+  something away still ignores it.
+- **It stands between the top bar and the window's foot**, with room around it, and its words scroll inside.
+- **The console follows the same rule**, and has the whole window to stand in.
+
+**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who

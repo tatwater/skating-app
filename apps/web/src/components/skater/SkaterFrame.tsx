@@ -60,7 +60,7 @@ export function SkaterFrame({
         className,
       )}
     >
-      <div data-slot="skater-chrome" data-scrolls-page="" className="min-w-0">
+      <div data-slot="skater-chrome" data-top-bar="" data-scrolls-page="" className="min-w-0">
         <div className="max-md:hidden">{topBar}</div>
         {phoneChrome !== undefined && <div className="md:hidden">{phoneChrome}</div>}
       </div>

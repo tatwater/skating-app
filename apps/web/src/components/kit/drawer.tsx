@@ -13,7 +13,7 @@ import {
 import { cn } from '@/lib/utils';
 
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
-import { OverlayRoot } from './overlay-nesting';
+import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
 import { useSettledPresses } from './settled-presses';
 import {
   SheetBody,
@@ -125,6 +125,7 @@ function DrawerContent({
   ...props
 }: DrawerContentProps) {
   const snaps = useContext(SnapContext);
+  const covered = useCovered();
   const settled = useSettledPresses();
   const viewport = useRef<HTMLDivElement>(null);
   const position = container != null ? 'absolute' : 'fixed';
@@ -133,6 +134,7 @@ function DrawerContent({
       {scrim && (
         <DrawerPrimitive.Backdrop
           data-slot="drawer-scrim"
+          data-covered={covered ? '' : undefined}
           className={cn(
             position,
             'inset-0 z-(--z-scrim) bg-scrim data-open:pointer-events-auto',
@@ -142,6 +144,7 @@ function DrawerContent({
             'data-starting-style:opacity-0 data-ending-style:opacity-0',
             'data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*var(--duration-base))] data-ending-style:ease-exit',
             'data-swiping:duration-0',
+            COVERED,
           )}
         />
       )}
