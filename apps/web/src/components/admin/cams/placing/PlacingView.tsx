@@ -195,7 +195,9 @@ export function PlacingView({
                 label: 'That’s right',
                 what: atHome
                   ? 'Checks our guess. Skaters never see where it stands'
-                  : 'Checks our guess, and skaters see the camera there',
+                  : shown.point === null
+                    ? 'Checks our guess, and leaves it with no pin'
+                    : 'Checks our guess, and skaters see the camera there',
                 onPress: save,
                 loading: sending,
               },

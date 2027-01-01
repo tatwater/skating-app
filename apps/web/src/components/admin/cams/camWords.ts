@@ -87,9 +87,19 @@ const GUESS_WORDS: Readonly<Record<GuessConfidence, string>> = {
   low: 'Mostly a guess',
 };
 
+/** Who publishes a place, by the launch list's short name for them. */
+const PUBLISHERS: Readonly<Record<string, string>> = {
+  usgs: 'the U.S. Geological Survey',
+  vermontRoadFeed: 'Vermont’s list of road cameras',
+  phenocam: 'the PhenoCam network',
+};
+
 /** Who says so, for one part of a camera's place. */
 export function placedWords(placed: Placed, nameOf: (userId: string) => string | null): string {
   if (placed.from === 'guess') return GUESS_WORDS[placed.confidence ?? 'medium'];
-  if (placed.from === 'published') return `From ${placed.publisher ?? 'its owner'}`;
+  if (placed.from === 'published') {
+    const { publisher = 'its owner' } = placed;
+    return `From ${PUBLISHERS[publisher] ?? publisher}`;
+  }
   return `Checked by ${nameOf(placed.byUserId) ?? 'staff'}`;
 }

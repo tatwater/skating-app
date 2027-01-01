@@ -133,6 +133,17 @@ describe('the placing queue', () => {
     expect(writesTo(CONFIRM)).toHaveLength(2);
   });
 
+  it('carries on from the same camera after a reload, with the ones before it behind', async () => {
+    open({ item: B._id });
+    await title('Camera 2');
+    press('b');
+    await title('Camera 1');
+    press('n');
+    await title('Camera 2');
+    press('t');
+    await title('Camera 3');
+  });
+
   it('keeps a wedge somebody turned when they go and come back, then saves it', async () => {
     open();
     await title('Camera 1');
