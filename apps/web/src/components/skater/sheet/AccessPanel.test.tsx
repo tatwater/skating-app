@@ -549,7 +549,7 @@ describe('two of one name beside the map', () => {
 });
 
 describe('a chip points at its pin on the instrument', () => {
-  // Mascoma's case: lots that are all just "Parking", on a lake whose outline hasn't come.
+  // Mascoma's case: lots that are all just "Parking", on a lake whose outline hasn't come: told apart by each other.
   const lots: SheetBody = {
     ...body,
     parking: [
@@ -558,7 +558,9 @@ describe('a chip points at its pin on the instrument', () => {
     ],
   };
   const lot = (i: number) =>
-    screen.getAllByRole('button', { name: 'Parking' })[i] as HTMLButtonElement;
+    screen.getByRole('button', {
+      name: ['Parking, the south one', 'Parking, the north one'][i] as string,
+    }) as HTMLButtonElement;
 
   it('a hovered lot lights its own pin, with no question open, and lets go on leaving', () => {
     const { get } = renderPanel({ body: lots });

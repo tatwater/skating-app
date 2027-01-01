@@ -1728,6 +1728,21 @@ describe('clicks', () => {
       expect(rows()).toHaveLength(0);
     });
 
+    it('says which part of the open lake each is in when nothing with a name is near', async () => {
+      const spot = (lat: number, lng: number) => ({
+        waterBodyId: 'mascoma',
+        bbox: { minLat: lat, maxLat: lat, minLng: lng, maxLng: lng },
+      });
+      results.set('hazards:listForBody', [
+        hazard('h1', -72.14, 43.61, spot(43.61, -72.131)),
+        hazard('h2', -72.1399, 43.61, spot(43.619, -72.14)),
+      ]);
+      await mount(lakeMapSpec('mascoma'));
+      click([area('h1'), area('h2')]);
+      expect(rows()[0]).toHaveTextContent('Toward the east');
+      expect(rows()[1]).toHaveTextContent('Toward the north');
+    });
+
     it('asks which from their one mark, and takes the question away when the map moves', async () => {
       await twoLeads();
       const mark = screen.getByRole('button', { name: /^2 hazards here/ });

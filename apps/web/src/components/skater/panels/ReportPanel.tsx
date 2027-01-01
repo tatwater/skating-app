@@ -15,7 +15,6 @@ import {
   GROUP_SHARE_TIME_ZONE,
   heldWords,
   isLeaving,
-  type LatLng,
   type MarkedBy,
   OBSERVED_FROM_LABELS,
   otherHazardsLine,
@@ -23,7 +22,6 @@ import {
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
   seasonOf,
-  sectorFrame,
   seenOffIce,
   shownAudience,
   sightingsTakenBack,
@@ -38,7 +36,6 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import type { MultiPolygon, Polygon } from 'geojson';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
@@ -54,6 +51,7 @@ import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
 import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
+import { useLakeSides } from '../lake/useLakeSides';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapInstance, useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { lotSpot } from '../sheet/spotWords';
@@ -157,18 +155,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     useSignedInArgs(isOwn ? { reportId: rid } : 'skip'),
   );
 
-  // Which way a lot with no name lies, and only for one.
-  const lake$ = lotUnnamed && body?.available && body.body.polygon ? body.body : null;
-  const frame = useMemo(
-    () =>
-      lake$ === null
-        ? null
-        : sectorFrame(
-            lake$.polygon as unknown as Polygon | MultiPolygon,
-            (lake$.interiorPoint ?? undefined) as LatLng | undefined,
-          ),
-    [lake$],
-  );
+  // Which way a lot with no name lies, or a hazard near nothing with one.
+  const sides = useLakeSides(body?.available ? body.body : null);
+  const frame = lotUnnamed ? sides() : null;
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;
@@ -349,7 +338,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     // After the ones above them, or the words over them would change as the rest is read.
     markedBy === null || hazards === undefined || answers === undefined ? undefined : around,
     now,
-    { own: isOwn, units },
+    { own: isOwn, units, place: { frame: sides } },
   );
   const takenBack = isOwn ? sightingsTakenBack(report) : [];
   const thin = thinIceOf(report.iceThickness);

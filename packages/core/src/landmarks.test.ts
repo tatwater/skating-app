@@ -25,6 +25,7 @@ import {
   landmarksAreSamePlace,
   MAX_LANDMARK_ALIASES,
   MAX_LANDMARK_SOURCE_SHRINK,
+  mouthsApartOf,
   nextLandmarkSourceBar,
   normalizeLandmarkNames,
   subAreaForLandmark,
@@ -525,5 +526,36 @@ describe('landmarkDropsHeld', () => {
     expect(landmarkDropsHeld(10, 12)).toBe(false); // at the floor: a small lake may lose its few
     expect(landmarkDropsHeld(11, 22)).toBe(false); // exactly half
     expect(landmarkDropsHeld(1, 1)).toBe(false);
+  });
+});
+
+describe('mouthsApartOf', () => {
+  const creek = {
+    kind: 'waterway' as const,
+    point: { lat: 44.3081594, lng: -74.3626074 },
+    externalIds: [
+      'osm:way/124097478#in@44.3082,-74.3626',
+      'osm:way/1346458229#out@44.3022,-74.3482',
+    ],
+  };
+
+  it('is each mouth in its ids, wherever its label is', () => {
+    const mouths = [
+      { lat: 44.3082, lng: -74.3626 },
+      { lat: 44.3022, lng: -74.3482 },
+    ];
+    expect(mouthsApartOf(creek)).toEqual(mouths);
+    expect(mouthsApartOf({ ...creek, point: { lat: 44.3052, lng: -74.3554 } })).toEqual(mouths);
+  });
+
+  it('is none for a brook whose label a moderator moved off its one mouth', () => {
+    const [, out] = creek.externalIds;
+    expect(mouthsApartOf({ ...creek, externalIds: [out as string] })).toEqual([]);
+  });
+
+  it('is none for a brook with one mouth, an id that says no place, or what isn’t a river', () => {
+    expect(mouthsApartOf({ ...creek, externalIds: creek.externalIds.slice(0, 1) })).toEqual([]);
+    expect(mouthsApartOf({ ...creek, externalIds: ['gnis:1459987', 'osm:way/1'] })).toEqual([]);
+    expect(mouthsApartOf({ ...creek, kind: 'bridge' })).toEqual([]);
   });
 });
