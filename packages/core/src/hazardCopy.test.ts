@@ -21,6 +21,7 @@ import {
   freshnessLabel,
   givenAnswerNote,
   hazardDayRefusal,
+  hazardReportedBy,
   hazardTags,
   hazardTypeLabel,
   healingBadge,
@@ -675,6 +676,18 @@ describe('whose the last sighting is, where nobody stands behind it', () => {
   });
 });
 
+describe('hazardReportedBy', () => {
+  const people = { p1: { displayName: 'Noreen' } };
+  it('names the reporter, or says it was a skater, and nothing before it’s known which', () => {
+    expect(hazardReportedBy('p1', {}, people)).toBe('Noreen');
+    expect(hazardReportedBy('p1', {}, undefined)).toBeUndefined();
+    expect(hazardReportedBy('p2', {}, people)).toBe('a skater');
+    expect(hazardReportedBy(undefined, {}, undefined)).toBe('a skater');
+    expect(hazardReportedBy(undefined, null, undefined)).toBe('a skater');
+    expect(hazardReportedBy(undefined, undefined, undefined)).toBeUndefined();
+  });
+});
+
 describe('evidenceClause', () => {
   const type = 'open_water' as const;
   it('is nothing for one person’s report, so the page says nobody else has', () => {
@@ -707,7 +720,10 @@ describe('evidenceClause', () => {
       'marked by 2 skaters · confirmed by Sam K.',
     );
     expect(evidenceClause(['Alex R.'], h)).toBe(counted);
-    expect(evidenceClause(['Alex R.'], h, [undefined, 'Pat B.'])).toBe(counted);
+    // Somebody who marked it isn't named, and so isn't among the confirmers named either (D730).
+    expect(evidenceClause(['Sam K.'], h, [undefined, 'Pat B.'])).toBe(
+      'marked by 2 skaters · confirmed by Sam K.',
+    );
     expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Jo', 'Pat B.'])).toBe(counted);
   });
 

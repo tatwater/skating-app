@@ -14,6 +14,7 @@ import {
   type HazardShape,
   type HazardVerdict,
   hazardDetailLine,
+  hazardReportedBy,
   hazardTypeLabel,
   hazardWordsNow,
   healingBadge,
@@ -25,7 +26,6 @@ import {
   seasonOf,
   stalenessCaveat,
   tellHazardsApart,
-  UNNAMED_REPORTER,
   waterBodyDisplayName,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -195,11 +195,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     );
   }
 
-  // Nobody named for this reader, and never anyone's own: signed out (B07-2), or D730's reasons, which the page
-  // doesn't tell apart. Nothing is said until it's known, so no name takes the place of "a skater".
+  // None where nobody is named to this reader (D730), and then it's never their own.
   const authorId = hazard.createdByUserId;
   const reporter = authorId !== undefined ? (reporters?.[authorId] ?? null) : null;
-  const reporterKnown = authorId === undefined ? me !== undefined : reporters !== undefined;
   const isOwn = authorId !== undefined && me?._id === authorId;
   const leaving = isLeaving(me);
   const archived = hazard.status !== 'active';
@@ -301,7 +299,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             ...(reporter.deleted ? { deleted: true as const } : {}),
           },
     byline: hazardSentence(hazard, now, {
-      reporter: reporter?.displayName ?? (reporterKnown ? UNNAMED_REPORTER : undefined),
+      reporter: hazardReportedBy(authorId, me, reporters),
       evidence,
     }),
     notes,

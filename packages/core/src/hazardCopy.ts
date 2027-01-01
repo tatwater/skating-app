@@ -451,13 +451,16 @@ export interface HazardEvidence {
 export function evidenceClause(
   named: readonly string[],
   h: HazardEvidence,
-  /** Who marked it, one name a pin and `undefined` for one that can't be said; unread, nobody is named. */
+  /**
+   * Who marked it, one name a pin and `undefined` for one that can't be said, who isn't in `named` either
+   * (D730). Unread, nobody is named.
+   */
   markers?: readonly (string | undefined)[],
 ): string | null {
   const marked = h.clusterReporterCount ?? 1;
   const answered = Math.max(0, (h.clusterConfirmCount ?? h.confirmCount) - (marked - 1));
-  // Someone who marked it is counted there already. When it can't be told who did, no name is given.
-  const known = marked === 1 || (markers !== undefined && !markers.includes(undefined));
+  // Someone who marked it is counted there already. Until it's read who did, no name is given.
+  const known = marked === 1 || markers !== undefined;
   const onlyAnswered = known ? named.filter((name) => !markers?.includes(name)) : [];
   const said = onlyAnswered.length <= answered ? onlyAnswered : [];
   const short = isPassageMarker(h.type) && isProvisional(answered, PASSAGE_CONFIRM_THRESHOLD);
@@ -471,10 +474,21 @@ export function evidenceClause(
 }
 
 /**
- * Who a hazard's page says it's by where its reporter isn't named to this reader: "Reported Monday by a
- * skater". One answer for every reason there is, so it gives none of them (D730).
+ * Who a hazard's page says it's by: "Reported Monday by Noreen", or "by a skater" where its reporter isn't named
+ * to this reader. One answer for every reason there is, so it gives none of them (D730). `undefined` until
+ * it's known which, so that no name takes the place of the other.
  */
-export const UNNAMED_REPORTER = 'a skater';
+export function hazardReportedBy(
+  /** Left out by the server where nobody is to be named. */
+  reporterId: string | undefined,
+  /** Whoever is reading: `null` signed out, `undefined` while it's read. */
+  reader: object | null | undefined,
+  people: Readonly<Record<string, { displayName: string }>> | undefined,
+): string | undefined {
+  const known = reporterId === undefined ? reader !== undefined : people !== undefined;
+  if (!known) return undefined;
+  return (reporterId !== undefined && people?.[reporterId]?.displayName) || 'a skater';
+}
 
 /** Whether somebody besides its reporter has seen it, and if theirs is the newest sighting of it. */
 export type SeenByAnother = 'last' | 'before';

@@ -735,7 +735,7 @@ describe('across a block', () => {
   });
 
   test('asks nothing of a moderator and tells the author nothing', async () => {
-    const { t, rater, author, blocked, rate, flags } = await scene();
+    const { t, rater, author, blocked, rate, takeBack, flags } = await scene();
     for (const name of ['d1', 'd2']) await rate(await seedUser(t, name), blocked, 'unhelpful');
     await rate(rater, blocked, 'unhelpful');
     expect(await flags()).toEqual([]);
@@ -746,6 +746,27 @@ describe('across a block', () => {
     expect((await flags()).map((flag) => [flag.flaggerId, flag.occurrences])).toEqual([
       [third.id, 1],
     ]);
+    // And with one filed, it's no one more.
+    await takeBack(rater, blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    expect((await flags()).map((flag) => flag.occurrences)).toEqual([1]);
+  });
+
+  test('one that had counted on a flag, given again across a block, is taken off it', async () => {
+    const { t, rater, blocked, block, unblock, rate, flags } = await scene();
+    await unblock();
+    for (const name of ['d1', 'd2', 'd3'])
+      await rate(await seedUser(t, name), blocked, 'unhelpful');
+    await rate(rater, blocked, 'unhelpful');
+    const occurrences = async () => (await flags()).map((flag) => flag.occurrences);
+    expect(await occurrences()).toEqual([2]);
+    await rate(rater, blocked, 'helpful');
+    await block();
+    await rate(rater, blocked, 'unhelpful');
+    expect(await occurrences()).toEqual([1]);
+    await unblock();
+    await rate(rater, blocked, 'unhelpful');
+    expect(await occurrences()).toEqual([2]);
   });
 
   test('on somebody’s hazard, it goes to no badge of the rater’s', async () => {

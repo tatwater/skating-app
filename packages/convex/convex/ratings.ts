@@ -147,7 +147,7 @@ async function maybeAutoFlag(
 }
 
 /**
- * A rating that had been counted on an automatic flag, taken back: one fewer person. The flag itself
+ * A rating that had been counted on an automatic flag, taken back or counted no more: one fewer person. The flag itself
  * stays for a moderator to answer, and the one it was filed over stays counted, since it takes one to ask.
  */
 async function uncountOnFlag(ctx: MutationCtx, rating: Doc<'reportRatings'>): Promise<void> {
@@ -262,10 +262,14 @@ export const rate = mutation({
     if (existing) {
       // Verdict change. If they retract a helpful (→ unhelpful), reverse the award honestly.
       if (existing.verdict === 'helpful') await takeBackHelpful(ctx, target.authorId, targetId);
+      // One that isn't counted is on no flag either, and a switch from *Helpful* to it asks nobody: the next
+      // one that counts does. Nor are the rater's own badges worked out at the press, as they never are here.
+      if (uncounted) await uncountOnFlag(ctx, existing);
       await ctx.db.patch(existing._id, {
         verdict,
         createdAt: now,
         uncounted: uncounted ? true : undefined,
+        ...(uncounted ? { countedFlagId: undefined } : {}),
       });
       ratingId = existing._id;
     } else {
@@ -300,7 +304,7 @@ export const rate = mutation({
         targetType,
         targetId,
         rater._id,
-        existing === null || (countsNow && existing.countedFlagId === undefined),
+        existing === null || countsNow,
       );
       if (countedFlagId !== undefined) await ctx.db.patch(ratingId, { countedFlagId });
     }

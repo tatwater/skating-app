@@ -13,7 +13,7 @@ import { Button, Text, XStack, YStack } from 'tamagui';
  * just accumulates toward the mod queue server-side.
  *
  * Counts are always shown (a public signal). Buttons are enabled only when `canRate` (signed in and
- * not your own content — the server also rejects self-rating and discards block-grudge thumbs-downs).
+ * not your own content — the server also rejects self-rating, and doesn't count a thumbs-down across a block, D730).
  * When the viewer is the bounty requester, `bountyId` is threaded so a **helpful** thumb on a
  * fulfilling report also fulfills the bounty (decisions 10–11).
  */
