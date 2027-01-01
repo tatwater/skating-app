@@ -16820,3 +16820,24 @@ yet sent". Before, a second press did nothing and said nothing, and a rating cou
 - **The phone app isn't changed yet.** A second press there still does nothing.
 
 **Related:** D32, D50, D169, D170, D647.
+
+---
+
+## D666 — Deleting a comment has its own words, and a deleted one says who deleted it (B03; amends D25, B07's Ma281)
+
+**Decided (the founder, 2027-01-01):** the question before deleting a comment says "It comes off the report now, and you
+can't bring it back. Replies to it stay." It had shared a report's words, which speak of the lake and the feed and not of the
+replies.
+
+- The 30 days until it's erased, and what holds it longer, are in the privacy notice and no longer in this question. A
+  report's question still says both.
+
+**Decided (the builder's call):** a comment that other people replied to keeps its place after its author deletes it, and
+read "This comment is hidden.", as if a moderator had done it. It reads "Deleted by the person who wrote it." now.
+
+- **Only that.** One a moderator hid, and one from somebody with a block between you, both still read "This comment is
+  hidden.", so neither can be told from the other.
+- **With a block between you, one they deleted reads as hidden too**, as it did before they deleted it.
+- **One a moderator hid that its author then deleted** reads as deleted. That is so, and a verdict is for staff (D248).
+
+**Related:** D25, D32, D248.

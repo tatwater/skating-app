@@ -67,6 +67,7 @@ const NODES: CommentNodeData[] = [
     ],
   },
   { id: 'c3', hidden: true, comment: null, replies: [] },
+  { id: 'c5', hidden: true, deletedByAuthor: true, comment: null, replies: [] },
   {
     id: 'c4',
     hidden: false,
@@ -128,6 +129,7 @@ describe('CommentThreadView', () => {
     expect(reply).toHaveAttribute('data-reply');
     expect(within(reply as HTMLElement).getByText('50 min · edited')).toBeInTheDocument();
     expect(screen.getByText('This comment is hidden.')).toBeInTheDocument();
+    expect(screen.getByText('Deleted by the person who wrote it.')).toBeInTheDocument();
     // A departed author: the standing-in line, and a name that links nowhere.
     expect(screen.getByText('Deleted user').closest('a')).toBeNull();
     expect(screen.getByRole('link', { name: 'Sarah Berman' })).toHaveAttribute(

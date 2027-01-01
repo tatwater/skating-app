@@ -40,10 +40,12 @@ export interface CommentAuthor {
   deleted?: true;
 }
 
-/** One node of the two-level thread. `comment: null` is a hidden comment's placeholder. */
+/** One node of the two-level thread. `comment: null` is the placeholder of one that isn't shown. */
 export interface CommentNodeData {
   id: string;
   hidden: boolean;
+  /** Its author deleted it. Without this, the placeholder doesn't say why it's hidden. */
+  deletedByAuthor?: boolean;
   comment: {
     body: string;
     /** The author left; the standing-in line renders instead (D62). */
@@ -202,7 +204,9 @@ function CommentRow({
       className="flex flex-col gap-(--space-3)"
     >
       {c === null ? (
-        <p className="m-0 text-assist text-fg3 italic">This comment is hidden.</p>
+        <p className="m-0 text-assist text-fg3 italic">
+          {node.deletedByAuthor ? 'Deleted by the person who wrote it.' : 'This comment is hidden.'}
+        </p>
       ) : (
         <div className="flex gap-(--space-3)">
           <Avatar
