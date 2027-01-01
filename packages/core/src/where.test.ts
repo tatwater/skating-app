@@ -14,6 +14,7 @@ import {
   describeSighting,
   describeWhere,
   isCompassSector,
+  saysExtent,
   sectorLabel,
   validateWhere,
   WHERE_KINDS,
@@ -286,6 +287,13 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
       }),
     ).toBe('Skim ice, part of the lake');
     expect(describeSighting({ type: 'open' })).toBe('Open water');
+  });
+  it('all of a bay, or of somewhere in words, isn’t all of the lake', () => {
+    expect(saysExtent({ extent: 'whole' }, 'whole')).toBe(true);
+    expect(saysExtent({ extent: 'whole', subAreaId: 'bay1' }, 'whole')).toBe(false);
+    expect(saysExtent({ extent: 'whole', words: 'the cove' }, 'whole')).toBe(false);
+    expect(saysExtent({ extent: 'mostly', subAreaId: 'bay1' }, 'mostly')).toBe(true);
+    expect(saysExtent(undefined, 'whole')).toBe(false);
   });
   it('says the whole lake is open only where the author said the whole lake (D695)', () => {
     expect(describeSighting({ type: 'open', where: { extent: 'whole' } })).toBe(

@@ -267,26 +267,62 @@ describe('open water on the whole lake (D695)', () => {
     expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([id]);
     const [listed] = await author.as.query(api.hazards.listForReport, { reportId });
     expect(listed).toMatchObject({ id, mayTakeBack: true });
-    // Said there again, it's the one that's up; said somewhere else, that's another.
+    // And whatever else an edit says while that's the answer.
+    await edit(author, reportId, { ...ASHORE, sightings: [whole], skateEndTime: NOW - DAY });
+    expect(await onMap(reader, lake)).toEqual([id]);
+    // Said there again, it's the one that's up, and not a second.
     await edit(author, reportId, { ...ASHORE, sightings: [openAt(0)] });
     expect(await onMap(reader, lake)).toEqual([id]);
+  });
+
+  test('once the report says neither, the spot’s hazard goes as any answer’s does', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id: drawn } = await answered(t, author, lake, {
+      ...ASHORE,
+      hazards: [lead({}, 400)],
+    });
+    const both = await onMap(reader, lake);
+    expect(both).toHaveLength(2);
     await edit(author, reportId, { ...ASHORE, sightings: [whole] });
-    await edit(author, reportId, { ...ASHORE, sightings: [openAt(500)] });
-    expect(await onMap(reader, lake)).toHaveLength(2);
-    // Taken off by hand, it's gone, and saying it again puts one up.
-    await author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: id });
-    await edit(author, reportId, { ...ASHORE, sightings: [openAt(500), openAt(0)] });
+    expect(await onMap(reader, lake)).toEqual(both);
+    await edit(author, reportId, { ...ASHORE, sightings: [] });
+    // The one they drew is theirs to take off.
+    expect(await onMap(reader, lake)).toEqual([drawn]);
+
+    const second = await answered(t, author, await seedLake(t, 'Second Pond'), ASHORE);
+    const pond = (await reportOf(t, second.reportId)).waterBodyId;
+    await edit(author, second.reportId, { ...ASHORE, sightings: [whole] });
+    await edit(author, second.reportId, { ...ASHORE, sightings: [openAt(500)] });
+    const up = await onMap(reader, pond);
+    expect(up).toHaveLength(1);
+    expect(up).not.toContain(second.id);
+  });
+
+  test('a spot said beside the whole lake is corrected as any other is', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake, {
+      ...ASHORE,
+      sightings: [openAt(0), whole],
+    });
+    await edit(author, reportId, { ...ASHORE, sightings: [openAt(500), whole] });
     const up = await onMap(reader, lake);
-    expect(up).toHaveLength(2);
+    expect(up).toHaveLength(1);
     expect(up).not.toContain(id);
   });
 
   test('said there again once its hazard has been moved, that place has a warning of its own', async () => {
     const { t, lake, author, reader } = await world();
     const { reportId, id } = await answered(t, author, lake, ASHORE);
-    await t.run((ctx) => ctx.db.patch(id, { movedAt: NOW }));
     await edit(author, reportId, { ...ASHORE, sightings: [whole] });
+    // Moved while the report said the whole lake, as `noteMovedSighting` writes it.
+    await t.run(async (ctx) => {
+      const pin = await ctx.db.get(id);
+      await ctx.db.patch(id, { movedAt: NOW });
+      await ctx.db.patch(reportId, { movedSightings: [pin?.fromSighting as string] });
+    });
     await edit(author, reportId, { ...ASHORE, sightings: [openAt(0)] });
+    // It says the place again, and not where a hazard was moved from.
+    expect((await reportOf(t, reportId)).movedSightings ?? []).toEqual([]);
     const up = await onMap(reader, lake);
     expect(up).toHaveLength(2);
     expect(up).toContain(id);

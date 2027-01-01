@@ -3044,7 +3044,28 @@ The rest was checked in a browser before it merged.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 
-*Built, and in review.*
+A lake with no ice at all, seen from the shore, read the same as a frozen one with a hole in it. Web, the phone app, core and
+the server; no new field, nothing to run. Decision: D695.
+
+| | Before | Now |
+| --- | --- | --- |
+| ***Where was the open water?*** | a part, a bay, a spot, or *Mostly* at the most | *The whole lake* as well, for somebody who wasn't on the ice |
+| **What a reader sees** | *Open water* | *Open water, the whole lake*, on the report, its cards, the group email, and for staff |
+| **Other places said of open water** | | step aside, and are back if it's pressed again |
+| **Open water with no place** | *Open water* | the same: never taken for the whole lake |
+| **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
+
+**What the review found.** Said on the second of two places, the *Open water* chip looked unpressed, and a press on it added
+another answer. A spot said again after the whole lake would have put a second hazard over the first. Words typed beside a
+place in a bay could have taken its hazard down and put another up. All are fixed.
+
+**What it left.** Somebody who changes a spot to the whole lake reads that it goes "not on the map", and nothing there says the
+spot's own hazard stays; it's in the report's list of hazards. A report sent by something other than the form can still name
+the whole lake and a spot both.
+
+**With the founder:** whether that hazard should go instead, and the line under the form.
+
+**Not tried:** a signed-in app, or a phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

@@ -317,6 +317,10 @@ describe('open water on the whole lake (D695)', () => {
     expect(screen.queryByText(/Mark the water/)).toBeNull();
     press('Done');
     expect(screen.getByRole('button', { name: 'All placed. Change one' })).toBeInTheDocument();
+    // Said on the second card, and the kind of thing seen is still the one that's pressed.
+    const kind = () => screen.getByRole('button', { name: /^Open water/ });
+    expect(kind()).toHaveAttribute('aria-pressed', 'true');
+    expect(kind()).toHaveTextContent('◆ whole lake');
     const sent = post(get());
     expect(sent.ok && sent.normalized.sightings).toEqual([
       { type: 'open', where: { extent: 'whole' } },

@@ -1,4 +1,10 @@
-import type { ChipField, ChipTier, ReportSheetState, SheetFieldKey } from '@skating/core';
+import {
+  type ChipField,
+  type ChipTier,
+  chipOfOption,
+  type ReportSheetState,
+  type SheetFieldKey,
+} from '@skating/core';
 import type { ReactNode } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { cn } from '@/lib/utils';
@@ -167,7 +173,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
 }) {
   const chips = (sheet.fields[field] as ChipField<unknown>).chips;
   const items = options.map((option) => {
-    const chip = chips.find((c) => c.key === option);
+    const chip = chipOfOption(chips, option);
     const tier = chip?.tier;
     const selected = tier === 'solid' || tier === 'extracted';
     return (

@@ -1,4 +1,10 @@
-import type { ChipField, ChipTier, ReportSheetState, SheetFieldKey } from '@skating/core';
+import {
+  type ChipField,
+  type ChipTier,
+  chipOfOption,
+  type ReportSheetState,
+  type SheetFieldKey,
+} from '@skating/core';
 import type { ReactNode } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
 
@@ -162,7 +168,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
     <YStack gap="2">
       <XStack gap={6} flexWrap="wrap">
         {options.map((option) => {
-          const chip = chips.find((c) => c.key === option);
+          const chip = chipOfOption(chips, option);
           const tier = chip?.tier;
           const selected = tier === 'solid' || tier === 'extracted';
           return (

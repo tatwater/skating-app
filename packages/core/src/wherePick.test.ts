@@ -101,6 +101,8 @@ describe('the whole lake, said outright (D695)', () => {
     const allOfTheBay: Where = { extent: 'whole', subAreaId: 'small' };
     expect(pressBay(allOfTheBay, 'small', lake)).toBeUndefined();
     expect(patchWords({ extent: 'whole', words: 'the cove' }, '')).toBeUndefined();
+    // Words beside it change nothing else: what was said is still said.
+    expect(patchWords(allOfTheBay, 'by the dam')).toEqual({ ...allOfTheBay, words: 'by the dam' });
   });
 
   it('has no water left to ask for', () => {

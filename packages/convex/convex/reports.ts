@@ -101,10 +101,8 @@ import { trustClassFor } from './lib/reputation';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import {
   addedSightings,
-  answersUpIn,
   deriveSightingHazards,
-  droppedSightings,
-  pinsDrawnIn,
+  reportPinsUp,
   takeBackSightingPins,
 } from './lib/sightingHazards';
 import { NO_PAGE, signedOut } from './lib/signedIn';
@@ -827,7 +825,10 @@ export const update = mutation({
     );
 
     const weather = editedWeather(existing, n);
-    const stillSaid = (key: string) => n.sightings?.some((s) => sightingKey(s) === key) ?? false;
+    const has = (sightings: typeof n.sightings, key: string) =>
+      sightings?.some((s) => sightingKey(s) === key) ?? false;
+    // Before and after: a hazard the whole lake left up can be moved while no answer here says it.
+    const stillSaid = (key: string) => has(existing.sightings, key) && has(n.sightings, key);
     await ctx.db.patch(args.reportId, {
       point,
       pointPlaced: pointPlaced ? true : undefined,
@@ -925,12 +926,7 @@ export const update = mutation({
 
     // What the edit no longer says goes with the pin it put up: the author never drew that one, and
     // the answer that made it was the only sign of it here.
-    await takeBackSightingPins(
-      ctx,
-      existing,
-      droppedSightings(existing.sightings, n.sightings),
-      now,
-    );
+    await takeBackSightingPins(ctx, existing, existing.sightings, n.sightings, now);
 
     // **An edit changes the card's inputs, so the card is recomputed (A06c §5).** `skateEndTime` and
     // `skateQuality` are both patched above and both feed the summary directly: re-dating a report
@@ -981,13 +977,13 @@ export const update = mutation({
     // kept already have theirs, with their own confirmations and decay, which an edit never restarts.
     const added = addedSightings(existing.sightings, n.sightings);
     if (added.length > 0 && body && profile.canPostHazards !== false) {
-      const up = await answersUpIn(ctx, existing);
+      const up = await reportPinsUp(ctx, existing);
       const derived = await deriveSightingHazards(ctx, {
         body,
         sightings: added,
         sameAs: args.sameAs,
-        drawn: await pinsDrawnIn(ctx, existing),
-        filed: (sighting) => up.has(sightingKey(sighting)),
+        drawn: up.drawn,
+        filed: (sighting) => up.answers.has(sightingKey(sighting)),
         authorId: profile._id,
         reportId: args.reportId,
         now,

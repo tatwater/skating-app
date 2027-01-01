@@ -17446,7 +17446,8 @@ report says what was seen: the report, the cards, the group email, the sheet and
 - **It's no hazard on the map**, which needs a place, and the sheet says so.
 - **Changed to this in an edit, a spot's own hazard stays on the map**, where any other answer's goes with it. Somebody who says
   there's no ice anywhere hasn't said the water they found first isn't there. It's still listed in the report, and its author
-  can take it off. Said there again later, it's the same hazard and not a second one. Held this way until the founder rules.
+  can take it off. Said there again later, it's the same hazard and not a second one; changed again to somewhere else, or taken
+  off, it goes as any answer's does. Held this way until the founder rules.
 - **Nothing is refused for contradicting it.** A thickness, a kind of ice, *Frozen over* or a drawn hazard can be on the same
   report, as they can beside open water with no place.
 

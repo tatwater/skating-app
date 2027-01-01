@@ -68,62 +68,40 @@ export function addedSightings(
   return (after ?? []).filter((s) => !had.has(sightingKey(s)));
 }
 
-/**
- * The sightings an edit takes off, whose pins go with them. Open water changed to the whole lake takes none
- * (D695): that the lake has no ice on it doesn't say the water they found first isn't there, and a warning
- * taken down is harder to get back than one left up.
- */
-export function droppedSightings(
-  before: readonly LocatedSighting[] | undefined,
-  after: readonly LocatedSighting[] | undefined,
-): LocatedSighting[] {
-  const dropped = addedSightings(after, before);
-  return (after ?? []).some(isWholeLakeOpen) ? dropped.filter((s) => s.type !== 'open') : dropped;
+/** The author's own pins on a Report that still warn, themselves or as the one they were folded into. */
+export interface ReportPinsUp {
+  /**
+   * In the shapes they were drawn, for `drawnCoversDerived`. Not the ones its answers made: each of those
+   * goes with its own answer, and would leave another's place with no warning on it. Only what still warns:
+   * one taken back, hidden or cleared stands in for nothing.
+   */
+  drawn: DrawnHazard[];
+  /**
+   * The answers, by key, whose own pin is where it was put: one the whole lake took the place of left its pin
+   * (`takeBackSightingPins`), and said again it has that one. Not one its author has moved since, which is no
+   * warning at the place they're saying now.
+   */
+  answers: Set<string>;
 }
 
-/**
- * The answers, by key, whose own pin is up on this Report where it was put: one the whole lake took the place
- * of left its pin (`droppedSightings`), and said again it has that one. Not one its author has moved since,
- * which is no warning at the place they're saying now.
- */
-export async function answersUpIn(
+/** Both from one read: a pin drawn wide is heavy. */
+export async function reportPinsUp(
   ctx: MutationCtx,
   report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
-): Promise<Set<string>> {
-  const up = new Set<string>();
-  for (const pin of await ownPinsUp(ctx, report))
-    if (pin.fromSighting !== undefined && pin.movedAt === undefined) up.add(pin.fromSighting);
-  return up;
-}
-
-/**
- * The author's own pins on this Report, in the shapes they were drawn, for `drawnCoversDerived`. Not the
- * ones its other answers made: each of those goes with its own answer, and would leave this one's place
- * with no warning on it. Only what still warns: one taken back, hidden or cleared stands in for nothing,
- * and one folded into another does while that one is up.
- */
-export async function pinsDrawnIn(
-  ctx: MutationCtx,
-  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
-): Promise<DrawnHazard[]> {
-  const pins = await ownPinsUp(ctx, report);
-  return pins.filter((pin) => pin.fromSighting === undefined).map(drawnHazardOf);
-}
-
-/** The author's own pins on this Report that still warn, themselves or as the one they were folded into. */
-async function ownPinsUp(
-  ctx: MutationCtx,
-  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
-): Promise<Doc<'hazards'>[]> {
+): Promise<ReportPinsUp> {
   const pins = await ctx.db
     .query('hazards')
     .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
     .take(PINS_READ);
-  const up: Doc<'hazards'>[] = [];
+  const up: ReportPinsUp = { drawn: [], answers: new Set() };
   for (const pin of pins) {
     if (pin.createdByUserId !== report.authorId || pin.moderationStatus !== 'visible') continue;
+    const answer = pin.fromSighting;
+    if (answer !== undefined && pin.movedAt !== undefined) continue;
     const shown = await resolveHazardSurvivor(ctx, pin._id);
-    if (isUserVisibleHazard(shown) && shown.status === 'active') up.push(pin);
+    if (!isUserVisibleHazard(shown) || shown.status !== 'active') continue;
+    if (answer === undefined) up.drawn.push(drawnHazardOf(pin));
+    else up.answers.add(answer);
   }
   return up;
 }
@@ -133,21 +111,31 @@ async function ownPinsUp(
  * not know they're up. Held to every rule a person's own take-back is (`hazardWithdrawRefusal`), so one
  * someone else has confirmed, or that has been folded into another, is everyone's now and stays. The
  * caller refreshes the lake's card.
+ *
+ * **Open water changed to the whole lake leaves its pins up** (D695), for as long as that's what the report
+ * says: that the lake has no ice on it doesn't say the water they found first isn't there, and a warning taken
+ * down is harder to get back than one left up. Once it says something else, they go as any other answer's do.
  */
 export async function takeBackSightingPins(
   ctx: MutationCtx,
   report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
-  dropped: readonly LocatedSighting[],
+  before: readonly LocatedSighting[] | undefined,
+  after: readonly LocatedSighting[] | undefined,
   now: number,
 ): Promise<void> {
+  const dropped = addedSightings(after, before);
   if (dropped.length === 0) return;
-  const gone = new Set(dropped.map(sightingKey));
+  const [was, is] = [before, after].map((said) => said?.some(isWholeLakeOpen) === true);
+  const gone = new Set(dropped.filter((s) => !(is && !was && s.type === 'open')).map(sightingKey));
+  const said = new Set((after ?? []).map(sightingKey));
   const pins = await ctx.db
     .query('hazards')
     .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
     .take(PINS_READ);
   for (const pin of pins) {
-    if (pin.fromSighting === undefined || !gone.has(pin.fromSighting)) continue;
+    if (pin.fromSighting === undefined) continue;
+    const left = was && !is && pin.type === 'open_water' && !said.has(pin.fromSighting);
+    if (!gone.has(pin.fromSighting) && !left) continue;
     if (pin.authorDeletedAt !== undefined || !isUserVisibleHazard(pin)) continue;
     if ((await hazardWithdrawRefusal(ctx, pin, report.authorId)) !== null) continue;
     await withdrawHazard(ctx, pin, now);
@@ -249,7 +237,7 @@ export async function hazardsToAskAbout(
     if (pin === null) return [];
     return [{ key: sightingKey(sighting), pin, box: polygonBBox(hazardFootprint(pin.shape)) }];
   });
-  // The ones they drew, as the Report's own pins are told from its sightings' (`pinsDrawnIn`).
+  // The ones they drew, as the Report's own pins are told from its sightings' (`reportPinsUp`).
   const drawn = up.filter((h) => own.has(h._id) && h.fromSighting === undefined).map(drawnHazardOf);
   const others = theirs.sort((a, b) => spread(a) - spread(b));
   const asked = new Map<string, Id<'hazards'>>();

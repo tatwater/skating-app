@@ -288,6 +288,10 @@ export function describeLocatedChip(
 export const saysWholeLake = (where: Where | undefined): boolean =>
   where?.extent === 'whole' && whereCoversBody(where);
 
+/** Is this how much of it they said? All of a bay isn't all of the lake. */
+export const saysExtent = (where: Where | undefined, extent: WhereExtent): boolean =>
+  extent === 'whole' ? saysWholeLake(where) : where?.extent === extent;
+
 /**
  * Did its author say there's no ice on any of the lake (D695)? Never guessed from a place nobody gave. No
  * other sighting is read so: nobody is asked it of one.

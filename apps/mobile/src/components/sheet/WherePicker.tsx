@@ -17,6 +17,7 @@ import {
   pressSpot,
   resizeSpot,
   type SheetLandmark,
+  saysExtent,
   searchLandmarks,
   searchPlaces,
   sectorLabel,
@@ -116,8 +117,8 @@ export function WherePicker({
           key={extent}
           compact
           label={EXTENT_LABELS[extent]}
-          tier={where?.extent === extent ? 'solid' : undefined}
-          onPress={() => set({ extent: where?.extent === extent ? undefined : extent })}
+          tier={saysExtent(where, extent) ? 'solid' : undefined}
+          onPress={() => set({ extent: saysExtent(where, extent) ? undefined : extent })}
         />
       ))}
     </XStack>

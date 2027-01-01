@@ -1206,6 +1206,19 @@ export function chipKeysOfType(
     .map((c) => c.key);
 }
 
+/**
+ * The chip a field's option stands for. A second place keeps its own key when it's the only one left: the
+ * whole lake said there (D695) took the place of the first.
+ */
+export function chipOfOption<V>(
+  chips: readonly SheetChip<V>[],
+  option: string,
+): SheetChip<V> | undefined {
+  const first = chips.find((c) => c.key === option);
+  if (first !== undefined && isSelected(first)) return first;
+  return chips.find((c) => isSelected(c) && c.key.startsWith(`${option}#`)) ?? first;
+}
+
 /** The key for one more place of `type`: the type itself while it is free, then `type#2`, `type#3`, … */
 export function nextPlaceKey(
   state: ReportSheetState,

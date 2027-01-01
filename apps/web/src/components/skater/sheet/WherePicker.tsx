@@ -14,6 +14,7 @@ import {
   pressBay,
   pressLandmark,
   type SheetLandmark,
+  saysExtent,
   searchLandmarks,
   searchPlaces,
   sectorLabel,
@@ -112,8 +113,8 @@ export function WherePicker({
             key={extent}
             compact
             label={EXTENT_LABELS[extent]}
-            {...(where?.extent === extent ? { tier: 'solid' as const } : {})}
-            onClick={() => set({ extent: where?.extent === extent ? undefined : extent })}
+            {...(saysExtent(where, extent) ? { tier: 'solid' as const } : {})}
+            onClick={() => set({ extent: saysExtent(where, extent) ? undefined : extent })}
           />
         ))}
       </ChipWrap>

@@ -98,7 +98,7 @@ import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
 import { seedSideOf } from './seedPeople';
-import { deriveSightingHazards, pinsDrawnIn, saidSame } from './sightingHazards';
+import { deriveSightingHazards, reportPinsUp, saidSame } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
 import {
@@ -774,7 +774,7 @@ export async function createReportRow(
           body,
           sightings: n.sightings ?? [],
           sameAs: args.sameAs,
-          drawn: await pinsDrawnIn(ctx, { _id: reportId, authorId: profile._id }),
+          drawn: (await reportPinsUp(ctx, { _id: reportId, authorId: profile._id })).drawn,
           authorId: profile._id,
           reportId,
           now,

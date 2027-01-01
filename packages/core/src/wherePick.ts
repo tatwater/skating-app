@@ -64,7 +64,7 @@ export function patchWhere(where: Where | undefined, patch: Partial<Where>): Whe
     if (next[key] === undefined) delete next[key];
   }
   // It goes with any place said after it. "All of the bay", less the bay, was never said of the lake either.
-  if (next.extent === 'whole' && !(saysWholeLake(where) && saysWholeLake(next))) delete next.extent;
+  if (next.extent === 'whole' && saysWholeLake(where) !== saysWholeLake(next)) delete next.extent;
   return Object.keys(next).length === 0 ? undefined : next;
 }
 
