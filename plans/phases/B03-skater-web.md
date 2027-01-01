@@ -3495,7 +3495,8 @@ never has the mark. Every place that says who reported a hazard: its page, the p
 Lists and the map name nobody. A report's own list still says "First seen Monday by another skater".
 
 **The words on deleting** are in Settings in both apps, before and after asking; on a leaving person's own profile; and on the public page
-about deleting an account. The console's were true already: its stages speak of reports alone. **The phone's thumbs** also say which one is yours to a screen reader, where
+about deleting an account. The console's were true already: its stages speak of reports alone. **The privacy notice** says the same, and
+its hash goes with it, so an acceptance names the new text. **The phone's thumbs** also say which one is yours to a screen reader, where
 only the color did.
 
 **Deploying.** Going back takes care: once a rating has the field, Convex refuses a schema without it. So a revert keeps
