@@ -35,6 +35,7 @@ import {
   MAX_LANDMARKS_PER_BODY,
   nextLandmarkSourceBar,
   normalizeLandmarkNames,
+  otherMouthsOf,
 } from '@skating/core';
 import type { WithoutSystemFields } from 'convex/server';
 import { ConvexError, getDocumentSize, type Infer, v } from 'convex/values';
@@ -88,6 +89,7 @@ function toView(row: Doc<'bodyLandmarks'>) {
     corpusMessages: row.corpusMessages,
     reportCount: row.reportCount,
   };
+  const otherMouths = otherMouthsOf(row);
   return {
     _id: row._id,
     name: row.name,
@@ -96,6 +98,7 @@ function toView(row: Doc<'bodyLandmarks'>) {
     aliases: row.aliases,
     ...(row.subAreaId !== undefined ? { subAreaId: row.subAreaId } : {}),
     ...(row.areaSqM !== undefined ? { areaSqM: row.areaSqM } : {}),
+    ...(otherMouths.length > 0 ? { otherMouths } : {}),
     prominence: landmarkProminence(input),
     minZoom: landmarkLabelMinZoom({ ...input, lat: row.point.lat }),
   };

@@ -27,6 +27,7 @@ import {
   MAX_LANDMARK_SOURCE_SHRINK,
   nextLandmarkSourceBar,
   normalizeLandmarkNames,
+  otherMouthsOf,
   subAreaForLandmark,
 } from './landmarks';
 import { MAX_LANDMARK_NAME_LENGTH } from './textCaps';
@@ -525,5 +526,26 @@ describe('landmarkDropsHeld', () => {
     expect(landmarkDropsHeld(10, 12)).toBe(false); // at the floor: a small lake may lose its few
     expect(landmarkDropsHeld(11, 22)).toBe(false); // exactly half
     expect(landmarkDropsHeld(1, 1)).toBe(false);
+  });
+});
+
+describe('otherMouthsOf', () => {
+  const creek = {
+    kind: 'waterway' as const,
+    point: { lat: 44.3081594, lng: -74.3626074 },
+    externalIds: [
+      'osm:way/124097478#in@44.3082,-74.3626',
+      'osm:way/1346458229#out@44.3022,-74.3482',
+    ],
+  };
+
+  it('is each mouth in its ids but the one its label is at', () => {
+    expect(otherMouthsOf(creek)).toEqual([{ lat: 44.3022, lng: -74.3482 }]);
+  });
+
+  it('is none for a brook with one mouth, an id that says no place, or what isn’t a river', () => {
+    expect(otherMouthsOf({ ...creek, externalIds: creek.externalIds.slice(0, 1) })).toEqual([]);
+    expect(otherMouthsOf({ ...creek, externalIds: ['gnis:1459987', 'osm:way/1'] })).toEqual([]);
+    expect(otherMouthsOf({ ...creek, kind: 'bridge' })).toEqual([]);
   });
 });

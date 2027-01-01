@@ -43,6 +43,7 @@ import {
 } from '@/lib/waterMap';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
+import { useLakeSides } from '../lake/useLakeSides';
 import { pinLinkState } from '../panels/panelNavigation';
 import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
@@ -876,6 +877,9 @@ export default function SkaterMapCanvas() {
   const chosen = choice
     ? data.hazardMarks.filter((mark) => choice.ids.some((id) => standsFor(mark, id)))
     : [];
+  // The open lake's places say nothing of another lake's hazards.
+  const onOpenLake = chosen.length > 0 && chosen.every((h) => h.bodyId === focusBody?._id);
+  const sides = useLakeSides(focusBody, onOpenLake && data.landmarks !== undefined);
   const map = mapRef.current;
   const photoPins = useMemo(() => photoPinsOf(spec.overlays.photos), [spec.overlays.photos]);
   const handlers = activeMapHandlers();
@@ -948,12 +952,7 @@ export default function SkaterMapCanvas() {
             at={choice.at}
             openId={spec.focus?.hazardId ?? null}
             now={now}
-            // The open lake's places say nothing of another lake's hazards.
-            place={
-              chosen.every((h) => h.bodyId === data.focusBody?._id)
-                ? { landmarks: data.landmarks }
-                : undefined
-            }
+            place={onOpenLake ? { landmarks: data.landmarks, frame: sides } : undefined}
             onChoose={(id, press) => {
               // The list goes, so a second press would be on whatever it was over.
               if (press.detail === 0) forgetPress();

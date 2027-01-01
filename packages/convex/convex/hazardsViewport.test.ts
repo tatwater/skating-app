@@ -354,6 +354,33 @@ describe('hazards.get — the place line (B03 §11)', () => {
     expect(page?.fromLandmark?.meters).toBeCloseTo(444.8 - radius, 0);
   });
 
+  test('a river that comes in and goes out is "by" at either end, and never a way from one', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedAuthor(t);
+    const a = await seedBody(t, 44.0, -72.0);
+    const creek = await seedLandmark(
+      t,
+      a,
+      'Fish Creek',
+      { lat: 44.009, lng: -72.0 },
+      {
+        kind: 'waterway',
+        externalIds: ['osm:way/1#in@44.0090,-72.0000', 'osm:way/2#out@44.0000,-72.0000'],
+      },
+    );
+    const placeAt = async (lat: number) => {
+      const hazardId = await seedHazard(t, a, author, { lat, lng: -72.0 });
+      const page = await t.query(api.hazards.get, { hazardId });
+      return [page?.placeLine, page?.fromLandmark];
+    };
+    expect(await placeAt(44.0)).toEqual(['By Fish Creek', undefined]);
+    expect(await placeAt(44.0045)).toEqual([undefined, undefined]);
+    // And the lake's list has both ends to say the same by.
+    expect(await t.query(api.landmarks.listForBody, { waterBodyId: a })).toMatchObject([
+      { _id: creek, otherMouths: [{ lat: 44, lng: -72 }] },
+    ]);
+  });
+
   test('nothing derivable, nothing said; a landmark past the radius is not "by"', async () => {
     const t = convexTest(schema, modules);
     const author = await seedAuthor(t);

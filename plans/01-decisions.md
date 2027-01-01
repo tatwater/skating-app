@@ -17385,6 +17385,11 @@ middle of what was drawn. Somebody standing at the brook would have looked in th
   a guess at its size is no more than a quarter of the distance, it's said from the place again.
 - **A bay or a narrows reaches 500 m from its label**, as before. No source draws one, its label is out in its middle, and
   "north of" it would send somebody out of it.
+- **A river that runs through the lake is only ever "by"**, at any place it meets the shore (added 2027-01-01). Its label
+  is at one end, so a hazard on Fish Creek's outlet read "About 0.8 miles southeast of Fish Creek". Past 150 m the words go
+  to the next named place, or to the part of the lake: "Toward the east". Two rows of one name count as one river. **A
+  brook with one mouth is still a place to go from**: it's at one spot, as a bridge is. Ruling out every river would have
+  cost most such lines on lakes with no other name on them: 3,800 of the 10,600 lakes that have any.
 - **Past that, how far and which way**, on every page that names the place: "About 1,650 ft north of Glen Falls Brook".
   Beyond 5 miles it isn't said.
 - **A bay's name with more after it starts with "In"**: "In the Narrows, about 985 ft north of Shaker Bridge", and "In the

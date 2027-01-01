@@ -24,6 +24,8 @@ export interface NamedPlace {
   kind?: string | undefined;
   point: LatLng;
   areaSqM?: number | undefined;
+  /** Where else a river meets the lake, when that's not where its label is (`otherMouthsOf`). */
+  otherMouths?: readonly LatLng[] | undefined;
 }
 
 /** How far off a named place something is, and which way it lies from there. */
@@ -112,6 +114,22 @@ const NAMED_WATER: readonly (string | undefined)[] = ['bay', 'narrows'];
 /** How far from its label that water is taken to go. */
 const NAMED_WATER_REACH_M = 500;
 
+/**
+ * Every river and brook of a lake's by its name, and each place it meets the shore: its own row's, and any
+ * other row's of that name, since a river's two ends are two rows where they're far apart.
+ */
+function mouthsByName(landmarks: readonly NamedPlace[]): (river: string) => readonly LatLng[] {
+  const key = (name: string) => name.trim().toLowerCase();
+  const mouths = new Map<string, LatLng[]>();
+  for (const { kind, name, point, otherMouths = [] } of landmarks) {
+    if (kind !== 'waterway') continue;
+    const all = mouths.get(key(name));
+    if (all) all.push(point, ...otherMouths);
+    else mouths.set(key(name), [point, ...otherMouths]);
+  }
+  return (river) => mouths.get(key(river)) ?? [];
+}
+
 /** How much of a distance can be a guess before it's no longer "about" that far. */
 const GUESSED_SHARE = 0.25;
 
@@ -121,6 +139,10 @@ const GUESSED_SHARE = 0.25;
  * its own size comes off too, taken as round, and never by more than "by" itself reaches: past that the shape
  * matters, and it isn't known here. An island a mile across is measured from its middle, and says so: as a
  * distance from the island that would send somebody that far out from its shore.
+ *
+ * A brook that only comes in, or only goes out, is at its mouth. A river that does both is at neither: how far
+ * and which way from one end is wrong for whoever knows the other, and for the hazard that lies on it. It's
+ * only ever what a hazard is "by", at any place it meets the shore.
  */
 export function hazardPlace(
   {
@@ -150,28 +172,36 @@ export function hazardPlace(
   let near:
     | (FromLandmark & { toMiddle: number; toLabel: number; guessed: number; by: boolean })
     | undefined;
-  for (const { name, kind, point, areaSqM } of landmarks) {
+  const mouthsOf = mouthsByName(landmarks);
+  for (const { name, kind, point: label, areaSqM, otherMouths = [] } of landmarks) {
     const water = areaSqM === undefined && NAMED_WATER.includes(kind);
     const radius = Math.sqrt((areaSqM ?? 0) / Math.PI);
     const size = Math.min(radius, HAZARD_LANDMARK_RADIUS_M);
-    const toMiddle = haversineMeters(point, coord);
-    const least = near?.meters ?? FROM_LANDMARK_MAX_M;
-    if (toMiddle - reach - size > least) continue;
-    const at = (shape && nearestOn(point, { shape })) ?? coord;
-    const toLabel = Math.max(0, haversineMeters(point, at) - width);
-    const meters = Math.max(0, toLabel - size);
-    // Two it reaches are both no way off: the nearer its middle, whatever order they come in.
-    const nearer = near === undefined || meters < least || toMiddle < near.toMiddle;
-    if (meters <= least && nearer)
-      near = {
-        name,
-        meters,
-        way: wayFrom(point, at),
-        toMiddle,
-        toLabel,
-        guessed: water ? NAMED_WATER_REACH_M : radius - size,
-        by: meters <= (water ? NAMED_WATER_REACH_M : HAZARD_LANDMARK_RADIUS_M),
-      };
+    const runsThrough =
+      kind === 'waterway' &&
+      mouthsOf(name).some((m) => haversineMeters(m, label) > HAZARD_LANDMARK_RADIUS_M);
+    for (const point of runsThrough ? [label, ...otherMouths] : [label]) {
+      const toMiddle = haversineMeters(point, coord);
+      const least = near?.meters ?? FROM_LANDMARK_MAX_M;
+      if (toMiddle - reach - size > least) continue;
+      const at = (shape && nearestOn(point, { shape })) ?? coord;
+      const toLabel = Math.max(0, haversineMeters(point, at) - width);
+      const meters = Math.max(0, toLabel - size);
+      const by = meters <= (water ? NAMED_WATER_REACH_M : HAZARD_LANDMARK_RADIUS_M);
+      if (runsThrough && !by) continue;
+      // Two it reaches are both no way off: the nearer its middle, whatever order they come in.
+      const nearer = near === undefined || meters < least || toMiddle < near.toMiddle;
+      if (meters <= least && nearer)
+        near = {
+          name,
+          meters,
+          way: wayFrom(point, at),
+          toMiddle,
+          toLabel,
+          guessed: water ? NAMED_WATER_REACH_M : radius - size,
+          by,
+        };
+    }
   }
   const by = near?.by === true;
   const placeLine = hazardPlaceLine({

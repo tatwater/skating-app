@@ -2922,6 +2922,8 @@ Two sentences on a hazard that weren't true. Web, with the words in core and two
 | --- | --- | --- |
 | **A hazard 1,640 ft from a brook** | "By Glen Falls Brook" | "About 1,650 ft north of Glen Falls Brook" |
 | **A long crack that starts at a bridge** | placed by its middle | "By Shaker Bridge" |
+| **One on the outlet of a creek that runs through the lake** | "About 0.8 miles southeast of Fish Creek" | "By Fish Creek" |
+| **One that no named place will do for** | nothing | "Toward the east" |
 | **One off the shore of a big island** | so far from the island's middle | "About 0.6 miles north of the middle of Long Island" |
 | **One in a bay, far from anything named** | the bay | "In Mascoma North, about 2,500 ft east of Mascoma Lake Campground" |
 | **One somebody else saw and later answered otherwise** | "last seen yesterday · nobody else has confirmed it yet" | "last seen yesterday by another skater" |
@@ -2932,6 +2934,11 @@ already sent or saved changes.
 
 **What it costs.** Most places are ruled out by their distance before the drawing is looked at. On the lake with the most
 named places (564), or with the most a lake can have (1,500), a drawing of 500 corners 5 km across takes about 2 ms, and 10 the first time.
+
+**A river through the lake (added the same day).** A browser check on dev found the hazard on Fish Creek's outlet. The
+landmark load keeps one row for a river's two ends up to a kilometer or so apart, labeled at one of them, so about half
+the rivers and brooks on file (4,988 of 9,553 on the 2026-11-29 load) have an end their label isn't at. Where it is was
+already stored, in the row's ids, and the lake's page is now sent it (`otherMouths`).
 
 **What it left.** An island that no source gives a size is measured from its label. A place's size is taken as round, so "by"
 can be said from farther off a bent or narrow one. Somebody's "It's healing" from before the time a hazard is dated isn't

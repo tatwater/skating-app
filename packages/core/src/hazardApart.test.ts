@@ -6,6 +6,7 @@ import {
   FROM_LANDMARK_MAX_M,
   type HazardToTell,
   hazardPlace,
+  type NamedPlace,
   placeWords,
   tellHazardsApart,
   wayFrom,
@@ -169,6 +170,122 @@ describe('hazardPlace', () => {
         );
       }),
     );
+  });
+
+  describe('a river', () => {
+    const river = (name: string, point: LatLng, ...otherMouths: LatLng[]): NamedPlace => ({
+      name,
+      kind: 'waterway',
+      point,
+      ...(otherMouths.length > 0 ? { otherMouths } : {}),
+    });
+    const said = (coord: LatLng, landmarks: readonly NamedPlace[]) =>
+      placeWords(hazardPlace({ coord }, landmarks));
+    // The lake a tester met: the creek comes in at one end, where its label is, and goes out 1.3 km away.
+    const creek = river('Fish Creek', at(0, 0), at(1_150, -660));
+
+    it('that runs through the lake is what a hazard is by at either end, and never a way from one', () => {
+      expect(said(at(1_130, -650), [creek])).toBe('By Fish Creek');
+      expect(said(at(20, 30), [creek])).toBe('By Fish Creek');
+      expect(said(at(600, -300), [creek])).toBeUndefined();
+      // The next place that is at one spot, though it's farther.
+      const beach = { ...BRIDGE, name: 'Shakoma Beach', point: at(600, 700) };
+      expect(said(at(600, -300), [creek, beach])).toBe('About 0.6 miles south of Shakoma Beach');
+      const sides = sectorFrame({
+        type: 'Polygon',
+        coordinates: [
+          [
+            at(-200, -1_500),
+            at(1_400, -1_500),
+            at(1_400, 400),
+            at(-200, 400),
+            at(-200, -1_500),
+          ].map((p) => [p.lng, p.lat]),
+        ],
+      });
+      expect(whereOf([ridge('a', at(600, 300))], { landmarks: [creek], frame: sides })).toEqual([
+        'Toward the north',
+      ]);
+    });
+
+    it('whose two ends are two rows is the same river, whatever its name’s capitals', () => {
+      const ends = [river('Mill River', at(0, 0)), river('Mill river', at(0, 1_800))];
+      expect(said(at(0, 500), ends)).toBeUndefined();
+      expect(said(at(0, 1_700), ends)).toBe('By Mill river');
+    });
+
+    it('with the one mouth is at it, as a bridge is', () => {
+      const brook = river('Glen Falls Brook', at(0, 0));
+      expect(said(at(0, 363), [brook, creek])).toBe('About 1,200 ft north of Glen Falls Brook');
+      // Another river's ends are nothing to do with it, nor is a village of its name.
+      const village = { name: 'Glen Falls Brook', kind: 'settlement', point: at(0, -900) };
+      expect(said(at(0, 363), [brook, village])).toBe('About 1,200 ft north of Glen Falls Brook');
+      // Two mouths of a delta, close enough to walk between.
+      expect(said(at(0, 363), [brook, river('Glen Falls Brook', at(90, 0))])).toBe(
+        'About 1,200 ft north of Glen Falls Brook',
+      );
+    });
+
+    it('is never the place to go from unless it has one, and the nearest that may be said is', () => {
+      const spot = fc.record({
+        east: fc.integer({ min: -2_000, max: 2_000 }),
+        north: fc.integer({ min: -2_000, max: 2_000 }),
+      });
+      const row = fc.record({
+        spot,
+        // Few names, so that two rows of one river come up, and places that only share its name.
+        name: fc.constantFrom('Fish Creek', 'Mill River', 'Trout Brook'),
+        kind: fc.constantFrom('waterway', 'waterway', 'bridge'),
+        others: fc.array(spot, { maxLength: 2 }),
+      });
+      fc.assert(
+        fc.property(fc.array(row, { minLength: 1, maxLength: 8 }), spot, (rows, pin) => {
+          const coord = at(pin.east, pin.north);
+          const landmarks = rows.map(({ spot: s, name, kind, others }) => {
+            const point = at(s.east, s.north);
+            return kind === 'waterway'
+              ? river(name, point, ...others.map((o) => at(o.east, o.north)))
+              : { name, kind, point };
+          });
+          const rivers = landmarks.filter((l) => l.kind === 'waterway');
+          const mouths = (l: NamedPlace) => [l.point, ...(l.otherMouths ?? [])];
+          const oneSpot = (l: NamedPlace) =>
+            l.kind !== 'waterway' ||
+            rivers
+              .filter((r) => r.name === l.name)
+              .flatMap(mouths)
+              .every((m) => haversineMeters(m, l.point) <= HAZARD_LANDMARK_RADIUS_M);
+          // Worked out the long way: how far each is that may be said at all.
+          const allowed = landmarks.flatMap((l) =>
+            oneSpot(l)
+              ? [haversineMeters(l.point, coord)]
+              : mouths(l)
+                  .map((m) => haversineMeters(m, coord))
+                  .filter((m) => m <= HAZARD_LANDMARK_RADIUS_M),
+          );
+          const nearest = Math.min(...allowed);
+          const place = hazardPlace({ coord }, landmarks);
+          if (nearest <= HAZARD_LANDMARK_RADIUS_M) {
+            expect(place.fromLandmark).toBeUndefined();
+            expect(place.placeLine).toMatch(/^By /);
+            expect(
+              landmarks.some(
+                (l) =>
+                  `By ${l.name}` === place.placeLine &&
+                  mouths(l).some((m) => haversineMeters(m, coord) <= HAZARD_LANDMARK_RADIUS_M),
+              ),
+            ).toBe(true);
+          } else {
+            expect(place.placeLine).toBeUndefined();
+            expect(place.fromLandmark?.meters ?? Number.POSITIVE_INFINITY).toBe(nearest);
+            if (place.fromLandmark !== undefined)
+              expect(landmarks.some((l) => l.name === place.fromLandmark?.name && oneSpot(l))).toBe(
+                true,
+              );
+          }
+        }),
+      );
+    });
   });
 });
 

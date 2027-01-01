@@ -638,6 +638,28 @@ export const CORPUS_NAME_DISMISS_LABELS: Record<CorpusNameDismissReason, string>
  */
 export const HAZARD_LANDMARK_RADIUS_M = 150;
 
+/** The end of a river mouth's id, as the landmark load writes it: `osm:way/1#in@44.0213,-73.1002`. */
+const MOUTH_ID = /#(?:in|out)@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
+
+/**
+ * Where else a river meets its lake: each mouth of it that isn't about where its label stands. The load keeps
+ * one row for a river's ends up to a kilometer apart, labeled at one of them, and the others are in its ids
+ * alone. Empty for a brook with the one mouth, and for anything that isn't a river.
+ */
+export function otherMouthsOf(row: {
+  kind: LandmarkKind;
+  point: LatLng;
+  externalIds: readonly string[];
+}): LatLng[] {
+  if (row.kind !== 'waterway') return [];
+  return row.externalIds.flatMap((id) => {
+    const at = MOUTH_ID.exec(id);
+    if (at === null) return [];
+    const mouth = { lat: Number(at[1]), lng: Number(at[2]) };
+    return haversineMeters(mouth, row.point) > HAZARD_LANDMARK_RADIUS_M ? [mouth] : [];
+  });
+}
+
 /** The nearest of `landmarks` to `point` within `radiusM`, or `undefined`; ties keep the first. */
 export function nearestLandmarkWithin<L extends { point: LatLng }>(
   point: LatLng,
