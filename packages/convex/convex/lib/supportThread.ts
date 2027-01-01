@@ -983,9 +983,9 @@ export async function leaveErasedTickets(ctx: MutationCtx, erase: TicketErase): 
  * ledger's record of each email (`supportInbound`, its sender's address). Two doors:
  *
  * - the tickets they filed from the app, by their Clerk subject (an emailed ticket has none, D430);
- * - **emailed tickets whose sender is one of `addresses`** (§10.3), through
- *   `by_from_email_hold_created` with `eq` on each address in `emailKeyOf` form
- *   (`erasableFromEmail`: never an app ticket, which sits in that index under `undefined`). Erasing
+ * - **tickets emailed from one of `addresses`** (§10.3), or filed in the app and answered at one
+ *   (`replyToEmail`, B10), with `eq` on each address in `emailKeyOf` form (`erasableFromEmail`:
+ *   never another ticket, which sits in both indexes under `undefined`). Erasing
  *   on an address that was never verified is the accepted direction: the worst case is that a forged
  *   email goes.
  *

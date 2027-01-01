@@ -5692,6 +5692,8 @@ export default defineSchema({
     // a state for what is kept (`lib/supportLookups.erasableFromEmail`, `heldFromEmail`, …). Never a
     // bare range: `legalHold` is optional, so every ticket sits in each.
     .index('by_from_email_hold_created', ['fromEmail', 'legalHold', 'createdAt'])
+    // The same two doors, for an app ticket that asked to be answered at an address (B10).
+    .index('by_reply_to_hold_created', ['replyToEmail', 'legalHold', 'createdAt'])
     .index('by_clerk_user_hold_created', ['clerkUserId', 'legalHold', 'createdAt']),
 
   /**
