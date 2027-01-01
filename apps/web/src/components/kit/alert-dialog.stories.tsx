@@ -239,12 +239,13 @@ export const DestructiveTwoPress: Story = {
   },
 };
 
+const ARMED = 'Press again within 10 s';
+
 /**
  * What's pressed stays where it was: at rest, armed and lapsed, the action and Cancel are in one place, so
  * a second press where the first was is the action's. On a phone, where the dialog is centered over a
  * stacked foot, a line more in it once moved the action up and Cancel under the finger.
  */
-const ARMED = 'Press again within 10 s';
 const holdsStill = (verb: string, screen?: [number, number]): Story => ({
   // The screen's size and touch come from the browser, which only the story tests hold.
   ...(screen ? { tags: ['!dev'] } : {}),
