@@ -44,7 +44,8 @@ export function pinNames(
       continue;
     }
     for (const [spot, alike] of by(namesakes, (p) => pinSpot(p, body))) {
-      const told = spot !== null && alike.length > 1;
+      // Before its lake is in there's only the name: words that changed under a finger would mean another.
+      const told = body !== null && alike.length > 1;
       for (const pin of alike)
         names.set(pin.id, pinSaid(name, spot, told ? whichOfAlike(pin, alike) : undefined));
     }

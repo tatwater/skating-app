@@ -5,8 +5,14 @@ import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
-import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay } from './landmarks';
-import { type SectorFrame, sectorAt } from './sectorGeometry';
+import {
+  areApart,
+  HAZARD_LANDMARK_RADIUS_M,
+  hazardPlaceLine,
+  inBay,
+  landmarkNameKey,
+} from './landmarks';
+import { partOfLake, type SectorFrame } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
 import { COMPASS_WORDS } from './where';
@@ -24,6 +30,8 @@ export interface NamedPlace {
   kind?: string | undefined;
   point: LatLng;
   areaSqM?: number | undefined;
+  /** Each place a river meets the lake, where they're apart (`mouthsApartOf`). */
+  mouths?: readonly LatLng[] | undefined;
 }
 
 /** How far off a named place something is, and which way it lies from there. */
@@ -65,7 +73,8 @@ export interface HazardToTell extends HazardPlace {
 /** What the lake has to say where something is by. */
 export interface PlaceNamesNear {
   landmarks?: readonly NamedPlace[] | undefined;
-  frame?: SectorFrame | null | undefined;
+  /** Its middle and its sides, or how to work them out: on a big lake that's worth doing only if they're needed. */
+  frame?: SectorFrame | null | undefined | (() => SectorFrame | null);
 }
 
 export interface HazardTold {
@@ -112,6 +121,22 @@ const NAMED_WATER: readonly (string | undefined)[] = ['bay', 'narrows'];
 /** How far from its label that water is taken to go. */
 const NAMED_WATER_REACH_M = 500;
 
+/**
+ * Every river and brook of a lake's by its name, however it's spelled, and each place it meets the shore: its
+ * own row's, and any other row's of that name, since a river's two ends are two rows where they're far apart.
+ */
+function mouthsByName(landmarks: readonly NamedPlace[]): (river: string) => readonly LatLng[] {
+  const key = (name: string) => landmarkNameKey(name) || name;
+  const rivers = new Map<string, LatLng[]>();
+  for (const { kind, name, point, mouths = [] } of landmarks) {
+    if (kind !== 'waterway') continue;
+    const all = rivers.get(key(name));
+    if (all) all.push(point, ...mouths);
+    else rivers.set(key(name), [point, ...mouths]);
+  }
+  return (river) => rivers.get(key(river)) ?? [];
+}
+
 /** How much of a distance can be a guess before it's no longer "about" that far. */
 const GUESSED_SHARE = 0.25;
 
@@ -121,6 +146,10 @@ const GUESSED_SHARE = 0.25;
  * its own size comes off too, taken as round, and never by more than "by" itself reaches: past that the shape
  * matters, and it isn't known here. An island a mile across is measured from its middle, and says so: as a
  * distance from the island that would send somebody that far out from its shore.
+ *
+ * A brook that meets the lake at one spot is there. A river that comes in and goes out again, or comes in by two
+ * mouths well apart, is at neither: how far and which way from one is wrong for whoever knows the other, and for
+ * the hazard that lies on it. It's only ever what a hazard is "by", at any place it meets the shore.
  */
 export function hazardPlace(
   {
@@ -150,28 +179,34 @@ export function hazardPlace(
   let near:
     | (FromLandmark & { toMiddle: number; toLabel: number; guessed: number; by: boolean })
     | undefined;
-  for (const { name, kind, point, areaSqM } of landmarks) {
+  const mouthsOf = mouthsByName(landmarks);
+  for (const { name, kind, point: label, areaSqM, mouths = [] } of landmarks) {
     const water = areaSqM === undefined && NAMED_WATER.includes(kind);
     const radius = Math.sqrt((areaSqM ?? 0) / Math.PI);
     const size = Math.min(radius, HAZARD_LANDMARK_RADIUS_M);
-    const toMiddle = haversineMeters(point, coord);
-    const least = near?.meters ?? FROM_LANDMARK_MAX_M;
-    if (toMiddle - reach - size > least) continue;
-    const at = (shape && nearestOn(point, { shape })) ?? coord;
-    const toLabel = Math.max(0, haversineMeters(point, at) - width);
-    const meters = Math.max(0, toLabel - size);
-    // Two it reaches are both no way off: the nearer its middle, whatever order they come in.
-    const nearer = near === undefined || meters < least || toMiddle < near.toMiddle;
-    if (meters <= least && nearer)
-      near = {
-        name,
-        meters,
-        way: wayFrom(point, at),
-        toMiddle,
-        toLabel,
-        guessed: water ? NAMED_WATER_REACH_M : radius - size,
-        by: meters <= (water ? NAMED_WATER_REACH_M : HAZARD_LANDMARK_RADIUS_M),
-      };
+    const runsThrough = kind === 'waterway' && areApart(mouthsOf(name));
+    for (const point of runsThrough ? [label, ...mouths] : [label]) {
+      const toMiddle = haversineMeters(point, coord);
+      const least = near?.meters ?? FROM_LANDMARK_MAX_M;
+      if (toMiddle - reach - size > least) continue;
+      const at = (shape && nearestOn(point, { shape })) ?? coord;
+      const toLabel = Math.max(0, haversineMeters(point, at) - width);
+      const meters = Math.max(0, toLabel - size);
+      const by = meters <= (water ? NAMED_WATER_REACH_M : HAZARD_LANDMARK_RADIUS_M);
+      if (runsThrough && !by) continue;
+      // Two it reaches are both no way off: the nearer its middle, whatever order they come in.
+      const nearer = near === undefined || meters < least || toMiddle < near.toMiddle;
+      if (meters <= least && nearer)
+        near = {
+          name,
+          meters,
+          way: wayFrom(point, at),
+          toMiddle,
+          toLabel,
+          guessed: water ? NAMED_WATER_REACH_M : radius - size,
+          by,
+        };
+    }
   }
   const by = near?.by === true;
   const placeLine = hazardPlaceLine({
@@ -220,10 +255,14 @@ export function whichOfAlike<T extends { coord: LatLng }>(one: T, alike: readonl
   return `${order.indexOf(one) + 1} of ${alike.length}`;
 }
 
+/** Of the middle's radius, how big a hazard can be and still be in one part of its lake: half the lake's length. */
+const IN_ONE_PART = 3;
+
 /** Where it is, before the others on the list are looked at. */
 function placeOf(
   hazard: HazardToTell,
   coord: LatLng | undefined,
+  extentMeters: number | undefined,
   { landmarks = [], frame }: PlaceNamesNear,
   units: Units,
 ): string | undefined {
@@ -231,8 +270,13 @@ function placeOf(
   if (said !== undefined) return said;
   if (coord === undefined) return hazard.subAreaName;
   const place = placeWords(hazardPlace({ ...hazard, coord }, landmarks), units);
-  if (place !== undefined || frame == null) return place;
-  const sector = sectorAt(frame, coord);
+  if (place !== undefined) return place;
+  const sides = typeof frame === 'function' ? frame() : frame;
+  // Ice along the whole shore has its middle out in the lake, and isn't "near the middle".
+  if (sides == null || (extentMeters ?? 0) > sides.parts.middle.radiusM * IN_ONE_PART)
+    return undefined;
+  const sector = partOfLake(sides, coord);
+  if (sector === null) return undefined;
   return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
 }
 
@@ -278,11 +322,17 @@ export function tellHazardsApart(
 ): Map<string, HazardTold> {
   const rows = hazards.map((hazard) => {
     const coord = hazard.coord ?? (hazard.bbox && bboxMiddle(hazard.bbox));
-    return { hazard, coord, base: placeOf(hazard, coord, place, units) };
+    const extentMeters = hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape));
+    return {
+      hazard,
+      coord,
+      extentMeters,
+      base: placeOf(hazard, coord, extentMeters, place, units),
+    };
   });
   const told = new Map<string, HazardTold>();
   for (const row of rows) {
-    const { hazard, coord, base } = row;
+    const { hazard, coord, extentMeters, base } = row;
     const alike = rows.filter(
       (r): r is typeof row & { coord: LatLng } =>
         r.coord !== undefined && r.hazard.type === hazard.type && r.base === base,
@@ -297,9 +347,7 @@ export function tellHazardsApart(
         : [base, which].filter((part) => part !== undefined).join(', ') || undefined;
     const geometryKind = hazard.geometryKind ?? hazard.shape?.geometryKind;
     // A crossing's size would read as how wide the way over is, which nobody measured.
-    const extent = isPassageMarker(hazard.type)
-      ? undefined
-      : (hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape)));
+    const extent = isPassageMarker(hazard.type) ? undefined : extentMeters;
     const shore = isPassageMarker(hazard.type)
       ? undefined
       : (hazard.shore ??
