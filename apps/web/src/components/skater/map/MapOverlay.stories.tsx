@@ -453,10 +453,22 @@ const PHOTOS: readonly PhotoPinModel[] = [
 export const AReportsPhotos: Story = {
   render: () => <OverARealMap photos={PHOTOS} />,
   play: async ({ canvasElement }) => {
-    const { map, pin, reset } = await ready(canvasElement);
+    const { map, pin, slot, reset } = await ready(canvasElement);
     await expectOnTheirSpots(map, PHOTOS, pin);
     pin('f3').click();
     await expect(openPhoto).toHaveBeenLastCalledWith('f3', pin('f3'));
+    // Its name goes to a side where it covers no hazard.
+    const over = (a: DOMRect, b: DOMRect) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const id of ['f1', 'f3', 'f4']) {
+      await userEvent.hover(pin(id));
+      const name = (await waitFor(() => slot('map-hover-plate'))).getBoundingClientRect();
+      for (const h of ['a', 'b']) {
+        const drawn = must(pin(h).querySelector('.fill-bad')).getBoundingClientRect();
+        await expect(over(name, drawn), `${id} over ${h}`).toBe(false);
+      }
+      await userEvent.unhover(pin(id));
+    }
     // By a mouse, the one whose middle is pressed, though another's box lies over it.
     const fifth = middle(pin('f5'));
     await expect(Math.abs(fifth.x - middle(pin('f3')).x - 16)).toBeLessThan(0.5);

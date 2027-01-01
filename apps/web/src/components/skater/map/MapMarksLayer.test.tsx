@@ -815,6 +815,33 @@ describe('MapMarksLayer', () => {
       expect(onOpenPhoto).toHaveBeenLastCalledWith('f3', over);
     });
 
+    it('a mouse left lying on the map takes nothing from the one a key goes to', () => {
+      const { pin } = draw([hazard({ id: 'h', lng: 1, lat: 1 })]);
+      const at = { pointerType: 'mouse', clientX: 500, clientY: 500 };
+      fireEvent.pointerMove(pin('f1'), at);
+      fireEvent.pointerEnter(pin('f1'), at);
+      expect(plate()).toHaveTextContent('Numbers 1 and 2');
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => pin('f3').focus());
+      expect(plate()).toHaveTextContent('Number 3');
+      // The map slides to it, and others go by under the mouse.
+      fireEvent.pointerLeave(pin('f1'), at);
+      for (const id of ['h', 'f2']) {
+        fireEvent.pointerEnter(pin(id), at);
+        expect(plate()).toHaveTextContent('Number 3');
+        fireEvent.pointerLeave(pin(id), at);
+        expect(plate()).toHaveTextContent('Number 3');
+      }
+      // Moved, it points again, at whatever had slid under it.
+      fireEvent.pointerEnter(pin('h'), at);
+      fireEvent.pointerMove(pin('h'), at);
+      expect(plate()).toHaveTextContent('Number 3');
+      fireEvent.pointerMove(pin('h'), { ...at, clientX: 501 });
+      expect(plate()).toHaveTextContent('Open water');
+      fireEvent.pointerMove(pin('f1'), { ...at, clientX: 502 });
+      expect(plate()).toHaveTextContent('Numbers 1 and 2');
+    });
+
     it('say their number to a key that comes to them', () => {
       const { pin } = draw();
       fireEvent.keyDown(document.body, { key: 'Tab' });

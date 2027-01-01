@@ -24,7 +24,7 @@ import {
   worstTone,
 } from './hazardCrowds';
 import { LakeLabel } from './LakeLabel';
-import { focusedByKey, pageArrived, watchTouch, wentThere } from './lastTouch';
+import { focusedByKey, mouseLiesStill, pageArrived, watchTouch, wentThere } from './lastTouch';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
 import { forgetPress, isSecondPress, pressOpened } from './openedPress';
 import type { PhotoPinModel } from './photoPins';
@@ -351,6 +351,24 @@ export function MapMarksLayer({
     lifted.current = null;
     setHover(null);
   }, [page]);
+  /** What's drawn of each hazard, for a name not to lie over one. */
+  const hazardBoxes = useCallback(
+    (): Rect[] =>
+      hazards.flatMap(({ id }) => {
+        const at = within.has(id) ? undefined : centers.current.get(hazardKey(id));
+        return at === undefined
+          ? []
+          : [
+              {
+                left: at.x - MARK_FACE,
+                top: at.y - MARK_FACE,
+                right: at.x + MARK_FACE,
+                bottom: at.y + MARK_FACE,
+              },
+            ];
+      }),
+    [hazards, within],
+  );
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -376,6 +394,27 @@ export function MapMarksLayer({
     // A put-in's held name isn't another mark's to put away: the tap may have been the put-in's.
     setHover((at) => (at?.held === undefined ? null : at));
   };
+  /**
+   * A mouse's coming and going, for a mark's plate. Where the map slid to what Tab went to, the marks that pass under
+   * a mouse lying still aren't pointed at, and don't take the plate from the one in focus.
+   */
+  const slidUnder = (event: ReactPointerEvent) =>
+    event.pointerType !== 'touch' && mouseLiesStill(event);
+  /** The mark that came under it so: it's pointed at once the mouse moves on it. */
+  const passed = useRef<string | null>(null);
+  const come = (key: string, event: ReactPointerEvent, show: () => void) => {
+    passed.current = slidUnder(event) ? key : null;
+    if (passed.current === null) show();
+  };
+  const moveOn = (key: string, event: ReactPointerEvent, show: () => void) => {
+    if (passed.current === key) come(key, event, show);
+  };
+  const leave = (event: ReactPointerEvent) => {
+    passed.current = null;
+    const shown = (lifted.current ?? hover)?.key;
+    const focused = shown !== undefined && markNodes.current.get(shown) === document.activeElement;
+    if (!(slidUnder(event) && focused)) hidePlate();
+  };
   const showPhoto = (key: string) => {
     const photo = photos.find(({ id }) => photoKey(id) === key);
     if (!photo) return;
@@ -388,7 +427,7 @@ export function MapMarksLayer({
   };
   /** The mouse is on a pin, or has moved on it: what it says is of the one a press there would open. */
   const pointAtPhoto = (own: string, event: ReactPointerEvent) => {
-    if (event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch' || slidUnder(event)) return;
     const key = aimed(own, event);
     if (hover?.key !== key) showPhoto(key);
   };
@@ -640,7 +679,7 @@ export function MapMarksLayer({
                 onPointerEnter={(e) => pointAtPhoto(key, e)}
                 onPointerMove={(e) => pointAtPhoto(key, e)}
                 onPointerLeave={(e) => {
-                  if (e.pointerType !== 'touch') hidePlate();
+                  if (e.pointerType !== 'touch') leave(e);
                 }}
                 onFocus={() => {
                   showFocused(key);
@@ -660,6 +699,7 @@ export function MapMarksLayer({
       )}
       {putIns.map((m) => {
         const key = putInKey(m.id);
+        const point = () => showPlate(key, 'Put-in', m.name ?? 'Unnamed');
         const mark = {
           ref: ref(markNodes.current, key),
           'aria-label': m.name ? `Put-in: ${m.name}` : 'Put-in',
@@ -669,10 +709,11 @@ export function MapMarksLayer({
           // the deterministic compass label; it is only missing when the lake has no interior point
           // to take a bearing from, and then the plate says the one true thing left.
           onPointerEnter: (e: ReactPointerEvent) => {
-            if (e.pointerType !== 'touch') showPlate(key, 'Put-in', m.name ?? 'Unnamed');
+            if (e.pointerType !== 'touch') come(key, e, point);
           },
+          onPointerMove: (e: ReactPointerEvent) => moveOn(key, e, point),
           onPointerLeave: (e: ReactPointerEvent) => {
-            if (e.pointerType !== 'touch') hidePlate();
+            if (e.pointerType !== 'touch') leave(e);
           },
         };
         // Under a mouse it's a mark to point at, not a control: no focus pair (the hazard marks are
@@ -714,6 +755,10 @@ export function MapMarksLayer({
         const tone = worstTone(all);
         const selected = all.some((one) => standsFor(one, selectedHazardId));
         const peeking = imagery && peekId === h.id;
+        const point = (e: ReactPointerEvent) => {
+          if (e.pointerType !== 'touch') setPeekId(h.id);
+          showHazard(aimed(key, e));
+        };
         return (
           <button
             key={h.id}
@@ -735,14 +780,13 @@ export function MapMarksLayer({
             onMouseDown={(e) => keepFocus(key, e)}
             onClick={(e) => press(key, e)}
             onPointerEnter={(e) => {
-              if (isSecondTap(e)) return;
-              if (e.pointerType !== 'touch') setPeekId(h.id);
-              showHazard(aimed(key, e));
+              if (!isSecondTap(e)) come(key, e, () => point(e));
             }}
+            onPointerMove={(e) => moveOn(key, e, () => point(e))}
             onPointerLeave={(e) => {
               if (isSecondTap(e)) return;
               setPeekId((current) => (current === h.id ? null : current));
-              hidePlate();
+              leave(e);
             }}
             // Only where Tab brought it. A card, or a number's list, hands the focus back as it closes: nobody
             // is pointing at the mark by then, and nothing would put its plate away.
@@ -789,6 +833,7 @@ export function MapMarksLayer({
         title={plate?.title}
         caption={plate?.caption}
         {...(reserved !== undefined ? { clearOf: reserved } : {})}
+        around={hazardBoxes}
         // Never wider than the map beside its zoom buttons.
         // Over the open hazard's mark, which is over the others.
         className="z-5 max-w-[min(20rem,calc(100%-5.5rem))]"

@@ -7,16 +7,25 @@
  * One for the page, since a mark's layer is taken down and put back as pages change.
  */
 let last = { keyed: false, at: Number.NEGATIVE_INFINITY };
+/** Where the mouse was last, and whether it has lain there since Tab was pressed. */
+let mouse = { x: Number.NaN, y: Number.NaN, still: false };
 let arrived = Number.NEGATIVE_INFINITY;
 
 /** How long after a press, or a page opening, the focus may still be that one's doing, ms. */
 const SETTLED = 1500;
 
+const moved = ({ clientX: x, clientY: y }: PointerEvent) => {
+  if (x !== mouse.x || y !== mouse.y) mouse = { x, y, still: false };
+};
 const pressed = () => {
   last = { keyed: false, at: performance.now() };
+  mouse.still = false;
 };
 const keyed = ({ key }: KeyboardEvent) => {
-  if (key === 'Tab') last = { keyed: true, at: performance.now() };
+  if (key === 'Tab') {
+    last = { keyed: true, at: performance.now() };
+    mouse.still = true;
+  }
   // These press or close something, and where the focus goes then is the page's doing. No other key moves it.
   else if (['Enter', ' ', 'Escape'].includes(key)) pressed();
 };
@@ -29,6 +38,7 @@ export function watchTouch(): () => void {
   if (listening === 1) {
     document.addEventListener('pointerdown', pressed, true);
     document.addEventListener('pointerup', pressed, true);
+    document.addEventListener('pointermove', moved, true);
     document.addEventListener('keydown', keyed, true);
   }
   return () => {
@@ -36,6 +46,7 @@ export function watchTouch(): () => void {
     if (listening > 0) return;
     document.removeEventListener('pointerdown', pressed, true);
     document.removeEventListener('pointerup', pressed, true);
+    document.removeEventListener('pointermove', moved, true);
     document.removeEventListener('keydown', keyed, true);
   };
 }
@@ -47,6 +58,13 @@ export function pageArrived(): void {
 
 /** Whether the focus that has just landed was moved there by Tab. */
 export const focusedByKey = (): boolean => last.keyed;
+
+/**
+ * Whether the mouse has lain still since Tab was pressed: a mark it has come onto or off then slid under it as the
+ * map moved, and nobody pointed at it.
+ */
+export const mouseLiesStill = (at: { clientX: number; clientY: number }): boolean =>
+  mouse.still && at.clientX === mouse.x && at.clientY === mouse.y;
 
 /**
  * Whether somebody went there: by Tab, or by a screen reader, which has neither a key nor a press to show

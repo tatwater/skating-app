@@ -1,6 +1,6 @@
 import { fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { focusedByKey, pageArrived, watchTouch, wentThere } from './lastTouch';
+import { focusedByKey, mouseLiesStill, pageArrived, watchTouch, wentThere } from './lastTouch';
 
 const LONG = 10_000;
 
@@ -51,6 +51,24 @@ describe('lastTouch', () => {
     vi.advanceTimersByTime(LONG);
     expect(wentThere()).toBe(true);
     expect(focusedByKey()).toBe(false);
+  });
+
+  it('knows a mouse that has lain still since Tab', () => {
+    const here = { clientX: 30, clientY: 40 };
+    fireEvent.pointerMove(document.body, here);
+    expect(mouseLiesStill(here)).toBe(false);
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(mouseLiesStill(here)).toBe(true);
+    // The page moves under it, and the browser says so as if it had moved.
+    fireEvent.pointerMove(document.body, here);
+    expect(mouseLiesStill(here)).toBe(true);
+    expect(mouseLiesStill({ clientX: 31, clientY: 40 })).toBe(false);
+    fireEvent.pointerMove(document.body, { clientX: 31, clientY: 40 });
+    expect(mouseLiesStill({ clientX: 31, clientY: 40 })).toBe(false);
+    // Nor once something has been pressed.
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(mouseLiesStill({ clientX: 31, clientY: 40 })).toBe(false);
   });
 
   it('listens for as long as anybody needs it', () => {

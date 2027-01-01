@@ -504,6 +504,8 @@ type MapHoverPlateProps = Omit<ComponentProps<'div'>, 'title'> & {
   offset?: number;
   /** What's drawn over the map (its zoom pair, its key), in the pane's px: the plate keeps off it. */
   clearOf?: () => readonly PlateBox[];
+  /** Marks the plate goes to another side of its point to leave in sight, where one is free. */
+  around?: () => readonly PlateBox[];
 };
 
 type PlateBox = { left: number; top: number; right: number; bottom: number };
@@ -574,6 +576,42 @@ function platePlace(
   return { flip: { x: flipX, y }, dx: left - restLeft, dy: top - restTop };
 }
 
+/**
+ * `platePlace`, or the first other corner of the point with none of `marks` under it, where all of the plate fits
+ * and is clear of `boxes`. With no such corner it stays: it's see-through, and gone when the pointer is.
+ */
+function plateAround(
+  at: { x: number; y: number },
+  plate: { width: number; height: number },
+  pane: { width: number; height: number },
+  offset: number,
+  boxes: readonly PlateBox[],
+  marks: readonly PlateBox[],
+): ReturnType<typeof platePlace> {
+  const place = platePlace(at, plate, pane, offset, boxes);
+  const box = ({ flip, dx, dy }: ReturnType<typeof platePlace>): PlateBox => {
+    const left = (flip.x ? at.x - offset - plate.width : at.x + offset) + dx;
+    const top = (flip.y ? at.y + offset : at.y - offset - plate.height) + dy;
+    return { left, top, right: left + plate.width, bottom: top + plate.height };
+  };
+  const meets = (a: PlateBox) => (b: PlateBox) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  if (!marks.some(meets(box(place)))) return place;
+  const corners = [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const;
+  for (const [x, y] of corners) {
+    const other = { flip: { x, y }, dx: 0, dy: 0 };
+    const b = box(other);
+    const fits = b.left >= 0 && b.top >= 0 && b.right <= pane.width && b.bottom <= pane.height;
+    if (fits && ![...boxes, ...marks].some(meets(b))) return other;
+  }
+  return place;
+}
+
 /** The one hover plate on a board. The pane hands it the hovered mark's point. */
 function MapHoverPlate({
   at,
@@ -581,6 +619,7 @@ function MapHoverPlate({
   caption,
   offset = 12,
   clearOf,
+  around,
   className,
   style,
   children,
@@ -596,12 +635,13 @@ function MapHoverPlate({
     const el = ref.current;
     const pane = el?.offsetParent as HTMLElement | null | undefined;
     if (!el || !pane) return;
-    const next = platePlace(
+    const next = plateAround(
       { x, y },
       { width: el.offsetWidth, height: el.offsetHeight },
       { width: pane.clientWidth, height: pane.clientHeight },
       offset,
-      clearOf?.(),
+      clearOf?.() ?? [],
+      around?.() ?? [],
     );
     setPlace((prev) =>
       prev.flip.x === next.flip.x &&
@@ -611,7 +651,7 @@ function MapHoverPlate({
         ? prev
         : next,
     );
-  }, [x, y, offset, clearOf, title, caption, children]);
+  }, [x, y, offset, clearOf, around, title, caption, children]);
   if (at === null) return null;
   return (
     <div
@@ -769,6 +809,7 @@ export {
   MapZoom,
   type MapZoomProps,
   metersPerPixel,
+  plateAround,
   plateFlip,
   platePlace,
   type ScaleStop,
