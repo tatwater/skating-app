@@ -306,10 +306,12 @@ export function MapMarksLayer({
   const sliding = useRef(false);
   const callOff = useRef(() => {});
   useEffect(() => () => callOff.current(), []);
+  /** The focus is being handed from a mark to the one it went in with: nobody went anywhere. */
+  const handingOn = useRef(false);
   /** The focus is on this mark. Where a person went there, the map shows it to them. */
   const showFocused = (key: string) => {
     callOff.current();
-    if (!wentThere()) return;
+    if (handingOn.current || !wentThere()) return;
     const show = () => {
       // By the time the map has stopped, the focus may have gone on.
       if (markNodes.current.get(key) !== document.activeElement) return;
@@ -549,17 +551,8 @@ export function MapMarksLayer({
       centers.current.set(key, { x: p.x, y: p.y });
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
     };
-    const marks: Rect[] = [];
-    for (const m of putIns) {
-      const p = map.project([m.lng, m.lat]);
-      place(putInKey(m.id), p);
-      marks.push(markObstacle(p.x, p.y));
-    }
-    for (const photo of photos) {
-      const p = map.project([photo.lng, photo.lat]);
-      place(photoKey(photo.id), p);
-      marks.push(markObstacle(p.x, p.y));
-    }
+    for (const m of putIns) place(putInKey(m.id), map.project([m.lng, m.lat]));
+    for (const photo of photos) place(photoKey(photo.id), map.project([photo.lng, photo.lat]));
     const placedHazards: PlacedMark[] = placeHazards(
       (lngLat) => map.project(lngLat),
       hazards,
@@ -575,7 +568,6 @@ export function MapMarksLayer({
     for (const p of placedHazards) {
       place(hazardKey(p.id), p);
       obstacles.push(markObstacle(p.x, p.y));
-      marks.push(markObstacle(p.x, p.y));
     }
 
     const candidates = labels.map((label) => ({
@@ -613,9 +605,11 @@ export function MapMarksLayer({
   // A mark that has gone in with others hands on the focus it had, or the map's keys would stop there.
   useLayoutEffect(() => {
     const away = wentIn.current;
+    handingOn.current = true;
     for (const [id, own] of within)
       if (markNodes.current.get(hazardKey(id)) === document.activeElement)
         markNodes.current.get(hazardKey(own))?.focus({ preventScroll: true });
+    handingOn.current = false;
     if (!away) return;
     lifted.current = null;
     setHover(null);

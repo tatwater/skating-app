@@ -5,7 +5,7 @@ import { inPlainView, MARK_FACE, onceStill, panToShow, showOnMap } from './showO
 
 const SIZE = { width: 1000, height: 800 };
 /** The point's place once the map has panned `by`. */
-const after = (at: { x: number; y: number }, [x, y]: [number, number]) => ({
+const panned = (at: { x: number; y: number }, [x, y]: [number, number]) => ({
   x: at.x - x,
   y: at.y - y,
 });
@@ -39,6 +39,23 @@ describe('panToShow', () => {
     expect(panToShow({ x: 300, y: 770 }, SIZE, [plate])).toEqual([0, 58]);
   });
 
+  it('keeps it on the strip of map a phone’s sheet leaves, however low that is', () => {
+    for (const shows of [25, 48, 66, 80, 120]) {
+      const sheet = { left: 0, top: shows, right: 360, bottom: 360 };
+      const dock = { left: 300, top: 16, right: 344, bottom: 200 };
+      const phone = { width: 360, height: 360 };
+      for (const at of [
+        { x: 180, y: 200 },
+        { x: 320, y: 20 },
+        { x: -40, y: 500 },
+      ]) {
+        const by = panToShow(at, phone, [sheet, dock]);
+        expect(by, `${shows}`).not.toBeNull();
+        if (by) expect(inPlainView(panned(at, by), phone, [sheet, dock]), `${shows}`).toBe(true);
+      }
+    }
+  });
+
   it('takes the middle where nothing leaves room round it', () => {
     const all = { left: 0, top: 0, right: 1000, bottom: 800 };
     expect(panToShow({ x: 1300, y: 400 }, SIZE, [all])).toEqual([800, 0]);
@@ -70,7 +87,7 @@ describe('panToShow', () => {
           const at = { x, y };
           const by = panToShow(at, SIZE, covers);
           expect(by === null).toBe(inPlainView(at, SIZE, covers));
-          if (by !== null) expect(inPlainView(after(at, by), SIZE, covers)).toBe(true);
+          if (by !== null) expect(inPlainView(panned(at, by), SIZE, covers)).toBe(true);
         },
       ),
     );
@@ -105,6 +122,14 @@ describe('showOnMap', () => {
   });
 });
 
+describe('showOnMap, on a map that isn’t on the page', () => {
+  it('moves nothing', () => {
+    const map = { ...slidingMap(), getContainer: () => ({ clientWidth: 0, clientHeight: 0 }) };
+    showOnMap(map, { x: 20, y: 20 }, []);
+    expect(map.panBy).not.toHaveBeenCalled();
+  });
+});
+
 describe('onceStill', () => {
   it('is at once on a map at rest', () => {
     const then = vi.fn();
@@ -120,6 +145,23 @@ describe('onceStill', () => {
     map.stop();
     map.stop();
     expect(then).toHaveBeenCalledOnce();
+  });
+
+  it('never, where somebody takes hold of the map before it has stopped', () => {
+    for (const hold of ['mousedown', 'touchstart']) {
+      const heard = new Map<string, () => void>();
+      const map = {
+        ...slidingMap(true),
+        on: (event: string, then: () => void) => heard.set(event, then),
+        off: (event: string) => heard.delete(event),
+      };
+      const then = vi.fn();
+      onceStill(map, then);
+      heard.get(hold)?.();
+      heard.get('moveend')?.();
+      expect(then, hold).not.toHaveBeenCalled();
+      expect(heard.size).toBe(0);
+    }
   });
 
   it('can be called off', () => {

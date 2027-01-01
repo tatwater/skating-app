@@ -1105,6 +1105,54 @@ describe('data into the map', () => {
       expect(map().fitBounds).toHaveBeenCalledOnce();
     });
 
+    it('is shown again where its card’s sheet grows over it, unless somebody has moved the map', async () => {
+      const { rerender } = await mount();
+      const sheet = (px: number | null) => act(() => useMapCover.getState().set(rerender, px));
+      const box = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        // Nothing but the sheet lies over the map.
+        .mockImplementation(function (this: HTMLElement) {
+          const pane = this.dataset.slot === 'map-canvas';
+          return pane ? new DOMRect(0, 0, 1000, 800) : new DOMRect();
+        });
+      onTestFinished(() => {
+        box.mockRestore();
+        sheet(null);
+      });
+      sheet(300);
+      at(500, 400);
+      rerender(<Harness spec={opened({ fit: null })} />);
+      expect(map().panBy).not.toHaveBeenCalled();
+      sheet(600);
+      expect(map().panBy).toHaveBeenCalledOnce();
+      act(() => map().fire('movestart', { originalEvent: {} }));
+      sheet(700);
+      expect(map().panBy).toHaveBeenCalledOnce();
+    });
+
+    it('leaves a map that somebody moved before the hazards were in', async () => {
+      const hazards = results.get('hazards:listForBody');
+      results.set('hazards:listForBody', undefined);
+      const { rerender } = await mount();
+      at(1400, 400);
+      rerender(<Harness spec={opened()} />);
+      act(() => map().fire('movestart', { originalEvent: {} }));
+      results.set('hazards:listForBody', hazards);
+      rerender(<Harness spec={opened({ photos: { key: 'p', data: NO_PHOTOS } })} />);
+      expect(map().panBy).not.toHaveBeenCalled();
+    });
+
+    it('leaves a map that somebody takes over while it’s still on its way', async () => {
+      const { rerender } = await mount();
+      at(1400, 400);
+      vi.spyOn(map(), 'isMoving').mockReturnValue(true);
+      rerender(<Harness spec={opened()} />);
+      // MapLibre says the wheel has turned, and then stops the map for it.
+      act(() => map().fire('wheel', { originalEvent: { target: null, deltaX: 0, deltaY: 1 } }));
+      act(() => map().fire('moveend'));
+      expect(map().panBy).not.toHaveBeenCalled();
+    });
+
     it('waits for the page’s own frame', async () => {
       const order: string[] = [];
       const spec = opened();

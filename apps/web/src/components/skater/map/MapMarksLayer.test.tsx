@@ -626,6 +626,32 @@ describe('MapMarksLayer', () => {
       expect(panBy).not.toHaveBeenCalled();
     });
 
+    it('zooming out until the one in focus goes in with another moves nothing else', () => {
+      const { map } = fakeMap();
+      const panBy = vi.fn();
+      Object.assign(map, { panBy, isMoving: () => false });
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[
+            hazard({ id: 'worse', lng: 0.3, lat: 5 }),
+            hazard({ id: 'mine', lng: 0.9, lat: 5, tone: 'healing' }),
+          ]}
+          covers={() => [{ left: 0, top: 0, right: 12, bottom: 800 }]}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      const mark = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => mark('mine').focus());
+      act(() => map.zoom(10));
+      expect(mark('worse')).toHaveFocus();
+      expect(panBy).not.toHaveBeenCalled();
+    });
+
     it('waits for a map that’s on its way somewhere, and then only for the one still in focus', () => {
       const { map, panBy, isMoving, mark } = setup();
       isMoving.mockReturnValue(true);

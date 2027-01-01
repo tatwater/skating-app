@@ -1630,8 +1630,9 @@ const overTheKey =
   async ({ canvasElement }) => {
     if (phone) await phoneScreen(390, 844);
     const { map, pin, slot } = await ready(canvasElement);
+    // The page hears of a phone's screen a moment after it's one.
+    await waitFor(() => expect(slot('map-key').contains(slot('depth-legend'))).toBe(phone));
     const depth = slot('depth-legend');
-    await expect(slot('map-key').contains(depth)).toBe(phone);
     const box = depth.getBoundingClientRect();
     for (const [x, y] of [
       [box.left + 12, box.top + 12],

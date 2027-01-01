@@ -411,7 +411,14 @@ export default function SkaterMapCanvas() {
     map.on('movestart', (e) => {
       // What was pressed isn't there any more.
       setChoice(null);
-      if (e.originalEvent) movedByHand.current = true;
+      if (e.originalEvent) {
+        movedByHand.current = true;
+        reveal.current.left = true;
+      }
+    });
+    // Heard before the map stops for it, and so before anything that waited for it to stop.
+    map.on('wheel', () => {
+      reveal.current.left = true;
     });
     // Camera → store, once it rests: this session's view, never the URL (D242).
     map.on('moveend', () => {
@@ -451,6 +458,12 @@ export default function SkaterMapCanvas() {
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
   /** The same, as of this commit rather than the next. */
   const aboutToFit = useRef(false);
+  /** The hazard the map is to show, over how much of a sheet it last did, and whether somebody has moved it since. */
+  const reveal = useRef<{ hazardId: string | null; over: number | null; left: boolean }>({
+    hazardId: null,
+    over: null,
+    left: false,
+  });
 
   useEffect(() => {
     const map = liveMap();
@@ -804,20 +817,22 @@ export default function SkaterMapCanvas() {
     return boxesIn(frame, MAPS_OWN).concat(reserved());
   }, [containerRef, boxesIn, reserved]);
   // A hazard opened from a report or a link, off the map as it stands or under something: the map goes to it,
-  // once whatever frame the page asked for is in. In plain view already, nothing moves.
+  // once whatever frame the page asked for is in. In plain view already, nothing moves. Asked again where a
+  // phone's sheet grows over it, as its card comes in; never once somebody has moved the map themselves.
   const openedHazard = spec.focus?.reveal ? (spec.focus.hazardId ?? null) : null;
-  const revealed = useRef<string | null>(null);
   useEffect(() => {
-    if (openedHazard === null) revealed.current = null;
+    if (reveal.current.hazardId !== openedHazard)
+      reveal.current = { hazardId: openedHazard, over: null, left: false };
+    const { over } = reveal.current;
     const map = liveMap();
     const mark = data.hazardMarks.find((m) => standsFor(m, openedHazard));
-    if (!map || !mark || revealed.current === openedHazard || pendingFit || aboutToFit.current)
-      return;
+    if (!map || !mark || over === cover || pendingFit || aboutToFit.current) return;
     return onceStill(map, () => {
-      revealed.current = openedHazard;
+      if (reveal.current.left) return;
+      reveal.current.over = cover;
       showOnMap(map, map.project([mark.lng, mark.lat]), covers());
     });
-  }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers]);
+  }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers, cover]);
 
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
   // community tracks' marks, and one report's own track.
