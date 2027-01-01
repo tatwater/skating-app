@@ -112,6 +112,8 @@ export const contradictionCluster = internalQuery({
     );
 
     const reports: ClusterReport[] = [];
+    // Marked while it said how it was, and it no longer does: nothing is left of it to disagree with.
+    const marked: Id<'reports'>[] = [];
     // A fake person's report from the dev seed and a real one are never in one cluster (D287): no
     // real report is marked conflicting, and no real tally moves, on a fake report's word.
     const side = seedSideOf(ctx);
@@ -120,7 +122,10 @@ export const contradictionCluster = internalQuery({
     for (const r of inWindow) {
       // Nor is one that only looked any word against somebody who was out there (`shownQuality`).
       const skateQuality = shownQuality(r);
-      if (skateQuality === undefined) continue;
+      if (skateQuality === undefined) {
+        if (r.conflicting || r.contradiction) marked.push(r._id);
+        continue;
+      }
       if ((await isSeed(r.authorId)) !== anchorSeed) continue;
       const events = await takeCapped(
         ctx.db.query('pointEvents').withIndex('by_ref', (q) => q.eq('refId', r._id)),
@@ -145,6 +150,7 @@ export const contradictionCluster = internalQuery({
       cell: bodyWeatherCell(body, 'browse', anchor.point),
       anchorSkateEndTime: anchor.skateEndTime,
       reports,
+      marked,
     };
   },
 });
@@ -270,8 +276,8 @@ export const settleContradictions = internalAction({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }) => {
     const cluster = await ctx.runQuery(internal.contradictions.contradictionCluster, { reportId });
-    if (!cluster || cluster.reports.length < 2) return;
-    const { cell, anchorSkateEndTime, reports } = cluster;
+    if (!cluster || (cluster.reports.length < 2 && cluster.marked.length === 0)) return;
+    const { cell, anchorSkateEndTime, reports, marked } = cluster;
 
     // The reconcile band: reports whose contradiction status the anchor's creation can actually change.
     const bandLo = anchorSkateEndTime - CORROBORATION_WINDOW_MS;
@@ -339,12 +345,15 @@ export const settleContradictions = internalAction({
     // band are owned by their own settle — patching them here from a partial neighborhood is the bug we fixed.
     await ctx.runMutation(internal.contradictions.applyContradictionSettlement, {
       funnel: { detected, weatherExplained },
-      reports: reports.filter(inBand).map((r) => ({
-        id: r.id,
-        conflicting: conflicting.has(r.id),
-        contradiction: contradiction.has(r.id),
-        ...(flaggerFor.has(r.id) ? { flaggerId: flaggerFor.get(r.id) } : {}),
-      })),
+      reports: [
+        ...reports.filter(inBand).map((r) => ({
+          id: r.id,
+          conflicting: conflicting.has(r.id),
+          contradiction: contradiction.has(r.id),
+          ...(flaggerFor.has(r.id) ? { flaggerId: flaggerFor.get(r.id) } : {}),
+        })),
+        ...marked.map((id) => ({ id, conflicting: false, contradiction: false })),
+      ],
     });
   },
 });

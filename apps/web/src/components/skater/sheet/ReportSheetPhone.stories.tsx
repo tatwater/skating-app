@@ -446,11 +446,8 @@ const openLakeInTheList = (phone: boolean, size: [number, number], open: number)
   render: () => <Frame lakes={20} phone={phone} open={`r${open}`} />,
   play: async () => {
     await phoneScreen(...size);
-    for (const press of [
-      () => userEvent.click(attr('sheet-all-lakes')),
-      () => userEvent.keyboard('{Enter}'),
-    ]) {
-      await press();
+    for (const key of [false, true]) {
+      await (key ? userEvent.keyboard('{Enter}') : userEvent.click(attr('sheet-all-lakes')));
       const menu = await waitFor(() => slot('dropdown-menu-content'));
       await settled(menu);
       const row = within(menu).getByRole('menuitem', { current: true });
@@ -465,6 +462,13 @@ const openLakeInTheList = (phone: boolean, size: [number, number], open: number)
       const still = () => new Promise((done) => setTimeout(done, 200));
       await still();
       inView();
+      // Opened by a key, the next one goes on from there.
+      if (key) {
+        await expect(row).toHaveFocus();
+        await userEvent.keyboard('{ArrowUp}');
+        await expect(document.activeElement).toHaveTextContent(LAKES[open - 1] as string);
+        inView();
+      }
       menu.scrollTop = 0;
       await still();
       await expect(menu.scrollTop).toBe(0);

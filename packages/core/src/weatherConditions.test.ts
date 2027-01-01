@@ -106,7 +106,8 @@ describe('the sky of an hour', () => {
     expect(sky(2, 90)).toBe('partly_cloudy');
     expect(sky(45, 10)).toBe('overcast');
     expect(sky(48, 10)).toBe('overcast');
-    expect(sky(71, 90)).toBe('precip');
+    // Snow that came to nothing isn't said beside "None".
+    expect(sky(71, 90)).toBe('overcast');
     // A code that says nothing of it, or none: the cloud cover.
     expect(sky(9, 90)).toBe('overcast');
     expect(sky(undefined, 10)).toBe('clear');
@@ -122,7 +123,9 @@ describe('the sky of an hour', () => {
           const hour = { temperatureC: 1, windSpeedKph: 4, rainMm, weatherCode };
           const sheet = conditionsFromWindowHour({ ...hour, localHour: 9 }).sky;
           fc.pre(sheet !== undefined);
-          expect(conditionsFromHour({ ...hour, cloudCoverPct }).sky).toBe(sheet);
+          const report = conditionsFromHour({ ...hour, cloudCoverPct });
+          expect(report.sky).toBe(sheet);
+          expect(report.sky === 'precip').toBe(report.precip !== 'none');
         },
       ),
     );

@@ -151,6 +151,10 @@ describe('timelineModel', () => {
     expect(now?.fraction).toBeCloseTo(5 / 60 / ((m.toMs - m.fromMs) / HOUR));
     // Later in the day it's where it was: an hour before the sun.
     expect(timelineModel({ timeZone: TZ, nowMs: local(9), sun }).fromMs).toBe(local(6));
+    // With nothing else to go by it has the hours behind now, and few of those to come.
+    expect(timelineModel({ timeZone: TZ, nowMs: local(15), sun: null }).fromMs).toBeLessThan(
+      local(13),
+    );
   });
 
   it('places the ladder ticks, labeled in the zone, and stretches to the earliest of them', () => {

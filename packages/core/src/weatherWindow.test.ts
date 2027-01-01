@@ -153,7 +153,7 @@ describe('conditionsFromWindowHour', () => {
       'overcast',
     );
     expect(conditionsFromWindowHour({ localHour: 1, temperatureC: -4, weatherCode: 71 }).sky).toBe(
-      'precip',
+      'overcast',
     );
     expect(
       conditionsFromWindowHour({ localHour: 1, temperatureC: -4, weatherCode: 20 }).sky,

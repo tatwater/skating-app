@@ -203,6 +203,27 @@ describe('contradictions.settleContradictions', () => {
     expect(await marked()).toEqual([true, true]);
   });
 
+  test('a mark from before they said they only looked comes off both, and off the author’s count', async () => {
+    const t = harness();
+    const bodyId = await seedBody(t);
+    const looked = await seedProfile(t, 'a', { contradictionCount: 2 });
+    const skated = await seedProfile(t, 'b');
+    const newSkate = Date.now() - DAY_MS;
+    const look = await seedReport(t, bodyId, looked, newSkate - DAY_MS, 'great', ['black_ice']);
+    const skate = await seedReport(t, bodyId, skated, newSkate, 'poor', ['snow_ice']);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(look, { observedFrom: 'shore', conflicting: true, contradiction: true });
+      await ctx.db.patch(skate, { conflicting: true });
+    });
+    await t.action(internal.contradictions.settleContradictions, { reportId: skate });
+    const [was, other, author] = await t.run((ctx) =>
+      Promise.all([ctx.db.get(look), ctx.db.get(skate), ctx.db.get(looked)]),
+    );
+    expect(was).toMatchObject({ conflicting: false, contradiction: false });
+    expect(other?.conflicting).toBe(false);
+    expect(author?.contradictionCount).toBe(1);
+  });
+
   test('escalates the un-corroborated minority, NOT the corroborated report (order-independent)', async () => {
     const t = harness();
     const bodyId = await seedBody(t);

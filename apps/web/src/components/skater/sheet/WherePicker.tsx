@@ -305,7 +305,7 @@ const ByBay = ({
   within?: string | undefined;
 }) =>
   near === undefined || of.length < 2 || within === near.id ? null : (
-    <ListOrder order={{ near, from: { is: 'bay', name: near.name } }} />
+    <ListOrder order={{ near, from: { is: 'bay', name: near.name } }} now={near} />
   );
 
 const ChipWrap = ({ children }: { children: ReactNode }) => (

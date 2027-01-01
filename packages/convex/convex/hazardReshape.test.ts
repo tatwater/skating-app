@@ -556,6 +556,23 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
     expect((await reportOf(w.t, reportId)).movedThenTakenBack).toEqual([key]);
   });
 
+  test('isn’t said of a crossing that only went where its ridge did', async () => {
+    const w = await world();
+    const reportId = await post(w.author, w.lake, { accident: undefined, hazards: [ridgeArgs()] });
+    const [ridge] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId];
+    const crossing = await w.draw(w.author, crossingArgs(ridge));
+    await w.t.run(async (ctx) => {
+      await ctx.db.patch(crossing, { originReportId: reportId });
+      await ctx.db.patch(reportId, { hazardIdsCreated: [ridge, crossing] });
+    });
+    await w.reshape(ridge, line(40));
+    expect((await w.t.run((ctx) => ctx.db.get(crossing)))?.movedAt).toBeDefined();
+    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: ridge });
+    const after = await reportOf(w.t, reportId);
+    expect(after.hazardIdsCreated).toEqual([]);
+    expect(after.movedThenTakenBack).toEqual([drawnHazardKey('pressure_ridge')]);
+  });
+
   test('is said of one that isn’t on the report’s own list of them, too', async () => {
     const w = await reported();
     await w.reshape(w.id, spot(300));

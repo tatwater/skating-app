@@ -52,7 +52,8 @@ interface OpenMeteoResponse {
  * cell, at the lake's elevation, the hour `atMs` falls in. It used to ask for the lake's own point at the
  * model's ground there, and the report came out a degree or a mile an hour off what its author had read
  * while they wrote it. It is still a call of its own rather than a read of the archive, whose row for
- * today may have been fetched before the hour happened; the sheet asks for its hours `settled` for the same reason. It **is** metered, because D158's trigger has to
+ * today may have been fetched before the hour happened; the sheet asks for its hours as they
+ * turned out (`settledDayMs`) for the same reason. It **is** metered, because D158's trigger has to
  * count every call we make and not only the interesting ones.
  */
 async function fetchConditionsAt(ctx: ActionCtx, cell: WeatherCell, atMs: number, nowMs: number) {

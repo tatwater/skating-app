@@ -708,9 +708,9 @@ export function dayEndMs(dayMs: number, utcOffsetSeconds: number | undefined, ln
   return dayMs + DAY_MS - (utcOffsetSeconds ?? approximateUtcOffsetSeconds(lng)) * 1000;
 }
 
-/** Whether a stored day's hours that are over by `nowMs` were over when the row was fetched. */
-function hoursWereOver(row: { dayMs: number; fetchedAt: number }, nowMs: number, lng: number) {
-  const overBy = Math.floor(nowMs / HOUR_MS) * HOUR_MS;
+/** Whether a stored day's hours that are over by `byMs` were over when the row was fetched. */
+function hoursWereOver(row: { dayMs: number; fetchedAt: number }, byMs: number, lng: number) {
+  const overBy = Math.floor(byMs / HOUR_MS) * HOUR_MS;
   return row.fetchedAt >= Math.min(overBy, dayEndMs(row.dayMs, undefined, lng));
 }
 
@@ -2016,17 +2016,18 @@ export const upsertWeatherHours = internalMutation({
  * hourly row. The chart would have been empty exactly where the app is most used, with no error
  * anywhere. The panel's top-up now asks this too.
  *
- * With `settledAt`, a day also counts only if its hours that are over by then were over when they were
- * fetched: a row written in the morning holds the afternoon as it was forecast, until something writes it again.
+ * With `settled`, a day up to its `dayMs` counts only if its hours that are over by then were over when they
+ * were fetched: a row written in the morning holds the afternoon as it was forecast, until something writes it
+ * again.
  */
 export const listCellHourDayKeys = internalQuery({
   args: {
     cellKey: v.string(),
     fromMs: v.number(),
     toMs: v.number(),
-    settledAt: v.optional(v.object({ nowMs: v.number(), lng: v.number() })),
+    settled: v.optional(v.object({ byMs: v.number(), dayMs: v.number(), lng: v.number() })),
   },
-  handler: async (ctx, { cellKey, fromMs, toMs, settledAt }) => {
+  handler: async (ctx, { cellKey, fromMs, toMs, settled }) => {
     const rows = await ctx.db
       .query('weatherHours')
       .withIndex('by_cell_day', (q) =>
@@ -2038,7 +2039,12 @@ export const listCellHourDayKeys = internalQuery({
     // missing whatever field was added since. Both are the same failure at different depths.
     return rows
       .filter((r) => r.hours.length > 0 && (r.version ?? 1) >= HOURLY_ROW_VERSION)
-      .filter((r) => settledAt === undefined || hoursWereOver(r, settledAt.nowMs, settledAt.lng))
+      .filter(
+        (r) =>
+          settled === undefined ||
+          r.dayMs > settled.dayMs ||
+          hoursWereOver(r, settled.byMs, settled.lng),
+      )
       .map((r) => r.dayMs);
   },
 });
@@ -3601,15 +3607,16 @@ export const getWeatherDaysForBody = action({
      */
     subAreaId: v.optional(v.id('waterBodySubAreas')),
     /**
-     * Hours that have passed as they turned out, not as they were forecast: what the report sheet asks for,
-     * since the report it posts looks its hour up afresh and would say something else. At most one fetch an
-     * hour a cell, held to the same limits; refused, it shows what's held.
+     * The lake's day a skate was on, for its hours and the ones before as they turned out, not as they were
+     * forecast: what the report sheet asks for, since the report it posts looks its hour up afresh and would
+     * say something else. No later day is asked about for it. At most one fetch an hour a cell, held to the
+     * same limits; refused, it shows what's held.
      */
-    settled: v.optional(v.boolean()),
+    settledDayMs: v.optional(v.number()),
   },
   handler: async (
     ctx,
-    { waterBodyId, days, subAreaId, settled },
+    { waterBodyId, days, subAreaId, settledDayMs },
   ): Promise<WeatherDaysResult | null> => {
     if (!(await ctx.auth.getUserIdentity())) return null;
     // One round-trip, not two: the cell and the coverage caveat both come off the same body document,
@@ -3648,9 +3655,14 @@ export const getWeatherDaysForBody = action({
       cellKey: cell.key,
       fromMs: readFromMs,
       toMs: utcToday,
-      ...(settled === true ? { settledAt: { nowMs: Date.now(), lng: cell.lng } } : {}),
+      ...(settledDayMs !== undefined
+        ? { settled: { byMs: Date.now(), dayMs: settledDayMs, lng: cell.lng } }
+        : {}),
     });
-    const hoursShort = heldHourDays.filter((d) => d >= fromMs && d <= toMs).length < span;
+    // The newest day held can be yesterday, with today's skate on none of them.
+    const dayToCome = settledDayMs !== undefined && settledDayMs > toMs && settledDayMs <= utcToday;
+    const hoursShort =
+      dayToCome || heldHourDays.filter((d) => d >= fromMs && d <= toMs).length < span;
 
     // A cell with nothing at all is a first touch: pull the ceiling. A cell that has *some* of the
     // window is topped up with a short append, which is the cheap common case.
@@ -3659,6 +3671,7 @@ export const getWeatherDaysForBody = action({
     // refusal is the answer (a toast); refused with some days held, the panel shows those — the
     // archive's own append fills the rest overnight.
     const gate = personWeatherGate(ctx);
+    let fetched = true;
     if (realDays.length === 0) {
       // The daily half takes the 92-day ceiling (D153: lazy backfill is not lossy); the hourly half
       // is bounded to the window this panel can actually draw. See `ingestCellDays`.
@@ -3668,9 +3681,12 @@ export const getWeatherDaysForBody = action({
       await ingestCellDays(ctx, 'browse', cell, Math.min(span + 1, MAX_PAST_DAYS), {
         hourlyDays: span,
       });
+    } else {
+      fetched = false;
     }
 
-    if (realDays.length < span) {
+    // Any fetch can have brought a newer day than there was.
+    if (fetched) {
       held = await ctx.runQuery(internal.weatherArchive.readCellDayRange, {
         cellKey: cell.key,
         fromMs: readFromMs,

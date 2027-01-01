@@ -81,6 +81,7 @@ import {
   audienceFor,
   type OutThere,
   offIceAudienceReason,
+  THIN_ICE_REACH_LABELS,
   type ThinIce,
   type ThinIceContext,
   type ThinIceReach,
@@ -1252,7 +1253,7 @@ export const sheetQualityReason = (state: ReportSheetState): string | null =>
   );
 
 /**
- * What *How did you see it?* took off the two questions above it, said where it was answered; `null` for
+ * What *How did you see it?* took off the questions it has a say in, said where it was answered; `null` for
  * nothing.
  */
 export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
@@ -1261,13 +1262,21 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
     selectedValues(state, 'suitability')[0],
     selectedValues(state, 'observedFrom')[0],
   )?.moved;
+  const reach = state.scalars.thinIceContext?.reach;
   const gone = [
     ...(quality !== undefined && sheetQuality(state) === undefined
       ? [`How was it? no longer says ${SKATE_QUALITY_LABELS[quality]}`]
       : []),
     ...(audience != null ? [`Who is it for? no longer says ${audience}`] : []),
+    ...(reach !== undefined &&
+    sheetThinIce(state) !== null &&
+    !sheetReachChoices(state).includes(reach)
+      ? [`How far did you go? no longer says ${THIN_ICE_REACH_LABELS[reach]}`]
+      : []),
   ];
-  return gone.length > 0 ? `${gone.join(', and ')}, since you weren’t out on the ice.` : null;
+  const last = gone.pop();
+  if (last === undefined) return null;
+  return `${gone.length > 0 ? `${gone.join(', ')}, and ` : ''}${last}, since you weren’t out on the ice.`;
 }
 
 /**
@@ -1460,9 +1469,7 @@ export function sheetGaps(state: ReportSheetState): MinimumSetTerm[] {
 
 /** Is any extracted chip selected? Then the button reads *Confirm & Post* (D188). */
 export function hasExtracted(state: ReportSheetState): boolean {
-  return (Object.keys(FIELD_SECTION) as SheetFieldKey[]).some((key) =>
-    state.fields[key].chips.some((c) => c.tier === 'extracted'),
-  );
+  return confirmList(state).length > 0;
 }
 
 export interface ConfirmItem {

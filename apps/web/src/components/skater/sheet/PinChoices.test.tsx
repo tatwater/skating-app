@@ -90,6 +90,16 @@ it('says nothing of an order that isn’t theirs', () => {
   expect(said()).toBeNull();
 });
 
+it('says it was the spot they had before once that’s taken back', () => {
+  const near = { lat: 43.2, lng: -72 };
+  const { rerender } = render(choices({ n: 20, near, from: { is: 'spot' } }));
+  expect(screen.getByText('Starts with the ones nearest the spot you marked')).toBeInTheDocument();
+  rerender(choices({ n: 20, resettle: 'none' }));
+  expect(
+    screen.getByText('Starts with the ones nearest the spot you had before'),
+  ).toBeInTheDocument();
+});
+
 it('a bay that comes in after them doesn’t say they start with its own', () => {
   const near = { lat: 43.2, lng: -72 };
   const { rerender, unmount } = render(choices({ n: 20 }));

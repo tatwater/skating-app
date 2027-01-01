@@ -432,6 +432,8 @@ function opensInView(row: HTMLElement | null) {
     placed.disconnect();
     const [box, at] = [list.getBoundingClientRect(), row.getBoundingClientRect()];
     list.scrollTop += at.top + at.height / 2 - (box.top + box.height / 2);
+    // Opened by a key, the menu is on its first row: the next key goes on from the open lake.
+    if (list.querySelector('[role="menuitem"]:focus')) row.focus({ preventScroll: true });
   });
   placed.observe(list);
   return () => placed.disconnect();

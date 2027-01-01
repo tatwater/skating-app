@@ -66,7 +66,7 @@ export function PinChoices({
   const [settled, setSettled] = useState(() => ({
     for: settledFor,
     ...settlePins(pins, by?.near, []),
-    order: pins.length > 1 ? by : undefined,
+    order: says && pins.length > 1 ? by : undefined,
   }));
   if (settled.for !== settledFor)
     setSettled({
@@ -75,7 +75,7 @@ export function PinChoices({
       // What was there stays first, so it's in order of what it was.
       order: pins.some((p) => onScreen.current.includes(p.id))
         ? settled.order
-        : pins.length > 1
+        : says && pins.length > 1
           ? by
           : undefined,
     });
@@ -133,7 +133,7 @@ export function PinChoices({
         />
       ) : null}
       {/* What a search finds is in order of the words. */}
-      {says && !searching ? <ListOrder order={settled.order} now={by?.near} /> : null}
+      {searching ? null : <ListOrder order={settled.order} now={by?.near} />}
       <div className="flex flex-wrap gap-1.5">
         {/* A second press on *More* isn't one on the chip that's there now. */}
         <div ref={chips} className="contents" {...aimedElsewhere}>

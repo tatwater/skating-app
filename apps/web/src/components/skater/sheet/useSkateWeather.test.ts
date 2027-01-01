@@ -1,3 +1,4 @@
+import { localDayMsInZone } from '@skating/core';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,8 +28,11 @@ describe('useSkateWeather', () => {
     const { result } = renderHook(() => useSkateWeather('b1', END, TZ));
     await waitFor(() => expect(result.current).toEqual([]));
     expect(getDays).toHaveBeenCalledTimes(1);
-    // Hours that have passed, as they turned out: what the posted report will say.
-    expect(getDays.mock.calls[0]?.[0]).toMatchObject({ waterBodyId: 'b1', settled: true });
+    // The hours of the skate's own day, as they turned out: what the posted report will say.
+    expect(getDays.mock.calls[0]?.[0]).toMatchObject({
+      waterBodyId: 'b1',
+      settledDayMs: localDayMsInZone(END, TZ),
+    });
 
     act(() => {
       window.dispatchEvent(new Event('online'));

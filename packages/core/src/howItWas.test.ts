@@ -8,6 +8,7 @@ import { type ReportInput, validateReportInput } from './report';
 import {
   confirmList,
   emptySheet,
+  hasExtracted,
   type SheetAction,
   sectionFilled,
   sectionSummary,
@@ -128,6 +129,44 @@ it('from the ice, or from somebody who doesn’t say, is all four', () => {
 });
 
 describe('the sheet', () => {
+  it('says each answer that came off, in one sentence', () => {
+    const thin = play(
+      was('great'),
+      { type: 'setScalar', key: 'thinIceContext', value: { reach: 'skated_it' } },
+      suits('not_for_beginners'),
+    );
+    const from = (sheet: typeof thin) => sheetTakenOffByVantage(sheetReducer(sheet, saw('shore')));
+    // How far they went is asked only of thin ice.
+    expect(from(thin)).not.toContain('How far');
+    const reading: SheetAction = {
+      type: 'select',
+      field: 'thickness',
+      key: 't',
+      value: { method: 'estimated', valueCm: 2.54 },
+    };
+    expect(from(sheetReducer(thin, reading))).toBe(
+      'How was it? no longer says Great, Who is it for? no longer says Not for beginners, and How far did you go? no longer says Skated it, since you weren’t out on the ice.',
+    );
+    expect(
+      from(
+        play(reading, { type: 'setScalar', key: 'thinIceContext', value: { reach: 'stepped_on' } }),
+      ),
+    ).toBe('How far did you go? no longer says Stepped on it, since you weren’t out on the ice.');
+  });
+
+  it('asks for no confirming of a word that won’t be posted', () => {
+    const read = play(was('great'));
+    const chips = read.fields.quality.chips.map((c) => ({ ...c, tier: 'extracted' as const }));
+    const sheet = {
+      ...read,
+      fields: { ...read.fields, quality: { ...read.fields.quality, chips } },
+    };
+    expect(hasExtracted(sheet)).toBe(true);
+    const look = sheetReducer(sheet, saw('shore'));
+    expect(confirmList(look)).toEqual([]);
+    expect(hasExtracted(look)).toBe(false);
+  });
+
   it('takes off one picked before they said they looked from shore, says so, and gives it back', () => {
     const before = play(was('great'));
     expect(sheetQualityReason(before)).toBeNull();

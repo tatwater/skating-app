@@ -1017,11 +1017,11 @@ describe('weatherArchive: the report sheet’s hours are as they turned out', ()
     const fetchMock = serve();
     vi.stubGlobal('fetch', fetchMock);
     const viewer = await asViewer(t);
-    const read = (settled?: boolean) =>
+    const read = (settledDayMs?: number) =>
       viewer.action(api.weatherArchive.getWeatherDaysForBody, {
         waterBodyId,
         days: 2,
-        ...(settled ? { settled } : {}),
+        ...(settledDayMs !== undefined ? { settledDayMs } : {}),
       });
     await read();
     return { t, waterBodyId, viewer, read, fetchMock };
@@ -1034,7 +1034,7 @@ describe('weatherArchive: the report sheet’s hours are as they turned out', ()
     // The lake's own panel still reads what it holds.
     expect(onePm(await read())).toMatchObject({ temperatureC: -1, weatherCode: 3 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const sheet = onePm(await read(true));
+    const sheet = onePm(await read(TODAY));
     expect(sheet).toMatchObject({ temperatureC: 0, weatherCode: 0 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -1062,15 +1062,37 @@ describe('weatherArchive: the report sheet’s hours are as they turned out', ()
     });
   });
 
-  test('once an hour and no more, and never again once the day was over when it was fetched', async () => {
+  test('a skate on a day the lake isn’t held for yet has it on the first asking', async () => {
+    const { t, read, fetchMock } = await opened();
+    // Yesterday is the newest there is, all of it over when it was fetched.
+    await t.run(async (ctx) => {
+      for (const table of ['weatherDays', 'weatherHours'] as const)
+        for (const row of await ctx.db.query(table).collect())
+          if (row.dayMs === TODAY) await ctx.db.delete(row._id);
+          else await ctx.db.patch(row._id, { fetchedAt: NINE });
+    });
+    vi.setSystemTime(NINE + 5 * HOUR);
+    expect(onePm(await read(TODAY))).toMatchObject({ temperatureC: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('a skate on a day that was over when it was fetched is never asked about again', async () => {
     const { read, fetchMock } = await opened();
-    await read(true);
+    // Yesterday's hours were all over at nine this morning. Today's since then are no matter to it.
+    vi.setSystemTime(NINE + 8 * HOUR);
+    await read(TODAY - 24 * HOUR);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('once an hour and no more', async () => {
+    const { read, fetchMock } = await opened();
+    await read(TODAY);
     vi.setSystemTime(NINE + 50 * 60_000);
-    await read(true);
+    await read(TODAY);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.setSystemTime(NINE + 70 * 60_000);
-    await read(true);
-    await read(true);
+    await read(TODAY);
+    await read(TODAY);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -1078,7 +1100,7 @@ describe('weatherArchive: the report sheet’s hours are as they turned out', ()
     const { read, fetchMock } = await opened();
     fetchMock.mockImplementation(async () => new Response('', { status: 500 }));
     vi.setSystemTime(NINE + 5 * HOUR);
-    expect(onePm(await read(true))).toMatchObject({ temperatureC: -1 });
+    expect(onePm(await read(TODAY))).toMatchObject({ temperatureC: -1 });
   });
 });
 

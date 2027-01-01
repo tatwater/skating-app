@@ -259,11 +259,7 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     highs.push(endMs + EDGE_MS);
   }
   if (startMs !== undefined) lows.push(startMs - EDGE_MS);
-  if (nowOnDay) {
-    // Before the sun is up, *now* is where the day so far begins.
-    lows.push(nowMs);
-    highs.push(nowMs + EDGE_MS / 2);
-  }
+  if (nowOnDay) highs.push(nowMs + EDGE_MS / 2);
   for (const o of others) {
     lows.push((o.startMs ?? o.endMs) - EDGE_MS / 2);
     highs.push(o.endMs + EDGE_MS / 2);
@@ -278,6 +274,8 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     if (!nowOnDay) highs.push(l.ms + EDGE_MS / 2);
   }
   if (lows.length === 0) lows.push(anchor - MIN_SPAN_MS / 2);
+  // Before the sun is up, *now* is where the day so far begins.
+  else if (nowOnDay) lows.push(nowMs);
   if (highs.length === 0) highs.push(anchor + MIN_SPAN_MS / 2);
 
   let fromMs = floorToLocalHour(Math.min(...lows), timeZone);

@@ -39,8 +39,8 @@ export function cloudCoverToSky(cloudCoverPct: number, precipitatingMm: number):
 }
 
 /**
- * The sky of an hour from its WMO code: 0 clear · 1–2 partly cloudy · 3 overcast, and fog (45, 48) with it ·
- * anything else from 40 precipitating; the rest unknown. Before the cloud cover wherever there is one: it's what
+ * The sky of an hour from its WMO code: 0 clear · 1–2 partly cloudy · 3 overcast, and with it fog and anything
+ * falling that came to nothing (40 and on), since the report says *None* of what fell; the rest unknown. Before the cloud cover wherever there is one: it's what
  * the archive keeps, so a report's sky is the one its author read.
  */
 export function skyFromCode(
@@ -51,8 +51,7 @@ export function skyFromCode(
   if (code === undefined) return undefined;
   if (code === 0) return 'clear';
   if (code <= 2) return 'partly_cloudy';
-  if (code === 3 || code === 45 || code === 48) return 'overcast';
-  return code >= 40 ? 'precip' : undefined;
+  return code === 3 || code >= 40 ? 'overcast' : undefined;
 }
 
 /** Precipitation type from the rain/snow split (mixed ⇒ sleet). Rain in mm, snowfall in cm. */
