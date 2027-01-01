@@ -19,9 +19,9 @@ export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
           <p className="m-0 flex flex-wrap items-baseline gap-x-(--space-2_5) text-assist text-fg2">
             <span className="font-(family-name:--family-mono) text-fg">{signed(reading.mean)}</span>
             <span>
-              on average, from −1 to 1
+              on average (the scale is −1 to 1).
               {reading.snowPct !== null &&
-                `. ${Math.round(reading.snowPct * 100)}% of the lake reads as snow (0.4 and up)`}
+                ` ${Math.round(reading.snowPct * 100)}% of the lake reads as snow, at 0.4 and up.`}
             </span>
           </p>
           <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
