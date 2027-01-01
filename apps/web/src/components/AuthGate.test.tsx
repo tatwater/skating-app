@@ -89,6 +89,7 @@ import {
   page,
   refuse,
   resetAfreshForTests,
+  SETTLES_MS,
   signedInHere,
   startAfresh,
   startSigningOut,
@@ -1402,7 +1403,7 @@ describe('whoever was signed in leaves, and the page starts afresh', () => {
   const reload = vi.spyOn(page, 'reload').mockImplementation(() => {});
   /** Where the address had been put by the time it loaded again. */
   const loaded = async () => {
-    await act(async () => void (await new Promise((done) => setTimeout(done, 5))));
+    await act(async () => void (await new Promise((done) => setTimeout(done, SETTLES_MS + 20))));
     return reload.mock.calls.length;
   };
   const is = (userId: string | null) => {

@@ -126,14 +126,30 @@ export function takeSignedOut(): boolean {
   }
 }
 
+/**
+ * Before the load: the address is put right, and what was open goes, which on a phone steps back off an
+ * entry of its own (`lib/backStack`). A load in the middle of that comes up at the old address, and
+ * Chromium drops one that a step back comes after.
+ */
+export const SETTLES_MS = 300;
+
 /** The browser's own, where a test can see it. */
 export const page = { reload: () => window.location.reload() };
 
-/** Loads the page again, past every "leave this page?": nothing of theirs can be sent any more. */
-export function loadAgain(): void {
-  window.addEventListener('beforeunload', (event) => event.stopImmediatePropagation(), {
-    capture: true,
+let unasked = false;
+/**
+ * Ahead of every "leave this page?", Convex's too. Chromium calls a window's listeners in the order they
+ * were added, capturing or not, so this one is added as the module loads, before there's any client.
+ */
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (event) => {
+    if (unasked) event.stopImmediatePropagation();
   });
+}
+
+/** Loads the page again, without that question: nothing of theirs can be sent any more. */
+export function loadAgain(): void {
+  unasked = true;
   page.reload();
 }
 
@@ -152,12 +168,12 @@ export function startAfresh({ signedOut = false } = {}): void {
     if (!navigator.onLine) window.addEventListener('online', load, { once: true });
     else if (pressed || counted(signedOut)) loadAgain();
   };
-  // After the address has changed, and every tab has been told.
-  setTimeout(load);
+  setTimeout(load, SETTLES_MS);
 }
 
 /** Test support: a page just loaded. */
 export function resetAfreshForTests(): void {
   here = null;
   leaving = null;
+  unasked = false;
 }

@@ -3206,8 +3206,8 @@ sign-in page in place of an answer is a `SyntaxError`. So the app doesn't list t
 token, or an answer of Clerk's in the 400s that isn't about the moment (408, 425, 429, a captcha).
 
 **Whoever comes next.** One person sends something offline for five minutes, the signal returns, they sign out and somebody else
-signs in. Holding on to the sign-in for longer (above) made an old fault worse: on main what had waited was mostly refused as
-nobody's by then, and here up to 22 times in 30 it ran as the next person. Now 0 of 30 as them and 0 as nobody, in each of twelve ways
+signs in. Holding on to the sign-in for longer (above) made an old fault worse: on main none of 30 ran as the next person, as
+they'd gone out as nobody by then, and with the sign-in held up to 22 of 30 did. Now 0 of 30 as them and 0 as nobody, in each of twelve ways
 it can go (three ways of leaving, four timings), with Convex's real client and the page never loading again, which is the
 worst of it. `waitingWrites.test.tsx` holds that.
 
@@ -3220,6 +3220,11 @@ before the page loads.
 Convex's client has no public way to close the connection without breaking what's still drawn, so `lib/startAfresh` closes the
 one beneath it (`sync`), which its types leave out. If a later version moved it, the other half would still hold: Convex never
 hears of the next person. The tests would say so.
+
+**Two things only a real browser showed**, in Chromium and WebKit. The app's own load has to get past Convex's "leave this page?", and
+Chromium calls a window's listeners in the order they were added, capturing or not: so the one that quiets it is added before there's
+a client. And a panel open on a phone steps back off its history entry as it goes (§8.10): a load at once came up at the
+old address in WebKit, 8 times in 8, so it waits 300 ms.
 
 **Clerk out of reach, with everything else there.** A page just opened says the sign-in didn't work and offers *Try again*, as
 before: at once if Clerk refuses, and only after some eleven minutes of Clerk's own tries if it's out of reach. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,

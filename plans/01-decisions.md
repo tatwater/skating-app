@@ -17697,8 +17697,8 @@ open report covered the one notice that said why.
   their own *Sign out*, a session ended elsewhere, a person Clerk refuses, or somebody else signing in from another tab; every
   time, and not only with something waiting. First Convex is told nothing more about who's there, then its connection is closed
   for good, then the page is loaded again, which clears everything else of theirs. They land where they did before. Should the
-  load not come, the page shows nothing but why, and a button. Waiting for the next write to matter, or clearing things one by
-  one, was tried and left gaps.
+  load not come, the page shows nothing but why, and a button. Replacing only the connection was
+  built first, and left everything else on the page theirs.
   - **Clerk saying nothing for a moment isn't a leaving.** The page holds still until it answers. Signing in loads nothing.
   - **A page can't load over and over**: three times in ten minutes by itself, and then only when it's pressed.
   - ***Sign out* asks first** when something they sent hasn't gone: "Something you sent hasn't gone through yet. If you sign out

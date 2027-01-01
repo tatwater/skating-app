@@ -11,6 +11,7 @@ import {
   page,
   refuse,
   resetAfreshForTests,
+  SETTLES_MS,
   signedInHere,
   startAfresh,
   startSigningOut,
@@ -25,11 +26,8 @@ const close = vi.fn(async () => void order.push('closed'));
 const reload = vi.fn(() => void order.push('loaded'));
 page.reload = reload;
 
-const listen = window.addEventListener.bind(window);
-const mine: (() => void)[] = [];
 /** The page having loaded again: nothing of the last one's but what the tab keeps. */
 function nextPage() {
-  for (const stop of mine.splice(0)) stop();
   resetAfreshForTests();
   order.length = 0;
   close.mockClear();
@@ -42,12 +40,6 @@ function online(on: boolean) {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(window, 'addEventListener').mockImplementation(
-    (type: string, heard: EventListenerOrEventListenerObject, options?: unknown) => {
-      listen(type, heard, options as AddEventListenerOptions);
-      mine.push(() => window.removeEventListener(type, heard, options as AddEventListenerOptions));
-    },
-  );
   window.sessionStorage.clear();
   nextPage();
   holdClient({ sync: { close } } as unknown as ConvexReactClient);
@@ -93,7 +85,7 @@ describe('startAfresh', () => {
     vi.advanceTimersByTime(60_000);
     expect(reload).not.toHaveBeenCalled();
     startAfresh();
-    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(SETTLES_MS);
     expect(order.at(-1)).toBe('loaded');
   });
 
@@ -103,6 +95,14 @@ describe('startAfresh', () => {
     vi.advanceTimersByTime(60_000);
     expect(reload).not.toHaveBeenCalled();
     expect(staysTheirs({ isLoaded: true, userId: 'kate' })).toBe(false);
+  });
+
+  it('hangs up at once, and loads only when the history has settled', () => {
+    startAfresh();
+    vi.advanceTimersByTime(SETTLES_MS - 1);
+    expect(order).toEqual(['closed']);
+    vi.advanceTimersByTime(1);
+    expect(order).toEqual(['closed', 'loaded']);
   });
 
   it('loads once, however many say so', () => {
@@ -131,6 +131,7 @@ describe('startAfresh', () => {
     loadAgain();
     expect(leave()).toBe(true);
     expect(asks).toHaveBeenCalledOnce();
+    window.removeEventListener('beforeunload', asks);
   });
 
   it('never loads for ever: so many times in so long, and again after that', () => {
@@ -156,13 +157,13 @@ describe('startAfresh', () => {
       nextPage();
       startSigningOut('kate');
       startAfresh();
-      vi.advanceTimersByTime(0);
+      vi.advanceTimersByTime(SETTLES_MS);
       return reload.mock.calls.length;
     };
     for (let n = 0; n < MOST_LOADS + 2; n++) expect(signOut()).toBe(1);
     nextPage();
     startAfresh();
-    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(SETTLES_MS);
     expect(reload).toHaveBeenCalledOnce();
   });
 
@@ -178,20 +179,20 @@ describe('startAfresh', () => {
   it('leaves word for the next page that nobody here did it, for it to say once', () => {
     expect(takeSignedOut()).toBe(false);
     startAfresh({ signedOut: true });
-    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(SETTLES_MS);
     nextPage();
     expect(takeSignedOut()).toBe(true);
     expect(takeSignedOut()).toBe(false);
     // And the loads are still counted.
     for (let n = 1; n < MOST_LOADS; n++) {
       startAfresh();
-      vi.advanceTimersByTime(0);
+      vi.advanceTimersByTime(SETTLES_MS);
       expect(reload).toHaveBeenCalledOnce();
       nextPage();
     }
     expect(takeSignedOut()).toBe(false);
     startAfresh({ signedOut: true });
-    vi.advanceTimersByTime(0);
+    vi.advanceTimersByTime(SETTLES_MS);
     expect(reload).not.toHaveBeenCalled();
   });
 
