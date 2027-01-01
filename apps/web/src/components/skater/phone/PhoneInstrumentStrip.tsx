@@ -3,9 +3,10 @@ import {
   type SheetReport,
   sheetReducer,
   sheetSkateStart,
+  silhouetteAround,
   updateReport,
 } from '@skating/core';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import { updateSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,7 @@ import { Button } from '../../kit/button';
 import { dayLabel } from '../panels/panelTime';
 import { AddTrack } from '../sheet/AddTrack';
 import { LakePlaceLine } from '../sheet/LakePlaceLine';
+import { useBayBehind } from '../sheet/useBayBehind';
 import type { SheetBody } from '../sheet/useSheetBody';
 import { useSkateWeather, useSkateWindowHours } from '../sheet/useSkateWeather';
 import { PhoneWeather } from '../sheet/WeatherBand';
@@ -53,6 +55,16 @@ export function PhoneInstrumentStrip({
       ),
     [report.id],
   );
+  // On the bay they found the lake by, as the desktop's map opens (`useBayBehind`). The outline is all this one
+  // draws, so the only thing of theirs that could be off it is a track.
+  const bay = useBayBehind(body);
+  const onBay = useMemo(
+    () =>
+      body?.silhouette && body.polygon && bay !== undefined && report.activityId === undefined
+        ? { ...body.silhouette, ...silhouetteAround(body.polygon, bay) }
+        : undefined,
+    [body?.silhouette, body?.polygon, bay, report.activityId],
+  );
   return (
     <section
       data-slot="phone-instrument"
@@ -65,7 +77,10 @@ export function PhoneInstrumentStrip({
     >
       <div className="flex items-stretch gap-(--space-3)">
         <div className="flex size-23 shrink-0 items-center justify-center border border-solid border-line bg-panel">
-          {body?.silhouette ? (
+          {onBay !== undefined ? (
+            // As big as the frame, which is what cuts the lake off.
+            <BodySilhouette data={onBay} size={90} />
+          ) : body?.silhouette ? (
             <BodySilhouette data={body.silhouette} size={82} />
           ) : (
             <span aria-hidden="true" className="text-assist text-fg3">

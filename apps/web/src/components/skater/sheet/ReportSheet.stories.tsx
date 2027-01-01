@@ -11,6 +11,7 @@ import {
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProvider, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
+import type { Polygon } from 'geojson';
 import { type ReactNode, type Ref, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
@@ -1244,6 +1245,58 @@ export const LakeFromAFileOnAPhone = stripStory({
   trackBodyId: 'mascoma',
   fileTrack: {},
 });
+
+/** The lake's little outline where they came to the lake by one of its bays: on that bay. Under it, by the lake. */
+const MASCOMA_BODY = (() => {
+  const polygon = { type: 'Polygon', coordinates: MASCOMA_RINGS } as unknown as Polygon;
+  const { rings, bbox } = silhouetteRings(polygon);
+  const tall = bbox.maxLat - bbox.minLat;
+  const wide = bbox.maxLng - bbox.minLng;
+  const north = {
+    ...bbox,
+    minLat: bbox.maxLat - tall * 0.3,
+    maxLng: bbox.minLng + wide * 0.45,
+  };
+  return {
+    ...LAKE_BODY,
+    name: 'Mascoma Lake',
+    place: undefined,
+    polygon,
+    silhouette: { rings, bbox, origin: { lat: bbox.minLat, lng: bbox.minLng } },
+    bays: [{ id: 'north', name: 'North Bay', bbox: north }],
+  } as unknown as SheetBody;
+})();
+export const OnItsBayOnAPhone: Story = {
+  render: () => (
+    <SkaterPair height="18rem" columns="one">
+      {() => (
+        <div data-phone="" className="w-[24.375rem] max-w-full">
+          <ConvexProvider client={FLAGS_CLIENT}>
+            {[{ ...MASCOMA_BODY, bayId: 'north' }, MASCOMA_BODY].map((body) => (
+              <PhoneInstrumentStrip
+                key={body.bayId ?? 'lake'}
+                report={ON_MASCOMA}
+                body={body}
+                inert={false}
+                now={NOW}
+              />
+            ))}
+          </ConvexProvider>
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const [onBay, onLake] = [
+      ...canvasElement.querySelectorAll<SVGPathElement>('svg[aria-label="Where on the lake"] path'),
+    ]
+      .filter((path) => path.getAttribute('stroke') !== null)
+      .map((path) => path.getBBox());
+    // The lake fills its picture; on the bay, its shore goes on past the edges, which cut it off.
+    await expect(must(onLake).height).toBeLessThanOrEqual(82);
+    await expect(Math.max(must(onBay).height, must(onBay).width)).toBeGreaterThan(82);
+  },
+};
 
 // ── GPX files (5.2) ──────────────────────────────────────────────────────────────────────────────
 

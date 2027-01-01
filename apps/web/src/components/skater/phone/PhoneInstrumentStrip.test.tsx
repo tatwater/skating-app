@@ -108,6 +108,7 @@ describe('PhoneInstrumentStrip', () => {
     name: 'Mascoma Lake',
     timeZone: NH,
     silhouette: { bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 }, rings: [] },
+    bays: [],
     sunAt: () => null,
   } as unknown as SheetBody;
 
@@ -150,6 +151,61 @@ describe('PhoneInstrumentStrip', () => {
     const place = { where: 'Enfield and Lebanon', states: 'NH' };
     rerender(<PhoneInstrumentStrip report={report()} body={{ ...body, place }} inert={false} />);
     expect(screen.getByText('Enfield and Lebanon, NH')).toBeInTheDocument();
+  });
+
+  describe('the bay they found the lake by', () => {
+    const square = (w: number, s: number, side: number) => ({
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [w, s],
+          [w, s + side],
+          [w + side, s + side],
+          [w + side, s],
+          [w, s],
+        ],
+      ],
+    });
+    const lake = {
+      ...body,
+      polygon: square(0, 0, 1),
+      silhouette: {
+        bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+        rings: square(0, 0, 1).coordinates,
+      },
+      bays: [
+        {
+          id: 'north',
+          name: 'North Bay',
+          bbox: { minLat: 0.8, minLng: 0, maxLat: 1, maxLng: 0.2 },
+        },
+      ],
+    } as unknown as SheetBody;
+    const drawn = (of: SheetBody, r = report()) => {
+      const { container, unmount } = render(
+        <PhoneInstrumentStrip report={r} body={of} inert={false} />,
+      );
+      const d = container
+        .querySelector('svg[aria-label="Where on the lake"] path')
+        ?.getAttribute('d');
+      unmount();
+      return d;
+    };
+
+    it('is what the little map opens on, its shore drawn past the edges of the picture', () => {
+      const whole = drawn(lake);
+      const bay = drawn({ ...lake, bayId: 'north' });
+      const numbers = (d: string | null | undefined) => (d?.match(/-?[\d.]+/g) ?? []).map(Number);
+      expect(Math.max(...numbers(whole))).toBeLessThanOrEqual(82);
+      expect(Math.max(...numbers(bay))).toBeGreaterThan(82);
+    });
+
+    it('gives way to the whole lake for a track, which may leave it, and for one it doesn’t know', () => {
+      const whole = drawn(lake);
+      const track = { ...report(), activityId: 'a1' } as SheetReport;
+      expect(drawn({ ...lake, bayId: 'north' }, track)).toBe(whole);
+      expect(drawn({ ...lake, bayId: 'gone' })).toBe(whole);
+    });
   });
 
   it('falls back to "This lake"', () => {
