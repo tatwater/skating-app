@@ -1,19 +1,24 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as draw, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   refuse: (() => {}) as (e: Error) => void,
   land: () => {},
+  /** What the takedown answers. */
+  answer: { targetId: 'c1', actionId: 'a1', undoable: true, undoNeedsReason: false } as object,
+  reports: undefined as number | undefined,
+  undone: [] as unknown[],
   canModerate: true,
-  toasts: [] as { title: string; description?: string }[],
+  toasts: [] as { title: string; description?: string; action?: { onAction: () => void } }[],
 }));
 vi.mock('convex/react', () => ({
-  useQuery: () => undefined,
+  useQuery: (_ref: unknown, args: unknown) => (args === 'skip' ? undefined : mocks.reports),
   useMutation: () => () =>
     new Promise((resolve, reject) => {
       mocks.refuse = reject;
-      mocks.land = () => resolve(null);
+      mocks.land = () => resolve(mocks.answer);
     }),
 }));
 vi.mock('@/lib/useRole', () => ({ useRole: () => ({ canModerate: mocks.canModerate }) }));
@@ -24,9 +29,24 @@ vi.mock('@/components/kit/toast', async (original) => ({
 
 import { ConvexError } from 'convex/values';
 import { HazardModeratorControls } from './admin/HazardModeratorControls';
+import { UndoProvider } from './admin/shell/undo';
 import { ModeratorActions } from './ModeratorActions';
 
+/** Under the console's Undo, as `SkaterLayout` mounts it: above whatever a takedown takes away. */
+const undoServer = {
+  latestOwn: async () => null,
+  run: async (args: unknown) => void mocks.undone.push(args),
+};
+const render = (ui: ReactNode) => {
+  const at = (node: ReactNode) => <UndoProvider server={undoServer}>{node}</UndoProvider>;
+  const view = draw(at(ui));
+  return { ...view, rerender: (next: ReactNode) => view.rerender(at(next)) };
+};
+
 beforeEach(() => {
+  mocks.reports = undefined;
+  mocks.answer = { targetId: 'c1', actionId: 'a1', undoable: true, undoNeedsReason: false };
+  mocks.undone.length = 0;
   mocks.canModerate = true;
   mocks.toasts.length = 0;
 });
@@ -67,7 +87,6 @@ describe('ModeratorActions', () => {
     await user.click(screen.getByRole('button', { name: 'Hide' }));
     await act(async () => mocks.land());
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(mocks.toasts).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Moderate' }));
     expect(await screen.findByRole('textbox', { name: 'Reason' })).toHaveValue('');
   });
@@ -85,6 +104,41 @@ describe('ModeratorActions', () => {
     await waitFor(() =>
       expect(mocks.toasts).toEqual([expect.objectContaining({ description: 'Not allowed' })]),
     );
+  });
+});
+
+describe('what a takedown says', () => {
+  const press = async (ui: ReactNode, verb: 'Hide' | 'Remove', open = 'Moderate') => {
+    const view = render(ui);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: open }));
+    const words = (await screen.findByRole('dialog')).textContent;
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'Spam');
+    await user.click(screen.getByRole('button', { name: verb }));
+    return { view, words };
+  };
+
+  it('says it worked, with an Undo that still works once the thing and its control are gone', async () => {
+    const { view } = await press(<ModeratorActions targetType="comment" targetId="c1" />, 'Hide');
+    view.rerender(<p>The thread without it</p>);
+    await act(async () => mocks.land());
+    expect(mocks.toasts).toEqual([
+      expect.objectContaining({
+        title: 'Comment hidden',
+        description: 'Skaters no longer see it',
+        action: expect.objectContaining({ label: 'Undo' }),
+      }),
+    ]);
+    await act(async () => mocks.toasts[0]?.action?.onAction());
+    expect(mocks.undone).toEqual([{ actionId: 'a1' }]);
+  });
+
+  it('offers no Undo where the server says there is none', async () => {
+    mocks.answer = { targetId: 'r1', actionId: 'a1', undoable: false };
+    await press(<ModeratorActions targetType="report" targetId="r1" />, 'Remove');
+    await act(async () => mocks.land());
+    expect(mocks.toasts[0]).toMatchObject({ title: 'Report removed' });
+    expect(mocks.toasts[0]?.action).toBeUndefined();
   });
 });
 

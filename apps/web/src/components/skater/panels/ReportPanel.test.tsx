@@ -42,6 +42,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 }));
 
 import { UnitsProvider } from '@/lib/units';
+import { UndoProvider } from '../../admin/shell/undo';
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
@@ -132,9 +133,12 @@ function seed(over: Record<string, unknown> = {}) {
 const renderPanel = ({ units = 'us' }: { units?: Units } = {}) =>
   render(
     <UnitsProvider units={units}>
-      <PanelColumn>
-        <ReportPanel reportId="r1" />
-      </PanelColumn>
+      {/* As `SkaterLayout` mounts it, for a moderator's levers. */}
+      <UndoProvider server={{ latestOwn: async () => null, run: async () => {} }}>
+        <PanelColumn>
+          <ReportPanel reportId="r1" />
+        </PanelColumn>
+      </UndoProvider>
     </UnitsProvider>,
   );
 
