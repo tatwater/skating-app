@@ -34,9 +34,9 @@ import { patchFilters } from './latestModel';
  * kit. Controlled — it renders the row it's given and hands back the next one; the page owns the
  * store, so the Explore map, which dims by the same store, never sees a second copy.
  *
- * Every filter is a floor ("at least"): a report that leaves a detail out still shows, and the
- * column says so at its foot. "Weather" describes a lake's run of cold nights, never the ice (D3) —
- * it's a filter name, not a recommendation.
+ * Every filter is a floor ("at least"): a report that leaves a detail out still shows, under a heading
+ * of its own (D675); the column says the first half at its foot. "Weather" describes a lake's run of cold
+ * nights, never the ice (D3) — it's a filter name, not a recommendation.
  */
 
 /** What the column knows about weather discovery (`weatherDiscovery.status`), or nothing yet. */
@@ -54,8 +54,10 @@ export interface FilterColumnProps {
   search?: ReactNode;
   /** 4.4: the weather filter's matches on the region map. */
   onShowOnMap: () => void;
-  /** "Change home" — Settings › Home and drive time. */
+  /** "Change home", or "Set home" with none — Settings › Home and drive time. */
   homeLink: ReactNode;
+  /** There's no home, nor a place they're traveling from, to measure a drive time from (D677). */
+  homeUnset?: boolean;
 }
 
 const ANY = 'any';
@@ -96,6 +98,7 @@ export function FilterColumn({
   search,
   onShowOnMap,
   homeLink,
+  homeUnset = false,
 }: FilterColumnProps) {
   const count = activeFilterCount(filters);
   const noWeather = weather !== undefined && !weather.available;
@@ -155,7 +158,7 @@ export function FilterColumn({
               </SelectContent>
             </Select>
             <div className="flex items-center gap-(--space-2) text-[0.75rem] text-fg2">
-              <span>From your home</span>
+              <span>{homeUnset ? 'No home set yet' : 'From your home'}</span>
               <span className="ml-auto">{homeLink}</span>
             </div>
           </>
@@ -224,7 +227,17 @@ export function FilterColumn({
         decimalComma
         data-attr="latest-filter-thickness"
         // On commit (blur, Enter, a step key), not per keystroke: every change is a saved write.
-        onValueCommitted={(typed) => set('thicknessFloorCm', thicknessFloorCmOf(typed, units))}
+        // The same figure again is no change: the list would go to its top for it.
+        onValueCommitted={(typed) => {
+          const floorCm = thicknessFloorCmOf(typed, units);
+          if (floorCm !== filters.thicknessFloorCm) set('thicknessFloorCm', floorCm);
+        }}
+        // Base UI commits what's typed only as the box is left, so Enter leaves it and comes back.
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || !(event.target instanceof HTMLElement)) return;
+          event.target.blur();
+          event.target.focus();
+        }}
       />
 
       <Field label="Ideal ice" group>
@@ -280,7 +293,7 @@ export function FilterColumn({
       />
 
       <p className="m-0 text-[0.75rem] leading-body text-fg3 [text-wrap:pretty]">
-        A report missing a detail still shows — filters only set a floor.
+        A report that leaves one of these out still shows.
       </p>
     </div>
   );

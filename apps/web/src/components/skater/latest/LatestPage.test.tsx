@@ -1,4 +1,9 @@
-import { ACCIDENT_STRIP_TITLE, type FeedFilters, LATEST_HEADS_WAIT_MS } from '@skating/core';
+import {
+  ACCIDENT_STRIP_TITLE,
+  type FeedFilters,
+  LATEST_HEADS_WAIT_MS,
+  leftOutItem,
+} from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -323,6 +328,33 @@ describe('LatestPage', () => {
     ]);
   });
 
+  it('calls today’s report yesterday’s once the page has been open over midnight (D678)', () => {
+    const beforeMidnight = new Date(2027, 0, 16, 23, 59, 30).getTime();
+    vi.useFakeTimers({ now: beforeMidnight });
+    const at = (postId: string, hour: number) => ({
+      ...POST,
+      postId,
+      title: postId,
+      latestSkateEndTime: new Date(2027, 0, 16, hour).getTime(),
+      reports: [{ ...REPORT, reportId: `${postId}-r` }],
+    });
+    fakes.paginated = {
+      results: [at('the afternoon', 15), at('the morning', 9)],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    };
+    page();
+    const list = () =>
+      screen
+        .getAllByText(/^(Today|Yesterday|the afternoon|the morning)$/)
+        .map((el) => el.textContent);
+    expect(list()).toEqual(['Today', 'the afternoon', 'the morning']);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(list()).toEqual(['Yesterday', 'the afternoon', 'the morning']);
+  });
+
   it('draws the loaded posts once the wait runs out, though the favorites never answered', () => {
     // The clock stays pinned to the board; only the timers are added.
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -425,6 +457,350 @@ describe('LatestPage', () => {
     page();
     fireEvent.click(screen.getByRole('link', { name: /^Recommended: Mascoma Lake/ }));
     expect(lastNavigation()).toMatchObject({ search: { report: 'rep1' } });
+  });
+});
+
+describe('LatestPage · in groups (D675)', () => {
+  const INCH = 2.54;
+  const HOUR = 3_600_000;
+  /** One report, `hours` old, as the server sends it under the filter. */
+  const made = (id: string, hours: number, group: string, over: object = {}) => ({
+    ...POST,
+    postId: id,
+    title: id,
+    latestSkateEndTime: POST.latestSkateEndTime - hours * HOUR,
+    reports: [{ ...REPORT, reportId: id, filterFit: { group }, ...over }],
+  });
+  const lowSpot = {
+    filterFit: {
+      group: 'someUnder',
+      thickest: { valueCm: 3 * INCH, method: 'measured' },
+      thinnest: { valueCm: 1.75 * INCH, method: 'measured', place: 'near the inlet' },
+    },
+  };
+  const FIRST = [
+    made('quiet', 0, 'leavesOut'),
+    made('thick', 1, 'gives'),
+    made('mixed', 2, 'someUnder', lowSpot),
+  ];
+  const NEXT = [made('thick two', 30, 'gives'), made('quiet two', 31, 'leavesOut')];
+  /** Each heading over the posts under it. */
+  const drawn = () =>
+    [...document.querySelectorAll('[data-slot="latest-groups"] > [data-slot="section"]')].map(
+      (group) => [
+        group.querySelector('h2')?.textContent,
+        ...[...group.querySelectorAll('h3')].map((h) => h.textContent),
+      ],
+    );
+  const AT_LEAST_3 = { thicknessFloorCm: 3 * INCH };
+  const press = (name: RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const loadMore = vi.fn();
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    loadMore.mockReset();
+    // jsdom has no layout, so nothing to scroll into view.
+    Element.prototype.scrollIntoView = scrolled;
+    m.filters = AT_LEAST_3;
+    fakes.paginated = { results: FIRST, status: 'CanLoadMore', loadMore };
+  });
+
+  it('puts what gives the thickness first, then what has a thin spot, then what says nothing', () => {
+    page();
+    expect(drawn()).toEqual([
+      ['Every thickness given is 3 in or more', 'thick'],
+      ['Some readings are, or may be, under 3 in', 'mixed'],
+      ['No thickness given', 'quiet'],
+    ]);
+    expect(screen.getByText('3 in, and 1.75 in near the inlet')).toBeInTheDocument();
+    // The card is one link, so its name has to say it too.
+    expect(
+      screen.getByRole('link', { name: /3 in, and 1\.75 in near the inlet/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('is one list with none of its headings when the server doesn’t say where a report goes', () => {
+    // The server from before this, for the minutes a deploy takes: it sends the cards alone.
+    const unsaid = FIRST.map(({ reports, ...rest }) => ({
+      ...rest,
+      reports: reports.map(({ filterFit: _fit, ...report }) => report),
+    }));
+    fakes.paginated = { results: unsaid, status: 'CanLoadMore', loadMore };
+    page();
+    expect(drawn()).toEqual([]);
+    expect(screen.queryByText(/No thickness given|Every thickness/)).toBeNull();
+    expect([...document.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+      'quiet',
+      'thick',
+      'mixed',
+    ]);
+    // Nor does the column promise a heading.
+    expect(screen.queryByText(/under a heading/)).toBeNull();
+    press(/^Load more$/);
+    expect(loadMore).toHaveBeenCalledWith(20);
+  });
+
+  it('keeps the recency sections where no detail is asked for', () => {
+    m.filters = { recencyHours: 168 };
+    page();
+    expect(drawn()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Load more' })).toBeInTheDocument();
+  });
+
+  it('lifts no favorite over a newer report, and reads none up front', () => {
+    page();
+    expect(fakes.calls.some((c) => c.name === 'posts:listFavoritePosts')).toBe(false);
+  });
+
+  it('still waits for the strips above to say what they took', () => {
+    fakes.queries.delete('accidents:strip');
+    page();
+    expect(screen.getByText('Loading reports')).toBeInTheDocument();
+  });
+
+  it('a group’s own Load more reads on, and puts nothing over what was read', () => {
+    const view = page();
+    press(/^Load more: No thickness given/);
+    expect(loadMore).toHaveBeenCalledWith(20);
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(drawn()).toEqual([
+      ['Every thickness given is 3 in or more', 'thick'],
+      ['Some readings are, or may be, under 3 in', 'mixed'],
+      ['No thickness given', 'quiet', 'quiet two'],
+    ]);
+    // What came for the first group waits at its foot, and lets itself in without another read.
+    press(/^Show 1 more: Every thickness/);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(drawn()[0]).toEqual(['Every thickness given is 3 in or more', 'thick', 'thick two']);
+  });
+
+  it('marks only the group that asked as loading, and holds the others’ feet meanwhile', () => {
+    const view = page();
+    press(/^Load more: Every thickness/);
+    // One of them has something waiting, and a press on it would take the page from the group that asked.
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'LoadingMore', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    const buttons = screen.getAllByRole('button', { name: /^(Load|Show)/ });
+    expect(buttons.map((b) => b.textContent?.split(':')[0])).toEqual([
+      'Load more',
+      'Load more',
+      'Show 1 more',
+    ]);
+    expect(buttons.map((b) => b.getAttribute('aria-busy'))).toEqual(['true', null, null]);
+    expect(buttons[1]).toBeDisabled();
+    expect(buttons[2]).toBeDisabled();
+  });
+
+  it('starts a list over when its filters come back, as its pages do', () => {
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
+    const view = page();
+    press(/^Load more: No thickness given/);
+    m.filters = { thicknessFloorCm: 4 * INCH };
+    view.rerender(<LatestPage search={{}} />);
+    // Back again, at its first page, and the next one comes for the last group.
+    m.filters = AT_LEAST_3;
+    fakes.paginated = { results: FIRST, status: 'CanLoadMore', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    press(/^Load more: No thickness given/);
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(drawn()[0]).toEqual(['Every thickness given is 3 in or more', 'thick']);
+    expect(screen.getByRole('button', { name: /^Show 1 more: Every/ })).toBeInTheDocument();
+  });
+
+  it('warns of a report that waits behind the first group’s own foot', () => {
+    const view = page();
+    press(/^Load more: No thickness given/);
+    const late = made('late', 40, 'gives', { suitability: 'dont_go' });
+    fakes.paginated = { results: [...FIRST, late], status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.getByText('1 report further down has a warning: Don’t go.')).toBeInTheDocument();
+    press(/^Show it/);
+    expect(document.activeElement).toHaveTextContent('Show 1 more: Every thickness given');
+  });
+
+  it('keeps the room each foot had once everything is in, and says so', () => {
+    const view = page();
+    press(/^Load more: No thickness given/);
+    fakes.paginated = { results: FIRST, status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.queryByRole('button', { name: /^Load more/ })).toBeNull();
+    expect(screen.getAllByText('That’s all of these')).toHaveLength(3);
+  });
+
+  it('forgets where a group stopped once the filters change', () => {
+    const view = page();
+    press(/^Load more: No thickness given/);
+    m.filters = { thicknessFloorCm: 4 * INCH };
+    fakes.paginated = { results: [...FIRST, ...NEXT], status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(drawn()[0]).toEqual(['Every thickness given is 4 in or more', 'thick', 'thick two']);
+    expect(screen.getByText('That’s everything')).toBeInTheDocument();
+  });
+
+  it('keeps an empty first group, and says so', () => {
+    fakes.paginated = { results: [FIRST[0]], status: 'CanLoadMore', loadMore };
+    const view = page();
+    expect(drawn()[0]).toEqual(['Every thickness given is 3 in or more']);
+    expect(screen.getAllByText('None in the reports loaded so far.')).toHaveLength(2);
+    fakes.paginated = { results: [FIRST[0]], status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.getAllByText('None.')).toHaveLength(2);
+  });
+
+  it('says over the first group what the later ones warn of, and goes to the first', () => {
+    fakes.paginated = {
+      results: [
+        made('thick', 0, 'gives', { suitability: 'dont_go' }),
+        made('warned', 1, 'leavesOut', { suitability: 'dont_go' }),
+      ],
+      status: 'CanLoadMore',
+      loadMore,
+    };
+    page();
+    expect(screen.getByText('1 report further down has a warning: Don’t go.')).toBeInTheDocument();
+    press(/^Show it/);
+    expect(document.activeElement).toHaveAttribute('data-panel-trigger', 'report:warned');
+  });
+
+  it('counts a warning still waiting behind a group’s own foot, and goes there', () => {
+    const view = page();
+    press(/^Load more: Every thickness/);
+    fakes.paginated = {
+      results: [...FIRST, made('late warning', 40, 'leavesOut', { wentThrough: true })],
+      status: 'Exhausted',
+      loadMore,
+    };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.queryByText('That’s everything')).toBeNull();
+    press(/^Show it/);
+    expect(document.activeElement).toHaveTextContent('Show 1 more: No thickness given');
+  });
+
+  it('says over the list how many the thickness left out, and how many of them warn', () => {
+    const thinIce = { underTwo: true, throughout: true, found: '1″' };
+    const out = [
+      { reportId: 'o1', thinIce },
+      { reportId: 'o2', suitability: 'dont_go' as const },
+      { reportId: 'o3' },
+    ];
+    const results = [...FIRST, leftOutItem(out)];
+    fakes.paginated = { results, status: 'Exhausted', loadMore };
+    const view = page();
+    const LINE =
+      '3 more reports are left out: no reading in them is known to reach 3 in. 2 of them have a warning: Don’t go and thin ice.';
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(drawn().map((g) => g.length)).toEqual([2, 2, 2]);
+    expect(fakes.paginatedArgs).toContainEqual({
+      filters: { ...AT_LEAST_3, countLeftOut: true },
+    });
+    // And where that left nothing at all.
+    fakes.paginated = { results: results.slice(3), status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.getByText(LINE.replace(' more', ''))).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="latest-groups"]')).toBeNull();
+  });
+
+  it('splits a post whose lakes are under two headings, and says so under each', () => {
+    const [thick, , quiet] = [FIRST[1], FIRST[2], FIRST[0]];
+    fakes.paginated = {
+      results: [{ ...thick, reports: [thick?.reports[0], quiet?.reports[0]] }],
+      status: 'Exhausted',
+      loadMore,
+    };
+    page();
+    expect(drawn().map((g) => g.length)).toEqual([2, 1, 2]);
+    expect(screen.getAllByText('1 more lake from this post under another heading')).toHaveLength(2);
+  });
+});
+
+describe('LatestPage · a drive time with no home (D677)', () => {
+  const NO_HOME = /You haven’t set a home yet/;
+  beforeEach(() => {
+    m.filters = { radiusMinutes: 60 };
+    fakes.queries.set('profiles:current', {});
+  });
+
+  it('says why it leaves nothing out, and leads to setting one', () => {
+    const notFavorite = { ...POST, reports: [{ ...REPORT, isFavorite: false }] };
+    fakes.paginated = { results: [notFavorite], status: 'Exhausted', loadMore: vi.fn() };
+    page();
+    expect(screen.getByText('Mascoma South, first real day')).toBeInTheDocument();
+    expect(screen.getByText('No home set yet')).toBeInTheDocument();
+    const notice = screen.getByText(NO_HOME).closest('[data-slot]') as HTMLElement;
+    expect(notice).toHaveTextContent(/so these are from any distance/);
+    fireEvent.click(within(notice).getByRole('button', { name: 'Set home' }));
+    expect(fakes.push).toHaveBeenCalledWith('/settings/home');
+  });
+
+  it('doesn’t ask for a drive time there’s nowhere to measure from, and keeps the choice', () => {
+    m.filters = {
+      radiusMinutes: 60,
+      qualityFloor: 'good',
+      weather: { thresholdF: 20, minNights: 3 },
+    };
+    page();
+    const asked = () =>
+      JSON.stringify([fakes.paginatedArgs, fakes.calls.map((c) => [c.name, c.args])]);
+    expect(asked()).toContain('"qualityFloor":"good"');
+    expect(asked()).toContain('weatherDiscovery:listBodyResults');
+    expect(asked()).not.toContain('radiusMinutes');
+    // Another filter touched, and the drive time is still theirs for when there is a home.
+    fireEvent.click(screen.getByRole('button', { name: 'Great' }));
+    expect(setFilters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ radiusMinutes: 60, qualityFloor: 'great' }),
+    );
+    expect(fakes.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for it with a home', () => {
+    fakes.queries.set('profiles:current', { homeCoord: { lat: 44, lng: -72 } });
+    page();
+    expect(fakes.paginatedArgs).toContainEqual({ filters: { radiusMinutes: 60 } });
+  });
+
+  it('never says an empty list is for want of a match, with only a drive time picked', () => {
+    fakes.paginated = { results: [], status: 'Exhausted', loadMore: vi.fn() };
+    page();
+    expect(screen.queryByText(/match/)).toBeNull();
+    expect(screen.getByText(/No reports yet/)).toBeInTheDocument();
+  });
+
+  it('says over an empty list only why, since nothing there is from any distance', () => {
+    fakes.paginated = { results: [], status: 'Exhausted', loadMore: vi.fn() };
+    page();
+    const notice = screen.getByText(NO_HOME).closest('[data-slot]') as HTMLElement;
+    expect(notice).toHaveTextContent('We can’t tell how far any lake is without one.');
+    expect(notice).not.toHaveTextContent(/any distance/);
+    expect(within(notice).getByRole('button', { name: 'Set home' })).toBeInTheDocument();
+  });
+
+  it('says nothing of it over the feed until a drive time is picked', () => {
+    m.filters = {};
+    page();
+    expect(screen.queryByText(NO_HOME)).toBeNull();
+    expect(screen.getByText('No home set yet')).toBeInTheDocument();
+  });
+
+  it('says nothing with a home, a place they’re traveling from, or before we know', () => {
+    const coord = { lat: 44, lng: -72 };
+    for (const profile of [
+      { homeCoord: coord },
+      { travelBase: { coord, until: Date.now() + 86_400_000 } },
+      null,
+      undefined,
+    ]) {
+      fakes.queries.set('profiles:current', profile);
+      const view = page();
+      expect(screen.queryByText(NO_HOME)).toBeNull();
+      expect(screen.getByText('From your home')).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('never claims on the map that it shows lakes within it', () => {
+    page({ view: 'map' });
+    expect(screen.getByRole('status')).not.toHaveTextContent(/within/);
   });
 });
 
@@ -532,7 +908,8 @@ describe('LatestPage · text search (latest-text-search)', () => {
     expect(scroller.scrollTop).toBe(0);
     expect(m.filters).toHaveProperty('thicknessFloorCm');
     say('50', '5');
-    expect(set).toHaveBeenCalledTimes(2);
+    // Nor is it saved again.
+    expect(set).toHaveBeenCalledTimes(1);
     expect(scroller.scrollTop).toBe(640);
   });
 

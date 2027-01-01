@@ -2,13 +2,18 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faMap } from '@fortawesome/sharp-light-svg-icons';
 import {
   type BodyResultData,
+  DRIVE_TIME_NO_HOME,
   type FeedSection,
+  type FilterGroup,
   formatSeason,
+  type LatestGroup,
   type PostCardData,
+  reportsIn,
   seasonOf,
   thresholdLabel,
+  warningsInGroups,
 } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { Button } from '../../kit/button';
@@ -16,6 +21,7 @@ import { ListEnd } from '../../kit/list-end';
 import { Section } from '../../kit/section-slug';
 import { Skeleton } from '../../kit/skeleton';
 import { FeedCard } from '../cards/FeedCard';
+import { panelTriggerKey } from '../panels/panelNavigation';
 import { type FeedState, type LatestRow, RECENT_COLD } from './latestModel';
 import { WeatherMatchCard } from './WeatherMatchCard';
 
@@ -27,6 +33,18 @@ import { WeatherMatchCard } from './WeatherMatchCard';
 export interface FeedColumnProps {
   state: FeedState;
   sections: readonly FeedSection<LatestRow>[];
+  /** In place of the sections, under a filter a report can leave unanswered (D675). */
+  groups?: readonly LatestGroup[] | undefined;
+  /** A group's own foot: what waits there, or the next page for it. */
+  onMoreInGroup?: (key: FilterGroup) => void;
+  /** The group that last asked for a page. */
+  loadingGroup?: FilterGroup | undefined;
+  /** How many reports the thickness left out, said at the top (D676). */
+  leftOut?: string | null;
+  /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
+  noHome?: { line: string; onSet: () => void } | undefined;
+  /** There's nowhere to measure a drive time from, picked or not: narrowing it would show nobody more. */
+  homeUnset?: boolean;
   now: number;
   /** Over the feed: the search's result line, or whose reports these are. */
   header?: ReactNode;
@@ -54,10 +72,15 @@ export interface FeedColumnProps {
 }
 
 export function FeedColumn(props: FeedColumnProps) {
-  const { state, header } = props;
+  const { state, header, noHome, leftOut } = props;
   return (
     <div data-slot="latest-feed" className="flex flex-col gap-(--space-8)">
       {header}
+      {noHome && <NoHomeNotice {...noHome} />}
+      {/* The groups say it themselves, with what the later ones warn of. */}
+      {leftOut && state !== 'loading' && !(state === 'feed' && props.groups) && (
+        <TopBox leftOut={leftOut} />
+      )}
       {state === 'loading' ? (
         <FeedLoading />
       ) : state === 'feed' ? (
@@ -82,56 +105,27 @@ function FeedLoading() {
   );
 }
 
-function Feed({
-  sections,
-  now,
-  canLoadMore,
-  loadingMore,
-  onLoadMore,
-  exhausted,
-  bodiesShown,
-  firstPostEnd,
-  reportHref,
-  onOpenReport,
-  selectedReportId,
-  onOpenLake,
-}: FeedColumnProps) {
+function Feed(props: FeedColumnProps) {
+  const { sections, groups, now, canLoadMore, loadingMore, onLoadMore, exhausted } = props;
+  const { bodiesShown, firstPostEnd, homeUnset = false } = props;
   const lastSection = sections.length - 1;
   return (
     <>
       <PastSeasonNotice firstPostEnd={firstPostEnd} now={now} />
+      {groups && <Groups {...props} groups={groups} />}
       {sections.map((section, s) => (
         <Section key={section.key} title={section.label} className="gap-(--space-8)">
-          {section.items.map((row: LatestRow, i) =>
-            row.kind === 'report' ? (
-              <FeedCard
-                key={row.data.postId}
-                post={row.data as PostCardData}
-                now={now}
-                reportHref={reportHref}
-                onOpenReport={onOpenReport}
-                selectedReportId={selectedReportId}
-                last={s === lastSection && i === section.items.length - 1}
-              />
-            ) : (
-              <WeatherMatchCard
-                key={`body:${row.data.waterBodyId}`}
-                data={row.data}
-                now={now}
-                onOpen={onOpenLake}
-              />
-            ),
-          )}
+          <Rows {...props} rows={section.items} endsList={s === lastSection} />
         </Section>
       ))}
-      <div className="flex flex-col items-center gap-(--space-3_5)">
+      <div className="flex flex-col items-center gap-(--space-3_5) empty:hidden">
         {bodiesShown !== null && (
           <p className="m-0 text-assist text-fg3">
-            Showing the {bodiesShown} most recently matched lakes. Narrow the drive time to see
-            others.
+            Showing the {bodiesShown} most recently matched lakes.
+            {!homeUnset && ' Narrow the drive time to see others.'}
           </p>
         )}
-        {loadingMore ? (
+        {groups ? null : loadingMore ? (
           <Skeleton className="h-28 w-full" />
         ) : canLoadMore ? (
           <Button className="min-w-[13.75rem]" data-attr="latest-load-more" onClick={onLoadMore}>
@@ -139,8 +133,196 @@ function Feed({
           </Button>
         ) : null}
       </div>
-      {exhausted && <ListEnd>That’s everything</ListEnd>}
+      {exhausted && !groups?.some((g) => g.held.length > 0) && <ListEnd>That’s everything</ListEnd>}
     </>
+  );
+}
+
+function Rows({
+  rows,
+  endsList,
+  now,
+  reportHref,
+  onOpenReport,
+  selectedReportId,
+  onOpenLake,
+}: Pick<
+  FeedColumnProps,
+  'now' | 'reportHref' | 'onOpenReport' | 'selectedReportId' | 'onOpenLake'
+> & {
+  rows: readonly LatestRow[];
+  /** Nothing is listed after these: the last one carries no rule. */
+  endsList: boolean;
+}) {
+  return rows.map((row, i) =>
+    row.kind === 'report' ? (
+      <FeedCard
+        key={row.data.postId}
+        post={row.data as PostCardData}
+        now={now}
+        reportHref={reportHref}
+        onOpenReport={onOpenReport}
+        selectedReportId={selectedReportId}
+        last={endsList && i === rows.length - 1}
+      />
+    ) : (
+      <WeatherMatchCard
+        key={`body:${row.data.waterBodyId}`}
+        data={row.data}
+        now={now}
+        onOpen={onOpenLake}
+      />
+    ),
+  );
+}
+
+/**
+ * The list under a filter some reports leave unanswered (D675): a heading for each group, always there, so
+ * none appears over what was read, and each with its own way to more at its foot. What the later ones
+ * warn of is said over the first, since a warning there is lower than its day would have put it.
+ */
+function Groups({
+  groups,
+  ...props
+}: FeedColumnProps & { groups: readonly LatestGroup[] }): ReactNode {
+  const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null } = props;
+  const list = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLSpanElement>(null);
+  const said = useFromTheTop(top, { warned: warningsInGroups(groups), leftOut });
+  const { warned } = said;
+  const showFirst = (reportId: string) => {
+    const waiting = groups.find((g) => reportsIn(g.held).some((r) => r.reportId === reportId));
+    const at =
+      waiting === undefined
+        ? `[data-panel-trigger="${CSS.escape(panelTriggerKey('report', reportId))}"]`
+        : `[data-group="${waiting.key}"]`;
+    const target = list.current?.querySelector<HTMLElement>(at);
+    target?.scrollIntoView({ block: 'center' });
+    target?.focus({ preventScroll: true });
+  };
+  return (
+    <div ref={list} data-slot="latest-groups" className="relative flex flex-col gap-(--space-10)">
+      <span ref={top} aria-hidden="true" className="absolute top-0 size-px" />
+      {(warned || said.leftOut) && (
+        <TopBox leftOut={said.leftOut}>
+          {warned && (
+            <div className="flex items-center gap-(--space-3)">
+              <p className="m-0 min-w-0 text-assist leading-body text-fg [text-wrap:pretty]">
+                {warned.line}
+              </p>
+              <Button
+                size="xs"
+                className="ml-auto shrink-0"
+                data-attr="latest-show-warned"
+                onClick={() => showFirst(warned.firstReportId)}
+              >
+                {warned.count === 1 ? 'Show it' : 'Show the first'}
+              </Button>
+            </div>
+          )}
+        </TopBox>
+      )}
+      {groups.map(({ key, label, rows, held }, g) => {
+        const loading = loadingMore && loadingGroup === key;
+        return (
+          <Section key={key} title={label} wraps className="gap-(--space-8)">
+            <Rows {...props} rows={rows} endsList={g === groups.length - 1} />
+            {rows.length === 0 && (
+              <p data-slot="latest-group-empty" className="m-0 text-assist text-fg2">
+                {canLoadMore || loadingMore || held.length > 0
+                  ? 'None in the reports loaded so far.'
+                  : 'None.'}
+              </p>
+            )}
+            {held.length > 0 || canLoadMore || loadingMore ? (
+              <Button
+                className="min-w-[13.75rem] self-center"
+                data-attr="latest-load-more"
+                data-group={key}
+                loading={loading}
+                // Another group's page is on its way: a press here would stop that one short of it.
+                disabled={loadingMore && !loading}
+                onClick={() => onMoreInGroup?.(key)}
+              >
+                {held.length > 0 ? `Show ${held.length} more` : 'Load more'}
+                <span className="sr-only">: {label}</span>
+              </Button>
+            ) : (
+              // As tall as the button it was: another group's last page takes them all away at once,
+              // over whoever is reading further down.
+              loadingGroup !== undefined && (
+                <p
+                  data-slot="latest-group-end"
+                  className="m-0 flex h-btn items-center self-center text-assist text-fg3"
+                >
+                  {rows.length > 0 && 'That’s all of these'}
+                </p>
+              )
+            )}
+          </Section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What a reader of the first reports should know of the rest: the warnings further down, and what isn't there. */
+function TopBox({ leftOut, children }: { leftOut: string | null; children?: ReactNode }) {
+  return (
+    <div
+      data-slot="latest-top-box"
+      className="flex flex-col gap-(--space-2) bg-raise px-(--space-4) py-(--space-3)"
+    >
+      {children}
+      {leftOut && (
+        <p className="m-0 text-assist leading-body text-fg [text-wrap:pretty]">{leftOut}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What's said at the top of the list, as it was when the top was last in view. A line that came or grew
+ * while somebody was reading further down would push what they're on, where the browser doesn't hold the
+ * page's place itself (Safari, and Chrome beside columns that stay put).
+ */
+function useFromTheTop<T>(top: RefObject<HTMLElement | null>, live: T): T {
+  const [kept, setKept] = useState<{ said: T } | null>(null);
+  const now = useRef(live);
+  useEffect(() => {
+    now.current = live;
+  });
+  useEffect(() => {
+    if (top.current === null || typeof IntersectionObserver === 'undefined') return;
+    const seen = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      // Gone off the top, and not still to come from under the view.
+      const past =
+        entry !== undefined &&
+        !entry.isIntersecting &&
+        entry.boundingClientRect.top < window.innerHeight / 2;
+      setKept(past ? { said: now.current } : null);
+    });
+    seen.observe(top.current);
+    return () => seen.disconnect();
+  }, [top]);
+  return kept === null ? live : kept.said;
+}
+
+/** A drive time is picked, and there's nowhere to measure it from: nothing is left out until there is. */
+function NoHomeNotice({ line, onSet }: { line: string; onSet: () => void }) {
+  return (
+    <div
+      data-slot="latest-no-home"
+      className="flex flex-wrap items-center gap-(--space-3) bg-raise px-(--space-4) py-(--space-3_5)"
+    >
+      <p className="m-0 min-w-[14rem] flex-1 text-assist leading-body text-fg1 [text-wrap:pretty]">
+        <b className="font-semibold text-fg">{DRIVE_TIME_NO_HOME.lead}</b> {line}
+      </p>
+      <Button size="xs" data-attr="latest-set-home" onClick={onSet}>
+        {DRIVE_TIME_NO_HOME.action}
+      </Button>
+    </div>
   );
 }
 

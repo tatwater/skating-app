@@ -3,15 +3,26 @@ import * as Sentry from '@sentry/react-native';
 import { api } from '@skating/convex/api';
 import {
   ACCIDENT_STRIP_TITLE,
+  askLeftOut,
   type BodyResultData,
+  driveOrigin,
   type FeedCardData,
+  type FilterGroup,
+  filtersGroup,
   formatSeason,
+  type GroupStops,
   hasWeatherFilter,
   LATEST_HEADS_WAIT_MS,
+  latestFeedGroups,
   latestFeedSections,
+  leftOutLine,
+  noHomeLine,
   type PostCardData,
   postCardForCachedReport,
+  saysGroups,
   seasonOf,
+  splitLeftOut,
+  withUsableRadius,
 } from '@skating/core';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
@@ -19,7 +30,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { H1, Paragraph, Spinner, Text, useTheme, YStack } from 'tamagui';
+import { Button, H1, Paragraph, Spinner, Text, useTheme, YStack } from 'tamagui';
 import { AccidentStripCard } from '../../src/components/AccidentStory';
 import { BodyResultCard } from '../../src/components/BodyResultCard';
 import { FeedFilterBar } from '../../src/components/FeedFilterBar';
@@ -32,8 +43,18 @@ import { recommendedBesideStrip, stripCards } from '../../src/lib/accidentStrip'
 import { useHiddenAccidents } from '../../src/lib/accidentStripStore';
 import { useFeedFilters } from '../../src/lib/feedFiltersStore';
 import { feedHeads } from '../../src/lib/feedHeads';
+import {
+  type GroupedItem,
+  type GroupPaging,
+  groupedItems,
+  moreOfGroup,
+  readingBegan,
+  topLine,
+} from '../../src/lib/groupedFeed';
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
+import { useUnits } from '../../src/lib/unitsStore';
+import { useMinuteTick } from '../../src/lib/useMinuteTick';
 
 /** The strip above the list (D503), through `useQueries`: a failed read shows none and costs no feed. */
 const STRIP_QUERY = { strip: { query: api.accidents.strip, args: {} } };
@@ -47,8 +68,10 @@ const PAGE_SIZE = 20;
  */
 type FeedListItem =
   | { kind: 'header'; key: string; label: string }
-  | { kind: 'card'; data: PostCardData }
+  | { kind: 'card'; key: string; data: PostCardData }
   | { kind: 'body'; data: BodyResultData }
+  /** What only a list in groups has: each group's foot, its empty line, the warnings further down (D675). */
+  | GroupedItem
   | { kind: 'recommended'; key: string; cards: FeedCardData[] }
   /** Someone went through the ice lately (D503): the strip above everything else. */
   | { kind: 'accident'; key: string; data: FeedCardData };
@@ -65,24 +88,38 @@ type FeedListItem =
  * supplies the lakes whose cold chain matched, and `latestFeedSections` slots them among the reports
  * by the day each crossed the requested number of nights. A lake card opens the lake on the map.
  * `posts.listFavoritePosts` names the favorites that lead each recency section (D292).
+ *
+ * Under a filter a report can leave unanswered the sections give way to groups (D675), web's own, from
+ * the same core: what gives the detail first, then what doesn't, each newest first with its own foot.
  */
 export default function NewsfeedScreen() {
   const theme = useTheme();
   const router = useRouter();
   const filters = useFeedFilters();
-  const weatherActive = hasWeatherFilter(filters.value);
+  // Moves by itself, so a screen left open over midnight has its headings right (D678).
+  const now = useMinuteTick();
+  // A drive time with nowhere to start leaves nothing out, and the filters say so (D677). It isn't asked
+  // for, either: a server from before that would answer with no reports.
+  const profile = useQuery(api.profiles.current, useSignedInArgs({}));
+  const homeUnset = profile != null && driveOrigin(profile, now) === undefined;
+  const asking = homeUnset ? withUsableRadius(filters.value, undefined) : filters.value;
+  const weatherActive = hasWeatherFilter(asking);
   const discovery = useQuery(api.weatherDiscovery.status, {});
-  const wantBodies = weatherActive && !filters.value.onlyReports;
+  const wantBodies = weatherActive && !asking.onlyReports;
   const bodyResults = useQuery(
     api.weatherDiscovery.listBodyResults,
-    wantBodies ? { filters: filters.value } : 'skip',
+    wantBodies ? { filters: asking } : 'skip',
   );
-  const { results, status, loadMore } = usePaginatedQuery(
-    api.posts.listFeed,
-    useSignedInArgs({ filters: filters.value }),
-    { initialNumItems: PAGE_SIZE },
-  );
-  const now = Date.now();
+  const {
+    results: items,
+    status,
+    loadMore,
+  } = usePaginatedQuery(api.posts.listFeed, useSignedInArgs({ filters: askLeftOut(asking) }), {
+    initialNumItems: PAGE_SIZE,
+  });
+  const { posts: results, leftOut } = useMemo(() => splitLeftOut(items), [items]);
+  const units = useUnits();
+  const asksGroups = filtersGroup(asking);
 
   // Offline read-cache (decision #8): cache the feed cards we render, and fall back to the cache when
   // the live query has nothing yet (on the ice with no signal). Cached cards load once on mount.
@@ -110,23 +147,27 @@ export default function NewsfeedScreen() {
   // The viewer's favorite Posts, up front: the only ones lifted to the top of their section (D292).
   // Through `useQueries`, which hands a failure back instead of throwing: a failed read lifts
   // nothing and the feed stays up. Keyed on the filters' content: a new object re-subscribes.
-  const filtersKey = JSON.stringify(filters.value);
+  const filtersKey = JSON.stringify(asking);
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the filters' content, not identity.
   const favoriteQueries = useMemo(
-    () => ({
-      favorites: {
-        query: api.posts.listFavoritePosts,
-        // `useQueries` types its args as plain values; the filters are a plain JSON object.
-        args: { filters: filters.value as Record<string, Value> },
-      },
-    }),
+    () =>
+      // In groups nothing is lifted, so there's nothing to read.
+      asksGroups
+        ? ({} as Record<string, never>)
+        : {
+            favorites: {
+              query: api.posts.listFavoritePosts,
+              // `useQueries` types its args as plain values; the filters are a plain JSON object.
+              args: { filters: asking as Record<string, Value> },
+            },
+          },
     [filtersKey],
   );
   const favoriteRead = useQueries(useSignedInQueries(favoriteQueries)).favorites as
     | PostCardData[]
     | Error
     | undefined;
-  const favoritePosts = favoriteRead instanceof Error ? [] : favoriteRead;
+  const favoritePosts = asksGroups || favoriteRead instanceof Error ? [] : favoriteRead;
   useEffect(() => {
     if (favoriteRead instanceof Error) Sentry.captureException(favoriteRead);
   }, [favoriteRead]);
@@ -213,26 +254,86 @@ export default function NewsfeedScreen() {
   // row per section ("Today / Yesterday / …"), then that section's cards, the up-front favorites
   // first (D292), so infinite scroll + pull-to-refresh keep working over a single `FlatList`. The
   // recommended bundles lead the list.
-  const sections = headsKnown
-    ? latestFeedSections({
-        posts: feedData,
-        favorites: lift ? (favoritePosts ?? []) : [],
-        // Never from the offline cache: a cached report list has no matching body list.
-        bodies: isOfflineFallback ? [] : (bodyResults?.results ?? []),
-        exhausted: status === 'Exhausted',
-        now,
-        recommendedIds,
-        lift,
-      })
-    : [];
+  // In groups instead, for the live list: what was cached was asked under other filters, so it can't say.
+  // Nor can a server from before groups: then the list is as it always was.
+  const inGroups = asksGroups && saysGroups(results) && headsKnown && !isOfflineFallback;
+  const [asked, setAsked] = useState<{ list: string; last: FilterGroup; stops: GroupStops }>();
+  // Gone with the list it was for: one come back to starts over at its first page, and so does this.
+  if (asked !== undefined && asked.list !== filtersKey) setAsked(undefined);
+  const stops = asked?.list === filtersKey ? asked.stops : {};
+  const bodies = bodyResults?.results ?? [];
+  const loaded = {
+    posts: results,
+    bodies,
+    exhausted: status === 'Exhausted',
+    recommendedIds,
+  };
+  const groups = inGroups ? latestFeedGroups({ ...loaded, filters: asking, units, stops }) : [];
+  const moreInGroup = (group: FilterGroup) => {
+    const next = moreOfGroup(groups, group, stops, loaded);
+    setAsked({ list: filtersKey, last: group, stops: next.stops });
+    if (next.loadPage) loadMore(PAGE_SIZE);
+  };
+  // The line over the groups, as it was when the top of the list was last in view: see `groupedItems`.
+  const top = topLine(
+    groups,
+    inGroups
+      ? leftOutLine(leftOut, {
+          filters: asking,
+          units,
+          exhausted: status === 'Exhausted',
+          listed: groups.some((g) => g.rows.length > 0 || g.held.length > 0),
+          above: recommendedIds,
+        })
+      : null,
+  );
+  const headHeight = useRef(Number.POSITIVE_INFINITY);
+  const [keptTop, setKeptTop] = useState<{ list: string; line: string | null }>();
+  const scrolledPast = (past: boolean) => {
+    if (past && keptTop?.list !== filtersKey) setKeptTop({ list: filtersKey, line: top });
+    else if (!past && keptTop !== undefined) setKeptTop(undefined);
+  };
+  const paging: GroupPaging = {
+    canLoadMore: status === 'CanLoadMore',
+    loadingMore: status === 'LoadingMore',
+    asked: asked?.list === filtersKey ? asked.last : undefined,
+  };
+  const groupItems = groupedItems(
+    groups,
+    paging,
+    keptTop?.list === filtersKey ? keptTop.line : top,
+  );
+  // The filters this list has been scrolled under. Until it has, nothing of it was read past, so the
+  // pages that fill a short one go straight into their groups.
+  const scrolledUnder = useRef<string | null>(null);
+  const scrolled = () => {
+    if (scrolledUnder.current === filtersKey) return;
+    scrolledUnder.current = filtersKey;
+    const began = readingBegan(groups, paging, loaded);
+    if (began) setAsked({ list: filtersKey, ...began });
+  };
+  const sections =
+    headsKnown && !inGroups
+      ? latestFeedSections({
+          posts: feedData,
+          favorites: lift ? (favoritePosts ?? []) : [],
+          // Never from the offline cache: a cached report list has no matching body list.
+          bodies: isOfflineFallback ? [] : (bodyResults?.results ?? []),
+          exhausted: status === 'Exhausted',
+          now,
+          recommendedIds,
+          lift,
+        })
+      : [];
   const listItems: FeedListItem[] = [
     ...accidentItems,
     ...recommendedItems,
+    ...groupItems,
     ...sections.flatMap((section) => [
       { kind: 'header' as const, key: `header:${section.key}`, label: section.label },
       ...section.items.map((item) =>
         item.kind === 'report'
-          ? { kind: 'card' as const, data: item.data }
+          ? { kind: 'card' as const, key: item.data.postId, data: item.data }
           : { kind: 'body' as const, data: item.data },
       ),
     ]),
@@ -257,23 +358,35 @@ export default function NewsfeedScreen() {
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
       <FlatList<FeedListItem>
         data={listItems}
-        keyExtractor={(item) =>
-          item.kind === 'card'
-            ? item.data.postId
-            : item.kind === 'body'
-              ? `body:${item.data.waterBodyId}`
-              : item.key
-        }
+        keyExtractor={(item) => (item.kind === 'body' ? `body:${item.data.waterBodyId}` : item.key)}
         contentContainerStyle={{ padding: 16, gap: 12 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        onScrollBeginDrag={scrolled}
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent }) => {
+          // A screen reader and a keyboard move the list with no drag.
+          if (nativeEvent.contentOffset.y > 0) scrolled();
+          scrolledPast(nativeEvent.contentOffset.y > headHeight.current);
+        }}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only under the live list, once it draws: a held or cached list would read pages unseen.
-          if (!isOfflineFallback && headsKnown && status === 'CanLoadMore') loadMore(PAGE_SIZE);
+          if (isOfflineFallback || !headsKnown || status !== 'CanLoadMore') return;
+          // The end of a list in groups is its last group's.
+          const last = groups[groups.length - 1];
+          if (last && groupItems.length > 0 && scrolledUnder.current === filtersKey)
+            moreInGroup(last.key);
+          else loadMore(PAGE_SIZE);
         }}
         ListHeaderComponent={
-          <YStack gap="4" paddingBottom="2">
+          <YStack
+            gap="4"
+            paddingBottom="2"
+            onLayout={({ nativeEvent }) => {
+              headHeight.current = nativeEvent.layout.height;
+            }}
+          >
             <H1 color="foreground">Latest</H1>
             {isOfflineFallback ? (
               <Text color="foregroundMuted" fontSize={13}>
@@ -292,7 +405,16 @@ export default function NewsfeedScreen() {
               <ProfileSearch />
             </YStack>
             <PastSeasonNotice results={feedData} now={now} />
-            <FeedFilterBar filters={filters.value} onChange={filters.set} weather={discovery} />
+            <FeedFilterBar
+              filters={filters.value}
+              onChange={filters.set}
+              weather={discovery}
+              noHome={
+                homeUnset
+                  ? { line: noHomeLine(feedData, bodies), onSet: () => router.navigate('/you') }
+                  : undefined
+              }
+            />
           </YStack>
         }
         renderItem={({ item }) => {
@@ -306,6 +428,34 @@ export default function NewsfeedScreen() {
               >
                 {item.label}
               </Text>
+            );
+          }
+          if (item.kind === 'warned' || item.kind === 'none') {
+            return (
+              <Text
+                color={item.kind === 'warned' ? 'foreground' : 'foregroundMuted'}
+                fontSize={13}
+                lineHeight="19px"
+              >
+                {item.line}
+              </Text>
+            );
+          }
+          if (item.kind === 'more') {
+            return (
+              <Button
+                variant="quiet"
+                size="md"
+                disabled={item.disabled}
+                opacity={item.disabled ? 0.6 : 1}
+                accessible={item.spoken !== ''}
+                accessibilityRole={item.end ? 'text' : 'button'}
+                accessibilityLabel={item.spoken}
+                accessibilityState={{ busy: item.loading, disabled: item.disabled }}
+                onPress={() => moreInGroup(item.group)}
+              >
+                {item.label}
+              </Button>
             );
           }
           if (item.kind === 'accident') {
@@ -355,7 +505,9 @@ export default function NewsfeedScreen() {
         }
         ListFooterComponent={
           // The list waiting for its heads, under a Recommended strip that keeps it from looking empty.
-          status === 'LoadingMore' || (!headsKnown && listItems.length > 0) ? (
+          // In groups it's the foot that asked that says so, if one did.
+          (status === 'LoadingMore' && !groupItems.some((i) => i.kind === 'more' && i.loading)) ||
+          (!headsKnown && listItems.length > 0) ? (
             <YStack padding="3" alignItems="center">
               <Spinner color="primary" />
             </YStack>

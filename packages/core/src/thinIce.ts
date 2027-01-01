@@ -60,7 +60,8 @@ function lowestInches(reading: ThicknessReading): number | undefined {
   return cm === undefined || !Number.isFinite(cm) ? undefined : thicknessInches(cm);
 }
 
-const fewPokes = (r: ThicknessReading) =>
+/** Through in one or two pokes: thin, whatever was guessed beside it. */
+export const fewPokes = (r: Partial<ThicknessReading>): boolean =>
   r.method === 'poke' && r.pokeCount !== undefined && r.pokeCount <= THIN_ICE_POKES;
 
 /**

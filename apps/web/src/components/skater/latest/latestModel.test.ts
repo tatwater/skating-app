@@ -1,7 +1,13 @@
-import type { BodyResultData, FeedFilters, PostCardData } from '@skating/core';
+import {
+  type BodyResultData,
+  type FeedFilters,
+  feedSectionForTime,
+  type PostCardData,
+} from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { dayLabel } from '../panels/panelTime';
 import {
   answeredLabel,
   changedFilters,
@@ -16,7 +22,8 @@ import {
 import { latestSearchSchema } from './latestSearch';
 
 const HOUR = 3_600_000;
-const NOW = Date.UTC(2027, 0, 16, 17);
+// Late in the day where the test runs, so an age of some hours is *Today* in any zone.
+const NOW = new Date(2027, 0, 16, 23, 30).getTime();
 
 function post(
   id: string,
@@ -47,6 +54,21 @@ const rowId = (r: { kind: string; data: unknown }) =>
   r.kind === 'report' ? (r.data as PostCardData).postId : (r.data as BodyResultData).waterBodyId;
 
 describe('latestSections', () => {
+  it('property: a report is under *Today* or *Yesterday* when it says so once opened (D678)', () => {
+    const instant = fc.integer({ min: Date.UTC(2026, 9, 1), max: Date.UTC(2027, 11, 1) });
+    fc.assert(
+      fc.property(instant, fc.integer({ min: 0, max: 72 * 60 }), (now, minutesAgo) => {
+        const end = now - minutesAgo * 60_000;
+        const heading = feedSectionForTime(end, now).label;
+        const opened = dayLabel(end, now);
+        const named = ['Today', 'Yesterday'];
+        expect(named.includes(heading) ? heading : 'earlier').toBe(
+          named.includes(opened) ? opened : 'earlier',
+        );
+      }),
+    );
+  });
+
   it('drops recommended reports, slots matched lakes in by time, and sections by recency', () => {
     const sections = latestSections(
       [post('a', 1), post('b', 30, ['b1', 'b2']), post('c', 100)],

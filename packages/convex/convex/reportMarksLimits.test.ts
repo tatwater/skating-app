@@ -1,3 +1,4 @@
+import { askLeftOut, type PostCardData, splitLeftOut } from '@skating/core';
 import type { Polygon } from 'geojson';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -89,6 +90,32 @@ describe('the heaviest hazards there can be', () => {
       expect((card.hazardTypes?.length ?? 0) > 0 || card.hazardsUnread === true).toBe(true);
     expect(cards.at(-1)).toMatchObject({ hazardsUnread: true });
     expect(cards.at(-1)).not.toHaveProperty('hazardTypes');
+  });
+
+  test('a page in groups is still a page, and what its thickness left out says what was marked there', async () => {
+    const { t, lake, author, reader } = await world();
+    const other = await seedPerson(t, 'Sam');
+    const drilled = (inches: number) => ({
+      ...PLAIN,
+      iceThickness: { readings: [{ valueCm: inches * 2.54, method: 'measured' as const }] },
+    });
+    await other.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...pinArgs({ seenAt: OFF_ICE }),
+    } as never);
+    const short = await post(other, lake, drilled(4));
+    vi.setSystemTime(NOW + 60_000);
+    for (let i = 0; i < 19; i++) await post(author, lake, drilled(i % 2 === 0 ? 4 : 6));
+    await wide(t, author, lake, AUTHOR_PINS_READ);
+    const { page } = await reader.as.query(api.posts.listFeed, {
+      paginationOpts: { numItems: 20, cursor: null },
+      filters: askLeftOut({ thicknessFloorCm: 5 * 2.54 }),
+    } as never);
+    const { posts, leftOut } = splitLeftOut(page as PostCardData[]);
+    expect([posts.length, leftOut.length]).toEqual([9, 11]);
+    // The ones left out spend the same room as the cards, and one author's share isn't another's.
+    expect(posts.at(-1)?.reports[0]).toMatchObject({ hazardsUnread: true });
+    expect(leftOut.find((r) => r.reportId === short)).toMatchObject({ thinIceMarked: true });
   });
 
   test('one person’s take no room on a page from the thin ice others marked', async () => {
