@@ -1468,6 +1468,149 @@ describe('MapMarksLayer', () => {
     });
   });
 
+  describe('a lake’s cameras', () => {
+    const wasMedia = window.matchMedia;
+    afterEach(() => {
+      window.matchMedia = wasMedia;
+    });
+    const byFinger = () => {
+      window.matchMedia = ((query: string) => ({
+        ...wasMedia(query),
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as typeof window.matchMedia;
+    };
+    const placed = (id: string, off = false) => ({
+      id,
+      name: id,
+      pin: { lat: 5, lng: 5 },
+      facing: null,
+      off,
+    });
+    const one = { id: 'Dock', lng: 5, lat: 5, off: false, cams: [placed('Dock')] };
+    const draw = (
+      over: Partial<React.ComponentProps<typeof MapMarksLayer>> = {},
+      hazards: HazardMarkModel[] = [],
+    ) => {
+      const onOpenCams = vi.fn();
+      const onOpenHazard = vi.fn();
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[]}
+          cams={[one]}
+          onOpenCams={onOpenCams}
+          hazards={hazards}
+          onOpenHazard={onOpenHazard}
+          onChooseHazard={vi.fn()}
+          {...over}
+        />,
+      );
+      return { onOpenCams, onOpenHazard };
+    };
+    const cam = () => screen.getByRole('button', { name: /^Lake cam: Dock/ });
+    const press = (el: HTMLElement, clientX: number, clientY = 500) =>
+      fireEvent.click(el, { detail: 1, clientX, clientY });
+
+    it('are marks to press, by a mouse or a key, each saying what it opens', () => {
+      const { onOpenCams } = draw();
+      expect(cam().style.transform).toBe('translate(483px, 483px)');
+      press(cam(), 500);
+      expect(onOpenCams).toHaveBeenLastCalledWith(['Dock']);
+      forgetPress();
+      cam().focus();
+      fireEvent.click(cam(), { detail: 0 });
+      expect(onOpenCams).toHaveBeenCalledTimes(2);
+    });
+
+    it('open all of those on one spot, from a mark that counts them', () => {
+      const several = { ...one, cams: [placed('Dock'), placed('Beach')] };
+      const { onOpenCams } = draw({ cams: [several], openCamId: 'Beach' });
+      const mark = screen.getByRole('button', { name: '2 lake cams: Dock, Beach' });
+      expect(mark).toHaveTextContent('2');
+      // The open one is in it.
+      expect(mark).toHaveAttribute('aria-current', 'true');
+      press(mark, 500);
+      expect(onOpenCams).toHaveBeenCalledExactlyOnceWith(['Dock', 'Beach']);
+    });
+
+    it('say their name to a mouse, and that one’s off to a reader too', () => {
+      draw({ cams: [{ ...one, off: true, cams: [placed('Dock', true)] }] });
+      expect(cam()).toHaveAccessibleName('Lake cam: Dock, off');
+      expect(cam()).not.toHaveAttribute('aria-current');
+      fireEvent.pointerEnter(cam(), { pointerType: 'mouse' });
+      expect(document.querySelector('[data-slot="map-hover-plate"]')).toHaveTextContent(
+        'Dock · Off',
+      );
+      fireEvent.pointerLeave(cam(), { pointerType: 'mouse' });
+      expect(document.querySelector('[data-slot="map-hover-plate"]')).toBeNull();
+    });
+
+    it('hand on the focus when one’s mark joins another’s, and take none they didn’t have', () => {
+      const props = { labels: [], putIns: [], hazards: [], onOpenCams: vi.fn() };
+      const { map } = fakeMap();
+      const layer = (cams: React.ComponentProps<typeof MapMarksLayer>['cams']) => (
+        <MapMarksLayer
+          {...props}
+          map={map}
+          cams={cams}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />
+      );
+      const beach = { ...one, id: 'Beach', lng: 5.5, cams: [placed('Beach')] };
+      const both = { ...one, cams: [placed('Dock'), placed('Beach')], off: true };
+      const { rerender } = render(layer([one, beach]));
+      const button = (name: string) => screen.getByRole('button', { name });
+      button('Lake cam: Beach').focus();
+      rerender(layer([both]));
+      expect(button('2 lake cams: Dock, Beach, all off')).toHaveFocus();
+      rerender(layer([one, beach]));
+      button('Lake cam: Beach').focus();
+      button('Lake cam: Beach').blur();
+      rerender(layer([both]));
+      expect(document.body).toHaveFocus();
+    });
+
+    it('are drawn under every hazard, whatever order they came in', () => {
+      draw({}, [hazard({ id: 'h' })]);
+      const marks = screen.getAllByRole('button').map((el) => el.getAttribute('aria-label'));
+      expect(marks).toEqual([expect.stringMatching(/^Lake cam/), expect.stringMatching(/^Hazard/)]);
+    });
+
+    it('lose a finger’s tap to a hazard beside them, whichever mark the browser says it hit (D3)', () => {
+      byFinger();
+      const { onOpenCams, onOpenHazard } = draw({}, [hazard({ id: 'h', lng: 5.24 })]);
+      // 11 px from the camera's middle and 13 from the hazard's: nearer the camera, and off its face.
+      press(cam(), 511);
+      expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('h');
+      forgetPress();
+      press(screen.getByRole('button', { name: /^Hazard/ }), 511);
+      expect(onOpenHazard).toHaveBeenCalledTimes(2);
+      expect(onOpenCams).not.toHaveBeenCalled();
+    });
+
+    it('lose it where the hazard lies over them, all of it (D3)', () => {
+      byFinger();
+      const { onOpenCams, onOpenHazard } = draw({}, [hazard({ id: 'h', lng: 5.08 })]);
+      press(cam(), 502);
+      expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('h');
+      expect(onOpenCams).not.toHaveBeenCalled();
+    });
+
+    it('take a tap on the camera itself, and any with no hazard in a finger’s reach', () => {
+      byFinger();
+      const { onOpenCams, onOpenHazard } = draw({}, [hazard({ id: 'h', lng: 5.24 })]);
+      press(cam(), 498);
+      forgetPress();
+      press(cam(), 486);
+      expect(onOpenCams).toHaveBeenCalledTimes(2);
+      expect(onOpenHazard).not.toHaveBeenCalled();
+    });
+  });
+
   it('stops following the camera when it unmounts', () => {
     const { map, handlers } = fakeMap();
     const { unmount } = render(

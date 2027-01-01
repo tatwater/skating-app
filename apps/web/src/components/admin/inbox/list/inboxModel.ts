@@ -145,7 +145,10 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
       if (reason !== undefined) {
         chips.push({
           label: REASON_CHIP[reason],
-          tone: reason === 'unsafe_false_report' && row.decided === null ? 'bad' : 'default',
+          tone:
+            (reason === 'unsafe_false_report' || reason === 'shows_a_home') && row.decided === null
+              ? 'bad'
+              : 'default',
         });
       }
       chips.push({ label: TARGET_CHIP[row.target.targetType], tone: 'default' });

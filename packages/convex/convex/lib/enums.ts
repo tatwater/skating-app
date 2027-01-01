@@ -8,6 +8,7 @@
  */
 
 import {
+  type CameraFlagReason,
   ACCESS_ALERT_KINDS as CORE_ACCESS_ALERT_KINDS,
   ACCESS_ALERT_REASONS as CORE_ACCESS_ALERT_REASONS,
   ACCESS_ALERT_STATUSES as CORE_ACCESS_ALERT_STATUSES,
@@ -244,7 +245,21 @@ export const FLAG_TARGET_TYPES = [
   // A10 (D186): the narrative and the photo set over one or more Reports. Flagging the prose is
   // flagging the Post; flagging one body's data is still flagging the Report.
   'post',
+  // B10: a lake cam. A place somebody else owns, so like a body it's nobody's content here. Its reasons
+  // are its own (`CAMERA_REASONS` below), and no other target takes them.
+  'lakeCam',
 ] as const;
+/**
+ * What a flag on a camera may say (B10): core's `CAMERA_FLAG_REASONS`, less `my_camera`, which is never a
+ * flag. An owner's ask is a support ticket (`lakeCamsAsks.itsMyCamera`). `lakeCamsAsks.test.ts` holds
+ * the two lists together.
+ */
+export const CAMERA_REASONS = [
+  'wrong_place',
+  'points_another_way',
+  'not_this_lake',
+  'shows_a_home',
+] as const satisfies readonly Exclude<CameraFlagReason, 'my_camera'>[];
 export const FLAG_REASONS = [
   'unsafe_false_report',
   'spam',
@@ -260,6 +275,8 @@ export const FLAG_REASONS = [
   // A picture that is somebody else's (D670): for a photo only, refused on anything else.
   'not_their_photo',
   'other',
+  // For a camera only.
+  ...CAMERA_REASONS,
 ] as const;
 // `retracted` is the filer's own withdrawal before a moderator decided it (D248): out of the queue,
 // holding nothing from erasure, and erased 30 days on. Not a resolution — it never reaches the

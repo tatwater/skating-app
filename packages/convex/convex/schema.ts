@@ -5605,6 +5605,13 @@ export default defineSchema({
     // The sender's address in core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`: where
     // every reply on the ticket goes (never a matched account's address). Emailed tickets only.
     fromEmail: v.optional(v.string()),
+    // Where its filer asked to be answered (B10, *It's my camera*), in the same key form and cap: an
+    // owner may file from a skater's account and want the answer at the camera's own address. Every
+    // reply goes there (`lib/supportThread.replyAddressOf`). Absent: the account's own address, or an
+    // emailed ticket. On the ticket alone, never on the camera, and erased with it.
+    replyToEmail: v.optional(v.string()),
+    // The lake cam the ticket is about (B10). The row may be gone since; a merge never changes its id.
+    lakeCamId: v.optional(v.id('lakeCams')),
     // The `From` header's display name, control characters removed, at most `MAX_EMAIL_NAME_LENGTH`.
     fromName: v.optional(v.string()),
     // The subject line, cleaned (`cleanSubject`), at most `MAX_EMAIL_SUBJECT_LENGTH`.
@@ -5692,6 +5699,8 @@ export default defineSchema({
     // a state for what is kept (`lib/supportLookups.erasableFromEmail`, `heldFromEmail`, …). Never a
     // bare range: `legalHold` is optional, so every ticket sits in each.
     .index('by_from_email_hold_created', ['fromEmail', 'legalHold', 'createdAt'])
+    // The same two doors, for an app ticket that asked to be answered at an address (B10).
+    .index('by_reply_to_hold_created', ['replyToEmail', 'legalHold', 'createdAt'])
     .index('by_clerk_user_hold_created', ['clerkUserId', 'legalHold', 'createdAt']),
 
   /**

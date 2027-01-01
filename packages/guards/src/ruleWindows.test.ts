@@ -93,7 +93,7 @@ const RULE_MODULES = [
 ];
 /** Rule functions in modules that also hold other reads. */
 const RULE_FUNCTIONS: Record<string, ReadonlySet<string>> = {
-  'contentFlags.ts': new Set(['flag']),
+  'contentFlags.ts': new Set(['fileFlag']),
   'putIns.ts': new Set(['launchRefusal', 'launchRefusalOf']),
   'lib/inboxItems.ts': new Set(['itemToDecide', 'memberOf']),
   'lib/contentVerdicts.ts': new Set(['heldKindOn']),
@@ -167,13 +167,13 @@ async function filedOnTarget(ctx, item, viewerId, take) {
   expect(windowsIn('lib/inboxRules.ts', firstEight)).toEqual(['lib/inboxRules.ts#filedOnTarget']);
   // A filtered scan before an existence read is a window too; the dedupe as it stood.
   const filtered = blanked(`
-async function flag(ctx, args) {
+async function fileFlag(ctx, args) {
   const existing = await ctx.db.query('contentFlags')
     .withIndex('by_target', (q) => q.eq('targetType', t))
     .filter((q) => q.eq(q.field('flaggerId'), me))
     .first();
 }`);
-  expect(windowsIn('contentFlags.ts', filtered)).toEqual(['contentFlags.ts#flag']);
+  expect(windowsIn('contentFlags.ts', filtered)).toEqual(['contentFlags.ts#fileFlag']);
   // The exact shapes pass: a point read, and one past the bound with its refusal.
   const exact = blanked(`
 async function reopenFactsOf(ctx, flag) {

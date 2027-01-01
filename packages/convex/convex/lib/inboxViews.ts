@@ -519,6 +519,7 @@ const TARGET_TABLE = {
   photo: ['photos', 'photo'],
   accessAlert: ['accessAlerts', 'accessAlert'],
   waterbody: ['waterBodies', 'waterBody'],
+  lakeCam: ['lakeCams', 'lakeCam'],
   user: ['profiles', 'profile'],
 } as const satisfies Record<Doc<'contentFlags'>['targetType'], readonly [TableNames, RowKind]>;
 
@@ -577,6 +578,8 @@ export async function targetLabel(
         return snippet(doc.note as string) || `Access alert: ${doc.reason as string}`;
       case 'waterbody':
         return (doc.name as string) || 'Unnamed water body';
+      case 'lakeCam':
+        return (doc.name as string) || 'Camera';
       case 'user':
         return (doc.displayName as string) || 'Person';
     }
@@ -1005,6 +1008,18 @@ async function flagTargetView(
       const body = bodyRef(doc as Doc<'waterBodies'>);
       if (!body) return { view: { targetType, targetId, exists: false }, facts };
       return { view: { ...base, targetType, body }, facts };
+    }
+    case 'lakeCam': {
+      const camera = doc as Doc<'lakeCams'>;
+      const body = camera.waterBodyId ? await r.get('waterBody', camera.waterBodyId) : null;
+      return {
+        view: {
+          ...base,
+          targetType,
+          camera: { cameraId: camera._id, name: camera.name, body: body ? bodyRef(body) : null },
+        },
+        facts,
+      };
     }
     case 'user': {
       const person = await authorBlock(r, (doc as Doc<'profiles'>)._id);

@@ -117,7 +117,7 @@ export type PointRead = <T extends TableNames>(id: Id<T>) => Promise<Doc<T> | nu
 
 /**
  * The body a flag is about, for a row that names where ("Mascoma Lake"): the body itself, or the
- * body the flagged report, post, comment, photo, hazard or access alert is on. `null` for a flag on a
+ * body the flagged report, post, comment, photo, hazard, access alert or camera is on. `null` for a flag on a
  * person, or on something since deleted. At most three point reads, each through `get` (a caller
  * that charges its reads passes its own).
  */
@@ -152,6 +152,10 @@ export async function flagBodyId(
     }
     case 'accessAlert': {
       const id = ctx.db.normalizeId('accessAlerts', flag.targetId);
+      return id ? ((await get(id))?.waterBodyId ?? null) : null;
+    }
+    case 'lakeCam': {
+      const id = ctx.db.normalizeId('lakeCams', flag.targetId);
       return id ? ((await get(id))?.waterBodyId ?? null) : null;
     }
     case 'user':

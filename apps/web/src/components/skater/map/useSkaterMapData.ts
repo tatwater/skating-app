@@ -27,7 +27,9 @@ import { useOutlines } from '@/lib/outlineCache';
 import { useUnits } from '@/lib/units';
 import { mapRowsToFeatureCollection } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { agedCams, camsClock } from '../cams/useLakeCams';
 import { hasPutInCard } from '../lake/access/putInAsked';
+import { type PlacedCam, placedCams } from './camMarks';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
   bayFeatures,
@@ -174,6 +176,15 @@ export function useSkaterMapData({
   const landmarks = useQuery(api.landmarks.listForBody, foundArgs);
   const hazards = useQuery(api.hazards.listForBody, foundArgs);
   const bodyFeatures = useQuery(api.bodyFeatures.listForBody, foundArgs);
+  // Aged by this map's own clock, so a camera whose picture has gone stale goes hollow on an open page.
+  const camList = useQuery(api.lakeCams.listForBody, foundArgs);
+  const aged = useMemo(
+    () => (focusId && camList ? agedCams(camList.cams, camsClock(camList, now)) : undefined),
+    [focusId, camList, now],
+  );
+  const placedKey = JSON.stringify(placedCams(aged ?? []));
+  // Keyed on what's drawn: a new picture every few minutes moves no mark.
+  const cams = useMemo<PlacedCam[]>(() => JSON.parse(placedKey), [placedKey]);
   // The bay a view is about, from its lake's own list: the viewport's leaves out what's too small to
   // draw at this zoom, and the open bay is drawn and named at every zoom. `null` once it's known there
   // is none by that id; `undefined` until then.
@@ -362,6 +373,9 @@ export function useSkaterMapData({
     hazardFeatures,
     hazardMarks,
     landmarks,
+    /** The open lake's cameras that have a place on the map, and how many it has in all. */
+    cams,
+    camCount: aged?.length ?? 0,
     approachFeatures,
     putInMarks,
     landmarkFeatures,

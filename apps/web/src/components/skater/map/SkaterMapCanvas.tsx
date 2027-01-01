@@ -42,9 +42,12 @@ import {
   MAP_FLAVORS,
 } from '@/lib/waterMap';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
+import { camsHref } from '../cams/camsNav';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { useLakeSides } from '../lake/useLakeSides';
 import { pinLinkState } from '../panels/panelNavigation';
+import { camMarks, camViewFeatures, camZoom } from './camMarks';
+import { camPan } from './camPan';
 import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
 import { standsFor, wayIn } from './hazardCrowds';
@@ -109,6 +112,15 @@ import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 export const CAMERA_WRITE_DELAY_MS = 300;
 /** The least height of map, px, that still has room for the zoom pair beside a lake. */
 const CRAMPED_MAP = 220;
+/** The open camera's mark with its brackets, px from its point. */
+const CAM_MARK = 16;
+/** Round the open camera at the map's edges, px, and on the little of it a phone's sheet leaves. */
+const CAM_EDGE = 40;
+const CAM_EDGE_COVERED = 24;
+/** Between the open camera and the map's buttons, or anything else there's little room beside, px. */
+const CAM_SNUG = 16;
+/** How long the map takes to slide to the next camera. MapLibre is there at once for anyone who asks for less motion. */
+const CAM_PAN_MS = 450;
 /** What lies over the map besides the dock and the foot's plates: its key, its credits, a mode's bar, the imagery timeline. */
 const MAPS_OWN =
   '[data-slot="map-key"], .maplibregl-ctrl-attrib, [data-slot="map-mode-bar"], [data-slot="map-float-slot"] > *';
@@ -179,6 +191,7 @@ export default function SkaterMapCanvas() {
     return () => clearInterval(id);
   }, []);
   const data = useSkaterMapData({ query, spec, now });
+  const { focusBody } = data;
   const contourCreditLine = useSkaterMapStore((s) => s.contourCredit);
 
   const placedLabels = useRef<ReadonlyMap<string, LabelPlacement>>(new Map());
@@ -209,6 +222,23 @@ export default function SkaterMapCanvas() {
       bindHandlers(map);
     },
   });
+
+  /** A camera's mark, or several on one spot: the lake's page opens them, and elsewhere it's gone to. */
+  function openCams(ids: readonly string[]) {
+    const { onOpenCams } = activeMapHandlers();
+    if (onOpenCams) return onOpenCams(ids);
+    const bodyId = focusBody?._id;
+    if (bodyId === undefined) return;
+    // Its own page keeps the bay and the tab it's on; from a card, the bay the card is in.
+    const { pathname, searchStr } = router.latestLocation;
+    const page = `/water/${bodyId}`;
+    const bay = spec.focus?.subAreaId;
+    const search = pathname === page ? searchStr : bay === undefined ? '' : `?sub=${bay}`;
+    // It was pressed on the map, so the map is where they want it: its lake isn't framed afresh.
+    lastFitKey.current = fitKey(bodyFit(bodyId, bay));
+    kept.current = true;
+    router.history.push(camsHref(page, search, ids));
+  }
 
   function openHazard(id: string) {
     // Where the router is headed, not what's drawn: a second press lands before the first one's card.
@@ -417,14 +447,14 @@ export default function SkaterMapCanvas() {
       setChoice(null);
       if (e.originalEvent) {
         movedByHand.current = true;
-        leftToThem.current = true;
+        takenInHand();
       }
     });
     // Taken hold of on its way somewhere. Heard before the map stops for it, and so before anything that waited
     // for it to stop.
     for (const hold of ['mousedown', 'touchstart', 'wheel'] as const)
       map.on(hold, () => {
-        if (map.isMoving()) leftToThem.current = true;
+        if (map.isMoving()) takenInHand();
       });
     // Camera → store, once it rests: this session's view, never the URL (D242).
     map.on('moveend', () => {
@@ -459,6 +489,10 @@ export default function SkaterMapCanvas() {
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
   const movedByHand = useRef(false);
+  /** Its lake's cameras have been opened over this frame, which is then left as it was (`keep`). */
+  const kept = useRef(false);
+  /** How often somebody has moved the map themselves, or stopped it on its way. */
+  const hands = useRef(0);
   /** The map last sent to a frame, which it may still be on its way to. */
   const framing = useRef<maplibregl.Map | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
@@ -471,6 +505,10 @@ export default function SkaterMapCanvas() {
   });
   /** Somebody has moved the map since this page was opened, while it loaded too: where it is now is where they want it. */
   const leftToThem = useRef(false);
+  const takenInHand = () => {
+    leftToThem.current = true;
+    hands.current += 1;
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: the page's change is the cue.
   useEffect(() => {
     leftToThem.current = false;
@@ -485,6 +523,8 @@ export default function SkaterMapCanvas() {
       framing.current = null;
       return;
     }
+    if (spec.fit?.kind === 'body' && spec.fit.keep && fitKey(spec.fit) === lastFitKey.current)
+      kept.current = true;
     const ops: MapSpecOp[] = diffMapSpec(appliedRef.current, spec);
     for (const op of ops) {
       switch (op.kind) {
@@ -536,7 +576,7 @@ export default function SkaterMapCanvas() {
   }, [spec, liveMap]);
 
   // A fit runs once its target is known: a body fit waits for the focus read.
-  const { focusBody, bayOnLake } = data;
+  const { bayOnLake } = data;
   useEffect(() => {
     const map = liveMap();
     if (!map || !pendingFit) return;
@@ -578,6 +618,7 @@ export default function SkaterMapCanvas() {
         : key;
     framing.current = map;
     movedByHand.current = false;
+    kept.current = pendingFit.kind === 'body' && pendingFit.keep === true;
     aboutToFit.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, bayOnLake, liveMap, specRef]);
@@ -591,11 +632,12 @@ export default function SkaterMapCanvas() {
   useEffect(() => {
     const turned = wasPhone.current !== phone;
     wasPhone.current = phone;
+    // The map hears its new size only in a while, and would go to the lake or its camera for the old one.
+    if (turned) liveMap()?.resize();
     const { fit } = specRef.current;
     if ((cover === 0 && !turned) || movedByHand.current || fit?.kind !== 'body') return;
+    if (kept.current) return;
     if (lastFitKey.current !== fitKey(fit)) return;
-    // The map hears its new size only in a while, and would frame the lake for the old one.
-    if (turned) liveMap()?.resize();
     setPendingFit(fit);
   }, [cover, phone]);
 
@@ -666,6 +708,33 @@ export default function SkaterMapCanvas() {
     setSource(SOURCES.landmarks, data.landmarkFeatures);
     setSource(SOURCES.tracks, data.trackFeatures);
   }, [data.approachFeatures, data.landmarkFeatures, data.trackFeatures, setSource]);
+
+  // The lake's cameras: a mark to a spot as the map has it now, and wedges that keep their size on
+  // screen. Nothing of theirs while the map's presses belong to something being placed on it.
+  const [camsZoom, setCamsZoom] = useState(() => camZoom(initialCamera?.zoom ?? INITIAL_ZOOM));
+  useEffect(() => {
+    const map = liveMap();
+    if (!map) return;
+    const read = () => setCamsZoom(camZoom(map.getZoom()));
+    read();
+    map.on('zoom', read);
+    return () => {
+      map.off('zoom', read);
+    };
+  }, [liveMap]);
+  const camsShown = spec.visible && spec.interactions.click === 'navigate';
+  const camSpots = useMemo(
+    () => (camsShown ? camMarks(data.cams, camsZoom) : []),
+    [camsShown, data.cams, camsZoom],
+  );
+  const openCamId = spec.focus?.camId ?? null;
+  const camViews = useMemo(
+    () => camViewFeatures(camSpots, camsZoom, openCamId),
+    [camSpots, camsZoom, openCamId],
+  );
+  useEffect(() => {
+    setSource(SOURCES.camViews, camViews);
+  }, [camViews, setSource]);
 
   // The sidebar's In view list reads the rows the map is drawing, and the outlines it holds for its
   // silhouettes (no second subscription, no outline read of its own).
@@ -754,7 +823,7 @@ export default function SkaterMapCanvas() {
   /** One of the map's own buttons moves it: as much somebody's own move as a drag. */
   const byButton = (move: (map: maplibregl.Map) => void) => {
     if (!mapRef.current) return;
-    leftToThem.current = true;
+    takenInHand();
     move(mapRef.current);
   };
   const [locating, setLocating] = useState(false);
@@ -817,7 +886,9 @@ export default function SkaterMapCanvas() {
   const reserved = useMemo(
     () => (): Rect[] => {
       const host = containerRef.current?.getBoundingClientRect();
-      const boxes = controlBoxes('[data-slot="map-dock"], [data-slot="map-foot-controls"] > *');
+      const boxes = controlBoxes(
+        '[data-slot="map-dock"], [data-slot="map-cams"], [data-slot="map-foot-controls"] > *',
+      );
       if (!host) return boxes;
       // Under a phone's sheet, and the key along its top edge: half a name there reads as a bug.
       const { bottom } = useMapCover.getState();
@@ -852,20 +923,94 @@ export default function SkaterMapCanvas() {
     });
   }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers, cover]);
 
+  // The camera that's open: the map slides to it once for each one opened, whatever it's shown in, after
+  // the page's own frame. Then it stays put, however its picture, its age or the map's rows change.
+  // Somebody who moves the map before it has gone is left to it.
+  const camDrawn = useLatest({ spots: camSpots, views: camViews });
+  const camShown = useRef<{ key: string; hands: number; done: boolean } | null>(null);
+  const camKey = openCamId === null ? null : `${openCamId}:${phone}`;
+  useEffect(() => {
+    const map = liveMap();
+    if (camKey === null) camShown.current = null;
+    if (!map || camKey === null || data.camCount === 0 || pendingFit || aboutToFit.current) return;
+    if (camShown.current?.key !== camKey)
+      camShown.current = { key: camKey, hands: hands.current, done: false };
+    const showing = camShown.current;
+    if (showing.done) return;
+    return onceStill(map, () => {
+      showing.done = true;
+      const mark = camDrawn.current.spots.find(({ cams }) => cams.some((c) => c.id === openCamId));
+      const host = containerRef.current?.getBoundingClientRect();
+      if (showing.hands !== hands.current || !mark || !host || host.width === 0) return;
+      const wedge = camDrawn.current.views.features.find((f) => f.properties?.id === openCamId);
+      const ring = (wedge?.geometry as GeoJSON.Polygon | undefined)?.coordinates[0] ?? [];
+      const at = map.project([mark.lng, mark.lat]);
+      const face = {
+        left: at.x - CAM_MARK,
+        top: at.y - CAM_MARK,
+        right: at.x + CAM_MARK,
+        bottom: at.y + CAM_MARK,
+      };
+      const reach = ring.map(([lng, lat]) => map.project([lng as number, lat as number]));
+      const frame = containerRef.current?.closest('[data-slot="map-frame-map"]') ?? null;
+      const over = useMapCover.getState().bottom;
+      const [plate] = boxesIn(frame, '[data-slot="map-float"]');
+      const edge = over > 0 ? CAM_EDGE_COVERED : CAM_EDGE;
+      const dock = Math.min(...controlBoxes('[data-slot="map-dock"]').map((box) => box.left));
+      const by = camPan(
+        {
+          mark: face,
+          view: {
+            left: Math.min(face.left, ...reach.map((p) => p.x)),
+            top: Math.min(face.top, ...reach.map((p) => p.y)),
+            right: Math.max(face.right, ...reach.map((p) => p.x)),
+            bottom: Math.max(face.bottom, ...reach.map((p) => p.y)),
+          },
+        },
+        {
+          free: {
+            left: edge,
+            top: edge,
+            right: Math.min(host.width - edge, dock - CAM_SNUG),
+            bottom: host.height - coveredFoot() - CAM_SNUG,
+          },
+          card:
+            over > 0
+              ? { left: 0, top: host.height - over, right: host.width, bottom: host.height }
+              : (plate ?? null),
+          least: over > 0 ? coveredFoot() + CAM_SNUG : CAM_SNUG,
+        },
+      );
+      if (by) map.panBy([0 - by[0], 0 - by[1]], { duration: CAM_PAN_MS });
+    });
+  }, [
+    camKey,
+    openCamId,
+    data.camCount,
+    pendingFit,
+    liveMap,
+    containerRef,
+    boxesIn,
+    controlBoxes,
+    camDrawn,
+  ]);
+
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
   // community tracks' marks, and one report's own track.
   const putInsShown = spec.layers.putIns && data.putInMarks.length > 0;
+  const camsDrawn = camSpots.length > 0;
   const tracksShown = spec.layers.tracks && data.trackFeatures.features.length > 0;
   const trackShown = (spec.overlays.track?.data.features.length ?? 0) > 0;
   const keyKinds = useMemo(
     () =>
       skaterMapKeyKinds({
         putIns: putInsShown,
+        cams: camsDrawn,
         hazards: data.hazardMarks,
         tracks: tracksShown,
         track: trackShown,
       }),
-    [putInsShown, data.hazardMarks, tracksShown, trackShown],
+    [putInsShown, camsDrawn, data.hazardMarks, tracksShown, trackShown],
   );
 
   // Under a phone's sheet on a small screen the zoom pair would be half the map that's left: there a
@@ -900,6 +1045,9 @@ export default function SkaterMapCanvas() {
             putIns={spec.layers.putIns ? data.putInMarks : []}
             photos={photoPins}
             onOpenPhoto={(id, pin) => activeMapHandlers().onOpenPhoto?.(id, pin)}
+            cams={camSpots}
+            openCamId={openCamId}
+            onOpenCams={openCams}
             hazards={data.hazardMarks}
             selectedHazardId={spec.focus?.hazardId ?? null}
             onOpenHazard={openHazard}
@@ -974,6 +1122,10 @@ export default function SkaterMapCanvas() {
             onLocate={locate}
             locating={locating}
             onOpenImagery={handlers.onOpenImagery}
+            camCount={data.camCount}
+            {...(handlers.onOpenCams
+              ? { onOpenCams: () => activeMapHandlers().onOpenCams?.() }
+              : {})}
             depthShown={depthDrawn}
             depthBands={bands}
             trackKey={spec.trackKey}

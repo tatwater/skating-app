@@ -26,6 +26,7 @@ import {
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
 import { deleteStoredBlob } from '../storageBlobs';
 
 /** What `cameraStanding` and `cameraMark` ask of a row. */
@@ -405,6 +406,10 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
  * **Delete a camera for good**, and remember that it was (`lakeCamsGone`), so a later load
  * can't bring it back. Its picture goes first: one that storage won't delete stops the whole thing.
  * For a row that should never have been here; an owner's "no" or a hidden camera keeps its row.
+ *
+ * **Every open flag on it closes as handled**, so nobody is left with one that points at nothing: the
+ * remover's own too, since that's the camera going and no ruling of theirs on it. An owner's support
+ * ticket stays open: somebody is waiting for an answer.
  */
 export async function deleteCamera(
   ctx: MutationCtx,
@@ -436,6 +441,17 @@ export async function deleteCamera(
     if (row !== null) await ctx.db.delete(row._id);
   }
   const { key, sourceKey, name: cameraName } = camera;
+  const actor = await ctx.db.get(byUserId);
+  const flags = await openFlagsOn(ctx, 'lakeCam', cameraId);
+  if (actor !== null && flags.length > 0) {
+    await closeFlagsUnder(ctx, actor, flags, {
+      resolution: 'actioned',
+      decision: 'removed',
+      reason: 'The camera was removed',
+      defaulted: false,
+      now,
+    });
+  }
   await ctx.db.insert('lakeCamsGone', {
     key,
     sourceKey,

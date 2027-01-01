@@ -98,7 +98,14 @@ function PhoneMap({ at }: { at?: { x: number; y: number } }) {
         />
       )}
       <MapDockControls
-        controls={{ zoom: true, layers: true, locate: true, imagery: false, legend: true }}
+        controls={{
+          zoom: true,
+          layers: true,
+          locate: true,
+          imagery: false,
+          cams: false,
+          legend: true,
+        }}
         onZoomIn={fn()}
         onZoomOut={fn()}
         onLocate={fn()}

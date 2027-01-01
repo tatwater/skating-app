@@ -96,7 +96,7 @@ import {
   settleOwedRuns,
 } from './cronRuns';
 import { contributorsBetween } from './lib/contributions';
-import { inboxPending } from './lib/inboxItems';
+import { flagLane, inboxPending } from './lib/inboxItems';
 import { isListed } from './lib/listing';
 import { findSnapshot, type MetricPayload, writeMetricSnapshot } from './lib/metrics';
 import { OPEN_FLAG_STATUSES, readOpenFlags } from './lib/openFlags';
@@ -1074,8 +1074,8 @@ async function rollupOperational(
     tally.short(['flag_queue_depth', 'flag_oldest_open_age_h']);
   }
   // Split by the safety lane, because the two have different urgency: a backlog of spam flags is a
-  // workload problem, a backlog of `unsafe_false_report` is a safety one (D3).
-  const priority = openFlags.filter((f) => f.reason === 'unsafe_false_report');
+  // workload problem, one in the safety lane (`flagLane`) is a safety one (D3).
+  const priority = openFlags.filter((f) => flagLane(f) === 'safety');
   await put(ctx, tally, 'flag_queue_depth', date, {
     meta: { priority: priority.length, standard: openFlags.length - priority.length },
     scalar: openFlags.length,

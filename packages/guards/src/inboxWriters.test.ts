@@ -40,7 +40,7 @@ const CONVEX = resolve(__dirname, '../../convex/convex');
 
 /** Every function that writes an Inbox source's state, by `file#function` — each calls the writer. */
 const SOURCE_WRITERS: Record<string, string> = {
-  'contentFlags.ts#flag': 'a person files a flag',
+  'contentFlags.ts#fileFlag': 'a person files a flag, a camera’s included',
   'contentFlags.ts#retract': 'its filer withdraws it',
   'lib/autoFlag.ts#fileOrBumpAutoFlag': 'the app files a flag',
   'lib/flagResolution.ts#closeFlag': 'every flag resolution, a ruling’s included',
@@ -65,7 +65,7 @@ const SOURCE_WRITERS: Record<string, string> = {
   'unmerge.ts#moveBack':
     'an unmerge moves a flag or an ask back to the loser, and re-keys its item',
   'unmerge.ts#restorePartners': 'an unmerge puts a duplicate partner’s flag back, and re-keys it',
-  'support.ts#create': 'a ticket filed',
+  'lib/supportFiling.ts#fileTicket': 'a ticket filed, an owner’s ask about a camera included',
   // B01-5f: the resolve and its undo's reopen, each a status write then the one writer
   // (`decideItem` on the resolve; `fileMember` reopening the ticket's member in place).
   'lib/supportWrites.ts#resolveTicketImpl': 'a ticket resolved (the write, or a reopen undone)',

@@ -24,6 +24,7 @@ import {
   AlertFacts,
   AlertSubject,
   BodySubject,
+  CameraSubject,
   CommentSubject,
   ContradictedReports,
   DownNote,
@@ -380,6 +381,10 @@ export function FlagBodyView({
             {...(map !== undefined && { map })}
           />
         );
+        under = <div className="px-gutter pt-(--space-5)">{flags()}</div>;
+        break;
+      case 'lakeCam':
+        subject = <CameraSubject camera={target.camera} />;
         under = <div className="px-gutter pt-(--space-5)">{flags()}</div>;
         break;
       default: {

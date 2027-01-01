@@ -23,6 +23,12 @@ import {
   IMAGE_CLEAN_DETAILS,
   MAX_ATTACHMENT_FILENAME_LENGTH,
   MAX_ATTACHMENT_TYPE_LENGTH,
+  MAX_CAMERA_ADDRESS_CHARS,
+  MAX_CAMERA_CREDIT_CHARS,
+  MAX_CAMERA_NAME_CHARS,
+  MAX_CAMERA_NOTE_CHARS,
+  MAX_CAMERA_OWNER_CHARS,
+  MAX_CAMERA_PLACE_CHARS,
   MAX_DROPPED_ATTACHMENTS,
   MAX_EMAIL_ADDRESS_LENGTH,
   MAX_EMAIL_NAME_LENGTH,
@@ -155,7 +161,7 @@ export const ROW_MAX = {
   // **Any support ticket** (B06) — one kind since B06-2, app or emailed: an emailed ticket's `body` is
   // only an opening excerpt at the app form's cap (core's `openingExcerpt`; the full text is on its
   // opening message), so the two differ only by an emailed ticket's address, name and subject, about
-  // 2 KiB. Every string capped in core's `textCaps` by its writer: the body and an app ticket's
+  // 2 KiB. An app ticket holds at most one address too (`replyToEmail`, B10), and never `fromEmail`. Every string capped in core's `textCaps` by its writer: the body and an app ticket's
   // context (`support.create`), an emailed one's address, name and subject, and the ASCII ids either
   // may carry, all counted as if one row held them all. 29,668 bytes, about 29 KiB.
   supportTicket:
@@ -165,6 +171,18 @@ export const ROW_MAX = {
       MAX_EMAIL_SUBJECT_LENGTH) *
       TEXT_BYTES +
     TICKET_IDS +
+    SLACK,
+  // A lake cam (B10): every string capped by `lib/lakeCams/fields`. Two addresses and the keys made from
+  // them, its four short names, and its nine notes (three of them on its permission, its owner's "no"
+  // and its hiding, the words its stream is known by among them).
+  lakeCam:
+    (4 * MAX_CAMERA_ADDRESS_CHARS +
+      MAX_CAMERA_NAME_CHARS +
+      MAX_CAMERA_PLACE_CHARS +
+      MAX_CAMERA_OWNER_CHARS +
+      MAX_CAMERA_CREDIT_CHARS +
+      9 * MAX_CAMERA_NOTE_CHARS) *
+      TEXT_BYTES +
     SLACK,
   // A message on a ticket: a staffer's note or reply (B01-5f), or an email (B06) — an answer, or an
   // emailed ticket's opening message — with its longer body, sender, dropped attachments, its own

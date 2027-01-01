@@ -1000,6 +1000,7 @@ const FLAG_BODY_READS: Record<OpenFlag['targetType'], RowKind[]> = {
   photo: ['photo', 'report'],
   hazard: ['hazard'],
   accessAlert: ['accessAlert'],
+  lakeCam: ['lakeCam'],
   user: [],
 };
 
