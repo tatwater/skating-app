@@ -17435,6 +17435,8 @@ index a group could be read by, so each would have read past everything in the o
 - **A spot that didn't hold and has a figure goes by the figure.** The thin-ice mark on its card says what it did.
 - **With several filters on, a thin reading outranks a missing detail.** It's the one to know about.
 - **The line gives the thickest and the thinnest**, in the reader's units, with a guess or a told figure marked as one.
+- **A thickness with only a top is "up to" it, as typed**: "up to 3 1/2 in". The sheet's box is "at most", so it may be that
+  much. In the other unit it's the figure the rest of the card has, so 4 in is "up to 10 cm". The quick row's "Under 2″" stays "under 2 in".
 - **The place is the author's**: a part of the lake, a bay, or their own words in quotes. A spot with no words is "at one
   spot". The point itself is never sent.
 - **What's shown is on the side of the figure it was put on.** 3 in is 7.62 cm, which everywhere else is 8. Under "at least
