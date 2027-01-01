@@ -16,7 +16,7 @@ import { claimMatches } from './hashLedger';
 export const PRIVACY_NOTICE_VERSION = '2027-01-01';
 
 export const PRIVACY_NOTICE_SHA256 =
-  'c9a1251ade22ee0d83933dc4a669b81fa249d08850460b5bfe3b088ebe64d177';
+  'd201ae7698c08b1f203ee7569082e2f056b5dfaed209424a0fbd8853209f0e3f';
 
 /** Whether a client's `{ version, hash }` names the notice this build serves. */
 export function isCurrentPrivacyNotice(claim: { version: string; hash: string }): boolean {

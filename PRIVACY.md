@@ -75,8 +75,12 @@ anyone under 18, and an account cannot be created for one.
   can see where people have been going. Each report has a **"Show where I got on the ice"**
   switch: leave it on and the path is shown whole, including where you got on and off the ice;
   turn it off and the report keeps the water body's name but not the exact spot, and the ends of
-  the path are trimmed near the shore. The switch remembers your last choice for the next
-  report. If you skated from private property, turn it off, don't publish that track, or turn
+  the path are trimmed near the shore. With it off, a photo placed by its own location, or along the
+  path, stays in the report, but only you and Gli's moderators see where it was taken if that's
+  within about 150 m of the put-in or parking lot you picked, or of either end of the path. If the
+  report has none of those, that goes for every such photo. A spot you pick on the map for a photo
+  shows to everyone. The switch remembers your last choice for the next report.
+  If you skated from private property, turn it off, don't publish that track, or turn
   the community layer off for all your own tracks in Settings.
 - **Device location while the map is open** — with your permission, the app reads the phone's
   location to frame the map, work out which water body you are on, and warn you near a
@@ -182,7 +186,7 @@ it is, and everything this notice says about what Garmin sends is here.
   as any recorded skate (the report's **"Show where I got on the ice"**, and the setting for all
   your tracks in Settings), credited as coming from a Garmin device. When you post, the time of
   each point is dropped; the report keeps when the skate started and ended. A photo placed along
-  the track keeps that place on the map.
+  the track keeps that place on the map, unless that switch hides it from other people.
 - **Dismissing the invitation, or not answering it.** Dismissing an invitation deletes nothing:
   you can still write a report from that skate for **7 days** after it. Anything you haven't
   posted is deleted after **14 days**.
@@ -207,7 +211,7 @@ it is, and everything this notice says about what Garmin sends is here.
 - **When your account's deletion is final**, every track Garmin sent is erased, even one on a
   report that stays, and so is any copy of your data export we still hold that includes one. The
   report itself stays, as "Deleted skater", like the rest of your reports, and its photos stay
-  where they were placed.
+  where they were placed, but one whose place was hidden from other people loses it.
 
 ## The record of what you agreed to
 When you accept the Terms of Use, we keep a record of it, and we keep another each time you answer
@@ -441,7 +445,8 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   comments show as "Deleted skater", your hazard reports say "a skater", and the skate paths on a
   lake's map name nobody. The one exception is a track Garmin sent: it is **erased** when the
   deletion is final, even on a report that stays. The report stays without it, and its photos stay
-  where they were placed. This is **pseudonymization, not full anonymization**: each of those
+  where they were placed, but one whose place was hidden from other people loses it.
+  This is **pseudonymization, not full anonymization**: each of those
   contributions stays linked to a single anonymous placeholder for your former account rather
   than being scattered, so they can still be recognized as the work of one departed person, and
   a distinctive pattern of places and dates could in principle be recognizable to someone who
