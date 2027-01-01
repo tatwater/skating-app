@@ -7,7 +7,7 @@
  * the most rows one person can put on one thing. A flag still never changes what hides a report (D3).
  */
 
-import { addToFlagNote, FLAG_NOTE_MAX_CHARS, LIMITS } from '@skating/core';
+import { addToFlagNote, FLAG_NOTE_MAX_CHARS, LIMITS, RETRACT_REFUSALS } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -469,5 +469,89 @@ describe('what else one person’s flags hold', () => {
     expect((await row(t, access))?.targetId).toBe(kept);
     expect((await row(t, same))?.targetId).toBe(gone);
     expect(await t.query(api.waterBodies.pendingAccessReportCount, { waterBodyId: kept })).toBe(1);
+  });
+});
+
+describe('what one person has flagged, said back to them', () => {
+  const on = (who: Person, targetId: string) =>
+    who.as.query(api.contentFlags.mine, { targetType: 'report', targetId });
+
+  test('each reason, when, and their words; whether staff were emailed; and nobody else’s', async () => {
+    const { t, ana, ben, reportId, flag } = await world();
+    expect(await on(ana, reportId)).toEqual([]);
+    const spam = await flag(ana, 'spam');
+    const unsafe = await flag(ana, 'unsafe_false_report', ' Thin by the dam. ');
+    await flag(ben, 'harassment', 'Rude.');
+    expect(await on(ana, reportId)).toEqual([
+      {
+        flagId: spam,
+        reason: 'spam',
+        sentAt: expect.any(Number),
+        canTakeBack: true,
+        emailedStaff: false,
+      },
+      {
+        flagId: unsafe,
+        reason: 'unsafe_false_report',
+        note: 'Thin by the dam.',
+        sentAt: expect.any(Number),
+        canTakeBack: true,
+        emailedStaff: true,
+      },
+    ]);
+    expect(
+      await t.query(api.contentFlags.mine, { targetType: 'report', targetId: reportId }),
+    ).toEqual([]);
+    expect(await on(ana, 'nothing')).toEqual([]);
+  });
+
+  test('one taken back goes, and can be sent again; one decided goes, and says it’s too late', async () => {
+    const { t, ana, mod, reportId, flag } = await world();
+    const spam = await flag(ana, 'spam');
+    const rude = await flag(ana, 'harassment');
+    await ana.as.mutation(api.contentFlags.retract, { flagId: spam });
+    expect((await on(ana, reportId)).map((f) => f.flagId)).toEqual([rude]);
+    const again = await flag(ana, 'spam', 'It is, after all.');
+    expect((await on(ana, reportId)).map((f) => f.flagId)).toEqual([rude, again]);
+    await mod.as.mutation(api.inboxWrites.dismissFlags, {
+      itemId: (await itemOf(t, rude))._id,
+    });
+    expect(await on(ana, reportId)).toEqual([]);
+    await expect(ana.as.mutation(api.contentFlags.retract, { flagId: rude })).rejects.toThrow(
+      RETRACT_REFUSALS.decided,
+    );
+  });
+
+  test('an automatic flag that names them isn’t theirs', async () => {
+    const { t, ana, reportId } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('contentFlags', {
+        flaggerId: ana.id,
+        targetType: 'report',
+        targetId: reportId,
+        reason: 'unsafe_false_report',
+        status: 'open',
+        origin: 'auto',
+        createdAt: 1,
+      }),
+    );
+    expect(await on(ana, reportId)).toEqual([]);
+  });
+
+  test('a lake’s own row hears that an ask of it was taken back, as it heard it was made', async () => {
+    const { t, ana, waterBodyId } = await world();
+    const queue = () => t.run((ctx) => ctx.db.query('bodyLibraryQueue').collect());
+    const flagId = await ana.as.mutation(api.contentFlags.flag, {
+      targetType: 'waterbody',
+      targetId: waterBodyId,
+      reason: 'no_public_access',
+    });
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('bodyLibraryQueue').collect()) {
+        await ctx.db.delete(row._id);
+      }
+    });
+    await ana.as.mutation(api.contentFlags.retract, { flagId });
+    expect((await queue()).map((r) => r.waterBodyId)).toEqual([waterBodyId]);
   });
 });

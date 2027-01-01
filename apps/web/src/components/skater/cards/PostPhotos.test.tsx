@@ -79,6 +79,7 @@ describe('a post’s photos', () => {
   it('can be flagged one at a time, unless it’s their own post', async () => {
     answers({ r1: [full(1), full(2), full(3)] });
     fakes.queries.set('profiles:current', { username: 'someone' });
+    fakes.queries.set('contentFlags:mine', []);
     const open = () => {
       const view = render(
         <PostPhotoHost>

@@ -68,6 +68,7 @@ describe('a card’s photos', () => {
   });
 
   it('flags the one that’s open, for a reason only a photo has, and an arrow there stays there', async () => {
+    fakes.queries.set('contentFlags:mine', []);
     render(<CardPhotos photos={PHOTOS} flag={flagPhoto} />);
     fireEvent.click(screen.getByRole('button', { name: /Open photo 2/ }));
     const viewer = await screen.findByRole('dialog', { name: 'Photo 2 of 2' });

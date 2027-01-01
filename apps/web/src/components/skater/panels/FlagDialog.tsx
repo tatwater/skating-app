@@ -1,11 +1,18 @@
 import { api } from '@skating/convex/api';
-import { useMutation } from 'convex/react';
-import type { ReactNode } from 'react';
+import type { Id } from '@skating/convex/dataModel';
+import { useMutation, useQuery } from 'convex/react';
+import { type ReactNode, useState } from 'react';
 
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnsentFlag } from '../unsentWords';
-import { FlagDialogView, type FlagTarget } from './FlagDialogView';
+import { FlagDialogView } from './FlagDialogView';
+import type { FlagTarget } from './flagReasons';
+import type { SentFlag } from './SentFlags';
 
-/** The live flag: `contentFlags.flag`. */
+/**
+ * The live flag: `contentFlags.flag`, `mine` and `retract`. A thread has one under each comment, so what was
+ * sent is read only while its box is open.
+ */
 export function FlagDialog({
   target,
   targetId,
@@ -20,11 +27,22 @@ export function FlagDialog({
   inViewer?: boolean;
 }) {
   const flag = useMutation(api.contentFlags.flag);
+  const retract = useMutation(api.contentFlags.retract);
   const unsent = useUnsentFlag(target, targetId);
+  const [shown, setShown] = useState(false);
+  const sent = useQuery(
+    api.contentFlags.mine,
+    useSignedInArgs(shown ? { targetType: target, targetId } : 'skip'),
+  );
   return (
     <FlagDialogView
       target={target}
       unsent={unsent}
+      sent={sent as readonly SentFlag[] | undefined}
+      onShown={setShown}
+      onTakeBack={async (flagId) => {
+        await retract({ flagId: flagId as Id<'contentFlags'> });
+      }}
       {...(label !== undefined ? { label } : {})}
       {...(size !== undefined ? { size } : {})}
       {...(inViewer !== undefined ? { inViewer } : {})}

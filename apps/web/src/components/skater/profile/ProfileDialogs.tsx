@@ -18,7 +18,7 @@ import { Textarea } from '../../kit/textarea';
 import { FormLine } from '../auth/SystemStage';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
-import type { FlagReason } from '../panels/FlagDialogView';
+import type { FlagReason } from '../panels/flagReasons';
 import { type UnsentFlag, useOwnFlag } from '../panels/unsentFlag';
 import { useCaretAtEnd } from '../panels/useCaretAtEnd';
 import { INK_PRIMARY } from '../styles';

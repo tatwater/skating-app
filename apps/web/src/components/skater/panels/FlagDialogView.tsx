@@ -18,34 +18,13 @@ import {
 import { PHOTO_CONTROL } from '../../kit/photo-viewer';
 import { RadioGroup, RadioRow } from '../../kit/radio';
 import { Textarea } from '../../kit/textarea';
+import { toast } from '../../kit/toast';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
+import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
+import { type SentFlag, SentFlags } from './SentFlags';
 import { type UnsentFlag, useOwnFlag } from './unsentFlag';
 import { useCaretAtEnd } from './useCaretAtEnd';
-
-/** Flag targets and reasons mirror the server's enums (`FLAG_TARGET_TYPES`, `FLAG_REASONS`). */
-export type FlagTarget = 'report' | 'comment' | 'hazard' | 'photo';
-export type FlagReason =
-  | 'unsafe_false_report'
-  | 'not_their_photo'
-  | 'spam'
-  | 'harassment'
-  | 'inappropriate'
-  | 'other';
-
-/** A dangerously false report leads: it's a safety issue (D3), the rest are manners. */
-const FLAG_REASONS: ReadonlyArray<{ value: FlagReason; label: string; only?: FlagTarget }> = [
-  { value: 'unsafe_false_report', label: 'Dangerously false ice report' },
-  { value: 'not_their_photo', label: 'Not their photo', only: 'photo' },
-  { value: 'spam', label: 'Spam' },
-  { value: 'harassment', label: 'Harassment' },
-  { value: 'inappropriate', label: 'Inappropriate' },
-  { value: 'other', label: 'Other' },
-];
-
-/** The reasons for flagging one kind of thing: somebody else's picture is a reason for a photo only. */
-export const flagReasons = (target: FlagTarget) =>
-  FLAG_REASONS.filter(({ only }) => only === undefined || only === target);
 
 export interface FlagDialogViewProps {
   target: FlagTarget;
@@ -60,12 +39,22 @@ export interface FlagDialogViewProps {
   inViewer?: boolean;
   /** What's picked and typed, kept past this box. Without it, the box's own to forget. */
   unsent?: UnsentFlag;
+  /** What this reader has sent about it already: `undefined` while that's being read. */
+  sent?: readonly SentFlag[] | undefined;
+  onTakeBack?: (flagId: string) => Promise<void>;
+  /** It opened, or has closed and gone: what was sent is only asked for in between. */
+  onShown?: (shown: boolean) => void;
 }
+
+const NONE_SENT: readonly SentFlag[] = [];
 
 /**
  * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
  * one a person for each reason (D645): another reason is another flag, and new words on the same one are
  * added to it. A note not sent yet is still there when the box opens again, however it was closed.
+ *
+ * Somebody who has flagged it already is shown what they sent, to take back or to add to (D671). Which of the
+ * two it opens on is settled once, as it opens: what was sent changes under it when they send.
  */
 export function FlagDialogView({
   target,
@@ -75,24 +64,71 @@ export function FlagDialogView({
   size = 'sm',
   inViewer = false,
   unsent,
+  onTakeBack,
+  onShown,
+  ...given
 }: FlagDialogViewProps) {
+  // Left out, there's nothing to read; `undefined`, it's still being read.
+  const sent = 'sent' in given ? given.sent : NONE_SENT;
   const own = useOwnFlag();
   const flag = unsent ?? own;
   const { reason, note } = flag;
-  const [state, setState] = useState<'idle' | 'sent' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'sent' | 'added' | 'failed'>('idle');
+  const [face, setFace] = useState<'mine' | 'form' | null>(null);
+  const [taking, setTaking] = useState<SentFlag | null>(null);
+  const [takenBack, setTakenBack] = useState<readonly string[]>([]);
+  /** The last of them, said until something else is done. */
+  const [gone, setGone] = useState<SentFlag | null>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const open = useRef(false);
   const toEnd = useCaretAtEnd();
   const room = useRoomToWrite(FLAG_NOTE_MAX_CHARS);
 
+  if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
+  const done = state === 'sent' || state === 'added';
+  const mine = face === 'mine' && !done;
+  // A row goes when the server says it's taken it back, whichever of its answer and its list comes first.
+  const standing = (sent ?? NONE_SENT).filter((f) => !takenBack.includes(f.flagId));
+  const shown =
+    taking === null || standing.some((f) => f.flagId === taking.flagId)
+      ? standing
+      : [...standing, taking];
+
+  // The button pressed goes, and the focus with it.
+  const toTheTop = () => popup.current?.focus({ preventScroll: true });
+  const turnTo = (to: 'mine' | 'form') => {
+    setFace(to);
+    setGone(null);
+    toTheTop();
+  };
+
+  const takeBack = async (it: SentFlag) => {
+    setTaking(it);
+    setGone(null);
+    try {
+      await onTakeBack?.(it.flagId);
+      setTakenBack((ids) => [...ids, it.flagId]);
+      setGone(it);
+      toTheTop();
+    } catch (error) {
+      if (!toastServerRefusal(error)) {
+        toast({ title: 'Not taken back. Check your connection and try again.', tone: 'bad' });
+      }
+    } finally {
+      setTaking(null);
+    }
+  };
+
   const send = async () => {
     if (reason === null) return;
     setState('idle');
+    const adds = note.trim() !== '' && standing.some((f) => f.reason === reason);
     const out = flag.sent();
     try {
       await onSubmit(reason, note.trim() === '' ? undefined : note.trim());
       out.done();
       // Closed meanwhile, the next flag here is another one, and hasn't been sent.
-      if (open.current) setState('sent');
+      if (open.current) setState(adds ? 'added' : 'sent');
     } catch (error) {
       out.failed();
       // What the server said no with is a toast (D268), with what was typed still here. The line below
@@ -105,9 +141,18 @@ export function FlagDialogView({
     <Dialog
       onOpenChange={(next) => {
         open.current = next;
-        if (next) return;
-        flag.closed();
+        if (!next) {
+          flag.closed();
+          return;
+        }
         setState('idle');
+        setGone(null);
+        // Words half written are what they came back for.
+        setFace(note.trim() !== '' || flag.sending ? 'form' : null);
+        onShown?.(true);
+      }}
+      onOpenChangeComplete={(shownNow) => {
+        if (!shownNow) onShown?.(false);
       }}
     >
       <DialogTrigger
@@ -128,19 +173,51 @@ export function FlagDialogView({
         {/* A narrow card's foot (`CARD_FOOT`) keeps the flag and drops the word. */}
         <span className={inViewer ? 'sr-only' : '@max-[24rem]/card-foot:sr-only'}>{label}</span>
       </DialogTrigger>
-      <DialogContent {...(container !== undefined ? { container } : {})}>
+      <DialogContent
+        ref={popup}
+        // Not the first thing in it: that may still be on its way.
+        initialFocus={popup}
+        {...(container !== undefined ? { container } : {})}
+      >
         <DialogHeader>
           <DialogTitle>Flag this {target}</DialogTitle>
           <DialogDescription>
-            A moderator reads every flag. A dangerously false ice report is treated as a safety
-            issue.
+            {mine && shown.length > 0
+              ? 'You’ve flagged this already. Here’s what you sent. You can take it back until a moderator decides.'
+              : 'A moderator reads every flag. A dangerously false ice report is treated as a safety issue.'}
           </DialogDescription>
         </DialogHeader>
-        <DialogBody>
-          {state === 'sent' ? (
-            <p className="m-0">Thanks. A moderator will review it.</p>
+        <DialogBody loading={face === null}>
+          {done ? (
+            <p role="status" className="m-0">
+              {state === 'added'
+                ? 'Thanks. That’s added to the flag you sent before.'
+                : 'Thanks. A moderator will review it.'}
+            </p>
+          ) : mine ? (
+            <SentFlags
+              flags={shown}
+              taking={taking?.flagId ?? null}
+              gone={gone}
+              onTakeBack={(it) => void takeBack(it)}
+            />
           ) : (
             <>
+              {/* Not as one goes out: the list has it a moment before the thanks. */}
+              {standing.length > 0 && !flag.sending && (
+                <p className="m-0 flex flex-wrap items-center gap-x-(--space-2) text-assist text-fg2">
+                  You’ve flagged this already.
+                  <Button
+                    variant="bare"
+                    size="sm"
+                    data-attr="flag-see-sent"
+                    className="text-assist underline decoration-line2 underline-offset-[3px]"
+                    onClick={() => turnTo('mine')}
+                  >
+                    See what you sent
+                  </Button>
+                </p>
+              )}
               <RadioGroup
                 aria-label="Reason"
                 value={reason}
@@ -180,8 +257,19 @@ export function FlagDialogView({
           )}
         </DialogBody>
         <DialogFooter>
-          {state === 'sent' ? (
+          {done ? (
             <DialogClose render={<Button />}>Close</DialogClose>
+          ) : mine ? (
+            <>
+              <DialogClose render={<Button />}>Close</DialogClose>
+              <Button
+                data-attr="flag-more"
+                disabled={taking !== null}
+                onClick={() => turnTo('form')}
+              >
+                {shown.length > 0 ? 'Say more' : 'Flag it again'}
+              </Button>
+            </>
           ) : (
             <>
               <DialogClose render={<Button />}>Cancel</DialogClose>

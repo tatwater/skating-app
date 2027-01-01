@@ -77,6 +77,34 @@ export async function openFlagLike(
   return null;
 }
 
+/**
+ * One person's own open flags on one thing, in the order they filed them: what they're shown when they
+ * go to flag it again, and what they can take back ({@link PERSON_OPEN_FLAGS_MAX} at the most). Never an
+ * automatic one that names them, who filed nothing.
+ */
+export async function ownOpenFlags(
+  ctx: QueryCtx,
+  on: Pick<Doc<'contentFlags'>, 'targetType' | 'targetId' | 'flaggerId'>,
+): Promise<Doc<'contentFlags'>[]> {
+  const rows: Doc<'contentFlags'>[] = [];
+  for (const status of OPEN_FLAG_STATUSES) {
+    rows.push(
+      ...(await ctx.db
+        .query('contentFlags')
+        .withIndex('by_target_flagger_status_origin', (q) =>
+          q
+            .eq('targetType', on.targetType)
+            .eq('targetId', on.targetId)
+            .eq('flaggerId', on.flaggerId)
+            .eq('status', status)
+            .eq('origin', 'user'),
+        )
+        .take(PERSON_OPEN_FLAGS_MAX)),
+    );
+  }
+  return rows.sort((a, b) => a.createdAt - b.createdAt);
+}
+
 /** A point read by id — `ctx.db.get`, or a caller's read that charges a budget first. */
 export type PointRead = <T extends TableNames>(id: Id<T>) => Promise<Doc<T> | null>;
 

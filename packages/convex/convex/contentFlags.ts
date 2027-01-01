@@ -28,7 +28,7 @@ import { holdMoved, refreshEraseClock } from './lib/eraseClock';
 import { subjectOfTarget } from './lib/flagSubject';
 import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
 import { takeLimit } from './lib/limits';
-import { openFlagLike } from './lib/openFlags';
+import { openFlagLike, ownOpenFlags } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
 import { isSeedProfile } from './lib/seedPeople';
 import { type FlaggedReportFacts, safetyFlagAlert } from './lib/staffAlerts';
@@ -185,8 +185,7 @@ export const flag = mutation({
 
     // Safety-priority alert (D38/D3): a dangerously-false "ice is great" flag is a safety incident, not
     // FIFO spam — email the founder to the priority lane. Fire-and-forget; no-ops without Resend keys.
-    // Never for a fake person from the dev seed (D287): seeding must not page anyone.
-    if (args.reason === 'unsafe_false_report' && !isSeedProfile(profile)) {
+    if (emailsStaff(args.reason, profile)) {
       const now = Date.now();
       await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
         hud: safetyFlagAlert({
@@ -201,6 +200,37 @@ export const flag = mutation({
       });
     }
     return flagId;
+  },
+});
+
+/**
+ * Whether filing this emailed the staff at once: a dangerously false one does. Never for a fake person
+ * from the dev seed (D287): seeding must not page anyone.
+ */
+const emailsStaff = (reason: Doc<'contentFlags'>['reason'], profile: Doc<'profiles'>): boolean =>
+  reason === 'unsafe_false_report' && !isSeedProfile(profile);
+
+/**
+ * **What the caller has already flagged this thing for**, still undecided (D671): each reason, when, and
+ * their words, so *Flag* can say so and offer it back. Theirs alone: nobody else can learn from it that
+ * somebody flagged something. Empty signed out, on an id that's nothing, and once a moderator decides.
+ */
+export const mine = query({
+  args: { targetType: literals(FLAG_TARGET_TYPES), targetId: v.string() },
+  handler: async (ctx, { targetType, targetId }) => {
+    const profile = await getCurrentProfile(ctx);
+    const id = ctx.db.normalizeId(TARGET_TABLE[targetType], targetId);
+    if (!profile || !id) return [];
+    const flags = await ownOpenFlags(ctx, { targetType, targetId: id, flaggerId: profile._id });
+    return flags.map((f) => ({
+      flagId: f._id,
+      reason: f.reason,
+      ...(f.note?.trim() ? { note: f.note.trim() } : {}),
+      sentAt: f.createdAt,
+      canTakeBack: flagRetraction(f) === 'retract',
+      // Nothing takes an email back, so whoever takes the flag back is told that one went.
+      emailedStaff: emailsStaff(f.reason, profile),
+    }));
   },
 });
 
@@ -228,6 +258,10 @@ export const retract = mutation({
     await ctx.db.patch(flagId, { status: 'retracted', retractedAt: now });
     // Withdrawn, so no longer a question: it leaves its Inbox item (deleted if it was the last).
     await leaveMember(ctx, flagSource(flagId), { now });
+    // One fewer ask of a body, in its library row: the filing queued the same.
+    const body =
+      flag.targetType === 'waterbody' ? ctx.db.normalizeId('waterBodies', flag.targetId) : null;
+    if (body) await queueLibraryRefresh(ctx, [body]);
     await holdMoved(ctx, flag.targetType, flag.targetId, now);
     await refreshEraseClock(ctx, 'contentFlag', flagId, now);
     return flagId;
