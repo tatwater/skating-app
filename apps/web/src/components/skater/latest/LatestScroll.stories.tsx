@@ -81,13 +81,16 @@ const column = async (root: HTMLElement, name: string) =>
   );
 /** A frame, for the browser to have moved what a script just asked it to. */
 const frame = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
-const still = async (page: HTMLElement) => {
-  let was = Number.NaN;
-  while (page.scrollTop !== was) {
-    was = page.scrollTop;
-    await new Promise((done) => setTimeout(done, 80));
-  }
-  return was;
+/**
+ * How long what a wheel or a key moves is waited for. The browser moves a page only as it draws, and on a
+ * busy machine the next drawing can be seconds away.
+ */
+const DRAWN = { timeout: 10_000 };
+/** Turns a real wheel over the feed until the page is at `top`, or at its end if that's sooner. */
+const wheelTo = async (page: HTMLElement, top: number) => {
+  const to = Math.min(top, page.scrollHeight - page.clientHeight);
+  await realPointer().wheel({ x: 700, y: 400 }, top - page.scrollTop);
+  await waitFor(() => expect(Math.abs(page.scrollTop - to), `${to}`).toBeLessThan(1), DRAWN);
 };
 
 /** Nothing moves sideways: not the page, not a column, whatever the filters and the cards hold. */
@@ -174,7 +177,7 @@ export const OneScroller: Story = {
       page.scrollTop = 0;
       await frame();
       await realPointer().wheel({ x, y }, 200);
-      await waitFor(() => expect(page.scrollTop, where).toBe(200));
+      await waitFor(() => expect(page.scrollTop, where).toBe(200), DRAWN);
     }
   },
 };
@@ -266,8 +269,7 @@ const staysUnderThePointer =
       for (const way of stops) {
         for (const top of way) {
           // By a wheel: the browser keeps a reader's own place differently from a script's.
-          await realPointer().wheel({ x: 700, y: 400 }, top - page.scrollTop);
-          await still(page);
+          await wheelTo(page, top);
         }
         const filter = noSnow(canvasElement);
         const was = filter.getBoundingClientRect().top;
@@ -308,15 +310,12 @@ export const AFilterStartsTheListOver: Story = {
       must(canvasElement.querySelector('[data-slot="feed-card"]')).getBoundingClientRect().top;
     await waitFor(() => expect(first()).toBeLessThan(300));
     const atTop = first();
-    const down = async () => {
-      await realPointer().wheel({ x: 700, y: 400 }, 1600);
-      await expect(await still(page)).toBe(1600);
-    };
     for (const press of [
       () => q.getByRole('button', { name: 'Clear all' }),
       noSnow.bind(null, canvasElement),
     ]) {
-      await down();
+      await wheelTo(page, 1600);
+      await expect(page.scrollTop).toBe(1600);
       await realPointer().press(press());
       await new Promise((done) => setTimeout(done, 600));
       await expect(page.scrollTop).toBe(0);
@@ -369,8 +368,7 @@ export const HeadComesBackAtTheTop: Story = {
     const filter = noSnow(canvasElement);
     /** The page at its top, put there by a list that started over, and the filters at their end. */
     const startOver = async () => {
-      await realPointer().wheel({ x: 700, y: 400 }, 1600);
-      await still(page);
+      await wheelTo(page, 1600);
       movePage(page, 0);
       await frame();
       await expect(page.scrollTop).toBe(0);
@@ -379,15 +377,15 @@ export const HeadComesBackAtTheTop: Story = {
     };
     let was = await startOver();
     await realPointer().wheel({ x: 700, y: 400 }, -60);
-    await waitFor(() => expect(head()).toBe(was + 60));
+    await waitFor(() => expect(head()).toBe(was + 60), DRAWN);
     await realPointer().wheel({ x: 100, y: 300 }, -2000);
-    await waitFor(() => expect(head()).toBe(0));
+    await waitFor(() => expect(head()).toBe(0), DRAWN);
     // It goes down and comes back with the page as ever, from wherever it was left.
     was = await startOver();
     await realPointer().wheel({ x: 700, y: 400 }, -100);
-    await waitFor(() => expect(head()).toBe(was + 100));
+    await waitFor(() => expect(head()).toBe(was + 100), DRAWN);
     await realPointer().wheel({ x: 700, y: 400 }, 40);
-    await waitFor(() => expect(head()).toBe(was + 60));
+    await waitFor(() => expect(head()).toBe(was + 60), DRAWN);
     // Over the top bar, a wheel that takes the page to its top moves the filters no further than it.
     await startOver();
     page.scrollTop = 50;
@@ -395,18 +393,18 @@ export const HeadComesBackAtTheTop: Story = {
     await frame();
     was = head();
     await realPointer().wheel({ x: 700, y: 20 }, -100);
-    await waitFor(() => expect(page.scrollTop).toBe(0));
+    await waitFor(() => expect(page.scrollTop).toBe(0), DRAWN);
     await frame();
     await expect(head()).toBe(was + 50);
     // The page's own keys, and what the keyboard's focus reaches over the top.
     await startOver();
     await realPointer().press(within(canvasElement).getByText(/^A report missing a detail/));
     await realKeyboard().press('{Home}');
-    await waitFor(() => expect(head()).toBe(0));
+    await waitFor(() => expect(head()).toBe(0), DRAWN);
     await startOver();
     filter.focus({ preventScroll: true });
     within(canvasElement).getByRole('button', { name: 'Clear all' }).focus();
-    await waitFor(() => expect(head()).toBeGreaterThanOrEqual(-40));
+    await waitFor(() => expect(head()).toBeGreaterThanOrEqual(-40), DRAWN);
   },
 };
 
@@ -427,10 +425,10 @@ export const HeadComesBackToAFinger: Story = {
     const was = head();
     await expect(was).toBeLessThan(-100);
     await realFinger()(fingerPath({ x: 600, y: 200 }, { x: 600, y: 290 }), { over: 300 });
-    await waitFor(() => expect(head()).toBeGreaterThan(was + 40));
+    await waitFor(() => expect(head()).toBeGreaterThan(was + 40), DRAWN);
     await realFinger()(fingerPath({ x: 600, y: 100 }, { x: 600, y: 580 }), { over: 300 });
     await realFinger()(fingerPath({ x: 600, y: 100 }, { x: 600, y: 580 }), { over: 300 });
-    await waitFor(() => expect(head()).toBe(0));
+    await waitFor(() => expect(head()).toBe(0), DRAWN);
   },
 };
 
@@ -448,19 +446,18 @@ export const Keys: Story = {
     await laptopScreen(1440, 900);
     const page = scroller(canvasElement);
     await realPointer().press(within(canvasElement).getByText(/^3 reports mention/));
-    /** Presses it, and says where the page comes to rest once it has moved. */
-    const press = async (key: string) => {
-      const was = page.scrollTop;
+    /** Presses it, and waits for where it takes the page: a press that's lost leaves it where it was. */
+    const press = async (key: string, there: () => boolean) => {
+      await expect(there(), `before ${key}`).toBe(false);
       await realKeyboard().press(key);
-      await waitFor(() => expect(page.scrollTop, key).not.toBe(was));
-      return still(page);
+      await waitFor(() => expect(there(), `${key}, at ${page.scrollTop}`).toBe(true), DRAWN);
     };
-    const first = await press('{PageDown}');
-    await expect(first).toBeGreaterThan(300);
-    await expect(await press(' ')).toBeGreaterThan(first);
-    const end = await press('{End}');
-    await expect(Math.abs(end - (page.scrollHeight - page.clientHeight))).toBeLessThan(2);
-    await expect(await press('{Home}')).toBe(0);
+    const end = () => page.scrollHeight - page.clientHeight;
+    await press('{PageDown}', () => page.scrollTop > 300);
+    // Further than the one before it goes: that's less than a window.
+    await press(' ', () => page.scrollTop > page.clientHeight);
+    await press('{End}', () => end() - page.scrollTop < 2);
+    await press('{Home}', () => page.scrollTop === 0);
     const box = within(canvasElement).getByRole('searchbox', { name: 'Search reports' });
     box.focus();
     for (const key of [' ', '{PageDown}', '{End}', '{Home}']) {
