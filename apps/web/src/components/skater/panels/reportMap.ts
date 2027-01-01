@@ -3,7 +3,7 @@ import type { MapOverlay } from '../map/mapSpec';
 
 /**
  * What an open report draws on the region map (board 2.4): its own path over the lake, when it has
- * one, and its placed photos as numbered pins, which open them — the numbers match the photos' order in the card.
+ * one, and its placed photos as numbered pins, which open them and are numbered the same in the card.
  * Keyed by what they draw, so the map re-sources only when the drawing changes.
  */
 
@@ -33,24 +33,30 @@ export function trackOverlay(
   };
 }
 
+/** The number each photo has on the map, by its id: those with a place to draw them at, from 1. */
+export function photoNumbers(photos: readonly PlacedPhoto[] | undefined): Map<string, number> {
+  const placed = (photos ?? []).filter((p) => p.coord !== undefined && p.thumbUrl !== null);
+  return new Map(placed.map(({ photoId }, i) => [photoId, i + 1]));
+}
+
 export function photosOverlay(
   reportId: string,
   photos: readonly PlacedPhoto[] | undefined,
 ): MapOverlay | null {
-  const placed = (photos ?? []).flatMap((photo, i) =>
-    photo.coord === undefined || photo.thumbUrl === null
-      ? []
-      : [{ photo, n: i + 1, coord: photo.coord }],
-  );
+  const numbers = photoNumbers(photos);
+  const placed = (photos ?? []).flatMap(({ photoId, coord }) => {
+    const n = numbers.get(photoId);
+    return n === undefined || coord === undefined ? [] : [{ photoId, n, coord }];
+  });
   if (placed.length === 0) return null;
   return {
-    key: `photos:${reportId}:${placed.map((p) => p.photo.photoId).join(',')}`,
+    key: `photos:${reportId}:${placed.map((p) => p.photoId).join(',')}`,
     data: {
       type: 'FeatureCollection',
-      features: placed.map(({ photo, n, coord }) => ({
+      features: placed.map(({ photoId, n, coord }) => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [coord.lng, coord.lat] },
-        properties: { photoId: photo.photoId, n },
+        properties: { photoId, n },
       })),
     },
   };

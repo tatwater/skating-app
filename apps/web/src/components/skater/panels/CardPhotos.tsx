@@ -11,6 +11,8 @@ export interface CardPhoto {
   url?: string | null;
   thumbUrl: string | null;
   caption?: string;
+  /** Its number on the card's map, where it has a pin and that map is up. */
+  pin?: number;
 }
 
 /** Opens a photo by its id, from something other than its thumbnail: the focus goes back to `from` after. */
@@ -71,6 +73,7 @@ export function viewerPhotos(photos: readonly CardPhoto[], by?: string): ViewerP
             src: photo.url ?? photo.thumbUrl,
             caption: photo.caption?.trim() || undefined,
             by,
+            ...(photo.pin !== undefined ? { pin: photo.pin } : {}),
           },
         ],
   );

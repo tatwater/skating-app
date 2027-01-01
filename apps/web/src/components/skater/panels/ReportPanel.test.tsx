@@ -17,7 +17,7 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { PANEL_LOADING_SPEC } from '../map/mapSpec';
-import { activeMapHandlers } from '../map/useMapSpec';
+import { activeMapHandlers, publishMapInstance } from '../map/useMapSpec';
 import { fakes, resetFakes } from '../testMocks';
 import {
   convexWithActions,
@@ -1006,6 +1006,50 @@ describe('a photo’s pin on the map', () => {
     // One that has been taken down since opens nothing.
     act(() => activeMapHandlers().onOpenPhoto?.('gone', pin));
     expect(screen.queryByRole('dialog', { name: /Photo \d/ })).toBeNull();
+  });
+});
+
+describe('the photos’ numbers', () => {
+  // Nothing here draws on it: the card only asks whether there is one.
+  const map = {} as Parameters<typeof publishMapInstance>[0];
+  afterEach(() => act(() => publishMapInstance(null, false)));
+  const coord = { lat: 43.64, lng: -72.32 };
+  const three = () => {
+    seed({ photoIds: ['p0', 'p1', 'p2'] });
+    fakes.queries.set('photos:getUrls', [
+      { photoId: 'p0', url: null, thumbUrl: 'https://img/0-t.jpg' },
+      { photoId: 'p1', url: null, thumbUrl: 'https://img/1-t.jpg', coord },
+      { photoId: 'p2', url: null, thumbUrl: 'https://img/2-t.jpg', coord },
+    ]);
+  };
+  const names = () =>
+    screen.getAllByRole('button', { name: /^Open photo/ }).map((b) => b.getAttribute('aria-label'));
+
+  it('are their pins’, skip one with no place, and go when the map does', async () => {
+    three();
+    act(() => publishMapInstance(map, true));
+    renderPanel();
+    await screen.findByRole('button', { name: /^Open photo 1/ });
+    expect(names()).toEqual([
+      'Open photo 1 of 3',
+      'Open photo 2 of 3, number 1 on the map',
+      'Open photo 3 of 3, number 2 on the map',
+    ]);
+    act(() => publishMapInstance(null, false));
+    expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
+  });
+
+  it('aren’t on a page with no map of its own', async () => {
+    three();
+    act(() => publishMapInstance(map, true));
+    const host = { onClose: vi.fn(), backTo: 'Latest' };
+    render(
+      <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={host} />}>
+        <p>Latest</p>
+      </PanelDrawerHost>,
+    );
+    await screen.findByRole('button', { name: /^Open photo 1/ });
+    expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
   });
 });
 
