@@ -1,11 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import {
-  type CameraHiddenReason,
-  cameraLink,
-  cameraStanding,
-  type OwnerNoSource,
-} from '@skating/core';
+import { type CameraHiddenReason, cameraLink, type OwnerNoSource } from '@skating/core';
 import { useMutation } from 'convex/react';
 
 import { useRole } from '@/lib/useRole';
@@ -14,6 +9,7 @@ import { isFailed, read, useConsoleReadSet } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
 import { said } from '../said';
 import { useUndo } from '../shell/undo';
+import { standingOf } from './camStanding';
 import { TakeDownView } from './TakeDownView';
 
 /**
@@ -59,7 +55,7 @@ export function TakeDownCam({
     <TakeDownView
       cameraName={cameraName}
       state={{
-        standing: cameraStanding({ ...camera, kind: camera.source.kind }),
+        standing: standingOf(camera),
         hasLink: cameraLink(camera) !== null,
         isDown: camera.ownerNo !== undefined,
         isHidden: camera.hidden !== undefined,

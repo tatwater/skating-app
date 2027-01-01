@@ -1,4 +1,5 @@
 import {
+  LIMITS,
   MAX_LAKE_CAMS,
   MAX_LAKE_CAMS_PER_BODY,
   MIN_CHECK_EVERY_MS,
@@ -11,7 +12,7 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   camRoomRefusal,
@@ -23,6 +24,7 @@ import {
   stateOf,
 } from './lib/lakeCams/rows';
 import { syncMapRowOfBody } from './lib/mapRows';
+import { profileFor } from './limits.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -339,6 +341,7 @@ describe('opens', () => {
   test('are a count by UTC day, with nobody in it', async () => {
     const t = harness();
     const cameraId = await add(t, camera(await lake(t)));
+    await profileFor(t, 'somebody');
     const me = t.withIdentity({ subject: 'somebody' });
     await me.mutation(api.lakeCams.countOpen, { cameraId });
     await me.mutation(api.lakeCams.countOpen, { cameraId });
@@ -363,10 +366,57 @@ describe('opens', () => {
     const missing = await add(t, camera(waterBodyId));
     await t.run((ctx) => ctx.db.delete(missing));
     await t.mutation(api.lakeCams.countOpen, { cameraId });
+    await t.withIdentity({ subject: 'no profile' }).mutation(api.lakeCams.countOpen, { cameraId });
+    await profileFor(t, 'somebody');
     const me = t.withIdentity({ subject: 'somebody' });
     await me.mutation(api.lakeCams.countOpen, { cameraId: hidden });
     await me.mutation(api.lakeCams.countOpen, { cameraId: missing });
     expect(await opens(t)).toEqual([]);
+  });
+
+  test('a script’s opens stop counting, over all cameras together, and nobody else’s do', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const cams = [await add(t, camera(waterBodyId)), await add(t, camera(waterBodyId))];
+    for (const who of ['script', 'skater']) await profileFor(t, who);
+    const script = t.withIdentity({ subject: 'script' });
+    const total = async () => (await opens(t)).reduce((n, { count }) => n + count, 0);
+    const { max, windowMs } = LIMITS.cameraOpen;
+    for (let i = 0; i < 2 * max; i++) {
+      const cameraId = cams[i % 2] as Id<'lakeCams'>;
+      expect(await script.mutation(api.lakeCams.countOpen, { cameraId })).toBeNull();
+    }
+    // The first of each camera's day is free.
+    expect(await total()).toBe(max + 2);
+    const cameraId = cams[0] as Id<'lakeCams'>;
+    await t.withIdentity({ subject: 'skater' }).mutation(api.lakeCams.countOpen, { cameraId });
+    expect(await total()).toBe(max + 3);
+    vi.setSystemTime(NOW + windowMs);
+    await script.mutation(api.lakeCams.countOpen, { cameraId });
+    expect(await total()).toBe(max + 4);
+  });
+
+  test('leave nothing that says which camera somebody opened, and go with the other limits', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const [one, two] = [await add(t, camera(waterBodyId)), await add(t, camera(waterBodyId))];
+    const profileId = await profileFor(t, 'somebody');
+    const me = t.withIdentity({ subject: 'somebody' });
+    const limits = () => t.run((ctx) => ctx.db.query('personLimits').collect());
+    // The open that makes a camera's row, which has a time, leaves none of the person's beside it.
+    await me.mutation(api.lakeCams.countOpen, { cameraId: one });
+    await me.mutation(api.lakeCams.countOpen, { cameraId: two });
+    expect(await limits()).toEqual([]);
+    vi.setSystemTime(NOW + 123_456);
+    await me.mutation(api.lakeCams.countOpen, { cameraId: one });
+    const { windowMs } = LIMITS.cameraOpen;
+    const window = Math.floor((NOW + 123_456) / windowMs) * windowMs;
+    expect((await limits()).map(({ _id, _creationTime, ...row }) => row)).toEqual([
+      { profileId, action: 'cameraOpen', stamps: [window], expiresAt: window + windowMs },
+    ]);
+    vi.setSystemTime(NOW + 2 * windowMs);
+    await t.mutation(internal.limits.pruneExpiredPage, { now: Date.now() });
+    expect(await limits()).toEqual([]);
   });
 });
 

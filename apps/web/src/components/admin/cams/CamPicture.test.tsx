@@ -27,6 +27,13 @@ describe('what it shows', () => {
     expect(screen.getByText('Picture changed 12 minutes ago')).toBeInTheDocument();
   });
 
+  it('says when YouTube didn’t answer', () => {
+    draw(staffCam({}, { shows: OFF, storedPicture: null, noAnswerAt: CAM_NOW - 5 * 60_000 }));
+    expect(
+      screen.getByText('YouTube didn’t answer when we last asked, 5 minutes ago'),
+    ).toBeInTheDocument();
+  });
+
   it('takes an old picture down on a page left open', () => {
     draw(staffCam({}, { storedPicture: null }), CAM_NOW + 4 * 86_400_000);
     expect(screen.queryByRole('img')).toBeNull();

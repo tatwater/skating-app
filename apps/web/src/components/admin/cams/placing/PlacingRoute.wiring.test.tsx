@@ -229,6 +229,46 @@ describe('the placing queue', () => {
     await title('Camera 3');
   });
 
+  it.each([{}, { item: B._id, from: `/admin/body/${LAKE_ID}?tab=cams` }])(
+    'never pulls somebody back who left the page (%#)',
+    async (search) => {
+      let land = () => {};
+      h.writeAnswers[CONFIRM] = () =>
+        new Promise((done) => {
+          land = () => done(null);
+        });
+      open(search);
+      await title(search.item === undefined ? 'Camera 1' : 'Camera 2');
+      press('t');
+      await waitFor(() => expect(writesTo(CONFIRM)).toHaveLength(1));
+      const before = went.length;
+      page.unmount();
+      await act(async () => land());
+      expect(went).toHaveLength(before);
+    },
+  );
+
+  it('never places one at somebody’s home, whatever was moved before', async () => {
+    window.localStorage.clear();
+    open();
+    await title('Camera 1');
+    fireEvent.keyDown(screen.getByRole('button', { name: /Which way it looks/ }), {
+      key: 'ArrowLeft',
+    });
+    await screen.findByRole('button', { name: /Save and next/ });
+    page.unmount();
+    cams.set(A._id, { ...A, camera: { ...A.camera, privateHome: true } });
+    open();
+    await title('Camera 1');
+    expect(screen.queryByRole('button', { name: /Save and next/ })).toBeNull();
+  });
+
+  it('says so to somebody who can’t read lakes', () => {
+    h.can = (c) => c !== 'body.read';
+    open();
+    expect(screen.getByText('You don’t have access to lake cams')).toBeInTheDocument();
+  });
+
   it('opens one camera from its lake’s page, and goes back there', async () => {
     const from = `/admin/body/${LAKE_ID}?tab=cams`;
     open({ item: B._id, from });
@@ -325,7 +365,7 @@ describe('Check now', () => {
   });
 
   it('gives the button back when a look was cut off', async () => {
-    cams.set(A._id, { ...A, checking: true, visitedAt: Date.now() - 3 * 60_000 });
+    cams.set(A._id, { ...A, checking: true, visitedAt: A.servedAt - 3 * 60_000 });
     open();
     await title('Camera 1');
     await waitFor(() => expect(check()).not.toHaveAttribute('aria-busy'));
@@ -336,6 +376,7 @@ describe('Check now', () => {
       { started: false, why: 'checked_lately', nextAt: Date.now() + 300_000 },
       'Checked a moment ago · Camera 1',
     ],
+    [{ started: false, why: 'checking', nextAt: Date.now() }, 'Already checking · Camera 1'],
     [{ started: false, why: 'never_checked', nextAt: null }, 'We don’t check this one · Camera 1'],
   ])('says why it didn’t look (%#)', async (answer, words) => {
     h.writeAnswers[CHECK] = () => answer;

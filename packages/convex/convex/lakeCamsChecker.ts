@@ -38,6 +38,7 @@ import {
   type PicturesRan,
   recordPicture,
   recordStream,
+  type StreamSeen,
   type TidyPlace,
   tidy,
 } from './lib/lakeCams/looks';
@@ -47,6 +48,7 @@ import {
   claimSearch,
   claimVisit,
   mayVisit,
+  searchSoon,
   settleSearch,
   stateOf,
 } from './lib/lakeCams/rows';
@@ -136,12 +138,15 @@ async function allDue(ctx: ActionCtx) {
 
 /** Leave to visit, taken in the transaction that writes it down: every camera it serves, and when to go. */
 export const claim = internalMutation({
-  args: { cameraIds: ids, now: v.number() },
-  handler: async (ctx, { cameraIds, now }): Promise<{ claimed: Id<'lakeCams'>[]; at: number }> => {
+  args: { cameraIds: ids, now: v.number(), patience: v.optional(v.number()) },
+  handler: async (
+    ctx,
+    { cameraIds, now, patience },
+  ): Promise<{ claimed: Id<'lakeCams'>[]; at: number }> => {
     const claimed: Id<'lakeCams'>[] = [];
     let at = now;
     for (const id of cameraIds) {
-      const visit = await claimVisit(ctx, id, now);
+      const visit = await claimVisit(ctx, id, now, patience);
       if (!visit.go) continue;
       claimed.push(...visit.cameraIds);
       at = Math.max(at, visit.at);
@@ -240,14 +245,13 @@ const streamLook = v.union(
       madeForKids: v.optional(v.boolean()),
     }),
   }),
-  v.object({ found: v.literal('unclear') }),
-  v.object({ found: v.literal('dark') }),
+  v.object({ found: literals(['unclear', 'dark', 'ended', 'waiting', 'no_answer'] as const) }),
 );
 
 const DAY_MS = 86_400_000;
 
 /**
- * What YouTube said of some cameras. Returns the channels left with one unfound, and why each may be
+ * What YouTube said of some cameras. Returns the channels a stream ended on, and why each may be
  * searched. `searched`: this is what that channel's search found.
  */
 export const streamsLooked = internalMutation({
@@ -274,8 +278,11 @@ export const streamsLooked = internalMutation({
       if (done.turned === 'on') turnedOn++;
       if (done.turned === 'off') turnedOff++;
       if ('stream' in look) await keepChannelName(ctx, look.stream, now);
-      else if (done.wasLive) unfound.set(channelId, 'newly_down');
-      else if (!unfound.has(channelId)) unfound.set(channelId, 'schedule');
+      else if (look.found !== 'ended') continue;
+      else if (done.wasLive) {
+        await searchSoon(ctx, channelId);
+        unfound.set(channelId, 'newly_down');
+      } else if (!unfound.has(channelId)) unfound.set(channelId, 'schedule');
     }
     if (searched !== undefined) {
       const there = (await allCams(ctx)).filter((c) => streamOf(c)?.channelId === searched);
@@ -367,22 +374,29 @@ const chunks = <T>(all: readonly T[], size: number): T[][] =>
 /**
  * Look at some cameras' streams, whose visits are claimed: ask about the ones held, then search the
  * channels with one missing. An answer we didn't get changes nothing: a stream is then shown until it's
- * three hours since anybody saw it live.
+ * three hours since anybody saw it live. Every camera's look ends here, answered or not, and not before
+ * its search: staff watch for the end of it.
  */
 async function lookAtStreams(
   ctx: ActionCtx,
   call: YouTubeCall,
   cameraIds: Id<'lakeCams'>[],
   tally: StepTally,
+  searchUntil: number,
   staff = false,
 ): Promise<void> {
-  const startedAt = Date.now();
   const wanted = new Map<string, SearchWhy>();
   const failed = (what: string, failure: Parameters<typeof causedFetchFailure>[0]) => {
     const said = failure.status !== undefined ? statusText('YouTube', failure.status) : what;
     tally.fail(causedFetchFailure(failure, said), what);
   };
-  type Looked = { cameraId: Id<'lakeCams'>; channelId: string; look: StreamLook; held?: string };
+  type Looked = { cameraId: Id<'lakeCams'>; channelId: string; look: StreamSeen; held?: string };
+  /** Those whose look isn't over, by camera; and the channels YouTube wouldn't answer for. */
+  const open = new Map<Id<'lakeCams'>, string>();
+  const unanswered = new Set<string>();
+  const want = (channelId: string, why: SearchWhy) => {
+    if (wanted.get(channelId) !== 'newly_down') wanted.set(channelId, staff ? 'staff' : why);
+  };
   const record = async (looks: Looked[], searched?: string) => {
     const done = await ctx.runMutation(internal.lakeCamsChecker.streamsLooked, {
       looks,
@@ -403,35 +417,42 @@ async function lookAtStreams(
     // Cameras that hold no stream are searched for all the same.
     if (!live.ok) failed('asking about streams', live.failure);
     const looks = group.flatMap(({ cameraId, source, videoId }): Looked[] => {
+      const { channelId } = source;
       if (videoId === undefined) {
-        return [{ cameraId, channelId: source.channelId, look: { found: 'dark' } }];
+        open.set(cameraId, channelId);
+        want(channelId, 'schedule');
+        return [];
       }
-      if (!live.ok) return [];
-      const look = heldStream(source, videoId, live.found);
-      return [{ cameraId, channelId: source.channelId, look, held: videoId }];
+      if (!live.ok) {
+        return [{ cameraId, channelId, look: { found: 'no_answer' }, held: videoId }];
+      }
+      const held = heldStream(source, videoId, live.found);
+      if ('stream' in held) return [{ cameraId, channelId, look: held, held: videoId }];
+      open.set(cameraId, channelId);
+      return [{ cameraId, channelId, look: { found: 'ended' }, held: videoId }];
     });
-    for (const { channelId, why } of await record(looks)) {
-      if (wanted.get(channelId) !== 'newly_down') wanted.set(channelId, staff ? 'staff' : why);
-    }
+    for (const { channelId, why } of await record(looks)) want(channelId, why);
   }
 
-  while (wanted.size > 0 && Date.now() - startedAt < SEARCH_RUN_MS) {
+  while (wanted.size > 0 && Date.now() < searchUntil) {
     const next = await ctx.runMutation(internal.lakeCamsChecker.claimNextSearch, {
       wanted: [...wanted].map(([channelId, why]) => ({ channelId, why })),
       now: Date.now(),
     });
-    if (next === null) return;
+    if (next === null) break;
     wanted.delete(next.channelId);
     tally.add('searches');
     const ids = await searchLive(call, next.channelId);
     if (!ids.ok) {
       failed('searching a channel', ids.failure);
+      unanswered.add(next.channelId);
       continue;
     }
     const live =
       ids.found.length > 0 ? await askLive(ctx, call, ids.found) : { ok: true as const, found: [] };
     if (!live.ok) {
       failed('asking about a search', live.failure);
+      unanswered.add(next.channelId);
       continue;
     }
     const matched = matchStreams(
@@ -443,7 +464,15 @@ async function lookAtStreams(
       held ? [] : [{ cameraId, channelId: source.channelId, look: matched[i] as StreamLook }],
     );
     await record(looks, next.channelId);
+    for (const { cameraId } of looks) open.delete(cameraId);
   }
+  await record(
+    [...open].map(([cameraId, channelId]) => ({
+      cameraId,
+      channelId,
+      look: { found: unanswered.has(channelId) ? 'no_answer' : 'waiting' },
+    })),
+  );
 }
 
 /** The key and where to ask, or `null` with no key set. */
@@ -493,12 +522,13 @@ export async function checkDueHandler(ctx: ActionCtx): Promise<{ cronReport: Cro
     tally.line('fail', NO_KEY);
   } else if (call !== null) {
     await attempt('checking streams', async () => {
+      const searchUntil = Date.now() + SEARCH_RUN_MS;
       for (const group of chunks(turn.streams, YOUTUBE_PAGE)) {
         const { claimed } = await ctx.runMutation(internal.lakeCamsChecker.claim, {
           cameraIds: group,
           now: Date.now(),
         });
-        await lookAtStreams(ctx, call, claimed, tally);
+        await lookAtStreams(ctx, call, claimed, tally, searchUntil);
       }
     });
   }
@@ -548,7 +578,7 @@ export const lookAtStream = internalAction({
       return null;
     }
     const tally = new StepTally();
-    await lookAtStreams(ctx, call, [cameraId], tally, true);
+    await lookAtStreams(ctx, call, [cameraId], tally, Date.now() + SEARCH_RUN_MS, true);
     for (const cause of tally.causes()) console.warn(`lake cams: ${cause.sampleText}`);
     return null;
   },

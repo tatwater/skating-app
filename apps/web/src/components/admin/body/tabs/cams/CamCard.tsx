@@ -1,5 +1,5 @@
 import { MAX_CAMERA_NOTE_CHARS, windDirToCompass } from '@skating/core';
-import { type ReactElement, type ReactNode, type RefObject, useState } from 'react';
+import { Fragment, type ReactElement, type ReactNode, type RefObject, useState } from 'react';
 
 import {
   AlertDialog,
@@ -18,6 +18,7 @@ import { InsetCard, InsetCardFoot } from '@/components/kit/inset-card';
 import { Kbd } from '@/components/kit/kbd';
 import { Section } from '@/components/kit/section-slug';
 import { CamPicture } from '../../../cams/CamPicture';
+import { standingOf } from '../../../cams/camStanding';
 import type { StaffCam } from '../../../cams/camTypes';
 import {
   HIDDEN_WORDS,
@@ -33,7 +34,7 @@ import { ReasonAsk } from '../access/ReasonAsk';
 import { TabBody } from '../tabParts';
 import { OVER_TAB } from './CamForm';
 import { dayAt } from './camDraft';
-import { flagWords, seesWords, troubleWords } from './camsModel';
+import { flagWords, seesWords, troubleDetail, troubleWords } from './camsModel';
 
 /** What can be done to a camera here. Each answers whether it landed; its receipt or refusal is a toast. */
 export interface CamActions {
@@ -76,7 +77,6 @@ export function CamCard({
   const [asking, setAsking] = useState<'yes' | 'remove' | null>(null);
   const [sending, setSending] = useState(false);
   const [yesOn, setYesOn] = useState(() => isoDay(now));
-  const isLink = camera.source.kind === 'link';
   // An owner's "no" and a hidden camera are where we remember what not to show.
   const removable = ownerNo === undefined && hidden === undefined;
   const run = async (act: () => Promise<boolean>) => {
@@ -88,7 +88,8 @@ export function CamCard({
   };
   const idle = actions !== undefined && asking === null && !sending;
   const onOff = saidOff === undefined ? actions?.sayOff : actions?.sayOn;
-  const mayOnOff = isLink && removable;
+  // Where skaters only get a link, nobody but staff can say it's off. Coming back on is always theirs to say.
+  const mayOnOff = saidOff !== undefined || (hidden === undefined && standingOf(camera) !== 'play');
   useTabKeys(pane, [
     { key: 'E', run: () => actions?.edit(), enabled: idle },
     { key: 'B', run: () => setAsking('yes'), enabled: idle && ownerNo !== undefined },
@@ -104,8 +105,10 @@ export function CamCard({
   const nameOf = (id: string) => cam.people.find((p) => p.userId === id)?.displayName ?? null;
   const by = (id: string | undefined) => (id === undefined ? 'staff' : (nameOf(id) ?? 'staff'));
   const wrong = [
-    ...cam.troubles.filter((t) => t.endedAt === undefined).map(troubleWords),
-    ...(cam.openFlags > 0 ? [flagWords(cam.openFlags)] : []),
+    ...cam.troubles
+      .filter((t) => t.endedAt === undefined)
+      .map((t) => ({ says: troubleWords(t), detail: troubleDetail(cam, t.trouble) })),
+    ...(cam.openFlags > 0 ? [{ says: flagWords(cam.openFlags), detail: null }] : []),
   ];
   const button = (label: string, key: string, press: () => void) => (
     <Button size="sm" disabled={sending} onClick={press}>
@@ -128,6 +131,7 @@ export function CamCard({
       foot={
         actions && (
           <InsetCardFoot
+            className="h-auto min-h-(--space-14) flex-wrap py-(--space-2_5)"
             end={removable ? button('Remove', 'R', () => setAsking('remove')) : undefined}
           >
             {button('Edit', 'E', actions.edit)}
@@ -158,10 +162,11 @@ export function CamCard({
               ? [
                   {
                     label: 'Wrong',
-                    value: wrong.map((w) => (
-                      <span key={w} className="text-warn">
-                        {w}
-                      </span>
+                    value: wrong.map(({ says, detail }) => (
+                      <Fragment key={says}>
+                        <span className="text-warn">{says}</span>
+                        {detail !== null && <Small>{detail}</Small>}
+                      </Fragment>
                     )),
                   },
                 ]
@@ -313,5 +318,5 @@ export function CamCard({
 }
 
 function Small({ children }: { children: string }) {
-  return <span className="text-assist leading-snug text-fg2">{children}</span>;
+  return <span className="text-assist leading-snug wrap-anywhere text-fg2">{children}</span>;
 }

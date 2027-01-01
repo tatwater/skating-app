@@ -32,7 +32,7 @@ export interface CamDraft {
   name: string;
   place: string;
   ownerName: string;
-  /** The owner's page, where the address isn't it already. */
+  /** The owner's page, where the address isn't it already; on a link, what its picture's address was. */
   page: string;
   credit: string;
   basis: CameraPermission | null;
@@ -114,6 +114,21 @@ export function kindOf({ address, picked }: Pick<CamDraft, 'address' | 'picked'>
   return url !== null && PICTURE.test(new URL(url).pathname) ? 'still' : 'link';
 }
 
+/**
+ * The draft as another kind of camera. A link's address **is** its page, so turning into one or out of one
+ * swaps the two. A pasted address with no page beside it stays put: it's the same address, better described.
+ */
+export function asKind(
+  draft: CamDraft,
+  picked: Exclude<CamDraftKind, 'feed'>,
+  editing: boolean,
+): CamDraft {
+  const turns = (kindOf(draft) === 'link') !== (picked === 'link');
+  return turns && (editing || draft.page.trim() !== '')
+    ? { ...draft, picked, address: draft.page, page: draft.address }
+    : { ...draft, picked };
+}
+
 /** The channel an address or a pasted id names; `null` for a stream's own address, or a handle's. */
 export function channelIdIn(text: string): string | null {
   if (isYouTubeChannelId(text.trim())) return text.trim();
@@ -126,8 +141,8 @@ export const needsChannel = (draft: CamDraft): boolean =>
   kindOf(draft) === 'youtube' && channelIdIn(draft.address) === null;
 
 /**
- * What's still missing before it can be sent, or `null`. One already here may lack a page or its words: an
- * edit of something else isn't held up by that.
+ * What's still missing before it can be sent, or `null`. One already here may lack a page, its words or
+ * anybody's having looked: an edit of something else isn't held up by that.
  */
 export function blockerOf(draft: CamDraft, editing = false): string | null {
   const kind = kindOf(draft);
@@ -144,10 +159,10 @@ export function blockerOf(draft: CamDraft, editing = false): string | null {
     }
   }
   if (draft.name.trim() === '') return 'It needs a name';
-  if (draft.page.trim() !== '' && toWebAddress(draft.page) === null) {
+  if (kind !== 'link' && draft.page.trim() !== '' && toWebAddress(draft.page) === null) {
     return 'The owner’s page isn’t a web address';
   }
-  if (draft.basis === null) return 'Say why we may show it';
+  if (draft.basis === null) return editing ? null : 'Say why we may show it';
   return draft.lookedOn === '' ? 'Say when you looked' : null;
 }
 

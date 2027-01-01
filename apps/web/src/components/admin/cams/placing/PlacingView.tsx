@@ -146,8 +146,12 @@ export function PlacingView({
 }: PlacingViewProps) {
   const { camera } = cam;
   const held = placementOf(camera);
+  const atHome = camera.privateHome === true;
   const opening = openingPlacement(camera);
-  const [shown, setShown] = useState<Placement>(() => keptDraft(cam._id, held) ?? opening);
+  const [shown, setShown] = useState<Placement>(
+    // One moved before it was known to be at a home stays unmoved.
+    () => (atHome ? null : keptDraft(cam._id, held)) ?? opening,
+  );
   const [sending, setSending] = useState(false);
   // The view opens on the camera and then holds still, whatever's moved.
   const [frame] = useState(() => placeFrame(shown, lake));
@@ -157,7 +161,7 @@ export function PlacingView({
     setShown(next);
     keepDraft(cam._id, held, samePlacement(next, opening) ? null : next);
   };
-  const mayMove = may && camera.privateHome !== true;
+  const mayMove = may && !atHome;
   const write = may ? whatToSave(camera, shown) : null;
   const queue = left !== null;
 
@@ -189,7 +193,9 @@ export function PlacingView({
             : {
                 id: 'right',
                 label: 'That’s right',
-                what: 'Checks our guess, and skaters see the camera there',
+                what: atHome
+                  ? 'Checks our guess. Skaters never see where it stands'
+                  : 'Checks our guess, and skaters see the camera there',
                 onPress: save,
                 loading: sending,
               },
@@ -316,9 +322,9 @@ function Turning({
         label="Looks toward"
         unit={`° ${windDirToCompass(shown.bearingDeg)}`}
         steppers
-        // Past north either way, it carries on round.
-        min={-1}
-        max={360}
+        // Past north either way, it carries on round, by ten degrees at a time too.
+        min={-10}
+        max={369}
         value={shown.bearingDeg}
         disabled={disabled}
         onValueChange={(deg) => deg !== null && onChange(turnedTo(shown, deg))}

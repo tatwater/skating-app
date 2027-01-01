@@ -81,6 +81,7 @@ describe('contentSecurityPolicy', () => {
     expect(policy['frame-src']).toEqual([
       'https://challenges.cloudflare.com',
       'https://*.protect.clerk.com',
+      'https://www.youtube-nocookie.com',
     ]);
   });
 

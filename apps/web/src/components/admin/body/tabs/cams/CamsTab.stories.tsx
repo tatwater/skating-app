@@ -136,6 +136,12 @@ export const OneCamera: Story = { args: { open: BEACH } };
 export const TakenDown: Story = {
   args: { open: DOWN },
   play: async ({ canvas }) => {
+    const off = await canvas.findByRole('button', { name: /It’s off/ });
+    const foot = off.closest('[data-slot=inset-card-foot]') as HTMLElement;
+    const pad = Number.parseFloat(getComputedStyle(foot).paddingRight);
+    await expect(off.getBoundingClientRect().right).toBeLessThanOrEqual(
+      foot.getBoundingClientRect().right - pad + 0.5,
+    );
     await userEvent.click(await canvas.findByRole('button', { name: /Bring it back/ }));
     const ask = await screen.findByRole('alertdialog');
     await expect(ask).toHaveTextContent('Only its owner’s yes does this.');

@@ -12,7 +12,12 @@ import http from 'node:http';
 import https from 'node:https';
 import { BlockList, isIPv6, type LookupFunction } from 'node:net';
 import type { TLSSocket } from 'node:tls';
-import { addressKey, isWebAddress, type LookFailure } from '@skating/core';
+import {
+  addressKey,
+  isWebAddress,
+  type LookFailure,
+  MAX_CAMERA_ADDRESS_CHARS,
+} from '@skating/core';
 
 /** What we call ourselves, to everyone. Plain and true, and not `Mozilla/…`, which Lake Morey drops. */
 export const CLIENT_NAME = 'GliLakeCams/1.0';
@@ -194,7 +199,9 @@ export async function askFor(address: string, ask: Ask): Promise<Got> {
   let stillForGood = true;
   try {
     for (let hops = 0; ; hops++) {
-      if (!isWebAddress(at)) return { ok: false, why: 'bad_address' };
+      // A longer one is never stored as where it moved, either.
+      if (!isWebAddress(at) || at.length > MAX_CAMERA_ADDRESS_CHARS)
+        return { ok: false, why: 'bad_address' };
       const got = await askOnce(at, ask, signal);
       if (!('redirect' in got)) {
         const moved = movedTo !== undefined && addressKey(movedTo) !== addressKey(address);

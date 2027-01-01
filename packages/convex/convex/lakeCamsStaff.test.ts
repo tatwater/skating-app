@@ -771,6 +771,45 @@ describe('nothing but the owner’s yes, or undoing the takedown, brings a pictu
     );
   });
 
+  test('undoing what was done to another camera there can’t, and two mistakes can both be undone', async () => {
+    const { t, body, as } = await start();
+    const f = api.lakeCamsStaff;
+    const a = await put(t, camera(body, { name: 'A', sourceKey: 'a' }));
+    const b = await put(t, camera(body, { name: 'B', sourceKey: 'b' }));
+    const c = await put(t, camera(body, { name: 'C', sourceKey: 'c' }));
+    await as.mutation(f.hide, { cameraId: b, reason: 'no_lake_in_view' });
+    vi.setSystemTime(Date.now() + 60_000);
+    await as.mutation(f.takeDown, { cameraId: c, how: 'asked' });
+    vi.setSystemTime(Date.now() + 60_000);
+    await as.mutation(f.takeDown, { cameraId: a, how: 'asked' });
+    for (const id of [b, c]) {
+      await expect(undo(t, as, id)).rejects.toThrow(/The owner of A said no/);
+    }
+    expect((await read(t, b)).hidden).toBeDefined();
+    // The newest mistake first: what stood before it stands again.
+    await undo(t, as, a);
+    await undo(t, as, c);
+    await undo(t, as, b);
+    for (const id of [a, b, c]) {
+      const row = await read(t, id);
+      expect([row.ownerNo, row.hidden]).toEqual([undefined, undefined]);
+    }
+  });
+
+  test('nor beside one the launch data hid for its owner, until they say yes', async () => {
+    const { t, body, as } = await start();
+    const hidden = { reason: 'owner_wants_no_link' as const, at: NOW - DAY };
+    const kept = await put(t, camera(body, { name: 'A', hidden }));
+    const another = fresh(body, { source: OTHER_STILL });
+    await expect(as.mutation(api.lakeCamsStaff.add, another)).rejects.toThrow(
+      /The owner of A said no/,
+    );
+    await t.run((ctx) =>
+      ctx.db.patch(kept, { permission: { basis: 'owner_said_yes', evidence: 'x', lookedAt: NOW } }),
+    );
+    await as.mutation(api.lakeCamsStaff.add, another);
+  });
+
   test('hiding, unhiding, placing and saying it’s off or on can’t, done or undone', async () => {
     const { t, as, id, stays } = await down();
     const f = api.lakeCamsStaff;
@@ -963,6 +1002,14 @@ describe('off and on, for a link', () => {
       'That one isn’t marked off.',
     );
     await undo(t, as, id, 'Still dark');
+    expect(await shows(t, body)).toEqual(['off']);
+  });
+
+  test('also for a picture its site won’t let a machine fetch, which shows as a link', async () => {
+    const { t, body, as } = await start();
+    const source = { ...STILL, robotsDisallowed: true } as Row['source'];
+    const id = await put(t, camera(body, { source }));
+    await as.mutation(api.lakeCamsStaff.sayOff, { cameraId: id, lastSeenAt: NOW - DAY });
     expect(await shows(t, body)).toEqual(['off']);
   });
 
@@ -1355,6 +1402,8 @@ describe('one camera', () => {
         recent: [LOOK],
         changes: [],
         usualIntervalMs: HOUR,
+        movedTo: 'https://new.example/cam.jpg',
+        certificateEndsAt: NOW + DAY,
       });
       const spells = [
         { startedAt: NOW - 20 * DAY, endedAt: NOW - 5 * DAY, trouble: 'dark' as const },
@@ -1371,6 +1420,9 @@ describe('one camera', () => {
       usualIntervalMs: HOUR,
       lastSeenAt: NOW - HOUR,
       checking: true,
+      movedTo: 'https://new.example/cam.jpg',
+      certificateEndsAt: NOW + DAY,
+      noAnswerAt: null,
       visitedAt: NOW - 60_000,
       nextAt: NOW - 60_000 + HOUR,
       troubles: [
@@ -1438,5 +1490,10 @@ describe('one camera', () => {
       }),
     );
     expect((await get(as, b))?.nextAt).toBe(NOW - 60_000 + ROAD_FEED_EVERY_MS);
+    // One looked at daily comes along with the rest: it neither waits a day nor makes them.
+    const slow = await put(t, camera(body, { ...road('3'), checkEveryMs: DAY }));
+    for (const id of [b, slow]) {
+      expect((await get(as, id))?.nextAt).toBe(NOW - 60_000 + ROAD_FEED_EVERY_MS);
+    }
   });
 });

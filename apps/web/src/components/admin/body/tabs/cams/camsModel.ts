@@ -3,7 +3,7 @@ import { type CameraTrouble, cameraShowsNow, viewWedgeRing } from '@skating/core
 import type { Loadable } from '@/components/admin/reads/consoleReads';
 import { loaded } from '@/components/admin/reads/consoleReads';
 import { ageInWords, plural } from '@/lib/ages';
-import type { StaffCamRow } from '../../../cams/camTypes';
+import type { StaffCam, StaffCamRow } from '../../../cams/camTypes';
 import { dayMonthYear } from '../../../shell/timeWords';
 import type { BodyMapScene, MapItem } from '../../map/mapDescriptors';
 
@@ -51,6 +51,17 @@ const TROUBLE_WORDS: Readonly<Record<CameraTrouble, string>> = {
 
 export const troubleWords = (spell: { trouble: CameraTrouble; startedAt: number }): string =>
   `${TROUBLE_WORDS[spell.trouble]}, since ${dayMonthYear(spell.startedAt)}`;
+
+/** What staff need to put it right, where we know it. The new address is its server's word: read, never followed. */
+export function troubleDetail(
+  cam: Pick<StaffCam, 'movedTo' | 'certificateEndsAt'>,
+  trouble: CameraTrouble,
+): string | null {
+  if (trouble === 'address_moved') return cam.movedTo;
+  return trouble === 'certificate' && cam.certificateEndsAt !== null
+    ? `Good until ${dayMonthYear(cam.certificateEndsAt)}`
+    : null;
+}
 
 export const flagWords = (open: number): string =>
   `${plural(open, 'person has', 'people have')} said something’s wrong`;

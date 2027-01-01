@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CAM_NOW, staffCam } from '../../../cams/camFixtures';
 import {
+  asKind,
   blockerOf,
   type CamDraft,
   channelIdIn,
@@ -74,6 +75,33 @@ describe('what’s still missing', () => {
     expect(blockerOf(draft({ ...stream, matchWords: [] }), true)).toBeNull();
     expect(blockerOf(draft({ picked: 'link', address: '' }), true)).toBeNull();
     expect(blockerOf(draft({ picked: 'feed', address: '' }), true)).toBeNull();
+    expect(blockerOf(draft({ basis: null }), true)).toBeNull();
+  });
+});
+
+describe('turning into another kind', () => {
+  const PICTURE = 'https://example.com/cam.jpg';
+  const PAGE = 'https://example.com/webcam';
+
+  it('keeps the owner’s page as a link’s, never the picture’s address, and turns back', () => {
+    const still = draft({ address: PICTURE, page: PAGE });
+    for (const editing of [true, false]) {
+      const link = asKind(still, 'link', editing);
+      expect(fieldsOf(link, CAM_NOW)).toMatchObject({ source: { kind: 'link' }, pageUrl: PAGE });
+      expect(asKind(link, 'still', editing)).toEqual({ ...still, picked: 'still' });
+    }
+  });
+
+  it('keeps a link’s page when it gets a picture', () => {
+    const was = draftOf(LINK.camera, CAM_NOW);
+    const now = asKind(was, 'still', true);
+    expect(now.page).toBe(was.address);
+    expect(blockerOf(now, true)).toBe('Paste its address');
+  });
+
+  it('leaves a pasted address where it is when there’s no page beside it', () => {
+    expect(asKind(draft({ address: PAGE }), 'still', false).address).toBe(PAGE);
+    expect(asKind(draft({ address: PICTURE, page: PAGE }), 'youtube', true).page).toBe(PAGE);
   });
 });
 

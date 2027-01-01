@@ -22,7 +22,14 @@ import { Textarea } from '@/components/kit/textarea';
 import { PERMISSION_WORDS } from '../../../cams/camWords';
 import { TabBody } from '../tabParts';
 import { CamText } from './CamText';
-import { blockerOf, type CamDraft, type CamDraftKind, kindOf, needsChannel } from './camDraft';
+import {
+  asKind,
+  blockerOf,
+  type CamDraft,
+  type CamDraftKind,
+  kindOf,
+  needsChannel,
+} from './camDraft';
 
 /** Where an inset card sits over its tab. */
 export const OVER_TAB = 'absolute -inset-x-(--space-2) -top-(--space-3) bottom-(--space-3)';
@@ -45,6 +52,7 @@ export function CamForm({
   opensOn,
   busy,
   lake,
+  also,
   onSave,
   onBack,
 }: {
@@ -53,13 +61,19 @@ export function CamForm({
   busy: boolean;
   /** *Another lake*, for one that was put on the wrong one. */
   lake?: ReactNode;
+  /** What *Save* does besides, beside it: where the camera moves. */
+  also?: string | undefined;
   onSave: (draft: CamDraft) => void;
   onBack: () => void;
 }) {
   const [draft, setDraft] = useState(opensOn);
   const set = (change: Partial<CamDraft>) => setDraft((d) => ({ ...d, ...change }));
   const kind = kindOf(draft);
-  const blocker = blockerOf(draft, !adding);
+  // A word typed and not added is neither kept nor dropped without a say.
+  const [halfWord, setHalfWord] = useState('');
+  const blocker =
+    blockerOf(draft, !adding) ??
+    (kind === 'youtube' && halfWord.trim() !== '' ? `Add “${halfWord.trim()}” or clear it` : null);
   const save = () => {
     if (blocker === null && !busy) onSave(draft);
   };
@@ -106,8 +120,8 @@ export function CamForm({
               ⌘⏎
             </Kbd>
           </Button>
-          {blocker !== null && (
-            <span className="min-w-0 text-assist leading-snug text-fg3">{blocker}</span>
+          {(blocker ?? also) !== undefined && (
+            <span className="min-w-0 text-assist leading-snug text-fg3">{blocker ?? also}</span>
           )}
         </InsetCardFoot>
       }
@@ -129,7 +143,9 @@ export function CamForm({
                 <RadioGroup
                   aria-label="What it is"
                   value={kind}
-                  onValueChange={(v) => set({ picked: v as CamDraftKind })}
+                  onValueChange={(v) =>
+                    setDraft((d) => asKind(d, v as Exclude<CamDraftKind, 'feed'>, !adding))
+                  }
                 >
                   {KINDS.map((k) => (
                     <RadioRow key={k.value} {...k} />
@@ -156,6 +172,7 @@ export function CamForm({
                       placeholder="Add a word"
                       value={draft.matchWords}
                       maxLength={MAX_CAMERA_NAME_CHARS}
+                      onQueryChange={setHalfWord}
                       onValueChange={(matchWords) => set({ matchWords: [...matchWords] })}
                     />
                   </div>

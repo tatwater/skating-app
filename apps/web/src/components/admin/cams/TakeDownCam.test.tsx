@@ -204,6 +204,7 @@ describe('what each does, in words', () => {
     const values = (facts: { value: string }[]) => facts.map((f) => f.value).join(' | ');
     expect(values(takeDownFacts('play', true))).toContain('our copy is deleted');
     expect(values(takeDownFacts('play', true))).toContain('a link to their site');
+    expect(values(takeDownFacts('hidden', true))).toContain('Skaters still see nothing of it');
     expect(values(takeDownFacts('link', false))).not.toMatch(/deleted|with a link/);
     expect(values(hideFacts('play', null))).toContain('our copy is deleted');
     expect(values(hideFacts('link', 'gone_for_good'))).not.toContain('deleted');

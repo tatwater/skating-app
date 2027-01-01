@@ -4789,6 +4789,8 @@ export default defineSchema({
         height: v.optional(v.number()),
         /** The `cameraSourceKey` it came from: another address's picture dates nothing here. */
         from: v.optional(v.string()),
+        /** When we first got any picture from there: one that never changes is stuck from here. */
+        since: v.optional(v.number()),
       }),
     ),
     /**
@@ -4796,6 +4798,10 @@ export default defineSchema({
      * (`lib/lakeCams/files.ts`), so one left behind by a run that was cut off is found and deleted.
      */
     storing: v.optional(v.array(v.number())),
+    /** How far the files have been read for the entry `of`, where one pass couldn't read them all. */
+    storingRead: v.optional(v.object({ of: v.number(), to: v.number() })),
+    /** YouTube gave no answer at the last look, so what the camera shows is from before it. */
+    noAnswerAt: v.optional(v.number()),
     /** Where the address now leads, when it has moved. */
     movedTo: v.optional(v.string()),
     certificateEndsAt: v.optional(v.number()),

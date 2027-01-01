@@ -24,6 +24,16 @@ import { deleteLeftBehind, isCameraFile } from './files';
 import { checksOf, factsOf, keepPicture, mayVisit, stateOf } from './rows';
 import type { StreamLook } from './youtube';
 
+/** A look at a stream, over or not. Only an `ended` one goes on, to a search. */
+export type StreamSeen =
+  | StreamLook
+  /** The stream it held isn't live. */
+  | { found: 'ended' }
+  /** It holds none, and its channel's turn to be searched hasn't come. */
+  | { found: 'waiting' }
+  /** YouTube didn't say, so nothing a skater sees changes. */
+  | { found: 'no_answer' };
+
 /** Spells begin and end here. A trouble the look says nothing about is left as it was. */
 async function settleTroubles(
   ctx: MutationCtx,
@@ -136,7 +146,7 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   let stored = false;
   // Another address's changes would date this one's picture.
   let changes = (checks.picture?.from ?? from) === from ? checks.changes : [];
-  let unchangedSince = checks._creationTime;
+  let unchangedSince = at;
   let sizeChanged = false;
   let picture = checks.picture;
   if (got.ok) {
@@ -159,10 +169,11 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
       await ctx.db.patch(checks._id, { usualIntervalMs: usualIntervalMs(changes) ?? undefined });
       stored = await keepPicture(ctx, cameraId, { fileId, changedAt });
     }
-    if (changedAt !== undefined) unchangedSince = changedAt;
+    const since = last?.since ?? at;
+    unchangedSince = changedAt ?? since;
     sizeChanged = last !== undefined && (last.width !== got.width || last.height !== got.height);
     const { hash, bytes, width, height } = got;
-    picture = { hash, seenAt: at, bytes, width, height, from };
+    picture = { hash, seenAt: at, bytes, width, height, from, since };
   }
 
   const failuresInARow = got.ok ? 0 : checks.failuresInARow + 1;
@@ -213,7 +224,7 @@ function storingWithout(checks: Doc<'lakeCamChecks'>, { storingAt }: PictureLook
 export async function recordStream(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
-  look: StreamLook,
+  look: StreamSeen,
   /** The channel that was asked about. */
   channelId: string,
   now: number,
@@ -228,6 +239,13 @@ export async function recordStream(
   if (!('stream' in look) && state?.video?.videoId !== held) return null;
   const wasLive = state?.video !== undefined && state.confirmedAt !== undefined;
 
+  const checks = await checksOf(ctx, cameraId);
+  if (look.found === 'no_answer') {
+    if (checks !== null) {
+      await ctx.db.patch(checks._id, { lastCheckedAt: now, noAnswerAt: now });
+    }
+    return { turned: await settleMark(ctx, cameraId, now), wasLive };
+  }
   if ('stream' in look) {
     const { videoId, title, madeForKids } = look.stream;
     const held = state?.video;
@@ -259,10 +277,11 @@ export async function recordStream(
     });
   }
 
-  const checks = await checksOf(ctx, cameraId);
-  if (checks !== null) {
+  // One that ended is about to be searched for: its look isn't over.
+  if (checks !== null && look.found !== 'ended') {
     await ctx.db.patch(checks._id, {
       lastCheckedAt: now,
+      noAnswerAt: undefined,
       failuresInARow: look.found === 'live' ? 0 : checks.failuresInARow + 1,
     });
   }
@@ -272,7 +291,8 @@ export async function recordStream(
     {
       dark: look.found !== 'live',
       embedding_off: look.found === 'no_embed',
-      unclear_match: look.found === 'unclear',
+      // Only a search says whether two fit.
+      ...(look.found === 'waiting' ? {} : { unclear_match: look.found === 'unclear' }),
     },
     now,
   );
