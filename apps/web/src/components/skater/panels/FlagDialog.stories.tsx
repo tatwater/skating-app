@@ -1,4 +1,6 @@
+import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
@@ -106,3 +108,58 @@ const already = (size?: readonly [number, number]): Story => ({
 export const AlreadyFlagged: Story = already();
 export const AlreadyFlaggedPhone: Story = already([390, 844]);
 export const AlreadyFlaggedPhone320: Story = already([320, 568]);
+
+/**
+ * A flag the server says no to, with a phone's keyboard up (D673): the toast that says why is along the
+ * top, and *Send* is there to be pressed again.
+ */
+export const RefusedOverAKeyboard: Story = {
+  args: {} as never,
+  tags: ['!dev'],
+  render: () => (
+    <div className="p-(--space-5)">
+      <FlagDialogView
+        target="report"
+        onSubmit={async () => {
+          throw new ConvexError('That’s a lot of flags for one day. Try again tomorrow.');
+        }}
+      />
+      <Toaster placement="edge" />
+    </div>
+  ),
+  play: async () => {
+    await phoneScreen(390, 480);
+    const d = within(await opened());
+    await userEvent.click(d.getByRole('radio', { name: 'Spam' }));
+    await userEvent.type(d.getByRole('textbox'), 'Same post three times.');
+    const send = d.getByRole('button', { name: 'Send' });
+    await userEvent.click(send);
+    const toast = await waitFor(() =>
+      must(document.querySelector<HTMLElement>('[data-slot="toast"]')),
+    );
+    await waitFor(() => expect(getComputedStyle(toast).opacity).toBe('1'));
+    await waitFor(() => expect(send).not.toHaveAttribute('aria-busy', 'true'));
+    await expect(toast.getBoundingClientRect().bottom).toBeLessThan(
+      send.getBoundingClientRect().top,
+    );
+    await expect(send).toBeVisible();
+    await expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+  },
+};
+
+const FULL = 'n'.repeat(FLAG_NOTE_MAX_CHARS);
+
+/** Adding to a flag whose note is full: what to do is said where the box would be. */
+export const NoRoomLeft: Story = {
+  args: {} as never,
+  render: () => <Flag already={[{ ...must(SENT[1]), note: FULL }]} />,
+  play: async () => {
+    const dialog = await opened();
+    const d = within(dialog);
+    await userEvent.click(d.getByRole('button', { name: 'Say more' }));
+    await userEvent.click(d.getByRole('radio', { name: 'Harassment' }));
+    await expect(d.getByText(/You can say the rest under another reason/)).toBeVisible();
+    await expect(d.queryByRole('textbox')).toBeNull();
+    await expectControlsInside(dialog, dialog);
+  },
+};
