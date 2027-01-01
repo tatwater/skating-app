@@ -3,7 +3,9 @@ import {
   assignCandidates,
   type DraftPhoto,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
+  reassignPool,
   reportEndMs,
   selectedValues,
 } from '@skating/core';
@@ -14,6 +16,7 @@ import {
   applyPhotoTabs,
   applySortedPool,
   dayKey,
+  fromAnotherDay,
   openSortMemory,
   photosToSort,
   rememberReportPhotos,
@@ -32,6 +35,19 @@ const CRYSTAL: SortLake = { waterBodyId: 'crystal', name: 'Crystal Lake' };
 const SMITH: SortLake = { waterBodyId: 'smith', name: 'Smith Pond' };
 const LAKES = [MASCOMA, CRYSTAL, SMITH];
 const at = (lake: SortLake) => ({ lat: LAKES.indexOf(lake), lng: 0 });
+/** Around where the tests' first lake is, as `at` has it. */
+const BOX_OF_MASCOMA = {
+  type: 'Polygon' as const,
+  coordinates: [
+    [
+      [-1, -0.5],
+      [1, -0.5],
+      [1, 0.5],
+      [-1, 0.5],
+      [-1, -0.5],
+    ],
+  ],
+};
 const lakeOf = (p: SortablePhoto) => (p.coord ? (LAKES[p.coord.lat] ?? null) : null);
 
 describe('sortPhotosIntoTabs (5.17.1)', () => {
@@ -242,6 +258,68 @@ describe('applyPhotoTabs', () => {
     });
     expect(out.post.reports).toHaveLength(2);
     expect(dayKey(reportEndMs(out.post.reports[1] as never) as number, NH)).toBe('2027-01-14');
+  });
+});
+
+describe('photos on a post with no room for another report', () => {
+  let n = 0;
+  const mint = () => `full-${++n}`;
+  const photo = (id: string, takenAtMs: number, where = MASCOMA) => ({
+    id,
+    fullUri: `${id}:full`,
+    thumbUri: `${id}:thumb`,
+    takenAtMs,
+    coord: at(where),
+    placeOnMap: false,
+  });
+  /** Full of Saturdays on Mascoma Lake, but for as many as are asked to be left. */
+  const filled = (room: number) => {
+    const open = openPostSheet(
+      'body',
+      { waterBodyId: 'mascoma', bodyName: 'Mascoma Lake', gpsWindow: { endMs: SAT_10 } },
+      SAT_10,
+      mint,
+    );
+    const one = open.reports[0] as (typeof open.reports)[number];
+    const more = Array.from({ length: POST_MAX_REPORTS - room - 1 }, () => ({
+      ...one,
+      id: mint(),
+    }));
+    return { ...open, reports: [one, ...more] };
+  };
+
+  it('opens as many as fit, and leaves the rest in the pool, counted', () => {
+    const photos = [photo('t', THU_15, CRYSTAL), photo('s', SAT_10, CRYSTAL)];
+    const post = { ...filled(1), photos };
+    const tabs = sortPhotosIntoTabs(photos, lakeOf, NH);
+    expect(tabs).toHaveLength(2);
+    const opts = { activeId: 'none', timeZone: NH, now: SAT_10, mint, outlines: {} };
+    const out = applySortedPool(post, tabs, opts);
+    expect(out?.post.reports).toHaveLength(POST_MAX_REPORTS);
+    expect(out?.laid.flatMap((t) => t.photoIds)).toEqual(['t']);
+    expect(out?.noRoom).toBe(1);
+    expect(out?.post.photos?.map((p) => p.id)).toEqual(['s']);
+  });
+
+  it('leaves a photo of another day in the pool, and not on its lake’s report of this one', () => {
+    const post = filled(0);
+    const outlines = { mascoma: BOX_OF_MASCOMA };
+    const out = addPhotosByLakeAndDay(post, [photo('t', THU_15)], {
+      timeZone: NH,
+      now: SAT_10,
+      mint,
+      outlines,
+    });
+    expect(out.post.reports).toHaveLength(POST_MAX_REPORTS);
+    expect(out.tabs).toEqual([]);
+    expect(out.post.reports.flatMap((r) => r.photos)).toEqual([]);
+    expect(out.post.photos?.map((p) => p.id)).toEqual(['t']);
+    // And stays there as the rules run again, which its place alone would put on that lake's report.
+    const candidates = assignCandidates(out.post, outlines);
+    const [pooled] = out.post.photos ?? [];
+    expect(reassignPool(out.post, candidates).photos).toEqual([]);
+    const again = reassignPool(out.post, candidates, (p, r) => fromAnotherDay(p, r, NH));
+    expect(again.photos).toEqual([pooled]);
   });
 });
 

@@ -366,7 +366,8 @@ describe('buildResultGroups', () => {
         (g) => g.id,
       ),
     ).toEqual(['bays', 'lakes', 'inactive']);
-    // An inactive pond of just that name brings both over a bay that only starts so.
+    // An inactive pond of just that name comes over a bay that only starts so, and over the active
+    // lakes that aren't called that.
     expect(
       buildResultGroups(
         'malletts',
@@ -374,8 +375,32 @@ describe('buildResultGroups', () => {
         [],
         [],
         NOW,
-      ).map((g) => g.id),
-    ).toEqual(['lakes', 'inactive', 'bays']);
+      ).map((g) => [g.id, g.label]),
+    ).toEqual([
+      ['inactive', 'Inactive lakes'],
+      ['other_lakes', 'Other lakes'],
+      ['bays', 'Bays'],
+    ]);
+    // However the name is written, and its own inactive namesakes last.
+    expect(
+      buildResultGroups(
+        'Upper St. Regis Lake',
+        [
+          lake('w1', 'Lower Saint Regis Lake'),
+          dormant('w2', 'Saint Regis Pond'),
+          dormant('w3', 'Upper Saint Regis Lake'),
+          malletts,
+        ],
+        [],
+        [],
+        NOW,
+      ).map((g) => [g.label, g.items.map((r) => r.key)]),
+    ).toEqual([
+      ['Inactive lakes', ['water_body:w3']],
+      ['Other lakes', ['water_body:w1']],
+      ['Other inactive lakes', ['water_body:w2']],
+      ['Bays', ['sub_area:s2']],
+    ]);
   });
 
   it('leads with the group whose name is what was typed', () => {

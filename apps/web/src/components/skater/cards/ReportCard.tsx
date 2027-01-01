@@ -5,6 +5,7 @@ import {
   buildFeedCardView,
   type FeedCardData,
   type FeedCardView,
+  seenOffIce,
   waterBodyDisplayName,
 } from '@skating/core';
 import { useUnits } from '@/lib/units';
@@ -19,7 +20,7 @@ import { navLinkProps } from '../chrome';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { skateWhen, whenLabel } from '../panels/panelTime';
-import { Chips, ClaimBadges } from './ReportChips';
+import { Chips, ClaimBadges, warningsSaid } from './ReportChips';
 
 /**
  * One report, as a list shows it (boards 1.2, 4.1, 6.1): the shared row that Explore's Reports tab,
@@ -107,12 +108,9 @@ export function ReportCard({
   // The label stands in for everything inside the link, so the warning marks are said in it too.
   const label = [
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
-    card.accidentLabel,
-    card.thinIceLabel,
-    title ?? null,
-  ]
-    .filter((part) => part !== null)
-    .join('. ');
+    ...warningsSaid(card, report.suitability === 'beginner_friendly'),
+    ...(title !== undefined ? [title] : []),
+  ].join('. ');
   return (
     <a
       href={link.href}
@@ -316,7 +314,9 @@ function BlockBody({
       : report.observedFrom === 'shore'
         ? 'Watched from shore'
         : null;
-  const { skateStartTime: start, skateEndTime: end } = report;
+  // A look has the one time, whatever else an older report of one was given.
+  const start = seenOffIce(report.observedFrom) ? undefined : report.skateStartTime;
+  const { skateEndTime: end } = report;
   const when = skateWhen({ start, end }, now);
   // One that ran past midnight says its two days whatever the head says.
   const dayKnown = dayShown !== undefined && when.day === skateWhen({ end: dayShown }, now).day;

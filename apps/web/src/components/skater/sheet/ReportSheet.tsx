@@ -12,16 +12,15 @@ import {
   hazardDayRefusal,
   isMinor,
   type PostSheet,
+  polygonBBox,
   postCreateSent,
   postRefusals,
   type ReportRefusal,
   reassignPool,
-  reportEndMs,
   reportsInTimeOrder,
   type SheetReport,
   sectionsFilled,
   sheetThinIce,
-  skateWindowTrouble,
   unassignedPhotos,
   updateReport,
 } from '@skating/core';
@@ -76,7 +75,6 @@ import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
-import { cornerDay } from '../panels/panelTime';
 import { ReshapeHazard } from '../panels/ReshapeHazard';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
@@ -88,13 +86,16 @@ import { endFromPhotos, guessedEndMs } from './endGuess';
 import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
+import { AllLakes, LAKES_LISTED_FROM, LakeTabs, LimitNote, topWords } from './LakeTabs';
 import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
-import { dayKey } from './photoSort';
+import { dayKey, fromAnotherDay } from './photoSort';
+import { limitNote, overLimitWords, roomInPost } from './postLimit';
 import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
+import { SectionMeter } from './SectionMeter';
 import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
 import { SheetWords } from './SheetWords';
@@ -104,10 +105,9 @@ import { useSheetPhone } from './sheetLayout';
 import {
   defaultFold,
   gapsFor,
+  inTabOrder,
   lakeIsTracks,
   lakeRemovalWords,
-  meterCells,
-  meterLabel,
   missingCount,
   needsAccidentWho,
   openGaps,
@@ -116,6 +116,7 @@ import {
   savedState,
   sectionsToOpen,
   setReportBody,
+  standingRefusals,
   stillRefused,
   withoutNoLake,
 } from './sheetModel';
@@ -240,7 +241,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
   useEffect(() => {
     setRefusals((said) =>
-      said.length === 0 ? said : stillRefused(said, postRefusals(post, Date.now())),
+      said.length === 0
+        ? said
+        : inTabOrder(stillRefused(said, postRefusals(post, Date.now())), reportsInTimeOrder(post)),
     );
     setMessage((said) => {
       if (said === null) return said;
@@ -259,9 +262,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // as one. Kept as it was asked, so the words hold still while the question closes.
   const [changing, setChanging] = useState(false);
   const [removalSays, setRemovalSays] = useState('');
+  const removed = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
   const askRemove = (report: SheetReport) => {
     setChanging(post.reports.length === 1);
     setRemovalSays(lakeRemovalWords(post, report));
+    removed.current = false;
     setRemoving(report);
   };
   useEffect(() => {
@@ -281,6 +287,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const shareAnswer = useRef<ShareAnswer | null>(null);
 
   const editing = post.mode.kind === 'edit';
+  // A draft from before the sheet stopped at what a post holds.
+  const overLimit = editing ? null : overLimitWords(roomInPost(post));
   // What an edit opened saying, so only an accident told for the first time is asked about.
   const [saidBefore] = useState(() => editing && graveReport(post) !== undefined);
   const grave = graveReport(post);
@@ -290,6 +298,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // Files given to this Post are part of it: it goes once they're in, or refused.
   const filesOnTheWay = useGpxOnTheWay(post.draftId);
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
+  // What each lake still needs, for its tab: a sent Post isn't asked again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
+  const standing = useMemo(
+    () => (sent || post.reports.length < 2 ? [] : standingRefusals(post, Date.now())),
+    [post, sent, minute],
+  );
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
   const body = useSheetBody(active?.sheet.waterBodyId);
   // The hazard being shown went with its lake, or came off the map: nothing here is it.
@@ -367,23 +381,29 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new guess is a reason to run it again; the update reads the sheet as it stands.
   useEffect(() => {
     if (!post.photos || post.photos.length === 0) return;
-    updateSheet((p) => reassignPool(p, sheetCandidates(p, outlines)), {
-      quiet: true,
-    });
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    updateSheet(
+      (p) =>
+        reassignPool(p, sheetCandidates(p, outlines), (photo, r) =>
+          fromAnotherDay(photo, r, timeZone),
+        ),
+      { quiet: true },
+    );
   }, [outlines, post.photos, guesses]);
   usePlaceAlongTracks(post.reports);
 
-  // One long column on a phone: a lake picked at its foot, or another lake's tab, starts at the top,
-  // where its name is, not wherever the last one was scrolled to.
+  // A lake picked, or another lake's tab, starts at the top, where its title and words are, not wherever
+  // the last one was scrolled to: one long column on a phone, the questions' own on a desk.
   const column = useRef<HTMLDivElement>(null);
+  const questions = useRef<HTMLDivElement>(null);
   useEffect(() => forgetOfferedHazards, []);
   const showing = `${active?.id}:${active?.sheet.waterBodyId}`;
   const shown = useRef(showing);
   useEffect(() => {
     if (shown.current === showing) return;
     shown.current = showing;
-    if (phone && column.current !== null) column.current.scrollTop = 0;
-  }, [showing, phone]);
+    for (const box of [column.current, questions.current]) if (box !== null) box.scrollTop = 0;
+  }, [showing]);
   // A refused *Post* goes to what it asks for, every time it's pressed: once the tab it's on is up
   // and its section is open, so after the effect above has put a new tab at its top.
   const [goTo, setGoTo] = useState<{ photos: boolean } | { unread: true } | null>(null);
@@ -444,10 +464,29 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     return sender(Date.now())(sheet, previous);
   }, afterSend);
 
+  /** To the first thing refused: its lake's tab, with the questions every lake was refused for open. */
+  const goToRefused = (found: readonly ReportRefusal[]) => {
+    for (const r of post.reports) {
+      const gaps = sectionsToOpen(found, r.id);
+      updateSheet((p) =>
+        updateReport(p, r.id, (x) => ({ ...x, sheet: openGaps(x.sheet, gaps) }), { quiet: true }),
+      );
+    }
+    const gapReport = post.reports.find((r) => r.id === found[0]?.reportId);
+    if (gapReport) setActiveId(gapReport.id);
+    // A new one each time, so a second press goes back to it.
+    setGoTo({ photos: gapReport === undefined });
+  };
+
   const onPost = async () => {
     if (filesOnTheWay) return;
     setMessage(null);
     const now = Date.now();
+    // The server would refuse it, after the photos had gone up.
+    if (!sent && overLimit !== null) {
+      setMessage(untilChanged(overLimit));
+      return;
+    }
     // A thickness nobody could read is on the screen and not in the report: posting would drop it.
     // The open tab's first, so nobody is moved off the one in front of them.
     const unread = sent
@@ -471,19 +510,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       return;
     }
     // A sent Post is not asked the create-only rules again: it may be live (flushPost skips them too).
-    const found = sent ? [] : postRefusals(post, now);
+    const found = sent ? [] : inTabOrder(postRefusals(post, now), ordered);
     setRefusals(found);
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
-      for (const r of post.reports) {
-        const gaps = sectionsToOpen(found, r.id);
-        updateSheet((p) =>
-          updateReport(p, r.id, (x) => ({ ...x, sheet: openGaps(x.sheet, gaps) }), { quiet: true }),
-        );
-      }
-      const gapReport = post.reports.find((r) => r.id === found[0]?.reportId);
-      if (gapReport) setActiveId(gapReport.id);
-      setGoTo({ photos: gapReport === undefined });
+      goToRefused(found);
       return;
     }
     // A hazard left half told stays behind, and nothing on the way out would have said so.
@@ -556,20 +587,18 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     active !== undefined && active.sheet.waterBodyId === undefined && active.coord === undefined;
   const photos = useAddPhotos(active, editing);
   const gpxOn = useFeatureFlag('gpx-import', false);
-  const drop = usePhotoDrop(
-    minor || posting || sent
-      ? null
-      : (files) =>
-          void photos.add(files, {
-            // A card of *Quick start*, then a button on the lake's map until there's a track.
-            trackGoesOn:
-              !gpxOn || editing || active?.activityId !== undefined
-                ? null
-                : waitingForLake
-                  ? WATCH_CARD_WORDS.title
-                  : 'Add your GPS track',
-          }),
-  );
+  // Dropped on the sheet, or on *Quick start*'s own photo box, or picked from it.
+  const addPhotos = (files: File[]) =>
+    void photos.add(files, {
+      // A card of *Quick start*, then a button on the lake's map until there's a track.
+      trackGoesOn:
+        !gpxOn || editing || active?.activityId !== undefined
+          ? null
+          : waitingForLake
+            ? WATCH_CARD_WORDS.title
+            : 'Add your GPS track',
+    });
+  const drop = usePhotoDrop(minor || posting || sent ? null : addPhotos);
 
   const dayZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const canPin = profile?.canPostHazards !== false;
@@ -620,6 +649,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
 
   return (
     <div
+      ref={root}
       data-slot="report-sheet"
       data-posting={posting ? '' : undefined}
       data-phone={phone ? '' : undefined}
@@ -633,6 +663,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         ordered={ordered}
         activeId={active.id}
         refusals={refusals}
+        standing={standing}
         editing={editing}
         inert={posting}
         saved={saved}
@@ -656,9 +687,10 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             <WhichLake
               ordinal={ordinal}
               reportId={active.id}
+              otherLakes={lakeIds}
               photosBusy={photos.busy}
               photosAdded={[...active.photos, ...unassignedPhotos(post)]}
-              onPhotos={(files) => void photos.add(files)}
+              onPhotos={addPhotos}
             />
           ) : phone ? (
             <PhoneInstrumentStrip
@@ -688,8 +720,17 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             // A tablet held up gives the lake and the day as much room as the questions.
             className="flex w-[29.25rem] max-lg:not-in-data-phone:w-[22rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
           >
-            <div className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)">
-              <Notices sent={sent} photosLost={photosLost} photosNotKept={photosNotKept} />
+            <div
+              ref={questions}
+              data-slot="sheet-questions"
+              className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)"
+            >
+              <Notices
+                sent={sent}
+                overLimit={sent ? null : overLimit}
+                photosLost={photosLost}
+                photosNotKept={photosNotKept}
+              />
               <div inert={posting || sent} className="empty:hidden">
                 <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
               </div>
@@ -776,6 +817,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               waiting={filesOnTheWay}
               offline={offlineCreate}
               message={footMessage}
+              {...(refusals.length > 0 && message === null
+                ? { onMessage: () => goToRefused(refusals) }
+                : {})}
               onCancel={onDiscard}
               onPost={() => void onPost()}
             />
@@ -784,7 +828,18 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       )}
 
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
-        <AlertDialogContent {...portalInto(container)}>
+        <AlertDialogContent
+          {...portalInto(container)}
+          // The tab that asked is gone, and its focus with it: on to the lake that's open now, or to
+          // the search for the next one.
+          finalFocus={() =>
+            (removed.current &&
+              root.current?.querySelector<HTMLElement>(
+                changing ? '[data-attr="which-lake-search"]' : '[role="tab"][aria-selected="true"]',
+              )) ||
+            true
+          }
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {changing ? 'Change the lake?' : `Remove ${removing?.bodyName ?? 'this lake'}?`}
@@ -803,6 +858,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               data-attr="remove-lake-confirm"
               onClick={() => {
                 const id = removing?.id;
+                removed.current = true;
                 setRemoving(null);
                 if (id !== undefined)
                   updateSheet((p) => removeLake(p, id, () => crypto.randomUUID()));
@@ -960,6 +1016,7 @@ export function SheetTop({
   ordered,
   activeId,
   refusals,
+  standing = [],
   editing,
   inert,
   saved,
@@ -968,9 +1025,11 @@ export function SheetTop({
   onClose,
 }: {
   phone: boolean;
-  ordered: readonly SheetReport[];
+  ordered: SheetReport[];
   activeId: string;
   refusals: readonly ReportRefusal[];
+  /** What a *Post* would be refused for now, whether or not one has been pressed. */
+  standing?: readonly ReportRefusal[];
   editing: boolean;
   inert: boolean;
   saved: ReturnType<typeof savedState>;
@@ -980,68 +1039,66 @@ export function SheetTop({
 }) {
   const { anotherReport } = useSheetSlots();
   const many = ordered.length > 1;
-  const row = useRef<HTMLDivElement>(null);
-  // More lakes than the row holds: the open one is brought into it, and again as a tab grows (a time
-  // set, its lake picked), but not as the rest of the sheet is answered.
-  const drawn = ordered
-    .map((r) => [r.id, r.bodyName, reportEndMs(r), r.sheet.scalars.skateStartTime].join())
-    .join(';');
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what the tabs say.
-  useEffect(() => {
-    const bringIn = () =>
-      row.current
-        ?.querySelector(`[data-report="${CSS.escape(activeId)}"]`)
-        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    bringIn();
-    // Turned on its side and back, the row is as wide as before and scrolled somewhere else.
-    window.addEventListener('resize', bringIn);
-    return () => window.removeEventListener('resize', bringIn);
-  }, [activeId, drawn]);
-  // Two reports on two days say which: the hours alone read as one day's.
-  const ends = ordered.flatMap((report) => reportEndMs(report) ?? []);
-  const now = Date.now();
-  const days = new Set(ends.map((end) => cornerDay(end, now))).size > 1;
+  const at = ordered.findIndex((r) => r.id === activeId);
+  // Chosen from the list, the open one is brought back too, wherever the row was scrolled to.
+  const [brought, setBrought] = useState(0);
   const tabs = (
-    <div
-      ref={row}
-      role="tablist"
-      aria-label="The lakes in this post"
+    <LakeTabs
+      phone={phone}
+      ordered={ordered}
+      activeId={activeId}
+      refusals={refusals}
+      standing={standing}
+      editing={editing}
       inert={inert}
-      className={cn(
-        // The tabs give way before Close does.
-        'flex min-w-0 items-stretch overflow-x-auto in-data-phone:flex-1',
-        inert && 'opacity-50',
-      )}
-    >
-      {ordered.map((report, i) => (
-        <ReportTab
-          key={report.id}
-          report={report}
-          n={many ? i + 1 : null}
-          full={report.id === activeId || ordered.length < 3}
-          dayAt={days ? now : null}
-          // A phone's foot draws the open lake's cells; the tabs keep their names.
-          meter={!phone}
-          crowded={many}
-          selected={report.id === activeId}
-          needed={gapsFor(refusals, report.id).size}
-          alone={!many}
-          // The only Report's lake is all there is to take off, and a track's lake stays.
-          removable={
-            !editing && (many || (report.sheet.waterBodyId !== undefined && !lakeIsTracks(report)))
-          }
-          onSelect={() => onSelect(report.id)}
-          onRemove={() => onRemove(report)}
-        />
-      ))}
-    </div>
+      brought={brought}
+      onSelect={onSelect}
+      onRemove={onRemove}
+    />
   );
+  const words = topWords({ phone, editing, at: at + 1, of: ordered.length });
+  // An edit has its own reports, and can't be given another.
+  const limit = editing ? null : limitNote({ reports: ordered });
+  const allLakes =
+    ordered.length >= LAKES_LISTED_FROM ? (
+      <AllLakes
+        phone={phone}
+        words={words}
+        limit={limit}
+        ordered={ordered}
+        activeId={activeId}
+        refusals={refusals}
+        standing={standing}
+        inert={inert}
+        onSelect={(id) => {
+          onSelect(id);
+          setBrought((n) => n + 1);
+        }}
+      />
+    ) : null;
+  const full = !editing && roomInPost({ reports: ordered }) <= 0;
+  // The last one that fits takes *Another report* away, with the keyboard on it: on to the one it opened.
+  const top = useRef<HTMLDivElement>(null);
+  const wasFull = useRef(full);
+  useEffect(() => {
+    const filled = full && !wasFull.current;
+    wasFull.current = full;
+    if (!filled) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        top.current
+          ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+          ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [full]);
   const another =
-    !editing && anotherReport !== undefined ? (
+    !editing && !full && anotherReport !== undefined ? (
       <div inert={inert} className={cn('flex shrink-0 items-stretch', inert && 'opacity-50')}>
         {anotherReport({
           activeReportId: activeId,
           onAdded: onSelect,
+          besideNote: limit !== null,
           ...(phone ? { variant: 'icon' as const } : {}),
         })}
       </div>
@@ -1049,17 +1106,39 @@ export function SheetTop({
   return (
     <>
       <div
+        ref={top}
         data-slot="sheet-top"
-        className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)"
+        className={cn(
+          'flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)',
+          // With nothing said before them, the tabs start at the edge.
+          !phone && limit !== null && 'max-xl:pl-0',
+        )}
       >
-        <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)">
-          {/* A phone's row of tabs holds one lake and a corner of the next, so it's said how many there are. */}
-          {editing ? 'Editing a post' : phone && many ? `${ordered.length} reports` : 'New report'}
-        </span>
+        {/* The row of tabs holds only some of the lakes, so it's said how many there are: on a phone, which
+            has no room for a list at the end of the row, that's what opens it. */}
+        {phone && allLakes !== null ? (
+          allLakes
+        ) : (
+          <span
+            className={cn(
+              'mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)',
+              // The note has the count, and a tablet's or a small laptop's row needs the width for the open lake's tab.
+              limit !== null && 'max-xl:sr-only max-xl:mr-0',
+            )}
+          >
+            {words}
+          </span>
+        )}
         {phone ? null : (
           <>
             {tabs}
+            {allLakes}
             {another}
+            {limit !== null ? (
+              <p role="status" className="m-0 flex shrink-0 items-center pl-(--space-4)">
+                <LimitNote note={limit} />
+              </p>
+            ) : null}
           </>
         )}
         <div className="ml-auto flex items-center gap-(--space-4) pl-(--space-4) not-in-data-phone:shrink-0 in-data-phone:min-w-0 in-data-phone:pl-0 pr-(--space-3_5) in-data-phone:gap-(--space-3)">
@@ -1102,7 +1181,11 @@ export function SheetTop({
           </span>
           <Button size="sm" data-attr="sheet-close" onClick={onClose}>
             Close
-            <Kbd variant="dim" aria-hidden="true" className="in-data-phone:hidden">
+            <Kbd
+              variant="dim"
+              aria-hidden="true"
+              className={cn('in-data-phone:hidden', limit !== null && 'max-xl:hidden')}
+            >
               Esc
             </Kbd>
           </Button>
@@ -1123,139 +1206,20 @@ export function SheetTop({
   );
 }
 
-function ReportTab({
-  report,
-  n,
-  full,
-  dayAt,
-  meter,
-  crowded,
-  selected,
-  needed,
-  alone,
-  removable,
-  onSelect,
-  onRemove,
-}: {
-  report: SheetReport;
-  n: number | null;
-  full: boolean;
-  /** Now, where the tab says its day; `null` where they're all the one day's. */
-  dayAt: number | null;
-  /** Whether a full tab also draws its cells. */
-  meter: boolean;
-  /** Beside another lake's: a long name is cut short, and a laptop's row has no room for the cells. */
-  crowded: boolean;
-  selected: boolean;
-  needed: number;
-  /** The only Report: taking its lake off is changing it. */
-  alone: boolean;
-  removable: boolean;
-  onSelect: () => void;
-  onRemove: () => void;
-}) {
-  const end = reportEndMs(report);
-  const start = report.sheet.scalars.skateStartTime;
-  const answered = sectionsFilled(report.sheet);
-  const name = report.bodyName ?? 'Which lake?';
-  return (
-    <div
-      data-report={report.id}
-      className={cn(
-        'relative flex shrink-0 items-center border-0 border-r border-solid border-line',
-        selected &&
-          'bg-panel after:absolute after:right-0 after:bottom-0 after:left-0 after:h-0.5 after:bg-fg',
-      )}
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={selected}
-        data-attr="sheet-tab"
-        onClick={onSelect}
-        className="flex h-full cursor-pointer items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap outline-none focus-visible:shadow-focus in-data-phone:px-(--space-4)"
-      >
-        {n !== null ? (
-          <span className="flex size-4.5 items-center justify-center bg-fg1 font-(family-name:--family-mono) text-[0.625rem] text-bg">
-            {n}
-          </span>
-        ) : null}
-        <span
-          title={crowded ? name : undefined}
-          className={cn(
-            'text-row',
-            crowded && 'not-in-data-phone:max-w-48 not-in-data-phone:truncate',
-            selected ? 'font-semibold text-fg' : 'text-fg1',
-          )}
-        >
-          {name}
-        </span>
-        {(full || dayAt !== null) && end !== undefined && report.sheet.waterBodyId !== undefined ? (
-          <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
-            {dayAt !== null ? cornerDay(end, dayAt) : null}
-            {full && dayAt !== null ? ' ' : null}
-            {/* A start that can't stand beside the end is no span, and is said under *When*. */}
-            {full && start !== undefined && skateWindowTrouble(start, end) === null
-              ? `${clock(start, end)}–`
-              : null}
-            {full ? clock(end) : null}
-          </span>
-        ) : null}
-        {full && meter ? (
-          // A tablet's row holds the times or the cells, and the cells are the questions' own squares.
-          <span className={cn('max-lg:hidden', crowded && 'max-xl:hidden')}>
-            <SectionMeter answered={answered} needed={needed} />
-          </span>
-        ) : null}
-        {needed > 0 ? <span className="sr-only">, needs answers</span> : null}
-      </button>
-      {removable && selected ? (
-        <button
-          type="button"
-          aria-label={alone ? 'Change lake' : `Remove ${name} from the report`}
-          data-attr="sheet-tab-remove"
-          onClick={onRemove}
-          className="mr-(--space-3) flex size-5 in-data-phone:mr-(--space-1) in-data-phone:size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-fg3 outline-none hover:text-fg focus-visible:shadow-focus"
-        >
-          <FontAwesomeIcon icon={faXmark} />
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-/** Ten cells: what is answered, then what a refused *Post* still needs. It never says "ready" (D3). */
-export function SectionMeter({ answered, needed }: { answered: number; needed: number }) {
-  return (
-    <span role="img" aria-label={meterLabel(answered)} className="flex gap-0.5">
-      {meterCells(answered, needed).map((cell, i) => (
-        <i
-          // biome-ignore lint/suspicious/noArrayIndexKey: the cells are positions, fixed at ten.
-          key={i}
-          data-cell={cell}
-          className={cn(
-            'block h-2.25 w-1.75',
-            cell === 'on' && 'bg-fg1',
-            cell === 'need' && 'bg-warn',
-            cell === 'off' && 'bg-line2',
-          )}
-        />
-      ))}
-    </span>
-  );
-}
-
 // ── The left pane before a lake: Which lake? ─────────────────────────────────────────────────────
 
 function WhichLake({
   ordinal,
   reportId,
+  otherLakes,
   photosBusy,
   photosAdded,
   onPhotos,
 }: {
   ordinal: number;
   reportId: string;
+  /** The lakes the post's other reports are on. */
+  otherLakes: readonly string[];
   photosBusy: boolean;
   /** This Report's photos and the ones on none yet: both are waiting for the lake asked for here. */
   photosAdded: readonly DraftPhoto[];
@@ -1264,6 +1228,13 @@ function WhichLake({
   const gpxEnabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
   const outlines = useBodyOutlines();
+  // The ones already drawn, so knowing where they are is no read of its own.
+  const near = otherLakes.flatMap((id) => {
+    const outline = outlines[id];
+    if (outline === undefined) return [];
+    const box = polygonBBox(outline);
+    return { lat: (box.minLat + box.maxLat) / 2, lng: (box.minLng + box.maxLng) / 2 };
+  });
   // Named by its own heading.
   const headingId = useId();
   return (
@@ -1298,6 +1269,7 @@ function WhichLake({
           <LakeNameSearch
             key={reportId}
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
+            near={near}
           />
         }
         {...(watchSkates !== undefined ? { watch: watchSkates({ reportId }) } : {})}
@@ -1310,10 +1282,13 @@ function WhichLake({
 
 function Notices({
   sent,
+  overLimit,
   photosLost,
   photosNotKept,
 }: {
   sent: boolean;
+  /** More reports than a post holds, and what to do about it (`overLimitWords`). */
+  overLimit: string | null;
   photosLost: number;
   photosNotKept: boolean;
 }) {
@@ -1322,6 +1297,13 @@ function Notices({
     items.push(
       <Notice key="sent" tone="warn" slot="sent">
         {SENT_COPY}
+      </Notice>,
+    );
+  }
+  if (overLimit !== null) {
+    items.push(
+      <Notice key="over" tone="warn" slot="over-limit">
+        {overLimit}
       </Notice>,
     );
   }
@@ -1391,6 +1373,7 @@ export function SheetFoot({
   waiting = false,
   offline,
   message,
+  onMessage,
   onCancel,
   onPost,
 }: {
@@ -1407,6 +1390,8 @@ export function SheetFoot({
   waiting?: boolean;
   offline: boolean;
   message: string | null;
+  /** Goes to what the message is about, where that's a place on the sheet. */
+  onMessage?: () => void;
   onCancel: () => void;
   onPost: () => void;
 }) {
@@ -1434,7 +1419,18 @@ export function SheetFoot({
           message !== null ? 'text-warn' : 'text-fg2',
         )}
       >
-        {line}
+        {onMessage !== undefined && message !== null ? (
+          <button
+            type="button"
+            data-attr="sheet-foot-go"
+            onClick={onMessage}
+            className="cursor-pointer border-0 bg-transparent p-0 text-left text-inherit underline decoration-warn-line underline-offset-3 outline-none hover:decoration-warn focus-visible:shadow-focus"
+          >
+            {line}
+          </button>
+        ) : (
+          line
+        )}
       </span>
     ) : null;
   const cancel = (
@@ -1483,11 +1479,4 @@ export function SheetFoot({
       {post}
     </div>
   );
-}
-
-/** "9:30 AM", with its day in front when that isn't the day of `besideMs`. */
-function clock(ms: number, besideMs = ms): string {
-  const day = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
-  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(ms);
-  return day.format(ms) === day.format(besideMs) ? time : `${day.format(ms)} ${time}`;
 }

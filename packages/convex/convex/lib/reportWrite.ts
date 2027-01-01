@@ -22,8 +22,8 @@ import {
   CONDITION_SOURCES,
   CORROBORATION_MAX_PER_REPORT,
   CORROBORATION_WINDOW_MS,
-  FUTURE_REPORT_MESSAGE,
   freshnessRefusal,
+  futureReportMessage,
   hasMeasuredThickness,
   ICE_TYPES,
   isMinor,
@@ -50,13 +50,13 @@ import {
   SKATE_END_PRECISIONS,
   SKATE_QUALITIES,
   SKY_CONDITIONS,
-  STALE_REPORT_MESSAGE,
   SUITABILITIES,
   SURFACE_TAGS,
   sightingPinKey,
   sightingPinKeys,
   sightingsMakePins,
   sightingsOf,
+  staleReportMessage,
   validatePostInput,
   validateReportInput,
 } from '@skating/core';
@@ -510,7 +510,7 @@ export async function createReportRow(
   if (!result.ok) {
     throw new ConvexError({
       code: 'invalid_report',
-      message: reportErrorWords(result.errors),
+      message: reportErrorWords(result.errors, args.observedFrom),
       errors: result.errors.map((e) => `${e.field}: ${e.message}`),
     });
   }
@@ -849,14 +849,24 @@ async function rememberPutInChoice(
 export function assertMayPost(report: Doc<'reports'>, hazardCount: number, now: number): void {
   const refusal = freshnessRefusal(report.skateEndTime, now);
   if (refusal === 'too_old') {
-    throw new ConvexError({ code: 'stale_report', message: STALE_REPORT_MESSAGE });
+    throw new ConvexError({
+      code: 'stale_report',
+      message: staleReportMessage(report.observedFrom),
+    });
   }
   if (refusal === 'in_future') {
-    throw new ConvexError({ code: 'stale_report', message: FUTURE_REPORT_MESSAGE });
+    throw new ConvexError({
+      code: 'stale_report',
+      message: futureReportMessage(report.observedFrom),
+    });
   }
   const gaps = minimumSetGaps(report, hazardCount);
   if (gaps.length > 0) {
-    throw new ConvexError({ code: 'minimum_set', message: minimumSetMessage(gaps), gaps });
+    throw new ConvexError({
+      code: 'minimum_set',
+      message: minimumSetMessage(gaps, report.observedFrom),
+      gaps,
+    });
   }
 }
 

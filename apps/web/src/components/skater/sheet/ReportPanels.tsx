@@ -54,6 +54,7 @@ import {
   sheetAudienceSet,
   sheetReducer,
   sheetSightingKey,
+  sheetSkateStart,
   sheetThinIce,
   sightingAllowedFrom,
   sightingPinHints,
@@ -155,6 +156,15 @@ export function ReportPanels({
     timeZone,
   };
 
+  // A look has no start, so what it's offered of their own hazards is the day's before it, and not only
+  // those since a start given before they said they'd looked.
+  const asSeen = useMemo(() => {
+    const { skateStartTime, ...scalars } = report.sheet.scalars;
+    return skateStartTime === sheetSkateStart(report.sheet)
+      ? report
+      : { ...report, sheet: { ...report.sheet, scalars } };
+  }, [report]);
+
   // Other skaters' recent reports on the body, as ghosts (§4.4 / D188) — offered once per body.
   usePeerGhosts(props, body);
 
@@ -176,7 +186,7 @@ export function ReportPanels({
       <IceAndSurface {...props} />
       <Snow {...props} />
       <ThicknessPanel {...props} />
-      <HazardsPanel {...props} />
+      <HazardsPanel {...props} report={asSeen} />
       <AccessPanel {...props} />
       <Note {...props} />
     </div>

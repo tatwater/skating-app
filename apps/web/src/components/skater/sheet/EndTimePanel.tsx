@@ -11,10 +11,10 @@ import {
   resolveSkateWindow,
   SKATE_WINDOW_WORDS,
   type SkateWindowTrouble,
-  STALE_REPORT_MESSAGE,
   sectionSummary,
   selectedChips,
   selectedValues,
+  sheetSkateStart,
   skateWindowTrouble,
   startForEnd,
   startTimeChips,
@@ -38,6 +38,7 @@ import { useSheetPhone } from './sheetLayout';
 import { useSheetContainer } from './sheetSlots';
 import { startMovedWords } from './startMoved';
 import { useArrivedAt } from './useArrivedAt';
+import { whenWords } from './whenWords';
 
 /**
  * *When* (A10 / D192, re-composed A10-6, reworked 2026-11-07): three rows — **End** (required),
@@ -50,6 +51,9 @@ import { useArrivedAt } from './useArrivedAt';
  * than the end's). An end set off the chips — a ruler drag, a typed time, another day — is said under
  * them, so the day's own times are always there to press. *Reset* takes off the one answer it's beside,
  * and says so: never the day with the end, nor the end with the start.
+ *
+ * A look from shore, or one somebody told them of, is asked its one time instead (`whenWords`): *Started*
+ * and *How long* are gone from the page, and what was in them comes back with *On the ice*.
  *
  * The pinned "9:25 AM · now" chip (which keeps time while the sheet is open, `chipsAt`), and the
  * daylight preselect, exist only under a coarse pointer:
@@ -81,13 +85,6 @@ function dayName(ms: number, timeZone: string): string {
 
 const NOON_MS = 12 * 3600_000;
 
-/** Said of an end time that hasn't come yet. */
-export const NOT_YET_WORDS = 'It isn’t that late yet. Put in the time you got off the ice.';
-
-/** Said of one up to a quarter of an hour ahead, which goes out as it was given. */
-export const aheadWords = (time: string) =>
-  `That’s a little ahead of the clock. Your report will say ${time}, so change it if you got off sooner.`;
-
 export function EndTimePanel({
   report,
   body,
@@ -100,6 +97,8 @@ export function EndTimePanel({
 }: SectionProps) {
   const sheet = report.sheet;
   const [chosen] = selectedValues(sheet, 'endTime');
+  // From shore, or told: one time, when the ice was seen, and nothing about a skate nobody had.
+  const words = whenWords(selectedValues(sheet, 'observedFrom')[0]);
   const mobile = useCoarsePointer();
   // No ruler there, so nothing says there's one.
   const phone = useSheetPhone();
@@ -239,7 +238,7 @@ export function EndTimePanel({
   const ahead = endRoundedUp(chosen, clockNow);
   const refused = tooOld || notYet;
   // The end was moved past the start, say, with the section folded since.
-  const trouble = skateWindowTrouble(startMs, chosenMs);
+  const trouble = skateWindowTrouble(sheetSkateStart(sheet), chosenMs);
   const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
   /** What *Reset* did, for as long as it's so. */
@@ -272,10 +271,10 @@ export function EndTimePanel({
       ms: back ? preMs : undefined,
       day,
       words: back
-        ? `Your end time is ${clock(preMs, timeZone)} again.`
+        ? `${words.reset} is ${clock(preMs, timeZone)} again.`
         : day === openDay
-          ? 'Your end time is off.'
-          : `Your end time is off. The day is still ${dayName(day + NOON_MS, timeZone)}.`,
+          ? `${words.reset} is off.`
+          : `${words.reset} is off. The day is still ${dayName(day + NOON_MS, timeZone)}.`,
     });
     if (back) {
       dispatch({
@@ -312,6 +311,11 @@ export function EndTimePanel({
       }
     >
       <div className="grid grid-cols-[4.75rem_minmax(0,1fr)] items-start gap-x-(--space-2) gap-y-(--space-2_5) max-lg:grid-cols-[minmax(0,1fr)] in-data-phone:grid-cols-[minmax(0,1fr)]">
+        {words.question !== null ? (
+          <p data-slot="when-question" className="col-span-full m-0 text-row text-fg1">
+            {words.question}
+          </p>
+        ) : null}
         {gps ? null : (
           <>
             <RowLabel>Day</RowLabel>
@@ -323,15 +327,7 @@ export function EndTimePanel({
             />
           </>
         )}
-        <RowLabel
-          tip={
-            phone
-              ? 'When you got off the ice, by the clock at the lake.'
-              : 'Drag the marks on the day’s ruler, or set them here. Sunrise and sunset are the lake’s.'
-          }
-        >
-          End
-        </RowLabel>
+        <RowLabel tip={phone ? words.tip.phone : words.tip.ruler}>{words.label}</RowLabel>
         {gps ? (
           <ValueLine>
             {formatSkateTime(chosen.ms, timeZone)}
@@ -363,7 +359,7 @@ export function EndTimePanel({
             ) : null}
             {picking ? (
               <ClockInput
-                aria-label="The minute you got off the ice"
+                aria-label={words.minute}
                 ms={chosen?.ms}
                 timeZone={timeZone}
                 {...(refused ? { 'aria-invalid': true, 'aria-describedby': limitId } : {})}
@@ -373,33 +369,35 @@ export function EndTimePanel({
               />
             ) : null}
             {/* Under the times, not over them: it goes with the first press, and they mustn't move. */}
-            {row.reason === 'after_dark' && chosen === undefined && sheet.endDayMs === undefined ? (
-              <p className="m-0 text-assist text-warn">
-                It's after dark — which day was it, and when did you come off?
-              </p>
+            {/* Nor over *Reset*'s own line, which says the time is theirs to give again and the day isn't. */}
+            {row.reason === 'after_dark' &&
+            chosen === undefined &&
+            sheet.endDayMs === undefined &&
+            resetWords === null ? (
+              <p className="m-0 text-assist text-warn">{words.afterDark}</p>
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
               {resetWords !== null ? <SheetHint>{resetWords}</SheetHint> : null}
               {ahead && chosen !== undefined ? (
-                <SheetHint>{aheadWords(clock(chosen.ms, timeZone))}</SheetHint>
+                <SheetHint>{words.ahead(clock(chosen.ms, timeZone))}</SheetHint>
               ) : refused || earliest !== null ? (
                 <p
                   data-slot="end-limit"
                   className={cn('m-0 text-assist leading-body', refused ? 'text-warn' : 'text-fg3')}
                 >
                   {notYet
-                    ? NOT_YET_WORDS
+                    ? words.notYet
                     : `${tooOld ? 'That’s too long ago. ' : ''}${
-                        earliest !== null
-                          ? `Reports can be posted up to a week after you got off the ice, so on this day it has to be ${clock(earliest, timeZone)} or later.`
-                          : STALE_REPORT_MESSAGE
+                        earliest !== null ? words.earliest(clock(earliest, timeZone)) : words.tooOld
                       }`}
                 </p>
               ) : null}
             </div>
           </div>
         )}
-        <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} moved={movedWords} />
+        {words.question === null ? (
+          <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} moved={movedWords} />
+        ) : null}
       </div>
     </SheetPanel>
   );
@@ -498,7 +496,12 @@ function SetTime({ label, onReset }: { label: string; onReset: () => void }) {
 
 /** A read-only row value, on the same line box as its key. */
 function ValueLine({ children }: { children: ReactNode }) {
-  return <p className="m-0 flex min-h-6.5 items-center text-row text-fg">{children}</p>;
+  // One item for the row to center: each a flex item of its own, the space between two was dropped.
+  return (
+    <p className="m-0 flex min-h-6.5 items-center text-row text-fg">
+      <span>{children}</span>
+    </p>
+  );
 }
 
 /** *Started* and *How long* — a start time or a duration; only the resolved start is stored. */
@@ -522,8 +525,8 @@ function StartWindow({
   /** Said of a length nobody could take, which comes to no start. */
   const [unread, setUnread] = useState<string | null>(null);
   const errorId = useId();
-  /** The report whose start *Reset* took off, until there's another. */
-  const [resetOn, setResetOn] = useState<string | null>(null);
+  /** What *Reset* took the start off: said until there's another, or the end it was beside changes. */
+  const [reset, setReset] = useState<{ on: string; end: number | undefined } | null>(null);
   const gpsStart = end?.precision === 'gps' && start !== undefined;
   // The end row's ladder, mirrored: the half hours just before the end.
   const chips =
@@ -536,7 +539,7 @@ function StartWindow({
     // A start that can't stand beside the end is kept as they gave it, and said to be so for as long as
     // the two are what they are (`trouble`). `9` on the way to `9x` set one: no length leaves none.
     setUnread(result.ok || result.skateStartTime !== undefined ? null : result.error);
-    setResetOn(null);
+    setReset(null);
     const { skateStartTime: startMs } = result;
     // A length stays what they gave when the end moves; a start stays where they put it.
     dispatch(
@@ -608,7 +611,7 @@ function StartWindow({
             label={clock(start, timeZone)}
             onReset={() => {
               clear();
-              setResetOn(report.id);
+              setReset({ on: report.id, end: end?.ms });
             }}
           />
         ) : (
@@ -644,7 +647,7 @@ function StartWindow({
         {startDay !== null && moved === null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
         <div role="status" className="empty:hidden">
           {moved !== null ? <SheetHint>{moved}</SheetHint> : null}
-          {start === undefined && resetOn === report.id ? (
+          {start === undefined && reset?.on === report.id && reset.end === end?.ms ? (
             <SheetHint>Your start time is off, and how long with it.</SheetHint>
           ) : null}
           {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}

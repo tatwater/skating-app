@@ -1,4 +1,4 @@
-import { openPostSheet, type SheetReport, sheetReducer } from '@skating/core';
+import { type ObservedFrom, openPostSheet, type SheetReport, sheetReducer } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useRef, useState } from 'react';
 import { expect, fireEvent, waitFor, within } from 'storybook/test';
@@ -26,15 +26,23 @@ function Column({
   above,
   below,
   endMs = DAY + 13 * HOUR + 23 * 60_000,
+  seen = 'on_ice',
 }: {
   above: string;
   below: string;
   endMs?: number;
+  seen?: ObservedFrom;
 }) {
   const [report, setReport] = useState<SheetReport>(() => {
     const post = openPostSheet('body', { waterBodyId: 'b0', bodyName: 'Lake' }, DAY, () => 'r0');
     const first = post.reports[0] as SheetReport;
-    const sheet = sheetReducer(first.sheet, {
+    const said = sheetReducer(first.sheet, {
+      type: 'select',
+      field: 'observedFrom',
+      key: seen,
+      value: seen,
+    });
+    const sheet = sheetReducer(said, {
       type: 'select',
       field: 'endTime',
       key: 'chosen',
@@ -151,6 +159,22 @@ export const TimesOnOneLine: StoryObj = {
     }
   },
 };
+
+/** From shore, or told: the question, a day and one time, and nothing of a skate nobody had. */
+const look = (seen: ObservedFrom, question: string): StoryObj => ({
+  render: () => <Column above="0px" below="0px" seen={seen} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const c = within(canvasElement);
+    await expect(c.getByText(question)).toBeVisible();
+    await expect(c.getByText('Time')).toBeVisible();
+    await expect(canvasElement.querySelectorAll('[data-slot="time-chips"]')).toHaveLength(1);
+    for (const gone of ['End', 'Started', 'How long']) await expect(c.queryByText(gone)).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(/(off|on) the ice/);
+  },
+});
+export const LookedFromShore = look('shore', 'When did you look?');
+export const Told = look('secondhand', 'When was it seen?');
 
 /** A length typed: the start's row of times becomes the one time over it, and the box stays put. */
 export const TypingHowLong: StoryObj = {

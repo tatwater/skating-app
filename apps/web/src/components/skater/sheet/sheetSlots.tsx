@@ -87,6 +87,8 @@ export interface AnotherReportSlotProps {
    * end of their row, or `button`, under the questions of a post that has one lake and so no row.
    */
   variant?: 'tab' | 'icon' | 'button';
+  /** The post's count is noted beside it (`LimitNote`), and a tablet has no width for both's words. */
+  besideNote?: boolean;
 }
 
 export interface SheetSlots {

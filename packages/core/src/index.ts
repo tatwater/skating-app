@@ -285,6 +285,7 @@ export * from './weatherScope';
 export * from './weatherStrip';
 export * from './weatherTimeline';
 export * from './weatherWindow';
+export * from './whenSeen';
 export * from './where';
 export * from './whereCards';
 export * from './wherePick';

@@ -43,6 +43,8 @@ export interface TimelineInput {
   nowMs: number;
   endMs?: number;
   startMs?: number;
+  /** Seen from off the ice, so the end is when it was seen (`seenOffIce`). */
+  offIce?: boolean;
   /** Any instant on the day the author has picked, while there is no end time: the ruler is that day's. */
   dayMs?: number;
   /** Civil sunrise and sunset for the end time's day at the body; `null` when unknown. */
@@ -112,8 +114,15 @@ export function floorToLocalHour(ms: number, timeZone: string): number {
  * A caret's label — "END 4:12", "START 2:05" — for the minute it stands on. The one rule for the
  * settled caret and the one being dragged, so a drag shows exactly what its release will save.
  */
-export function caretLabel(kind: 'start' | 'end', ms: number, timeZone: string): string {
-  return `${kind === 'start' ? 'START' : 'END'} ${clockLabel(ms, timeZone)}`;
+export function caretLabel(
+  kind: 'start' | 'end',
+  ms: number,
+  timeZone: string,
+  /** From off the ice there's one time, and it ends nothing: "SEEN 4:12". */
+  offIce = false,
+): string {
+  const word = kind === 'start' ? 'START' : offIce ? 'SEEN' : 'END';
+  return `${word} ${clockLabel(ms, timeZone)}`;
 }
 
 /**
@@ -310,7 +319,7 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     marks.push({
       kind: 'end',
       ms: endMs,
-      label: caretLabel('end', endMs, timeZone),
+      label: caretLabel('end', endMs, timeZone, input.offIce),
       fraction: timelineFraction(model, endMs),
     });
   }

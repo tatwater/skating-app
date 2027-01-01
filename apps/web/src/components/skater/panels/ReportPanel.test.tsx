@@ -425,8 +425,9 @@ describe('ReportPanel', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Back to Mascoma Lake/ })).toBeInTheDocument();
     const head = document.querySelector('[data-slot="card-head"]') as HTMLElement;
-    // Seen from shore: how long they watched is never said as time on the ice.
-    expect(head).toHaveTextContent(/off the ice .* · edited/);
+    // Seen from shore: the time is when they looked, and never time on the ice or off it.
+    expect(head).toHaveTextContent(/ · seen \d{1,2}:\d{2}.* · edited/);
+    expect(head).not.toHaveTextContent('off the ice');
     expect(head).not.toHaveTextContent('on the ice');
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
     expect(screen.getByText('Conflicting reports')).toBeInTheDocument();

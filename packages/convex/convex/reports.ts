@@ -705,7 +705,7 @@ export const update = mutation({
     if (!result.ok) {
       throw new ConvexError({
         code: 'invalid_report',
-        message: reportErrorWords(result.errors),
+        message: reportErrorWords(result.errors, args.observedFrom),
         errors: result.errors.map((e) => `${e.field}: ${e.message}`),
       });
     }

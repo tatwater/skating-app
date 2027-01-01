@@ -48,6 +48,7 @@ import {
   type ShareMapCredit,
   type ShareMapInput,
   type ShareMapPhoto,
+  seenOffIce,
   shareGroupsFor,
   shareMapFrame,
   shareMapSvg,
@@ -126,8 +127,11 @@ export function replyAddressOf(profile: Doc<'profiles'>): string | null {
 
 // ── The post's lakes and groups ──────────────────────────────────────────────────────────────────
 
+/** When the skate started; a look has no start, only when it was seen (`seenOffIce`). */
+const skateStart = (r: Doc<'reports'>): number | undefined =>
+  seenOffIce(r.observedFrom) ? undefined : r.skateStartTime;
 /** The skate order: when they got on (else off), then the report's own order. */
-const skateOrder = (r: Doc<'reports'>): number => r.skateStartTime ?? r.skateEndTime;
+const skateOrder = (r: Doc<'reports'>): number => skateStart(r) ?? r.skateEndTime;
 
 /** The post's reports that exist, in skate order. Never more than `POST_MAX_REPORTS` reads. */
 export async function postReports(ctx: QueryCtx, post: Doc<'posts'>): Promise<Doc<'reports'>[]> {
@@ -578,11 +582,12 @@ async function sectionFor(
   const miles = track && drawn ? trackMiles(track) : null;
   const base = webBase();
   const bodyId = body.doc?._id ?? report.waterBodyId;
+  const start = skateStart(report);
   const section: ClaimedSection = {
     reportId: report._id,
     lake: body.name,
     ...(report.subAreaName ? { subArea: report.subAreaName } : {}),
-    ...(report.skateStartTime !== undefined ? { start: report.skateStartTime } : {}),
+    ...(start !== undefined ? { start } : {}),
     end: report.skateEndTime,
     calls: groupShareCalls(report),
     ...(miles !== null ? { trackMiles: miles } : {}),

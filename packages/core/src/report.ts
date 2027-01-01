@@ -76,6 +76,7 @@ import {
   type ThicknessMethod,
   type ThicknessScope,
 } from './types';
+import { seenMoment, seenOffIce } from './whenSeen';
 import { validateWhere, type Where, whereCoversBody } from './where';
 
 /** A skate-end time more than this far past `now` is treated as implausibly future and rejected. */
@@ -376,7 +377,10 @@ const PART_WORDS: Readonly<Record<string, string>> = {
 const sentence = (words: string) => `${words[0]?.toUpperCase()}${words.slice(1)}.`;
 
 /** One refusal as a sentence. The field's own name is ours, so it never appears. */
-function errorSentence({ field, message }: ReportValidationError): string {
+function errorSentence(
+  { field, message }: ReportValidationError,
+  observedFrom: ObservedFrom | undefined,
+): string {
   // A cap's words count something out already: "31 places is more than one report can carry; …".
   if (/^\d.* more than one report can carry; /.test(message)) return sentence(message);
   if (message.includes(' characters; shorten ')) {
@@ -391,8 +395,8 @@ function errorSentence({ field, message }: ReportValidationError): string {
     return 'One of your poke tests needs its number of pokes, as a whole number.';
   if (field === 'skateEndTime') {
     return message === FUTURE_SKATE_TIME_MESSAGE
-      ? 'The time you got off the ice is in the future. Check the day and the time.'
-      : 'Say when you got off the ice.';
+      ? `The time ${seenMoment(observedFrom)} is in the future. Check the day and the time.`
+      : `Say when ${seenMoment(observedFrom)}.`;
   }
   if (field === 'skateStartTime')
     return SKATE_WINDOW_WORDS[message === SKATE_TOO_LONG ? 'too_long' : 'backward'];
@@ -410,10 +414,13 @@ function errorSentence({ field, message }: ReportValidationError): string {
 
 /**
  * **What a refused report says to its author**: the validator's findings as sentences, each once.
- * `field: message` is for a log, not for anyone to read.
+ * `field: message` is for a log, not for anyone to read. `observedFrom` says what its time is called.
  */
-export function reportErrorWords(errors: readonly ReportValidationError[]): string {
-  return [...new Set(errors.map(errorSentence))].join(' ');
+export function reportErrorWords(
+  errors: readonly ReportValidationError[],
+  observedFrom?: ObservedFrom,
+): string {
+  return [...new Set(errors.map((error) => errorSentence(error, observedFrom)))].join(' ');
 }
 
 export interface ReportValidationContext {
@@ -976,6 +983,8 @@ export interface MinimumSetReport {
   /** @deprecated pre-D210; `sightingsOf` reads either. */
   sighting?: Sighting;
   accident?: { who: readonly unknown[] } | null;
+  /** Asks for nothing: it says what the time is called (`seenMoment`). */
+  observedFrom?: ObservedFrom;
 }
 
 /**
@@ -1064,15 +1073,26 @@ export function minimumSetGaps(report: MinimumSetReport, hazardCount: number): M
 export const STALE_REPORT_MESSAGE = 'Reports can be posted up to a week after you got off the ice.';
 export const FUTURE_REPORT_MESSAGE = 'That end time is in the future.';
 
+/** The two, for how this report was seen: nobody got off the ice they looked at from shore. */
+export const staleReportMessage = (observedFrom: ObservedFrom | undefined): string =>
+  seenOffIce(observedFrom)
+    ? `Reports can be posted up to a week after ${seenMoment(observedFrom)}.`
+    : STALE_REPORT_MESSAGE;
+export const futureReportMessage = (observedFrom: ObservedFrom | undefined): string =>
+  seenOffIce(observedFrom) ? 'That time is in the future.' : FUTURE_REPORT_MESSAGE;
+
 /**
  * The minimum set's gaps as one sentence a skater can act on — what to add, not what failed. The
  * server sends this beside the structured `gaps`; a form that runs `minimumSetGaps` itself shows
  * the same words, so the two never describe the rule differently.
  */
-export function minimumSetMessage(gaps: readonly MinimumSetTerm[]): string {
+export function minimumSetMessage(
+  gaps: readonly MinimumSetTerm[],
+  observedFrom?: ObservedFrom,
+): string {
   const parts: string[] = [];
   if (gaps.includes('body')) parts.push('a water body');
-  if (gaps.includes('endTime')) parts.push('when you got off the ice');
+  if (gaps.includes('endTime')) parts.push(`when ${seenMoment(observedFrom)}`);
   if (gaps.includes('accidentWho')) parts.push('who went through the ice');
   if (gaps.includes('howWasIt')) parts.push('how it was');
   if (gaps.includes('observation'))

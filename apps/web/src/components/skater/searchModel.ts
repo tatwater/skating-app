@@ -1,8 +1,9 @@
 import type { SilhouetteData } from '@skating/core';
 import {
-  INACTIVE_LAKES_LABEL,
   type LakeHitSaid,
+  lakeHitSections,
   lakeHitWords,
+  nameInFull,
   type Units,
   waterBodyDisplayName,
 } from '@skating/core';
@@ -108,7 +109,14 @@ export interface SearchRow {
   imageUrl?: string;
 }
 
-export type SearchGroupId = 'recent' | 'lakes' | 'inactive' | 'bays' | 'skaters';
+export type SearchGroupId =
+  | 'recent'
+  | 'lakes'
+  | 'inactive'
+  | 'other_lakes'
+  | 'other_inactive'
+  | 'bays'
+  | 'skaters';
 
 export interface SearchGroup {
   id: SearchGroupId;
@@ -330,11 +338,14 @@ const MATCH = { exact: 0, start: 1, close: 2 } as const;
 const plain = (s: string) => s.toLowerCase().replace(/['’]/g, '').trim();
 
 function bestMatch(query: string, hits: readonly (readonly string[])[]): number {
-  const typed = plain(query);
   let best: number = MATCH.close;
-  for (const name of hits.flat().map(plain)) {
-    if (name === typed) return MATCH.exact;
-    if (name.startsWith(typed) || name.includes(` ${typed}`)) best = MATCH.start;
+  // As typed, and with "St." in full: a lake of the name is one whichever way either is written.
+  for (const as of [plain, nameInFull]) {
+    const typed = as(query);
+    for (const name of hits.flat().map(as)) {
+      if (name === typed) return MATCH.exact;
+      if (name.startsWith(typed) || name.includes(` ${typed}`)) best = MATCH.start;
+    }
   }
   return best;
 }
@@ -352,7 +363,8 @@ const waterNames = (hit: WaterHit) => [
  *
  * The dormant lakes are a group of their own, right under the active ones (D575): its label says
  * what each row's badge said, so the rows leave it out. The two go as one where the groups are put in
- * order, by the best match in either.
+ * order, by the best match in either. Where a dormant lake is the one whose whole name was typed, the
+ * lakes that aren't called that are groups of their own under it (`lakeHitSections`).
  */
 export function buildResultGroups(
   query: string,
@@ -372,13 +384,15 @@ export function buildResultGroups(
       rowFromWaterHit(h, cards, now, timeZone, units, { underLabel: true }, outlines),
     );
   const lakes = waterShown.filter((h) => h.kind === 'body');
+  const lakeGroups = lakeHitSections(lakes, query).map(
+    ({ label, inactive, other, hits }): SearchGroup => ({
+      id: other ? (inactive ? 'other_inactive' : 'other_lakes') : inactive ? 'inactive' : 'lakes',
+      label: label ?? 'Lakes',
+      items: rowsOf(hits),
+    }),
+  );
   const groups: SearchGroup[] = [
-    { id: 'lakes', label: 'Lakes', items: rowsOf(lakes.filter((h) => !h.inactive)) },
-    {
-      id: 'inactive',
-      label: INACTIVE_LAKES_LABEL,
-      items: rowsOf(lakes.filter((h) => h.inactive)),
-    },
+    ...lakeGroups,
     { id: 'bays', label: 'Bays', items: rowsOf(waterShown.filter((h) => h.kind === 'subArea')) },
     { id: 'skaters', label: 'Skaters', items: skatersShown.map(rowFromSkater) },
   ];
@@ -387,6 +401,8 @@ export function buildResultGroups(
   const best: Record<string, number> = {
     lakes: ofLakes,
     inactive: ofLakes,
+    other_lakes: ofLakes,
+    other_inactive: ofLakes,
     bays: bestMatch(query, waterShown.filter((h) => h.kind === 'subArea').map(waterNames)),
     // A person never goes over a lake that matches: this is a search for water first.
     skaters: Math.max(

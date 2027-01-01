@@ -621,7 +621,7 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     click('+ A measurement');
     type('Thickness in inches', '3 1/2');
     near(p.readings()[0]?.valueCm, 3.5);
-    expect(screen.getByText('That’s 3.5″.')).toBeInTheDocument();
+    expect(screen.getByText('That’s 3 1/2″.')).toBeInTheDocument();
     // Settled into the list, as a draft picked up again and a report being edited both open it.
     click('+ A measurement');
     expect(screen.getAllByLabelText('Thickness in inches')[0]).toHaveValue('3 1/2');

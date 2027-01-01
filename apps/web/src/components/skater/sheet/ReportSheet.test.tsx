@@ -11,6 +11,7 @@ import {
   limitRefusal,
   movePhotoToReport,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostDraft,
   type PostSheet,
   reportEndMs,
@@ -61,11 +62,13 @@ import {
   useHazardDraftStore,
 } from '@/stores/hazardDraftStore';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
-import { addDifferentLake } from './AnotherReport';
+import { AnotherReport, addDifferentLake } from './AnotherReport';
+import { DraftQuestion } from './DraftQuestion';
 import { seedFromFile } from './GpxImport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
+import { limitNote, overLimitWords } from './postLimit';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
@@ -310,6 +313,97 @@ beforeEach(() => {
   for (const f of Object.values(exits)) f.mockReset();
 });
 afterEach(() => setSheet(null));
+
+describe('a draft kept with more reports than a post holds', () => {
+  const over = (by: number): PostSheet => {
+    const post = withEnd(withLake(openSheet()));
+    const one = post.reports[0] as SheetReport;
+    return {
+      ...post,
+      reports: Array.from({ length: POST_MAX_REPORTS + by }, (_, i) => ({ ...one, id: `r${i}` })),
+    };
+  };
+
+  it('says so at once, at the top, with what to do, and never sends it', async () => {
+    setSheet(over(2));
+    render(<Connected />);
+    const words = overLimitWords(-2) as string;
+    expect(document.querySelector('[data-slot="notice-over-limit"]')).toHaveTextContent(words);
+    expect(screen.getAllByText(words)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    // Beside *Post* as well, and the server is never asked.
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    expect(h.post).not.toHaveBeenCalled();
+  });
+
+  it('notes the count beside Another report from two short of a full post, and not before', () => {
+    const noted = () => document.querySelector('[data-slot="limit-note"]')?.textContent ?? null;
+    const draw = (by: number, edit = false) => {
+      const post = over(by);
+      setSheet(edit ? { ...post, mode: { kind: 'edit', reportId: 'r0' } } : post);
+      const { unmount } = render(
+        <SheetSlotsProvider
+          value={{ anotherReport: () => <button type="button">Another report</button> }}
+        >
+          <Connected />
+        </SheetSlotsProvider>,
+      );
+      const there = [noted(), screen.queryByRole('button', { name: 'Another report' }) !== null];
+      unmount();
+      return there;
+    };
+    const says = (n: number) => `${n} of ${POST_MAX_REPORTS} lake reports allowed per post`;
+    expect(draw(-3)).toEqual([null, true]);
+    expect(draw(-2)).toEqual([says(POST_MAX_REPORTS - 2), true]);
+    expect(draw(-1)).toEqual([says(POST_MAX_REPORTS - 1), true]);
+    expect(draw(0)).toEqual([says(POST_MAX_REPORTS), false]);
+    expect(draw(1)).toEqual([null, false]);
+    expect(draw(0, true)[0]).toBeNull();
+  });
+
+  it('is told the same when another lake is asked for, and not to post it first', () => {
+    render(<DraftQuestion post={over(2)} lake="Lake Morey" onAnswer={vi.fn()} />);
+    const asked = screen.getByRole('alertdialog');
+    expect(asked).toHaveTextContent(overLimitWords(-2) as string);
+    expect(asked).not.toHaveTextContent('Post that one first');
+  });
+
+  it('says nothing on a full post, which offers no other report', () => {
+    setSheet(over(0));
+    render(
+      <SheetSlotsProvider
+        value={{ anotherReport: () => <button type="button">Another report</button> }}
+      >
+        <Connected />
+      </SheetSlotsProvider>,
+    );
+    expect(document.querySelector('[data-slot="notice-over-limit"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Another report' })).toBeNull();
+    for (const words of limitNote(over(0)) ?? []) expect(screen.getByText(words)).toBeVisible();
+  });
+});
+
+describe('the last report that fits', () => {
+  it('takes Another report away, and leaves the keyboard on the report it opened', async () => {
+    const post = withEnd(withLake(openSheet()));
+    const one = post.reports[0] as SheetReport;
+    setSheet({
+      ...post,
+      reports: Array.from({ length: POST_MAX_REPORTS - 1 }, (_, i) => ({ ...one, id: `r${i}` })),
+    });
+    render(
+      <SheetSlotsProvider value={{ anotherReport: (args) => <AnotherReport {...args} /> }}>
+        <Connected />
+      </SheetSlotsProvider>,
+    );
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: /^Another report/ }).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: /another time/ }));
+    expect(getSheet()?.reports).toHaveLength(POST_MAX_REPORTS);
+    await waitFor(() => expect(screen.getByRole('tab', { selected: true })).toHaveFocus());
+  });
+});
 
 describe('a draft on an id that is no lake’s', () => {
   const refused = new Error(
@@ -568,18 +662,22 @@ describe('on a phone (9.8, 9.9)', () => {
     expect(tabs().join()).not.toMatch(/Today/);
   });
 
-  it('another lake starts at the top of the column, not where the last one was scrolled', () => {
-    h.phone = true;
-    setSheet(twoLakes());
-    render(<Connected />);
-    const column = document.querySelector('[data-slot="sheet-column"]') as HTMLElement;
-    column.scrollTop = 900;
-    // Answering a question isn't moving to another lake.
-    act(() => updateSheet((p) => ({ ...p, title: 'Glassy by the inlet', dirty: true })));
-    expect(column.scrollTop).toBe(900);
-    fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
-    expect(column.scrollTop).toBe(0);
-  });
+  for (const at of ['phone', 'desk'] as const) {
+    it(`another lake starts at its top, not where the last one was scrolled (${at})`, () => {
+      h.phone = at === 'phone';
+      setSheet(twoLakes());
+      render(<Connected />);
+      const scroller = document.querySelector(
+        at === 'phone' ? '[data-slot="sheet-column"]' : '[data-slot="sheet-questions"]',
+      ) as HTMLElement;
+      scroller.scrollTop = 900;
+      // Answering a question isn't moving to another lake.
+      act(() => updateSheet((p) => ({ ...p, title: 'Glassy by the inlet', dirty: true })));
+      expect(scroller.scrollTop).toBe(900);
+      fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
+      expect(scroller.scrollTop).toBe(0);
+    });
+  }
 
   it('opens the lake over the sheet for a put-in, and Done files the spot', async () => {
     h.phone = true;
@@ -965,6 +1063,31 @@ describe('posting (5.23–5.27)', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Crystal Lake');
       expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Crystal Lake');
       expect(document.activeElement?.closest('[data-gap]')).not.toBeNull();
+    });
+
+    it('says how many lakes are short, and goes to the first when it’s pressed', async () => {
+      const seen = watchScrolls();
+      const bare = withLake(openSheet());
+      const [first] = bare.reports as [SheetReport];
+      setSheet({
+        ...bare,
+        reports: [first, { ...first, id: 'second', bodyName: 'Crystal Lake' }],
+      });
+      render(<Connected />);
+      // Each tab counts its own from the start, before any Post has been refused.
+      const tabs = () => screen.getAllByRole('tab');
+      for (const tab of tabs()) expect(tab).toHaveAccessibleName(/, [2-9] answers still needed$/);
+      post();
+      const said = await screen.findByRole('alert');
+      expect(said).toHaveTextContent(/^2 reports still need something. Mascoma Lake: Before this/);
+      fireEvent.click(tabs()[1] as HTMLElement);
+      expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+      seen.length = 0;
+      fireEvent.click(within(said).getByRole('button'));
+      await waitFor(() => expect(tabs()[0]).toHaveAttribute('aria-selected', 'true'));
+      const at = document.activeElement as HTMLElement;
+      expect(at.closest('[data-gap]')).not.toBeNull();
+      expect(seen).toContain(at);
     });
 
     it('goes to the first of two things to put right, and opens the section it’s in', async () => {
@@ -1567,6 +1690,52 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(asked).toHaveTextContent('Its GPS track leaves this post too.');
     fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['second']));
+  });
+});
+
+describe('taking one of several lakes off by its key', () => {
+  const three = () => {
+    const one = withLake(openSheet());
+    const [first] = one.reports as [SheetReport];
+    const named = (id: string, bodyName: string) => ({ ...first, id, bodyName });
+    return {
+      ...one,
+      reports: [named('a', 'Mascoma Lake'), named('b', 'Crystal Lake'), named('c', 'Goose Pond')],
+    };
+  };
+  const open = () => screen.getByRole('tab', { selected: true });
+
+  it('asks as the × does, and goes on to the lake that’s open after', async () => {
+    setSheet(three());
+    render(<Connected />);
+    act(() => open().focus());
+    fireEvent.keyDown(open(), { key: 'a' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.keyDown(open(), { key: 'Delete' });
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['b', 'c']));
+    await waitFor(() => expect(open()).toHaveFocus());
+  });
+
+  it('kept, is back on its own tab', async () => {
+    setSheet(three());
+    render(<Connected />);
+    act(() => open().focus());
+    fireEvent.keyDown(open(), { key: 'Backspace' });
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(open()).toHaveFocus());
+    expect(open()).toHaveTextContent('Mascoma Lake');
+    expect(getSheet()?.reports).toHaveLength(3);
+  });
+
+  it('does nothing on the only lake, whose × is a stop of its own', () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.keyDown(open(), { key: 'Delete' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change lake' })).not.toHaveAttribute('tabindex');
   });
 });
 
@@ -2597,6 +2766,9 @@ describe('photos dropped on the sheet', () => {
       'That’s a GPS track, not a photo. Drop it on “From your devices” instead.',
     ]);
     expect(screen.getByRole('heading', { name: 'From your devices' })).toBeInTheDocument();
+    // On the photo box itself too, and the sheet under it says it only the once.
+    fireEvent.drop(screen.getByText('Drop photos from the day'), carrying(file('skate.gpx', '')));
+    expect(said()).toEqual(Array(2).fill(said()[0]));
   });
 
   it('keeps the browser on the page when a file is let go over a question, and takes nothing', () => {

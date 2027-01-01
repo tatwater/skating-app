@@ -18,7 +18,9 @@ import { hazardCenterPoint } from './hazardGeometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { thicknessTypedUnit } from './thicknessShown';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
+import type { ObservedFrom } from './types';
 import { aboutLength, formatHeight, type Units } from './units';
+import { seenOffIce } from './whenSeen';
 import { describeChipPlace } from './where';
 
 /** A field on the content block, as a moderator reads it. */
@@ -266,7 +268,9 @@ export function diffContentBlocks(
       if (was !== null && now !== null)
         now = `${now} (${movedWords(before[key], after[key], opts.units)})`;
     } else if (was === now) continue;
-    out.push({ field: key, label, before: was, after: now, claim });
+    // The time of a look isn't one anybody got off the ice at.
+    const seen = key === 'skateEndTime' && seenOffIce(after.observedFrom as ObservedFrom);
+    out.push({ field: key, label: seen ? 'Seen' : label, before: was, after: now, claim });
   }
   return out;
 }

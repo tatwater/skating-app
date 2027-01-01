@@ -1,6 +1,8 @@
 import {
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
+  postRefusals,
   type SheetReport,
   sheetReducer,
   timelineModel,
@@ -23,10 +25,13 @@ import { goToFirstGap } from './firstGap';
 import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { PlacingFrameView } from './PlacingFrame';
-import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
+import { limitNote } from './postLimit';
+import { LeaveDialog, SheetFoot, SheetTop } from './ReportSheet';
+import { SectionMeter } from './SectionMeter';
 import { SheetPanel } from './SheetPanel';
 import { PhotoTile, type Tile } from './SheetWords';
 import { SHEET_CLIP, SHEET_COLUMN, SHEET_FRAME } from './sheetFrame';
+import { refusalMessage } from './sheetModel';
 import { SheetSlotsProvider } from './sheetSlots';
 import { Timeline } from './Timeline';
 import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
@@ -70,7 +75,20 @@ async function reachable(el: HTMLElement) {
 const noSideways = () =>
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
-const LAKES = ['Mascoma Lake', 'Upper Kezar and Massabesic Reservoir', 'Goose Pond'];
+const LAKES = [
+  'Mascoma Lake',
+  'Upper Kezar and Massabesic Reservoir',
+  'Goose Pond',
+  'Crystal Lake',
+  'Grafton Pond',
+  'Little Sunapee',
+  'Mirror Lake',
+  'Canaan Street Lake',
+  'Post Pond',
+  'Lake Tarleton',
+  'Eastman Pond',
+  'Halfmoon Pond',
+];
 function post(lakes: number): PostSheet {
   const first = openPostSheet('body', { waterBodyId: 'b0', bodyName: LAKES[0] }, NOW, () => 'r0');
   const reports = LAKES.slice(0, lakes).map((bodyName, i) => ({
@@ -98,12 +116,17 @@ function Frame({
   lakes = 1,
   foot,
   phone = true,
+  open = 'r0',
+  refused = false,
 }: {
   lakes?: number;
   foot?: Partial<FootProps>;
   phone?: boolean;
+  open?: string;
+  refused?: boolean;
 }) {
-  const [active, setActive] = useState('r0');
+  const [active, setActive] = useState(open);
+  const standing = postRefusals(post(lakes), NOW);
   return (
     <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
       <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
@@ -111,7 +134,8 @@ function Frame({
           phone={phone}
           ordered={post(lakes).reports}
           activeId={active}
-          refusals={[]}
+          refusals={refused ? standing : []}
+          standing={standing}
           editing={false}
           inert={false}
           saved={{ tone: 'solid', text: 'Saved on this device · just now', short: 'Saved' }}
@@ -257,6 +281,224 @@ const topAtADesk = (lakes: number, size: [number, number]): Story => ({
 export const TwoLakesAtADesk = topAtADesk(2, [1440, 900]);
 export const TwoLakesOnALaptop = topAtADesk(2, [1024, 768]);
 export const ThreeLakesAtADesk = topAtADesk(3, [1280, 800]);
+
+/** The lakes' row, with more of them than it holds. */
+const lakesRow = () => inside(document, '[role="tablist"]');
+const edge = (side: 'before' | 'after') =>
+  document.querySelector<HTMLElement>(`[data-slot="sheet-tabs-edge"][data-side="${side}"]`);
+const openTab = () => inside(document, '[role="tab"][aria-selected="true"]');
+/** Whether a tab, × and all, is inside the row and clear of the arrows at its ends. */
+async function clearOfTheEdges(tab: HTMLElement) {
+  const box = must(tab.closest('[data-report]')).getBoundingClientRect();
+  const row = lakesRow().getBoundingClientRect();
+  const [before, after] = [edge('before'), edge('after')];
+  await expect(box.left).toBeGreaterThanOrEqual(
+    (before?.getBoundingClientRect().right ?? row.left) - 1,
+  );
+  await expect(box.right).toBeLessThanOrEqual(
+    (after?.getBoundingClientRect().left ?? row.right) + 1,
+  );
+}
+/** An edge is marked exactly where tabs are past it. */
+async function edgesTellTheTruth() {
+  const row = lakesRow();
+  await waitFor(async () => {
+    await expect(edge('before') !== null).toBe(row.scrollLeft > 1);
+    await expect(edge('after') !== null).toBe(
+      row.scrollLeft + row.clientWidth < row.scrollWidth - 1,
+    );
+  });
+}
+
+/**
+ * Many lakes: the row says how many there are and which one is open, marks an end with tabs past it,
+ * and lists them all. Nothing moves when a mark comes or goes, and wherever the row is scrolled to, an
+ * end with more past it says so.
+ */
+const manyLakes = (lakes: number, phone: boolean, size: [number, number]): Story => ({
+  render: () => <Frame lakes={lakes} phone={phone} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(...size);
+    const c = within(canvasElement);
+    const row = lakesRow();
+    await expect(
+      c.getByText(
+        !phone
+          ? `Report 1 of ${lakes}`
+          : (limitNote({ reports: post(lakes).reports })?.[0] ?? `${lakes} reports`),
+        { selector: 'button, span' },
+      ),
+    ).toBeVisible();
+    await reachable(attr('sheet-close'));
+    await reachable(attr('sheet-all-lakes'));
+    await edgesTellTheTruth();
+
+    const width = row.getBoundingClientRect().width;
+    for (const at of [0, 0.31, 0.5, 0.77, 1]) {
+      row.scrollLeft = at * (row.scrollWidth - row.clientWidth);
+      await edgesTellTheTruth();
+      await expect(row.getBoundingClientRect().width).toBe(width);
+    }
+
+    // The list, from the first to the last: each with its number, its time and what it needs.
+    await userEvent.click(attr('sheet-all-lakes'));
+    const menu = await waitFor(() => slot('dropdown-menu-content'));
+    await settled(menu);
+    const all = within(menu).getAllByRole('menuitem');
+    await expect(all).toHaveLength(lakes);
+    for (const [i, one] of all.entries()) {
+      await expect(one).toHaveTextContent(`${i + 1}${LAKES[i]}`);
+      await expect(one).toHaveTextContent(/still needed/);
+    }
+    await expect(must(all[0])).toHaveAttribute('aria-current', 'true');
+    await expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    await userEvent.click(must(all[lakes - 1]));
+    await waitFor(() => expect(openTab()).toHaveTextContent(LAKES[lakes - 1] as string));
+    await waitFor(() => clearOfTheEdges(openTab()));
+    await edgesTellTheTruth();
+    await noSideways();
+  },
+});
+export const ThreeLakesListed = manyLakes(3, false, [1440, 900]);
+export const SixLakesAtADesk = manyLakes(6, false, [1440, 900]);
+export const TenLakesAtADesk = manyLakes(10, false, [1440, 900]);
+export const TenLakesOnATablet = manyLakes(10, false, [768, 1024]);
+export const ThreeLakesListedOnAPhone = manyLakes(3, true, [390, 844]);
+export const SixLakesOnAPhone = manyLakes(6, true, [390, 844]);
+export const TenLakesOnAPhone = manyLakes(10, true, [390, 844]);
+export const TenLakesOnASmallPhone = manyLakes(10, true, [320, 568]);
+
+/** The one that's open, chosen from the list after the row was scrolled away from it, is brought back. */
+export const TheOpenLakeIsBroughtBack: Story = {
+  render: () => <Frame lakes={10} phone={false} open="r5" />,
+  play: async () => {
+    await phoneScreen(1440, 900);
+    const row = lakesRow();
+    await waitFor(() => clearOfTheEdges(openTab()));
+    row.scrollLeft = 0;
+    await userEvent.click(attr('sheet-all-lakes'));
+    const menu = await waitFor(() => slot('dropdown-menu-content'));
+    await userEvent.click(within(menu).getByRole('menuitem', { current: true }));
+    await waitFor(() => expect(row.scrollLeft).toBeGreaterThan(1));
+    await waitFor(() => clearOfTheEdges(openTab()));
+    // An arrow moves the row a screen along, and opens nothing.
+    await edgesTellTheTruth();
+    const [was, name] = [row.scrollLeft, openTab().textContent];
+    must(edge('before')).click();
+    await waitFor(() => expect(row.scrollLeft).toBeLessThan(was));
+    await expect(openTab().textContent).toBe(name);
+  },
+};
+
+/**
+ * The keys: an arrow opens the lake before or after and stops at the ends, Home and End go to them,
+ * and the row is one stop for Tab.
+ */
+export const TheRowByKeyboard: Story = {
+  render: () => <Frame lakes={10} phone={false} open="r3" />,
+  play: async () => {
+    await phoneScreen(1440, 900);
+    const open = async (lake: number) => {
+      await waitFor(() => expect(openTab()).toHaveTextContent(LAKES[lake] as string));
+      await expect(openTab()).toHaveFocus();
+      await waitFor(() => clearOfTheEdges(openTab()));
+    };
+    await userEvent.tab();
+    await open(3);
+    await expect(getComputedStyle(openTab()).boxShadow).not.toBe('none');
+    await userEvent.keyboard('{ArrowRight}');
+    await open(4);
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    await open(2);
+    await userEvent.keyboard('{End}');
+    await open(9);
+    await userEvent.keyboard('{ArrowRight}');
+    await open(9);
+    await userEvent.keyboard('{Home}');
+    await open(0);
+    await userEvent.keyboard('{ArrowLeft}');
+    await open(0);
+    await userEvent.tab();
+    await expect(attr('sheet-all-lakes')).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    await open(0);
+  },
+};
+
+/** After a refused Post, what each lake needs is in amber, and the line beside Post is one to press. */
+export const RefusedWithTenLakes: Story = {
+  render: () => (
+    <Frame
+      lakes={10}
+      phone={false}
+      refused
+      foot={{ message: refusalMessage(postRefusals(post(10), NOW), 10), onMessage: goThere }}
+    />
+  ),
+  play: async () => {
+    await phoneScreen(1440, 900);
+    goThere.mockClear();
+    const line = attr('sheet-foot-go');
+    await expect(line).toHaveTextContent(/^10 reports still need something. Mascoma Lake: /);
+    await userEvent.click(line);
+    await expect(goThere).toHaveBeenCalledOnce();
+    await expect(document.querySelectorAll('[data-slot="answers-needed"]')).toHaveLength(10);
+  },
+};
+const goThere = fn();
+
+/**
+ * As a post fills: how many it has of how many it can, in two short lines, all of it on the screen, and
+ * the open lake, its × and Close with it. At the limit it's where *Another report* was; on a phone it's
+ * the count that opens the list.
+ */
+const filling = (lakes: number, phone: boolean, size: [number, number]): Story => ({
+  render: () => <Frame lakes={lakes} phone={phone} open="r3" />,
+  play: async () => {
+    await phoneScreen(...size);
+    const another = document.querySelector<HTMLElement>('[data-attr="sheet-another-report"]');
+    await expect(another === null).toBe(lakes >= POST_MAX_REPORTS);
+    if (another !== null) await reachable(another);
+    const [count, of] = must(limitNote({ reports: post(lakes).reports }));
+    const note = slot('limit-note');
+    await expect(note).toHaveTextContent(`${count} ${of}`);
+    await reachable(note);
+    await expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
+    await expect(note.getBoundingClientRect().height).toBeLessThan(40);
+    const [saved, close] = [slot('sheet-saved'), attr('sheet-close')];
+    await expect(note.getBoundingClientRect().right).toBeLessThan(
+      saved.getBoundingClientRect().left,
+    );
+    await reachable(close);
+    await waitFor(() => clearOfTheEdges(openTab()));
+    await noSideways();
+  },
+});
+export const AlmostFullAtADesk = filling(POST_MAX_REPORTS - 2, false, [1440, 900]);
+export const AlmostFullOnALaptop = filling(POST_MAX_REPORTS - 1, false, [1280, 800]);
+export const AlmostFullOnASmallLaptop = filling(POST_MAX_REPORTS - 1, false, [1024, 768]);
+export const AlmostFullOnATablet = filling(POST_MAX_REPORTS - 1, false, [768, 1024]);
+export const AlmostFullOnAPhone = filling(POST_MAX_REPORTS - 1, true, [390, 844]);
+export const FullPostAtADesk = filling(POST_MAX_REPORTS, false, [1440, 900]);
+export const FullPostOnATablet = filling(POST_MAX_REPORTS, false, [768, 1024]);
+export const FullPostOnAPhone = filling(POST_MAX_REPORTS, true, [390, 844]);
+export const FullPostOnASmallPhone = filling(POST_MAX_REPORTS, true, [320, 568]);
+
+/** A draft from before the sheet stopped there has the count alone: the notice says what to take off. */
+export const TooManyOnAPhone: Story = {
+  render: () => <Frame lakes={POST_MAX_REPORTS + 2} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await expect(document.querySelector('[data-slot="limit-note"]')).toBeNull();
+    await expect(document.querySelector('[data-attr="sheet-another-report"]')).toBeNull();
+    await expect(
+      within(canvasElement).getByText(`${POST_MAX_REPORTS + 2} reports`, { selector: 'button' }),
+    ).toBeVisible();
+    await reachable(attr('sheet-close'));
+    await noSideways();
+  },
+};
 
 const at = (h: number, m = 0) => Date.UTC(2027, 0, 16, h + 5, m);
 /** Skates at each end of the day and across it, and one with no start yet. */
@@ -473,7 +715,7 @@ function draftStory(lakes: number, lake: string | null, size: [number, number]):
       answersFit(size, 'draft-question', [
         'draft-question-close',
         'draft-question-keep',
-        ...(lake !== null ? ['draft-question-add'] : []),
+        ...(lake !== null && lakes < POST_MAX_REPORTS ? ['draft-question-add'] : []),
       ]),
   };
 }
@@ -483,6 +725,9 @@ export const DraftOnAnotherLakeOffline = draftStory(1, null, [320, 568]);
 export const DraftOnTwoLakes = draftStory(2, LAKES[1] as string, [320, 568]);
 export const DraftOnAnotherLakeOnItsSide = draftStory(2, 'Lake Morey', [844, 390]);
 export const DraftOnAnotherLakeOnALaptop = draftStory(1, LAKES[1] as string, [1440, 900]);
+
+/** A full one has no room for it, so there's nothing to add. */
+export const DraftIsFull = draftStory(POST_MAX_REPORTS, 'Lake Morey', [320, 568]);
 
 /** *Post* with a hazard on the lake begun and never posted. */
 const unfinishedStory = (size: [number, number]): Story => ({

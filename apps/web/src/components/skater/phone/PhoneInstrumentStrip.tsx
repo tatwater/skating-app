@@ -1,4 +1,10 @@
-import { reportEndMs, type SheetReport, sheetReducer, updateReport } from '@skating/core';
+import {
+  reportEndMs,
+  type SheetReport,
+  sheetReducer,
+  sheetSkateStart,
+  updateReport,
+} from '@skating/core';
 import { useCallback } from 'react';
 
 import { updateSheet } from '@/lib/sheetStore';
@@ -39,7 +45,7 @@ export function PhoneInstrumentStrip({
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const endMs = reportEndMs(report);
   const hours = useSkateWeather(body?.waterBodyId, endMs, timeZone);
-  const windowHours = useSkateWindowHours(hours, endMs, report.sheet.scalars.skateStartTime);
+  const windowHours = useSkateWindowHours(hours, endMs, sheetSkateStart(report.sheet));
   const dispatch = useCallback(
     (action: Parameters<typeof sheetReducer>[1]) =>
       updateSheet((p) =>
@@ -114,7 +120,7 @@ export function PhoneInstrumentStrip({
 export function whenLine(report: SheetReport, timeZone: string, now: number): string {
   const end = reportEndMs(report);
   if (end === undefined) return 'When: not set yet';
-  const start = report.sheet.scalars.skateStartTime;
+  const start = sheetSkateStart(report.sheet);
   const clock = (ms: number) =>
     new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
   const bare = (ms: number) => clock(ms).replace(/\s?[AP]M$/, '');

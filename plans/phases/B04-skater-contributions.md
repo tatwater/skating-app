@@ -642,6 +642,21 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   Leaving out the smallest islands, which only makes the hazard bigger, fits all but Champlain's east. *Settled
   2026-12-31 (D625, B03 §8.37): those lakes are asked for a place instead. An old report that says such a side still
   makes none, and *Edit* says so.*
+- **2026-12-31 · left by** the build of B03 §8.35 — **the phone app** has none of the ten-report limit's words: *Another
+  report* offers an eleventh, and only *Post* refuses it. Core has the number (`POST_MAX_REPORTS`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **the phone app says "Off the ice"** of a report by someone who only looked,
+  and its *When* asks them when they got off (D622). It no longer asks them for a start or a length. Core has the words (`seenOffIce`, `seenMoment`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **the phone app's map search** still lists an inactive lake of the exact name
+  under active ones that only share a word (D621). Core has the list (`lakeHitSections`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **the phone app says "No archived weather for these hours yet."** of hours
+  that are looked up again when the report posts. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a hazard sheet's refusal** of a day not given yet speaks of getting off the
+  ice, to someone who looked from the shore too (`hazardCopy.ts`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — ***Weather since this report* starts an hour early**: an hour's sun, rain and
+  snow are the hour before it, and the window starts at the report's own hour. The same window feeds how fast confidence
+  fades, so moving it is its own change. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a report can't say which unnamed lot was picked** ("Parked at one of the
+  lake's lots"): the server would have to send where it is. *Not yet planned.*
 - **2026-12-31 · left by** the build of B03 §8.37 — **the phone's big map opens with Android's Back still meaning "leave
   the map"**: the question is waiting there when they come back to it, and nothing in the report is lost, but *Cancel* is
   the way to put it away. The accident's spot does the same. *Not yet planned.*

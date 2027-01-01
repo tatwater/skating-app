@@ -8,7 +8,9 @@ import {
   addLake,
   type MinimumSetTerm,
   type Mint,
+  minimumSetGaps,
   type PostSheet,
+  postRefusals,
   type ReportRefusal,
   type ReportSheetState,
   removeReport,
@@ -18,10 +20,12 @@ import {
   type SheetReport,
   type SheetSection,
   sheetReducer,
+  toReportInput,
   updateReport,
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
 import { lakeChangeWords, reportRemovalWords, unplaced, withoutLake } from './offItsLake';
+import { roomInPost } from './postLimit';
 
 /** The questions the sheet keeps open by default (5.1): how it was, and what you saw. */
 export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set(['howWasIt', 'iceAndSurface']);
@@ -121,13 +125,45 @@ export function missingCount(refusals: readonly ReportRefusal[]): number {
   return refusals.reduce((n, r) => n + Math.max(r.gaps.length, 1), 0);
 }
 
-/** The foot's line for a refusal: the first one, naming its lake when the Post has several. */
+/**
+ * What *Post* would refuse now, for the tabs to count: a Report with no lake is refused for that alone, and
+ * the rest it needs is counted with it, so the number never goes up as it's answered.
+ */
+export function standingRefusals(post: PostSheet, now: number): ReportRefusal[] {
+  return postRefusals(post, now).map((refusal) => {
+    const report = post.reports.find((r) => r.id === refusal.reportId);
+    return report === undefined || !refusal.gaps.includes('body')
+      ? refusal
+      : { ...refusal, gaps: minimumSetGaps(toReportInput(report.sheet), 0) };
+  });
+}
+
+/** How many answers one Report still needs, or 1 where it's something to put right instead. */
+export function answersNeeded(refusals: readonly ReportRefusal[], reportId: string): number {
+  return missingCount(refusals.filter((r) => r.reportId === reportId));
+}
+
+/** Refusals as the tabs stand, the photos' first: the one that's said is the leftmost lake's. */
+export function inTabOrder(
+  refusals: readonly ReportRefusal[],
+  ordered: readonly Pick<SheetReport, 'id'>[],
+): ReportRefusal[] {
+  const at = new Map(ordered.map((r, i) => [r.id, i]));
+  const place = (r: ReportRefusal) => at.get(r.reportId) ?? -1;
+  return [...refusals].sort((a, b) => place(a) - place(b));
+}
+
+/**
+ * The foot's line for a refusal: the first one, naming its lake when the Post has several, after how
+ * many reports there's something to say of when it isn't the only one.
+ */
 export function refusalMessage(refusals: readonly ReportRefusal[], reportCount: number): string {
   const first = refusals[0];
   if (first === undefined) return '';
-  return first.bodyName !== undefined && reportCount > 1
-    ? `${first.bodyName}: ${first.message}`
-    : first.message;
+  const short = new Set(refusals.flatMap((r) => (r.reportId === '' ? [] : [r.reportId]))).size;
+  const count = short > 1 ? `${short} reports still need something. ` : '';
+  const lake = first.bodyName !== undefined && reportCount > 1 ? `${first.bodyName}: ` : '';
+  return `${count}${lake}${first.message}`;
 }
 
 /**
@@ -193,9 +229,13 @@ export function reportOnLake(post: PostSheet, waterBodyId: string): SheetReport 
     .at(-1);
 }
 
+/** A Report on the Post still waiting for its lake, and with no place of its own. */
+export const waitingForLake = (post: PostSheet): SheetReport | undefined =>
+  post.reports.find((r) => r.sheet.waterBodyId === undefined && r.coord === undefined);
+
 /**
  * Put a lake on a Post being written. A Report still waiting for its lake takes it, with whatever it
- * says already; else the lake is another stop, beside the ones there.
+ * says already; else the lake is another stop, beside the ones there, where the Post has room for one.
  */
 export function withLake(
   post: PostSheet,
@@ -203,12 +243,12 @@ export function withLake(
   now: number,
   mint: Mint,
 ): PostSheet {
-  const waiting = post.reports.find(
-    (r) => r.sheet.waterBodyId === undefined && r.coord === undefined,
-  );
+  const waiting = waitingForLake(post);
   return waiting !== undefined
     ? setReportBody(post, waiting.id, lake)
-    : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
+    : roomInPost(post) <= 0
+      ? post
+      : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
 }
 
 /**

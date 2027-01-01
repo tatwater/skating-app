@@ -394,7 +394,9 @@ describe('readThicknessEntry', () => {
 
 describe('thicknessTyped', () => {
   it('says back what the text was taken to mean, and nothing for a plain number or no text', () => {
-    expect(thicknessTyped('3 1/2', true)).toEqual({ unread: false, says: 'That’s 3.5″.' });
+    expect(thicknessTyped('3 1/2', true)).toEqual({ unread: false, says: 'That’s 3 1/2″.' });
+    // A fraction stays one, as the report shows it, and never a decimal nobody measured.
+    expect(thicknessTyped('3/8', true).says).toBe('That’s 3/8″.');
     expect(thicknessTyped('3-4', true)).toEqual({ unread: false, says: 'That’s 3 to 4″.' });
     expect(thicknessTyped('4+', true)).toEqual({ unread: false, says: 'That’s at least 4″.' });
     for (const typed of ['3.5', '', '  ']) {
@@ -587,7 +589,7 @@ describe('a box that asks for centimeters', () => {
     expect(says('8')).toBeNull();
     expect(says('8-10')).toBe('That’s 8 to 10 cm.');
     expect(says('8+')).toBe('That’s at least 8 cm.');
-    expect(says('8 1/2')).toBe('That’s 8.5 cm.');
+    expect(says('8 1/2')).toBe('That’s 8 1/2 cm.');
     // Typed in the other unit, it's what readers of this one will see.
     expect(says('3 1/4 in')).toBe('That’s 8 cm.');
     expect(says('3-4"')).toBe('That’s 8–10 cm.');

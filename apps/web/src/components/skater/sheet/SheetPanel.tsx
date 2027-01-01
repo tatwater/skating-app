@@ -67,7 +67,7 @@ export function SheetPanel({
         <span
           data-slot="sheet-section-value"
           className={cn(
-            'ml-auto min-w-0 truncate font-(family-name:--family-mono) text-mono-sm leading-none',
+            'ml-auto min-w-0 truncate font-(family-name:--family-mono) text-mono-sm leading-snug',
             amber ? 'text-warn' : 'text-fg2',
           )}
         >

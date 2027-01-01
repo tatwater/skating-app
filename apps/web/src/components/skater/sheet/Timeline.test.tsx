@@ -34,6 +34,22 @@ describe('Timeline', () => {
     expect(movedTo(local(16), local(9))).toEqual({ start: 0, end: 0 });
   });
 
+  it('from off the ice has one mark, when it was seen, and no start to place', () => {
+    const model = timelineModel({
+      timeZone: TZ,
+      nowMs: local(18),
+      endMs: local(16, 12),
+      sun,
+      offIce: true,
+      ladder: [{ ms: local(15), pinned: false }],
+    });
+    render(<Timeline model={model} offIce onSetEnd={() => {}} />);
+    expect(screen.getAllByRole('slider')).toHaveLength(1);
+    expect(screen.getByRole('slider', { name: 'Time it was seen' })).toHaveTextContent('SEEN 4:12');
+    expect(screen.getByRole('button', { name: 'Seen about 3:00' })).toBeInTheDocument();
+    expect(screen.queryByText('START?')).toBeNull();
+  });
+
   it('says a start from before the ruler is earlier than it', () => {
     const model = timelineModel({
       timeZone: TZ,
