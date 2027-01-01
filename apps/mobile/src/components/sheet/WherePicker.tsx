@@ -37,9 +37,9 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetSection';
 import type { SheetBody } from './useSheetBody';
 
-/** The whole lake is spelled by absence (D193); the row offers the qualifiers, most to least. */
-const EXTENTS = WHERE_EXTENTS.filter((e): e is Exclude<WhereExtent, 'whole'> => e !== 'whole');
-const EXTENT_LABELS: Record<Exclude<WhereExtent, 'whole'>, string> = {
+/** How much of it, most to least. All of it is only asked of open water; elsewhere it's spelled by absence (D193). */
+const EXTENT_LABELS: Record<WhereExtent, string> = {
+  whole: 'The whole lake',
   mostly: 'Mostly',
   large_areas: 'Large areas',
   patches: 'In patches',
@@ -56,7 +56,8 @@ const EXTENT_LABELS: Record<Exclude<WhereExtent, 'whole'>, string> = {
  * (`onOpenMap`), and so is the water off a landmark on any lake. Anywhere, a place nobody can find is said in
  * words.
  *
- * Nothing here is required: a chip with no `where` is the whole lake, spelled by absence (D193).
+ * Nothing here is required: a chip with no `where` is the whole lake, spelled by absence (D193). Not open water,
+ * which may be one hole: that's the whole lake only once it's said (`offersWholeLake`).
  */
 export function WherePicker({
   where,
@@ -64,6 +65,7 @@ export function WherePicker({
   onChange,
   onOpenMap,
   marksWater = false,
+  offersWholeLake = false,
   letGo = null,
   instrument = false,
   placing: placingProp = false,
@@ -76,6 +78,8 @@ export function WherePicker({
   onOpenMap: () => void;
   /** Open water or skim ice: a landmark's name is followed by the water off it, and a spot has a size. */
   marksWater?: boolean;
+  /** Open water seen from off the ice: all of the lake is an answer, and takes the place of every other (D695). */
+  offersWholeLake?: boolean;
   /** The landmark a spot was just marked too far from to be called by. */
   letGo?: string | null;
   /** The where cards: the lake with its ring is drawn beside these chips, not under them. */
@@ -104,9 +108,10 @@ export function WherePicker({
   const meant = marksWater ? waterMeant(where, body) : null;
   const wording = inWords !== null || where?.words !== undefined;
 
+  const extentsOffered = WHERE_EXTENTS.filter((e) => e !== 'whole' || offersWholeLake);
   const extents = (
     <XStack gap="2" flexWrap="wrap">
-      {EXTENTS.map((extent) => (
+      {extentsOffered.map((extent) => (
         <SheetChip
           key={extent}
           compact

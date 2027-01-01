@@ -101,7 +101,9 @@ import { trustClassFor } from './lib/reputation';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import {
   addedSightings,
+  answersUpIn,
   deriveSightingHazards,
+  droppedSightings,
   pinsDrawnIn,
   takeBackSightingPins,
 } from './lib/sightingHazards';
@@ -923,7 +925,12 @@ export const update = mutation({
 
     // What the edit no longer says goes with the pin it put up: the author never drew that one, and
     // the answer that made it was the only sign of it here.
-    await takeBackSightingPins(ctx, existing, addedSightings(n.sightings, existing.sightings), now);
+    await takeBackSightingPins(
+      ctx,
+      existing,
+      droppedSightings(existing.sightings, n.sightings),
+      now,
+    );
 
     // **An edit changes the card's inputs, so the card is recomputed (A06c §5).** `skateEndTime` and
     // `skateQuality` are both patched above and both feed the summary directly: re-dating a report
@@ -974,11 +981,13 @@ export const update = mutation({
     // kept already have theirs, with their own confirmations and decay, which an edit never restarts.
     const added = addedSightings(existing.sightings, n.sightings);
     if (added.length > 0 && body && profile.canPostHazards !== false) {
+      const up = await answersUpIn(ctx, existing);
       const derived = await deriveSightingHazards(ctx, {
         body,
         sightings: added,
         sameAs: args.sameAs,
         drawn: await pinsDrawnIn(ctx, existing),
+        filed: (sighting) => up.has(sightingKey(sighting)),
         authorId: profile._id,
         reportId: args.reportId,
         now,

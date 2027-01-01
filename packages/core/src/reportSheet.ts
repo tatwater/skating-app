@@ -102,7 +102,7 @@ import type {
 } from './types';
 import { cmToInches, inchesToCm, type Units } from './units';
 import { seenOffIce } from './whenSeen';
-import { describeLocatedChip, describeSighting, type Where } from './where';
+import { describeLocatedChip, describeSighting, isWholeLakeOpen, type Where } from './where';
 import type { PlacesTooLong } from './wherePick';
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────
@@ -158,6 +158,11 @@ export interface SheetChip<V> {
    * east side" of Champlain): their words are kept, and *where* is still to answer. Gone once they answer.
    */
   askWhere?: true;
+  /**
+   * What *The whole lake* took the place of (D695): every chip of its type as it was, this one among them. Only
+   * the sheet reads it, so changing their mind costs nobody the words or the spots they gave.
+   */
+  setAside?: SheetChip<V>[];
 }
 
 export interface ChipField<V> {
@@ -573,6 +578,48 @@ function withDidntCheck(state: ReportSheetState, action: SheetAction): ReportShe
   return rest;
 }
 
+type PlacedChip = SheetChip<{ type?: string; where?: Where }>;
+
+function withPlace(chip: PlacedChip, where: Where | undefined): PlacedChip {
+  const { where: _dropped, ...rest } = chip.value;
+  const { askWhere: _answered, setAside: _back, ...bare } = chip;
+  return { ...bare, value: where ? { ...rest, where } : rest };
+}
+
+/**
+ * The chips once the one with this key is said of `where`. Open water on the whole lake is the one place there
+ * is (D695), so the others of its type step aside for it. Taken back, everything is as it was; with some other
+ * place said instead, the others are back, and so are the words typed for this one.
+ */
+function placed(
+  chips: readonly PlacedChip[],
+  key: string,
+  where: Where | undefined,
+  seen: boolean,
+): PlacedChip[] {
+  const chip = chips.find((c) => c.key === key);
+  if (chip === undefined) return [...chips];
+  const { type } = chip.value;
+  if (seen && type !== undefined && isWholeLakeOpen({ type, ...(where ? { where } : {}) })) {
+    const same = chips.filter((c) => isSelected(c) && c.value.type === type);
+    const all = { ...withPlace(chip, where), setAside: chip.setAside ?? same };
+    return chips.flatMap((c) => (c === chip ? [all] : same.includes(c) ? [] : [c]));
+  }
+  if (chip.setAside === undefined) return chips.map((c) => (c === chip ? withPlace(c, where) : c));
+  const back = chip.setAside.map((c) => {
+    if (c.key !== key || where === undefined) return c;
+    const words = c.value.where?.words;
+    return withPlace(chip, words === undefined ? where : { words, ...where });
+  });
+  const keys = new Set(back.map((c) => c.key));
+  return chips.flatMap((c) => (c === chip ? back : keys.has(c.key) ? [] : [c]));
+}
+
+/** A chip said afresh, or let go of: nothing the whole lake took the place of comes back to it. */
+function forgetAside<V>({ setAside: _gone, ...chip }: SheetChip<V>): SheetChip<V> {
+  return chip;
+}
+
 function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState {
   switch (action.type) {
     case 'setBody': {
@@ -606,7 +653,7 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
           next = chips.map((c) =>
             c.key === action.key
               ? {
-                  ...c,
+                  ...(action.value !== undefined ? forgetAside(c) : c),
                   ...(action.value !== undefined ? { value: action.value } : {}),
                   tier: 'solid' as const,
                   defaulted,
@@ -641,7 +688,7 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         const chips = field.chips as SheetChip<unknown>[];
         const next = chips.flatMap((c) => {
           if (c.key !== action.key) return [c];
-          if (c.tier === 'extracted') return [{ ...c, tier: 'ghost' as const }];
+          if (c.tier === 'extracted') return [{ ...forgetAside(c), tier: 'ghost' as const }];
           if (c.tier === 'solid') return [];
           return [c];
         });
@@ -650,13 +697,7 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
 
     case 'setWhere':
       return withField(state, action.field, (field) => {
-        const chips = field.chips as SheetChip<{ where?: Where }>[];
-        const next = chips.map((c) => {
-          if (c.key !== action.key) return c;
-          const { where: _dropped, ...rest } = c.value;
-          const { askWhere: _answered, ...chip } = c;
-          return { ...chip, value: action.where ? { ...rest, where: action.where } : rest };
-        });
+        const next = placed(field.chips, action.key, action.where, action.field === 'sightings');
         return { ...field, chips: next, touched: true } as typeof field;
       });
 

@@ -25,6 +25,7 @@ import {
   type HazardShape,
   hazardFootprint,
   isInSeason,
+  isWholeLakeOpen,
   type LocatedSighting,
   type MappedHazard,
   mayBeSameHazard,
@@ -68,6 +69,34 @@ export function addedSightings(
 }
 
 /**
+ * The sightings an edit takes off, whose pins go with them. Open water changed to the whole lake takes none
+ * (D695): that the lake has no ice on it doesn't say the water they found first isn't there, and a warning
+ * taken down is harder to get back than one left up.
+ */
+export function droppedSightings(
+  before: readonly LocatedSighting[] | undefined,
+  after: readonly LocatedSighting[] | undefined,
+): LocatedSighting[] {
+  const dropped = addedSightings(after, before);
+  return (after ?? []).some(isWholeLakeOpen) ? dropped.filter((s) => s.type !== 'open') : dropped;
+}
+
+/**
+ * The answers, by key, whose own pin is up on this Report where it was put: one the whole lake took the place
+ * of left its pin (`droppedSightings`), and said again it has that one. Not one its author has moved since,
+ * which is no warning at the place they're saying now.
+ */
+export async function answersUpIn(
+  ctx: MutationCtx,
+  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
+): Promise<Set<string>> {
+  const up = new Set<string>();
+  for (const pin of await ownPinsUp(ctx, report))
+    if (pin.fromSighting !== undefined && pin.movedAt === undefined) up.add(pin.fromSighting);
+  return up;
+}
+
+/**
  * The author's own pins on this Report, in the shapes they were drawn, for `drawnCoversDerived`. Not the
  * ones its other answers made: each of those goes with its own answer, and would leave this one's place
  * with no warning on it. Only what still warns: one taken back, hidden or cleared stands in for nothing,
@@ -77,18 +106,26 @@ export async function pinsDrawnIn(
   ctx: MutationCtx,
   report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
 ): Promise<DrawnHazard[]> {
+  const pins = await ownPinsUp(ctx, report);
+  return pins.filter((pin) => pin.fromSighting === undefined).map(drawnHazardOf);
+}
+
+/** The author's own pins on this Report that still warn, themselves or as the one they were folded into. */
+async function ownPinsUp(
+  ctx: MutationCtx,
+  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
+): Promise<Doc<'hazards'>[]> {
   const pins = await ctx.db
     .query('hazards')
     .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
     .take(PINS_READ);
-  const drawn: DrawnHazard[] = [];
+  const up: Doc<'hazards'>[] = [];
   for (const pin of pins) {
     if (pin.createdByUserId !== report.authorId || pin.moderationStatus !== 'visible') continue;
-    if (pin.fromSighting !== undefined) continue;
     const shown = await resolveHazardSurvivor(ctx, pin._id);
-    if (isUserVisibleHazard(shown) && shown.status === 'active') drawn.push(drawnHazardOf(pin));
+    if (isUserVisibleHazard(shown) && shown.status === 'active') up.push(pin);
   }
-  return drawn;
+  return up;
 }
 
 /**

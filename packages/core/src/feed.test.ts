@@ -358,6 +358,12 @@ describe('buildFeedCardView', () => {
       now,
     );
     expect(located.sightingLabels).toEqual(['Open water, south end', 'Frozen over, large areas']);
+    // All of it, where they said all of it (D695).
+    const wholeLake = { type: 'open' as const, where: { extent: 'whole' as const } };
+    expect(
+      buildFeedCardView({ ...CARD, observedFrom: 'shore', sightings: [wholeLake] }, now)
+        .sightingLabels,
+    ).toEqual(['Open water, the whole lake']);
     // The card carries no bay names: a bay is still a part of the lake, and two read as one line.
     const bays = buildFeedCardView(
       {

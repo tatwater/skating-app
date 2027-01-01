@@ -63,6 +63,52 @@ function lakeOf(km: number, extra: Partial<WhereLake> = {}): WhereLake {
 }
 const EVERY = SECTORS.filter((s) => s !== 'head' && s !== 'mouth');
 
+describe('the whole lake, said outright (D695)', () => {
+  const whole: Where = { extent: 'whole' };
+  const lake = lakeOf(10);
+
+  it('takes the place of everything said before it', () => {
+    const before: Where = {
+      extent: 'mostly',
+      subAreaId: 'small',
+      sector: 'N',
+      point: landmarkPoint(POINT, 75),
+      words: 'off the red barn',
+    };
+    expect(patchWhere(before, whole)).toEqual(whole);
+    expect(patchWhere(undefined, whole)).toEqual(whole);
+  });
+
+  it('goes as soon as any place is said, whichever way it is', () => {
+    const coord = { lat: 44.05, lng: -72.99 };
+    expect(patchPart(whole, 'N')).toEqual({ sector: 'N' });
+    expect(pressBay(whole, 'small', lake)).toEqual({ subAreaId: 'small' });
+    expect(pressLandmark(whole, POINT, lake)).toEqual({ point: landmarkPoint(POINT, 75) });
+    expect(pressSpot(whole, coord, lake)).toEqual({
+      point: expect.objectContaining({ coord, radiusMeters: 75 }),
+    });
+    expect(patchWords(whole, 'the cove')).toEqual({ words: 'the cove' });
+    expect(patchWhere(whole, { extent: 'patches' })).toEqual({ extent: 'patches' });
+  });
+
+  it('stays where nothing was said, and is taken back by pressing it again', () => {
+    expect(patchWords(whole, ' ')).toEqual(whole);
+    expect(patchPart(whole, undefined)).toEqual(whole);
+    expect(patchWhere(whole, { extent: undefined })).toBeUndefined();
+  });
+
+  it('is never what’s left of “all of the bay” once the bay is let go of', () => {
+    const allOfTheBay: Where = { extent: 'whole', subAreaId: 'small' };
+    expect(pressBay(allOfTheBay, 'small', lake)).toBeUndefined();
+    expect(patchWords({ extent: 'whole', words: 'the cove' }, '')).toBeUndefined();
+  });
+
+  it('has no water left to ask for', () => {
+    expect(waterUnmarked(whole, lake)).toBe(false);
+    expect(waterMeant(whole, lake)).toBeNull();
+  });
+});
+
 describe('the parts a lake is offered by', () => {
   it('a shorter lake keeps its ends, sides and middle; a long one only its shore', () => {
     const short = partsToOffer(lakeOf(9));

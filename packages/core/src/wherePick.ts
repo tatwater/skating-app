@@ -33,7 +33,7 @@ import { spotOnWater } from './pinPlacement';
 import { labelUnknown, landmarkPointsOf, meansLess, whereNamesPinShape } from './sightingHazards';
 import { COMPASS_SECTORS, type Sector } from './types';
 import { aboutLength, type Units } from './units';
-import type { Where, WherePoint } from './where';
+import { saysWholeLake, type Where, type WherePoint } from './where';
 
 /** A bay as the question wants it. */
 export interface WhereBay {
@@ -58,10 +58,13 @@ export interface WhereLake {
 
 /** Compose a patch onto a `where`, dropping the keys it clears; `undefined` when nothing is left. */
 export function patchWhere(where: Where | undefined, patch: Partial<Where>): Where | undefined {
+  if (patch.extent === 'whole') return { extent: 'whole' };
   const next: Where = { ...where, ...patch };
   for (const key of Object.keys(next) as (keyof Where)[]) {
     if (next[key] === undefined) delete next[key];
   }
+  // It goes with any place said after it. "All of the bay", less the bay, was never said of the lake either.
+  if (next.extent === 'whole' && !(saysWholeLake(where) && saysWholeLake(next))) delete next.extent;
   return Object.keys(next).length === 0 ? undefined : next;
 }
 

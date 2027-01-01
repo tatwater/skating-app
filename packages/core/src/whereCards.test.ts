@@ -46,7 +46,7 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
     };
     let cards = whereCardsFor(state, 'sightings', dispatch, words);
     cards[0]?.onChange({ sector: 'S' });
-    const added = whereCardsFor(state, 'sightings', dispatch, words)[0]?.onAnotherPlace();
+    const added = whereCardsFor(state, 'sightings', dispatch, words)[0]?.onAnotherPlace?.();
     expect(added).toBe('sightings:open#2');
     cards = whereCardsFor(state, 'sightings', dispatch, words);
     expect(cards.map((c) => [c.id, c.label, c.question])).toEqual([
@@ -63,6 +63,132 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
     expect(whereMarkText(state, 'sightings', 'open')).toBe('◇ +1');
     deselectEveryPlace(state, 'sightings', 'open', dispatch);
     expect(whereCardsFor(state, 'sightings', dispatch, words)).toEqual([]);
+  });
+});
+
+describe('the whole lake (D695)', () => {
+  const WHOLE: Where = { extent: 'whole' };
+  const SPOT: Where = {
+    point: { coord: { lat: 44.5, lng: -73.3 }, radiusMeters: 75, name: 'the spring' },
+  };
+  const label = { label: (t: string) => t };
+
+  /** A sheet with these things seen, and its cards as they stand. */
+  function seen(from: string | null, sightings: { type: string; where?: Where }[]) {
+    let state = emptySheet(0, 'wb1');
+    const dispatch = (a: SheetAction) => {
+      state = sheetReducer(state, a);
+    };
+    if (from !== null) dispatch({ type: 'select', field: 'observedFrom', key: from, value: from });
+    const count = new Map<string, number>();
+    for (const value of sightings) {
+      const n = (count.get(value.type) ?? 0) + 1;
+      count.set(value.type, n);
+      dispatch({
+        type: 'select',
+        field: 'sightings',
+        key: n === 1 ? value.type : `${value.type}#${n}`,
+        value,
+      });
+    }
+    return {
+      dispatch,
+      cards: () => whereCardsFor(state, 'sightings', dispatch, label),
+      said: () => toReportInput(state).sightings,
+      mark: (type = 'open') => whereMarkText(state, 'sightings', type),
+    };
+  }
+
+  it('is offered for open water alone, and not to somebody on the ice', () => {
+    const offered = (from: string | null, type: string, where?: Where) =>
+      seen(from, [{ type, ...(where ? { where } : {}) }]).cards()[0]?.offersWholeLake;
+    expect(offered('shore', 'open')).toBe(true);
+    expect(offered('secondhand', 'open')).toBe(true);
+    expect(offered(null, 'open')).toBe(true);
+    expect(offered('on_ice', 'open')).toBe(false);
+    for (const type of ['skim', 'frozen', 'snow_covered'])
+      expect(offered('shore', type)).toBe(false);
+    // Said from the shore, and then they were on the ice after all: it's still there to take back.
+    expect(offered('on_ice', 'open', WHOLE)).toBe(true);
+    const ice = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'select',
+      field: 'iceTypes',
+      key: 'black_ice',
+      value: { type: 'black_ice' },
+    });
+    expect(whereCardsFor(ice, 'iceTypes', () => {}, label)[0]?.offersWholeLake).toBe(false);
+  });
+
+  it('is an answer, but from the ice, where a part of the lake is still to say', () => {
+    const shore = seen('shore', [{ type: 'open', where: WHOLE }]);
+    expect(shore.cards()[0]?.unanswered).toBe(false);
+    expect(shore.mark()).toBe('◆ whole lake');
+    const onIce = seen('on_ice', [{ type: 'open', where: WHOLE }]);
+    expect(onIce.cards()[0]?.unanswered).toBe(true);
+    expect(onIce.mark()).toBe('◇');
+  });
+
+  it('is the one place there is: the others go, and there’s no other to add', () => {
+    const s = seen('shore', [
+      { type: 'open', where: { sector: 'N' } },
+      { type: 'frozen', where: { sector: 'S' } },
+      { type: 'open', where: SPOT },
+    ]);
+    expect(s.cards()[0]?.onAnotherPlace).toBeDefined();
+    s.cards()[0]?.onChange(WHOLE);
+    expect(s.said()).toEqual([
+      { type: 'open', where: WHOLE },
+      { type: 'frozen', where: { sector: 'S' } },
+    ]);
+    const [open, frozen] = s.cards();
+    expect(open?.onAnotherPlace).toBeUndefined();
+    expect(frozen?.onAnotherPlace).toBeDefined();
+  });
+
+  it('pressed again, every place is back as it was', () => {
+    const was = [
+      { type: 'open', where: { words: 'off the red barn' } },
+      { type: 'open', where: SPOT },
+    ];
+    for (const i of [0, 1]) {
+      const s = seen('shore', was);
+      s.cards()[i]?.onChange(WHOLE);
+      expect(s.said()).toEqual([{ type: 'open', where: WHOLE }]);
+      // Said twice over, what was there before it is still what comes back.
+      s.cards()[0]?.onChange(WHOLE);
+      s.cards()[0]?.onChange(undefined);
+      expect(s.said()).toEqual(was);
+      expect(s.cards().map((c) => c.id)).toEqual(['sightings:open', 'sightings:open#2']);
+    }
+  });
+
+  it('another place instead brings back the other places, and the words typed for this one', () => {
+    const s = seen('shore', [
+      { type: 'open', where: { words: 'off the red barn', sector: 'E' } },
+      { type: 'open', where: SPOT },
+    ]);
+    s.cards()[0]?.onChange(WHOLE);
+    s.cards()[0]?.onChange({ sector: 'N' });
+    expect(s.said()).toEqual([
+      { type: 'open', where: { sector: 'N', words: 'off the red barn' } },
+      { type: 'open', where: SPOT },
+    ]);
+    s.cards()[0]?.onChange(WHOLE);
+    s.cards()[0]?.onChange({ words: 'by the dam' });
+    expect(s.said()?.[0]).toEqual({ type: 'open', where: { words: 'by the dam' } });
+  });
+
+  it('open water taken off takes what was put aside with it', () => {
+    const s = seen('shore', [
+      { type: 'open', where: { sector: 'N' } },
+      { type: 'open', where: SPOT },
+    ]);
+    s.cards()[0]?.onChange(WHOLE);
+    s.dispatch({ type: 'deselect', field: 'sightings', key: 'open' });
+    s.dispatch({ type: 'select', field: 'sightings', key: 'open', value: { type: 'open' } });
+    s.cards()[0]?.onChange(WHOLE);
+    s.cards()[0]?.onChange(undefined);
+    expect(s.said()).toEqual([{ type: 'open' }]);
   });
 });
 

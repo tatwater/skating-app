@@ -17131,7 +17131,7 @@ the lake was open to people. It's **Open water** everywhere it's written or read
 before this are stored with the old words and read with the new ones (`hazardWordsNow`), in the staff console too where it
 shows a report's answers; what it shows of the hazard itself is as stored.
 
-**Not settled:** a whole lake seen with no ice reads the same two words as one hole does.
+A whole lake seen with no ice read the same two words as one hole does, until D695.
 
 ## D659 — *Held* says whom and when (B03; amends D195, D502)
 
@@ -17425,4 +17425,29 @@ their sighting (D518), and the count by their latest answer.
 
 ---
 
-*D695 to D699 are held for §8.49 of [`phase-B03`](./phases/B03-skater-web.md), open water on the whole lake: built and in review.*
+## D695 — Open water can be the whole lake, said outright (B03; amends D193, D210, D658)
+
+**Decided (2027-01-01, the founder):** "I agree, the whole lake should be an option." A lake with no ice at all, seen from the
+shore, read *From shore · Open water*, the same as a frozen lake with one hole in it. *Where was the open water?* now has
+**The whole lake** among its answers, on the web and the phone, and a reader sees **Open water, the whole lake** wherever that
+report says what was seen: the report, the cards, the group email, the sheet and the staff console.
+
+- **It's stored as the extent `whole` with nothing beside it**, which the server already took. The schema is as it was, and an
+  app from before this reads it as *Open water*.
+- **Open water only.** Everything else is still spelled by absence (D193): *Black ice* with no place is the whole lake, and
+  nobody is asked. *Skim ice* and *Frozen over* don't say it, even where it was stored.
+- **Open water with no place says just that.** It's never taken for the whole lake, and no old report was changed. A report
+  whose author had written that the whole lake was open may already have it stored, from the reading of their words (D196).
+  That one says so now, since its author did.
+- **It's the one place there is.** Saying it takes the place of every other said of open water. Nothing is lost by it: pressed
+  again, they're all as they were, and with some other place said instead the others are back, and the words typed for this one.
+- **From the ice it isn't offered, or taken** (D210): somebody out on the lake says which part they saw. Said first and the
+  vantage changed after, *where* is to answer again.
+- **It's no hazard on the map**, which needs a place, and the sheet says so.
+- **Changed to this in an edit, a spot's own hazard stays on the map**, where any other answer's goes with it. Somebody who says
+  there's no ice anywhere hasn't said the water they found first isn't there. It's still listed in the report, and its author
+  can take it off. Said there again later, it's the same hazard and not a second one. Held this way until the founder rules.
+- **Nothing is refused for contradicting it.** A thickness, a kind of ice, *Frozen over* or a drawn hazard can be on the same
+  report, as they can beside open water with no place.
+
+**Related:** D3, D193, D196, D210, D658, [`phase-B03`](./phases/B03-skater-web.md) §8.49.

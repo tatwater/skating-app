@@ -21,6 +21,7 @@ import {
 } from './groupShare';
 import { possessive } from './profile';
 import { sightingKey } from './sightingHazards';
+import type { Where } from './where';
 
 describe('the window and the day', () => {
   test('a share waits ten minutes', () => {
@@ -279,6 +280,15 @@ describe('a report on thin ice', () => {
       sub: '2 readings, north end and Loon Cove',
     });
     expect(facts[1]?.value).toBe('Stayed near shore · with others · had ice claws');
+  });
+
+  test('open water over the whole lake says so, and with no place says no more than it was told', () => {
+    const saw = (where?: Where) =>
+      groupShareFacts({ sightings: [{ type: 'open', ...(where ? { where } : {}) }] });
+    expect(saw({ extent: 'whole' })).toEqual([
+      { label: 'Saw', value: 'Open water, the whole lake' },
+    ]);
+    expect(saw()).toEqual([{ label: 'Saw', value: 'Open water' }]);
   });
 
   test('a poke reading keeps its count, and leaves the approach out when nothing was said', () => {
