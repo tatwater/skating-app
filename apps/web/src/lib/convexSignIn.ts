@@ -7,7 +7,7 @@ import {
   socketDropsSince,
 } from '@skating/core';
 import { useConvex, useConvexAuth } from 'convex/react';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isConfigured } from './env';
 
 /**
@@ -91,6 +91,16 @@ function nextChance(): Promise<void> {
   });
 }
 
+/** Whose token it is. Clerk hands out the current person's, even to an ask the last one left behind. */
+function isFor(token: string, userId: string | null | undefined): boolean {
+  try {
+    const claims = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(claims)).sub === userId;
+  } catch {
+    return true; // Not one we can read: the server's to judge.
+  }
+}
+
 /**
  * A token for Convex, however long the network is gone. Convex asks for a new one every minute, and takes
  * "none" for a sign-out: when the signal came back it sent everything that was waiting as nobody, and the
@@ -111,8 +121,9 @@ async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string
 }
 
 /**
- * Clerk's `useAuth`, made to start Convex afresh for every session and every retry, and never to answer
- * for want of a network (`tokenOnceHeard`).
+ * Clerk's `useAuth`, made to start Convex afresh for every session and every retry, and, once it has had
+ * a token, never to answer "none" for want of a network (`tokenOnceHeard`). Before that it answers what
+ * Clerk does: there's nothing waiting, and the gate's own screens say that the sign-in didn't work.
  */
 export function useAuthForConvex(): ClerkAuth {
   const auth = useAuth();
@@ -125,9 +136,17 @@ export function useAuthForConvex(): ClerkAuth {
   // Loading and signed out together: the provider resets to "loading" and asks for no token yet,
   // so the next render — Clerk's real answer — asks for exactly one.
   // On the fresh render too: Convex's provider keeps the first `getToken` it sees of a session.
+  const heard = useRef<string | null>(null);
   const answer: ClerkAuth = {
     ...auth,
-    getToken: (options) => tokenOnceHeard(() => auth.getToken(options)),
+    getToken: async (options) => {
+      const ask = () => auth.getToken(options);
+      const asked = `${auth.sessionId}#${attempt}`;
+      const token = await (heard.current === asked ? tokenOnceHeard(ask) : ask());
+      if (token === null || !isFor(token, auth.userId)) return null;
+      heard.current = asked;
+      return token;
+    },
   };
   return fresh ? ({ ...answer, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : answer;
 }
