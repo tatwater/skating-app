@@ -26,6 +26,7 @@ import {
   ONLY_OLDER_MARKERS,
   tellRowsApart,
 } from './lakeModel';
+import { useLakeSides } from './useLakeSides';
 
 export interface KnownFeature {
   _id: string;
@@ -46,7 +47,7 @@ export interface KnownFeature {
 export function HazardListView({
   hazards,
   features,
-  landmarks,
+  place,
   now,
   hrefFor,
   onOpen,
@@ -54,8 +55,8 @@ export function HazardListView({
 }: {
   hazards: readonly HazardRowInput[];
   features: readonly KnownFeature[];
-  /** The lake's named places, to say where each hazard is by. */
-  landmarks?: PlaceNamesNear['landmarks'];
+  /** The lake's named places and its sides, to say where each hazard is. */
+  place?: PlaceNamesNear;
   now: number;
   hrefFor: (id: string) => string;
   onOpen: (id: string, event: ReactMouseEvent<HTMLAnchorElement>) => void;
@@ -65,10 +66,7 @@ export function HazardListView({
   const [showOlder, setShowOlder] = useState(false);
   const units = useUnits();
   // Every one of them, the older too: "the north one" is the same one with those showing or not.
-  const told = useMemo(
-    () => tellRowsApart(hazards, { landmarks }, units),
-    [hazards, landmarks, units],
-  );
+  const told = useMemo(() => tellRowsApart(hazards, place, units), [hazards, place, units]);
   // A crossing in plain sight and its ridge behind a button would read as a way across nothing (D3).
   const crossed = new Set(
     hazards.filter((h) => isHazardVisibleByDefault(h.freshness)).map((h) => h.crossesHazardId),
@@ -199,12 +197,19 @@ export function HazardList({
   const hazards = useQuery(api.hazards.listForBody, scope);
   const features = useQuery(api.bodyFeatures.listForBody, scope);
   const landmarks = useQuery(api.landmarks.listForBody, { waterBodyId: scope.waterBodyId });
+  const body = useQuery(api.waterBodies.get, { waterBodyId: scope.waterBodyId });
+  // Not before its names are in: one by a bridge would say a side of the lake, and then change.
+  const frame = useLakeSides(body?.available ? body.body : null);
+  const place = useMemo(
+    () => (landmarks === undefined ? {} : { landmarks, frame }),
+    [landmarks, frame],
+  );
   if (hazards === undefined) return <HazardListSkeleton />;
   return (
     <HazardListView
       hazards={hazards as unknown as HazardRowInput[]}
       features={features ?? []}
-      landmarks={landmarks}
+      place={place}
       now={Date.now()}
       hrefFor={hrefFor}
       onOpen={onOpen}
