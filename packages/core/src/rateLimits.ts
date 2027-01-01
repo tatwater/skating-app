@@ -86,7 +86,8 @@ export const LIMITS = {
   hazardReshape: { max: 60, windowMs: DAY_MS },
   /**
    * Opens of lake cams, **all of them together**: a limit for each camera would be a record of who
-   * opened which. Past it an open isn't counted, and the camera plays all the same.
+   * opened which. Past it an open isn't counted, and the camera plays all the same. `lakeCams.countOpen`
+   * counts it by the clock's ten minutes instead of rolling, to keep no moment of an open.
    */
   cameraOpen: { max: 60, windowMs: 10 * MINUTE_MS },
 } as const satisfies Record<string, LimitRule>;

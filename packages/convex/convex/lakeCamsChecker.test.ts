@@ -55,6 +55,9 @@ const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);
 type T = ReturnType<typeof harness>;
 const NOW = Date.UTC(2027, 0, 1, 17);
+/** Lets real work go on while the clock is a made-up one. */
+const realSetImmediate = setImmediate;
+const realMoment = () => new Promise<void>((done) => realSetImmediate(done));
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -236,6 +239,39 @@ async function showing(t: T, source = still('resort'), extra: Partial<Row> = {})
   expect(await shows(t, id)).toMatchObject({ as: 'picture' });
   return id;
 }
+
+/** Runs the made-up clock until this is done, whatever it waits for and however slow the machine is. */
+async function runOut<X>(going: Promise<X>): Promise<X> {
+  let over = false;
+  const end = () => {
+    over = true;
+  };
+  going.then(end, end);
+  while (!over) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    await realMoment();
+  }
+  return going;
+}
+/**
+ * One server's cameras got turns ten seconds apart, and none was asked before its own. Not the time
+ * between two requests: the clock here is made up, and runs on while a slow machine works.
+ */
+const inTurn = async (t: T, cameraIds: Id<'lakeCams'>[], asked: { url: string; at: number }[]) => {
+  expect(asked).toHaveLength(cameraIds.length);
+  const turns: number[] = [];
+  for (const id of cameraIds) {
+    const { camera, checks } = await rows(t, id);
+    const turn = checks?.visitedAt as number;
+    turns.push(turn);
+    const url = camera?.source.kind === 'still' && 'url' in camera.source && camera.source.url;
+    expect(asked.find((a) => a.url === url)?.at).toBeGreaterThanOrEqual(turn);
+  }
+  turns.sort((a, b) => a - b);
+  for (const [i, turn] of turns.slice(1).entries()) {
+    expect(turn - (turns[i] as number)).toBeGreaterThanOrEqual(10_000);
+  }
+};
 
 // ─── Pictures ───────────────────────────────────────────────────────────────────────────────────
 
@@ -624,8 +660,7 @@ describe('a camera we may not show or may not ask about', () => {
     const going = run(t);
     await vi.waitFor(() => expect(askFor).toHaveBeenCalledTimes(1));
     await takenDown(t, id);
-    await vi.advanceTimersByTimeAsync(11_000);
-    await going;
+    await runOut(going);
     expect(askFor).toHaveBeenCalledTimes(1);
   });
 
@@ -838,20 +873,18 @@ describe('a whole run', () => {
   test('two cameras on one server are asked ten seconds apart', async () => {
     const t = harness();
     const waterBodyId = await lake(t);
+    const cams: Id<'lakeCams'>[] = [];
     for (const n of [1, 2]) {
       const source = { ...still('marina'), url: `https://marina.example/${n}.jpg` };
-      await add(t, source as CameraSource, { waterBodyId });
+      cams.push(await add(t, source as CameraSource, { waterBodyId }));
     }
-    const at: number[] = [];
-    askFor.mockImplementation(async () => {
-      at.push(Date.now());
+    const asked: { url: string; at: number }[] = [];
+    askFor.mockImplementation(async (url: string) => {
+      asked.push({ url, at: Date.now() });
       return sends(png(1));
     });
-    const going = run(t);
-    await vi.waitFor(() => expect(at).toHaveLength(1));
-    await vi.advanceTimersByTimeAsync(11_000);
-    await going;
-    expect((at[1] as number) - (at[0] as number)).toBeGreaterThanOrEqual(10_000);
+    await runOut(run(t));
+    await inTurn(t, cams, asked);
   });
 
   test('nothing runs on a deployment that isn’t production', async () => {
@@ -1406,13 +1439,12 @@ describe('check now', () => {
       await as.mutation(api.lakeCamsChecker.checkNow, { cameraId: marina[3] as Id<'lakeCams'> }),
     ).toMatchObject({ started: false, why: 'checking' });
 
-    for (let s = 0; s < 40; s++) await vi.advanceTimersByTimeAsync(1_000);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    const marinaAt = asked.filter((a) => a.url.includes('marina')).map((a) => a.at);
-    expect(marinaAt).toHaveLength(4);
-    for (const [i, at] of marinaAt.slice(1).entries()) {
-      expect(at - (marinaAt[i] as number)).toBeGreaterThanOrEqual(9_900);
-    }
+    await inTurn(
+      t,
+      marina,
+      asked.filter((a) => a.url.includes('marina')),
+    );
     expect(asked.filter((a) => a.url.includes('resort'))).toHaveLength(9);
     // Twenty-one streams on one channel: the first press's search finds them all.
     expect(calls('search')).toBe(1);
@@ -1429,22 +1461,19 @@ describe('check now', () => {
     await person(t, 'moderator');
     const source = (n: number) =>
       ({ ...still('marina'), url: `https://marina.example/${n}.jpg` }) as CameraSource;
-    const first = await add(t, source(1));
-    await add(t, source(2));
-    const at: number[] = [];
-    askFor.mockImplementation(async () => {
-      at.push(Date.now());
+    const cams = [await add(t, source(1)), await add(t, source(2))];
+    const first = cams[0] as Id<'lakeCams'>;
+    const asked: { url: string; at: number }[] = [];
+    askFor.mockImplementation(async (url: string) => {
+      asked.push({ url, at: Date.now() });
       return sends(png(1));
     });
     await t
       .withIdentity({ subject: 'moderator' })
       .mutation(api.lakeCamsChecker.checkNow, { cameraId: first });
-    const going = run(t);
-    await vi.advanceTimersByTimeAsync(11_000);
-    await going;
+    await runOut(run(t));
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(at).toHaveLength(2);
-    expect((at[1] as number) - (at[0] as number)).toBeGreaterThanOrEqual(9_900);
+    await inTurn(t, cams, asked);
   });
 
   test('a press that found nothing doesn’t undo what another found meanwhile', async () => {
