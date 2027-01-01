@@ -17,6 +17,7 @@ import {
   THICKNESS_METHOD_LABELS,
   type ThicknessReading,
 } from './reportView';
+import { onlyHeld } from './thicknessOffIce';
 import { asTypedOf, formatThickness, type ThicknessFigure } from './thicknessShown';
 import { warnedReading } from './thinIce';
 import { THICKNESS_METHODS, type ThicknessMethod } from './types';
@@ -212,4 +213,25 @@ export function thicknessCountLine(
   if (only === undefined && placed && unnamedSpot(readings[0]?.where) !== undefined) return null;
   const once = only === undefined ? 'one spot' : ONCE[only.method];
   return `${once.charAt(0).toUpperCase()}${once.slice(1)}`;
+}
+
+/**
+ * A reading named by its figure, for its *where* to be told from another's: "Same place as the 4.5″
+ * measurement". The method and the skater's word stay off it, unless the word is all there is.
+ */
+export function readingLabel(reading: ThicknessReading, units: Units = 'us'): string {
+  if (onlyHeld(reading)) return reading.supportable ? 'Spot that held' : 'Spot that didn’t hold';
+  const figure = readingFigure(reading, units);
+  return figure === null ? 'New measurement' : `${figure} measurement`;
+}
+
+/** What a reading came to and nothing else (*4.5″*, *3 pokes*, *Held*); `null` with nothing in it yet. */
+export function readingFigure(reading: ThicknessReading, units: Units = 'us'): string | null {
+  if (onlyHeld(reading)) return reading.supportable ? 'Held' : 'Didn’t hold';
+  const { supportable: _word, ...figure } = reading;
+  const text = formatThicknessReading(figure, units);
+  const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
+  return text?.endsWith(method)
+    ? text.slice(0, -method.length).replace(/(^|, )about /, '$1')
+    : text;
 }

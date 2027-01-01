@@ -983,6 +983,7 @@ export const TheFrameStaysPut: Story = {
             cards={['Black ice', 'Snow'].map((label) => ({
               id: label,
               label,
+              question: `Where was the ${label.toLowerCase()}?`,
               where: undefined,
               onChange: fn(),
             }))}

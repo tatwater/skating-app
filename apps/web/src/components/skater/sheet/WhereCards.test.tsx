@@ -35,12 +35,14 @@ function Harness({
     {
       id: 'iceTypes:black_ice',
       label: 'Black ice',
+      question: 'Where was the black ice?',
       where: wheres['iceTypes:black_ice'],
       onChange: (w) => setWheres((s) => ({ ...s, 'iceTypes:black_ice': w })),
     },
     {
       id: 'surfaceTags:glass',
       label: 'Glass',
+      question: 'Where was it like glass?',
       where: wheres['surfaceTags:glass'],
       onChange: (w) => setWheres((s) => ({ ...s, 'surfaceTags:glass': w })),
     },
@@ -63,7 +65,7 @@ function Harness({
 describe('WhereCards', () => {
   it('opens on the first card, puts the console in where-mode for it, and marks the unanswered peer', () => {
     render(<Harness />);
-    expect(screen.getByText('Where is the black ice?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the black ice?')).toBeInTheDocument();
     expect(screen.getByTestId('mode')).toHaveTextContent('Black ice');
     expect(screen.getByRole('tab', { name: /Glass/ })).toHaveTextContent('no answer yet');
     expect(screen.getByRole('tab', { name: /Black ice/ })).not.toHaveTextContent('no answer yet');
@@ -72,7 +74,7 @@ describe('WhereCards', () => {
   it('Skip moves to the next card, in any order; the mode follows', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    expect(screen.getByText('Where is the glass?')).toBeInTheDocument();
+    expect(screen.getByText('Where was it like glass?')).toBeInTheDocument();
     expect(screen.getByTestId('mode')).toHaveTextContent('Glass');
     fireEvent.click(screen.getByRole('tab', { name: /Black ice/ }));
     expect(screen.getByTestId('mode')).toHaveTextContent('Black ice');
@@ -88,7 +90,7 @@ describe('WhereCards', () => {
     );
     expect(screen.getByRole('tab', { name: /Glass/ })).not.toHaveTextContent('no answer yet');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByText(/Where is the/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Where was/)).not.toBeInTheDocument();
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
   });
 
@@ -99,7 +101,7 @@ describe('WhereCards', () => {
     expect(screen.getByTestId('mode')).toHaveTextContent('Black ice');
     fireEvent.click(screen.getByRole('button', { name: 'Instrument done' }));
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
-    expect(screen.queryByText(/Where is the/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Where was/)).not.toBeInTheDocument();
   });
 });
 
@@ -116,6 +118,7 @@ function ConsoleShapedHarness() {
     {
       id: 'iceTypes:black_ice',
       label: 'Black ice',
+      question: 'Where was the black ice?',
       where: wheres['iceTypes:black_ice'],
       onChange: (w) => setWheres((s) => ({ ...s, 'iceTypes:black_ice': w })),
     },
@@ -138,14 +141,14 @@ function ConsoleShapedHarness() {
 describe('WhereCards on a phone, with no map beside the sheet (row 9)', () => {
   it('opens no map by itself; the point chip opens it on the card’s own question', () => {
     render(<Harness instrument={false} />);
-    expect(screen.getByText('Where is the black ice?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the black ice?')).toBeInTheDocument();
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
     fireEvent.click(screen.getByRole('button', { name: 'A point on the lake' }));
     expect(screen.getByTestId('mode')).toHaveTextContent('Black ice');
     // Leaving the map leaves the question where it was, for the chips.
     fireEvent.click(screen.getByRole('button', { name: 'Instrument done' }));
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
-    expect(screen.getByText('Where is the black ice?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the black ice?')).toBeInTheDocument();
   });
 });
 

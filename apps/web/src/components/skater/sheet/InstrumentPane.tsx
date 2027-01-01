@@ -36,7 +36,7 @@ import { InstrumentMap } from './InstrumentMap';
 import { frameRing, InstrumentOverlay } from './InstrumentOverlay';
 import { type InstrumentInput, instrumentHazards, middleOf } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
-import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
+import { atKnownBay, PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
 import { placedSpots, spotsBeside } from './placedSpots';
@@ -55,8 +55,10 @@ import { withoutMapWords } from './withoutMap';
 function whereHint(mode: Extract<ConsoleMode, { kind: 'where' }>, body: SheetBody | null): string {
   const meant = mode.marksWater ? waterMeant(mode.where, body) : null;
   if (meant !== null) return `Click ${meant}`;
-  return asksForPlace(body)
-    ? 'Find the place beside the map, or click the spot on the lake'
+  if (asksForPlace(body)) return 'Find the place beside the map, or click the spot on the lake';
+  // The map has gone to the bay, and there's no ring round that.
+  return atKnownBay(body?.bays, mode.where)
+    ? 'Click the spot on the lake, or pick a part of the bay beside the map'
     : 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map';
 }
 
@@ -235,7 +237,7 @@ export function InstrumentPane({
   const question =
     mode?.kind === 'where'
       ? {
-          t: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
+          t: mode.question,
           s: whereHint(mode, body),
         }
       : mode?.kind === 'place'

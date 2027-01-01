@@ -1,21 +1,28 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { landmarkPoint, type SheetLandmark } from './landmarkWhere';
+import { validateReportInput } from './report';
 import {
   emptySheet,
+  type LocatedFieldKey,
   type ReportSheetState,
+  reviveSheetState,
   type SheetAction,
+  selectedChips,
   selectedValues,
   setAsideWords,
+  sheetFromReport,
   sheetReducer,
   sheetTakenOffByVantage,
   toReportInput,
 } from './reportSheet';
 import { pinGroundOf, sightingPinHints, WHOLE_LAKE_PIN_HINT } from './sightingHazards';
-import { SECTORS } from './types';
-import { isWholeLakeOpen, type Where } from './where';
+import { ICE_TYPES, OBSERVED_FROM, SECTORS, SIGHTINGS, SURFACE_TAGS } from './types';
+import { isWholeLakeOpen, type Where, whereCoversBody } from './where';
 import {
+  answersElsewhere,
   deselectEveryPlace,
+  nextToAnswer,
   samePlaceAs,
   whereCardsFor,
   whereLineWords,
@@ -59,7 +66,6 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
     };
     const words = {
       label: (t: string) => (t === 'open' ? 'Open water' : t),
-      question: () => 'Where?',
     };
     let cards = whereCardsFor(state, 'sightings', dispatch, words);
     cards[0]?.onChange({ sector: 'S' });
@@ -67,8 +73,8 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
     expect(added).toBe('sightings:open#2');
     cards = whereCardsFor(state, 'sightings', dispatch, words);
     expect(cards.map((c) => [c.id, c.label, c.question])).toEqual([
-      ['sightings:open', 'Open water', 'Where?'],
-      ['sightings:open#2', 'Open water (2)', 'Where?'],
+      ['sightings:open', 'Open water', 'Where was the open water?'],
+      ['sightings:open#2', 'Open water (2)', 'Where else was the open water?'],
     ]);
     cards[1]?.onChange({ sector: 'N' });
     expect(whereMarkText(state, 'sightings', 'open')).toBe('◆ S +1');
@@ -77,7 +83,8 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
       { type: 'open', where: { sector: 'N' } },
     ]);
     cards[0]?.onChange(undefined);
-    expect(whereMarkText(state, 'sightings', 'open')).toBe('◇ +1');
+    // Its place taken off again, it says nothing beside the other.
+    expect(whereMarkText(state, 'sightings', 'open')).toBe('◆ N');
     deselectEveryPlace(state, 'sightings', 'open', dispatch);
     expect(whereCardsFor(state, 'sightings', dispatch, words)).toEqual([]);
   });
@@ -249,7 +256,11 @@ describe('the whole lake (D695)', () => {
 
   it('puts aside whatever else can’t be so, and has it back when it’s pressed again', () => {
     for (const type of ['skim', 'frozen', 'snow_covered']) {
-      const was = [{ type: 'open' }, { type, where: { sector: 'N' as const } }, { type }];
+      const was = [
+        { type: 'open' },
+        { type, where: { sector: 'N' as const } },
+        { type, where: { sector: 'E' as const } },
+      ];
       const s = seen('shore', was);
       s.cards()[0]?.onChange(WHOLE);
       expect(s.said()).toEqual([{ type: 'open', where: WHOLE }]);
@@ -779,5 +790,278 @@ describe('a card answered, skipped and answered again', () => {
         }),
       );
     });
+  });
+});
+
+describe('one more place, left empty (D724)', () => {
+  const WORDS: Record<LocatedFieldKey, readonly string[]> = {
+    sightings: SIGHTINGS,
+    iceTypes: ICE_TYPES,
+    surfaceTags: SURFACE_TAGS,
+  };
+
+  /** A sheet somebody presses their way down, as either app's cards have it. */
+  function pressing(from: string | undefined, field: LocatedFieldKey, types: readonly string[]) {
+    let state = emptySheet(0, 'wb1');
+    const dispatch = (a: SheetAction) => {
+      state = sheetReducer(state, a);
+    };
+    if (from !== undefined)
+      dispatch({ type: 'select', field: 'observedFrom', key: from, value: from });
+    for (const type of types) dispatch({ type: 'select', field, key: type, value: { type } });
+    const cards = () => whereCardsFor(state, field, dispatch, { label: (t) => t });
+    return { dispatch, cards, state: () => state };
+  }
+
+  it.each([
+    ['surfaceTags', 'smooth', undefined],
+    ['iceTypes', 'black_ice', 'on_ice'],
+    ['sightings', 'open', 'shore'],
+    ['sightings', 'frozen', 'secondhand'],
+    ['sightings', 'skim', 'on_ice'],
+  ] as const)(
+    'of %s: %s is posted once, where it was, and the count is of one',
+    (field, type, from) => {
+      const s = pressing(from, field, [type]);
+      s.cards()[0]?.onChange({ sector: 'N' });
+      s.cards()[0]?.onAnotherPlace?.();
+      expect(s.cards().map((c) => [c.unanswered, c.spare])).toEqual([
+        [false, false],
+        [false, true],
+      ]);
+      expect(whereLineWords(s.cards())).toBe('All placed. Change one');
+      expect(whereMarkText(s.state(), field, type)).toBe('◆ N');
+      expect(toReportInput(s.state())[field]).toEqual([{ type, where: { sector: 'N' } }]);
+      // *Done* takes it off, as *Skip* does.
+      s.cards()[1]?.putBack();
+      expect(s.cards()).toHaveLength(1);
+    },
+  );
+
+  it('with no place on either it’s still the one answer, and still to say', () => {
+    const s = pressing('shore', 'iceTypes', ['black_ice']);
+    s.cards()[0]?.onChange({ sector: 'N' });
+    s.cards()[0]?.onAnotherPlace?.();
+    s.cards()[0]?.onChange(undefined);
+    expect(s.cards().map((c) => c.spare)).toEqual([false, true]);
+    expect(whereLineWords(s.cards())).toBe('1 of 1 to answer');
+    expect(toReportInput(s.state()).iceTypes).toEqual([{ type: 'black_ice' }]);
+  });
+
+  it('a draft or a report kept with one opens and posts without it', () => {
+    const s = pressing('secondhand', 'sightings', ['frozen']);
+    s.cards()[0]?.onChange({ sector: 'N' });
+    s.cards()[0]?.onAnotherPlace?.();
+    const kept = reviveSheetState(JSON.parse(JSON.stringify(s.state())) as ReportSheetState);
+    expect(selectedChips(kept, 'sightings').map((c) => c.key)).toEqual(['frozen']);
+    const only = [{ type: 'frozen', where: { sector: 'N' } }];
+    expect(toReportInput(kept).sightings).toEqual(only);
+    expect(reviveSheetState(kept)).toBe(kept);
+
+    const stored = sheetFromReport(
+      {
+        waterBodyId: 'wb1',
+        skateEndTime: 1_000,
+        sightings: [{ type: 'frozen' }, { type: 'frozen', where: { sector: 'N' } }],
+        surfaceTags: ['smooth', { type: 'smooth', where: { sector: 'S' } }, 'rough'],
+      },
+      2_000,
+    );
+    expect(toReportInput(stored).sightings).toEqual(only);
+    expect(toReportInput(stored).surfaceTags).toEqual([
+      { type: 'smooth', where: { sector: 'S' } },
+      { type: 'rough' },
+    ]);
+  });
+
+  const SPOT = { point: { coord: { lat: 44.5, lng: -73.3 }, radiusMeters: 75 } };
+  const answer = fc.constantFrom<Where>(
+    { sector: 'N' },
+    { sector: 'S', extent: 'patches' },
+    { subAreaId: 'b1' },
+    SPOT,
+    { words: 'by the barn' },
+    { extent: 'mostly' },
+  );
+  const press = fc.oneof(
+    fc.record({ do: fc.constant('place' as const), at: fc.nat(4), where: answer }),
+    fc.record({
+      do: fc.constantFrom(
+        'open' as const,
+        'clear' as const,
+        'another' as const,
+        'skip' as const,
+        'done' as const,
+        'both' as const,
+        'same' as const,
+      ),
+      at: fc.nat(4),
+    }),
+  );
+  const field = fc.constantFrom('sightings' as const, 'iceTypes' as const, 'surfaceTags' as const);
+
+  it('no presses end with a report that claims more of the lake than was picked', () => {
+    fc.assert(
+      fc.property(
+        field.chain((f) =>
+          fc.record({
+            f: fc.constant(f),
+            types: fc.uniqueArray(fc.constantFrom(...WORDS[f]), { minLength: 1, maxLength: 3 }),
+          }),
+        ),
+        fc.constantFrom(undefined, ...OBSERVED_FROM),
+        fc.array(press, { maxLength: 14 }),
+        ({ f, types }, from, presses) => {
+          const s = pressing(from, f, types);
+          // Every place they picked, of each word: "Keep both" may leave off words that were the other's.
+          const picked = new Map(types.map((t) => [t, new Set<string>()]));
+          const key = ({ words: _theirs, ...where }: Where) =>
+            JSON.stringify(Object.entries(where).sort(([a], [b]) => (a < b ? -1 : 1)));
+          let opened = s.cards()[0];
+          let took: Where | undefined;
+          for (const p of presses) {
+            const all = s.cards();
+            const card = all[p.at % all.length];
+            if (card === undefined) break;
+            const give = (where: Where) => {
+              took = card.where;
+              picked.get(card.type)?.add(key(where));
+              card.onChange(where);
+            };
+            if (p.do === 'place') give(p.where);
+            else if (p.do === 'open') opened = card;
+            else if (p.do === 'clear') card.onChange(undefined);
+            else if (p.do === 'another') card.onAnotherPlace?.();
+            else if (p.do === 'skip') opened?.putBack();
+            else if (p.do === 'done') {
+              if (card.spare) card.putBack();
+            } else if (p.do === 'both') {
+              if (took !== undefined && picked.get(card.type)?.has(key(took)))
+                card.onAnotherPlace?.(took);
+            } else {
+              const same = samePlaceAs(all, card.id, null);
+              if (same !== null) give(same.where);
+            }
+
+            const posted = (toReportInput(s.state())[f] ?? []) as { type: string; where?: Where }[];
+            expect(new Set(posted.map((c) => c.type))).toEqual(new Set(types));
+            for (const type of types) {
+              const its = posted.filter((c) => c.type === type);
+              // All of the lake is said only where nothing less was, and once.
+              if (its.some((c) => c.where === undefined)) expect(its).toHaveLength(1);
+              const given = selectedChips(s.state(), f).filter(
+                (c) => c.value.type === type && c.value.where !== undefined,
+              );
+              expect(its.filter((c) => c.where !== undefined)).toHaveLength(given.length);
+              for (const { where } of its)
+                if (where !== undefined) expect(picked.get(type)).toContain(key(where));
+            }
+
+            // What an app from before this sends comes out of the server's check the same, made or changed.
+            const old = {
+              ...toReportInput({ ...s.state(), waterBodyId: 'wb1' }),
+              skateEndTime: 1_000,
+              [f]: selectedChips(s.state(), f).map((c) => c.value),
+            };
+            const taken = validateReportInput(old, { now: 2_000 });
+            if (taken.ok) expect(taken.normalized[f] ?? []).toEqual(posted);
+            else
+              expect(from === undefined || posted.some((c) => whereCoversBody(c.where))).toBe(true);
+          }
+        },
+      ),
+    );
+  });
+});
+
+describe('the card Done goes on to', () => {
+  const card = (id: string, unanswered: boolean) => ({ id, where: undefined, unanswered });
+  const on = (ids: string, id: string) =>
+    // A capital is one with its place.
+    nextToAnswer(
+      [...ids].map((c) => card(c.toLowerCase(), c === c.toLowerCase())),
+      id,
+    )?.id ?? null;
+
+  it('the next one still to answer, round to one before it, and none to close', () => {
+    expect(on('Abc', 'a')).toBe('b');
+    expect(on('ABc', 'a')).toBe('c');
+    expect(on('aBC', 'b')).toBe('a');
+    expect(on('ABC', 'a')).toBeNull();
+    expect(on('A', 'a')).toBeNull();
+  });
+
+  it('left unanswered it only goes on, so pressing Done over and over always ends', () => {
+    expect(on('ab', 'a')).toBe('b');
+    expect(on('ab', 'b')).toBeNull();
+    fc.assert(
+      fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }), fc.nat(), (left, n) => {
+        const cards = left.map((unanswered, i) => card(String(i), unanswered));
+        let at: string | undefined = String(n % cards.length);
+        for (let pressed = 0; at !== undefined; pressed++) {
+          expect(pressed).toBeLessThanOrEqual(cards.length + 1);
+          at = nextToAnswer(cards, at)?.id;
+        }
+      }),
+    );
+  });
+
+  it('a card with no word on it goes by whether it has a place', () => {
+    const plain = [
+      { id: 'a', where: { sector: 'N' as const } },
+      { id: 'b', where: undefined },
+    ];
+    expect(nextToAnswer(plain, 'a')?.id).toBe('b');
+  });
+});
+
+describe('the same place as an answer further up or down the sheet', () => {
+  const sheetWith = (...actions: SheetAction[]) =>
+    actions.reduce(sheetReducer, emptySheet(0, 'wb1'));
+  const said = (field: LocatedFieldKey | 'thickness', key: string, value: object): SheetAction =>
+    ({ type: 'select', field, key, value }) as SheetAction;
+  const offered = (
+    state: ReportSheetState,
+    here: Parameters<typeof answersElsewhere>[1],
+    card: { id: string; marksWater?: boolean },
+  ) =>
+    samePlaceAs(
+      [{ label: 'This', where: undefined, ...card }],
+      card.id,
+      null,
+      answersElsewhere(state, here, null),
+    );
+  const all = sheetWith(
+    said('sightings', 'open', { type: 'open', where: { sector: 'E' } }),
+    said('iceTypes', 'black_ice', { type: 'black_ice', where: { sector: 'N' } }),
+    said('surfaceTags', 'smooth', { type: 'smooth', where: { sector: 'S', extent: 'mostly' } }),
+    said('thickness', 'reading:1', { method: 'measured', valueCm: 10.16, where: { sector: 'W' } }),
+  );
+
+  it('the nearest one before it, then the last of those after it, and only its place', () => {
+    expect(offered(all, ['thickness'], { id: 't' })).toEqual({
+      label: 'Same place as “Smooth”',
+      where: { sector: 'S' },
+    });
+    expect(offered(all, ['iceTypes', 'surfaceTags'], { id: 'i' })?.label).toBe(
+      'Same place as the open water',
+    );
+    expect(offered(all, ['sightings'], { id: 's' })).toEqual({
+      label: 'Same place as the 4″ measurement',
+      where: { sector: 'W' },
+    });
+  });
+
+  it('a card of its own before it comes first, and one with no place is passed over', () => {
+    const own = [
+      { id: 'a', label: 'Black ice', where: { sector: 'N' as const } },
+      { id: 'b', label: 'Snow ice', where: undefined },
+    ];
+    expect(samePlaceAs(own, 'b', null, answersElsewhere(all, ['iceTypes'], null))?.where).toEqual({
+      sector: 'N',
+    });
+    const bare = sheetWith(said('iceTypes', 'black_ice', { type: 'black_ice' }));
+    expect(offered(bare, ['thickness'], { id: 't' })).toBeNull();
+    expect(answersElsewhere(emptySheet(0, 'wb1'), ['sightings'], null)).toEqual([]);
   });
 });

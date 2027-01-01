@@ -28,8 +28,14 @@ import { useQuery } from 'convex/react';
 import { randomUUID } from 'expo-crypto';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Dimensions, ScrollView, type ScrollViewInstance } from 'react-native';
-import { Text, XStack, YStack } from 'tamagui';
+import {
+  Alert,
+  Dimensions,
+  type HostInstance,
+  ScrollView,
+  type ScrollViewInstance,
+} from 'react-native';
+import { type TamaguiElement, Text, XStack, YStack } from 'tamagui';
 import { spotLeftOff } from '../../lib/accidentPinActions';
 import { reportToWaitOn } from '../../lib/accidentSheet';
 import {
@@ -50,6 +56,7 @@ import { LakeMap } from './LakeMap';
 import { NoteNudges } from './NoteNudges';
 import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
+import { SheetScroll } from './sheetScroll';
 import { useSheetBody } from './useSheetBody';
 
 /** The report went and the server refused its accident's spot (D503), so nobody thinks it's on the map (D3). */
@@ -91,6 +98,9 @@ export function ReportSheet({
   return <SheetBody post={post} onDone={onDone} notice={post.dirty ? notice : null} />;
 }
 
+/** What the report tabs take of the top of the column, which they stay up over. */
+const TABS_ROOM = 44;
+
 function SheetBody({
   post,
   onDone,
@@ -117,6 +127,16 @@ function SheetBody({
   >(null);
   const [activeId, setActiveId] = useState<string>(post.reports[0]?.id ?? '');
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrolledTo = useRef(0);
+  const showStart = useCallback((box: TamaguiElement | null) => {
+    const column = scrollRef.current?.getInnerViewRef();
+    if (box === null || column == null) return;
+    // On a phone it's always the native one.
+    (box as unknown as HostInstance).measureLayout(column, (_x, y) => {
+      const start = Math.max(0, y - TABS_ROOM);
+      if (start < scrolledTo.current) scrollRef.current?.scrollTo({ y: start, animated: true });
+    });
+  }, []);
   const [wordsEnd, setWordsEnd] = useState(0);
   const editing = post.mode.kind === 'edit';
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
@@ -362,6 +382,10 @@ function SheetBody({
     <YStack flex={1}>
       <ScrollView
         ref={scrollRef}
+        onScroll={({ nativeEvent }) => {
+          scrolledTo.current = nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
         // The first child is the header; the second — the report tabs — sticks under the top edge.
         stickyHeaderIndices={[1]}
         contentContainerStyle={{ paddingBottom: 24 }}
@@ -464,15 +488,17 @@ function SheetBody({
         {/* Keyed by the Report: the sections hold their own affordance state (which where card is
             up, which reading is being typed), and an unkeyed swap would carry the previous leg's
             state onto this one. */}
-        <ReportSections
-          key={active.id}
-          report={active}
-          gaps={gapsFor(active.id)}
-          accidentNeeded={refusals.some(
-            (r) => r.reportId === active.id && r.gaps.includes('accidentWho'),
-          )}
-          editing={editing}
-        />
+        <SheetScroll value={showStart}>
+          <ReportSections
+            key={active.id}
+            report={active}
+            gaps={gapsFor(active.id)}
+            accidentNeeded={refusals.some(
+              (r) => r.reportId === active.id && r.gaps.includes('accidentWho'),
+            )}
+            editing={editing}
+          />
+        </SheetScroll>
 
         {notice ? (
           <Text color="warning" fontSize={13} paddingHorizontal={14} paddingTop={12}>

@@ -309,7 +309,7 @@ export function InstrumentOverlay({
               }
             />
           ) : null}
-          {spotWords(projection, spots).map(({ spot, words, at }) => (
+          {spotWords(projection, spots, where?.where?.point).map(({ spot, words, at }) => (
             <PlacedPoint
               key={spot.id}
               projection={projection}
@@ -628,23 +628,30 @@ const beside = (r: number): WordsAt => ({ dx: r + 6, dy: 4, end: false });
 const WORDS_LINE_PX = 15;
 
 /**
- * Each spot's words where they cover no other's: right of it, else left, else a line further down each time.
+ * Each spot's words where they cover no other's, nor the name of the one being answered (`asked`), which keeps
+ * the right of its own: right of it, else left, else a line further down each time.
  * No layout to measure before it draws, so their width is judged from how many letters there are.
  */
-function spotWords(projection: Projection, spots: readonly InstrumentSpot[]) {
-  const taken: { left: number; right: number; y: number }[] = [];
+function spotWords(
+  projection: Projection,
+  spots: readonly InstrumentSpot[],
+  asked: WherePoint | undefined,
+) {
+  const boxOf = (point: WherePoint, words: string, { dx, dy, end }: WordsAt) => {
+    const [x, y] = projection.toXY([point.coord.lng, point.coord.lat]);
+    const from = x + dx;
+    const width = words.length * 6.8;
+    return { left: end ? from - width : from, right: end ? from : from + width, y: y + dy };
+  };
+  const taken = asked?.name
+    ? [boxOf(asked, asked.name, beside(pointRadius(asked, projection)))]
+    : [];
   return spots.map((spot) => {
     const { said, point } = spot;
     const words = point.name ? `${said}, ${point.name}` : said;
-    const [x, y] = projection.toXY([point.coord.lng, point.coord.lat]);
     const right = beside(pointRadius(point, projection));
-    const width = words.length * 6.8;
-    const boxAt = ({ dx, dy, end }: WordsAt) => {
-      const from = x + dx;
-      return { left: end ? from - width : from, right: end ? from : from + width, y: y + dy };
-    };
     const clear = (at: WordsAt) => {
-      const box = boxAt(at);
+      const box = boxOf(point, words, at);
       return !taken.some(
         (other) =>
           box.left < other.right &&
@@ -654,13 +661,13 @@ function spotWords(projection: Projection, spots: readonly InstrumentSpot[]) {
     };
     // Each one already here is in the way of two of these at most, so there's always one that's clear.
     const ways = [right, { ...right, dx: -right.dx, end: true }].concat(
-      Array.from({ length: 2 * spots.length }, (_, i) => ({
+      Array.from({ length: 2 * (spots.length + 1) }, (_, i) => ({
         ...right,
         dy: right.dy + (i + 1) * WORDS_LINE_PX,
       })),
     );
     const at = ways.find(clear) ?? right;
-    taken.push(boxAt(at));
+    taken.push(boxOf(point, words, at));
     return { spot, words, at };
   });
 }

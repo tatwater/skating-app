@@ -363,7 +363,7 @@ describe('open water on the whole lake (D695)', () => {
     const get = renderPanel([ashore, open('open', { sector: 'N' }), open('open#2')], {
       body: POND,
     });
-    press('1 of 2 to answer');
+    press('All placed. Change one');
     press('The whole lake');
     expect(whole()).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('tab')).toBeNull();
