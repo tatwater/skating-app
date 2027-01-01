@@ -447,6 +447,21 @@ describe('open water on a lake too long for its parts', () => {
     });
   });
 
+  it('in a bay or not, the landmark isn’t the water; a part of the lake beside it is an answer', () => {
+    const { onChange } = ask({ ...named, subAreaId: 'malletts' });
+    expect(screen.getByText('Tap the water you mean by Burlington.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+    press('A part of the lake');
+    press('North end');
+    press('Done');
+    expect(onChange).toHaveBeenCalledWith({ ...named, subAreaId: 'malletts', sector: 'N' });
+  });
+
+  it('asks for the water in a bay too long to mean all of', () => {
+    ask({ subAreaId: 'inland' });
+    expect(screen.getByText('Tap the water you mean in Inland Sea.')).toBeInTheDocument();
+  });
+
   it('backed out of without marking, the landmark is as it was', () => {
     const { onChange, onClose } = ask(named);
     tap(WATER);

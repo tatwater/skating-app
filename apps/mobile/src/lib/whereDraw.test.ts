@@ -80,6 +80,14 @@ describe('what the map opens with', () => {
     );
   });
 
+  it('in a bay too long to mean all of, the water in it', () => {
+    const sea = { id: 'sea', name: 'Inland Sea', polygon: outline };
+    const ask = askOf({ where: { subAreaId: 'sea' }, lake: { ...lake, bays: [sea] } });
+    expect(whereAskWords(ask, draftForWhere(ask))).toBe('Tap the water you mean in Inland Sea.');
+    const { type: _, ...anywhere } = ask;
+    expect(whereAskWords(anywhere, draftForWhere(ask))).toBe('Tap the spot on the lake.');
+  });
+
   it('the spot already marked, at its size', () => {
     const where: Where = { point: { coord: { lat: 44.3, lng: -72.9 }, radiusMeters: 400 } };
     expect(draftForWhere(askOf({ where }))).toEqual(spot(44.3, -72.9, 400));

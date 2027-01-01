@@ -2640,6 +2640,11 @@ marked is one of them.
   the spot back.
 - **The server takes what it always took**, a whole side of Champlain among it, and files it where it fits.
 
+**A landmark inside a bay** (added the same day) put all of the bay on the map, unasked: Inland Sea, then Savage Island. So
+did a landmark beside a part of a smaller lake, and the Inland Sea by itself. `meansLess` is all three. The sheet asks for
+the water, and says "All of Inland Sea goes on the map for now" until it's marked. Marked, the spot is the hazard, and the
+bay and the landmark stay in the words. A part doesn't: a spot takes its place, as it always has.
+
 **The words** (`where.words`, up to 120 characters) are a skater's writing. A search of Latest finds them, a purge clears
 them, and the hazard a place makes never repeats them. A purge leaves `''` where they were all that said it was only part
 of the lake. A phone app from before this shows the answer without them: "Still open", with nothing about where.

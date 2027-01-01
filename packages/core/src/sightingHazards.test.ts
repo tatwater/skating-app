@@ -696,4 +696,52 @@ describe('what the sheet says will be on the map', () => {
     // What nobody could go into is no hazard, wherever it is, and nothing is said of it.
     expect(sightingPinHints([{ type: 'frozen', where: { sector: 'N' } }], ground)).toEqual([]);
   });
+
+  it('a bay or a part with a landmark in it goes up whole for now, and says so', () => {
+    const named = pinGroundOf({
+      ...lake,
+      bays: [
+        { ...lake.bays[0], id: 'bay', name: 'Mill Bay' },
+        { id: 'dry', polygon: box(-71, 44, -70.98, 44.02) },
+      ],
+    });
+    const hints = (where: Where, on = named) => sightingPinHints([{ type: 'open', where }], on);
+    const all = (part: string) => [
+      SIGHTING_PIN_HINT,
+      `All of ${part} goes on the map for now. Mark the water to show just the part you mean.`,
+    ];
+    const inBay: Where = { ...byName, subAreaId: 'bay' };
+    expect(hints(inBay)).toEqual(all('Mill Bay'));
+    expect(hints({ ...inBay, sector: 'head' })).toEqual(all('Mill Bay'));
+    expect(hints({ ...inBay, sector: 'middle' })).toEqual(all('the middle of Mill Bay'));
+    expect(hints({ ...byName, sector: 'N' })).toEqual(all('the north end'));
+    expect(hints(inBay, ground)).toEqual(all('that bay'));
+    // Said of both, it's one thing to do about one place.
+    const both = (['open', 'skim'] as const).map((type) => ({ type, where: inBay }));
+    expect(sightingPinHints(both, named)).toEqual(all('Mill Bay'));
+    // The circle is the hazard once it's marked; until then, all of the bay.
+    const shapeOf = (where: Where) =>
+      sightingPin({ type: 'open', where }, { ...named, outline: lake.polygon })?.shape.geometryKind;
+    expect(shapeOf(inBay)).toBe('polygon');
+    expect(shapeOf({ ...spot(44.01, -72.99), subAreaId: 'bay' })).toBe('point_radius');
+    // Marked, or never narrowed: what goes up is what they meant.
+    expect(hints({ ...spot(44.01, -72.99), subAreaId: 'bay' })).toEqual([SIGHTING_PIN_HINT]);
+    expect(hints({ subAreaId: 'bay' })).toEqual([SIGHTING_PIN_HINT]);
+    expect(hints({ sector: 'N' })).toEqual([SIGHTING_PIN_HINT]);
+    // One that can't go up whole is off the map, as it was.
+    expect(hints({ ...byName, subAreaId: 'dry' })).toEqual([
+      '“Still open” won’t be on the map yet. Mark the water to put it there.',
+    ]);
+  });
+
+  it('nobody means all of a bay too long for its own parts', () => {
+    const long = pinGroundOf({
+      polygon: box(-73, 44, -72.8, 44.5),
+      bays: [{ id: 'sea', name: 'Inland Sea', polygon: box(-73, 44, -72.9, 44.4) }],
+      landmarks: [],
+    });
+    const hint = (where: Where) => sightingPinHints([{ type: 'open', where }], long)[1];
+    expect(hint({ subAreaId: 'sea' })).toMatch(/^All of Inland Sea goes on the map for now\./);
+    expect(hint({ subAreaId: 'sea', sector: 'N' })).toMatch(/^All of the north end of Inland Sea /);
+  });
 });

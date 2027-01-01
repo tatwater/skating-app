@@ -318,6 +318,46 @@ describe('will it be on the map?', () => {
     expect(screen.queryByText(/too far from Burlington/)).toBeNull();
   });
 
+  it('a landmark inside a bay: all of the bay is on the map, and the water by the landmark is asked for', () => {
+    const island = landmarkNamed('Savage Island');
+    const where: Where = {
+      subAreaId: 'inland',
+      point: {
+        coord: island.point,
+        radiusMeters: 75,
+        name: island.name,
+        landmarkId: island._id,
+        byName: true,
+      },
+    };
+    const get = renderPanel([onTheIce, open(where)], { body: LONG_LAKE });
+    const ALL =
+      'All of Inland Sea goes on the map for now. Mark the water to show just the part you mean.';
+    expect(screen.getByText(ALL)).toBeInTheDocument();
+    // It's answered: nobody has to narrow it.
+    expect(post(get()).ok).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'All placed. Change one' }));
+    expect(screen.getByText(/Now click the water you mean by Savage Island/)).toBeInTheDocument();
+    const near = { lat: island.point.lat - 0.008, lng: island.point.lng };
+    act(() => {
+      if (mode?.kind !== 'where') throw new Error('no question');
+      mode.onChange(markSpot(mode.where, near, LONG_LAKE, mode.letGo));
+    });
+    expect(screen.queryByText(ALL)).toBeNull();
+    expect(screen.queryByText(/Now click the water/)).toBeNull();
+    expect(screen.getByText('Inland Sea near Savage Island')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'How much water' })).toBeInTheDocument();
+  });
+
+  it('a bay too long to mean all of is asked for the water too, and only asked', () => {
+    renderPanel([onTheIce, open({ subAreaId: 'inland' })], { body: LONG_LAKE });
+    expect(screen.getByText(/^All of Inland Sea goes on the map for now/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All placed. Change one' }));
+    expect(screen.getByText('Now click the water you mean in Inland Sea.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Malletts Bay' }));
+    expect(screen.queryByText(/Now click the water/)).toBeNull();
+  });
+
   it('only in words is an answer, and one that isn’t on the map', () => {
     const get = renderPanel([onTheIce, open({ words: 'off the red barn' })], { body: LONG_LAKE });
     expect(screen.getByText(NOT_YET)).toBeInTheDocument();

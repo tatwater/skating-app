@@ -29,7 +29,10 @@ export interface WhereCardModel {
   /** The card's question when "Where is the {label}?" does not read (a sighting is a state). */
   question?: string;
   where: Where | undefined;
-  /** Is where it was still to say? Not once it's answered in words, which is as good as some places get. */
+  /**
+   * Is where it was still to say? Not once it's answered in words, which is as good as some places get, nor
+   * with a whole bay or part said, which is on the map though the water in it is asked for (`waterMeant`).
+   */
   unanswered: boolean;
   /** Open water or skim ice: what's marked is a hazard, so a landmark's name isn't the whole answer. */
   marksWater: boolean;

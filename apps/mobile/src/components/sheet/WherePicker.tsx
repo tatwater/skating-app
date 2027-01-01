@@ -25,7 +25,7 @@ import {
   type Where,
   type WhereBay,
   type WhereExtent,
-  waterUnmarked,
+  waterMeant,
 } from '@skating/core';
 import { type ReactNode, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
@@ -101,7 +101,7 @@ export function WherePicker({
   const words = where ? describeWhere(where, bayNames, axis) : '';
   const point = where?.point;
   const chosenLandmark = point?.landmarkId;
-  const unmarked = marksWater && waterUnmarked(where, body);
+  const meant = marksWater ? waterMeant(where, body) : null;
   const wording = inWords !== null || where?.words !== undefined;
 
   const extents = (
@@ -178,10 +178,10 @@ export function WherePicker({
   );
   const spot = (
     <>
-      {unmarked && point ? (
+      {meant !== null ? (
         <YStack gap="2" alignItems="flex-start">
           <Text color="foreground" fontSize={13} accessibilityLiveRegion="polite">
-            {`Mark the water you mean by ${point.name ?? 'that name'}. The name itself often stands on land.`}
+            {`Mark ${meant}.${point ? ' The name itself often stands on land.' : ''}`}
           </Text>
           <Button size="md" backgroundColor="primary" color="primaryForeground" onPress={onOpenMap}>
             Mark the water

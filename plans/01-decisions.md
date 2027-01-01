@@ -16711,6 +16711,10 @@ eastern border of that massive lake! I think a person would be more likely to na
 - **A bay keeps its own**, unless it's over the same line itself (the Inland Sea).
 - **For open water and skim ice, on a lake of any size, picking a landmark isn't the whole answer.** Its name often stands
   on land. The map goes there, and the skater marks the water they mean and how far it reaches: 75 m to start, up to 2 km.
+- **A bay, or a part of the lake, with a landmark beside it is asked for its water too** (the founder, the same day: a bay
+  and then a landmark in it put the whole bay on the map, and nobody was asked), and so is a bay over the line by itself.
+  Until it's marked the whole of it goes up, and the sheet says so. Marking it is never required, so the question reads as
+  answered.
 - **A spot keeps its landmark's name** within a tenth of the lake's length, never under 150 m nor over 2 km. Past that the
   name goes, and the skater is told so.
 - **The place said last is the place.** Picking a landmark or a spot outside the bay chosen before lets go of the bay, and
