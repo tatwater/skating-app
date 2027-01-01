@@ -20,9 +20,7 @@ import {
   approachesToFeatureCollection,
   approachLinePaint,
   type BBox,
-  type DriveTimeBands,
   describeWeatherFilter,
-  driveOrigin,
   formatSeasonLabel,
   hasWeatherFilter,
   holdFrames,
@@ -35,6 +33,7 @@ import {
   SUB_AREA_MIN_RENDER_ZOOM,
   trackMarkLayers,
   trackMarks,
+  viewerDriveTime,
   weatherDimmedBodyIds,
   withAccessDim,
   withoutWeatherFilter,
@@ -357,9 +356,12 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   const viewerProfile = useQuery(api.profiles.current, {});
   const favoriteIds = useMemo(() => (favoriteRows ?? []).map((f) => f.id), [favoriteRows]);
+  // The server's one rule (`viewerDriveTime`), so the map dims what Latest leaves out: where they're
+  // traveling from while that's in force, else home.
+  const driveTime = useMemo(() => viewerDriveTime(viewerProfile, Date.now()), [viewerProfile]);
   // With no home to measure from, a drive time leaves nothing out here either (D677), and the chip
   // over the map doesn't claim one.
-  const homeUnset = viewerProfile != null && driveOrigin(viewerProfile, Date.now()) === undefined;
+  const homeUnset = viewerProfile != null && driveTime.origin === undefined;
   const usableFilters = useMemo(
     () => (homeUnset ? withUsableRadius(discoveryFilters, undefined) : discoveryFilters),
     [homeUnset, discoveryFilters],
@@ -367,15 +369,11 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   const weatherDimmed = useMemo(() => {
     if (!hasWeatherFilter(usableFilters)) return NO_WEATHER_DIM;
     return weatherDimmedBodyIds(view.draw.map(dimmableOf), usableFilters, matchedCells, {
-      bands: {
-        band30: viewerProfile?.cachedIsochrones?.band30,
-        band60: viewerProfile?.cachedIsochrones?.band60,
-        outerRadiusMeters: viewerProfile?.outerRadiusMeters,
-      } as DriveTimeBands,
-      home: viewerProfile?.homeCoord,
+      bands: driveTime.bands,
+      home: driveTime.origin,
       favorites: new Set(favoriteIds),
     });
-  }, [usableFilters, view, matchedCells, viewerProfile, favoriteIds]);
+  }, [usableFilters, view, matchedCells, driveTime, favoriteIds]);
 
   // The tiles in view keep their last answers, and the rows last settled draw under a view still
   // loading (`holdTiles`), so bodies never blink off the map between pans. Rebuilt when outlines
