@@ -85,6 +85,7 @@ beforeAll(polyfillAnimate);
 beforeEach(() => {
   resetFakes();
   resetPanelFakes();
+  fakes.queries.set('moderation:ownReportTakedown', null);
   useSkaterMapStore.setState({ specs: { view: null, flow: null } });
 });
 afterEach(() => vi.restoreAllMocks());

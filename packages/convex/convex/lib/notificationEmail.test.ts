@@ -629,6 +629,13 @@ describe('decisionCopy', () => {
       ['drawn', 'rejected'],
       ['drawn', 'merged'],
       ['accessAlert', 'retracted'],
+      ...(['report', 'comment'] as const).flatMap(
+        (about): Array<[Decision['about'], Decision['outcome']]> => [
+          [about, 'hidden'],
+          [about, 'removed'],
+          [about, 'restored'],
+        ],
+      ),
     ];
     for (const [about, outcome] of pairs) {
       const copy = decisionCopy(decision(about, outcome));
@@ -654,6 +661,19 @@ describe('decisionCopy', () => {
     expect(decisionCopy(decision('drawn', 'merged')).lakeButton).toBe(true);
   });
 
+  test('a report or comment taken down says who can see it, and links to it unless it was removed', () => {
+    const mail = (about: 'report' | 'comment', outcome: Decision['outcome']) =>
+      JSON.stringify(
+        must(
+          notificationEmailContent({ ...decision(about, outcome), reportId: 'r1' }, plain, opts),
+        ),
+      );
+    expect(mail('report', 'hidden')).toContain('Only you and the moderators can see it.');
+    expect(mail('report', 'hidden')).toContain('/report/r1');
+    expect(mail('report', 'removed')).not.toContain('/report/r1');
+    expect(mail('comment', 'restored')).toContain('Other skaters can see it again.');
+  });
+
   test('a pairing no writer gives reads as a plain decision, never a throw', () => {
     expect(decisionCopy(decision('accessAlert', 'approved')).channel).toBe('MAP / DECISION');
     const odd = must(notificationEmailContent(decision('accessAlert', 'approved'), plain, opts));
@@ -661,6 +681,7 @@ describe('decisionCopy', () => {
       'You get this because “A moderator decides something I asked for or posted” is on in your settings.',
     );
     expect(decisionCopy(decision('drawn', 'declined')).channel).toBe('MAP / DECISION');
+    expect(decisionCopy(decision('report', 'approved')).channel).toBe('MAP / DECISION');
     expect(decisionCopy(decision('admit', 'merged')).channel).toBe('MAP / DECISION');
     expect(decisionCopy(decision('someday_kind' as Decision['about'], 'approved')).channel).toBe(
       'MAP / DECISION',

@@ -10,6 +10,7 @@ import { ModeratorActions } from '../../ModeratorActions';
 import { useUnsentComments } from '../unsentWords';
 import { type CommentNodeData, CommentThreadView } from './CommentThread';
 import { FlagDialog } from './FlagDialog';
+import { OwnCommentTakedowns } from './OwnTakedowns';
 
 /**
  * The live thread: `comments.listByReport`, `create`, `update`, `remove`. Flag on anyone else's
@@ -39,42 +40,47 @@ export function Comments({
     me != null && me.status === 'active' && !isMinor(me.dateOfBirth, now) && !isLeaving(me);
 
   return (
-    <CommentThreadView
-      // Unknown is never "none" (B07-2): the thread draws no count until the read answers.
-      nodes={nodes as CommentNodeData[] | undefined}
-      now={now}
-      viewer={
-        canComment
-          ? {
-              displayName: me.displayName,
-              ...(me.profileImageUrl !== undefined ? { profileImageUrl: me.profileImageUrl } : {}),
-            }
-          : null
-      }
-      {...(note !== undefined ? { note } : {})}
-      unsent={unsent}
-      onCreate={async (body, parentId) => {
-        await create({
-          reportId: rid,
-          body,
-          ...(parentId !== undefined ? { parentCommentId: parentId as Id<'comments'> } : {}),
-        });
-        analytics.capture('comment_created', { is_reply: parentId !== undefined });
-      }}
-      onEdit={async (commentId, body) => {
-        await edit({ commentId: commentId as Id<'comments'>, body });
-      }}
-      onRemove={async (commentId) => {
-        await remove({ commentId: commentId as Id<'comments'> });
-      }}
-      renderActions={(node) =>
-        node.comment && !node.comment.isOwn ? (
-          <>
-            <FlagDialog target="comment" targetId={node.id} size="xs" />
-            {canModerate ? <ModeratorActions targetType="comment" targetId={node.id} /> : null}
-          </>
-        ) : null
-      }
-    />
+    <>
+      <CommentThreadView
+        // Unknown is never "none" (B07-2): the thread draws no count until the read answers.
+        nodes={nodes as CommentNodeData[] | undefined}
+        now={now}
+        viewer={
+          canComment
+            ? {
+                displayName: me.displayName,
+                ...(me.profileImageUrl !== undefined
+                  ? { profileImageUrl: me.profileImageUrl }
+                  : {}),
+              }
+            : null
+        }
+        {...(note !== undefined ? { note } : {})}
+        unsent={unsent}
+        onCreate={async (body, parentId) => {
+          await create({
+            reportId: rid,
+            body,
+            ...(parentId !== undefined ? { parentCommentId: parentId as Id<'comments'> } : {}),
+          });
+          analytics.capture('comment_created', { is_reply: parentId !== undefined });
+        }}
+        onEdit={async (commentId, body) => {
+          await edit({ commentId: commentId as Id<'comments'>, body });
+        }}
+        onRemove={async (commentId) => {
+          await remove({ commentId: commentId as Id<'comments'> });
+        }}
+        renderActions={(node) =>
+          node.comment && !node.comment.isOwn ? (
+            <>
+              <FlagDialog target="comment" targetId={node.id} size="xs" />
+              {canModerate ? <ModeratorActions targetType="comment" targetId={node.id} /> : null}
+            </>
+          ) : null
+        }
+      />
+      <OwnCommentTakedowns reportId={reportId} now={now} />
+    </>
   );
 }

@@ -35,7 +35,7 @@ import {
   writePersonAudit,
 } from './lib/audit';
 import { auditRowsOn, auditTargetLabels, targetKey } from './lib/auditReads';
-import { requireCapability } from './lib/auth';
+import { getCurrentProfile, requireCapability } from './lib/auth';
 import {
   AUTHOR_DELETE_REASON,
   AUTHOR_DELETED_RESTORE,
@@ -62,6 +62,7 @@ import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
+import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import {
   assertWrite,
@@ -159,6 +160,22 @@ async function applyReportStatus(
   audit: CascadeAudit,
 ): Promise<void> {
   await ctx.db.patch(report._id, { moderationStatus: status });
+  // Its author hears of a moderator's hand on it, never of their own (D689).
+  if (status !== report.moderationStatus) {
+    await enqueueModeratorDecision(ctx, {
+      recipientId: report.authorId,
+      deciderId: audit.actorId,
+      trigger: {
+        kind: 'content_moderated',
+        content: {
+          type: 'report',
+          ids: [report._id],
+          ...(report.postId !== undefined ? { postId: report.postId } : {}),
+        },
+      },
+      now: audit.now,
+    });
+  }
   await bumpContributionCount(
     ctx,
     report.authorId,
@@ -715,6 +732,86 @@ export const reportTakedown = query({
   },
 });
 
+/** A report a moderator took down, as its own author still has it (D689). */
+export type OwnTakedown = {
+  status: 'hidden' | 'removed';
+  /** What they wrote, while it is hidden; `null` once it is removed, or where they wrote nothing. */
+  title: string | null;
+  notes: string | null;
+  lake: string | null;
+  skateEndTime: number;
+};
+
+/**
+ * The writer's own copy of a report a moderator hid or removed: what happened to it, and, while it is only
+ * hidden, its words. Never who or why. `null` for anybody else, for one that is up, and for one they
+ * deleted themselves, so a stranger's page for it says what it always did.
+ */
+export const ownReportTakedown = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<OwnTakedown | null> => {
+    const viewer = await getCurrentProfile(ctx);
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    const report = reportId === null ? null : await ctx.db.get(reportId);
+    if (viewer === null || report === null || report.authorId !== viewer._id) return null;
+    const status = report.moderationStatus;
+    if (status === 'visible' || report.authorDeletedAt !== undefined) return null;
+    const post = report.postId === undefined ? null : await ctx.db.get(report.postId);
+    const body = await ctx.db.get(report.waterBodyId);
+    const hidden = status === 'hidden';
+    return {
+      status,
+      title: (hidden && post?.moderationStatus !== 'removed' && post?.title) || null,
+      notes: (hidden && report.notes) || null,
+      lake: body?.name ?? null,
+      skateEndTime: report.skateEndTime,
+    };
+  },
+});
+
+/** The most of a person's own taken-down comments a report's page lists. */
+const OWN_COMMENTS_LISTED = 20;
+
+/**
+ * The viewer's own comments on a report that a moderator took down (D689), newest first: the thread serves
+ * them to nobody, their writer included. The words only while one is hidden. Nothing on a report that is
+ * down, whose thread isn't there either.
+ */
+export const ownCommentTakedowns = query({
+  args: { reportId: v.string() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    { id: Id<'comments'>; status: 'hidden' | 'removed'; body: string | null; createdAt: number }[]
+  > => {
+    const viewer = await getCurrentProfile(ctx);
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    if (viewer === null || reportId === null) return [];
+    if ((await ctx.db.get(reportId))?.moderationStatus !== 'visible') return [];
+    const comments = await ctx.db
+      .query('comments')
+      .withIndex('by_report', (q) => q.eq('reportId', reportId))
+      .order('desc')
+      .collect();
+    return comments
+      .filter((c) => c.authorId === viewer._id && c.authorDeletedAt === undefined)
+      .flatMap((c) =>
+        c.moderationStatus === 'visible'
+          ? []
+          : [
+              {
+                id: c._id,
+                status: c.moderationStatus,
+                body: c.moderationStatus === 'hidden' ? c.body : null,
+                createdAt: c.createdAt,
+              },
+            ],
+      )
+      .slice(0, OWN_COMMENTS_LISTED);
+  },
+});
+
 /**
  * The body of {@link setModerationStatus}, callable by an undo (D226) so the restore runs the same
  * cascade the hide did — a Post brings back the reports *it* hid, and every count and card follows.
@@ -928,6 +1025,17 @@ export async function setContentStatus(
           'commentCount',
           visibleDelta(priorStatus, args.status),
         );
+        if (priorStatus !== args.status) {
+          await enqueueModeratorDecision(ctx, {
+            recipientId: comment.authorId,
+            deciderId: actor._id,
+            trigger: {
+              kind: 'content_moderated',
+              content: { type: 'comment', ids: [comment._id] },
+            },
+            now,
+          });
+        }
       }
       // A hidden hazard must leave the map card too (A06c §5).
       if (args.targetType === 'hazard') {

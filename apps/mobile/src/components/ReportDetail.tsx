@@ -42,6 +42,7 @@ import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
+import { OwnTakedown } from './OwnTakedown';
 import { BlockedChip, FlagControl } from './SafetyControls';
 import { ThinIceBanner } from './ThinIce';
 import { ThumbControl } from './ThumbControl';
@@ -61,6 +62,11 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const report = useQuery(
     api.reports.get,
     useSignedInArgs({ reportId: reportId as Id<'reports'> }),
+  );
+  // A report a moderator took down is served to nobody: its writer is told so, and shown their words.
+  const own = useQuery(
+    api.moderation.ownReportTakedown,
+    useSignedInArgs(report === null ? { reportId } : 'skip'),
   );
   // The Post's words and its other lakes (A10 / D186); `null` until it loads or when not visible.
   const post = useQuery(
@@ -132,6 +138,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
 
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
+    // Its writer's own copy (D689), and never the words for a missing one before it's known.
+    if (own === undefined) return <DetailLoading />;
+    if (own !== null) return <OwnTakedown told={own} />;
     return (
       <Unavailable
         title="Report not available"

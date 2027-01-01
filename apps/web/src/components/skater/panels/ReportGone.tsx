@@ -1,17 +1,19 @@
 import { api } from '@skating/convex/api';
 import { Link } from '@tanstack/react-router';
-import { useQuery } from 'convex/react';
+import { useConvexAuth, useQuery } from 'convex/react';
 
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useRole } from '@/lib/useRole';
 
 import { Button } from '../../kit/button';
 import { PanelLoading, PanelUnavailable } from './InsetCard';
+import { OwnReportTakedown } from './OwnTakedowns';
 
 /**
- * A report `reports.get` answers with nothing (D685). Everybody reads that it may have been removed;
- * staff, who can read it in the console anyway, read that a moderator took it down and who, with the way
- * to its author's page, where it can be restored once the receipt's Undo has gone.
+ * A report `reports.get` answers with nothing (D685, D689). Everybody reads that it may have been removed,
+ * but for two people. Its writer reads that a moderator took it down, with their own copy of it. Staff, who
+ * can read it in the console anyway, read who did, with the way to its author's page, where it can be
+ * restored once the receipt's Undo has gone.
  */
 export function ReportGone({ reportId }: { reportId: string }) {
   const { can } = useRole();
@@ -20,8 +22,21 @@ export function ReportGone({ reportId }: { reportId: string }) {
     api.moderation.reportTakedown,
     useSignedInArgs(staff ? { reportId } : 'skip'),
   );
+  const { isAuthenticated } = useConvexAuth();
+  const own = useQuery(api.moderation.ownReportTakedown, useSignedInArgs({ reportId }));
   // Never the words for a missing report first, and the true ones after.
-  if (staff && told === undefined) return <PanelLoading />;
+  if ((staff && told === undefined) || (isAuthenticated && own === undefined)) {
+    return <PanelLoading />;
+  }
+  if (own) {
+    return (
+      <PanelUnavailable
+        title={`A moderator ${own.status === 'hidden' ? 'hid' : 'removed'} this report`}
+      >
+        <OwnReportTakedown told={own} now={Date.now()} />
+      </PanelUnavailable>
+    );
+  }
   if (!told) {
     return (
       <PanelUnavailable title="Report not available">

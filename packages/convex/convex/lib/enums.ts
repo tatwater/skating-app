@@ -769,6 +769,7 @@ export const NOTIFICATION_QUEUE_KINDS = [
   'activity', // `activity_detected` — an unreported skate (A08 §2.4)
   'request_decided', // `moderator_decision` — an ask you filed or a body you drew, decided (D285)
   'alert_retracted', // `moderator_decision` — your live access alert, retracted by a moderator (D285)
+  'content_moderated', // `moderator_decision` — your report or comment, hidden, removed or brought back (D689)
 ] as const;
 
 /** Reputation/trust ledger reasons (D17/D50). Boost-only in practice; no public penalties. */

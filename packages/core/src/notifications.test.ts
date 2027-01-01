@@ -4,6 +4,7 @@ import { hazardLifecyclePhase } from './hazardLifecycle';
 import {
   describeActors,
   describeNotification,
+  HIDDEN_BY_MODERATOR,
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_KEYS,
@@ -13,6 +14,7 @@ import {
   type NotificationView,
   notificationPrefLabel,
   notificationPrefSubline,
+  REMOVED_BY_MODERATOR,
   timezoneToSync,
 } from './notifications';
 
@@ -556,6 +558,34 @@ describe('describeNotification — a moderator’s decision (D285)', () => {
       target: null,
     });
     expect(alert({ body: null }).title).toBe('A moderator took down your access alert');
+  });
+
+  it('a report or comment of theirs taken down: who can see it now, the way to it, and no reason', () => {
+    const own = (over: Omit<Partial<Decision>, 'type'>) =>
+      describeNotification(decision({ about: 'report', reportId: 'r1', note: 'Spam', ...over }));
+    const target = { kind: 'report', id: 'r1' };
+    expect(own({ outcome: 'hidden' })).toEqual({
+      title: 'A moderator hid your report on Lake Morey',
+      detail: HIDDEN_BY_MODERATOR,
+      target,
+    });
+    expect(own({ outcome: 'removed', about: 'comment', body: null })).toEqual({
+      title: 'A moderator removed your comment on a report',
+      detail: REMOVED_BY_MODERATOR,
+      target,
+    });
+    expect(own({ outcome: 'restored', count: 2, body: null }).title).toBe(
+      'A moderator brought back 2 of your reports',
+    );
+    for (const outcome of ['hidden', 'removed', 'restored'] as const) {
+      for (const count of [1, 3]) {
+        const d = own({ outcome, count });
+        expect(`${d.title} ${d.detail}`).not.toMatch(ICE_WORDS);
+      }
+    }
+    expect(own({ outcome: 'approved' }).title).toBe(
+      'A moderator made a decision on something you sent',
+    );
   });
 
   it('a kind this build has no words for reads as the plain sentence, never a throw', () => {

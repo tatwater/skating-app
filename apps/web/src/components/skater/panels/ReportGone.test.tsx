@@ -11,7 +11,10 @@ import { InsetCard, PanelColumn } from './InsetCard';
 import { ReportGone } from './ReportGone';
 
 polyfillAnimate();
-beforeEach(resetFakes);
+beforeEach(() => {
+  resetFakes();
+  fakes.queries.set('moderation:ownReportTakedown', null);
+});
 
 const TODAY = 'This report may have been removed, or it isn’t visible to you.';
 const as = (role: string) =>
@@ -65,5 +68,46 @@ describe('a report that isn’t there', () => {
       'href',
       '/admin/people/u1',
     );
+  });
+
+  const MINE = {
+    status: 'hidden',
+    title: 'Before the wind',
+    notes: 'Glass to the island',
+    lake: 'Lake Morey',
+    skateEndTime: Date.now(),
+  };
+
+  it.each(['member', 'moderator'])(
+    'tells a %s who wrote it that it was hidden, with their copy, and not by whom',
+    async (role) => {
+      as(role);
+      // Nothing is told the staffer who wrote it as staff.
+      fakes.queries.set('moderation:reportTakedown', null);
+      fakes.queries.set('moderation:ownReportTakedown', MINE);
+      draw();
+      expect(
+        await screen.findByRole('dialog', { name: 'A moderator hid this report' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Only you and the moderators can see it\./)).toBeInTheDocument();
+      expect(screen.getByText('Lake Morey · Today')).toBeInTheDocument();
+      expect(screen.getByText('Glass to the island')).toBeInTheDocument();
+      expect(screen.queryByText(TODAY)).toBeNull();
+    },
+  );
+
+  it('tells them it was removed, and that they can’t see it now', async () => {
+    as('member');
+    fakes.queries.set('moderation:ownReportTakedown', {
+      ...MINE,
+      status: 'removed',
+      title: null,
+      notes: null,
+    });
+    draw();
+    expect(
+      await screen.findByRole('dialog', { name: 'A moderator removed this report' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Only the moderators can see it now\./)).toBeInTheDocument();
   });
 });
