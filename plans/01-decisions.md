@@ -16841,3 +16841,13 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
 - **One a moderator hid that its author then deleted** reads as deleted. That is so, and a verdict is for staff (D248).
 
 **Related:** D25, D32, D248.
+
+---
+
+## D667 — What's being typed stays put, and the second press has ten seconds (B03; amends the kit's reason dialog)
+
+**Decided (2027-01-01, the builder's call):**
+
+- **The second press of two has ten seconds, not three**, and "Press again within 10 s" has a line of its own over the
+  buttons. Three ran out while it was being read, and beside the buttons it was squeezed into four short lines. This is the
+  kit's, so the console's questions have it too.
