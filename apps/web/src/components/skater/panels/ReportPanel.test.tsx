@@ -286,6 +286,38 @@ describe('ReportPanel', () => {
     expect(loads()).toBe(false);
   });
 
+  it('says which part of the lake a hazard is in when nothing with a name is near', async () => {
+    seed();
+    const square = [
+      [-72.2, 43.6],
+      [-72.1, 43.6],
+      [-72.1, 43.7],
+      [-72.2, 43.7],
+      [-72.2, 43.6],
+    ];
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: {
+        _id: 'w1',
+        name: 'Mascoma Lake',
+        polygon: { type: 'Polygon', coordinates: [square] },
+      },
+    });
+    fakes.queries.set('hazards:listForReport', [
+      {
+        id: 'h6',
+        type: 'open_water',
+        coord: { lat: 43.65, lng: -72.11 },
+        firstReportedAt: Date.now(),
+        createdAt: Date.now(),
+        retired: false,
+        expired: false,
+      },
+    ]);
+    renderPanel();
+    expect(await screen.findByText(/Toward the east/)).toBeInTheDocument();
+  });
+
   describe('what its lake has besides what it filed', () => {
     const mark = (id: string, over: object = {}) => ({
       id,

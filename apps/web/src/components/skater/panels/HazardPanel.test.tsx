@@ -952,6 +952,32 @@ describe('HazardPanelView', () => {
     ).toBeVisible();
   });
 
+  it('says which part of the lake it’s in when nothing with a name is near', async () => {
+    seed({ subAreaName: undefined });
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: {
+        _id: 'w1',
+        name: 'Mascoma Lake',
+        // The pin is in the north of it.
+        polygon: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-72.4, 43.3],
+              [-72.3, 43.3],
+              [-72.3, 43.7],
+              [-72.4, 43.7],
+              [-72.4, 43.3],
+            ],
+          ],
+        },
+      },
+    });
+    renderPanel();
+    expect(await screen.findByText(/^Toward the north/)).toBeVisible();
+  });
+
   it('draws without a lake name or reporter', async () => {
     render(inCard(<HazardPanelView data={{ ...HAZARD_LEAD, bodyName: null, reporter: null }} />));
     await screen.findByRole('dialog');
