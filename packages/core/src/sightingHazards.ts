@@ -173,16 +173,16 @@ export const hazardWordsNow = (description: string): string =>
     : description;
 
 /**
- * What a person wrote on a hazard, if they did. One made from an answer before pins were told apart
- * (`fromSighting`) is known by its words.
+ * Did an answer put this up? One made before pins were told apart (`fromSighting`) is known by its words.
  */
+export const isAnswerPin = (pin: { description?: string; fromSighting?: string }): boolean =>
+  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER) === true;
+
+/** What a person wrote on a hazard, if they did. */
 export const wroteOnHazard = (pin: {
   description?: string;
   fromSighting?: string;
-}): string | undefined =>
-  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER)
-    ? undefined
-    : pin.description || undefined;
+}): string | undefined => (isAnswerPin(pin) ? undefined : pin.description || undefined);
 
 /**
  * What a report tells its author of a hazard they moved, and then took back: about the marker, never the ice

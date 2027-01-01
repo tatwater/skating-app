@@ -179,7 +179,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       : heldWords(report, {
           own: isOwn,
           author:
-            'name' in markedBy && markedBy.name !== null ? { displayName: markedBy.name } : null,
+            'name' in markedBy && markedBy.name !== null
+              ? { displayName: markedBy.name, givenName: author?.givenName }
+              : null,
           // A lake whose own isn't known is told by the server's, as in the group email.
           timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,
           now: Date.now(),

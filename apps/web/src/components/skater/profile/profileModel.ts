@@ -1,4 +1,6 @@
 import {
+  cardHazardLabels,
+  type HazardType,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
   type ThinIce,
@@ -110,6 +112,10 @@ export interface BountyDetail {
     skateQuality?: SkateQuality;
     /** The thin-ice warning, as a card carries it (D502). */
     thinIce?: ThinIce;
+    /** What its author marked there that day (D655, D657). */
+    thinIceMarked?: true;
+    hazardTypes?: HazardType[];
+    hazardsUnread?: true;
     /** Someone went through (D503). */
     wentThrough?: true;
   }[];
@@ -163,6 +169,7 @@ export function bountyCards(
           accidentMarkOf(r),
           r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
           thinIceLabel(r, units),
+          ...cardHazardLabels(r.hazardTypes, r.hazardsUnread),
         ]
           .filter(Boolean)
           .join(' · '),

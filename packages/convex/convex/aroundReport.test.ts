@@ -99,6 +99,48 @@ describe('the hazards its author marked apart from it', () => {
     expect(await cardOf(reader, elsewhere, quiet)).not.toHaveProperty('hazardTypes');
   });
 
+  test('name on the card what an answer in another report of theirs put up: this one never says it', async () => {
+    const { t, lake, author, reader } = await world();
+    const open = (east: number) => ({
+      type: 'open',
+      where: {
+        point: { coord: { lng: 0.5 + east / 111_320, lat: 0.5 }, radiusMeters: 75 },
+      },
+    });
+    const morning = await post(author, lake, { ...PLAIN, sightings: [open(0)] });
+    const quiet = await post(author, lake, { ...PLAIN, skateEndTime: OFF_ICE + HOUR });
+    expect(await cardOf(reader, lake, quiet)).toMatchObject({ hazardTypes: ['open_water'] });
+    const same = await post(author, lake, {
+      ...PLAIN,
+      skateEndTime: OFF_ICE + 2 * HOUR,
+      sightings: [open(0)],
+    });
+    for (const said of [morning, same])
+      expect(await cardOf(reader, lake, said)).not.toHaveProperty('hazardTypes');
+    // A pin from before one kept the answer it was made from is known by its words, on its own report alone.
+    await t.run(async (ctx) => {
+      const [first, ...later] = await ctx.db.query('hazards').collect();
+      if (first) await ctx.db.patch(first._id, { fromSighting: undefined });
+      for (const pin of later) await ctx.db.delete(pin._id);
+    });
+    expect(await cardOf(reader, lake, morning)).not.toHaveProperty('hazardTypes');
+    expect(await cardOf(reader, lake, quiet)).toHaveProperty('hazardTypes');
+  });
+
+  test('come with the lake’s own list, which the phone draws from, as they do on a card', async () => {
+    const { lake, author, reader } = await world();
+    await draw(author, lake, { type: 'thin_ice', seenAt: OFF_ICE });
+    await draw(author, lake, { type: 'open_water', seenAt: OFF_ICE }, 900);
+    const reportId = await post(author, lake, PLAIN);
+    const { page } = await reader.as.query(api.reports.listByWaterBody, {
+      waterBodyId: lake,
+      paginationOpts: { numItems: 20, cursor: null },
+    } as never);
+    expect(page).toMatchObject([
+      { _id: reportId, thinIceMarked: true, hazardTypes: ['open_water'] },
+    ]);
+  });
+
   test('a card says its report conflicts with another, and nothing where none does (D660)', async () => {
     const { t, lake, author, reader } = await world();
     const reportId = await post(author, lake, PLAIN);

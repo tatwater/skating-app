@@ -71,11 +71,7 @@ export function ClaimBadges({
           <Badge variant="outline">{claims.suitabilityLabel}</Badge>
         ))}
       {claims.thinIceLabel != null && <ThinIceMark label={claims.thinIceLabel} />}
-      {claims.hazardLabels?.map((label) => (
-        <Badge key={label} variant="outline" tone="warn" data-attr="hazard-mark">
-          {label}
-        </Badge>
-      ))}
+      {claims.hazardLabels && <HazardMarks labels={claims.hazardLabels} />}
       {claims.qualityLabel !== null && <Badge>{claims.qualityLabel}</Badge>}
       {claims.vantageLabel !== null && <Badge variant="outline">{claims.vantageLabel}</Badge>}
       {claims.sightingLabels.map((label) => (
@@ -130,6 +126,15 @@ export function ThinIceMark({ label }: { label: string }) {
 /** That someone went through (D503), in the same amber, and ahead of it wherever both are due. */
 export function AccidentMark({ label }: { label: string }) {
   return <WarnMark label={label} attr="accident-mark" />;
+}
+
+/** What else its author marked there that day (D657): outlined, after the filled ones. */
+export function HazardMarks({ labels }: { labels: readonly string[] }) {
+  return labels.map((label) => (
+    <Badge key={label} variant="outline" tone="warn" data-attr="hazard-mark">
+      {label}
+    </Badge>
+  ));
 }
 
 function WarnMark({ label, attr }: { label: string; attr: string }) {

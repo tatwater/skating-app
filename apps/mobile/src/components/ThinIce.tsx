@@ -1,4 +1,6 @@
 import {
+  cardHazardLabels,
+  type HazardType,
   THIN_ICE_IF_SOMEONE_GOES_IN,
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
@@ -78,6 +80,19 @@ export function ThinIceBanner({ thin }: { thin: ThinIceWarning }) {
 export function ThinIceMark({ row }: { row: Parameters<typeof thinIceMarkFor>[0] }) {
   const mark = thinIceMarkFor(row, useUnits());
   return mark ? <Badge tone="warning">{mark}</Badge> : null;
+}
+
+/** What else its author marked there that day (D657), on the same rows: the worst named, the rest counted. */
+export function HazardMarks({
+  row,
+}: {
+  row: { hazardTypes?: HazardType[]; hazardsUnread?: boolean };
+}) {
+  return cardHazardLabels(row.hazardTypes, row.hazardsUnread).map((label) => (
+    <Badge key={label} tone="warning">
+      {label}
+    </Badge>
+  ));
 }
 
 /** In-app first, so a reader comes back to where they were (D76); the phone's own browser if not. */

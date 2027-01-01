@@ -318,7 +318,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     { own: isOwn, place: { landmarks }, units },
   );
   const thin = thinIceOf(report.iceThickness);
-  const named = lakeName ?? 'this lake';
+  // One with no name is *this lake* in a sentence, as the phone has it.
+  const named = (body?.available && body.body.name) || 'this lake';
   // Counted only once everything this report lists is in, or the number would drop as it's read.
   const others =
     around === undefined || hazards === undefined || answers === undefined

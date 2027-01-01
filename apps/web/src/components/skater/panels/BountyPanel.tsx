@@ -2,7 +2,13 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBullseyeArrow, faPlus } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { isLeaving, SKATE_QUALITY_LABELS, thinIceLabel, waterBodyDisplayName } from '@skating/core';
+import {
+  cardHazardLabels,
+  isLeaving,
+  SKATE_QUALITY_LABELS,
+  thinIceLabel,
+  waterBodyDisplayName,
+} from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
@@ -214,6 +220,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       qualityLabel: r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
       accidentLabel: accidentMarkOf(r),
       thinIceLabel: thinIceLabel(r, units),
+      hazardLabels: cardHazardLabels(r.hazardTypes, r.hazardsUnread),
       isOwn: r.isOwn,
     })),
   };

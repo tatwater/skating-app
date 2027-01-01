@@ -12,7 +12,7 @@ import { BodySilhouette } from '../../BodySilhouette';
 import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { PersonName } from '../../PersonName';
-import { ThinIceMark } from '../cards/ReportChips';
+import { HazardMarks, ThinIceMark } from '../cards/ReportChips';
 import { navLinkProps } from '../chrome';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { dayLabel } from '../panels/panelTime';
@@ -82,7 +82,12 @@ function AccidentCard({
         onClick={link.onClick}
         {...panelTriggerProps('report', card.reportId)}
         data-attr="latest-accident"
-        aria-label={[`${ACCIDENT_STRIP_TITLE}: ${place}, ${day}`, view.thinIceLabel, ACCIDENT_READ]
+        aria-label={[
+          `${ACCIDENT_STRIP_TITLE}: ${place}, ${day}`,
+          view.thinIceLabel,
+          ...view.hazardLabels,
+          ACCIDENT_READ,
+        ]
           .filter((part) => part !== null)
           .join('. ')}
         className="ph-no-capture flex flex-col gap-(--space-2) p-(--space-3_5) text-inherit no-underline outline-none hover:bg-lift-03 focus-visible:shadow-focus"
@@ -111,9 +116,10 @@ function AccidentCard({
             </span>
           </span>
         </span>
-        {view.thinIceLabel !== null && (
-          <span className="flex">
-            <ThinIceMark label={view.thinIceLabel} />
+        {(view.thinIceLabel !== null || view.hazardLabels.length > 0) && (
+          <span className="flex flex-wrap gap-(--space-1_5)">
+            {view.thinIceLabel !== null && <ThinIceMark label={view.thinIceLabel} />}
+            <HazardMarks labels={view.hazardLabels} />
           </span>
         )}
         <span className="text-assist font-medium text-fg underline decoration-line2 underline-offset-[3px]">

@@ -137,7 +137,7 @@ export function cardHazardLabels(types: readonly HazardType[] = [], unread = fal
   const rest = told.filter((type) => !named.some((kind) => kind === type)).length;
   return [
     ...named.map((type) => HAZARD_TYPE_LABELS[type]),
-    ...(rest > 0 ? [`${rest} more hazards`] : []),
+    ...(rest > 0 ? [`${rest} more ${rest === 1 ? 'hazard' : 'hazards'}`] : []),
     ...(unread ? [told.length > 0 ? 'May have more hazards' : MAY_HAVE_HAZARDS] : []),
   ];
 }

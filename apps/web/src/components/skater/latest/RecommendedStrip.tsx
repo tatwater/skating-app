@@ -11,7 +11,7 @@ import { useUnits } from '@/lib/units';
 import { BodySilhouette } from '../../BodySilhouette';
 import { Section } from '../../kit/section-slug';
 import { PersonName } from '../../PersonName';
-import { AccidentMark, Chips, ThinIceMark } from '../cards/ReportChips';
+import { AccidentMark, Chips, HazardMarks, ThinIceMark } from '../cards/ReportChips';
 import { navLinkProps } from '../chrome';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { ageLabel, dayLabel } from '../panels/panelTime';
@@ -96,7 +96,12 @@ function RecommendedCard({
         onClick={link.onClick}
         {...panelTriggerProps('report', first.reportId)}
         data-attr="latest-recommended"
-        aria-label={[`Recommended: ${bodyName}, ${line}`, view.accidentLabel, view.thinIceLabel]
+        aria-label={[
+          `Recommended: ${bodyName}, ${line}`,
+          view.accidentLabel,
+          view.thinIceLabel,
+          ...view.hazardLabels,
+        ]
           .filter((part) => part !== null)
           .join('. ')}
         className="ph-no-capture flex flex-col gap-(--space-2) p-(--space-3_5) text-inherit no-underline outline-none hover:bg-lift-03 focus-visible:shadow-focus"
@@ -121,6 +126,11 @@ function RecommendedCard({
         </span>
         {view.accidentLabel !== null && <AccidentMark label={view.accidentLabel} />}
         {view.thinIceLabel !== null && <ThinIceMark label={view.thinIceLabel} />}
+        {view.hazardLabels.length > 0 && (
+          <span className="flex flex-wrap gap-(--space-1_5)">
+            <HazardMarks labels={view.hazardLabels} />
+          </span>
+        )}
         <Chips values={view.chips.slice(0, 3)} />
       </a>
       {others.map((card) => (
@@ -149,7 +159,7 @@ function OtherReportLink({
   onOpenReport: (reportId: string) => void;
 }) {
   const link = navLinkProps(reportHref(card.reportId), () => onOpenReport(card.reportId));
-  const { accidentLabel, thinIceLabel } = buildFeedCardView(card, now, useUnits());
+  const { accidentLabel, thinIceLabel, hazardLabels } = buildFeedCardView(card, now, useUnits());
   return (
     <a
       href={link.href}
@@ -161,10 +171,11 @@ function OtherReportLink({
     >
       Also from <PersonName>{card.author.displayName}</PersonName> ·{' '}
       {ageLabel(card.skateEndTime, now)}
-      {(accidentLabel !== null || thinIceLabel !== null) && (
+      {(accidentLabel !== null || thinIceLabel !== null || hazardLabels.length > 0) && (
         <span className="mt-(--space-1_5) flex flex-wrap gap-(--space-1_5)">
           {accidentLabel !== null && <AccidentMark label={accidentLabel} />}
           {thinIceLabel !== null && <ThinIceMark label={thinIceLabel} />}
+          <HazardMarks labels={hazardLabels} />
         </span>
       )}
     </a>

@@ -528,6 +528,14 @@ describe('ReportPanel', () => {
 
   it('says a pond has no name, in its title, its way back and a sibling’s: never a blank', async () => {
     seed({ subAreaName: undefined });
+    fakes.queries.set('hazards:aroundReport', {
+      also: [],
+      thinIceMarked: false,
+      markedToo: [],
+      onLake: ['h7'],
+    });
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('hazardAnswers:inReport', []);
     fakes.queries.set('waterBodies:get', { available: true, body: { _id: 'w1', name: '' } });
     fakes.queries.set('posts:getForReport', { siblings: [{ reportId: 'r9', bodyName: '' }] });
     renderPanel();
@@ -536,6 +544,8 @@ describe('ReportPanel', () => {
     expect(
       screen.getAllByRole('link', { name: 'Unnamed water' }).map((a) => a.getAttribute('href')),
     ).toEqual(['/water/w1', '/report/r9']);
+    // In a sentence it's *this lake*, as it is on the phone.
+    expect(screen.getByRole('link', { name: /known hazard on this lake$/ })).toBeInTheDocument();
   });
 
   it('on a phone, frames the track and the pins once everything is read, else the lake', async () => {

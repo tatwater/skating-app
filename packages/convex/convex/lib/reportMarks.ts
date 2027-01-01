@@ -11,8 +11,11 @@
 
 import {
   type HazardType,
+  isAnswerPin,
   isPassageMarker,
   seenThatDay,
+  sightingKey,
+  sightingsOf,
   type ThinIce,
   thinIceOf,
 } from '@skating/core';
@@ -225,14 +228,22 @@ export const thinIceMarkedIn = ({ filed, also }: Omit<ReportMarks, 'cut'>): bool
   [...filed, ...also].some(({ live }) => live.type === 'thin_ice');
 
 /**
- * The hazards a row can name. Not a way across a ridge, which is no danger, nor one a sighting put up: the
- * row says that sighting in its own words already.
+ * The hazards a row can name. Not a way across a ridge, which is no danger, nor one this report's own answer
+ * put up: the row says that answer in its own words already. One that an answer in another report of theirs
+ * put up is said nowhere on this row, so it's named.
  */
-function hazardTypesIn({ filed, also }: ReportMarks): HazardType[] {
+function hazardTypesIn(report: Doc<'reports'>, { filed, also }: ReportMarks): HazardType[] {
+  const answers = new Set(sightingsOf(report).map(sightingKey));
+  // One from before a pin kept its answer went up with the report that gave it.
+  const own = new Set(filed.map(({ pin }) => pin._id));
+  const saidOnRow = (pin: Doc<'hazards'>) =>
+    pin.fromSighting === undefined
+      ? own.has(pin._id) && isAnswerPin(pin)
+      : answers.has(pin.fromSighting);
   const named = new Map<Id<'hazards'>, HazardType>();
   for (const { pin, live } of [...filed, ...also]) {
-    if (pin.fromSighting !== undefined || isPassageMarker(live.type)) continue;
-    if (live.type !== 'thin_ice') named.set(live._id, live.type);
+    if (saidOnRow(pin) || isPassageMarker(live.type) || live.type === 'thin_ice') continue;
+    named.set(live._id, live.type);
   }
   return [...named.values()];
 }
@@ -259,7 +270,7 @@ export async function rowMarks(
 ): Promise<RowMarks> {
   const marks = await reportMarks(ctx, report, cache);
   const thinIce = thinIceOf(report.iceThickness);
-  const hazardTypes = hazardTypesIn(marks);
+  const hazardTypes = hazardTypesIn(report, marks);
   return {
     ...(thinIce ? { thinIce } : {}),
     ...(thinIceMarkedIn(marks) ? { thinIceMarked: true as const } : {}),

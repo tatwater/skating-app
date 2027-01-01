@@ -95,6 +95,8 @@ export const publicByIds = query({
       {
         username: string;
         displayName: string;
+        /** What they're called by alone (D659): `Mary Ann`, where the first word of the name is half of it. */
+        givenName?: string;
         profileImageUrl?: string;
         trustClass?: TrustClass | null;
         /**
@@ -110,7 +112,11 @@ export const publicByIds = query({
       // A missing id is simply absent from the map (the documented contract). A *deleted* one is
       // present, as a tombstone — `lib/authorView` is the single place that distinction is made.
       if (!profile) continue;
-      result[profileId] = publicAuthor(profile, now);
+      const author = publicAuthor(profile, now);
+      result[profileId] =
+        author.deleted || profile.givenName === undefined
+          ? author
+          : { ...author, givenName: profile.givenName };
     }
     return result;
   },

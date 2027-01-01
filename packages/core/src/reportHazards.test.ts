@@ -144,6 +144,12 @@ describe('cardHazardLabels', () => {
     expect(cardHazardLabels()).toEqual([]);
   });
 
+  it('counts a kind newer than the app that reads it', () => {
+    const newer = 'made_up' as unknown as Parameters<typeof cardHazardLabels>[0];
+    expect(cardHazardLabels([newer] as never)).toEqual(['1 more hazard']);
+    expect(cardHazardLabels([newer, newer] as never)).toEqual(['2 more hazards']);
+  });
+
   it('says there may be more where not all of them could be read', () => {
     expect(cardHazardLabels([], true)).toEqual(['May have hazards']);
     expect(cardHazardLabels(['open_water'], true)).toEqual([
