@@ -1,8 +1,9 @@
-import type { NearPlace } from '@skating/core';
+import type { OfferedOrder } from '@skating/core';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/kit/button';
 import { Input } from '@/components/kit/input';
+import { ListOrder } from './ListOrder';
 import { PinChip } from './PinChip';
 import { PINS_MORE, pinNames, pinsNamed, pinsShown, settlePins } from './pinList';
 import { SheetHint } from './SheetPanel';
@@ -22,8 +23,9 @@ const WORDS = {
  * looked for. A big lake has seventy, and all of them at once was several screens of names to get past.
  *
  * **Nothing here changes places under a finger** (D612). The order is settled when the question comes up and
- * kept: choosing one doesn't make it the nearest to what's chosen. When `near` is somewhere they've said since
- * (`resettle`), which is another question's answer, the likeliest by that come in after what's there.
+ * kept: choosing one doesn't make it the nearest to what's chosen. When `by` is somewhere they've said since
+ * (`resettle`), which is another question's answer, the likeliest by that come in after what's there. So what
+ * the list says it starts with is where it was settled from first.
  *
  * *More* opens the search with the rest of them, so that's where it leaves them: the field in sight and
  * typed into, with what it finds under it, and not the button, which is now a screen further down.
@@ -32,7 +34,8 @@ export function PinChoices({
   what,
   pins,
   body,
-  near,
+  by,
+  says = true,
   resettle = '',
   chosenId,
   onChoose,
@@ -43,7 +46,9 @@ export function PinChoices({
   pins: readonly SheetAccessPoint[];
   body: SheetBody | null;
   /** Nearest to here first; the lake's own order without it. */
-  near: NearPlace | undefined;
+  by: OfferedOrder | undefined;
+  /** Whether that's said over them: not for the launch they're nearest to being one of them. */
+  says?: boolean;
   resettle?: string;
   chosenId: string | undefined;
   onChoose: (id: string | undefined) => void;
@@ -57,13 +62,23 @@ export function PinChoices({
   // What the last render showed, which is what has to stay where it is in this one. A search's finds are
   // only over it, for as long as there are words in the box.
   const onScreen = useRef<string[]>([]);
-  // Not when `near` alone changes: choosing one is what moves it.
+  // Not when `by` alone changes: choosing one is what moves it.
   const [settled, setSettled] = useState(() => ({
     for: settledFor,
-    ...settlePins(pins, near, []),
+    ...settlePins(pins, by?.near, []),
+    order: pins.length > 1 ? by : undefined,
   }));
   if (settled.for !== settledFor)
-    setSettled({ for: settledFor, ...settlePins(pins, near, onScreen.current) });
+    setSettled({
+      for: settledFor,
+      ...settlePins(pins, by?.near, onScreen.current),
+      // What was there stays first, so it's in order of what it was.
+      order: pins.some((p) => onScreen.current.includes(p.id))
+        ? settled.order
+        : pins.length > 1
+          ? by
+          : undefined,
+    });
   const { ordered, count } = settled;
   const names = useMemo(() => pinNames(pins, body), [pins, body]);
   const found = useMemo(
@@ -90,7 +105,7 @@ export function PinChoices({
       return;
     }
     const { ordered } = settlePins(settled.ordered, undefined, onScreen.current);
-    setSettled({ for: settledFor, ordered, count: onScreen.current.length + more });
+    setSettled({ ...settled, ordered, count: onScreen.current.length + more });
   };
   const more = () => {
     // Drawn before the press is over, or a phone won't bring its keyboard up for it.
@@ -117,6 +132,8 @@ export function PinChoices({
           data-attr={`${what}-search`}
         />
       ) : null}
+      {/* What a search finds is in order of the words. */}
+      {says && !searching ? <ListOrder order={settled.order} now={by?.near} /> : null}
       <div className="flex flex-wrap gap-1.5">
         {/* A second press on *More* isn't one on the chip that's there now. */}
         <div ref={chips} className="contents" {...aimedElsewhere}>

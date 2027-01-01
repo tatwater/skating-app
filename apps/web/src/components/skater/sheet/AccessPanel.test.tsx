@@ -272,6 +272,8 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
       screen.getAllByRole('button', { name: word }).map((b) => b.textContent);
     expect(said(/^Ramp/)).toEqual(['Ramp head', 'Ramp mouth', 'Ramp cove', 'Ramp far']);
     expect(said(/^Lot/)).toEqual(['Lot head', 'Lot mouth', 'Lot cove', 'Lot far']);
+    // And both say so.
+    expect(screen.getAllByText('Starts with the ones nearest North Bay')).toHaveLength(2);
   });
 
   it('lists the lots nearest where they got on, a handful at a time', () => {
@@ -290,6 +292,9 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
     const lots = screen.getAllByRole('button', { name: /^Lot \d/ }).map((b) => b.textContent);
     expect(lots).toEqual(['Lot 72', 'Lot 71', 'Lot 70', 'Lot 69', 'Lot 68', 'Lot 67']);
     expect(screen.getByRole('button', { name: /^More parking · 67/ })).toBeInTheDocument();
+    expect(
+      screen.getByText('Starts with the ones nearest the spot you marked'),
+    ).toBeInTheDocument();
   });
 
   it('asks on the map for a launch or a shore spot, showing what was said', () => {

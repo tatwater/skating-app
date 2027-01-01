@@ -746,7 +746,7 @@ describe('HazardsPanel', () => {
     [...document.querySelectorAll('[data-slot="offered-hazards"] [data-hazard]')].map((row) =>
       row.getAttribute('data-hazard'),
     );
-  const order = () => document.querySelector('[data-slot="offered-order"]')?.textContent;
+  const order = () => document.querySelector('[data-slot="list-order"]')?.textContent;
 
   it('with no launch said, starts with the bay the lake was found by', () => {
     const body = {

@@ -10,10 +10,7 @@ import {
   hazardTags,
   hazardTypeLabel,
   howFarOff,
-  type NearPlace,
   NO_KNOWN_HAZARDS,
-  type OfferedFrom,
-  offeredOrderWords,
   optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
@@ -39,6 +36,7 @@ import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { dayInSentence, hazardSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
+import { ListOrder } from './ListOrder';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { SheetHazards, useReportHazards } from './SheetHazards';
@@ -48,12 +46,11 @@ import { ReportHazardButton } from './sheetSlots';
 import { tellSheetHazards } from './tellSheetHazards';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import { useAimedElsewhere } from './useAimedElsewhere';
-import { useNearBay } from './useBayBehind';
+import { nearestTo, useNearBay } from './useBayBehind';
 import { useEarlierAnswers } from './useEarlierAnswers';
 import { STAYS_PUT } from './useHoldStill';
 import { useTakenBackSightings } from './useMovedSightings';
 import { useOfferedHazards } from './useOfferedHazards';
-import { UNNAMED_LAUNCH } from './useSheetBody';
 
 /**
  * *Hazards* (A10 §6), the console's half. Top to bottom: the ones this report has put on the map
@@ -119,21 +116,8 @@ export function HazardsPanel({
     () => (track.length > 0 ? passedHazards(track, others) : []),
     [track, others],
   );
-  const putIn = body?.putIns.find((p) => p.id === sheet.scalars.putInId);
-  const spot = sheet.scalars.point;
-  const bay = useNearBay(body);
-  const anchor: NearPlace | undefined = spot ?? putIn?.coord ?? bay ?? body?.frame?.origin;
-  // A launch that's chosen puts the spot where it is.
-  const atLaunch =
-    putIn !== undefined &&
-    (spot === undefined || (spot.lat === putIn.coord.lat && spot.lng === putIn.coord.lng));
-  const from: OfferedFrom = atLaunch
-    ? { is: 'launch', ...(putIn.name !== UNNAMED_LAUNCH ? { name: putIn.name } : {}) }
-    : spot !== undefined
-      ? { is: 'spot' }
-      : bay !== undefined
-        ? { is: 'bay', name: bay.name }
-        : { is: 'middle' };
+  const where = nearestTo(body, sheet.scalars, useNearBay(body));
+  const anchor = where?.near ?? body?.frame?.origin;
   // One they said a sighting of theirs is, too: it goes with the report as *still there*.
   const answers = useMemo(() => hazardAnswers(sheet), [sheet]);
   // An edit sets out from what the report said when it was posted, until it's answered again here.
@@ -179,7 +163,7 @@ export function HazardsPanel({
     // it is, and theirs or not: an answer that goes with the report is never out of sight.
     answered: Object.keys(verdicts),
     near: anchor,
-    from,
+    from: where?.from ?? { is: 'middle' },
   });
   const offered = listed.rows.flatMap((id) => {
     const hazard = body?.hazards.find((h) => h.id === id);
@@ -285,11 +269,7 @@ export function HazardsPanel({
           <SubLabel tip="Only what you answer is sent. Not answering is not a vote.">
             {offered.every((o) => o.passed) ? 'You skated past these' : 'Did you see any of these?'}
           </SubLabel>
-          {listed.order !== undefined ? (
-            <p data-slot="offered-order" className="m-0 text-assist text-fg2 [text-wrap:pretty]">
-              {offeredOrderWords(listed.order, anchor)}
-            </p>
-          ) : null}
+          <ListOrder order={listed.order} now={anchor} />
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
             const one = told.get(hazard.id);
