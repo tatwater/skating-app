@@ -829,6 +829,92 @@ export const DoubleClickOpens: Story = {
   play: pressedTwice(() => laptopScreen(1280, 700), 'mouse'),
 };
 
+const pressedAsItSlides =
+  (screen: () => Promise<void>, by: 'finger' | 'mouse'): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    await screen();
+    const press = async (at: { x: number; y: number }) => {
+      if (by === 'finger') await realFinger()([at]);
+      else await realPair()(at, { by, apart: 60 });
+    };
+    const wayOut = () =>
+      within(must(sheet(canvasElement))).getByRole('button', { name: /^Back to/ });
+    const sliding = () =>
+      must(sheet(canvasElement))
+        .getAnimations()
+        .some((each) => (each as CSSTransition).transitionProperty === 'translate');
+    // What a press was made on while the report was on its way, and whether the page heard it click.
+    let on: 'scrim' | 'bar' | 'button' | null = null;
+    let clicked = false;
+    const made = (event: Event) => {
+      const target = event.target as Element;
+      if (sheet(canvasElement) === null || !sliding()) return;
+      if (target.closest('[data-slot="sheet-scrim"]')) on = 'scrim';
+      else if (target.closest('[data-slot="panel-drawer"] button')) on = 'button';
+      // Over the bars round the page there's no scrim, only what Base UI hears an outside press with.
+      else if (target.matches('[data-base-ui-inert]')) on = 'bar';
+    };
+    const heard = () => {
+      clicked = true;
+    };
+    const area = must(canvasElement.querySelector<HTMLElement>('.h-dvh'));
+    document.addEventListener('pointerdown', made, true);
+    area.addEventListener('click', heard, true);
+    try {
+      for (const aim of ['scrim', 'bar', 'button'] as const) {
+        let caught = 0;
+        // A slow machine can miss the slide, or the button on its way past.
+        for (let tries = 0; tries < 12 && caught < 2; tries += 1) {
+          const from = onCard(openCard(canvasElement));
+          await press(from);
+          await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
+          await waitFor(() => expect(sliding()).toBe(true));
+          await new Promise((done) => setTimeout(done, aim === 'button' ? 300 : 60));
+          const button = wayOut().getBoundingClientRect();
+          // It's moving left, so its left end is where the rest of it will be.
+          const at =
+            aim !== 'button'
+              ? { x: 8, y: aim === 'bar' ? 8 : window.innerHeight / 2 }
+              : { x: Math.min(button.left + 8, window.innerWidth - 4), y: middleOf(wayOut()).y };
+          await expect(Math.hypot(at.x - from.x, at.y - from.y)).toBeGreaterThan(30);
+          on = null;
+          clicked = false;
+          await press(at);
+          if (on === aim) {
+            caught += 1;
+            await expect(clicked, `on the ${aim}`).toBe(false);
+            await settled(must(sheet(canvasElement)));
+            await expect(sheet(canvasElement), `on the ${aim}`).not.toHaveAttribute('inert');
+          }
+          await realKeyboard().press('{Escape}');
+          await waitFor(() => expect(sheet(canvasElement)).toBeNull());
+        }
+        await expect(caught, `on the ${aim}`).toBeGreaterThan(0);
+      }
+    } finally {
+      document.removeEventListener('pointerdown', made, true);
+      area.removeEventListener('click', heard, true);
+    }
+    // Stopped, it's pressed like anything else.
+    await press(onCard(openCard(canvasElement)));
+    await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
+    await settled(must(sheet(canvasElement)));
+    await press(middleOf(wayOut()));
+    await waitFor(() => expect(sheet(canvasElement)).toBeNull());
+  };
+
+/** A quick press somewhere else while the report's still sliding in is nothing, beside it or on a button in it. */
+export const PressedAsItSlides: Story = {
+  args: {} as never,
+  render: ReportSlides.render,
+  play: pressedAsItSlides(() => phoneScreen(390, 844), 'finger'),
+};
+export const PressedAsItSlidesByAMouse: Story = {
+  args: {} as never,
+  render: ReportSlides.render,
+  play: pressedAsItSlides(() => laptopScreen(1280, 700), 'mouse'),
+};
+
 /** Opened again while it's still leaving: it turns round and comes back. */
 export const ReopenedAsItLeaves: Story = {
   args: {} as never,

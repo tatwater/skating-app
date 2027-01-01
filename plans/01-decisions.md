@@ -16872,8 +16872,9 @@ sheet's own now, at both sizes.
   presses nothing under it. For every sheet, drawer, question and opened photo, a press within half a second and 30 px of the one that
   opened or closed it is nothing, whatever it lands on, by a finger or a mouse. Anything else works at once: a press
   anywhere else, a key, a screen reader's.
-- **A sheet still sliding in takes no press**, nor does its scrim, for the third of a second it takes. What's under the
-  finger isn't what will be there, so a press aimed at a button closed the sheet, or hit another button going by.
+- **A sheet still sliding in takes no press**, nor does its scrim or the bars round the page, for the third of a second
+  it takes. What's under the finger isn't what will be there, so a press aimed at a button closed the sheet, or hit
+  another button going by.
 - **Back takes a question with the report it was asked from**, both at once.
 - **A page opened at a report's address shows it in place**, and so does one report opened from another. Closed, it leaves
   the list at that report's card.

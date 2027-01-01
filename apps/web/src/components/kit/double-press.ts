@@ -36,17 +36,19 @@ function pressBehind(event: MouseEvent): Press | null {
   return late ? null : last;
 }
 
+/** On whatever comes in from an edge (by `translate`), whatever it calls its slot. */
+export const SLIDES_IN = { 'data-slides-in': '' } as const;
+
 /**
- * Whether this is a sheet still sliding in, or its scrim. Nothing in it is where it will be: a press aimed at
- * a button lands on the scrim, or on whatever is going by. One on its way out passes presses to the page.
+ * Whether this is a sheet still sliding in, or what's round it. Nothing in it is where it will be: a press
+ * aimed at a button lands beside the sheet, or on whatever is going by. Everything a sheet puts on the page is
+ * in one portal: itself, its scrim, and Base UI's own ground under that, which reaches over the bars round the
+ * page. One on its way out passes presses to the page.
  */
 function comingIn(target: EventTarget | null): boolean {
-  const part = (target as Element | null)?.closest?.(
-    '[data-slot="sheet-scrim"], [data-slot="sheet-content"]',
-  );
-  const sheet = part?.matches('[data-slot="sheet-scrim"]')
-    ? part.parentElement?.querySelector(':scope > * > [data-slot="sheet-content"]')
-    : part;
+  const sheet = (target as Element | null)
+    ?.closest?.('[data-base-ui-portal]')
+    ?.querySelector(':scope > * > [data-slides-in]');
   if (!sheet) return false;
   return (
     sheet.hasAttribute('data-starting-style') ||
