@@ -20,7 +20,7 @@ import { movePage } from '../pageArea';
 import { CARD_PAT, POST_ANA } from '../panels/panelFixtures';
 import { LatestFrame } from './LatestFrame';
 import { latestSections } from './latestModel';
-import { NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
+import { GroupsHarness, NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
 import { AT_REST_MS } from './useKeptPost';
 
 /**
@@ -430,7 +430,7 @@ export const HeadComesBackAtTheTop: Story = {
     await expect(head()).toBe(was + 50);
     // The page's own keys, and what the keyboard's focus reaches over the top.
     await startOver();
-    await realPointer().press(within(canvasElement).getByText(/^A report missing a detail/));
+    await realPointer().press(within(canvasElement).getByText(/^A report that leaves one/));
     await realKeyboard().press('{Home}');
     await waitFor(() => expect(head()).toBe(0), DRAWN);
     await startOver();
@@ -469,6 +469,65 @@ export const FilterStaysWithFewer: Story = filtered('fewer');
 export const FilterStaysWithNone: Story = filtered('none');
 export const FilterStaysWhileLoading: Story = filtered('loading');
 export const FilterStaysWithMore: Story = filtered('more');
+
+const inGroups = (screen: () => Promise<void>): Story => ({
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness homeUnset />),
+  play: async ({ canvasElement }) => {
+    await screen();
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    const view = page.getBoundingClientRect();
+    await expectNoSidewaysScroll(page, { except: ['post-thumbs'] });
+    const cards = () => [...page.querySelectorAll<HTMLElement>('[data-slot="feed-card"]')];
+    const more = (label: string) => q.getByRole('button', { name: new RegExp(`: ${label}$`) });
+    const [every, some, none] = [
+      'Every reading 3 in or more',
+      'Some readings under 3 in',
+      'No thickness given',
+    ] as const;
+
+    // The warning further down says so at the top, and its button lands on it, clear of the bars.
+    await realPointer().press(await q.findByRole('button', { name: 'Show it' }));
+    const warned = must(page.querySelector('[data-panel-trigger="report:grouped-7"]'));
+    await expect(warned).toHaveFocus();
+    await still(page);
+    await expect(warned.getBoundingClientRect().top).toBeGreaterThan(view.top);
+    await expect(warned.getBoundingClientRect().bottom).toBeLessThan(view.bottom);
+
+    // More of the last group: everything read stays exactly where it was, those above it too.
+    more(none).scrollIntoView({ block: 'center' });
+    await still(page);
+    const before = cards().map((card) => card.offsetTop);
+    const at = page.scrollTop;
+    await realPointer().press(more(none));
+    await expect(more(none)).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(cards()).toHaveLength(18));
+    await still(page);
+    await expect(page.scrollTop).toBe(at);
+    await expect(
+      cards()
+        .slice(0, before.length)
+        .map((card) => card.offsetTop),
+    ).toEqual(before);
+    await expect(q.queryByRole('button', { name: new RegExp(`: ${none}$`) })).toBeNull();
+
+    // What came for the others waits at their own feet, counted, and goes in under what's there.
+    await expect(more(some)).toHaveTextContent('Show 3 more');
+    more(every).scrollIntoView({ block: 'center' });
+    await still(page);
+    const foot = more(every).getBoundingClientRect().top;
+    await realPointer().press(more(every));
+    await waitFor(() => expect(cards()).toHaveLength(21));
+    const fourth = must(page.querySelector('[data-panel-trigger="report:grouped-12"]'));
+    await expect(fourth.getBoundingClientRect().top).toBeGreaterThan(foot - 40);
+    await expectNoSidewaysScroll(page, { except: ['post-thumbs'] });
+  },
+});
+
+/** In groups, under "at least 3 in": a page that comes puts nothing over what was read, in any of them. */
+export const Groups: Story = inGroups(() => laptopScreen(1280, 800));
+export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(390, 700));
 
 /** The keys that scroll a page scroll this one once it's been pressed, and never while you type. */
 export const Keys: Story = {

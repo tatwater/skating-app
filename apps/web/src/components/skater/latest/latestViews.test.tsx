@@ -60,11 +60,11 @@ describe('FilterColumn', () => {
     expect(onChange).toHaveBeenCalledWith({});
   });
 
-  it('has no clear-all when nothing is on, and says filters are floors', () => {
+  it('has no clear-all when nothing is on, and says where a report without the detail goes', () => {
     renderColumn({});
     expect(screen.getByRole('heading', { name: 'Filters' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
-    expect(screen.getByText(/filters only set a floor/)).toBeInTheDocument();
+    expect(screen.getByText(/still shows, under a heading that says so/)).toBeInTheDocument();
   });
 
   it('sets quality and posted from their segments, and Any drops them', () => {
