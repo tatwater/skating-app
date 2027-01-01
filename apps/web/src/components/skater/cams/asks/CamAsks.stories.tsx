@@ -4,6 +4,8 @@ import { getFunctionName } from 'convex/server';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { BOARD_NOON } from '@/test/boardNow';
+
 import { Button } from '../../../kit/button';
 import { expectNoSidewaysScroll, must, phoneScreen } from '../../../kit/storyKit';
 import { LakeSidebar } from '../../lake/LakeSidebar';
@@ -50,7 +52,7 @@ const ONE_SENT = clientWith([
     flagId: 'f1',
     reason: 'points_another_way',
     note: 'It looks north now, at the boathouse.',
-    sentAt: Date.now() - 2 * 3_600_000,
+    sentAt: BOARD_NOON - 2 * 3_600_000,
   },
 ]);
 const signedIn = () => ({
