@@ -83,11 +83,13 @@ import {
   offIceAudienceReason,
   type ThinIce,
   type ThinIceContext,
+  type ThinIceReach,
   thicknessReadingLine,
   thinAudienceReason,
   thinIceContextFor,
   thinIceOf,
 } from './thinIce';
+import { reachChoices, shownThinIceContext } from './thinIceReach';
 import type {
   IceType,
   ObservedFrom,
@@ -1352,6 +1354,10 @@ export const sheetSeenOffIce = (state: ReportSheetState): boolean =>
 export const sheetSkateStart = (state: ReportSheetState): number | undefined =>
   sheetSeenOffIce(state) ? undefined : state.scalars.skateStartTime;
 
+/** The answers *How far did you go?* offers with how they say they saw it. */
+export const sheetReachChoices = (state: ReportSheetState): readonly ThinIceReach[] =>
+  reachChoices(selectedValues(state, 'observedFrom')[0]);
+
 /** What they said of the snow, as it posts. */
 function sheetSnow(state: ReportSheetState): Snow {
   const [coverage] = selectedValues(state, 'snowCoverage');
@@ -1380,7 +1386,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const snow = sheetSnow(state);
   const notes = s.notes.trim();
   const sameAs = saidSame(state);
-  const thinIceContext = thinIceContextFor(s.thinIceContext, {
+  const thinIceContext = thinIceContextFor(shownThinIceContext(s.thinIceContext, observedFrom), {
     thin: thinIceOf({ readings }) !== null,
     accident: s.accident !== undefined,
   });

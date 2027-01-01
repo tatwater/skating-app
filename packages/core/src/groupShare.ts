@@ -46,6 +46,7 @@ import {
   thinIceContextLine,
   thinIceOf,
 } from './thinIce';
+import { shownThinIceContext } from './thinIceReach';
 import {
   HAZARD_TYPE_LABELS,
   type HazardType,
@@ -393,7 +394,9 @@ export function groupShareFacts(
       ...(tested !== null ? { sub: tested } : {}),
     });
   }
-  const approach = thin ? thinIceContextLine(words.thinIceContext) : null;
+  const approach = thin
+    ? thinIceContextLine(shownThinIceContext(words.thinIceContext, words.observedFrom))
+    : null;
   if (approach !== null) push({ label: 'Approach', value: approach });
   if (words.snow) {
     const snow = describeSnow(words.snow);

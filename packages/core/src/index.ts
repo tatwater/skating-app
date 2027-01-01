@@ -266,6 +266,7 @@ export * from './thicknessEntry';
 export * from './thicknessFound';
 export * from './thicknessShown';
 export * from './thinIce';
+export * from './thinIceReach';
 export * from './tileSurvey';
 export * from './townLabels';
 export * from './track';

@@ -22,6 +22,7 @@ import {
   seenOffIce,
   shownAudience,
   shownQuality,
+  shownThinIceContext,
   sightingsTakenBack,
   thicknessReadingLine,
   thicknessTestedLine,
@@ -385,9 +386,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       .map((reading) => thicknessReadingLine(reading, report.bayNames, units))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
-    thinIceContext: thinIceContextLine(report.thinIceContext, {
-      gearSaid: report.accident !== undefined,
-    }),
+    thinIceContext: thinIceContextLine(
+      shownThinIceContext(report.thinIceContext, report.observedFrom),
+      {
+        gearSaid: report.accident !== undefined,
+      },
+    ),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions, units) : [],
     conditionsSource: conditionsSourceLine(report.conditions?.source),

@@ -21,6 +21,7 @@ import {
   seasonOf,
   shownAudience,
   shownQuality,
+  shownThinIceContext,
   thicknessReadingLine,
   thicknessTestedLine,
   thinIceContextLine,
@@ -158,9 +159,12 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const audience = shownAudience(report);
   const quality = shownQuality(report);
   const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
-  const contextLine = thinIceContextLine(thinIceContextOf(report), {
-    gearSaid: report.accident !== undefined,
-  });
+  const contextLine = thinIceContextLine(
+    shownThinIceContext(thinIceContextOf(report), report.observedFrom),
+    {
+      gearSaid: report.accident !== undefined,
+    },
+  );
   const snow = report.snow ? describeSnow(report.snow, units) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
   const sightingLines = describeSightings(report, report.bayNames);

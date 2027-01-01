@@ -48,6 +48,7 @@ import {
   thinIceContextFor,
   thinIceOf,
 } from './thinIce';
+import { shownThinIceContext } from './thinIceReach';
 import {
   CONDITION_SOURCES,
   type ConditionSource,
@@ -931,7 +932,7 @@ export function validateReportInput(
   if (audience !== undefined) normalized.suitability = audience;
   // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them, all but
   // what they had with them when someone went through.
-  const context = thinIceContextFor(thinIceContext, {
+  const context = thinIceContextFor(shownThinIceContext(thinIceContext, input.observedFrom), {
     thin: thinIceOf(readingsKept) !== null,
     accident: accident !== undefined,
   });
