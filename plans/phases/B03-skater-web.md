@@ -2766,18 +2766,24 @@ Decisions: D650, D651, D652.
 | **A hazard opened from a report** | the map stayed, with the hazard off it | the map goes to it if it can't be seen |
 | **The name and answer over a hazard** | came back over the map when its page was closed | goes with the page |
 | **The next lake, on a phone** | as tall as the last was left | half height, with its map |
-| **The depth key, on a phone** | over the corner of the map | folded, under *Depth* |
+| **The depth key, on a phone** | over the corner of the map, and gone wherever it met a mark | in the row along the map's foot, always there |
+| **A hazard under the depth key, on a wide screen** | hidden, and couldn't be pressed | drawn over the key, and opens |
 
 **What the build found.** The marks' layer hid its overflow, and a browser still scrolls such a box to bring a focused thing
 into view. It is clipped now, which can't be scrolled. The forms' maps, the console's and the kit's map pane had the same
 box. The "2 hazards" that stayed over the map was the see-through name a pointer brings up, not the list of hazards: any
 focus brought it up, the one a closing card hands back included.
 
+**What the check in a browser found** (2027-01-01, on the lab's accounts). The first build folded the depth key under a button
+on a phone. Open, it covered hazards on Lake Morey and took their presses, because it was only checked against the marks
+when they moved. With two pins 16 px apart, a mouse on the middle of one opened the other. Both are fixed, and not yet
+tried again in the signed-in app.
+
 **What it left.** In the console's drawing modes, tabbing to a hazard off the map doesn't move the map, since its own list is
 how a key gets to one there. Pressing a hazard in a lake's own list on a wide screen leaves the map too. The phone app's
 pins are plain dots with nothing to press, and weren't touched.
 
-**Not tried:** any of it in a signed-in app or on a phone.
+**Not tried:** a real phone, a screen reader, or less motion.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 
