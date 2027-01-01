@@ -294,7 +294,7 @@ const chipNote = (chip: ChipInput<string>): string | undefined => {
 /**
  * Where a chip is about, in words ("north end", "the head of Malletts Bay"), or nothing for the whole
  * lake. A sighting is never left reading as the whole lake when its place can't be put in words — a
- * bay whose name isn't known, a tap with no name — so it says "part of the lake", as the app does
+ * bay whose name isn't known — so it says "part of the lake", as the app does
  * (`describeSighting`, D210).
  */
 function chipPlace(

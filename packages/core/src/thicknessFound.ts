@@ -21,7 +21,7 @@ import { asTypedOf, formatThickness, type ThicknessFigure } from './thicknessSho
 import { warnedReading } from './thinIce';
 import { THICKNESS_METHODS, type ThicknessMethod } from './types';
 import type { Units } from './units';
-import { describeWhere, type Where } from './where';
+import { describeWhere, unnamedSpot, type Where } from './where';
 
 /** One way the ice was checked: how many times, and from the thinnest found that way to the thickest. */
 export interface ThicknessFound {
@@ -173,7 +173,8 @@ export const thicknessLabels = (
  *
  * The readings above it each say where they were, so it doesn't again. Where none of them can, what the author
  * said of all of them is here: `3 measurements, all in one place`. It says how little a figure may stand
- * for, so it never adds them up into a claim about the lake (D3). `null` with none.
+ * for, so it never adds them up into a claim about the lake (D3). `null` with none, and for the one spot that
+ * held or didn't whose own line has said that's what it is (`Held, Mill Cove, at one spot`).
  */
 export function thicknessCountLine(
   iceThickness:
@@ -208,6 +209,7 @@ export function thicknessCountLine(
   if (readings.length > 1)
     return !placed && iceThickness?.scope === 'at_spot' ? `${counts}, all in one place` : counts;
   const [only] = ways;
+  if (only === undefined && placed && unnamedSpot(readings[0]?.where) !== undefined) return null;
   const once = only === undefined ? 'one spot' : ONCE[only.method];
   return `${once.charAt(0).toUpperCase()}${once.slice(1)}`;
 }

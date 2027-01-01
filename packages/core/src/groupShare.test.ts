@@ -20,6 +20,7 @@ import {
   trackMiles,
 } from './groupShare';
 import { possessive } from './profile';
+import type { ThicknessReadingInput } from './report';
 import { sightingKey } from './sightingHazards';
 import type { Where } from './where';
 
@@ -317,6 +318,21 @@ describe('a report on thin ice', () => {
         value: '5″ (measured)',
         sub: '1 measurement, everywhere they tested',
       },
+    ]);
+  });
+
+  test('a reading marked in a bay is at one spot of it, said once', () => {
+    const where = {
+      subAreaId: 'bay1',
+      point: { coord: { lat: 44, lng: -72 }, radiusMeters: 75 },
+    };
+    const fact = (reading: ThicknessReadingInput) =>
+      groupShareFacts({ iceThickness: { readings: [reading] } }, { bay1: 'Mill Cove' });
+    expect(fact({ valueCm: 7.62, method: 'measured', where })).toEqual([
+      { label: 'Thickness', value: '3″ (measured), Mill Cove, at one spot', sub: 'Measured once' },
+    ]);
+    expect(fact({ method: 'estimated', supportable: false, where })).toEqual([
+      { label: 'Thickness', value: 'Didn’t hold, Mill Cove, at one spot' },
     ]);
   });
 

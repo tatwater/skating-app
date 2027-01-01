@@ -17949,3 +17949,69 @@ a confirmer across a block without naming them.
 - **No report or hazard is hidden by a block** (D3), no answer stops counting, and no count changes.
 
 **Related:** D3, D32, D647, D674.
+
+---
+
+## D720 — Where it was is found first, and how much of it comes last (B03; extends D625, D210; amends D533)
+
+**Decided (2027-01-01, from the scouts' *R84* and *R40*; the founder can change it).** D625 had the long lakes ask for a place first.
+Every other lake still opened with *Mostly*, *Large areas* and *In patches*, and some skaters pressed one and never reached the place.
+
+- **One order on every lake**: a search, the bays, the landmarks, a point on the map, a part of the lake, and last how much of it.
+- **A thickness is asked for its spot, then its part**, and never how much of the lake: a hole was drilled in one place. The names
+  and the search are under those. An amount an older draft gave one is still there, to be taken off.
+- ***The whole lake*, where open water may be that** (D695), is beside *A point on the lake*. It's an answer to where, and not an
+  amount.
+- **What's been said is the first line**, from "Nothing picked yet" on.
+- **The search is on every lake that has a name to find**, and says when it finds none of them. A lake with no bays and no
+  landmarks hasn't got one.
+
+**Related:** D193, D202, D533, D625, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.57.
+
+---
+
+## D721 — Skip leaves an answer as it found it (B03; extends D210)
+
+**Decided (2027-01-01, from the scouts' *R75*; the rule is the builder's).** Skip only moved on. Open water pressed somewhere and then
+skipped kept the place, and went on the map as a hazard nobody meant.
+
+- **The card goes back to how its question found it.** A place from an earlier visit stays, and one pressed on this visit goes.
+- **Skip alone does.** *Done*, and a press on another card, keep what was pressed.
+- **A second place that was opened and never given one goes altogether.** Left empty, it couldn't be taken off, and held the post.
+- **What the whole lake put aside comes back with it** (D695).
+
+**Related:** D210, D695, [`phase-B03`](./phases/B03-skater-web.md) §8.57.
+
+---
+
+## D722 — One place for another is said, and both can be had (B03; extends D533)
+
+**Decided (2027-01-01, from the scouts' *R58* and *R71*; the founder can change it).** A card holds one place, so a part pressed after a part
+takes its place, as does a spot after a part (D533). That's kept. But it was silent, and somebody with ice at both ends posted one.
+
+- **The card says so**: "Moved from the north end. Want both?", with *Keep both*. That gives the first its place back and puts the new one
+  on a card of its own.
+- **Only one place for another.** A part of the bay that's chosen, the water off a landmark, and a place taken back say nothing.
+- ***+ Another place* is beside the answer** from the first one. It was at the foot of the card.
+- **An empty card after an answered one can have its place in a press**: "Same place as the black ice". It's never filled in by
+  itself, and how much of it is never copied. For open water a landmark's name is still asked for its water (D625).
+- **A thickness has neither**: it's one place, and the next is another measurement.
+
+**Related:** D533, D625, D720, [`phase-B03`](./phases/B03-skater-web.md) §8.57.
+
+---
+
+## D723 — A mark with no name is said to be one spot, and a bay comes into view (B03; extends D3, D193, D630)
+
+**Decided (2027-01-01, from the scouts' *R83*; the founder can change it).** A spot marked in Mill Cove was told to everybody as "Open water, Mill Cove", which
+is all of it. One marked on the lake by itself was "part of the lake".
+
+- **It's "Open water, Mill Cove, at one spot"**, in the sheet, the report, its cards, the emails and the phone app. Two of them
+  are "at 2 spots". One its author made bigger than it starts at is "in one area".
+- **One with a name keeps it**: "near Loon Island", as before.
+- **It says less of the lake than it did, and nothing of the rest of it.**
+- **Hazards already on the map keep the words they were put up with.**
+- **A bay that's picked comes into view on any lake**, as on a long one (D625), and the whole lake comes back when it's let go. A press
+  on the map never moves it. The ring round the lake is away meanwhile: a bay's parts are by its chips.
+
+**Related:** D3, D193, D615, D625, [`phase-B03`](./phases/B03-skater-web.md) §8.57.

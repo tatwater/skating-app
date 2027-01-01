@@ -388,7 +388,7 @@ describe('a place said only in words', () => {
     const up = await onMap(reader, lake);
     expect(up).toHaveLength(1);
     const hazard = await t.run((ctx) => ctx.db.get(up[0] as Id<'hazards'>));
-    expect(hazard?.description).toBe('Seen, not skated: Open water, part of the lake');
+    expect(hazard?.description).toBe('Seen, not skated: Open water, at one spot');
     // Said better, it's the same water: the warning up there isn't taken down and put back.
     await edit(author, reportId, {
       ...PLAIN,
@@ -423,7 +423,7 @@ describe('a place said only in words', () => {
     // What's left never says more than they did: one cove frozen over isn't the lake (D210).
     expect(describeSightings(cleared)).toEqual([
       'Frozen over, part of the lake',
-      'Open water, part of the lake',
+      'Open water, at one spot',
     ]);
     expect(cleared.iceTypes).toEqual([
       { type: 'black_ice', where: { words: '', extent: 'patches' } },

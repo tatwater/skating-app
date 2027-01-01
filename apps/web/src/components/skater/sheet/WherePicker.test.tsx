@@ -64,7 +64,6 @@ describe('WherePicker landmarks (D202)', () => {
     render(<Harness />);
     expect(screen.getByRole('button', { name: 'Apple Island' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cedar Island' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '2 more places…' }));
     fireEvent.change(screen.getByLabelText('Find a place on the lake'), {
       target: { value: 'cedar is' },
     });

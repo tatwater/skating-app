@@ -375,6 +375,12 @@ describe('ThicknessPanel', () => {
     click('Choose on the lake');
     expect(screen.getByLabelText('Where on the lake')).toBeInTheDocument();
     expect(p.whereMode().label).toBe('New measurement');
+    // It was drilled in one place, so the spot is asked for first and nobody's asked how much of the lake.
+    const spot = screen.getByRole('button', { name: 'A point on the lake' });
+    const part = screen.getByRole('button', { name: 'North end' });
+    expect(spot.compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const amount of ['Mostly', 'Large areas', 'In patches'])
+      expect(screen.queryByRole('button', { name: amount })).toBeNull();
 
     // A sector on the ring, before there is a chip to hold it: nothing is stored yet…
     act(() => p.whereMode().onChange({ sector: 'N' }));

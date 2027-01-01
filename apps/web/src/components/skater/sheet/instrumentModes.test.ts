@@ -189,6 +189,22 @@ describe('pickOnInstrument', () => {
     onRefuse.mockClear();
   });
 
+  it('in a bay whose shape is known there’s no ring to press: the map is on the bay', () => {
+    const r = instrumentRing(projection, LAKE)?.r ?? 0;
+    const below = coordAt(300, 200 + r);
+    const bay = {
+      id: 'b1',
+      name: 'Mill Cove',
+      polygon: { type: 'Polygon' as const, coordinates: LAKE.rings },
+    };
+    const known = where({ subAreaId: 'b1' });
+    pickOnInstrument(known.mode, below, { ...ctx, bays: [bay] });
+    expect(known.onChange.mock.calls[0]?.[0]).not.toHaveProperty('sector');
+    const shapeless = where({ subAreaId: 'b1' });
+    pickOnInstrument(shapeless.mode, below, { ...ctx, bays: [{ id: 'b1', name: 'Mill Cove' }] });
+    expect(shapeless.onChange).toHaveBeenCalledWith({ subAreaId: 'b1', sector: 'S' });
+  });
+
   it('a spot that’s pressed somewhere else keeps the size it was given', () => {
     const { mode, onChange } = where({ point: { coord: ORIGIN, radiusMeters: 400 } });
     pickOnInstrument(mode, coordAt(310, 200), ctx);
