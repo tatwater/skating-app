@@ -178,6 +178,10 @@ export const CAPABILITIES = {
   'body.places': write('moderator', 'Create, edit, move, remove and restore landmarks (D202).'),
   'body.access': write('moderator', 'Put-ins, parking, approaches and posted rules (A06d, A06e).'),
   'body.water': write('moderator', 'Depth, weather sample points and the satellite link.'),
+  'body.cameras': write(
+    'moderator',
+    'Add, edit, place, take down, bring back, hide and remove lake cams (D730, D731).',
+  ),
   'body.standing': write('moderator', 'Set a body dormant or bring it back (A07b).'),
   'body.remove': write('admin', 'Take a body off the map or put it back (D48).'),
 

@@ -799,6 +799,63 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
   },
   // A version's note, changed in place: its undo puts the note it replaced back (`prev`).
   note_rate: { undo: setPrev, takesAway: never, capability: 'machinery.ledger' },
+
+  // ── Lake cams (B10) ────────────────────────────────────────────────────────────────────────────
+  // Each undo puts back the `prev` its row recorded (`undoHandlersCameras.ts`). An owner's "no" is
+  // lifted by undoing the row that recorded it, and by no other undo.
+  add_lake_cam: {
+    undo: inverse('remove_lake_cam'),
+    takesAway: never,
+    capability: 'body.cameras',
+  },
+  edit_lake_cam: { undo: setPrev, takesAway: never, capability: 'body.cameras' },
+  place_lake_cam: { undo: setPrev, takesAway: never, capability: 'body.cameras' },
+  confirm_lake_cam: { undo: setPrev, takesAway: never, capability: 'body.cameras' },
+  take_down_lake_cam: {
+    undo: inverse('put_back_lake_cam'),
+    takesAway: always,
+    capability: 'body.cameras',
+  },
+  put_back_lake_cam: {
+    undo: inverse('take_down_lake_cam'),
+    takesAway: never,
+    capability: 'body.cameras',
+  },
+  // Its undo puts the owner's "no" back, and with it takes the picture down again.
+  restore_lake_cam: {
+    undo: inverse('take_down_lake_cam'),
+    takesAway: never,
+    capability: 'body.cameras',
+  },
+  hide_lake_cam: {
+    undo: inverse('unhide_lake_cam'),
+    takesAway: always,
+    capability: 'body.cameras',
+  },
+  unhide_lake_cam: {
+    undo: inverse('hide_lake_cam'),
+    takesAway: never,
+    capability: 'body.cameras',
+  },
+  say_lake_cam_off: {
+    undo: inverse('say_lake_cam_on'),
+    takesAway: always,
+    capability: 'body.cameras',
+  },
+  say_lake_cam_on: {
+    undo: inverse('say_lake_cam_off'),
+    takesAway: never,
+    capability: 'body.cameras',
+  },
+  // Its picture, checks and counts went with it, so there is nothing to put back.
+  remove_lake_cam: {
+    undo: {
+      kind: 'none',
+      why: 'A removed camera is gone for good. Add it again if it belongs here.',
+    },
+    takesAway: always,
+    capability: 'body.cameras',
+  },
 };
 
 /** The verbs whose undo is still owed by a later workstream — the register the build closes. */

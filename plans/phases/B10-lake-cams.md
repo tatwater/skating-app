@@ -211,6 +211,12 @@ to write. A name or shape that has to change, changes here in the same commit.
   the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
 - **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt })` replaces the last and deletes it, or
   deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
+  `keepPicture` also copies the pace from `lakeCamChecks.usualIntervalMs` onto the state, so write the pace
+  first: staff's list reads it there, and doesn't re-run at every look.
+- **Staff's writes:** `lib/lakeCams/staffWrites.ts`. `addCamera(ctx, actor, fields, placement?)` is what `add` and
+  `approveSuggestion` both call.
+- **Whether a camera is ever checked, and when next:** `mayVisit(camera)` and `visitTogether(ctx, camera, now)`, which
+  `claimVisit` goes by.
 
 #### `lakeCamsChecker.ts`
 
@@ -248,23 +254,33 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
 | Function | Takes | Gives |
 | --- | --- | --- |
 | `add` | `cameraFields`, `placement?: { point, bearingDeg?, widthDeg? }` | `{ cameraId }`, or refuses, naming the camera that's already there |
-| `edit` | `cameraId`, `cameraFields` in part. Never `ownerNo`, `hidden` or a placement | `null` |
+| `edit` | `cameraId`, `cameraFields` in part; `null` clears one. Never `ownerNo`, `hidden` or a placement | `null` |
 | `place` | `cameraId`, `point?`, `bearingDeg?`, `widthDeg?`; `null` clears one | `null`. What's given becomes `person` |
 | `confirmPlacement` | `cameraId`, `saw: { point?, bearingDeg?, widthDeg? }` | `null`. *That's right*: each guess equal to what staff saw becomes `person`; refused if it has changed |
-| `takeDown` | `cameraId`, `how: 'asked' \| 'terms'`, `note?` | `{ actionId }`. Sets `ownerNo`, clears `onSince`, calls `dropPicture`, in one transaction |
-| `undoTakeDown` | `actionId` | `null`. For a mistake: only the newest takedown, and only by undo. The picture returns at the next check |
+| `takeDown` | `cameraId`, `how: 'asked' \| 'terms'`, `note?` | `{ actionId }`. Sets `ownerNo`, clears `onSince`, calls `dropPicture`, in one transaction. Refused when it has a "no" already |
+| `undoTakeDown` | `actionId` | `null`. For a mistake: refused once anything later is on the camera. The picture returns at the next check |
 | `restore` | `cameraId`, `ownersYes: { note, at }` | `null`. Clears `ownerNo`, and the permission becomes `owner_said_yes` |
-| `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too |
+| `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too, and `owner_wants_no_link` also sets `ownerNo`, so `unhide` gives a link |
 | `sayOff`, `sayOn` | `cameraId`, and for `sayOff` `lastSeenAt?` | `null`. A link whose camera staff found dark |
-| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there |
-| `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeUnitsToday }` |
+| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there. Refused for one with a "no" or hidden, and it has no undo |
+| `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeSearchesToday, servedAt }` |
+| `listForBody` | `waterBodyId` | `{ cams: StaffCamRow[], servedAt }`. One lake's, hidden ones too |
 | `get` | `cameraId` | `StaffCam \| null` |
 
-- `not_checked_yet` is core's `hasUncheckedPlacement`.
+- `not_checked_yet` is core's `hasUncheckedPlacement`, the shakiest guess first (`shakiestGuess`). `staff_only` is
+  every camera skaters see nothing of. `needs_a_look` is core's `needsALook`: an open flag, a late picture,
+  trouble (dark only after a week, `DARK_FOR_STAFF_MS`), or one we may show and can't check.
+- The counts are of every camera, whatever the filter. `youTubeSearchesToday` is over the last 24 hours: searches
+  are the budget that runs out, and the only one written down.
+- **An owner's "no" comes off** only by `restore`, or by undoing the row that set it. While it stands, `source`
+  can't be edited, and no other camera on its page or stream may be added, edited or unhidden into showing.
+- **No text staff type may hold an email address**, so an owner's stays with their message.
+- A new `source` starts over: picture, checks and open trouble go. `visitedAt` stays, so the owner isn't visited early.
 - `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
-  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`.
-- `StaffCam`: that, the whole `lakeCams` row with each part's `placed`, `recent`, `troubles`, `visitedAt`, the
-  `nextAt` it may be checked, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
+  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`. On no lake, both lake fields are `null`.
+- `StaffCam`: that, `camera` (the whole row with each part's `placed`), `people` (the staff it names), `recent`,
+  `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `canCheck`, the `nextAt` it may be checked (`null` is now,
+  where `canCheck`), `servedAt`, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
   For YouTube staff see only when it was last seen live.
 
 #### `lakeCamsAsks.ts`
