@@ -12,7 +12,7 @@ import {
   inBay,
   landmarkNameKey,
 } from './landmarks';
-import { type SectorFrame, wayFromMiddle } from './sectorGeometry';
+import { partOfLake, type SectorFrame } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
 import { COMPASS_WORDS } from './where';
@@ -275,7 +275,7 @@ function placeOf(
   // Ice along the whole shore has its middle out in the lake, and isn't "near the middle".
   if (sides == null || (extentMeters ?? 0) > sides.parts.middle.radiusM * IN_ONE_PART)
     return undefined;
-  const sector = wayFromMiddle(sides, coord);
+  const sector = partOfLake(sides, coord);
   if (sector === null) return undefined;
   return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
 }

@@ -2947,7 +2947,13 @@ the bay. Three things the review found first, in words the sheet already had:
   arch-shaped pond was "toward the south". Where the part is more than 45° off, it's the bearing.
 - **One half as long as the lake is in no part of it.** Ice along the whole shore read "Near the middle".
 - **A horseshoe has no middle**, as the sheet's own picker has it, and its sides are told from the hollow between its arms.
-  Nor is anything "near the middle" of a lake over 20 km long, or any way from the middle of a lake it isn't on.
+  Nor is a hazard "near the middle" of a lake over 20 km long, or any way from the middle of a lake it isn't on.
+
+**Lots and launches always get a way**, on the water or back from it. A browser look caught the last of those rules
+silencing them: a lot can be farther from a small pond's middle than the pond is long, so three by Longwater Pond all read
+"Parking". Of 1,516 lakes under 3 km² with two or more unnamed lots within 250 m (the 2026-11-29 load, landmarks left out), 365
+have a lot that far off. All 7,664 lots now say a way, and no two on a lake say the same: two to the northeast are "the east
+one" and "the north one". On a lake with no usable outline they're told apart by that alone.
 
 It's worked out only for a hazard that needs it: 33 ms for Champlain, and well under 1 for most lakes.
 

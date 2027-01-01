@@ -11,12 +11,10 @@ import type { SheetBody } from './useSheetBody';
 export type LakePlaces = Pick<SheetBody, 'landmarks' | 'frame'>;
 
 /**
- * Where a known mark is on its lake, in a few words: *near Shakoma Beach*, or which way it lies from
- * the middle. On a laptop the map beside the sheet answers this; on a phone a hazard, or one of four lots
- * all named "Parking", has only its words.
- *
- * **Where, and nothing else** (D3): never what a hazard was like, how old it is or whether it is
- * still there. `null` before the lake's outline is known.
+ * Where a launch or lot is on its lake, in a few words: *near Shakoma Beach*, or which way it lies from
+ * the middle. On a laptop the map beside the sheet answers this; on a phone one of four lots all named
+ * "Parking" has only its words. They stand on the shore or back from it, so a way is said from off the
+ * water too. `null` before the lake's outline is known.
  */
 export function spotWords(coord: LatLng, body: LakePlaces | null): string | null {
   if (body === null) return null;
@@ -24,7 +22,6 @@ export function spotWords(coord: LatLng, body: LakePlaces | null): string | null
   if (near !== null) return `near ${near.name}`;
   if (body.frame === null) return null;
   const sector = wayFromMiddle(body.frame, coord);
-  if (sector === null) return null;
   // Which way it lies, not a place at its end: a ridge a little north of center is *toward the north*,
   // and calling it the north end would send someone to the wrong place.
   return sector === 'middle' ? 'near the middle' : `toward the ${COMPASS_WORDS[sector]}`;
@@ -47,7 +44,8 @@ export const pinSaid = (name: string, spot: string | null, which?: string): stri
 
 /**
  * A launch or lot's name for a chip: its own name, and where it is when another one here is named the
- * same. Two of a name near the same place are told apart by which way each lies from the rest of them.
+ * same. Two of a name near the same place, or on a lake with nothing to say where they are by, are told apart by
+ * which way each lies from the rest of them.
  */
 export function pinWords(
   pin: NamedPin,
@@ -56,8 +54,8 @@ export function pinWords(
 ): string {
   const namesakes = among.filter((p) => p.name === pin.name);
   if (namesakes.length < 2) return pin.name;
+  if (body === null) return pin.name;
   const spot = pinSpot(pin, body);
-  if (spot === null) return pin.name;
   const alike = namesakes.filter((p) => pinSpot(p, body) === spot);
   return pinSaid(pin.name, spot, alike.length < 2 ? undefined : whichOfAlike(pin, alike));
 }

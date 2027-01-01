@@ -24,6 +24,7 @@ import {
 } from './lakeParts';
 import {
   compassSectorFor,
+  partOfLake,
   sectorAt,
   sectorFrame,
   sectorPolygon,
@@ -462,21 +463,25 @@ describe('which way a spot lies from the middle', () => {
     expect([way(0.2, 1.5), way(2.8, 1.5), way(1.5, 0.2)]).toEqual(['W', 'E', 'S']);
   });
 
-  it('is nothing near the center of a lake too long for a middle, nor off the lake altogether', () => {
+  it('is the part of the lake, but near the center of one too long for a middle, or off it altogether', () => {
     const frame = sectorFrame(lake([0, 0], [3, 0], [3, 60], [0, 60]));
     if (!frame) throw new Error('a long lake has a frame');
-    const way = (x: number, y: number) => {
+    const spot = (x: number, y: number) => {
       const [lng, lat] = at(x, y) as [number, number];
-      return wayFromMiddle(frame, { lat, lng });
+      return { lat, lng };
     };
-    expect([way(0.2, 39), way(1.5, 55), way(1.5, 4)]).toEqual([null, 'N', 'S']);
+    const part = (x: number, y: number) => partOfLake(frame, spot(x, y));
+    expect([part(0.2, 39), part(1.5, 55), part(1.5, 4)]).toEqual([null, 'N', 'S']);
+    // A lot there is still some way from the center, and a lot back from the water is too.
+    expect(wayFromMiddle(frame, spot(0.2, 39))).toBe('N');
+    expect(wayFromMiddle(frame, spot(100, 30))).toBe('E');
     // 21 km from end to end, and under 20 along any compass line.
     const slant = sectorFrame(lake([0, 0], [0.9, -0.4], [8.9, 19], [8, 19.4]));
     if (!slant) throw new Error('a slanting lake has a frame');
     expect(slant.parts.middle.radiusM * 6).toBeLessThan(20_000);
-    expect(wayFromMiddle(slant, slant.parts.middle.center)).toBeNull();
+    expect(partOfLake(slant, slant.parts.middle.center)).toBeNull();
     // A pin filed under a lake it isn't on.
-    expect(way(100, 30)).toBeNull();
+    expect(part(100, 30)).toBeNull();
   });
 
   it.each([
@@ -493,7 +498,7 @@ describe('which way a spot lies from the middle', () => {
         if (hasMiddle(frame.parts)) expect(way === 'middle').toBe(part === 'middle');
         else expect(way).not.toBe('middle');
         if (way === 'middle') return;
-        if (way === null) throw new Error('each spot is on a lake short enough to have a middle');
+        expect(partOfLake(frame, spot)).toBe(way);
         const bearing = bearingDegrees(frame.parts.middle.balance, spot);
         const off = Math.abs(((bearing - COMPASS_SECTORS.indexOf(way) * 45 + 540) % 360) - 180);
         expect(off).toBeLessThanOrEqual(45);

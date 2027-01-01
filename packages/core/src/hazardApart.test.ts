@@ -451,6 +451,10 @@ describe('tellHazardsApart', () => {
 
     it('isn’t said of a pin that’s nowhere near the lake it’s filed under', () => {
       expect(whereOf([ridge('a', at(90_000, 0))], { frame: LONG })).toEqual([undefined]);
+      // One put down loosely by a pond 60 m across is on it.
+      const pond = lakeOf([-30, -30], [30, -30], [30, 30], [-30, 30]);
+      expect(whereOf([ridge('a', at(90, 0))], { frame: pond })).toEqual(['Toward the east']);
+      expect(whereOf([ridge('a', at(400, 0))], { frame: pond })).toEqual([undefined]);
     });
 
     it('is worked out only for one that needs it', () => {

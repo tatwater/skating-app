@@ -1,5 +1,7 @@
 import { sectorFrame } from '@skating/core';
 import { describe, expect, it } from 'vitest';
+import { pinNames } from './pinList';
+import { SMALL_PONDS } from './smallPondsFixtures';
 import { lotSpot, pinWords, spotWords } from './spotWords';
 import type { SheetBody } from './useSheetBody';
 
@@ -39,8 +41,8 @@ describe('spotWords', () => {
     expect(spotWords({ lat: 43.65, lng: -72.15 }, body)).toBe('near the middle');
   });
 
-  it('says nothing of a mark that isn’t on the lake at all', () => {
-    expect(spotWords({ lat: 42.6, lng: -73.8 }, body)).toBeNull();
+  it('says which way one lies however far back from the water it is', () => {
+    expect(spotWords({ lat: 43.9, lng: -72.15 }, body)).toBe('toward the north');
   });
 
   it('says nothing it doesn’t know', () => {
@@ -100,6 +102,77 @@ describe('pinWords', () => {
     // Two on the very same spot are still two chips.
     expect(new Set(words([near(0, 0), near(0, 0)])).size).toBe(2);
     expect(new Set(words(row)).size).toBe(4);
+  });
+});
+
+describe('the lots by a small pond, none of them named', () => {
+  for (const { name, outline, lots } of SMALL_PONDS) {
+    const pins = lots.map(([lng, lat], i) => ({
+      id: `${i}`,
+      name: 'Parking',
+      coord: { lat, lng },
+    }));
+    const pond = { type: 'Polygon' as const, coordinates: [outline] };
+    const place = { landmarks: [], frame: sectorFrame(pond) };
+
+    it(`each says which way it is from ${name}, in words of its own`, () => {
+      const said = pins.map((pin) => pinWords(pin, pins, place));
+      expect(new Set(said).size).toBe(pins.length);
+      for (const words of said) expect(words).toMatch(/^Parking · (toward the|near the middle)/);
+      // The lake's page, the sheet's chips and a report's parking line say the same.
+      const names = pinNames(pins, place);
+      expect(pins.map(({ id }) => names.get(id))).toEqual(said);
+      const unnamed = pins.map(({ id, coord }) => ({ id, coord }));
+      expect(pins.map(({ id }) => `Parking · ${lotSpot(id, unnamed, place)}`)).toEqual(said);
+    });
+
+    it(`are told apart from each other when ${name} has no outline to go by`, () => {
+      const said = pins.map((pin) => pinWords(pin, pins, { landmarks: [], frame: null }));
+      expect(new Set(said).size).toBe(pins.length);
+      const names = pinNames(pins, { landmarks: [], frame: null });
+      expect(pins.map(({ id }) => names.get(id))).toEqual(said);
+    });
+  }
+
+  it('says the true side', () => {
+    const words = SMALL_PONDS.map(({ outline, lots }) => {
+      const frame = sectorFrame({ type: 'Polygon', coordinates: [outline] });
+      return lots.map(([lng, lat]) => spotWords({ lat, lng }, { landmarks: [], frame }));
+    });
+    expect(words).toMatchInlineSnapshot(`
+      [
+        [
+          "toward the northwest",
+          "toward the southeast",
+          "toward the east",
+          "toward the east",
+        ],
+        [
+          "toward the northeast",
+          "toward the northeast",
+          "toward the northeast",
+          "toward the east",
+        ],
+        [
+          "toward the southwest",
+          "toward the southwest",
+          "toward the northeast",
+        ],
+        [
+          "toward the southeast",
+          "toward the east",
+        ],
+        [
+          "toward the west",
+          "toward the northwest",
+          "toward the north",
+          "toward the northeast",
+          "toward the east",
+          "toward the northeast",
+          "toward the northeast",
+        ],
+      ]
+    `);
   });
 });
 
