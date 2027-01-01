@@ -11,6 +11,7 @@ import {
   lastSeenClause,
   nobodyElseClause,
   runtimeTimeZone,
+  saysLastSeen,
   skateTimeRange,
   yearIfOld,
   zonedParts,
@@ -100,7 +101,7 @@ export interface HazardStory extends HazardEvidence, HazardSightings {
 /**
  * **When a hazard was seen and by how many, in the one sentence everybody says it in**: its page, the
  * lake's list and the map's *which one?*. With nobody standing behind it, a later sighting says whose it was:
- * somebody else's even on the day it was posted, when its date alone says nothing new.
+ * even on the day it was posted, once somebody else has seen it.
  *
  * `who` is what only the page has: the reporter's name, and the confirmers' where they may be shown.
  */
@@ -111,10 +112,9 @@ export function hazardSentence(
 ): string {
   const when = hazardWhen(h, now);
   const lastSeenAt = h.clusterLastConfirmedAt ?? h.lastConfirmedAt;
-  const last =
-    h.seenByAnother === 'last'
-      ? dayInSentence(lastSeenAt, now)
-      : lastSeenDay({ firstReportedAt: h.firstReportedAt, lastSeenAt }, now);
+  const last = saysLastSeen(h, h.firstReportedAt, lastSeenAt)
+    ? dayInSentence(lastSeenAt, now)
+    : lastSeenDay({ firstReportedAt: h.firstReportedAt, lastSeenAt }, now);
   const evidence = who.evidence === undefined ? evidenceClause([], h) : who.evidence;
   return [
     who.reporter === undefined ? when : `${when} by ${who.reporter}`,

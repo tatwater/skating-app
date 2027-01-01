@@ -59,6 +59,10 @@ describe('hazardPlace', () => {
     expect(place(at(900, 400), lineShape([at(-200, 400), at(2_000, 400)], 10))).toBe(
       'About 1,300 ft north of Shaker Bridge',
     );
+    // As wide as the map draws it: 180 m to its middle line, 120 m to its edge.
+    const broad = (width: number) => lineShape([at(-500, 180), at(500, 180)], width);
+    expect(place(at(0, 180), broad(60))).toBe('By Shaker Bridge');
+    expect(place(at(0, 180), broad(5))).toBe('About 575 ft north of Shaker Bridge');
     const wide = pointRadiusShape(at(0, 300), 200);
     expect(place(at(0, 300), wide)).toBe('By Shaker Bridge');
     expect(place(at(0, 300))).toBe('About 985 ft north of Shaker Bridge');

@@ -135,6 +135,8 @@ export function hazardPlace(
   },
   landmarks: readonly NamedPlace[],
 ): HazardPlace {
+  // How far past the line that was drawn it reaches on the map, each side.
+  const width = shape?.bufferMeters ?? 0;
   // No part of the drawing is farther from its middle than this, so most places need no closer look.
   const reach =
     shape === undefined
@@ -142,7 +144,9 @@ export function hazardPlace(
       : positionsOf(shape.geometry.coordinates).reduce(
           (far, p) => Math.max(far, haversineMeters(coord, p)),
           0,
-        ) + (shape.radiusMeters ?? 0);
+        ) +
+        (shape.radiusMeters ?? 0) +
+        width;
   let near:
     | (FromLandmark & { toMiddle: number; toLabel: number; guessed: number; by: boolean })
     | undefined;
@@ -154,7 +158,7 @@ export function hazardPlace(
     const least = near?.meters ?? FROM_LANDMARK_MAX_M;
     if (toMiddle - reach - size > least) continue;
     const at = (shape && nearestOn(point, { shape })) ?? coord;
-    const toLabel = haversineMeters(point, at);
+    const toLabel = Math.max(0, haversineMeters(point, at) - width);
     const meters = Math.max(0, toLabel - size);
     // Two it reaches are both no way off: the nearer its middle, whatever order they come in.
     const nearer = near === undefined || meters < least || toMiddle < near.toMiddle;

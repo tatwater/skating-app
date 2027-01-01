@@ -16920,7 +16920,7 @@ middle of what was drawn. Somebody standing at the brook would have looked in th
 
 - **"By" reaches 150 m (about 500 ft)**, one number (`HAZARD_LANDMARK_RADIUS_M`). It's as far as a tap on the lake takes a
   landmark's name, so a report and a hazard at one spot are by the same place. It leaves room for a pin put down by eye.
-- **Edge to edge.** From the nearest part of what was drawn, and less the place's own size where its source drew it:
+- **Edge to edge.** From the nearest part of what was drawn, as wide as the map draws it, and less the place's own size where its source drew it:
   four islands in five are under 150 m from middle to shore. The size is taken as round, and never counts for more than 150 m.
 - **A place too big for that is measured from its middle, and says so**: "About 0.6 miles north of the middle of Long
   Island". Its label is there, and as a distance from the island it would send somebody that far out from its shore. Once
@@ -16944,7 +16944,7 @@ their sighting (D518), and the count by their latest answer.
 
 - **Nobody standing behind it, and somebody else's sighting the newest:** "last seen yesterday by another skater", and
   nothing about who has confirmed it. On the day it was posted too.
-- **Theirs came before the reporter's own:** "last seen today by the same skater", and again no "nobody else". An old date
+- **Theirs came before the reporter's own:** "last seen today by the same skater", the day it was posted too, and again no "nobody else". An old date
   that nobody's answer holds any more is said without whose it was.
 - **Nobody is told what they said after.** One person's "gone" still isn't shown, and the line is the same after an
   "It's healing", which was never a confirmation either.

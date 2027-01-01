@@ -525,6 +525,12 @@ describe('an answer that it’s gone leaves the clock alone', () => {
   test('gives a date that nobody’s answer holds any more to nobody', async () => {
     const { t, author, hazardId } = await setup();
     const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        firstReportedAt: now - 24 * HOUR,
+        lastConfirmedAt: now - 24 * HOUR,
+      }),
+    );
     await author.as.mutation(api.hazardConfirmations.confirm, {
       hazardId,
       verdict: 'still_there',

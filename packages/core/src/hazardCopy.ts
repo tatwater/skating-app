@@ -493,6 +493,17 @@ export function lastSeenClause(
   return seenAgainByReporter ? `${seen} by the same skater` : seen;
 }
 
+/**
+ * Whether the newest sighting is said though it's no later a day than the first: somebody else's is, and so is
+ * the reporter's own after one, or the line would leave off *nobody else* and say nothing for it.
+ */
+export const saysLastSeen = (
+  { seenByAnother }: HazardSightings,
+  firstReportedAt: number,
+  lastSeenAt: number,
+): boolean =>
+  seenByAnother === 'last' || (seenByAnother === 'before' && lastSeenAt > firstReportedAt);
+
 /** What's said where nobody stands behind it, and `null` once somebody else has seen it: it wouldn't be true. */
 export const nobodyElseClause = ({ seenByAnother }: HazardSightings): string | null =>
   seenByAnother === undefined ? 'nobody else has confirmed it yet' : null;

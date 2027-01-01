@@ -38,6 +38,7 @@ import {
   reportAnswerWords,
   STALE_HAZARD_MESSAGE,
   STAYS_UP,
+  saysLastSeen,
   stalenessCaveat,
   staysUpLine,
   UNREPORTED_HAZARDS_POSSIBLE,
@@ -643,6 +644,13 @@ describe('the nudge’s articles', () => {
 });
 
 describe('whose the last sighting is, where nobody stands behind it', () => {
+  it('says one the same day as the first only where somebody else has seen it', () => {
+    expect(saysLastSeen({ seenAgainByReporter: true }, 1, 2)).toBe(false);
+    expect(saysLastSeen({ seenByAnother: 'last' }, 1, 1)).toBe(true);
+    expect(saysLastSeen({ seenByAnother: 'before' }, 1, 2)).toBe(true);
+    expect(saysLastSeen({ seenByAnother: 'before' }, 1, 1)).toBe(false);
+  });
+
   it('says it, and never that nobody else has confirmed one somebody else saw', () => {
     expect([lastSeenClause('today', {}), nobodyElseClause({})]).toEqual([
       'last seen today',
