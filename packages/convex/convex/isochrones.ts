@@ -55,6 +55,11 @@ import {
   parseOrsIsochrones,
   viewerDriveTime,
 } from '@skating/core';
+import {
+  CONVEX_ARRAY_LIMIT,
+  maxArrayLength,
+  simplifyForStorage,
+} from '@skating/core/polygonStorage';
 import { type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -274,6 +279,29 @@ async function recordZonesFailure(
   });
 }
 
+type Band = NonNullable<DriveTimeBands['band30']>;
+
+/**
+ * A band as Convex can hold it. A road-shaped outline can run past the most points an array holds, and
+ * the same home draws the same outline every time, so one left as it came would fail for good. Only
+ * such a one is simplified, by a few meters; `undefined` if it still doesn't fit (too many holes).
+ */
+function storableBand(band: Band): Band | undefined {
+  if (maxArrayLength(band) <= CONVEX_ARRAY_LIMIT) return band;
+  const simpler = simplifyForStorage(band);
+  return maxArrayLength(simpler) <= CONVEX_ARRAY_LIMIT ? simpler : undefined;
+}
+
+/** The bands that can be stored, each by {@link storableBand}. */
+function fitted({ band30, band60 }: DriveTimeBands): { band30?: Band; band60?: Band } {
+  const b30 = band30 && storableBand(band30);
+  const b60 = band60 && storableBand(band60);
+  return {
+    ...(b30 !== undefined ? { band30: b30 } : {}),
+    ...(b60 !== undefined ? { band60: b60 } : {}),
+  };
+}
+
 /** What ORS answered: the bands that came, and, unless both did, the class of what went wrong. */
 type OrsAnswer = { band30?: unknown; band60?: unknown; failure?: string };
 
@@ -281,12 +309,15 @@ type OrsAnswer = { band30?: unknown; band60?: unknown; failure?: string };
  * Call ORS for the 30/60-min isochrones around `origin`, once {@link beginRecompute} has counted it: a
  * request that then fails still counts, since what the quota counts is what was asked. Every way of
  * not getting both bands is a `failure`: `Http<status>` (a 403 is the day's quota spent), `TimedOut`,
- * the error's class for one that threw, `BandsMissing` for a 200 without both polygons.
+ * `Unreachable` for one that never connected, the error's class for an answer that couldn't be read,
+ * `BandsMissing` for a 200 without both polygons, `ArrayTooLong` for one Convex can't hold
+ * ({@link storableBand}); the other band still comes.
  */
 async function fetchOrsBands(
   apiKey: string,
   origin: { lat: number; lng: number },
 ): Promise<OrsAnswer> {
+  let answered = false;
   try {
     const res = await fetch(ORS_ISOCHRONE_URL, {
       method: 'POST',
@@ -298,18 +329,24 @@ async function fetchOrsBands(
       }),
       signal: AbortSignal.timeout(ISOCHRONES.timeoutMs),
     });
+    answered = true;
     if (!res.ok) {
       console.warn(`ORS isochrone request failed: ${res.status}`);
       return { failure: `Http${res.status}` };
     }
     const bands = parseOrsIsochrones((await res.json()) as OrsIsochroneResponse);
-    return bands.band30 !== undefined && bands.band60 !== undefined
-      ? bands
-      : { ...bands, failure: 'BandsMissing' };
+    const fit = fitted(bands);
+    if (fit.band30 !== undefined && fit.band60 !== undefined) return fit;
+    const failure =
+      bands.band30 === undefined || bands.band60 === undefined ? 'BandsMissing' : 'ArrayTooLong';
+    // Which one, for whoever follows the class to the logs: never where it was drawn from.
+    const lacking = (['band30', 'band60'] as const).filter((band) => fit[band] === undefined);
+    console.warn(`ORS isochrone answer without a usable ${lacking.join(' or ')}: ${failure}`);
+    return { ...fit, failure };
   } catch (err) {
     console.warn('ORS isochrone request threw', err);
     const timedOut = (err as { name?: unknown } | null)?.name === 'TimeoutError';
-    return { failure: timedOut ? 'TimedOut' : errorClassOf(err) };
+    return { failure: timedOut ? 'TimedOut' : answered ? errorClassOf(err) : 'Unreachable' };
   }
 }
 
@@ -375,7 +412,7 @@ async function recomputeOne(
     ...(failure !== undefined ? { failure } : {}),
   });
   if (stored.ok) return { outcome: stored.value, ...(failure !== undefined ? { failure } : {}) };
-  // Polygons Convex won't hold (too big a ring): a failure like any other, recorded without them.
+  // Polygons Convex won't hold all the same: a failure like any other, recorded without them.
   const outcome: Stored = await ctx.runMutation(internal.isochrones.storeBands, {
     ...place,
     failure: stored.errorClass,
@@ -453,9 +490,9 @@ function lacksZones(profile: Doc<'profiles'>, now: number): boolean {
  * quota spent, or one lost, `lostAfterMs`). One queue and not two, so no kind of failure can keep
  * another waiting. It asks a service, which a mutation can't, so each one's recompute is scheduled,
  * `dailyRetryGapMs` apart; that takes the row away, or puts it at the back. Nothing is written here:
- * one the day has no room for has to keep its place.
+ * one the day has no room for has to keep its place. Returns how many it asked for.
  */
-export async function askAgainDaily(ctx: MutationCtx, cutoff: number): Promise<void> {
+export async function askAgainDaily(ctx: MutationCtx, cutoff: number): Promise<number> {
   const rows = await ctx.db
     .query('jobFailures')
     .withIndex('by_job_last_failed', (q) =>
@@ -476,6 +513,7 @@ export async function askAgainDaily(ctx: MutationCtx, cutoff: number): Promise<v
       byDailyRetry: true,
     });
   }
+  return rows.length;
 }
 
 // ── Everyone who has an origin and no zones, by hand ────────────────────────────────────────────

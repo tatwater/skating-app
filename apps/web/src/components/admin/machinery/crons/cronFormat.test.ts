@@ -12,7 +12,7 @@ import {
   shortWhen,
   tookWords,
 } from './cronFormat';
-import { countsLine, countWords, runPressedWords } from './cronWords';
+import { countsLine, countWords, runPressedWords, WORK_WORDS } from './cronWords';
 
 describe('times, in the viewer’s zone', () => {
   it('writes a run’s day as the boards do', () => {
@@ -136,6 +136,35 @@ describe('counts', () => {
     expect(countsLine({ a: 1, b: 0, c: 2, d: 3, e: 4 })).toBe('1 a · 2 c · 3 d');
     expect(countsLine({ found: 0 })).toBeNull();
     expect(countsLine(null)).toBeNull();
+  });
+  it('leaves out how many passes a run took: that’s not what it did', () => {
+    expect(countsLine({ freed: 1, passes: 2, tried: 1 })).toBe('1 freed · 1 tried');
+    expect(countsLine({ passes: 2 })).toBeNull();
+  });
+});
+
+describe('what’s stuck', () => {
+  it('names the work, one or several, and says when the count is a floor', () => {
+    expect(WORK_WORDS.what('driveTimeZones', 1)).toBe('1 person’s drive-time zones');
+    expect(WORK_WORDS.what('driveTimeZones', 2)).toBe('2 people’s drive-time zones');
+    expect(WORK_WORDS.what('driveTimeZones', 20, true)).toBe('20+ people’s drive-time zones');
+    expect(WORK_WORDS.what('seasonWatch', 1)).toBe('Season watch · 1');
+  });
+  it('says how often and since when, and never one failure for several', () => {
+    expect(WORK_WORDS.history(1, 1, '12:52', '12:52')).toBe('Failed once · 12:52');
+    expect(WORK_WORDS.history(1, 3, '12:52', '14:06')).toBe(
+      'Failed once each · first 12:52 · last 14:06',
+    );
+    expect(WORK_WORDS.history(2, 1, '12:52', '14:06')).toBe(
+      'Failed twice · first 12:52 · last 14:06',
+    );
+    expect(WORK_WORDS.history(3, 2, '12:52', '14:06')).toBe(
+      'Failed up to 3 times · first 12:52 · last 14:06',
+    );
+  });
+  it('says whether another try can help, and where the rest of an error is', () => {
+    expect(WORK_WORDS.helps.setup()).toBe('Another try won’t help until that’s set up.');
+    expect(WORK_WORDS.helps.unsure('14:06')).toContain('Convex’s logs around 14:06');
   });
 });
 

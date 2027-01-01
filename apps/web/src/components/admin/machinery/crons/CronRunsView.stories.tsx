@@ -6,7 +6,17 @@ import { must } from '@/components/kit/storyKit';
 
 import { ThemePair } from '../../../../../.storybook/theme';
 import { CronBoard, type CronBoardProps } from './cronBoard';
-import { FLUSH, FLUSH_JOB, IMAGERY_JOBS, POLL, PUMP, STATE_JOBS } from './cronFixtures';
+import {
+  FLUSH,
+  FLUSH_JOB,
+  IMAGERY_JOBS,
+  POLL,
+  PUMP,
+  RETRY,
+  RETRY_JOB,
+  RETRY_WORK,
+  STATE_JOBS,
+} from './cronFixtures';
 
 /**
  * The runs drawer (boards 6.4 *Runs* and *Runs · Pump*): the poll's history since the start, the
@@ -92,6 +102,31 @@ export const ParkedTab: Story = {
     await expect(must(tabs[0]).dataset.state).toBe('parked');
     await expect(must(tabs[0]).dataset.tone).toBe('bad');
     await expect(must(tabs[1]).dataset.state).toBe('running');
+  },
+};
+
+/** A cron that runs fine and still has work stuck: what it is, why, and whether another try helps. */
+export const Stuck: Story = {
+  args: {
+    job: RETRY,
+    jobs: [RETRY_JOB],
+    work: { [RETRY]: { parked: 1, failing: 2 } },
+    stuck: RETRY_WORK,
+  },
+  play: async ({ canvasElement }) => {
+    const q = quad(canvasElement);
+    await waitFor(() => expect(all(q, 'cron-work-row')).toHaveLength(2));
+    const [parked, failing] = all(q, 'cron-work-row');
+    await expect(must(parked)).toHaveTextContent('1 person’s drive-time zones');
+    await expect(must(parked)).toHaveTextContent('more points than we can save');
+    await expect(must(parked)).toHaveTextContent('Another try won’t help');
+    await expect(must(parked)).toHaveTextContent('Failed 3 times · first 12:52 · last 14:06');
+    await expect(must(failing)).toHaveTextContent('2 people’s drive-time zones');
+    await expect(must(failing)).toHaveTextContent('Another try may well go through');
+    // A daily cron's checks say their days, since every one is at the same time.
+    await expect(must(all(q, 'cron-quiet')[0])).toHaveTextContent(
+      '11 quiet checks · Sun 4 05:50 – Today 05:50',
+    );
   },
 };
 

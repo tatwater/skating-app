@@ -15020,6 +15020,11 @@ through the ice nearby. Someone who isn't being told should know it.
 **Cost:** a home the service can't route from (no road near it) stays parked, so the Health page stays red for it and it
 costs one request a day.
 
+*(Added 2027-01-01: a zone's outline can have more points than Convex keeps in one list, 8,192, and the same home
+draws the same outline every time, so every try failed. Such an outline, and only such a one, is simplified by a few
+meters until it fits. The runs drawer also says what a cron has failing or parked, why, and whether another try can
+help, and the daily retry's runs record what they tried.)*
+
 **Related:** D11, D18, D258, D467, [`phase-04`](./phases/04-drive-time-and-filtering.md).
 
 ## D515 — A hazard told by a report is dated by the report, and fades from then (B03; extends D54, D199, D210)

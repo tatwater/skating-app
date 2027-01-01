@@ -94,6 +94,16 @@ export function cronReportOf(
   return { ...extra, worked: changedSomething(spec, kept), counts: kept };
 }
 
+/**
+ * **What *Retry parked recurring work* reports**: the pieces it tried itself, how many went through or
+ * failed again, and the people whose drive-time zones it asked a service for again (`askedAgain`: each
+ * one's answer comes later). Trying is the whole job, so a run that tried anything is a run, whatever came of it.
+ */
+export const RECURRING_RETRY_COUNTS: CronCountSpec = {
+  keys: ['tried', 'freed', 'failed', 'askedAgain'],
+  changed: ['tried', 'askedAgain'],
+};
+
 // ── The totals window (the founder's ruling: the last 30 days) ──────────────────────────────────
 
 /** Days a family page totals: the last 30, today included. */
