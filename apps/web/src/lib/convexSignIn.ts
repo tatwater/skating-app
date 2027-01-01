@@ -73,7 +73,47 @@ function useAttemptKey(auth: ClerkAuth): string | null {
   return auth.isLoaded && auth.isSignedIn ? `${auth.sessionId}#${tries}` : null;
 }
 
-/** Clerk's `useAuth`, made to start Convex afresh for every session and every retry. */
+/** How long before Clerk is asked again for a token it had no network to fetch, if the browser says nothing. */
+const ASK_AGAIN_MS = 10_000;
+/** Clerk's own words for a request that never reached it. */
+const NEVER_REACHED = new Set(['clerk_offline', 'network_error']);
+
+/** The browser finding a network again, or `ASK_AGAIN_MS`: it can be wrong about having none. */
+function nextChance(): Promise<void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', go);
+      resolve();
+    };
+    const timer = setTimeout(go, ASK_AGAIN_MS);
+    window.addEventListener('online', go);
+  });
+}
+
+/**
+ * A token for Convex, however long the network is gone. Convex asks for a new one every minute, and takes
+ * "none" for a sign-out: when the signal came back it sent everything that was waiting as nobody, and the
+ * server refused it. Left without an answer it keeps the sign-in it has, which the server turns away with
+ * everything behind it until the new one arrives.
+ */
+async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string | null> {
+  for (;;) {
+    try {
+      const token = await ask();
+      if (token !== null || navigator.onLine) return token;
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (navigator.onLine && !NEVER_REACHED.has(code as string)) throw error;
+    }
+    await nextChance();
+  }
+}
+
+/**
+ * Clerk's `useAuth`, made to start Convex afresh for every session and every retry, and never to answer
+ * for want of a network (`tokenOnceHeard`).
+ */
 export function useAuthForConvex(): ClerkAuth {
   const auth = useAuth();
   const key = useAttemptKey(auth);
@@ -84,7 +124,12 @@ export function useAuthForConvex(): ClerkAuth {
   }, [fresh, key]);
   // Loading and signed out together: the provider resets to "loading" and asks for no token yet,
   // so the next render — Clerk's real answer — asks for exactly one.
-  return fresh ? ({ ...auth, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : auth;
+  // On the fresh render too: Convex's provider keeps the first `getToken` it sees of a session.
+  const answer: ClerkAuth = {
+    ...auth,
+    getToken: (options) => tokenOnceHeard(() => auth.getToken(options)),
+  };
+  return fresh ? ({ ...answer, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : answer;
 }
 
 /**
