@@ -206,8 +206,12 @@ export function capabilitiesFor(
     case 'decline':
       // Restoring or taking down a body is the body.remove lever itself (D48) — and an admin decides
       // these both ways: declining one is as much the decision as approving it (B01-5c, ruled).
-      return facts.requestKind === 'restore' || facts.requestKind === 'takedown'
-        ? ['body.remove']
+      if (facts.requestKind === 'restore' || facts.requestKind === 'takedown') {
+        return ['body.remove'];
+      }
+      // Approving a suggested camera adds it.
+      return verb === 'approve' && facts.requestKind === 'suggest_camera'
+        ? ['inbox.request', 'body.cameras']
         : ['inbox.request'];
     case 'sameAs':
     case 'lookUpAgain':

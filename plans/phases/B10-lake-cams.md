@@ -371,8 +371,10 @@ changes.
 | `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
 | `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
-| `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }`. Placed by the staff member, `person` |
-| `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
+| `checkLink` (an action) | `waterBodyId`, `address` | Nothing. What the form says of a link before it's sent |
+| `suggestion` (staff) | `requestId` | Nothing. A `SuggestionView`: the link, where the skater put it, what YouTube said, what we have `onFile` |
+| `lookAgain` (staff, an action) | `requestId` | YouTube's answer about the link, fetched again |
+| `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }` and what every Inbox decision answers. Placed by the staff member, `person` |
 
 - `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
   isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one, and
@@ -388,9 +390,18 @@ changes.
   already down to its link still takes an ask.
 - `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
   back. An owner's ticket stays open.
-- `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
-  hidden: it's recognized, and nothing about it is told. It looks for `sourceKey` and `pageKey`, and sends no
-  request of ours to any address but YouTube's.
+- `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId; waterBodyId; otherLake; off } | { did: 'known' }`.
+  `known` is one staff keep hidden: it's recognized, and nothing about it is told. It looks for `sourceKey`, `pageKey`
+  and the video a camera shows now, and sends no request of ours to any address but YouTube's. A page or a channel can
+  hold several cameras, so those two count only on the same lake.
+- `checkLink` answers the same two, `{ did: 'not_a_link' }`, or `{ did: 'new'; looks }`: `plays`, `link_only`,
+  `not_live`, `youtube` (YouTube's, and we can't say more) or `page`. It asks YouTube about a video only, 40 times a day
+  for one person. Past that it says `youtube`, and never stops anybody sending.
+- **A suggestion is declined with every other request,** by `corpusRequests.decline`, whose note the skater reads. It
+  needs nothing of its own, so there's no `declineSuggestion`.
+- Two people's asks with one link on one lake are one question, answered together. A person may have 10 waiting, apart
+  from their asks for lakes, and shares the day's 20 with them.
+- Approving takes `inbox.request` and `body.cameras`. Its undo takes the camera off again and reopens the asks.
 - Anything YouTube answered about a suggestion carries its `fetchedAt`, and goes at 28 days like the rest.
 - Approving one that matches a camera whose owner said no changes nothing on that camera.
 

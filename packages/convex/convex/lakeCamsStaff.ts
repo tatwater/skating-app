@@ -54,7 +54,7 @@ import {
   takeCameraDown,
   unhideCamera,
 } from './lib/lakeCams/staffWrites';
-import { cameraFields } from './lib/lakeCams/validators';
+import { cameraFields, staffPlacement } from './lib/lakeCams/validators';
 import { mapRowFor } from './lib/mapRows';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { runUndo } from './lib/undo';
@@ -74,13 +74,7 @@ const orNull = {
 export const add = mutation({
   args: {
     ...cameraFields,
-    placement: v.optional(
-      v.object({
-        point: latLng,
-        bearingDeg: v.optional(v.number()),
-        widthDeg: v.optional(v.number()),
-      }),
-    ),
+    placement: v.optional(staffPlacement),
   },
   handler: async (ctx, { placement, ...fields }): Promise<{ cameraId: Id<'lakeCams'> }> => {
     const actor = await requireCapability(ctx, 'body.cameras');

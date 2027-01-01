@@ -275,6 +275,8 @@ function requestFacts(r: Doc<'waterBodyRequests'>): SourceFacts | null {
     key = `bay:${r.waterBodyId}:${requestKeyOf(r)}`;
   } else if (r.kind === 'name_landmark') {
     key = `landmark:${r.waterBodyId}:${r._id}`;
+  } else if (r.kind === 'suggest_camera') {
+    key = `cam:${r.waterBodyId}:${requestKeyOf(r)}`;
   } else {
     key = `${r.kind}:${r.waterBodyId}`;
   }
