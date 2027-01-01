@@ -1186,6 +1186,45 @@ describe('data into the map', () => {
       }
     });
 
+    it.each([
+      ['panned', () => map().fire('movestart', { originalEvent: {} })],
+      ['zoomed', () => fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))],
+    ])(
+      'is gone to on a map %s before it was pressed: each press is asked afresh',
+      async (_how, moves) => {
+        router.latestLocation = { pathname: '/water/mascoma', state: {} };
+        onTestFinished(() => {
+          router.latestLocation = { pathname: '/', state: {} };
+        });
+        const { rerender } = await mount();
+        const press = (id: string, x: number) => {
+          at(x, 400);
+          router.latestLocation = {
+            pathname: `/hazard/${id}`,
+            state: { panelSource: 'water_body' },
+          };
+          rerender(<Harness spec={opened({ hazardId: id })} />);
+        };
+        const back = () => {
+          router.latestLocation = { pathname: '/water/mascoma', state: {} };
+          rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+        };
+        act(moves);
+        press('h1', 1400);
+        expect(map().panBy).toHaveBeenCalledOnce();
+        // The same one, after moving off it again.
+        back();
+        act(moves);
+        press('h1', 1400);
+        expect(map().panBy).toHaveBeenCalledTimes(2);
+        // And never where it can be seen as the map was left.
+        back();
+        act(moves);
+        press('h1', 500);
+        expect(map().panBy).toHaveBeenCalledTimes(2);
+      },
+    );
+
     it('waits for the page’s own frame', async () => {
       const order: string[] = [];
       const spec = opened();
