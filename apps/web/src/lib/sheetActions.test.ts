@@ -18,7 +18,7 @@ import { withSpot } from './accidentSpot';
 import { ACCIDENT_WEB_WORDS } from './accidentWords';
 import { recordBodyOutline, resetBodyOutlinesForTests } from './bodyOutlines';
 import { recordLakeZone, resetLakeZonesForTests } from './lakeZones';
-import { ANSWERS_LOST_WORDS, postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
+import { ANSWERS_LOST_WORDS, editPhotos, postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
 import { recordSheetTrack, resetSheetTracksForTests } from './sheetTracks';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
@@ -849,6 +849,29 @@ describe('saveSheetEditOnWeb', () => {
     expect(find('posts:update')).toHaveLength(0);
     // It didn't know what was filed at the launch, so it says nothing of it.
     expect(update?.args).not.toHaveProperty('access');
+  });
+
+  it('still has the photos it was pressed with, where the form has since let them go', async () => {
+    const [full, thumb] = [new File(['x'], 'a.jpg'), new File(['y'], 'a-t.jpg')];
+    blobs.set('p1:full', full);
+    blobs.set('p1:thumb', thumb);
+    const base = filled();
+    const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+    const editing: PostSheet = {
+      ...base,
+      mode: { kind: 'edit', reportId: 'rep-1' },
+      reports: [
+        {
+          ...first,
+          photos: [{ id: 'p1', fullUri: 'p1:full', thumbUri: 'p1:thumb', placeOnMap: false }],
+        },
+      ],
+    };
+    const photos = editPhotos(editing);
+    blobs.clear();
+    const { client, find } = recorder();
+    await saveSheetEditOnWeb(client, editing, [], () => {}, photos);
+    expect(find('reports:update')[0]?.args.photoIds).toEqual(['photo-1']);
   });
 
   it('sends what was found at the launch only when the edit changed it', async () => {

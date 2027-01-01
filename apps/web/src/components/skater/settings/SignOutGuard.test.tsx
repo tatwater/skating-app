@@ -182,6 +182,22 @@ describe('useGuardedSignOut', () => {
       online.mockRestore();
     });
 
+    it('stops asking when it goes through meanwhile, and only then', async () => {
+      const result = await ask();
+      await act(async () => arrive());
+      expect(result.current.open).toBe(false);
+      expect(m.signOut).not.toHaveBeenCalled();
+    });
+
+    it('with a draft too, goes on asking about that one alone', async () => {
+      m.sheet = sheet();
+      const result = await ask();
+      expect(result.current.dialog.waiting).toBe(true);
+      await act(async () => arrive());
+      expect(result.current.open).toBe(true);
+      expect(result.current.dialog.waiting).toBe(false);
+    });
+
     it('asks nothing once it has gone', async () => {
       await act(async () => arrive());
       const { result } = renderHook(() => useGuardedSignOut());
@@ -239,6 +255,20 @@ describe('SignOutDialog', () => {
     expect(onSignOut).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
+  });
+
+  it('doesn’t offer to open the draft from a page that can’t', () => {
+    render(
+      <SignOutDialog
+        draft={unsentDraft(sheet(), null)}
+        busy={false}
+        now={NOON}
+        onOpenChange={() => {}}
+        onSignOut={() => {}}
+      />,
+    );
+    expect(screen.getByText('Sign out and discard your draft?')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open the draft' })).toBeNull();
   });
 
   it('draws nothing without a draft', () => {

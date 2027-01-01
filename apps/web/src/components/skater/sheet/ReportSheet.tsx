@@ -43,14 +43,21 @@ import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { useGpxOnTheWay } from '@/lib/gpxRuns';
 import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
+import { editOfReport, sending, useSending } from '@/lib/sends';
 import { useShareDay } from '@/lib/shareDay';
-import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
+import {
+  editPhotos,
+  postSheetOnWeb,
+  type ShareAnswer,
+  saveSheetEditOnWeb,
+} from '@/lib/sheetActions';
 import { sheetCandidates } from '@/lib/sheetCandidates';
 import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
   dismissSheetPhotosLost,
   getAuthorEdits,
+  getSheet,
   getSheetResend,
   type SheetSender,
   type SheetSendResult,
@@ -69,6 +76,7 @@ import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
 import { ReshapeHazard } from '../panels/ReshapeHazard';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
+import { StillWaiting } from '../StillWaiting';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
 import { graveReport } from './accidentModel';
@@ -155,6 +163,12 @@ export interface ReportSheetExits {
 
 const SENT_COPY =
   'This post was sent, but the server hasn’t responded, so it may already be up. It’s saved on this device and sends itself again when the connection comes back. It can’t take changes until it has landed, but once it does you’ll be able to edit it from its page.';
+
+/** What came of an edit whose form was closed while it waited. */
+export const EDIT_CLOSED_WORDS = {
+  saved: 'Your changes to the report are saved.',
+  notSaved: 'Your changes to the report weren’t saved',
+} as const;
 
 /** Words beside *Post*, and what makes them old: every box can be read, or the author changes something. */
 interface FootMessage {
@@ -258,7 +272,15 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, [post, minute]);
   const footMessage =
     message?.words ?? (refusals.length > 0 ? refusalMessage(refusals, post.reports.length) : null);
-  const [saving, setSaving] = useState(false);
+  // Not this form's to remember: one drawn again after a crash is over the same save.
+  const saving = useSending(post.mode.kind === 'edit' ? editOfReport(post.mode.reportId) : '');
+  const drawn = useRef(true);
+  useEffect(() => {
+    drawn.current = true;
+    return () => {
+      drawn.current = false;
+    };
+  }, []);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
   // Taking the lake off the only Report goes back to *Quick start* with the answers: a change, and asked
   // as one. Kept as it was asked, so the words hold still while the question closes.
@@ -538,11 +560,14 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       setWaiting(true);
       return;
     }
-    if (editing) {
-      setSaving(true);
-      try {
+    if (post.mode.kind === 'edit') {
+      // It can be closed while it waits for a connection: what comes of it is said all the same, and
+      // whatever they've opened since is left alone.
+      const stillUp = () => getSheet()?.draftId === post.draftId;
+      const photosNow = editPhotos(post);
+      let leftOff = false;
+      const save = async () => {
         // The spot first: it warns people whatever becomes of the words. The report takes it after.
-        let leftOff = false;
         const pins: string[] = [];
         for (const r of post.reports) {
           if (!hasSpotToSend(r)) continue;
@@ -550,19 +575,32 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           if (pin === null) leftOff = true;
           else pins.push(pin);
         }
-        const reportId = await saveSheetEditOnWeb(convex, post, pins, (title) => toast({ title }));
+        return saveSheetEditOnWeb(convex, post, pins, (title) => toast({ title }), photosNow);
+      };
+      try {
+        const reportId = await sending(editOfReport(post.mode.reportId), save());
         if (leftOff) toast({ title: ACCIDENT_WEB_WORDS.pinLeftOff });
         capture('report_updated');
-        exits.onDone(reportId);
+        if (stillUp()) exits.onDone(reportId);
+        else toast({ title: EDIT_CLOSED_WORDS.saved });
       } catch (error) {
-        updateSheet(editTried, { quiet: true });
+        const up = stillUp();
+        if (up) updateSheet(editTried, { quiet: true });
         if (toastLimitRefusal(error)) return;
         const words = error instanceof Error ? error.message : String(error);
+        // Nor is anything said on a form that a crash has taken down.
+        if (!up || !drawn.current) {
+          toast({
+            title: EDIT_CLOSED_WORDS.notSaved,
+            description: words,
+            tone: 'bad',
+            timeout: 0,
+          });
+          return;
+        }
         const badDay = hazardDayRefusal(words);
         if (badDay !== null) toast({ title: badDay, tone: 'bad' });
         else setMessage(untilChanged(words));
-      } finally {
-        setSaving(false);
       }
       return;
     }
@@ -930,6 +968,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       <LeaveDialog
         open={discarding}
         editing={editing}
+        saving={saving}
         sent={sent}
         pinsOut={pinsOut}
         hazardsChanged={post.reports.some((r) => r.hazardsChanged)}
@@ -952,6 +991,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
 export function LeaveDialog({
   open,
   editing = false,
+  saving = false,
   sent,
   pinsOut = false,
   hazardsChanged = false,
@@ -961,6 +1001,8 @@ export function LeaveDialog({
 }: {
   open: boolean;
   editing?: boolean;
+  /** An edit that's been sent and not answered: closing it doesn't call it back. */
+  saving?: boolean;
   sent: boolean;
   /** An edit that added a hazard or took one back: those went through as they were made. */
   hazardsChanged?: boolean;
@@ -972,6 +1014,25 @@ export function LeaveDialog({
   onLeave: () => void;
 }) {
   const leave = editing ? 'Leave without saving' : 'Leave without posting';
+  if (editing && saving) {
+    return (
+      <LeaveQuestion
+        open={open}
+        title="Close before it’s saved?"
+        leave="Close"
+        keep="Stay here"
+        container={container}
+        onKeep={onKeep}
+        onLeave={onLeave}
+      >
+        <p className="m-0 text-row text-fg1">
+          Your changes haven’t been saved yet. You can close this and Gli will still try to send
+          them, as long as you keep it open. We’ll tell you how it went. If you reload or close the
+          tab, they’re lost.
+        </p>
+      </LeaveQuestion>
+    );
+  }
   return (
     <LeaveQuestion
       open={open}
@@ -1432,8 +1493,9 @@ export function SheetFoot({
       </span>
     ) : null;
   const cancel = (
-    <Button data-attr="sheet-cancel" disabled={posting} onClick={onCancel}>
-      Cancel
+    <Button data-attr="sheet-cancel" disabled={posting && !editing} onClick={onCancel}>
+      {/* An edit on its way can't be called back, and can be left to it. */}
+      {posting && editing ? 'Close' : 'Cancel'}
     </Button>
   );
   const post = (
@@ -1448,6 +1510,8 @@ export function SheetFoot({
       {label}
     </Button>
   );
+  // Always there for an edit, so what comes into it is read out.
+  const wait = editing ? <StillWaiting waiting={posting} className="basis-full" /> : null;
   if (meter !== undefined) {
     return (
       <div
@@ -1459,6 +1523,7 @@ export function SheetFoot({
         <div className="flex min-w-0 flex-1 basis-60 flex-col gap-(--space-1)">
           <span data-slot="sheet-foot-meter">{meter}</span>
           {says}
+          {wait}
         </div>
         <div className="flex min-w-0 flex-1 basis-60 items-center gap-(--space-3)">
           {cancel}
@@ -1474,6 +1539,7 @@ export function SheetFoot({
     >
       {/* Over the buttons, the form's whole width: between them it was a column of up to eight lines. */}
       {says !== null ? <div className="flex basis-full">{says}</div> : null}
+      {wait}
       {cancel}
       <span className="flex-1" />
       {post}

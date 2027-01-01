@@ -93,7 +93,8 @@ export interface SignOutDialogProps {
   now?: number;
   onOpenChange: (open: boolean) => void;
   onSignOut: () => void;
-  onOpenDraft: (draft: UnsentDraft) => void;
+  /** Left out where there's nowhere to open one. */
+  onOpenDraft?: (draft: UnsentDraft) => void;
   container?: HTMLElement | null;
 }
 
@@ -150,7 +151,7 @@ export function SignOutDialog({
         <DialogFooter
           note={
             // Work in another tab is opened there; this tab has nothing to open.
-            local !== null ? (
+            local !== null && onOpenDraft !== undefined ? (
               <Button
                 onClick={() => draft !== null && onOpenDraft(local)}
                 data-attr="sign-out-guard-open-draft"

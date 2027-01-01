@@ -42,15 +42,25 @@ export const STILL_SIGNED_IN = {
   after: 'The sign-out didn’t go through.',
 } as const;
 
+const STILL_ID = 'still-signed-in';
+
+/** It isn't so any more, or no longer why: they've gone, or there's a connection to try again with. */
+export function dropStillSignedIn(): void {
+  window.removeEventListener('online', dropStillSignedIn);
+  toastManager.close(STILL_ID);
+}
+
 /** *Sign out* was pressed and they aren't: `offline`, it never began; `after`, as the next page finds out. */
 export function sayStillSignedIn(why: 'offline' | 'after'): void {
   toast({
     title: STILL_SIGNED_IN.title,
     description: STILL_SIGNED_IN[why],
-    id: 'still-signed-in',
+    id: STILL_ID,
     tone: 'bad',
     timeout: 0,
   });
+  if (why === 'offline') window.addEventListener('online', dropStillSignedIn);
+  else window.removeEventListener('online', dropStillSignedIn);
 }
 
 const CHANNEL = 'gli-signing-out';
