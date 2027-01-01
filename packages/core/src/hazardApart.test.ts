@@ -516,6 +516,33 @@ describe('whichOfAlike', () => {
       'the south one',
     ]);
   });
+  it('calls the one between the other two the middle one where the row bends, and never by a way', () => {
+    const row = [{ coord: at(200, 150) }, { coord: at(-5, -120) }, { coord: at(-220, -130) }];
+    expect(row.map((one) => whichOfAlike(one, row))).toEqual([
+      'the northeast one',
+      'the middle one',
+      'the southwest one',
+    ]);
+    // The corner of a square is between nobody.
+    const corner = [{ coord: at(0, 200) }, { coord: at(0, 0) }, { coord: at(200, 0) }];
+    expect(corner.map((one) => whichOfAlike(one, corner))).toEqual([
+      'the northwest one',
+      'the southwest one',
+      'the southeast one',
+    ]);
+    // Nor is one of two on the very same spot.
+    const twice = [{ coord: at(0, 0) }, { coord: at(0, 0) }, { coord: at(0, -200) }];
+    expect(twice.map((one) => whichOfAlike(one, twice))).toEqual(['1 of 3', '2 of 3', '3 of 3']);
+  });
+  it.each([
+    ['a few steps from one of them', [at(0, 200), at(0, 0), at(2, -3)]],
+    ['a few steps from both', [at(0, 3), at(0, 0), at(1, -3)]],
+    ['much nearer one of them', [at(0, 1000), at(0, 0), at(20, -90)]],
+    ['much nearer one of them, each lying its own way', [at(0, 200), at(0, 0), at(-38, -22)]],
+  ])('numbers them where the one between is %s', (_, coords) => {
+    const row = coords.map((coord) => ({ coord }));
+    expect(row.map((one) => whichOfAlike(one, row))).toEqual(['1 of 3', '2 of 3', '3 of 3']);
+  });
   it('knows its ways', () => {
     expect(wayFrom(at(0, 0), at(100, 100))).toBe('northeast');
     expect(wayFrom(at(0, 0), at(-100, 0))).toBe('west');

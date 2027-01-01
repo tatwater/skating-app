@@ -183,6 +183,17 @@ describe('AccessTab', () => {
     ]);
   });
 
+  it('says what a lot with no name is once', () => {
+    const lot = MASCOMA_ACCESS.parking.find((l) => l.id === 'lot-church');
+    const unnamed = { ...lot, name: undefined, amenities: undefined, capacity: undefined };
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      parking: [{ ...unnamed, fee: undefined }],
+    });
+    tab();
+    expect(screen.getAllByText(/Parking lot/)).toHaveLength(1);
+  });
+
   it('draws the loading frame until the access answer arrives', () => {
     fakes.queries.set('accessPoints:accessForBody', undefined);
     const { container } = tab();
