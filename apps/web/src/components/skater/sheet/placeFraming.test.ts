@@ -235,6 +235,22 @@ describe('usePlaceFraming', () => {
       expect(go).toHaveBeenCalledTimes(1);
     });
 
+    it('the bay let go of by its chip brings the lake back, with the spot marked in it kept', () => {
+      const { at, ask, show } = short(where());
+      ask(where(mill));
+      const tapped = markSpot(mill, { lat: 44.522, lng: -73.262 }, WITH_BAYS);
+      ask(where(tapped));
+      inCove(at());
+      const point = tapped?.point;
+      if (point === undefined) throw new Error('no spot');
+      ask(where({ point }));
+      expect(at()).toEqual(wholeLake);
+      // And only once: a press after it moves nothing.
+      ask(where({ point: { ...point, radiusMeters: 200 } }));
+      ask(where(markSpot({ point }, { lat: 44.505, lng: -73.255 }, WITH_BAYS)));
+      expect(show).toHaveBeenCalledTimes(1);
+    });
+
     it('a part or a landmark off in the rest of the lake brings the lake back', () => {
       const { at, ask } = short(where(mill));
       ask(where(named));

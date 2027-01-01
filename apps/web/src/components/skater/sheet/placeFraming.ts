@@ -120,8 +120,16 @@ export function usePlaceFraming(
 
   const short = where !== null && !long && whole !== null;
   const askedShort = askedOfShort(where?.where);
+  const marked = where?.where?.point?.coord;
+  const spot = marked === undefined ? null : `${marked.lat},${marked.lng}`;
   const of = whole?.of;
-  const at = useRef<{ of: unknown; question: string | undefined; showing: string } | null>(null);
+  const at = useRef<{
+    of: unknown;
+    question: string | undefined;
+    asked: string | null;
+    spot: string | null;
+    showing: string;
+  } | null>(null);
   // After the ring's own framing, which has just shown the whole of it.
   useEffect(() => {
     const ring = latest.current.whole;
@@ -132,12 +140,14 @@ export function usePlaceFraming(
     const was = at.current?.of === of ? at.current : null;
     const opening = was?.question !== question;
     const showing = was?.showing ?? WHOLE;
-    const next = askedShort ?? (opening ? WHOLE : showing);
-    at.current = { of, question, showing: next };
+    // The bay let go of by its chip, with the spot still where it was: that was no press on the map.
+    const letGo = askedShort === null && was !== null && was.asked !== null && was.spot === spot;
+    const next = askedShort ?? (opening || letGo ? WHOLE : showing);
+    at.current = { of, question, asked: askedShort, spot, showing: next };
     if (next === showing) return;
     // A bay nobody has the shape of is somewhere on the lake, which is then what to show.
     if (next !== WHOLE && goTo(map)) return;
     at.current.showing = WHOLE;
     if (showing !== WHOLE) ring.show(map);
-  }, [map, short, question, askedShort, of, goTo]);
+  }, [map, short, question, askedShort, spot, of, goTo]);
 }
