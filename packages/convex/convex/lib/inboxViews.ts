@@ -97,6 +97,7 @@ import {
   requestBudget,
 } from './readBudget';
 import { type RecordFacts, recordFactsOf } from './recordRules';
+import { hasOwnWords, postWordsOf, reportLine } from './reportWords';
 import { trustClassFor } from './reputation';
 import {
   alongsideAnswer,
@@ -489,6 +490,22 @@ async function corroborationsOf(r: InboxReader, reportId: Id<'reports'>): Promis
   };
 }
 
+/**
+ * A report's words on one line (`lib/reportWords`), its post read only when it has none of its own: both
+ * its and its post's may be held from this viewer, and then there are none.
+ */
+async function reportLineOf(r: InboxReader, report: Doc<'reports'>): Promise<string> {
+  if (hasOwnWords(report)) return r.text(report, report.notes)?.trim() ?? '';
+  return reportLine(report, await postReadOf(r, report));
+}
+
+/** A report's post, where this viewer may read the words of both; else `null`. */
+async function postReadOf(r: InboxReader, report: Doc<'reports'>): Promise<Doc<'posts'> | null> {
+  if (r.held(report).wordsHeld) return null;
+  const post = await r.get<'posts'>('post', report.postId);
+  return post === null || r.held(post).wordsHeld ? null : post;
+}
+
 function snippet(text: string | undefined | null): string {
   const t = (text ?? '').trim();
   return t.length > 100 ? `${t.slice(0, 100)}…` : t;
@@ -542,10 +559,12 @@ export async function targetLabel(
   if ((status === 'hidden' || status === 'removed') && !r.canReadContent) {
     return { exists: true, summary: '', moderationStatus: status, withdrawnAt, withdrawal };
   }
+  const reportSays =
+    targetType === 'report' ? await reportLineOf(r, doc as unknown as Doc<'reports'>) : '';
   const summary = (() => {
     switch (targetType) {
       case 'report':
-        return snippet(doc.notes as string) || 'Ice report';
+        return snippet(reportSays) || 'Ice report';
       case 'post':
         return (doc.title as string) || snippet(doc.body as string) || 'Post';
       case 'comment':
@@ -783,10 +802,17 @@ async function flagTargetView(
           view: { targetType, targetId, exists: false },
           facts: { targetType, targetStatus: null },
         };
+      const postWords = postWordsOf(await postReadOf(r, doc as Doc<'reports'>));
       const post = await r.get<'posts'>('post', (doc as Doc<'reports'>).postId);
-      const postTitle = post && r.text(post, post.title);
       return {
-        view: { ...base, targetType, report, ...(postTitle ? { postTitle } : {}) },
+        view: {
+          ...base,
+          targetType,
+          // Its post's words kept back are words kept back too: it isn't said to have none.
+          report: post === null ? report : { ...report, ...r.held(post) },
+          ...(postWords !== null ? { postWords } : {}),
+          ...(postWords?.title ? { postTitle: postWords.title } : {}),
+        },
         facts,
       };
     }
@@ -826,7 +852,7 @@ async function flagTargetView(
             on: {
               reportId: c.reportId,
               postId: on?.postId ?? null,
-              head: on ? snippet(on.notes) || 'Ice report' : null,
+              head: on ? snippet(await reportLineOf(r, on)) || 'Ice report' : null,
             },
           },
         },
@@ -1018,12 +1044,12 @@ async function readEach<T>(
 /** The dismissed access reports an Access item reads to find those its ruling dismissed. */
 export const DISMISSED_BY_RULING_READ = 20;
 
-/** The most rows one member reads: its source, a related row (a report, a prior flag), a person. */
-const MEMBER_READS = 3;
+/** The most rows one member reads: its source, a related row (a report and its post, a prior flag), a person. */
+const MEMBER_READS = 4;
 /** A flag member at its worst: the flag and the one it supersedes (capped notes), and its filer. */
 const FLAG_MEMBER_WORST = 2 * ROW_MAX.contentFlag + ROW_MAX.profile;
-/** An ask member at its worst: the ask (an admit's catalog polygon), its report, and its asker. */
-const ASK_MEMBER_WORST = ROW_MAX.waterBodyRequest + ROW_MAX.report + ROW_MAX.profile;
+/** An ask member at its worst: the ask (an admit's catalog polygon), its report and its post, and its asker. */
+const ASK_MEMBER_WORST = ROW_MAX.waterBodyRequest + ROW_MAX.report + ROW_MAX.post + ROW_MAX.profile;
 
 async function flagMember(
   r: InboxReader,
@@ -1076,7 +1102,7 @@ async function askMember(
         ? {
             reportId: report._id,
             skateEndTime: report.skateEndTime,
-            where: report.notes ? snippet(report.notes) : null,
+            where: snippet(await reportLineOf(r, report)) || null,
           }
         : null,
       activityId: a.activityId ?? null,
@@ -1194,7 +1220,7 @@ async function drawnSkateOf(
   if (!report) return { skate, fromReport: null };
   // Withdrawn by its author reads as taken down does: its words only to `content.read`.
   const text =
-    report.authorDeletedAt !== undefined && !r.canReadContent ? null : r.text(report, report.notes);
+    report.authorDeletedAt !== undefined && !r.canReadContent ? '' : await reportLineOf(r, report);
   return {
     skate,
     fromReport: {
@@ -1202,7 +1228,7 @@ async function drawnSkateOf(
       skateEndTime: report.skateEndTime,
       author: personRef(await r.must<'profiles'>('profile', report.authorId)),
       observedFrom: report.observedFrom ?? null,
-      excerpt: text?.trim() ? snippet(text) : null,
+      excerpt: snippet(text) || null,
     },
   };
 }

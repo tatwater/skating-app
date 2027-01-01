@@ -146,9 +146,25 @@ async function record(t: T, n: number) {
         updatedAt: NOW,
         ...over,
       });
+    // Each written in the sheet's main box, so its words are its Post's: one more row to read for each.
+    const written = async (over: Partial<Doc<'reports'>> = {}) => {
+      const id = await report(rob, over);
+      const post = await ctx.db.insert('posts', {
+        authorId: rob,
+        body: 'Gray ice along the east shore',
+        reportIds: [id],
+        photoIds: [],
+        latestSkateEndTime: NOW,
+        moderationStatus: 'visible' as const,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      await ctx.db.patch(id, { postId: post });
+      return id;
+    };
     const on = await report(kate);
     for (let i = 0; i < n; i++) {
-      const hidden = await report(rob, { moderationStatus: 'hidden' });
+      const hidden = await written({ moderationStatus: 'hidden' });
       const hide = await ctx.db.insert('moderationActions', {
         actorId: matt,
         action: 'hide',
@@ -168,7 +184,7 @@ async function record(t: T, n: number) {
         standing: true,
         superseded: false,
       });
-      const restored = await report(rob);
+      const restored = await written();
       const remove = await ctx.db.insert('moderationActions', {
         actorId: matt,
         action: 'remove',
@@ -238,18 +254,18 @@ const waves = (rowCost: number) => Math.ceil(RECORD_PAGE / perWave(rowCost));
 
 /**
  * A page's first row, read whole on its own before any other is admitted (so a page always moves on):
- * its documents, its Report, its erasure row, its names — four rounds at most.
+ * its documents, its Report or its Post, its erasure row, its names — four rounds at most.
  */
 const HEAD_ROUNDS = 4;
 /**
  * The worst rounds a page of fifty costs: the backfill check and the rows (two), the first row whole
  * ({@link HEAD_ROUNDS}), the rest's documents in waves
  * (a Standing Report: its decision beside the item; a Reversed one, the action that ended it too), the
- * names (one wave: one body, a few people) — and on Reversed the undo engine's first step (main's,
+ * Post each Report with no words of its own was written in, the names (one wave: one body, a few people) — and on Reversed the undo engine's first step (main's,
  * three rounds: the undoing row and the newest together, then the author's stamp).
  */
-const STANDING_ROUNDS = 2 + HEAD_ROUNDS + waves(2 * ROW_MAX.report) + 1;
-const REVERSED_ROUNDS = 2 + HEAD_ROUNDS + waves(3 * ROW_MAX.report) + 1 + 3;
+const STANDING_ROUNDS = 2 + HEAD_ROUNDS + waves(2 * ROW_MAX.report) + waves(ROW_MAX.post) + 1;
+const REVERSED_ROUNDS = 2 + HEAD_ROUNDS + waves(3 * ROW_MAX.report) + waves(ROW_MAX.post) + 1 + 3;
 /**
  * Deleted (B01-4m): the withdrawal rows in one range (its parts together), then the items in waves (a
  * Report is the dearest), the Reports once a page — fifty comments on fifty Reports take a Report's

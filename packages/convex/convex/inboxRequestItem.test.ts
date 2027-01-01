@@ -349,10 +349,10 @@ describe('an ask from a recorded skate carries its times', () => {
         }),
       );
     }
-    // The item read on a budget of four documents: enough for the rule's reads, not for the tracks too.
+    // The item read on a budget of five documents: enough for the rule's reads, not for the tracks too.
     const spy = vi
       .spyOn(readBudget, 'requestBudget')
-      .mockImplementation(() => new readBudget.ReadBudget(4 * readBudget.DOC_MAX));
+      .mockImplementation(() => new readBudget.ReadBudget(5 * readBudget.DOC_MAX));
     const item = (await itemOf(w, asks[0] as Id<'waterBodyRequests'>)) as PlaceView & {
       can: Record<string, string | null>;
     };

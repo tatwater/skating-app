@@ -279,6 +279,7 @@ import type * as lib_reportMarks from "../lib/reportMarks.js";
 import type * as lib_reportPins from "../lib/reportPins.js";
 import type * as lib_reportSubAreas from "../lib/reportSubAreas.js";
 import type * as lib_reportVisibility from "../lib/reportVisibility.js";
+import type * as lib_reportWords from "../lib/reportWords.js";
 import type * as lib_reportWrite from "../lib/reportWrite.js";
 import type * as lib_reputation from "../lib/reputation.js";
 import type * as lib_requestDecisions from "../lib/requestDecisions.js";
@@ -704,6 +705,7 @@ declare const fullApi: ApiFromModules<{
   "lib/reportPins": typeof lib_reportPins;
   "lib/reportSubAreas": typeof lib_reportSubAreas;
   "lib/reportVisibility": typeof lib_reportVisibility;
+  "lib/reportWords": typeof lib_reportWords;
   "lib/reportWrite": typeof lib_reportWrite;
   "lib/reputation": typeof lib_reputation;
   "lib/requestDecisions": typeof lib_requestDecisions;

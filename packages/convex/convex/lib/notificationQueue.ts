@@ -762,7 +762,8 @@ export async function settleTrigger(
  * is left to that later press: a row never speaks for a decision that could still be undone in its minute.
  *
  * Its author's own deletion outlives a decision: nothing is said of what they took back themselves. Nor of a
- * comment while the report it's on is down, whose page shows neither.
+ * comment while the report it's on is down, whose page shows neither: that one is kept as owed on the comment
+ * (`noticeOwedAt`), and asked again when the report is back ({@link tellOwedComments}).
  */
 async function settleContentModerated(
   ctx: MutationCtx,
@@ -772,6 +773,7 @@ async function settleContentModerated(
     decision: Doc<'moderationActions'>;
     status: Doc<'reports'>['moderationStatus'];
     reportId: Id<'reports'>;
+    commentId?: Id<'comments'>;
   }[] = [];
   for (const id of content.ids) {
     const doc = await ctx.db.get(id);
@@ -787,13 +789,23 @@ async function settleContentModerated(
     if (decision === undefined || decision.createdAt > at) continue;
     const told = decisions.find((d) => d.metadata?.authorTold !== undefined)?.metadata?.authorTold;
     if (doc.moderationStatus === (told ?? 'visible')) continue;
-    const reportId = 'reportId' in doc ? doc.reportId : doc._id;
-    news.push({ decision, status: doc.moderationStatus, reportId });
+    news.push({
+      decision,
+      status: doc.moderationStatus,
+      ...('reportId' in doc
+        ? { reportId: doc.reportId, commentId: doc._id }
+        : { reportId: doc._id }),
+    });
   }
   const first = news[0];
   const report = first ? await ctx.db.get(first.reportId) : null;
   if (!first || !report) return null;
-  if (content.type === 'comment' && report.moderationStatus !== 'visible') return null;
+  if (content.type === 'comment' && report.moderationStatus !== 'visible') {
+    for (const { commentId } of news) {
+      if (commentId !== undefined) await ctx.db.patch(commentId, { noticeOwedAt: at });
+    }
+    return null;
+  }
   // One press leaves its reports in one place (`moderateReport`): what is said holds for every one counted.
   const said = news.filter((n) => n.status === first.status);
   for (const { decision, status } of said) {
@@ -809,6 +821,50 @@ async function settleContentModerated(
     waterBodyId: report.waterBodyId,
     count: said.length,
   };
+}
+
+/** Comments one transaction tells of at most: each reads its author and the queue, and writes a row. */
+export const OWED_COMMENTS = 50;
+
+/** Whether anybody is owed a word on a comment of theirs on this report. */
+export async function owesComments(ctx: MutationCtx, reportId: Id<'reports'>): Promise<boolean> {
+  return (await owedOn(ctx, reportId, 1)).length > 0;
+}
+
+const owedOn = (ctx: MutationCtx, reportId: Id<'reports'>, n: number) =>
+  ctx.db
+    .query('comments')
+    .withIndex('by_report_owed', (q) => q.eq('reportId', reportId).gt('noticeOwedAt', 0))
+    .take(n);
+
+/**
+ * **A report is back, so the authors of comments on it are told what they weren't while it was down**: each
+ * through the queue and its minute, as if pressed now, so a report taken down again inside it is silent again
+ * and owes them still. Where the comment stands is read at the settle: one put back to what its author knew
+ * says nothing. Answers whether more are waiting.
+ */
+export async function tellOwedComments(
+  ctx: MutationCtx,
+  reportId: Id<'reports'>,
+  now: number,
+): Promise<boolean> {
+  const report = await ctx.db.get(reportId);
+  if (report?.moderationStatus !== 'visible') return false;
+  const owed = await owedOn(ctx, reportId, OWED_COMMENTS);
+  for (const comment of owed) {
+    await ctx.db.patch(comment._id, { noticeOwedAt: undefined });
+    await enqueueActorNotification(ctx, {
+      recipientId: comment.authorId,
+      targetId: comment._id,
+      trigger: {
+        kind: 'content_moderated',
+        at: now,
+        content: { type: 'comment', ids: [comment._id] },
+      },
+      now,
+    });
+  }
+  return owed.length === OWED_COMMENTS;
 }
 
 /**
