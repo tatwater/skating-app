@@ -1846,6 +1846,11 @@ const FLAG_TARGET_READERS = {
     author: null,
     summary: doc.name ? `Lake: ${doc.name}` : 'Unnamed water body',
   })),
+  lakeCam: flagTargetFrom('lakeCams', (doc) => ({
+    // Somebody else's camera, so no skater is behind it.
+    author: null,
+    summary: `Camera: ${doc.name}`,
+  })),
   user: flagTargetFrom('profiles', (doc) => ({
     // The accused is the target. Reuse the profile we already loaded.
     author: { userId: doc._id, username: doc.username, displayName: doc.displayName },

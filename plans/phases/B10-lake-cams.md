@@ -275,11 +275,16 @@ changes.
 | Function | Takes | Lands as |
 | --- | --- | --- |
 | `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
-| `itsMyCamera` | `cameraId`, `message`, `wants: 'link_only' \| 'nothing'` | `supportTickets`, with a new optional `lakeCamId` |
+| `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
 | `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }`. Placed by the staff member, `person` |
 | `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
 
+- `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
+  isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one.
+- Both answer `null`, and both refuse a camera deleted or hidden. One already down to its link still takes an ask.
+- `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
+  back. An owner's ticket stays open.
 - `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
   hidden: it's recognized, and nothing about it is told. It looks for `sourceKey` and `pageKey`, and sends no
   request of ours to any address but YouTube's.

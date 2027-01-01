@@ -252,7 +252,7 @@ async function flagSubjectOfRead(
   targetType: Doc<'contentFlags'>['targetType'],
   targetId: string,
 ): Promise<Id<'profiles'> | undefined> {
-  if (targetType === 'waterbody') return undefined;
+  if (targetType === 'waterbody' || targetType === 'lakeCam') return undefined;
   const id = ctx.db.normalizeId(SUBJECT_TABLE[targetType], targetId);
   if (!id) return undefined;
   return subjectOfTarget(targetType, targetId, await reads.get('report', id)) ?? undefined;

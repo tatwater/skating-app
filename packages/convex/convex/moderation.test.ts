@@ -164,6 +164,13 @@ describe('moderation.listFlags target context', () => {
         confirmCount: 0,
         denyCount: 0,
       });
+      const cameraId = await ctx.db.insert('lakeCams', {
+        waterBodyId: report.waterBodyId,
+        name: 'Town beach',
+        source: { kind: 'link' },
+        createdAt: now,
+        updatedAt: now,
+      });
       const targets = {
         report: reportId,
         post: postId,
@@ -172,6 +179,7 @@ describe('moderation.listFlags target context', () => {
         photo: photoId,
         accessAlert: alertId,
         waterbody: report.waterBodyId,
+        lakeCam: cameraId,
         user: author.id,
       } satisfies Record<TargetKind, string>;
       for (const targetType of Object.keys(targets) as TargetKind[]) {
@@ -201,6 +209,7 @@ describe('moderation.listFlags target context', () => {
       photo: { ...attributed, summary: 'Photo', moderationStatus: 'visible' },
       accessAlert: { ...attributed, summary: 'Access alert: not_plowed' },
       waterbody: { exists: true, author: null, summary: 'Lake: Lake Morey' },
+      lakeCam: { exists: true, author: null, summary: 'Camera: Town beach' },
       user: { ...attributed, summary: 'User: @author' },
     });
   });
