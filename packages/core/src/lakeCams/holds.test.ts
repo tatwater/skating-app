@@ -21,7 +21,7 @@ const link: Camera = {
   permission: { basis: 'link_only' },
   changedAt: undefined,
 };
-const holds = (camera: Camera) => cameraHoldsLake(camera, JULY);
+const holds = (camera: Camera, now = JULY) => cameraHoldsLake(camera, JULY, now);
 
 describe('which cameras keep a lake active', () => {
   it('one that went dark in spring still does', () => {
@@ -47,7 +47,21 @@ describe('which cameras keep a lake active', () => {
 
   it('working on one 1 July counts at the next, leap years too', () => {
     const lastJuly = Date.UTC(2027, 6, 1, 0, 1);
-    expect(cameraHoldsLake({ ...still, changedAt: lastJuly }, Date.UTC(2028, 6, 1))).toBe(true);
+    const july = Date.UTC(2028, 6, 1);
+    expect(cameraHoldsLake({ ...still, changedAt: lastJuly }, july, july)).toBe(true);
+  });
+
+  it('the answer is the same whichever day the pass gets to it', () => {
+    const lastJuly = { ...still, changedAt: JULY - CAMERA_HOLDS_LAKE_MS + 9 * DAY };
+    const gone = { ...still, changedAt: JULY - CAMERA_HOLDS_LAKE_MS };
+    for (const day of [-200, 0, 12, 60]) {
+      expect(holds(lastJuly, JULY + day * DAY)).toBe(true);
+      expect(holds(gone, JULY + day * DAY)).toBe(false);
+    }
+    // One first seen working after 1 July counts once it has been, and not before.
+    const since = { ...still, changedAt: JULY + 2 * DAY };
+    expect(holds(since, JULY + 3 * DAY)).toBe(true);
+    expect(holds(since, JULY)).toBe(false);
   });
 
   it('a link does until staff say it’s off, and then for a year from when it last worked', () => {

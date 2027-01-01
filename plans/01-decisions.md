@@ -18226,7 +18226,8 @@ keeps an active lake with a lake cam, as it keeps one with a saved put-in.
 
 **Where it is:** core's `cameraHoldsLake`, one function, with the year in `lakeCams/settings.ts` (366 days, so a
 camera working on one 1 July still counts on the next). The July pass, its dry run and the console all ask it.
-Ahead of July they ask as of 1 July, so a camera whose year runs out in spring isn't shown as keeping its lake.
+The year is counted back from 1 July whatever day they ask, so the dry run and the pass agree: a camera whose
+year runs out in spring isn't shown as keeping its lake, and one whose year runs out mid-pass still does.
 The tally's new reason, `lake_cam`, comes last: its count is the lakes only a camera kept.
 
 **This is the one exception to D734,** where a camera changes nothing else in the app.
