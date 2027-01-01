@@ -155,6 +155,8 @@ export function RatingsRow({
       }
       pressed.current = { verdict, at: performance.now() };
     } catch (err) {
+      // Nothing landed, so the next press is another try, however soon.
+      pressed.current = null;
       // A toast, never words in the foot: there they'd push the buttons off a narrow card.
       if (!toastServerRefusal(err)) {
         toast({ title: 'Not saved. Check your connection and try again.', tone: 'bad' });

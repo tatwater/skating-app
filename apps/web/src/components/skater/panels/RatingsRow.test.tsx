@@ -133,6 +133,26 @@ describe('RatingsRow', () => {
     expect(rate).toHaveBeenCalledTimes(2);
   });
 
+  it('sends a press again right after one that didn’t land', async () => {
+    let at = 5000;
+    vi.mocked(performance.now).mockImplementation(() => at);
+    const rate = vi.fn().mockRejectedValueOnce(new Error('network')).mockResolvedValue(undefined);
+    fakes.mutations.set('ratings:rate', rate);
+    fakes.queries.set('ratings:summaryForTarget', { helpful: 0, unhelpful: 0, mine: null });
+    render(<RatingsRow targetType="report" targetId="r1" canRate />);
+    const helpful = screen.getByRole('button', { name: 'Helpful, 0' });
+    await userEvent.click(helpful);
+    await waitFor(() => expect(helpful).not.toHaveAttribute('aria-disabled', 'true'));
+    at += 200;
+    await userEvent.click(helpful);
+    expect(rate).toHaveBeenCalledTimes(2);
+    // That one landed, so the next this soon is its double tap.
+    await waitFor(() => expect(helpful).not.toHaveAttribute('aria-disabled', 'true'));
+    at += 200;
+    await userEvent.click(helpful);
+    expect(rate).toHaveBeenCalledTimes(2);
+  });
+
   it('toasts the server’s refusal, and a thumb that never landed: never words in the foot', async () => {
     fakes.queries.set('ratings:summaryForTarget', { helpful: 0, unhelpful: 0, mine: null });
     fakes.mutations.set(
