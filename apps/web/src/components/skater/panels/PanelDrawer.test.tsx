@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
 
@@ -20,11 +20,13 @@ function Armed() {
 }
 
 function Page({
+  title = 'Mascoma South',
   onClose = vi.fn(),
   backTo = 'Latest' as string | null,
   open = true,
   foot,
 }: {
+  title?: string;
   onClose?: () => void;
   backTo?: string | null;
   open?: boolean;
@@ -41,7 +43,7 @@ function Page({
             label="Report"
             foot={foot}
           >
-            <CardHead kind="Report" title="Mascoma South" where="Today · off the ice 11:40 AM" />
+            <CardHead kind="Report" title={title} where="Today · off the ice 11:40 AM" />
             <Armed />
           </PanelDrawer>
         ) : undefined
@@ -52,6 +54,25 @@ function Page({
       </a>
     </PanelDrawerHost>
   );
+}
+
+/** Base UI waits for the popup's own animations before it takes it away: these run until told. */
+function holdAnimations(): () => void {
+  let finish = () => {};
+  const finished = new Promise<void>((done) => {
+    finish = done;
+  });
+  const had = Element.prototype.getAnimations;
+  Element.prototype.getAnimations = () => [
+    { finished, pending: false, playState: 'running' } as never,
+  ];
+  onTestFinished(() => {
+    Element.prototype.getAnimations = had;
+  });
+  return () => {
+    Element.prototype.getAnimations = () => [];
+    finish();
+  };
 }
 
 describe('PanelDrawer', () => {
@@ -94,6 +115,79 @@ describe('PanelDrawer', () => {
     await waitFor(() =>
       expect(screen.getByRole('link', { name: 'Report on Mascoma South' })).toHaveFocus(),
     );
+  });
+
+  it('gives the page back as it starts to go, keeps its words while it does, and then is gone', async () => {
+    const onClose = vi.fn();
+    const finish = holdAnimations();
+    const { rerender } = render(<Page onClose={onClose} />);
+    const drawer = await screen.findByRole('dialog');
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
+    rerender(<Page open={false} title="No longer there" />);
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Report on Mascoma South' })).toHaveFocus(),
+    );
+    expect(drawer).toBeInTheDocument();
+    expect(drawer).toHaveAttribute('inert');
+    expect(drawer).toHaveTextContent('Mascoma South');
+    // It's closed already: another Esc is the page's own.
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(document.querySelector('[data-slot="panel-drawer"]')).toBeNull());
+    expect(screen.getByRole('link', { name: 'Report on Mascoma South' })).toHaveFocus();
+  });
+
+  it('opened again on its way out, it stays, live, with the focus in it', async () => {
+    const finish = holdAnimations();
+    const { rerender } = render(<Page />);
+    const drawer = await screen.findByRole('dialog');
+    rerender(<Page open={false} />);
+    await waitFor(() => expect(drawer).toHaveAttribute('inert'));
+    rerender(<Page title="Mascoma North" />);
+    await waitFor(() => expect(drawer).not.toHaveAttribute('inert'));
+    expect(screen.getAllByRole('dialog')).toEqual([drawer]);
+    expect(drawer).toHaveTextContent('Mascoma North');
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
+    finish();
+    await act(async () => {});
+    expect(drawer).toBeInTheDocument();
+  });
+
+  it('shows one report opened from another where the last one stood', async () => {
+    const { rerender } = render(<Page key="r1" open={false} />);
+    const report = (key: string, title: string) => (
+      <PanelDrawerHost
+        drawer={
+          <PanelDrawer
+            key={key}
+            backTo="Latest"
+            onClose={vi.fn()}
+            returnKey="report:r1"
+            label="Report"
+          >
+            <CardHead kind="Report" title={title} where="Today" />
+          </PanelDrawer>
+        }
+      >
+        page
+      </PanelDrawerHost>
+    );
+    rerender(report('r1', 'Mascoma South'));
+    await screen.findByRole('dialog', { name: 'Mascoma South' });
+    rerender(report('r2', 'Mascoma North'));
+    const next = screen.getByRole('dialog');
+    expect(next).toHaveTextContent('Mascoma North');
+    expect(next).not.toHaveAttribute('data-starting-style');
+  });
+
+  it('keeps nothing of a page whose drawer never drew', () => {
+    const { rerender } = render(
+      <PanelDrawerHost drawer={<p>nothing yet</p>}>page</PanelDrawerHost>,
+    );
+    expect(screen.getByText('nothing yet')).toBeInTheDocument();
+    rerender(<PanelDrawerHost>page</PanelDrawerHost>);
+    expect(screen.queryByText('nothing yet')).toBeNull();
   });
 
   it('portals where it is told to instead, when a container is given', async () => {

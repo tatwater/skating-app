@@ -23,7 +23,7 @@ import { OverlayRoot } from './overlay-nesting';
  * - **Stacked sheets**: a sheet opened from inside another (Change rate over Rates) is a nested
  *   dialog; the one beneath dims under the scrim while it's covered. Make the top one narrower.
  * - **It slides** in from its edge on the motion tokens (instant under reduced motion), and ends in
- *   the sheet foot, never a floating action bar.
+ *   the sheet foot, never a floating action bar. On its way out it's gone: presses reach the page.
  */
 
 function Sheet(props: SheetPrimitive.Root.Props & OverlayBackProps) {
@@ -79,6 +79,7 @@ function SheetContent({
           'inset-0 z-(--z-scrim) bg-scrim transition-opacity data-open:pointer-events-auto',
           MOTION,
           'data-starting-style:opacity-0 data-ending-style:opacity-0',
+          'data-ending-style:pointer-events-none',
         )}
       />
       {/*
@@ -96,7 +97,7 @@ function SheetContent({
           data-size={side === 'right' ? size : undefined}
           className={cn(
             'pointer-events-auto absolute flex flex-col border-solid border-line2 bg-bg font-(family-name:--family-sans) text-fg outline-none',
-            'transition-[translate]',
+            'data-ending-style:pointer-events-none transition-[translate]',
             MOTION,
             side === 'right' && [
               'inset-y-0 right-0 max-w-full border-0 border-l shadow-sheet',

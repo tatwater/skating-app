@@ -16765,6 +16765,23 @@ did nothing.
 
 **Related:** D50, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
 
+---
+
+## D641 — A report slides over Latest and away again, and nothing waits for it (B03)
+
+**Decided (the founder, 2026-12-31):** "there is no appearance animation for the report's detail sheet". It has the kit
+sheet's own now, at both sizes.
+
+- **Closing is done when it's pressed.** The address, the page, the focus and Back are there at once. The card on its way
+  out keeps its words, takes no press, and can be opened again before it has gone.
+- **A page opened at a report's address shows it in place**, and so does one report opened from another.
+- **With less motion asked for, there is none.**
+
+**Not in this:** the card beside a lake, which still appears and goes at once. Each of its pages is its own route, so
+what keeps it while it leaves would have to sit above them, over the lake.
+
+**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.37.
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who

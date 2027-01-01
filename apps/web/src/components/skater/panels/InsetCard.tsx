@@ -136,8 +136,16 @@ export interface InsetCardProps {
  * What an opened card does whatever its shell — the inset card here, Latest's drawer
  * (`PanelDrawer`): focus in on open and back to its row on close (by hand, since a route unmounting
  * is not a dialog closing), and Esc that disarms an armed confirm first, else closes.
+ *
+ * `leaving`: closed already and still sliding out. Its focus goes back then, not once it has gone, and
+ * it asks for nothing more; opened again on its way out, it takes focus as it did the first time.
  */
-export function useCardMechanics(onClose: () => void, returnKey: string, shown = true) {
+export function useCardMechanics(
+  onClose: () => void,
+  returnKey: string,
+  shown = true,
+  leaving = false,
+) {
   const popupRef = useRef<HTMLDivElement>(null);
 
   // What held focus as the card opened — kept only if it sits outside the card (an opener that
@@ -153,15 +161,29 @@ export function useCardMechanics(onClose: () => void, returnKey: string, shown =
   const entered = useRef(false);
   useEffect(() => {
     const popup = popupRef.current;
-    if (!shown || entered.current || popup === null) return;
+    if (!shown || leaving || entered.current || popup === null) return;
     entered.current = true;
     if (!popup.contains(document.activeElement)) popup.focus();
-  }, [shown]);
+  }, [shown, leaving]);
 
   // And back out by hand, whenever the card goes — by its own close or by the browser's Back.
   const returnTo = useRef<FocusReturn>({ opener: null, key: returnKey });
   returnTo.current = { opener: opener.current, key: returnKey };
-  useEffect(() => () => restoreFocus(returnTo.current), []);
+  const gaveBack = useRef(false);
+  useEffect(() => {
+    gaveBack.current = leaving;
+    if (!leaving) return;
+    entered.current = false;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && popupRef.current?.contains(active)) active.blur();
+    restoreFocus(returnTo.current);
+  }, [leaving]);
+  useEffect(
+    () => () => {
+      if (!gaveBack.current) restoreFocus(returnTo.current);
+    },
+    [],
+  );
 
   const inner = useRef<Array<() => void>>([]);
   const [armed, setArmed] = useState(false);
@@ -183,14 +205,14 @@ export function useCardMechanics(onClose: () => void, returnKey: string, shown =
 
   const onOpenChange = useCallback(
     (open: boolean, details: DialogRoot.ChangeEventDetails) => {
-      if (open) return;
+      if (open || leaving) return;
       if (details.reason === 'escape-key') {
         if (escBelongsElsewhere()) return;
         if (disarm()) return;
       }
       onClose();
     },
-    [onClose, disarm],
+    [onClose, disarm, leaving],
   );
 
   return { popupRef, armed, registerEscape, onOpenChange, disarm };

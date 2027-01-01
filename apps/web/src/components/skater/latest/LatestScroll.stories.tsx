@@ -9,16 +9,17 @@ import {
   phoneScreen,
   realKeyboard,
   realPointer,
+  settled,
 } from '../../kit/storyKit';
 import { CARD_PAT, POST_ANA } from '../panels/panelFixtures';
 import { LatestFrame } from './LatestFrame';
 import { latestSections } from './latestModel';
-import { NOW, PAT, Page } from './latestStoryPage';
+import { NOW, PAT, Page, ReportHarness } from './latestStoryPage';
 
 /**
  * How Latest scrolls, in a window of its own size, by a real wheel and a real keyboard: one scroller at
- * the window's edge, side columns that stay in view, and a phone's three columns each where they were
- * left. What the page looks like is *Skater/Latest*.
+ * the window's edge, side columns that stay in view, a phone's three columns each where they were left,
+ * and a report that slides over all of it. What the page looks like is *Skater/Latest*.
  */
 const meta = {
   title: 'Skater/Latest scrolling',
@@ -58,7 +59,13 @@ const LONG_FEED = { sections: latestSections(LONG, new Set(), [], true, NOW, { l
 /** Every filter open and words in the search: the tallest and widest the filters get. */
 const WEATHER: FeedFilters = { weather: { thresholdF: 20, minNights: 3, noSnowSince: true } };
 
-const inWindow = (page: React.ReactNode) => <div className="h-dvh">{page}</div>;
+const inWindow = (page: React.ReactNode, style?: React.CSSProperties) => (
+  <div className="h-dvh" style={style}>
+    {page}
+  </div>
+);
+/** The kit's motion, long enough to be caught halfway by a runner that's short of frames. */
+const SLOWLY = { '--duration-slow': '1s', '--duration-base': '1s' } as React.CSSProperties;
 const scroller = (root: HTMLElement) => within(root).getByRole('main');
 const column = async (root: HTMLElement, name: string) =>
   must(
@@ -272,5 +279,112 @@ export const PhoneColumns: Story = {
     await expect(Number.parseFloat(getComputedStyle(page).scrollPaddingTop)).toBeGreaterThanOrEqual(
       bar.getBoundingClientRect().height,
     );
+  },
+};
+
+/** The places a sheet was seen at, a frame at a time, until `done`. */
+async function track(read: () => HTMLElement | null, done: () => boolean): Promise<number[]> {
+  const seen: number[] = [];
+  const since = performance.now();
+  while (!done() && performance.now() - since < 5000) {
+    const el = read();
+    if (el) seen.push(el.getBoundingClientRect().left);
+    await new Promise(requestAnimationFrame);
+  }
+  return seen;
+}
+
+/** The card whose report the harness opens. */
+const openCard = (root: HTMLElement) =>
+  must(root.querySelector<HTMLElement>(`[data-panel-trigger="report:${CARD_PAT.reportId}"]`));
+
+const sheet = (root: HTMLElement) => root.querySelector<HTMLElement>('[data-slot="panel-drawer"]');
+
+const slides =
+  (screen: () => Promise<void>): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    await screen();
+    const page = scroller(canvasElement);
+    page.scrollTop = 120;
+    await frame();
+    const card = openCard(canvasElement);
+    const landed = () => {
+      const el = sheet(canvasElement);
+      return (
+        el !== null && el.getAnimations().length === 0 && !el.hasAttribute('data-starting-style')
+      );
+    };
+    // In, from past the window's edge.
+    card.click();
+    const coming = await track(() => sheet(canvasElement), landed);
+    const up = must(sheet(canvasElement));
+    await settled(up);
+    const rest = up.getBoundingClientRect();
+    await expect(Math.abs(rest.right - page.getBoundingClientRect().right)).toBeLessThan(1);
+    await expect(Math.max(...coming)).toBeGreaterThan(rest.left + rest.width / 2);
+    // A wheel over the scrim, or over the lit bar, moves nothing under it.
+    for (const y of [20, 400]) await realPointer().wheel({ x: 5, y }, 300);
+    await frame();
+    await expect(page.scrollTop).toBe(120);
+    // Out: the card has the focus and the page is live while the sheet is still on its way.
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(card).toHaveFocus());
+    const leaving = must(sheet(canvasElement));
+    await expect(leaving).toHaveAttribute('inert');
+    await expect(leaving).toHaveTextContent('Mascoma South');
+    await expect(within(canvasElement).getByLabelText('Latest')).not.toHaveAttribute('inert');
+    const going = await track(
+      () => sheet(canvasElement),
+      () => sheet(canvasElement) === null,
+    );
+    await expect(Math.max(...going)).toBeGreaterThan(rest.left + rest.width / 2);
+    await expect(page.scrollTop).toBe(120);
+  };
+
+/** A report slides in over the page from the right, and out again, with nothing waiting on it. */
+export const ReportSlides: Story = {
+  args: {} as never,
+  render: () => inWindow(<ReportHarness feed={LONG_FEED} />, SLOWLY),
+  play: slides(() => laptopScreen(1440, 900)),
+};
+export const ReportSlidesOnAPhone: Story = {
+  args: {} as never,
+  render: ReportSlides.render,
+  play: slides(() => phoneScreen(390, 844)),
+};
+
+/** Opened again while it's still leaving: it turns round and comes back. */
+export const ReopenedAsItLeaves: Story = {
+  args: {} as never,
+  render: ReportSlides.render,
+  play: async ({ canvasElement }) => {
+    await laptopScreen(1280, 700);
+    const card = openCard(canvasElement);
+    card.click();
+    const landed = () =>
+      expect(getComputedStyle(must(sheet(canvasElement))).translate).toBe('none');
+    await waitFor(landed);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(sheet(canvasElement)).toHaveAttribute('inert'));
+    card.click();
+    await waitFor(() => expect(sheet(canvasElement)).not.toHaveAttribute('inert'));
+    await waitFor(landed);
+    await waitFor(() =>
+      expect(must(sheet(canvasElement)).contains(document.activeElement)).toBe(true),
+    );
+    await expect(canvasElement.querySelectorAll('[data-slot="panel-drawer"]')).toHaveLength(1);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(sheet(canvasElement)).toBeNull());
+    await expect(card).toHaveFocus();
+  },
+};
+
+/** A page loaded at a report's address has it there already. */
+export const LoadedWithAReport: Story = {
+  args: {} as never,
+  render: () => inWindow(<ReportHarness opened feed={LONG_FEED} />),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
+    await expect(getComputedStyle(must(sheet(canvasElement))).translate).toBe('none');
   },
 };

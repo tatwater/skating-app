@@ -53,10 +53,19 @@ describe('a wheel beside the page', () => {
     expect(page().scrollTop).toBe(0);
   });
 
-  it('moves nothing under something modal', () => {
-    render(frame(<div role="dialog">a report</div>));
+  it('moves nothing under something modal, and again once that has been closed', () => {
+    const { rerender } = render(frame(<div role="dialog">a report</div>));
     fireEvent.wheel(screen.getByText('the bar'), { deltaY: 100 });
     expect(page().scrollTop).toBe(0);
+    rerender(
+      frame(
+        <div role="dialog" inert>
+          a report
+        </div>,
+      ),
+    );
+    fireEvent.wheel(screen.getByText('the bar'), { deltaY: 100 });
+    expect(page().scrollTop).toBe(100);
   });
 });
 
