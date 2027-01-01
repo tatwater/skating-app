@@ -215,7 +215,9 @@ export function AddressField({
           <div id={listId} role="listbox" aria-label="Suggested addresses">
             {suggestions.map((s, i) => {
               const { street, rest } = splitAddress(s.label);
-              const bold = typed.length > 0 && street.toLowerCase().startsWith(typed);
+              // How much of the street is what's typed, and so drawn bold: none of it without a match.
+              const lead =
+                typed.length > 0 && street.toLowerCase().startsWith(typed) ? typed.length : 0;
               return (
                 // The keyboard drives the list from the input (aria-activedescendant); a press picks.
                 // biome-ignore lint/a11y/useKeyWithClickEvents: keys are the input's, by design
@@ -240,11 +242,17 @@ export function AddressField({
                   />
                   {/* A phone hasn't the width for both on a line: the street, then its town under it. */}
                   <span className="min-w-0 max-md:flex max-md:flex-col max-md:gap-(--space-0_5) max-md:leading-snug md:contents">
-                    <span className="text-body text-fg">
-                      {bold ? (
+                    {/* Keyed by how much is bold, so the line is drawn whole each time the match
+                        changes and is never edited in place: React takes out the old element, not a
+                        bare run of text inside it. A page translator (or a phone's address
+                        detection) swaps a run of text for an element of its own, and a run React
+                        then tried to remove was no longer there to remove, which crashed the page
+                        mid-typing (SKATING-WEB-2D). */}
+                    <span key={lead} className="text-body text-fg">
+                      {lead > 0 ? (
                         <>
-                          <b className="font-semibold">{street.slice(0, typed.length)}</b>
-                          {street.slice(typed.length)}
+                          <b className="font-semibold">{street.slice(0, lead)}</b>
+                          {street.slice(lead)}
                         </>
                       ) : (
                         street
