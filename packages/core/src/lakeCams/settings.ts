@@ -25,6 +25,8 @@ export const VIDEO_TRUST_MS = 3 * HOUR;
 // --- How the checker behaves (visits.ts, pace.ts, trouble.ts)
 /** How often we visit an owner's server, unless the camera's row says otherwise, and its bounds. */
 export const DEFAULT_CHECK_EVERY_MS = 10 * MINUTE;
+/** The same for a road feed, which sends a whole state (15.7 MB for Vermont) for any of its cameras. */
+export const ROAD_FEED_EVERY_MS = 30 * MINUTE;
 export const MIN_CHECK_EVERY_MS = 5 * MINUTE;
 export const MAX_CHECK_EVERY_MS = DAY;
 /**
@@ -34,6 +36,14 @@ export const MAX_CHECK_EVERY_MS = DAY;
 export const TINY_PICTURE_BYTES = 5_000;
 /** YouTube's rule is 30 days. Two are kept in hand, so a missed sweep doesn't break it. */
 export const YOUTUBE_KEEP_MS = 28 * DAY;
+/**
+ * The most `search.list` calls in any 24 hours, all channels together. YouTube allows 100 a day of its
+ * own; counting back 24 hours keeps any day of theirs under it.
+ */
+export const YOUTUBE_SEARCHES_A_DAY = 90;
+/** The wait after a channel's first search that didn't settle it, doubled for each more, and its most. */
+export const SEARCH_WAIT_MS = HOUR;
+export const MAX_SEARCH_WAIT_MS = DAY;
 /** The change times kept to learn a pace from, newest last. */
 export const MAX_KEPT_CHANGES = 20;
 /** Changes needed before a pace is a pace. */

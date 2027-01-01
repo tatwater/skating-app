@@ -5,6 +5,7 @@ import { PICTURE_GONE_MS, VIDEO_TRUST_MS } from './settings';
 import {
   type CameraFound,
   type CameraRights,
+  cameraLink,
   cameraMark,
   cameraShows,
   cameraShowsNow,
@@ -173,5 +174,27 @@ describe('cameraMark', () => {
         }
       }),
     );
+  });
+});
+
+describe('a page that must not be linked', () => {
+  const warned = { kind: 'link', waterBodyId: 'w', pageUrl: 'https://a.com', noLink: 'x' } as const;
+  it('is never offered, and a dark camera there is still listed', () => {
+    expect(cameraShows(warned, NOW)).toEqual({ as: 'hidden' });
+    expect(cameraShows({ ...warned, saidOff: {}, lastSeenAt: NOW - 1 }, NOW)).toEqual({
+      as: 'off',
+      lastSeenAt: NOW - 1,
+    });
+    expect(cameraLink(warned)).toBeNull();
+  });
+  it('and a camera we may only link to never plays', () => {
+    expect(
+      cameraStanding({
+        kind: 'still',
+        waterBodyId: 'w',
+        pageUrl: 'https://a.com',
+        permission: { basis: 'link_only' },
+      }),
+    ).toBe('link');
   });
 });

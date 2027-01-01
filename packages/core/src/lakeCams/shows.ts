@@ -17,6 +17,8 @@ export interface CameraRights {
   waterBodyId?: string;
   /** The owner's page. */
   pageUrl?: string;
+  /** Why that page must not be linked: browsers warn people off it. Staff still see it. */
+  noLink?: string;
   permission?: { basis: CameraPermission };
   /** The owner said no: a link, and never a picture or a player, until they say yes. */
   ownerNo?: object;
@@ -49,13 +51,21 @@ export type CameraShows =
 /** `play`: its own picture or video may be shown. `link`: only the owner's page. `hidden`: nothing. */
 export type CameraStanding = 'play' | 'link' | 'hidden';
 
+/** The owner's page, where we may send somebody there. */
+export function cameraLink(camera: Pick<CameraRights, 'pageUrl' | 'noLink'>): string | null {
+  return camera.noLink === undefined && isWebAddress(camera.pageUrl) ? camera.pageUrl : null;
+}
+
 /** Who may see a camera at all. Anything unsaid (no lake, no permission on record) is the stricter. */
 export function cameraStanding(camera: CameraRights): CameraStanding {
   if (camera.hidden !== undefined || camera.waterBodyId === undefined) return 'hidden';
-  const allowed = camera.ownerNo === undefined && camera.permission !== undefined;
+  const allowed =
+    camera.ownerNo === undefined &&
+    camera.permission !== undefined &&
+    camera.permission.basis !== 'link_only';
   if (allowed && camera.kind !== 'link') return 'play';
   // With no page to open there is nothing to list, unless it's listed as off.
-  return camera.saidOff !== undefined || isWebAddress(camera.pageUrl) ? 'link' : 'hidden';
+  return camera.saidOff !== undefined || cameraLink(camera) !== null ? 'link' : 'hidden';
 }
 
 /** The latest of these times that isn't ahead of `now`, or `null`. */
@@ -71,7 +81,7 @@ export function cameraShows(camera: CameraRights & CameraFound, now: number): Ca
   if (standing === 'link') {
     return camera.saidOff !== undefined
       ? { as: 'off', lastSeenAt: latestSeen(now, camera.lastSeenAt) }
-      : { as: 'link', url: camera.pageUrl as string };
+      : { as: 'link', url: cameraLink(camera) as string };
   }
   if (camera.kind === 'youtube') {
     const { videoId, confirmedAt } = camera;

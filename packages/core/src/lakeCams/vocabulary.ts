@@ -12,13 +12,15 @@ export const STILL_SOURCES = ['address', 'vermont_roads', 'usgs'] as const;
 export type StillSource = (typeof STILL_SOURCES)[number];
 
 /**
- * Why we may show a camera: written terms allow it; none were found against it; or its owner said yes
- * (the only one that follows an owner's "no"). Each is kept with the date somebody looked.
+ * What we found when we looked at who may show a camera: written terms allow it; none were found
+ * against it; its owner said yes (the only one that follows an owner's "no"); or nothing forbids it, but
+ * there is nothing of theirs we can show, so it's a link. Each is kept with the date somebody looked.
  */
 export const CAMERA_PERMISSIONS = [
   'written_terms',
   'none_found_against',
   'owner_said_yes',
+  'link_only',
 ] as const;
 export type CameraPermission = (typeof CAMERA_PERMISSIONS)[number];
 

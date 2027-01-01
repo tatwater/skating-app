@@ -109,29 +109,56 @@ export function addressKey(text: string): string | null {
 
 /** Where a camera's picture or video comes from, as stored on its row. */
 export type CameraSource =
-  | { kind: 'youtube'; channelId: string; titleMatch?: string }
-  | { kind: 'still'; from: 'address'; url: string }
-  | { kind: 'still'; from: 'vermont_roads'; cameraName: string }
+  | {
+      kind: 'youtube';
+      channelId: string;
+      /** Our words for its stream: a live one whose title has them all is this camera. */
+      matchWords: string[];
+      /** No other stream is on the channel, so a live one there is this camera whatever its title. */
+      onlyStream?: boolean;
+    }
+  | {
+      kind: 'still';
+      from: 'address';
+      url: string;
+      /** The site's `robots.txt` rules the picture out, so no machine of ours may fetch it. */
+      robotsDisallowed?: boolean;
+    }
+  | { kind: 'still'; from: 'vermont_roads'; netId: string; id: string }
   | { kind: 'still'; from: 'usgs'; cameraId: string }
   | { kind: 'link' };
 
 const words = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** Our words for a stream as stored: lowercase, each once, in order. */
+export const streamWords = (typed: readonly string[]): string[] =>
+  [...new Set(typed.map(words))].filter((w) => w !== '').sort();
+
+/** Whether a live stream's title is this camera's. Nothing matches a camera we have no words for. */
+export function isCamerasStream(
+  source: Extract<CameraSource, { kind: 'youtube' }>,
+  title: string,
+): boolean {
+  if (source.onlyStream === true) return true;
+  const wanted = streamWords(source.matchWords);
+  const has = words(title);
+  return wanted.length > 0 && wanted.every((w) => has.includes(w));
+}
+
 /**
- * The key that says two rows are the same camera. A channel with several cameras is one key a title; a
- * link is its page. `null` when the row names nothing to tell it by.
+ * The key that says two rows are the same camera. `null` when the source doesn't single one out: a page
+ * can hold several, and so can a channel whose stream we have no words for.
  */
-export function cameraSourceKey(source: CameraSource, pageUrl?: string): string | null {
+export function cameraSourceKey(source: CameraSource): string | null {
+  if (source.kind === 'link') return null;
   if (source.kind === 'youtube') {
-    const title = source.titleMatch === undefined ? '' : words(source.titleMatch);
-    return `youtube:channel/${source.channelId}${title === '' ? '' : `#${title}`}`;
-  }
-  if (source.kind === 'link') {
-    const page = pageUrl === undefined ? null : addressKey(pageUrl);
-    return page === null ? null : `page:${page}`;
+    const channel = `youtube:channel/${source.channelId}`;
+    if (source.onlyStream === true) return channel;
+    const wanted = streamWords(source.matchWords);
+    return wanted.length > 0 ? `${channel}#${wanted.join('|')}` : null;
   }
   if (source.from === 'address') return addressKey(source.url);
   return source.from === 'usgs'
     ? `usgs:${source.cameraId.trim()}`
-    : `vermont_roads:${words(source.cameraName)}`;
+    : `vermont_roads:${words(source.netId)}/${words(source.id)}`;
 }

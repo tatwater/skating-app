@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addressKey,
   cameraSourceKey,
+  isCamerasStream,
   isWebAddress,
   isYouTubeChannelId,
   parseYouTubeAddress,
@@ -114,29 +115,46 @@ describe('addressKey', () => {
     fc.assert(
       fc.property(fc.oneof(fc.string(), fc.webUrl()), (text) => {
         addressKey(text);
-        cameraSourceKey({ kind: 'link' }, text);
       }),
     );
   });
 });
 
 describe('cameraSourceKey', () => {
-  it('tells a channel’s cameras apart by title, and the rest by what they name', () => {
-    const source = { kind: 'youtube', channelId: CHANNEL } as const;
-    expect(cameraSourceKey(source)).toBe(`youtube:channel/${CHANNEL}`);
-    expect(cameraSourceKey({ ...source, titleMatch: '  Cam  1 ' })).toBe(
-      `youtube:channel/${CHANNEL}#cam 1`,
+  const channel = { kind: 'youtube', channelId: CHANNEL } as const;
+  it('tells a channel’s cameras apart by our words, in any order', () => {
+    expect(cameraSourceKey({ ...channel, matchWords: [' Cam  1 ', 'birches'] })).toBe(
+      `youtube:channel/${CHANNEL}#birches|cam 1`,
     );
-    expect(cameraSourceKey({ kind: 'link' }, 'https://www.lcyc.info/cams/')).toBe(
-      'page:lcyc.info/cams',
+    expect(cameraSourceKey({ ...channel, matchWords: ['sunset'], onlyStream: true })).toBe(
+      `youtube:channel/${CHANNEL}`,
     );
+  });
+  it('is none where the source doesn’t single a camera out', () => {
+    expect(cameraSourceKey({ ...channel, matchWords: [' '] })).toBeNull();
     expect(cameraSourceKey({ kind: 'link' })).toBeNull();
-    expect(cameraSourceKey({ kind: 'still', from: 'address', url: 'http://a.com/b.jpg' })).toBe(
-      'a.com/b.jpg',
-    );
+  });
+  it('names a still by its address, or by the feed’s own id', () => {
+    for (const url of ['http://a.com/b.jpg', 'https://www.a.com/b.jpg']) {
+      expect(cameraSourceKey({ kind: 'still', from: 'address', url })).toBe('a.com/b.jpg');
+    }
     expect(cameraSourceKey({ kind: 'still', from: 'usgs', cameraId: 'NY_X ' })).toBe('usgs:NY_X');
     expect(
-      cameraSourceKey({ kind: 'still', from: 'vermont_roads', cameraName: 'HARDWICK  VT-14' }),
-    ).toBe('vermont_roads:hardwick vt-14');
+      cameraSourceKey({
+        kind: 'still',
+        from: 'vermont_roads',
+        netId: 'Vermont',
+        id: 'HARDWICK  VT-14',
+      }),
+    ).toBe('vermont_roads:vermont/hardwick vt-14');
+  });
+  it('matches a stream only when its title has every word, or nothing else is on the channel', () => {
+    const cam1 = { ...channel, matchWords: ['birches', 'cam 1'] };
+    expect(isCamerasStream(cam1, 'The BIRCHES  Resort | Cam 1, live')).toBe(true);
+    expect(isCamerasStream(cam1, 'The Birches Resort | Cam 2')).toBe(false);
+    expect(isCamerasStream({ ...channel, matchWords: [] }, 'anything')).toBe(false);
+    expect(isCamerasStream({ ...channel, matchWords: [], onlyStream: true }, 'anything')).toBe(
+      true,
+    );
   });
 });

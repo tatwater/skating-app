@@ -13,10 +13,10 @@ import {
   type CameraKind,
   type CameraMark,
   type CameraShows,
+  cameraLink,
   cameraMark,
   cameraShows,
   cameraStanding,
-  isWebAddress,
   type LatLng,
   shownPlacement,
 } from '@skating/core';
@@ -88,7 +88,7 @@ async function viewOf(
     kind: camera.source.kind,
     ownerName: camera.ownerName ?? null,
     credit: camera.credit ?? null,
-    pageUrl: isWebAddress(camera.pageUrl) ? camera.pageUrl : null,
+    pageUrl: cameraLink(camera),
     ...shownPlacement(camera),
     shows,
   };

@@ -16,17 +16,16 @@ export interface CameraFacing {
 
 const ARC_STEP_DEG = 5;
 
-/** A facing as stored: the direction in [0, 360), the width held to its bounds; `null` if not numbers. */
-export function normalizeFacing(facing: CameraFacing): CameraFacing | null {
-  const { bearingDeg, widthDeg } = facing;
-  if (!Number.isFinite(bearingDeg) || !Number.isFinite(widthDeg)) return null;
+/** A direction as stored, in [0, 360), or `null` if it isn't a number. */
+export function normalizeBearing(deg: number): number | null {
+  if (!Number.isFinite(deg)) return null;
   // `+ 0` turns -0 into 0; the last `% 360` catches a tiny negative that rounds up to 360.
-  const bearing = ((((bearingDeg % 360) + 360) % 360) + 0) % 360;
-  return {
-    bearingDeg: bearing,
-    widthDeg: Math.min(MAX_VIEW_WIDTH_DEG, Math.max(MIN_VIEW_WIDTH_DEG, widthDeg)),
-  };
+  return ((((deg % 360) + 360) % 360) + 0) % 360;
 }
+
+/** A width as stored, held to its bounds, or `null` if it isn't a number. */
+export const normalizeWidth = (deg: number): number | null =>
+  Number.isFinite(deg) ? Math.min(MAX_VIEW_WIDTH_DEG, Math.max(MIN_VIEW_WIDTH_DEG, deg)) : null;
 
 /** The bearings along the wedge's far edge, left to right. */
 function arcBearings({ bearingDeg, widthDeg }: CameraFacing): number[] {

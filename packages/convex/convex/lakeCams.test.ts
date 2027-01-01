@@ -2,14 +2,25 @@ import {
   MAX_LAKE_CAMS,
   MAX_LAKE_CAMS_PER_BODY,
   MIN_CHECK_EVERY_MS,
+  ROAD_FEED_EVERY_MS,
+  SEARCH_WAIT_MS,
   VIDEO_TRUST_MS,
   YOUTUBE_KEEP_MS,
+  YOUTUBE_SEARCHES_A_DAY,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { camRoomRefusal, claimVisit, dropPicture, keepPicture, stateOf } from './lib/lakeCams/rows';
+import {
+  camRoomRefusal,
+  claimSearch,
+  claimVisit,
+  dropPicture,
+  keepPicture,
+  settleSearch,
+  stateOf,
+} from './lib/lakeCams/rows';
 import { syncMapRowOfBody } from './lib/mapRows';
 import schema from './schema';
 
@@ -94,7 +105,7 @@ const staff = (t: T) =>
 
 type Row = Omit<Doc<'lakeCams'>, '_id' | '_creationTime'>;
 const STILL: Row['source'] = { kind: 'still', from: 'address', url: RAW_ADDRESS };
-const YOUTUBE: Row['source'] = { kind: 'youtube', channelId: CHANNEL_ID, titleMatch: 'secret' };
+const YOUTUBE: Row['source'] = { kind: 'youtube', channelId: CHANNEL_ID, matchWords: ['secret'] };
 /** A picture camera that may be shown, its pin and direction published. */
 const camera = (waterBodyId: Id<'waterBodies'>, extra: Partial<Row> = {}): Row => ({
   waterBodyId,
@@ -103,7 +114,8 @@ const camera = (waterBodyId: Id<'waterBodies'>, extra: Partial<Row> = {}): Row =
   pageUrl: 'https://resort.example/webcam',
   permission: { basis: 'none_found_against', lookedAt: NOW },
   pin: { point: PIN, placed: { from: 'published' } },
-  facing: { bearingDeg: 90, widthDeg: 60, placed: { from: 'published' } },
+  direction: { bearingDeg: 90, placed: { from: 'published' } },
+  width: { widthDeg: 60, placed: { from: 'published' } },
   createdAt: NOW,
   updatedAt: NOW,
   ...extra,
@@ -160,7 +172,14 @@ describe('a lake’s cameras, as a skater reads them', () => {
         pageKey: 'secret page key',
         checkEveryMs: 99_999,
         pin: { point: PIN, placed: by },
-        facing: { bearingDeg: 90, widthDeg: 60, placed: by },
+        direction: { bearingDeg: 90, placed: by },
+        width: { widthDeg: 60, placed: by },
+        key: 'secret launch key',
+        notes: 'secret notes',
+        toConfirm: 'secret question',
+        noDirection: 'secret reason',
+        weakView: true,
+        expectedEveryMs: 66_666,
       }),
     );
     await add(t, camera(waterBodyId, { source: YOUTUBE }));
@@ -171,7 +190,7 @@ describe('a lake’s cameras, as a skater reads them', () => {
     const sent = JSON.stringify([listed, marked]);
     for (const not of [
       ...['secret', who, CHANNEL_ID, '10-raw', 'asked', 'ownerNo', 'placed', 'permission'],
-      ...['77777', '88888', '99999', 'sourceKey', 'lookedAt'],
+      ...['77777', '88888', '99999', '66666', 'sourceKey', 'lookedAt', 'weakView', 'privateHome'],
     ]) {
       expect(sent, not).not.toContain(not);
     }
@@ -192,17 +211,28 @@ describe('a lake’s cameras, as a skater reads them', () => {
       t,
       camera(waterBodyId, {
         name: 'B',
-        facing: { bearingDeg: 12, widthDeg: 60, placed: guess },
+        direction: { bearingDeg: 12, placed: guess },
       }),
     );
-    await add(t, camera(waterBodyId, { name: 'C', pin: undefined }));
+    await add(t, camera(waterBodyId, { name: 'C', width: { widthDeg: 60, placed: guess } }));
+    await add(t, camera(waterBodyId, { name: 'D', pin: undefined }));
+    await add(t, camera(waterBodyId, { name: 'E at a home', privateHome: true }));
+    await add(t, camera(waterBodyId, { name: 'F' }));
+    const wedge = { bearingDeg: 90, widthDeg: 60 };
     const { cams } = await list(t, waterBodyId);
     expect(cams.map((c) => [c.name, c.pin, c.facing])).toEqual([
       ['A', null, null],
       ['B', PIN, null],
-      ['C', null, null],
+      ['C', PIN, null],
+      ['D', null, null],
+      ['E at a home', null, null],
+      ['F', PIN, wedge],
     ]);
-    expect((await marks(t)).map((m) => [m.name, m.facing])).toEqual([['B', null]]);
+    expect((await marks(t)).map((m) => [m.name, m.facing])).toEqual([
+      ['B', null],
+      ['C', null],
+      ['F', wedge],
+    ]);
   });
 
   test('a taken-down camera is a link, though its picture and file are still on the row', async () => {
@@ -376,7 +406,6 @@ describe('the kept picture', () => {
       if (state === null) throw new Error('no state');
       await ctx.db.patch(state._id, {
         video: { videoId: VIDEO_ID, fetchedAt: NOW },
-        channel: { name: 'A channel', fetchedAt: NOW },
       });
     });
     expect(await t.run((ctx) => dropPicture(ctx, id))).toBe(true);
@@ -425,9 +454,9 @@ describe('a visit to an owner', () => {
     const id = await add(t, camera(await lake(t), { checkEveryMs: MIN_CHECK_EVERY_MS }));
     const claim = (now: number) => t.run((ctx) => claimVisit(ctx, id, now));
     const next = NOW + MIN_CHECK_EVERY_MS;
-    expect(await claim(NOW)).toEqual({ go: true });
+    expect(await claim(NOW)).toEqual({ go: true, cameraIds: [id] });
     expect(await claim(next - 1)).toEqual({ go: false, nextAt: next });
-    expect(await claim(next)).toEqual({ go: true });
+    expect(await claim(next)).toEqual({ go: true, cameraIds: [id] });
     expect(await claim(next)).toMatchObject({ go: false });
   });
 
@@ -439,8 +468,71 @@ describe('a visit to an owner', () => {
       camera(await lake(t), { ownerNo: { how: 'terms', at: NOW, recordedByUserId: who } }),
     );
     expect(await t.run((ctx) => claimVisit(ctx, id, NOW))).toEqual({ go: false, nextAt: null });
+    const robots = await add(
+      t,
+      camera(await lake(t), { source: { ...STILL, robotsDisallowed: true } as Row['source'] }),
+    );
+    expect(await t.run((ctx) => claimVisit(ctx, robots, NOW))).toEqual({ go: false, nextAt: null });
     await t.run((ctx) => ctx.db.delete(id));
     expect(await t.run((ctx) => claimVisit(ctx, id, NOW))).toEqual({ go: false, nextAt: null });
+  });
+});
+
+describe('a road feed', () => {
+  test('is one visit for all of its cameras we may show, whichever is asked for', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const who = await staff(t);
+    const road = (id: string, extra: Partial<Row> = {}) =>
+      add(
+        t,
+        camera(waterBodyId, {
+          source: { kind: 'still', from: 'vermont_roads', netId: 'Vermont', id },
+          ...extra,
+        }),
+      );
+    const a = await road('US-2');
+    const b = await road('VT-78');
+    await road('VT-14', { ownerNo: { how: 'asked', at: NOW, recordedByUserId: who } });
+    await add(t, camera(waterBodyId));
+    const claim = (id: Id<'lakeCams'>, now: number) => t.run((ctx) => claimVisit(ctx, id, now));
+    expect(await claim(a, NOW)).toEqual({ go: true, cameraIds: [a, b] });
+    expect(await claim(b, NOW + 1)).toEqual({ go: false, nextAt: NOW + ROAD_FEED_EVERY_MS });
+    // One added since was never visited, but its feed was.
+    const c = await road('VT-127');
+    expect(await claim(c, NOW + 1)).toMatchObject({ go: false });
+    expect(await claim(c, NOW + ROAD_FEED_EVERY_MS)).toEqual({ go: true, cameraIds: [a, b, c] });
+  });
+});
+
+describe('a YouTube search', () => {
+  const claim = (t: T, channelId: string, now: number) =>
+    t.run((ctx) => claimSearch(ctx, channelId, now));
+
+  test('waits longer each time a channel stays dark, and starts over once it’s settled', async () => {
+    const t = harness();
+    expect(await claim(t, 'a', NOW)).toEqual({ go: true });
+    expect(await claim(t, 'a', NOW + 1)).toEqual({ go: false, nextAt: NOW + SEARCH_WAIT_MS });
+    expect(await claim(t, 'b', NOW + 1)).toEqual({ go: true });
+    const second = NOW + SEARCH_WAIT_MS;
+    expect(await claim(t, 'a', second)).toEqual({ go: true });
+    expect(await claim(t, 'a', second + SEARCH_WAIT_MS)).toEqual({
+      go: false,
+      nextAt: second + 2 * SEARCH_WAIT_MS,
+    });
+    await t.run((ctx) => settleSearch(ctx, 'a'));
+    expect(await claim(t, 'a', second + 1)).toEqual({ go: true });
+    await t.run((ctx) => settleSearch(ctx, 'never searched'));
+  });
+
+  test('stops at the budget all channels share, in any 24 hours', async () => {
+    const t = harness();
+    for (let i = 0; i < YOUTUBE_SEARCHES_A_DAY; i++) {
+      expect(await claim(t, `c${i}`, NOW + i)).toEqual({ go: true });
+    }
+    expect(await claim(t, 'one more', NOW + HOUR)).toEqual({ go: false, nextAt: NOW + DAY });
+    expect(await claim(t, 'one more', NOW + DAY)).toEqual({ go: true });
+    expect(await claim(t, 'and another', NOW + DAY)).toMatchObject({ go: false });
   });
 });
 

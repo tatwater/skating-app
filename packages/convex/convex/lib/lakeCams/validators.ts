@@ -4,6 +4,7 @@ import {
   CAMERA_HIDDEN_REASONS,
   CAMERA_PERMISSIONS,
   CAMERA_TROUBLES,
+  GUESS_CONFIDENCES,
   OWNER_NO_SOURCES,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -15,39 +16,60 @@ export const cameraSource = v.union(
     kind: v.literal('youtube'),
     /** The channel, never a video: a stream gets a new address each time it restarts. */
     channelId: v.string(),
-    /** For a channel with several cameras: what this one's title holds. */
-    titleMatch: v.optional(v.string()),
+    matchWords: v.array(v.string()),
+    onlyStream: v.optional(v.boolean()),
   }),
-  v.object({ kind: v.literal('still'), from: v.literal('address'), url: v.string() }),
+  v.object({
+    kind: v.literal('still'),
+    from: v.literal('address'),
+    url: v.string(),
+    robotsDisallowed: v.optional(v.boolean()),
+  }),
   v.object({
     kind: v.literal('still'),
     from: v.literal('vermont_roads'),
-    /** The feed's name for it, such as `US-2 WB ALBURGH`. */
-    cameraName: v.string(),
+    /** The feed's `netId` and `id`, such as `Vermont` and `US-2 WB ALBURGH`. */
+    netId: v.string(),
+    id: v.string(),
   }),
   v.object({ kind: v.literal('still'), from: v.literal('usgs'), cameraId: v.string() }),
   v.object({ kind: v.literal('link') }),
 );
 
-/** Core's `CameraFacing`, as a caller gives it: stored only through `normalizeFacing`. */
-export const cameraFacing = v.object({ bearingDeg: v.number(), widthDeg: v.number() });
+const published = v.object({
+  from: v.literal('published'),
+  publisher: v.optional(v.string()),
+  checkedAt: v.optional(v.number()),
+  note: v.optional(v.string()),
+});
+const guess = v.object({
+  from: v.literal('guess'),
+  confidence: v.optional(literals(GUESS_CONFIDENCES)),
+  /** What the guess rests on. */
+  note: v.optional(v.string()),
+});
+const person = v.object({
+  from: v.literal('person'),
+  byUserId: v.id('profiles'),
+  at: v.number(),
+});
+/** Core's `Placed`: who says so. */
+export const placed = v.union(published, guess, person);
 
-/** Core's `Placed`: a feed's word, our unchecked guess, or a person's, with who and when. */
-const placed = v.union(
-  v.object({ from: v.literal('published') }),
-  v.object({ from: v.literal('guess') }),
-  v.object({ from: v.literal('person'), byUserId: v.id('profiles'), at: v.number() }),
-);
-
-/** Where a camera stands and which way it looks, as stored. Skaters get core's `shownPlacement`. */
+/**
+ * Where a camera stands, which way it looks and how wide it sees, each with who says so. Skaters get
+ * core's `shownPlacement` and nothing else of it.
+ */
 export const cameraPlacement = {
   pin: v.optional(v.object({ point: latLng, placed })),
-  facing: v.optional(v.object({ ...cameraFacing.fields, placed })),
+  direction: v.optional(v.object({ bearingDeg: v.number(), placed })),
+  width: v.optional(v.object({ widthDeg: v.number(), placed })),
 };
 
-/** Why we may show it, and the date somebody looked. */
+/** Why we may show it, what that rests on, and the date somebody looked. */
 export const cameraPermission = v.object({
   basis: literals(CAMERA_PERMISSIONS),
+  evidence: v.optional(v.string()),
   lookedAt: v.number(),
 });
 
@@ -58,22 +80,39 @@ export const cameraFields = {
   place: v.optional(v.string()),
   source: cameraSource,
   pageUrl: v.optional(v.string()),
+  /** Why the page must not be linked. Staff still see it. */
+  noLink: v.optional(v.string()),
   ownerName: v.optional(v.string()),
   credit: v.optional(v.string()),
   permission: v.optional(cameraPermission),
+  /** At somebody's home, or it may be: skaters get no mark, whoever placed it. */
+  privateHome: v.optional(v.boolean()),
+  /** Why it has no pin, or no direction. */
+  noPin: v.optional(v.string()),
+  noDirection: v.optional(v.string()),
+  /** It shows little of the lake. */
+  weakView: v.optional(v.boolean()),
+  /** How often its picture changes, as measured or as its source states (core's `checkEveryMs`). */
+  expectedEveryMs: v.optional(v.number()),
+  /** How often its owner's server is visited, where staff chose. */
+  checkEveryMs: v.optional(v.number()),
+  /** Something a person should settle about it, and anything else staff should know. */
+  toConfirm: v.optional(v.string()),
+  notes: v.optional(v.string()),
 };
 
 export const ownerNo = v.object({
   how: literals(OWNER_NO_SOURCES),
   at: v.number(),
-  recordedByUserId: v.id('profiles'),
+  /** Absent: the launch data's. */
+  recordedByUserId: v.optional(v.id('profiles')),
   note: v.optional(v.string()),
 });
 
 export const cameraHidden = v.object({
   reason: literals(CAMERA_HIDDEN_REASONS),
   at: v.number(),
-  byUserId: v.id('profiles'),
+  byUserId: v.optional(v.id('profiles')),
   note: v.optional(v.string()),
 });
 
@@ -86,8 +125,22 @@ export const cameraVideo = v.object({
   fetchedAt: v.number(),
 });
 
-/** What YouTube told us of its channel, and when: asked daily, so it outlasts a stream that ended. */
-export const cameraChannel = v.object({ name: v.string(), fetchedAt: v.number() });
+/** One camera as the launch data gives it. Nothing in it may say a person placed it. */
+const loadPlaced = v.union(published, guess);
+export const cameraToLoad = v.object({
+  ...cameraFields,
+  /** The launch data's own name for it, for good. */
+  key: v.string(),
+  pin: v.optional(v.object({ point: latLng, placed: loadPlaced })),
+  direction: v.optional(v.object({ bearingDeg: v.number(), placed: loadPlaced })),
+  width: v.optional(v.object({ widthDeg: v.number(), placed: loadPlaced })),
+  ownerNo: v.optional(ownerNo.omit('recordedByUserId')),
+  hidden: v.optional(cameraHidden.omit('byUserId')),
+  /** A link whose camera is dark. */
+  off: v.optional(v.boolean()),
+  /** The day it last worked, `YYYY-MM-DD`. Absent: never seen working, or it's on. */
+  lastSeenOn: v.optional(v.string()),
+});
 
 /** One look at a camera, as its row of recent checks keeps it. */
 export const cameraCheck = v.object({

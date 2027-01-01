@@ -181,7 +181,6 @@ import {
 } from './lib/enums';
 import { markBoxV, namesakeV } from './lib/geoMarkValidators';
 import {
-  cameraChannel,
   cameraCheck,
   cameraFields,
   cameraHidden,
@@ -4702,16 +4701,16 @@ export default defineSchema({
   lakeCams: defineTable({
     // `waterBodyId` absent: on no lake (none in view, or its lake isn't in the corpus), so staff only.
     ...cameraFields,
-    // The pin and the direction, each with who says so. A guess is staff's until somebody checks it.
+    // The pin, direction and width, each with who says so. A guess is staff's until it's checked.
     ...cameraPlacement,
+    /** The launch data's name for it: what a second load knows it by. Absent: staff added it. */
+    key: v.optional(v.string()),
     /** The owner said no, or their terms do. Only the owner's yes takes it off. */
     ownerNo: v.optional(ownerNo),
     /** Staff only, and why. */
     hidden: v.optional(cameraHidden),
     /** A `link` whose camera staff found dark: we can't check a link's camera ourselves. */
-    saidOff: v.optional(v.object({ at: v.number(), byUserId: v.id('profiles') })),
-    /** How often its owner's server is visited, where staff chose (core's `checkEveryMs`). */
-    checkEveryMs: v.optional(v.number()),
+    saidOff: v.optional(v.object({ at: v.number(), byUserId: v.optional(v.id('profiles')) })),
     /** Since when it has shown a picture or a video; absent while it shows neither. The checker's. */
     onSince: v.optional(v.number()),
     /** Core's `cameraSourceKey`: two rows with one key are one camera. */
@@ -4723,8 +4722,9 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    // Both keys and the lake are optional and the indexes not sparse: `eq` on a real value only.
+    // The keys and the lake are optional and the indexes not sparse: `eq` on a real value only.
     .index('by_water_body', ['waterBodyId'])
+    .index('by_key', ['key'])
     .index('by_source_key', ['sourceKey'])
     .index('by_page_key', ['pageKey']),
 
@@ -4735,12 +4735,11 @@ export default defineSchema({
   lakeCamStates: defineTable({
     cameraId: v.id('lakeCams'),
     /**
-     * **What YouTube told us**, apart from what staff typed on `lakeCams`. Each part has its own
-     * time, and is fetched again or erased within 30 days of it (core's `youTubeDataIsDue`).
+     * **What YouTube told us of its stream**, apart from what staff typed on `lakeCams`: fetched
+     * again or erased within 30 days of its own time (core's `youTubeDataIsDue`).
      */
     video: v.optional(cameraVideo),
-    channel: v.optional(cameraChannel),
-    /** When our check last saw the stream live: ours, so it outlives the two above. Written at most
+    /** When our check last saw the stream live: ours, so it outlives the one above. Written at most
      *  hourly while it stays live. */
     confirmedAt: v.optional(v.number()),
     /** The newest picture, cleaned. The last one is deleted as this is written: never an archive. */
@@ -4802,6 +4801,35 @@ export default defineSchema({
     .index('by_camera_started', ['cameraId', 'startedAt'])
     // What is wrong now: `eq(cameraId).eq(endedAt, undefined)`, never a bare range.
     .index('by_camera_ended', ['cameraId', 'endedAt']),
+
+  /**
+   * **A YouTube channel's searches and its name**, one row a channel however many cameras are on it,
+   * so one search serves them all. `claimSearch` (`lib/lakeCams/rows.ts`) is the only way to search.
+   */
+  lakeCamChannels: defineTable({
+    channelId: v.string(),
+    /** YouTube's name for it, and when it told us: erased with the rest at 30 days. */
+    title: v.optional(v.object({ name: v.string(), fetchedAt: v.number() })),
+    /** The searches made in the last 24 hours: what the shared budget is counted from. */
+    searches: v.array(v.number()),
+    /** Searches in a row that left a camera unfound, and when the next may go. */
+    unsettled: v.number(),
+    nextSearchAt: v.optional(v.number()),
+  }).index('by_channel', ['channelId']),
+
+  /**
+   * **A camera staff deleted**, so a later load of the launch data can't bring it back. Kept for good.
+   * One taken down or hidden needs no row here: its own stays.
+   */
+  lakeCamsGone: defineTable({
+    key: v.optional(v.string()),
+    sourceKey: v.optional(v.string()),
+    cameraName: v.string(),
+    at: v.number(),
+    byUserId: v.id('profiles'),
+  })
+    .index('by_key', ['key'])
+    .index('by_source_key', ['sourceKey']),
 
   /** How often a camera was opened on a UTC day. **A count only, never who**: no field may name one. */
   lakeCamOpens: defineTable({

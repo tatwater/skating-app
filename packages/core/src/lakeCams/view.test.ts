@@ -1,7 +1,14 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { bearingDegrees, destinationPoint, haversineMeters } from '../geometry';
-import { groupBySpot, normalizeFacing, viewWedgePath, viewWedgeRing } from './view';
+import { MAX_VIEW_WIDTH_DEG, MIN_VIEW_WIDTH_DEG } from './settings';
+import {
+  groupBySpot,
+  normalizeBearing,
+  normalizeWidth,
+  viewWedgePath,
+  viewWedgeRing,
+} from './view';
 
 const PIN = { lat: 44.28, lng: -73.98 };
 const at = (meters: number, id: string, bearing = 90) => ({
@@ -10,27 +17,19 @@ const at = (meters: number, id: string, bearing = 90) => ({
 });
 const ids = (groups: { id: string }[][]) => groups.map((g) => g.map((c) => c.id));
 
-describe('normalizeFacing', () => {
-  it('wraps the direction and holds the width', () => {
-    expect(normalizeFacing({ bearingDeg: -90, widthDeg: 60 })).toEqual({
-      bearingDeg: 270,
-      widthDeg: 60,
-    });
-    expect(normalizeFacing({ bearingDeg: 720, widthDeg: 1 })).toEqual({
-      bearingDeg: 0,
-      widthDeg: 10,
-    });
-    expect(normalizeFacing({ bearingDeg: Number.NaN, widthDeg: 60 })).toBeNull();
-    expect(normalizeFacing({ bearingDeg: 0, widthDeg: Infinity })).toBeNull();
-  });
-  it('always lands in [0, 360)', () => {
-    fc.assert(
-      fc.property(fc.double({ noNaN: true, min: -1e6, max: 1e6 }), (bearingDeg) => {
-        const b = normalizeFacing({ bearingDeg, widthDeg: 60 })?.bearingDeg as number;
-        expect(b >= 0 && b < 360).toBe(true);
-      }),
-    );
-  });
+it('a direction is stored in [0, 360) and a width within its bounds', () => {
+  expect(normalizeBearing(-90)).toBe(270);
+  expect(normalizeBearing(720)).toBe(0);
+  expect(normalizeBearing(Number.NaN)).toBeNull();
+  expect(normalizeWidth(1)).toBe(MIN_VIEW_WIDTH_DEG);
+  expect(normalizeWidth(999)).toBe(MAX_VIEW_WIDTH_DEG);
+  expect(normalizeWidth(Infinity)).toBeNull();
+  fc.assert(
+    fc.property(fc.double({ noNaN: true, noDefaultInfinity: true }), (deg) => {
+      const bearing = normalizeBearing(deg) as number;
+      expect(bearing >= 0 && bearing < 360 && !Object.is(bearing, -0)).toBe(true);
+    }),
+  );
 });
 
 describe('the wedge', () => {
