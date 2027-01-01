@@ -170,14 +170,39 @@ against it, and the date we looked), any "no" from its owner, and its last check
 
 - **It runs on a schedule.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
   every ten minutes costs about 290.
-- **When a stream ends,** we find its new address in the channel's public feed, which lists its newest 15
-  videos and isn't counted against the units. It had Moosehead's. A channel with several cameras is
-  matched by title, and staff are asked when that's unclear. YouTube's own search, limited to 100 calls a
-  day, is the fallback.
+- **Each check asks `videos.list` about the video ids we hold.** That's the 290 above. A stream is down when
+  its video has ended, or YouTube no longer returns it.
+- **When a stream is down, we search its channel once:** `search.list` with that `channelId`, `type=video`,
+  `eventType=live` and `maxResults=50`. One search serves every camera on the channel. The launch list has no
+  video ids, so each channel is also searched once when its cameras are first added.
+- **A found stream is ours when its title has all of the camera's words** (`matchWords` in
+  `scripts/seed-lake-cams/cameras.json`) and no other live stream there does. `videos.list` then checks that it's
+  live and can be embedded. If none fits, or two do, or the camera has no words, it stays off and staff are asked.
+- **A channel that stays dark is searched less and less:** at once, then after 1, 2, 4 and 8 more hours, then
+  every 12. That's 5 searches in its first day and 2 a day after that. Another camera going down there gets a
+  search of its own, but never within an hour of the channel's last one, and doesn't restart the steps.
+  Finding every camera does.
+- **Searches share one daily budget of 80.** YouTube allows a project 100 a day, counted apart from the 10,000
+  units, and starts again at midnight Pacific ([quota costs](https://developers.google.com/youtube/v3/determine_quota_cost),
+  read 2027-01-01). The other 20 are for staff pressing *Check now*. When the budget runs short, the
+  channels searched least that day go first. When it's spent, cameras wait for the next day.
+- **The launch list fits** (26 cameras on 13 channels; 5 of them, on 2 channels, are already off):
+
+  | Day | Searches |
+  | --- | --- |
+  | The day the list is loaded | 21 at most: 11 to find the live channels, 5 for each dark one |
+  | An ordinary one, with the two dark channels still dark | 4, and one for each restart |
+  | **A bad one:** all 13 channels go dark and stay dark | **65** |
+  | Worse: the same, with one channel's ten cameras going down an hour or more apart | 74 |
+
+  At 5 searches each, 80 covers 16 channels going dark on one day. A stream that keeps dropping and coming
+  back can use more, and the budget is what stops it.
+- **The public feed isn't used.** YouTube's `robots.txt` disallows it (§11.7).
 - **The road feed is heavy.** It has no list of single pictures: it sends a whole state at once, 15.6 MB
-  for Vermont. Every half hour in daylight is about 300 MB a day for Vermont alone. Before building, ask
-  whether one camera can be requested. Start with Vermont only. Convex's default runtime has 64 MiB of
-  memory and its Node one 512 MiB (its limits page, 2027-01-01), so this read likely wants Node.
+  for Vermont. Every half hour in daylight is about 300 MB a day for Vermont alone. One camera can't be
+  requested (§11.7), so one fetch serves all five of ours. Start with Vermont only. Convex's default
+  runtime has 64 MiB of memory and its Node one 512 MiB (its limits page, 2027-01-01), so this read likely
+  wants Node.
 - **One camera's failure never stops the others.**
 
 ### §2.2 — The picture keeper: a Convex action, no Worker and no R2 (D738)
@@ -558,14 +583,17 @@ been looked at.
 
 ### §11.7 — What the data build found (2027-01-01)
 
-- **Old Forge Pond has no row.** OpenStreetMap has its water as `way/168359396`, unnamed and tagged as a
-  river, so the merge left it out. National map data has it only as part of the whole Fulton Chain, which
-  would overlap our row for First Lake. Drawing it by hand in the console is the cleanest fix. Both
+- **Old Forge Pond has no row, and nothing in the app can draw one.** OpenStreetMap has its water as
+  `way/168359396`, unnamed and tagged as a river, so the merge left it out. The console draws bays inside a
+  lake, never a new lake; only a skater's own recorded skate makes one. Asking for it as missing water
+  doesn't work either: the national map has the pond only as part of the Fulton Chain, whose id our First
+  Lake row already carries, so approving the request would return that row. What's left is loading one row. Both
   cameras are in the list, and the loader names them and skips them until then.
 - **The Monson camera looks at Lake Hebron.** It's at Lakeshore House, at the lake's east end.
-- **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed §2.1 relies on, so the build
-  didn't fetch it. Its 15 videos also can't cover Boston and Maine Live, which had at least 23 streams
-  live at once. The channel's uploads, read with our key, are the likely way, and still need testing.
+- **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed, so nothing of ours fetches it.
+  Its 15 videos also couldn't cover Boston and Maine Live, which had at least 23 streams live at once. §2.1
+  searches with our key instead. Whether a search lists every live stream, and how soon after a restart,
+  can't be tested until there is a key.
 - **The road feed can't be asked for one camera.** Eight likely parameters changed nothing. One fetch of
   Vermont, 15.7 MB, serves all five cameras.
 - **Lake Morey's server drops a client that calls itself `Mozilla/5.0 (compatible; …)`,** and its
