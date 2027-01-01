@@ -716,6 +716,9 @@ describe('what the sheet says will be on the map', () => {
     expect(hints({ ...inBay, sector: 'middle' })).toEqual(all('the middle of Mill Bay'));
     expect(hints({ ...byName, sector: 'N' })).toEqual(all('the north end'));
     expect(hints(inBay, ground)).toEqual(all('that bay'));
+    expect(hints({ ...inBay, sector: 'middle' }, pinGroundOf(lake))).toEqual(
+      all('the middle of that bay'),
+    );
     // Said of both, it's one thing to do about one place.
     const both = (['open', 'skim'] as const).map((type) => ({ type, where: inBay }));
     expect(sightingPinHints(both, named)).toEqual(all('Mill Bay'));

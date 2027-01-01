@@ -192,6 +192,8 @@ describe('a hazard one of these put on the map, moved there since', () => {
     edited({ movedSightings: [key] });
     expect(screen.getByText(MOVED_SIGHTING_HINT)).toBeInTheDocument();
     expect(screen.queryByText(TAKEN_BACK_SIGHTING_HINT)).toBeNull();
+    // What's said here puts nothing on the map: it's been moved off it.
+    expect(screen.queryByText(SIGHTING_PIN_HINT)).toBeNull();
   });
 
   it('or nowhere, once it’s been taken off the map', () => {

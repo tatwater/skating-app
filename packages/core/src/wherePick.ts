@@ -268,7 +268,7 @@ export function landmarkLetGo(
 
 /** What someone is told of a landmark's name a spot has lost. */
 export const landmarkLetGoWords = (name: string): string =>
-  `That’s too far from ${name} to say it’s near there, so your report only says it’s one spot on the lake.`;
+  `That’s too far from ${name} to say it’s near there, so your report won’t name it.`;
 
 const LAKE_SECTORS: readonly Sector[] = [...COMPASS_SECTORS, 'middle', 'near_shore'];
 const BAY_PARTS: readonly Sector[] = [...LAKE_SECTORS, 'head', 'mouth'];

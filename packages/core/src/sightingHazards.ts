@@ -490,9 +490,7 @@ export function pinGroundOf(
     bays: Object.fromEntries(
       (lake?.bays ?? []).flatMap((b) => (b.polygon ? [[b.id, b.polygon]] : [])),
     ),
-    bayNames: Object.fromEntries(
-      (lake?.bays ?? []).flatMap((b) => (b.name ? [[b.id, b.name]] : [])),
-    ),
+    bayNames: Object.fromEntries((lake?.bays ?? []).map((b) => [b.id, b.name ?? 'that bay'])),
     axisDeg: lakeAxis(lake?.silhouette),
     ...(landmarkPoints !== undefined ? { landmarkPoints } : {}),
   };
