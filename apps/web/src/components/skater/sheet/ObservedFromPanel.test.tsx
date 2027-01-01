@@ -643,9 +643,9 @@ describe('is that the one you mean?', () => {
     });
     const questions = screen.getAllByRole('group', { name: /Is that the one you mean/ });
     expect(questions).toHaveLength(2);
-    expect(questions[0]).toHaveTextContent(/^Open water, part of the lake, the north one\./);
+    expect(questions[0]).toHaveTextContent(/^Open water, at one spot, the north one\./);
     expect(questions[0]).toHaveTextContent('The one on the map: North Cove, the north one');
-    expect(questions[1]).toHaveTextContent(/^Open water, part of the lake, the south one\./);
+    expect(questions[1]).toHaveTextContent(/^Open water, at one spot, the south one\./);
     expect(questions[1]).toHaveTextContent('The one on the map: North Cove, the south one');
   });
 

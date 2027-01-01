@@ -114,7 +114,16 @@ export function lotLine(lot: AccessLot): string {
   if (typeof lot.capacity === 'number' && lot.capacity > 0)
     parts.push(`About ${lot.capacity} cars`);
   if (lot.fee === true) parts.push('Fee');
-  return parts.length > 0 ? parts.join(' · ') : 'Parking lot';
+  return parts.length > 0 ? parts.join(' · ') : LOT;
+}
+
+/** What a lot is, where there's nothing else to call it or to say of it. */
+export const LOT = 'Parking lot';
+
+/** The line under a lot's own name, or `null` where a lot nobody named has nothing else to say. */
+export function lotRowLine(lot: AccessLot): string | null {
+  const line = lotLine(lot);
+  return lot.name === undefined && line === LOT ? null : line;
 }
 
 function alertModel(

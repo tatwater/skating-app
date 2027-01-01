@@ -25,11 +25,16 @@ const m = vi.hoisted(() => ({
   filters: {} as Record<string, unknown>,
   setFilters: (() => {}) as (next: Record<string, unknown>) => void,
   flags: {} as Record<string, boolean>,
-  hosts: [] as Array<{ reportId: string; host: { backTo: string; onClose: () => void } }>,
+  hosts: [] as Array<{
+    reportId: string;
+    host: { backTo: string; onClose: () => void; askedCm?: number };
+  }>,
 }));
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+// The feed's paging is the hook's own, tested beside it and, over this page, in `LatestPageShrinks.test.tsx`.
+vi.mock('@/lib/usePagesThatFit', () => ({ usePagesThatFit: convexReact.usePaginatedQuery }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -41,7 +46,10 @@ vi.mock('@/lib/feedFiltersStore', () => ({
   useFeedFilters: () => ({ value: m.filters, set: m.setFilters }),
 }));
 vi.mock('../panels/ReportPanel', () => ({
-  ReportPanel: (props: { reportId: string; host: { backTo: string; onClose: () => void } }) => {
+  ReportPanel: (props: {
+    reportId: string;
+    host: { backTo: string; onClose: () => void; askedCm?: number };
+  }) => {
     m.hosts.push(props);
     return (
       <button type="button" onClick={props.host.onClose}>
@@ -203,6 +211,18 @@ describe('LatestPage', () => {
     expect(screen.getByLabelText('Latest')).toBe(feed);
     expect(scroller.scrollTop).toBe(640);
     expect(feed).not.toHaveAttribute('inert');
+  });
+
+  it('opens a report with the thickness its card was read against (D715)', () => {
+    m.filters = { thicknessFloorCm: 8 };
+    page({ report: REPORT.reportId });
+    expect(m.hosts.at(-1)?.host.askedCm).toBe(8);
+  });
+
+  it('says a report plainly that wasn’t opened from one of the filter’s cards', () => {
+    m.filters = { thicknessFloorCm: 8 };
+    page({ report: 'somebody-sent-me-this' });
+    expect(m.hosts.at(-1)?.host.askedCm).toBeUndefined();
   });
 
   it('goes back one step a close, however often it’s asked, and none once it’s closed', () => {

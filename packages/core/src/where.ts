@@ -192,6 +192,23 @@ export function validateWhere(
   return normalized;
 }
 
+/** A tapped spot's first size, in meters about it (A05b): "about here", not a survey. */
+export const WHERE_SPOT_RADIUS_M = 75;
+
+/**
+ * That a place was marked, where no name says so: "at one spot", or "in one area" once its author made it bigger
+ * than a tap. `spots` is how many of them one line speaks for.
+ */
+function markedWords(point: WherePoint, spots = 1): string {
+  const spot = point.radiusMeters <= WHERE_SPOT_RADIUS_M;
+  if (spots > 1) return spot ? `at ${spots} spots` : `in ${spots} areas`;
+  return spot ? 'at one spot' : 'in one area';
+}
+
+/** A spot the skater marked that has no name to be called by, so its line has to say it was only a spot. */
+export const unnamedSpot = (where: Where | undefined): WherePoint | undefined =>
+  where?.point !== undefined && !where.point.name ? where.point : undefined;
+
 /** Is this sector one of the eight compass wedges (as opposed to middle, near shore, head, mouth)? */
 export function isCompassSector(sector: Sector): sector is (typeof COMPASS_SECTORS)[number] {
   return (COMPASS_SECTORS as readonly string[]).includes(sector);
@@ -228,11 +245,15 @@ export function sectorLabel(sector: Sector, axisDeg?: LakeAxis): string {
  * an id. `axisDeg` is how the lake lies (`lakeAxis`), where it's known, so a part is called the end,
  * side or corner it is there. The author's own words come last and in quotes, so nobody takes them for
  * ours. Empty string for a `where` that says nothing the reader can use.
+ *
+ * A spot with no name is said too ("Hogback Bay, at one spot"), or a mark on one would read as all of the bay.
+ * By itself it's left to the caller, as a bay it has no name for is: each says that in words of its own.
  */
 export function describeWhere(
   where: Where,
   bayNames?: Readonly<Record<string, string>>,
   axisDeg?: LakeAxis,
+  spots?: number,
 ): string {
   const parts: string[] = [];
   if (where.extent && where.extent !== 'whole')
@@ -253,22 +274,30 @@ export function describeWhere(
   // "Near", whatever the kind: "off" suits a point or an island and not a town, and nothing here
   // may say more about the place than that the author was by it (D3).
   if (where.point?.name) parts.push(`near ${where.point.name}`);
-  const place = parts.join(' ');
+  const spot = unnamedSpot(where);
+  const marked = spot && (parts.length > 0 || where.words) ? [markedWords(spot, spots)] : [];
+  const place = [...(parts.length > 0 ? [parts.join(' ')] : []), ...marked].join(', ');
   if (!where.words) return place;
   return place ? `${place}: “${where.words}”` : `“${where.words}”`;
 }
 
 /**
  * A chip's place in words. One that was only said in its author's own is part of the lake, and says so: a wide
- * "mostly" by itself, or nothing at all once those words are erased, would read as the whole of it.
+ * "mostly" by itself, or nothing at all once those words are erased, would read as the whole of it. So would a
+ * spot with nothing said, which is "at one spot".
  */
 export function describeChipPlace(
   where: Where,
   bayNames?: Readonly<Record<string, string>>,
   axisDeg?: LakeAxis,
+  spots?: number,
 ): string {
   const partly = where.extent === 'patches' || where.extent === 'large_areas';
-  if (!onlyInWords(where) || partly) return describeWhere(where, bayNames, axisDeg);
+  if (!onlyInWords(where) || partly) {
+    const spot = unnamedSpot(where);
+    const words = describeWhere(where, bayNames, axisDeg, spots);
+    return words === '' && spot ? markedWords(spot, spots) : words;
+  }
   const part = where.extent === 'mostly' ? 'mostly, part of the lake' : 'part of the lake';
   return where.words ? `${part}: “${where.words}”` : part;
 }
@@ -303,18 +332,19 @@ export const isWholeLakeOpen = (sighting: { type: string; where?: Where }): bool
  * Where a sighting was, in words; `undefined` where its author didn't say.
  *
  * A place this surface cannot put in words — a bay whose name it was not given (the feed card
- * carries none), a map tap with no name — is still a part of the body, and says so: from the ice a
+ * carries none) — is still a part of the body, and says so: from the ice a
  * sighting may only be one (D210), and a bare "Frozen over" would claim the whole lake. So does one said
- * only in the author's words.
+ * only in the author's words. `spots` is how many marked spots the one line is for.
  */
 export function describeSightingPlace(
   sighting: { type: string; where?: Where },
   bayNames?: Readonly<Record<string, string>>,
   axisDeg?: LakeAxis,
+  spots?: number,
 ): string | undefined {
   if (sighting.where === undefined) return undefined;
   if (isWholeLakeOpen(sighting)) return 'the whole lake';
-  const place = describeChipPlace(sighting.where, bayNames, axisDeg);
+  const place = describeChipPlace(sighting.where, bayNames, axisDeg, spots);
   if (place) return place;
   return whereCoversBody(sighting.where) ? undefined : 'part of the lake';
 }
@@ -327,9 +357,10 @@ export function describeSighting(
   sighting: { type: Sighting; where?: Where },
   bayNames?: Readonly<Record<string, string>>,
   axisDeg?: LakeAxis,
+  spots?: number,
 ): string {
   const label = SIGHTING_LABELS[sighting.type];
-  const place = describeSightingPlace(sighting, bayNames, axisDeg);
+  const place = describeSightingPlace(sighting, bayNames, axisDeg, spots);
   return place === undefined ? label : `${label}, ${place}`;
 }
 
