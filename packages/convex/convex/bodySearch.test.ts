@@ -776,6 +776,40 @@ describe('a town typed where most lakes are dormant', () => {
     expect(await ids(t, 'Kennebec')).toEqual([]);
   });
 
+  test('a short word finds the name written in full, and the other way round', async () => {
+    const t = harness();
+    const fort = await lake(t, 'Fort Pond', 'MA', ['Littleton']);
+    const kent = await lake(t, 'Ft. Kent Pond', 'ME', ['Fort Kent'], { active: true });
+    const mount = await lake(t, 'Mount Hope', 'MA', ['Dighton']);
+    const regis = await lake(t, 'Saint Regis', 'NY', ['Brighton']);
+    const inTown = await lake(t, 'Stiles Pond', 'VT', ['St. Johnsbury']);
+    // Typed with nothing else in common, so no other word is what finds it.
+    expect((await ids(t, 'Ft')).sort()).toEqual([fort, kent].sort());
+    expect((await ids(t, 'Fort')).sort()).toEqual([fort, kent].sort());
+    expect(await ids(t, 'Mt.')).toEqual([mount]);
+    expect(await ids(t, 'St.')).toContain(regis);
+    expect(await ids(t, 'Saint')).toEqual(expect.arrayContaining([regis, inTown]));
+    // Typed whole, the lake is first whichever way it's written, and there once.
+    expect((await ids(t, 'Ft Pond'))[0]).toBe(fort);
+    expect((await ids(t, 'Ft. Pond')).filter((id) => id === fort)).toHaveLength(1);
+    expect((await ids(t, 'Fort Kent Pond'))[0]).toBe(kent);
+  });
+
+  test('a lake typed whole is first, though it’s dormant and active ones start like it', async () => {
+    const t = harness();
+    const active = [];
+    for (const town of ['Rangeley', 'Brassua'])
+      active.push(
+        await lake(t, 'Mountain Pond', 'ME', [town], { active: true, areaSqM: 3_000_000 }),
+      );
+    const mountainy = await lake(t, 'Mountainy Pond', 'ME', ['Dedham'], { areaSqM: 2_940_000 });
+    // OpenStreetMap's name for it, which the others go by.
+    await t.run((ctx) => patchBody(ctx, mountainy, { moderatorAliases: ['Mountain Pond'] }));
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: mountainy, now: NOW });
+    expect(await ids(t, 'Mountainy Pond')).toEqual([mountainy, ...active]);
+    expect((await ids(t, 'Mountain Pond')).slice(0, 2).sort()).toEqual([...active].sort());
+  });
+
   test('a lake somebody took down isn’t found by its town', async () => {
     const t = harness();
     const gone = await lake(t, 'Hidden Pond', 'VT', ['Granby']);
@@ -802,8 +836,16 @@ describe('a town typed where most lakes are dormant', () => {
           bytes: after.bytesRead.used - before.bytesRead.used,
         };
       });
+    // The last three ask for a short word and for it in full, in the same reads.
     for (const limit of [7, 20])
-      for (const query of ['Long Pond York', 'York', 'Long Pond']) {
+      for (const query of [
+        'Long Pond York',
+        'York',
+        'Long Pond',
+        'Ft Pond',
+        'Mt Long Pond York',
+        'St. Long Pond St. York Mt. Ft.',
+      ]) {
         const { docs, bytes } = await cost(query, limit);
         console.log(`search "${query}" for ${limit}: ${docs} documents, ${bytes} bytes`);
         // Bodies, rows by name, rows by place, a state's word, every lake's by county, bodies picked,

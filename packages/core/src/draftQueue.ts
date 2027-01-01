@@ -639,6 +639,18 @@ export function postCreateSent(draft: PostDraft | null | undefined): boolean {
   return draft != null && (draft.status === 'creating' || draft.postId !== undefined);
 }
 
+/**
+ * Whether to say that a Post went out and nothing came back. Every Post is sent and unanswered for the
+ * moment it takes, so while this one is on its way that's no news, and reads as a failure. Unless the
+ * connection is gone, when the answer isn't coming until it's back.
+ */
+export function sentWithNoAnswer(
+  draft: PostDraft | null | undefined,
+  { sending, offline }: { sending: boolean; offline: boolean },
+): boolean {
+  return postCreateSent(draft) && (!sending || offline);
+}
+
 /** What a sent Post says in place of taking a change (`postCreateSent`), on both surfaces. */
 export const POST_SENT_COPY =
   "This post was sent, but the answer didn't come back, so it may already be up. It can't take changes until it has landed — then edit it from its page.";

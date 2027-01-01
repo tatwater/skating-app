@@ -26,8 +26,8 @@ export const NAME_SEARCH_DEBOUNCE_MS = 200;
 const MAX_ROWS = 6;
 /** Every one the search will give, once the first few weren't it: most common names have fewer. */
 const ALL_ROWS = 20;
-/** The height of `MAX_ROWS` rows, one line each, and *Show more*, held while there's something to look for. */
-const RESULTS_HEIGHT = 'min-h-[17.875rem]';
+/** The height of `MAX_ROWS` rows, a phone's of two lines, and *Show more*, held while there's something to look for. */
+const RESULTS_HEIGHT = 'min-h-[17.875rem] in-data-phone:min-h-[25.875rem]';
 
 /** The rows for the lake they're at. */
 const HERE_ROW =
@@ -159,6 +159,7 @@ export function LakeNameSearch({
         }}
         className={cn(
           'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none',
+          'in-data-phone:flex-col in-data-phone:items-stretch in-data-phone:gap-(--space-0_5)',
           'hover:bg-lift-08 focus-visible:shadow-focus',
           i === active && 'bg-lift-08 text-fg',
         )}
@@ -326,10 +327,11 @@ export function LakeNameSearch({
 
 /**
  * A row's parts give way in turn, not together. Shrinking is shared out by these weights, so a part
- * a million times lighter gives up less than a browser can lay out until the heavier one is gone.
+ * a million times lighter gives up less than a browser can lay out until the heavier one is gone. The
+ * name is the lightest.
  */
-const GIVES_WAY_FIRST = 'shrink-[1000000]';
-const GIVES_WAY_BEFORE_THAT = 'shrink-[1000000000000]';
+const GIVES_WAY_BEFORE_THE_NAME = 'shrink-[1000000]';
+const GIVES_WAY_FIRST = 'shrink-[1000000000000]';
 
 /** A bay's row: where its lake is. The size on file is the bay's own, which says nothing of the lake. */
 function bayWords(hit: { towns?: string[]; counties?: string[]; states: string[] }): LakeHitWords {
@@ -339,10 +341,13 @@ function bayWords(hit: { towns?: string[]; counties?: string[]; states: string[]
 }
 
 /**
- * A result's words, on one line however long its names. What tells two lakes of one name apart is
- * the place and the size, so the states and the size are never cut. On a lake's row the place gives
- * way before the name does, and what the lake is gives way before either: it is gone on a phone, and
- * the first to go on a narrow card. On a bay's row its three names shorten together.
+ * A result's words. What tells two lakes of one name apart is the place and the size, so the states and
+ * the size are never cut. The name is what they typed, and the last to be: on a lake's row the place gives
+ * way before it, and what the lake is before that; on a bay's its towns give way first, and then its lake.
+ *
+ * On a card they're one line. On a phone the name has a line to itself and the rest is under it (D713), as
+ * on the search plate: two bays of one lake were the same row there, each cut off before it said which.
+ * What the lake is isn't said on a phone.
  */
 function ResultWords({
   name,
@@ -357,47 +362,61 @@ function ResultWords({
   const { where, rest, kind } = words;
   return (
     <>
-      <span className="min-w-0 truncate font-medium">{name}</span>
-      {lake !== undefined ? (
-        <span className="min-w-0 truncate text-assist text-fg3">{lake}</span>
-      ) : null}
-      {where !== '' ? (
-        <span
-          data-slot="lake-name-where"
-          className={cn(
-            'min-w-0 truncate text-assist text-fg3',
-            lake !== undefined ? '-ml-(--space-1)' : GIVES_WAY_FIRST,
-          )}
-        >
-          {lake !== undefined ? '· ' : ''}
-          {where}
-        </span>
-      ) : null}
-      {rest !== '' ? (
-        <span
-          data-slot="lake-name-keep"
-          className={cn(
-            'flex-none text-assist whitespace-pre text-fg3',
-            // Right behind the place, or after the bay's lake.
-            where !== '' ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
-          )}
-        >
-          {where === '' && lake !== undefined ? '· ' : ''}
-          {rest}
-        </span>
-      ) : null}
-      {kind !== undefined ? (
-        <span
-          data-slot="lake-name-kind"
-          className={cn(
-            '-ml-(--space-2) min-w-0 overflow-hidden text-assist text-ellipsis whitespace-pre text-fg3 in-data-phone:hidden',
-            GIVES_WAY_BEFORE_THAT,
-          )}
-        >
-          {' · '}
-          {kind}
-        </span>
-      ) : null}
+      <span data-slot="lake-name-name" className="min-w-0 truncate font-medium">
+        {name}
+      </span>
+      <span
+        data-slot="lake-name-about"
+        className="contents in-data-phone:flex in-data-phone:min-w-0 in-data-phone:items-baseline in-data-phone:gap-(--space-2)"
+      >
+        {lake !== undefined ? (
+          <span
+            data-slot="lake-name-lake"
+            className={cn('min-w-0 truncate text-assist text-fg3', GIVES_WAY_BEFORE_THE_NAME)}
+          >
+            {lake}
+          </span>
+        ) : null}
+        {where !== '' ? (
+          <span
+            data-slot="lake-name-where"
+            className={cn(
+              'min-w-0 truncate text-assist text-fg3',
+              lake !== undefined
+                ? cn('-ml-(--space-1)', GIVES_WAY_FIRST)
+                : GIVES_WAY_BEFORE_THE_NAME,
+            )}
+          >
+            {lake !== undefined ? '· ' : ''}
+            {where}
+          </span>
+        ) : null}
+        {rest !== '' ? (
+          <span
+            data-slot="lake-name-keep"
+            className={cn(
+              'flex-none text-assist whitespace-pre text-fg3',
+              // Right behind the place, or after the bay's lake.
+              where !== '' ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
+            )}
+          >
+            {where === '' && lake !== undefined ? '· ' : ''}
+            {rest}
+          </span>
+        ) : null}
+        {kind !== undefined ? (
+          <span
+            data-slot="lake-name-kind"
+            className={cn(
+              '-ml-(--space-2) min-w-0 overflow-hidden text-assist text-ellipsis whitespace-pre text-fg3 in-data-phone:hidden',
+              GIVES_WAY_FIRST,
+            )}
+          >
+            {' · '}
+            {kind}
+          </span>
+        ) : null}
+      </span>
     </>
   );
 }

@@ -259,6 +259,17 @@ describe('lakeHitSections', () => {
     expect(first?.hits).toEqual([there]);
   });
 
+  it('a dormant lake typed whole leads the active ones of a name it only starts like', () => {
+    // As on file: OpenStreetMap calls Mountainy Pond "Mountain Pond" too.
+    const mountainy = hit('Mountainy Pond', { ...off, aliases: ['Mountain Pond'] });
+    const found = [mountainy, hit('Mountain Pond'), hit('Mountain Pond')];
+    expect(laid(found, 'Mountainy Pond')[0]).toEqual([INACTIVE_LAKES_LABEL, ['Mountainy Pond']]);
+    expect(laid(found, 'mountainy pond')[1]).toEqual([
+      OTHER_LAKES_LABEL,
+      ['Mountain Pond', 'Mountain Pond'],
+    ]);
+  });
+
   const at = (lat: number) => ({ centroid: { lat, lng: -74 } });
   it('puts the nearest first among lakes that match alike, and leaves a guess where it was', () => {
     const near = [{ lat: 44.4, lng: -74 }];

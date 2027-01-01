@@ -3032,6 +3032,17 @@ describe('waterBodies.searchByName: dormant namesakes and stray bays never hide 
     expect(full.filter((h) => !h.inactive)).toHaveLength(3);
   });
 
+  test('a bay is found by a short word, or by it in full', async () => {
+    const t = convexTestWithGeo();
+    await seedUser(t, 'mod', 'moderator');
+    const parent = await lake(t, 'Lake Champlain', 9_000_000);
+    const albans = await bay(t, parent, 'Saint Albans');
+    const ann = await bay(t, parent, 'Ft. Ann Bay');
+    expect(ids(await search(t, 'St.'))).toEqual([albans]);
+    expect(ids(await search(t, 'St. Albans'))).toEqual([albans]);
+    expect(ids(await search(t, 'Fort'))).toEqual([ann]);
+  });
+
   test('the words typed in another order still match the name', async () => {
     const t = convexTestWithGeo();
     await lake(t, 'Morey East Bay', 900_000);
