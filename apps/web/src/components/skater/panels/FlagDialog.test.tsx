@@ -177,6 +177,18 @@ describe('FlagDialog', () => {
       expect(screen.getByRole('radio', { name: 'Harassment' })).not.toBeChecked();
     });
 
+    it('thanks nobody who closed the box for it: the next flag there hasn’t been sent', async () => {
+      const send = held();
+      await open();
+      await write();
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await act(async () => send.land());
+      await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+      expect(await screen.findByRole('textbox')).toHaveValue('');
+      expect(screen.queryByText(/Thanks/)).toBeNull();
+    });
+
     it('stays when it couldn’t be sent, and keeps words written while it was going out', async () => {
       const send = held();
       fakes.mutations.get('contentFlags:flag')?.mockRejectedValueOnce(new Error('offline'));

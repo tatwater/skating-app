@@ -5,7 +5,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { DELETION_GRACE_MS, isLeaving } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
 import { useMutation, useQueries, useQuery } from 'convex/react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { useRole } from '@/lib/useRole';
@@ -75,6 +75,9 @@ export function ProfilePage({
   const [blockState, setBlockState] = useState<DialogState>('idle');
   const [flagState, setFlagState] = useState<DialogState | 'sent'>('idle');
   const unsentFlag = useUnsentFlag('user', profile?.userId ?? '');
+  // Whose page this is, and whether their flag is open, for an answer that comes back later.
+  const showing = useRef({ person: '', flagging: false });
+  showing.current = { person: profile?.userId ?? '', flagging: dialog === 'flag' };
   const [canceling, setCanceling] = useState<string | null>(null);
   const now = Date.now();
 
@@ -229,20 +232,24 @@ export function ProfilePage({
             onSubmit={(reason: FlagReason, note: string) => {
               setFlagState('idle');
               const out = unsentFlag.sent();
+              const person = profile.userId;
+              const here = () => showing.current.person === person;
               flag({
                 targetType: 'user',
-                targetId: profile.userId,
+                targetId: person,
                 reason,
                 ...(note ? { note } : {}),
               }).then(
                 () => {
                   out.done();
-                  setFlagState('sent');
+                  // Closed meanwhile, or on somebody else's page: nothing was sent about them.
+                  if (here() && showing.current.flagging) setFlagState('sent');
                 },
                 // Refused, the dialog stays open with what was typed (D268).
                 (error: unknown) => {
                   out.failed();
-                  setFlagState(toastServerRefusal(error) ? 'idle' : 'failed');
+                  const said = toastServerRefusal(error);
+                  if (here()) setFlagState(said ? 'idle' : 'failed');
                 },
               );
             }}

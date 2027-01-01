@@ -274,6 +274,29 @@ describe('someone else’s profile', () => {
     expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('They keep');
   });
 
+  it('doesn’t thank someone for a flag they closed before it landed', async () => {
+    let land = () => {};
+    fakes.mutations.set(
+      'contentFlags:flag',
+      vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      ),
+    );
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Reason' }));
+    await pick('Spam');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit flag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => land());
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByPlaceholderText(/Add any context/)).toBeInTheDocument();
+    expect(screen.queryByText(/a moderator will look at it/)).toBeNull();
+  });
+
   it('says so when the flag fails, and sends no note when there is none', async () => {
     const flag = mutation('contentFlags:flag').mockRejectedValueOnce(new Error('x'));
     page();

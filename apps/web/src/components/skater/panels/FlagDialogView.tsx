@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFlag } from '@fortawesome/sharp-light-svg-icons';
 import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import {
@@ -65,6 +65,7 @@ export function FlagDialogView({
   const flag = unsent ?? own;
   const { reason, note } = flag;
   const [state, setState] = useState<'idle' | 'sent' | 'failed'>('idle');
+  const open = useRef(false);
   const toEnd = useCaretAtEnd();
   const room = useRoomToWrite(FLAG_NOTE_MAX_CHARS);
 
@@ -75,7 +76,8 @@ export function FlagDialogView({
     try {
       await onSubmit(reason, note.trim() === '' ? undefined : note.trim());
       out.done();
-      setState('sent');
+      // Closed meanwhile, the next flag here is another one, and hasn't been sent.
+      if (open.current) setState('sent');
     } catch (error) {
       out.failed();
       // What the server said no with is a toast (D268), with what was typed still here. The line below
@@ -86,8 +88,9 @@ export function FlagDialogView({
 
   return (
     <Dialog
-      onOpenChange={(open) => {
-        if (open) return;
+      onOpenChange={(next) => {
+        open.current = next;
+        if (next) return;
         flag.closed();
         setState('idle');
       }}
