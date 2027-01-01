@@ -1,4 +1,4 @@
-import { FLAG_NOTE_MAX_CHARS, type PostCardData } from '@skating/core';
+import type { PostCardData } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,13 +89,6 @@ function publicProfile(over: Record<string, unknown> = {}) {
   };
 }
 
-/** Base UI's select takes a mouse click only when the press started on the option. */
-async function pick(name: string) {
-  const option = await screen.findByRole('option', { name });
-  fireEvent.pointerDown(option, { pointerType: 'mouse' });
-  fireEvent.click(option);
-}
-
 const navigate = vi.fn();
 const page = (username = 'placasse') =>
   render(<ProfilePage username={username} onNavigate={navigate} />);
@@ -167,7 +160,12 @@ describe('someone else’s profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Block' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Block Pat Lacasse?')).toBeInTheDocument();
-    expect(within(dialog).getByText(/reports stay on the map/)).toBeInTheDocument();
+    // What they'd want to know first: who's told, and what the other one can still do.
+    expect(dialog).toHaveAccessibleDescription(
+      /We don’t tell them, but they’ll see “Blocked” on your reports/,
+    );
+    expect(dialog).toHaveAccessibleDescription(/can still see your reports and comment on them/);
+    expect(dialog).toHaveAccessibleDescription(/reports stay on the map/);
     const confirm = within(dialog).getByRole('button', { name: 'Block' });
     expect(confirm).toHaveAttribute('data-armed');
     await act(async () => fireEvent.click(confirm));
@@ -202,80 +200,48 @@ describe('someone else’s profile', () => {
     expect(confirm()).not.toHaveAttribute('aria-busy', 'true');
   });
 
-  it('says why the server wouldn’t take a flag in a toast, and keeps what was typed', async () => {
-    mutation('contentFlags:flag').mockRejectedValueOnce(
-      new ConvexError('Your flagging has been restricted'),
-    );
-    page();
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
-    await pick('Spam');
-    const note = within(dialog).getByPlaceholderText(/Add any context/);
-    expect(note).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
-    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
-    expect(within(dialog).getByText('5 characters left')).toBeInTheDocument();
-    fireEvent.paste(note, { clipboardData: { getData: () => 'too long' } });
-    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS) } });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('The last 3 characters didn’t fit');
-    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
-    );
-    expect(toasts.toast).toHaveBeenLastCalledWith({
-      title: 'Your flagging has been restricted',
-      tone: 'bad',
-    });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(note).toHaveValue('n'.repeat(FLAG_NOTE_MAX_CHARS - 5));
-    expect(within(dialog).getByRole('combobox', { name: 'Reason' })).toHaveTextContent('Spam');
-  });
-
-  it('flags with a reason and an optional note', async () => {
+  it('flags with the form everything else is flagged with', async () => {
     const flag = mutation('contentFlags:flag');
+    fakes.queries.set('contentFlags:mine', []);
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Submit flag' })).toHaveAttribute(
-      'data-disabled',
-    );
-    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
-    await pick('Harassment');
-    fireEvent.change(within(dialog).getByPlaceholderText(/Add any context/), {
+    const dialog = screen.getByRole('dialog', { name: 'Flag this profile' });
+    expect(within(dialog).queryByRole('radio', { name: 'Not their photo' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Harassment' }));
+    fireEvent.change(within(dialog).getByRole('textbox'), {
       target: { value: '  Rude in comments. ' },
     });
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
-    );
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Send' })));
     expect(flag).toHaveBeenCalledWith({
       targetType: 'user',
       targetId: 'p2',
       reason: 'harassment',
       note: 'Rude in comments.',
     });
-    expect(screen.getByText(/a moderator will look at it/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    // Sent, it's done with: the next one starts empty.
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('');
+    expect(screen.getByText('Thanks. A moderator will review it.')).toBeInTheDocument();
   });
 
-  it('keeps a flag’s note when its box closes, and the page too', async () => {
+  it('keeps a flag’s note when the page is left', async () => {
+    fakes.queries.set('contentFlags:mine', []);
     const first = page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    fireEvent.change(screen.getByPlaceholderText(/Add any context/), {
-      target: { value: 'They keep' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'They keep' } });
     first.unmount();
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('They keep');
+    expect(screen.getByRole('textbox')).toHaveValue('They keep');
   });
 
-  it('doesn’t thank someone for a flag they closed before it landed', async () => {
+  it('can be flagged though what was sent before can’t be read', () => {
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByRole('radio', { name: 'Dangerously false ice reports' })).not.toBeChecked();
+  });
+
+  it('thanks nobody on one person’s page for a flag on another', async () => {
     let land = () => {};
+    fakes.queries.set('contentFlags:mine', []);
     fakes.mutations.set(
       'contentFlags:flag',
       vi.fn(
@@ -285,30 +251,21 @@ describe('someone else’s profile', () => {
           }),
       ),
     );
-    page();
+    const view = page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    fireEvent.click(screen.getByRole('combobox', { name: 'Reason' }));
-    await pick('Spam');
-    fireEvent.click(screen.getByRole('button', { name: 'Submit flag' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await act(async () => land());
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    expect(screen.getByPlaceholderText(/Add any context/)).toBeInTheDocument();
-    expect(screen.queryByText(/a moderator will look at it/)).toBeNull();
-  });
-
-  it('says so when the flag fails, and sends no note when there is none', async () => {
-    const flag = mutation('contentFlags:flag').mockRejectedValueOnce(new Error('x'));
-    page();
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
-    await pick('Spam');
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
+    fireEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // The same page, for somebody else.
+    fakes.queries.set(
+      'profiles:getPublicProfile',
+      publicProfile({ userId: 'p3', displayName: 'Matt Ochs', username: 'mochs' }),
     );
-    expect(flag).toHaveBeenCalledWith({ targetType: 'user', targetId: 'p2', reason: 'spam' });
-    expect(screen.getByRole('alert')).toHaveTextContent('didn’t go through');
+    view.rerender(<ProfilePage username="mochs" onNavigate={navigate} />);
+    await act(async () => land());
+    expect(screen.queryByText(/Thanks/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.queryByText(/Thanks/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Spam' })).not.toBeChecked();
   });
 
   it('is private: the header, the lock line, nothing else', () => {
@@ -325,10 +282,84 @@ describe('someone else’s profile', () => {
 
   it('is unavailable when it doesn’t exist or a block stands between', () => {
     fakes.queries.set('profiles:getPublicProfile', null);
+    fakes.queries.set('blocks:myBlocks', []);
     page('nobody');
     expect(screen.getByText('Profile not available')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
     expect(navigate).toHaveBeenCalledWith('/latest');
+  });
+
+  describe('once you’ve blocked them', () => {
+    const THEM = { userId: 'p2', username: 'placasse', displayName: 'Pat Lacasse', blockedAt: 1 };
+    beforeEach(() => {
+      fakes.queries.set('profiles:getPublicProfile', null);
+      fakes.queries.set('blocks:myBlocks', [THEM]);
+    });
+
+    it('says so on their page, with the way to undo it', async () => {
+      const unblock = mutation('blocks:unblock');
+      page('PLacasse');
+      const title = screen.getByRole('heading', { level: 1 });
+      expect(title).toHaveTextContent('You blocked Pat Lacasse');
+      expect(title).toHaveFocus();
+      expect(screen.getByText(/ice reports are still on the map/)).toBeInTheDocument();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unblock' })));
+      expect(unblock).toHaveBeenCalledWith({ targetUserId: 'p2' });
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
+      expect(navigate).toHaveBeenCalledWith('/latest');
+    });
+
+    it('says why it couldn’t be undone', async () => {
+      const unblock = mutation('blocks:unblock');
+      unblock.mockRejectedValueOnce(new Error('offline'));
+      page();
+      const press = () =>
+        act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unblock' })));
+      await press();
+      expect(toasts.toast).toHaveBeenLastCalledWith({
+        title: 'They’re still blocked. Check your connection and try again.',
+        tone: 'bad',
+      });
+      unblock.mockRejectedValueOnce(new ConvexError('Not now'));
+      await press();
+      expect(toasts.toast).toHaveBeenLastCalledWith({ title: 'Not now', tone: 'bad' });
+    });
+
+    it('never says it to the one who was blocked: their page is as good as not there', () => {
+      // What they'd get: the same empty answer, and no block of theirs.
+      fakes.queries.set('blocks:myBlocks', []);
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+      expect(screen.queryByText(/block/i)).toBeNull();
+    });
+
+    it('isn’t said of somebody on their way out, who isn’t here for anyone', () => {
+      fakes.queries.set('blocks:myBlocks', [{ ...THEM, leaving: true }]);
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+    });
+
+    it('isn’t asked for somebody suspended, whom the server would refuse', () => {
+      fakes.queries.set('profiles:current', { _id: 'me', status: 'suspended' });
+      fakes.queries.set('blocks:myBlocks', () => {
+        throw new ConvexError('Account is suspended');
+      });
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+    });
+
+    it('is a page like any other that isn’t there when the list can’t be read', () => {
+      fakes.queries.set('blocks:myBlocks', new Error('no such function'));
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+      expect(screen.queryByText(/block/i)).toBeNull();
+    });
+
+    it('waits for the answer rather than saying the wrong one first', () => {
+      fakes.queries.set('blocks:myBlocks', undefined);
+      page();
+      expect(screen.getByRole('status', { name: 'Loading profile' })).toBeInTheDocument();
+    });
   });
 
   it('loads behind a skeleton', () => {

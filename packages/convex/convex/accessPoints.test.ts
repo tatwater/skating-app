@@ -1053,33 +1053,32 @@ describe('access-point photos (Workstream 4 / D88)', () => {
       ['a suspended uploader', false, (w) => w.suspend(w.uploader.id).then(() => w.uploader.as)],
     ];
 
-    test.each(cases)(
-      'for %s is %s, and detaching agrees',
-      async (_who, canRemove, viewer, held) => {
-        const w = await launch(held ? { held } : {});
-        const as = await viewer(w);
-        const [photo] = await as.query(api.accessPoints.listPhotos, {
-          targetType: 'put_in',
-          putInId: w.putInId,
-        });
-        expect(photo?.canRemove).toBe(canRemove);
-        // The answer, and nothing about whose photo it is.
-        expect(JSON.stringify(photo)).not.toContain(w.uploader.id);
+    test.each(cases)('for %s is %s, and detaching agrees', async (who, canRemove, viewer, held) => {
+      const w = await launch(held ? { held } : {});
+      const as = await viewer(w);
+      const [photo] = await as.query(api.accessPoints.listPhotos, {
+        targetType: 'put_in',
+        putInId: w.putInId,
+      });
+      expect(photo?.canRemove).toBe(canRemove);
+      // One to flag only for somebody whose it isn't: never the uploader, held or not.
+      expect(photo?.canFlag).toBe(who === 'another skater');
+      // The answers, and nothing about whose photo it is.
+      expect(JSON.stringify(photo)).not.toContain(w.uploader.id);
 
-        const went = await as
-          .mutation(api.accessPoints.detachPhoto, {
-            accessPhotoId: photo?.accessPhotoId as Id<'accessPhotos'>,
-          })
-          .then(
-            () => true,
-            () => false,
-          );
-        expect(went).toBe(canRemove);
-        expect(await w.t.run((ctx) => ctx.db.query('accessPhotos').collect())).toHaveLength(
-          canRemove ? 0 : 1,
+      const went = await as
+        .mutation(api.accessPoints.detachPhoto, {
+          accessPhotoId: photo?.accessPhotoId as Id<'accessPhotos'>,
+        })
+        .then(
+          () => true,
+          () => false,
         );
-      },
-    );
+      expect(went).toBe(canRemove);
+      expect(await w.t.run((ctx) => ctx.db.query('accessPhotos').collect())).toHaveLength(
+        canRemove ? 0 : 1,
+      );
+    });
 
     test('is each photo’s own, at a launch two people photographed', async () => {
       const w = await launch();

@@ -169,7 +169,7 @@ export const SignInByTextPhone = onPhone(SignInByText);
 
 /** Someone a shared report sent here, on the device they came in by Apple on. */
 export const LastUsed: Story = {
-  args: { ...SIGN_IN, lastUsed: 'apple', goingTo: 'report' },
+  args: { ...SIGN_IN, lastUsed: 'apple', goingTo: { kind: 'report' } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await waitFor(() => expect(field(canvasElement)).toHaveFocus());

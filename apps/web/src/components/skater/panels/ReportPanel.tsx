@@ -53,7 +53,7 @@ import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
 import type { OpenCardPhoto } from './CardPhotos';
 import { Comments } from './Comments';
-import { FlagDialog } from './FlagDialog';
+import { FlagDialog, flagPhoto } from './FlagDialog';
 import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { OwnActions } from './OwnActions';
@@ -482,6 +482,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         data={data}
         photoOpener={photoOpener}
         weather={weather}
+        flagPhoto={me && !isOwn ? flagPhoto : undefined}
         share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}
         {...(canChange ? { onSaveRescue: saveRescue } : {})}
         comments={

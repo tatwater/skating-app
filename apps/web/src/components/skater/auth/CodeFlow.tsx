@@ -1,5 +1,6 @@
 import { CODE_STEP_WORDS, NOTHING_CAME } from '@skating/core';
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { useAnalytics } from '../../../lib/analytics';
 import { AuthField, NEED_INPUT } from './AuthField';
 import {
@@ -414,7 +415,15 @@ export function CodeFlow({
         <SystemCardHead kicker={copy.kicker} step="1 / 2" title={copy.title}>
           {goingTo && (
             <>
-              <b className={look?.classes.notice ?? strong}>{goingToLine(mode, goingTo)}</b>{' '}
+              <b
+                className={cn(
+                  look?.classes.notice ?? strong,
+                  // A lake's name can be longer than a small phone's card is wide.
+                  goingTo.lake !== undefined && 'wrap-anywhere',
+                )}
+              >
+                {goingToLine(mode, goingTo)}
+              </b>{' '}
             </>
           )}
           {phone && copy.lede_phone

@@ -9,7 +9,7 @@ import { createContext, type ReactNode, useContext } from 'react';
  * Each root provides itself, so this follows the same nesting Base UI's own context does, portals
  * included.
  */
-type OverlayKind = 'dialog' | 'sheet' | 'drawer';
+type OverlayKind = 'dialog' | 'sheet' | 'drawer' | 'viewer';
 
 const OverlayContext = createContext<{ self: OverlayKind | null; under: OverlayKind | null }>({
   self: null,
@@ -33,12 +33,26 @@ export function OverlayRoot({ kind, children }: { kind: OverlayKind; children: R
  * - **A sheet** dims and covers itself (`SheetContent`), so the scrim stays under it and covers the
  *   rest: a phone's tab bar, a top bar outside the sheet's container. At a laptop's width it's
  *   clear, since the page there is already under the sheet's own scrim, but it still takes the press.
+ * - **A viewer** (a photo over the whole page) is above every dialog's layer, so a question raised from
+ *   it takes the ones over it, scrim and popup both (`popup`).
  * - **A dialog** keeps Base UI's rule: no second scrim, so nothing is dimmed twice.
  *
  * `drawn`: the dialog draws its scrim wherever it opens, so over a sheet it keeps its color.
  */
-export function useNestedScrim(drawn = false): { forced: boolean; className?: string } {
+export function useNestedScrim(drawn = false): {
+  forced: boolean;
+  className?: string;
+  /** The popup's own layer, where it isn't the usual one. */
+  popup?: string;
+} {
   const { under } = useContext(OverlayContext);
+  if (under === 'viewer') {
+    return {
+      forced: true,
+      className: 'z-[calc(var(--z-viewer)+1)]',
+      popup: 'z-[calc(var(--z-viewer)+2)]',
+    };
+  }
   if (under === 'drawer') return { forced: true, className: 'z-(--z-sheet)' };
   if (under === 'sheet') {
     return drawn ? { forced: true } : { forced: true, className: 'md:bg-transparent' };

@@ -475,6 +475,34 @@ describe('ReportPanel', () => {
     expect(within(foot).getByRole('button', { name: 'Flag' })).toBeInTheDocument();
   });
 
+  it('can be flagged, and so can its photos, though what was sent before can’t be read', async () => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    renderPanel();
+    const foot = document.querySelector('[data-slot="inset-card-foot"]') as HTMLElement;
+    await userEvent.click(within(foot).getByRole('button', { name: 'Flag' }));
+    expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Open photo 2 of 2/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Flag this photo' }));
+    expect(screen.getByRole('radio', { name: 'Not their photo' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['somebody else’s report', 'u2', true],
+    ['their own', 'u1', false],
+  ])('a photo on %s can be flagged by itself: %s is %s', async (_, me, can) => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: me, status: 'active', displayName: 'Kate' });
+    fakes.queries.set('blocks:blockedUserIds', []);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Open photo 2 of 2/ }));
+    await screen.findByRole('button', { name: 'Close photo' });
+    expect(screen.queryByRole('button', { name: 'Flag this photo' }) !== null).toBe(can);
+  });
+
   it('is read in the reader’s own units, and as it was typed by an author who shares them', async () => {
     seed({
       iceThickness: {
