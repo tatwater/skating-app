@@ -2803,7 +2803,10 @@ over puts the page at its top with the column's head still over it; scrolling up
 - A delete answered as the report slid out, or a second quick Esc, went back a page past Latest.
 - A phone turned on its side lost a half-typed filter.
 - A double press on the scrim closed the sheet and pressed what was under it, since the page is live at once. The rule
-  about a double press counts the press that closes something too.
+  about a double press counts the press that closes something too, a photo as well.
+- For a moment after a sheet closed, a wheel over the top bar moved nothing and `/` didn't open search: one on its way
+  out still counted as open.
+- **Left:** a double tap on the × of a report beside its lake also zooms the map, which hears a finger for itself.
 - The map opened from a hazard beside its lake had the page bright round its edge.
 
 **What it left:**

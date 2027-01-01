@@ -16864,7 +16864,7 @@ sheet's own now, at both sizes.
 - **Closing is done when it's pressed.** The address, the page, the focus and Back are there at once. The card on its way
   out keeps its words, takes no press, and can be opened again before it has gone.
 - **A double press is one press.** A double tap opens the report and leaves it open, and one on the scrim closes it and
-  presses nothing under it. For every sheet, drawer and question, a press within half a second and 30 px of the one that
+  presses nothing under it. For every sheet, drawer, question and opened photo, a press within half a second and 30 px of the one that
   opened or closed it is nothing, whatever it lands on, by a finger or a mouse. Anything else works at once: a press
   anywhere else, a key, a screen reader's.
 - **Back takes a question with the report it was asked from**, both at once.

@@ -4,7 +4,15 @@ import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { PhotoGrid, PhotoViewer, type ViewerPhoto } from './photo-viewer';
 import { FIVE, LANDSCAPE, PANORAMA, PORTRAIT, storyPhoto } from './photoFixtures';
-import { closeWithEscape, must, openWith, phoneScreen, settled } from './storyKit';
+import {
+  closeWithEscape,
+  laptopScreen,
+  must,
+  openWith,
+  phoneScreen,
+  realPair,
+  settled,
+} from './storyKit';
 
 /**
  * A card's thumbnails and the viewer they open. On a phone: swipe across for the next, down to put
@@ -375,3 +383,38 @@ export const Zoom: Story = of(
   },
   ['!dev'],
 );
+
+/** A double press on the × closes the photo, and presses nothing of the page it was over. */
+const closesOnly = (screen: () => Promise<void>, by: 'finger' | 'mouse'): Story => ({
+  args: {} as never,
+  tags: ['!dev'],
+  render: function ClosesOnly() {
+    const [pressed, setPressed] = useState(0);
+    return (
+      <>
+        <button
+          type="button"
+          className="fixed top-0 right-0 size-14"
+          onClick={() => setPressed(pressed + 1)}
+        >
+          Account, {pressed}
+        </button>
+        <Photos photos={FIVE} />
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await screen();
+    const page = within(canvasElement);
+    for (const apart of [60, 200, 400]) {
+      await userEvent.click(must(canvasElement.querySelector('[data-slot="photo-thumb-button"]')));
+      await atRest();
+      const box = button('Close photo').getBoundingClientRect();
+      await realPair()({ x: box.left + box.width / 2, y: box.top + box.height / 2 }, { by, apart });
+      await waitFor(() => expect(viewer()).toBeNull());
+      await expect(page.getByText(/^Account/), `${apart} ms`).toHaveTextContent('Account, 0');
+    }
+  },
+});
+export const DoubleTapCloses: Story = closesOnly(() => phoneScreen(390, 844), 'finger');
+export const DoubleClickCloses: Story = closesOnly(() => laptopScreen(1280, 700), 'mouse');
