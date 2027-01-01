@@ -425,6 +425,18 @@ export function liveFlags(flags: readonly FlagMember[]): FlagMember[] {
   return open.length > 0 ? open : flags.slice();
 }
 
+/**
+ * The first names of the people whose flags those are, each once: one who flagged it for two reasons is
+ * still the one person a decision tells (D645).
+ */
+export function flaggersOf(flags: readonly FlagMember[]): string[] {
+  const names = new Map<string, string>();
+  for (const { filer } of liveFlags(flags)) {
+    if (filer !== null) names.set(filer.userId, filer.displayName.split(/\s+/u)[0] ?? '');
+  }
+  return [...names.values()];
+}
+
 /** The open flags first, then the oldest first: the order the block reads them. */
 export function flagsInOrder(flags: readonly FlagMember[]): FlagMember[] {
   return flags.slice().sort((a, b) => {

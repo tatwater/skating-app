@@ -15,7 +15,7 @@ import { FlagBlock } from '../../blocks/FlagBlock';
 import { LinkChip } from '../../blocks/LinkChip';
 import { listTotalOf } from '../../blocks/listCut';
 import { FlagActions } from './FlagActions';
-import { allows, flagHead, type HistoryLink, isDown, liveFlags } from './flagModel';
+import { allows, flaggersOf, flagHead, type HistoryLink, isDown } from './flagModel';
 import type { FlagItem } from './flagTypes';
 import { ALERT_WORDS as A, FLAG_WORDS as W } from './flagWords';
 import { PhotoSubject } from './PhotoSubject';
@@ -269,16 +269,7 @@ export function FlagBodyView({
         );
         break;
       case 'accessAlert': {
-        // By person: one who flagged it for two reasons is still the one who's told (D645).
-        const flaggers = [
-          ...new Map(
-            liveFlags(item.flags).flatMap((f) =>
-              f.filer === null
-                ? []
-                : [[f.filer.userId, f.filer.displayName.split(/\s+/u)[0] ?? '']],
-            ),
-          ).values(),
-        ];
+        const flaggers = flaggersOf(item.flags);
         const does = [
           ...(allows(item.can, 'pin') ? [{ label: W.pin, value: A.does.pin }] : []),
           ...(allows(item.can, 'unpin') ? [{ label: W.unpin, value: A.does.unpin }] : []),

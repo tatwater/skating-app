@@ -30,6 +30,7 @@ import {
   appRuleOf,
   claimChips,
   type FlagVerb,
+  flaggersOf,
   flagHead,
   flagsInOrder,
   hasAnyVerb,
@@ -356,6 +357,14 @@ describe('the flags', () => {
     const allClosed = SAFETY_WITH_CLOSED.flags.map((f) => ({ ...f, status: 'closed' as const }));
     expect(liveFlags(allClosed)).toHaveLength(3);
     expect(closedWords(SAFETY_WITH_CLOSED, 2)).toBe('Closes 2 flags');
+  });
+  test('one person who flagged it for two reasons is named once (D645)', () => {
+    const [sarah, kate] = SAFETY_MANY.flags;
+    if (!sarah || !kate) throw new Error('two people flagged it');
+    const again = { ...sarah, flagId: kate.flagId, reason: 'spam' as const };
+    expect(flaggersOf([sarah, again])).toEqual(['Sarah']);
+    expect(flaggersOf([sarah, kate])).toHaveLength(2);
+    expect(flaggersOf([{ ...sarah, filer: null }])).toEqual([]);
   });
   test('open first, oldest first', () => {
     const closed = {
