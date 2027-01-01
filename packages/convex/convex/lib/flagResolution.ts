@@ -105,11 +105,12 @@ export async function closeFlag(
   // (D169); there's no undo for a resolution, but one path in is the point. No `actorId`: the
   // moderator is deliberately not the actor (a block between flagger and moderator must not
   // swallow a verdict), so the self gate is spelled out here — a moderator ruling on their own
-  // flag already knows.
+  // flag already knows. Keyed on the *thing* flagged, not the flag: a person may have flagged it for
+  // two reasons (D645), and a decision that closes both is one piece of news.
   if (flag.origin === 'user' && flag.flaggerId !== actorId) {
     await enqueueActorNotification(ctx, {
       recipientId: flag.flaggerId,
-      targetId: flag._id,
+      targetId: flag.targetId,
       trigger: { kind: 'flag_resolved', flagId: flag._id, resolution },
       now,
     });

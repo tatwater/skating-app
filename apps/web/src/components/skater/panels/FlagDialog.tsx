@@ -44,8 +44,9 @@ export interface FlagDialogViewProps {
 }
 
 /**
- * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The flag is
- * deduped server-side to one open flag per target per person, so a second flag is harmless.
+ * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
+ * one a person for each reason (D645): another reason is another flag, and new words on the same one are
+ * added to it.
  */
 export function FlagDialogView({
   target,

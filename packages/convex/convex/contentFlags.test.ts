@@ -111,7 +111,7 @@ describe('contentFlags.flag', () => {
     ).rejects.toThrow(/target not found/i);
   });
 
-  test('records a flag (incl. first-class unsafe_false_report) and dedupes to one open flag', async () => {
+  test('records a flag (incl. first-class unsafe_false_report) and dedupes the same reason to one open flag', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'a');
     const flagger = await seedUser(t, 'f');
@@ -126,7 +126,7 @@ describe('contentFlags.flag', () => {
     const second = await flagger.as.mutation(api.contentFlags.flag, {
       targetType: 'report',
       targetId: reportId,
-      reason: 'spam',
+      reason: 'unsafe_false_report',
     });
     expect(first).toBe(second); // dedupe: same open flag returned
     const rows = await t.run((ctx) => ctx.db.query('contentFlags').collect());

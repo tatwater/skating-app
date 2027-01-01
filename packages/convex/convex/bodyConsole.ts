@@ -1510,7 +1510,7 @@ export const mergePreview = query({
     // Each split as the merge splits it — by the merge's own functions over the merge's own reads
     // (`favoriteTwinOn`, `flaggedOnSurvivor`, `bayClashes`), so the two can't differ in verdict or
     // cost. Only over a kind the load counted whole: each read is then a point read a row the load
-    // just charged (a favorite's twin, a flagger's flag per open status — never a scan of the
+    // just charged (a favorite's twin, a flagger's own few per open status — never a scan of the
     // survivor's rows), or, for the bays, the two ranges the load charged whole — read only when the
     // load finished, since the survivor's bays are counted after the loser's. A kind it stopped short
     // of is said to be cut, not zeroed.
@@ -1531,7 +1531,7 @@ export const mergePreview = query({
           .withIndex('by_target_status_reason', (q) =>
             q.eq('targetType', 'waterbody').eq('targetId', loserId).eq('status', status),
           )) {
-          if (await flaggedOnSurvivor(ctx, survivorId, f.flaggerId)) flagsLeft++;
+          if (await flaggedOnSurvivor(ctx, survivorId, f)) flagsLeft++;
         }
       }
       moves.flags.count -= flagsLeft;

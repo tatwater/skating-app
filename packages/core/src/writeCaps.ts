@@ -54,3 +54,37 @@ export function tooLongMessage(what: string, text: string | undefined, max: numb
   if (text === undefined || text.length <= max) return null;
   return `${what} is ${text.length.toLocaleString('en-US')} characters. Shorten it to ${max.toLocaleString('en-US')} or fewer.`;
 }
+
+/** What goes between a flag's note and words added to it later. */
+const NOTE_BREAK = '\n\n';
+
+/** What a flag sent again, for the same reason, does to the note it has (D645). */
+export type AddedNote =
+  | { kind: 'same' }
+  | { kind: 'added'; note: string }
+  | { kind: 'full'; message: string };
+
+/**
+ * A flag's note with what its person says when they flag the same thing for the same reason again:
+ * under what it says, so a moderator reads both. Words it already has add nothing (a second press,
+ * or a phone trying again). The whole note keeps to one note's cap, and words that don't fit are
+ * refused rather than cut, with how much room there is.
+ */
+export function addToFlagNote(held: string | undefined, more: string | undefined): AddedNote {
+  const words = more?.trim() ?? '';
+  const note = held?.trim() ?? '';
+  // Whole paragraphs, so a short answer isn't lost for being part of a word they wrote before.
+  const has = `${NOTE_BREAK}${note}${NOTE_BREAK}`.includes(`${NOTE_BREAK}${words}${NOTE_BREAK}`);
+  if (words === '' || has) return { kind: 'same' };
+  const whole = note === '' ? words : `${note}${NOTE_BREAK}${words}`;
+  if (whole.length <= FLAG_NOTE_MAX_CHARS) return { kind: 'added', note: whole };
+  const room = Math.max(0, FLAG_NOTE_MAX_CHARS - note.length - NOTE_BREAK.length);
+  const left =
+    room === 0
+      ? 'there’s no room for more'
+      : `there’s room for ${room.toLocaleString('en-US')} more ${room === 1 ? 'character' : 'characters'}`;
+  return {
+    kind: 'full',
+    message: `You’ve already flagged this, and a moderator will read what you wrote. In that note ${left}.`,
+  };
+}

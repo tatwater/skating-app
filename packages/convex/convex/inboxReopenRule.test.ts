@@ -7,7 +7,7 @@
  * - the flag reopen rule — the reporter's new filing, or an open automatic flag of the reason, as the
  *   newest, the 101st newest and the oldest of the target's flags, on an undo's first page (the whole
  *   undo refused) and on a later page (that flag left closed, named on the undo's lead row);
- * - a filing's one-open-flag dedupe;
+ * - a filing's dedupe to one open flag per person and reason;
  * - the own-filing-in-another-lane check, however many closed members of theirs fill the item;
  * - the undo's gathers, held to the closers' caps, refusing past them; the request drain's cap;
  * - a put-in's suppression check, refusing past its read; an item's count, a floor past its bound.
@@ -18,10 +18,12 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { FLAG_REASONS } from './lib/enums';
 import {
   DECISION_FLAGS_MAX,
   FLAGS_READ,
   REOPEN_FACT_READS,
+  REOPEN_FACT_ROWS,
   UNDO_TOO_LARGE,
 } from './lib/inboxFlags';
 import { fileMember, flagSource, MAX_MEMBERS, PAGE_SEAM, requestSource } from './lib/inboxItems';
@@ -314,10 +316,28 @@ describe('the flag reopen rule: the deciding flag, wherever it sits among the ta
     // An automatic flag of another reason, and the reporter's own closed flag elsewhere, neither count.
     await insertFlag(w, w.rater.id, { origin: 'auto', reason: 'harassment' });
     await insertFlag(w, w.reporter.id, { status: 'dismissed' });
+    // Nor do theirs for every other reason (D645).
+    for (const reason of FLAG_REASONS) {
+      if (reason !== 'spam') await insertFlag(w, w.reporter.id, { reason });
+    }
     await undo(w, out.actionId);
     expect(await statusOf(w, closed)).toBe('open');
-    // Each answer is a handful of point reads, not a scan.
+    // Each answer is a handful of indexed reads, not a scan: one person's own flags at the most.
     expect(REOPEN_FACT_READS).toBe(1 + 2 * OPEN_FLAG_STATUSES.length);
+    expect(REOPEN_FACT_ROWS).toBe(1 + FLAG_REASONS.length * OPEN_FLAG_STATUSES.length);
+  });
+
+  test('the reporter’s new filing for the same reason refuses, the newest of their flags for every other', async () => {
+    const w = await world();
+    const closed = await KINDS[0].closed(w);
+    const out = await w.actor.as.mutation(api.inboxWrites.dismissFlags, {
+      itemId: await itemOf(w, closed),
+    });
+    for (const reason of FLAG_REASONS) {
+      if (reason !== 'spam') await insertFlag(w, w.reporter.id, { reason });
+    }
+    await KINDS[0].decider(w);
+    await expect(undo(w, out.actionId)).rejects.toThrow(SAME_PERSON);
   });
 
   test('a superseded flag is refused however many rows are newer than its successor', async () => {
@@ -337,7 +357,7 @@ describe('the flag reopen rule: the deciding flag, wherever it sits among the ta
   });
 });
 
-describe('a filing’s one open flag per person per target', () => {
+describe('a filing’s one open flag per person, target and reason', () => {
   test('a repeat returns the open one, however many flags the target holds', async () => {
     const w = await world();
     await crowd(w, 150);

@@ -162,7 +162,10 @@ function PersonFlag({
   return (
     <>
       {flag.note !== null && flag.note.trim() !== '' && (
-        <Quote data-slot="flag-quote">{flag.note}</Quote>
+        // What they added later is under what they wrote first, on its own line (D645).
+        <Quote data-slot="flag-quote" className="whitespace-pre-line">
+          {flag.note}
+        </Quote>
       )}
       {flag.filer === null || flag.filer.deleted ? (
         <span data-slot="flag-filer-gone" className="text-row leading-list text-fg3">

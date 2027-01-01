@@ -146,6 +146,14 @@ export function mergeTriggers(
         ? { ...incoming, actorIds: union(existing.actorIds, incoming.actorIds) }
         : incoming;
     case 'flag_resolved':
+      // Two flags of one person's on one thing (D645), decided inside one window: something was done
+      // about it, and that is the news, whichever was decided last. Taken back before it goes, the
+      // flag is open again and its next decision tells them, so the one this stood for isn't lost.
+      return existing.kind === 'flag_resolved' &&
+        existing.flagId !== incoming.flagId &&
+        existing.resolution === 'actioned'
+        ? existing
+        : incoming;
     case 'bounty_request':
     case 'activity':
     // A decision is scalar: a decline, its undo and a second decline inside one window are news about
@@ -275,7 +283,7 @@ export async function enqueueActorNotification(
     recipient?: Doc<'profiles'>;
     /** The person whose action this is, when there is one — for the self/block gates. */
     actorId?: Id<'profiles'>;
-    /** What the coalesce key is scoped to: the report, hazard, bounty, flag, or activity id. */
+    /** What the coalesce key is scoped to: the report, hazard, bounty, flagged thing, or activity id. */
     targetId: string;
     trigger: NotificationTrigger;
     now?: number;

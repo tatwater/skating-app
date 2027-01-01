@@ -29,8 +29,8 @@
  *
  * ## The corroboration mechanism is `contentFlags`, and needs nothing new
  *
- * `contentFlags` already dedups to one open flag per (flagger, target), so N distinct people asserting
- * a body is private is exactly N open rows — the count is free, and a votes table would only have
+ * `contentFlags` already dedups to one open flag per (flagger, target, reason), so N distinct people
+ * asserting a body is private is exactly N open rows — the count is free, and a votes table would only have
  * re-implemented the dedup that already exists.
  */
 

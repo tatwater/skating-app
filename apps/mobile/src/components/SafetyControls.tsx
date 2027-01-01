@@ -27,7 +27,7 @@ export function BlockedChip() {
 /**
  * Flag content for abuse (D32) — an inline reason picker (incl. the first-class
  * `unsafe_false_report`, D3) + optional note, submitted to `contentFlags.flag`. Deduped server-side
- * to one open flag per target.
+ * to one open flag per target and reason (D645).
  */
 export function FlagControl({
   targetType,

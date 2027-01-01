@@ -269,9 +269,16 @@ export function FlagBodyView({
         );
         break;
       case 'accessAlert': {
-        const flaggers = liveFlags(item.flags)
-          .map((f) => f.filer?.displayName.split(/\s+/u)[0])
-          .filter((n): n is string => n !== undefined);
+        // By person: one who flagged it for two reasons is still the one who's told (D645).
+        const flaggers = [
+          ...new Map(
+            liveFlags(item.flags).flatMap((f) =>
+              f.filer === null
+                ? []
+                : [[f.filer.userId, f.filer.displayName.split(/\s+/u)[0] ?? '']],
+            ),
+          ).values(),
+        ];
         const does = [
           ...(allows(item.can, 'pin') ? [{ label: W.pin, value: A.does.pin }] : []),
           ...(allows(item.can, 'unpin') ? [{ label: W.unpin, value: A.does.unpin }] : []),

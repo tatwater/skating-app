@@ -69,15 +69,19 @@ const snapshot = (t: T, date: string) =>
   );
 
 describe('recording a length at the write', () => {
-  test('a flag records its note; a repeat flag, which writes nothing, records nothing', async () => {
+  test('a flag records its note; a repeat records only the words it adds', async () => {
     const t = harness();
     const flagger = await seedUser(t, 'flagger');
     const target = await seedUser(t, 'target');
     const args = { targetType: 'user' as const, targetId: target.id, reason: 'spam' as const };
-    await flagger.as.mutation(api.contentFlags.flag, { ...args, note: 'n'.repeat(995) });
+    await flagger.as.mutation(api.contentFlags.flag, { ...args, note: 'n'.repeat(900) });
+    // The same words again, and none at all, write nothing.
+    await flagger.as.mutation(api.contentFlags.flag, { ...args, note: 'n'.repeat(900) });
+    await flagger.as.mutation(api.contentFlags.flag, args);
     await flagger.as.mutation(api.contentFlags.flag, { ...args, note: 'again' });
     expect((await events(t)).map((r) => [r.kind, r.length, r.band, r.cap])).toEqual([
-      ['flag_note', 995, 'to99', 1_000],
+      ['flag_note', 900, 'to90', 1_000],
+      ['flag_note', 5, 'to25', 1_000],
     ]);
   });
 

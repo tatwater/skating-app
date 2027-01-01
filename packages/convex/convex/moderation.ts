@@ -1618,7 +1618,7 @@ async function toFlagView(ctx: QueryCtx, flag: Doc<'contentFlags'>): Promise<Fla
 export interface AccessReportGroup {
   waterBodyId: string;
   name: string;
-  /** Distinct reporters — `contentFlags` dedups per (flagger, target), so the rows *are* the people. */
+  /** Distinct reporters: one open flag per person for this one reason, so the rows *are* the people. */
   count: number;
   firstReportedAt: number;
   /** What the reporters said, newest first. The evidence a moderator actually rules on. */

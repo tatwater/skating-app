@@ -7,6 +7,7 @@
 
 import {
   accessReportGateMessage,
+  addToFlagNote,
   FLAG_NOTE_MAX_CHARS,
   flagRetraction,
   RETRACT_REFUSALS,
@@ -27,7 +28,7 @@ import { holdMoved, refreshEraseClock } from './lib/eraseClock';
 import { subjectOfTarget } from './lib/flagSubject';
 import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
 import { takeLimit } from './lib/limits';
-import { OPEN_FLAG_STATUSES } from './lib/openFlags';
+import { openFlagLike } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
 import { isSeedProfile } from './lib/seedPeople';
 import { type FlaggedReportFacts, safetyFlagAlert } from './lib/staffAlerts';
@@ -49,16 +50,18 @@ const TARGET_TABLE: Record<(typeof FLAG_TARGET_TYPES)[number], TableNames> = {
   // this queue exists for. Access **photos** flag as `photo` like every other image, unchanged.
   accessAlert: 'accessAlerts',
   // A06f — the first target that is a *place*. "There is no lawful way onto this water" is a claim
-  // many people can independently make about the same lake, and the per-(flagger, target) dedup below
-  // turns that into a free corroboration count: N open rows is N distinct people.
+  // many people can independently make about the same lake, and the dedup below (one open flag per
+  // person, target and reason) turns that into a free corroboration count: N open rows for that
+  // reason is N distinct people.
   waterbody: 'waterBodies',
   post: 'posts', // A10 (D186)
 };
 
 /**
  * Flag content for abuse/safety review (D32). `requireProfile`; the target must exist; deduped to
- * **one open flag per (flagger, target)** — a repeat flag returns the existing open row rather than
- * piling up duplicates. Resolution and the priority lane live in the Inbox's Safety lane.
+ * **one open flag per (flagger, target, reason)** (D645): another reason is another flag, and does all
+ * its reason does; the same reason again returns the open row, with any new words added to its note.
+ * Resolution and the priority lane live in the Inbox's Safety lane.
  */
 export const flag = mutation({
   args: {
@@ -120,21 +123,25 @@ export const flag = mutation({
       }
     }
 
-    // Dedupe: one *open* flag per (flagger, target) (`OPEN_FLAG_STATUSES`). A
-    // repeat flag is a no-op that returns the row. An exact point read a status, never a scan of the
-    // target's flags: whatever the target holds, the same answer (the undo's reopen rule leans on it).
-    for (const status of OPEN_FLAG_STATUSES) {
-      const existing = await ctx.db
-        .query('contentFlags')
-        .withIndex('by_target_flagger_status_origin', (q) =>
-          q
-            .eq('targetType', args.targetType)
-            .eq('targetId', targetId)
-            .eq('flaggerId', profile._id)
-            .eq('status', status),
-        )
-        .first();
-      if (existing) return existing._id;
+    // The same flag again, while it's open, is the one they have: no second row, no second email. Only
+    // the same *reason* makes it the same flag (D645). A person who flagged a report as spam and now
+    // says it's dangerously false has said something new, and a dropped one was a safety flag nobody
+    // ever read (D3).
+    const held = await openFlagLike(ctx, {
+      targetType: args.targetType,
+      targetId,
+      flaggerId: profile._id,
+      reason: args.reason,
+      origin: 'user',
+    });
+    if (held) {
+      const added = addToFlagNote(held.note, args.note);
+      if (added.kind === 'full') throw new ConvexError(added.message);
+      if (added.kind === 'added') {
+        await ctx.db.patch(held._id, { note: added.note });
+        await recordTextLength(ctx, 'flag_note', args.note);
+      }
+      return held._id;
     }
 
     // Only a new flag is counted (B07-2): the same one again, while it is open, returned above.
@@ -158,7 +165,7 @@ export const flag = mutation({
     if (args.targetType === 'waterbody') {
       await queueLibraryRefresh(ctx, [targetId as Id<'waterBodies'>]);
     }
-    // How long the note is, for the cap's record (counts only; a repeat flag above wrote nothing).
+    // How long the note is, for the cap's record (counts only; a repeat above recorded what it added).
     await recordTextLength(ctx, 'flag_note', args.note);
     // An open complaint holds withdrawn content back from erasure (D248).
     await holdMoved(ctx, args.targetType, targetId);

@@ -85,6 +85,16 @@ describe('mergeTriggers / triggerCount (D169 coalescing)', () => {
       ...flag,
       resolution: 'dismissed',
     });
+    // Two flags of one person's on one thing (D645): something done about it is the news, in either
+    // order; two that came to nothing are the later one's.
+    const second = { ...flag, flagId: 'g' as Id<'contentFlags'> };
+    const nothing = { ...flag, resolution: 'dismissed' as const };
+    expect(mergeTriggers(flag, { ...second, resolution: 'dismissed' })).toEqual(flag);
+    expect(mergeTriggers(nothing, second)).toEqual(second);
+    expect(mergeTriggers(nothing, { ...second, resolution: 'dismissed' })).toEqual({
+      ...second,
+      resolution: 'dismissed',
+    });
     const activity: NotificationTrigger = {
       kind: 'activity',
       activityId: 'a' as Id<'gpsActivities'>,
