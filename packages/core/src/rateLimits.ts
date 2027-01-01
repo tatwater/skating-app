@@ -84,6 +84,11 @@ export const LIMITS = {
   sessionNudge: { max: 20, windowMs: DAY_MS },
   /** Moving or redrawing a hazard already posted: each save keeps the drawing it replaced. */
   hazardReshape: { max: 60, windowMs: DAY_MS },
+  /**
+   * Opens of lake cams, **all of them together**: a limit for each camera would be a record of who
+   * opened which. Past it an open isn't counted, and the camera plays all the same.
+   */
+  cameraOpen: { max: 60, windowMs: 10 * MINUTE_MS },
 } as const satisfies Record<string, LimitRule>;
 
 export type LimitAction = keyof typeof LIMITS;
@@ -106,6 +111,7 @@ export const LIMIT_ACTIONS = [
   'stravaPush',
   'sessionNudge',
   'hazardReshape',
+  'cameraOpen',
 ] as const satisfies readonly LimitAction[];
 
 export function isLimitAction(value: string): value is LimitAction {
@@ -407,6 +413,8 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
     `Your other devices are signed out, but may take a few minutes to show it. They'll show it right away again ${when}.`,
   hazardReshape: (when) =>
     `You've redrawn a lot of hazards today. They're on the map as they were, and you can change them again ${when}.`,
+  // Nobody is told: the count is ours, and the camera has opened.
+  cameraOpen: (when) => `You've opened a lot of cameras. We'll count more ${when}.`,
 };
 
 /**

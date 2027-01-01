@@ -1005,6 +1005,14 @@ describe('off and on, for a link', () => {
     expect(await shows(t, body)).toEqual(['off']);
   });
 
+  test('also for a picture its site won’t let a machine fetch, which shows as a link', async () => {
+    const { t, body, as } = await start();
+    const source = { ...STILL, robotsDisallowed: true } as Row['source'];
+    const id = await put(t, camera(body, { source }));
+    await as.mutation(api.lakeCamsStaff.sayOff, { cameraId: id, lastSeenAt: NOW - DAY });
+    expect(await shows(t, body)).toEqual(['off']);
+  });
+
   test('its undo puts back when it was last seen before', async () => {
     const { t, body, as } = await start();
     const id = await put(t, camera(body, { source: LINK }));

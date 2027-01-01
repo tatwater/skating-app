@@ -203,7 +203,10 @@ to write. A name or shape that has to change, changes here in the same commit.
   off come last.
 - `lakeCams.listMarks({})` → `LakeCamMark[]`: every mark there is, in one answer all maps share. Group them with core's `groupBySpot`, and draw a
   wedge with `viewWedgeRing`.
-- `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller.
+- `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller, or past 60 opens in ten
+  minutes by one person (`LIMITS.cameraOpen`), and never says so. The limit is over all cameras together, holds
+  no time finer than its ten minutes, and isn't touched by a camera's first open of the day, whose row is dated:
+  so nothing we keep says which camera somebody opened.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
