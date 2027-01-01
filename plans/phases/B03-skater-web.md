@@ -2797,6 +2797,41 @@ shows. The phone app's pins are plain dots with nothing to press, and weren't to
 
 **Not tried:** a real phone, a screen reader, or less motion.
 
+### 8.50 Report sheet leftovers (2027-01-01)
+
+What the founder ruled on after §8.39, and what two looks at it in a browser turned up. Web, core and the server, with a
+little in the phone app. Nothing stored is rewritten, and nothing to run. Decision: D703.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"How was it?" from shore, or secondhand** | *Great*, *Good*, *Fair*, *Poor* | *Poor*, or nothing |
+| **"How far did you go?" on thin ice, from shore or secondhand** | *Stepped on it* and *Skated it* too | *Checked from shore*, *Stayed near shore* |
+| **The left of a desk's row of lakes** | "REPORT 1 OF 20" in one line | "Report" over "1 of 20" |
+| **The weather on the form, and on the report** | a forecast from that morning, and the hour itself | the hour itself, on both |
+| **A hazard drawn with the form, moved and then taken off** | nothing on its report | "You moved this one, and then took it off the map", to its author |
+| ***Edit*, over the line that says the same of an answer's** | "All placed. Change one" | "Change one" |
+| **Launches, parking, bays and landmarks, with a bay picked** | in order of it, and only the hazards said so | "Starts with the ones nearest North Bay" over each |
+| **Taking off a lake with only the last one's answers** | "You haven't said anything about it yet." | "You haven't added anything for this lake yet." |
+| **A day and no time, on a phone and in *All lakes*** | "When: not set yet", "No time yet" | "Today · time not set yet", "Today · no time yet" |
+| ***All lakes* at twenty** | opens at its top | opens with the open lake in view |
+| **Another lake looked at from shore, on the timeline** | a half-hour bar | one moment |
+| **The timeline just after midnight** | "NOW 12:05" where 6 AM goes | starts at 12 AM |
+| **The weather of a skate at 1 AM, on a desk** | stretched across the day | together by its hours |
+| **What the line beside *Post* says, on a desk** | a column of up to eight lines | over the buttons, as wide as the form |
+| **The keyboard's ring on a lake's tab** | cut to a thin line | whole, inside the tab |
+| **Secondhand** | "What did you see?", "one thing you saw" | "What was seen?", "one thing that was seen" |
+
+**What the build found.**
+- **A lake's hours stored in the morning hold the afternoon as it was forecast**, and nothing fetched them again until that
+  night. The report's hour was fetched when it posted. And the form read the sky from the weather service's word for it, the
+  report from how much cloud there was.
+- **A list says what it was in order of when it was first looked at**, and keeps saying it: a launch chosen since brings its
+  lots in after the ones that were there (D612), so they still start with the bay's.
+
+**With the founder:** the questions are in the pull request.
+
+**Not tried:** any of it in a signed-in app or on a phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
