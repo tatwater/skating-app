@@ -58,16 +58,38 @@ function takes(target: Target, reports: number | null | undefined): string {
   }
 }
 
+/** What happens to the flags on it: the same as Hide in the console's inbox. */
+const FLAGS =
+  'Any flags open on it are closed, and whoever sent them is told. One you sent yourself stays open for another moderator.';
+
+/** Its author is told of a report, a post or a comment. Nothing tells them of a hazard. */
+const TOLD: Record<Target, string> = {
+  report: 'Its author is told too, but not who did it or why.',
+  post: 'Its author is told too, but not who did it or why.',
+  comment: 'Its author is told too, but not who did it or why.',
+  hazard: '',
+};
+
 const UNDOABLE =
-  'You can undo either one: right away, or later with Restore on its author’s page in the console. It counts on their record as hidden or as removed, whichever you press.';
+  'You can undo either one. Within a minute, nobody hears about it. Later, use Restore on its author’s page in the console. It counts on their record as hidden or as removed, whichever you press.';
 
 /** What the receipt says under "Post hidden". */
-const receiptLine = (target: Target, reports: number | null | undefined): string =>
-  target !== 'post' || !reports
-    ? 'Skaters no longer see it'
-    : reports === 1
-      ? 'Its 1 report went with it'
-      : `Its ${reports} reports went with it`;
+const receiptLine = (
+  target: Target,
+  reports: number | null | undefined,
+  flagsClosed: number,
+): string => {
+  const gone =
+    target !== 'post' || !reports
+      ? 'Skaters no longer see it'
+      : reports === 1
+        ? 'Its 1 report went with it'
+        : `Its ${reports} reports went with it`;
+  if (flagsClosed === 0) return gone;
+  return flagsClosed === 1
+    ? `${gone}, and the flag on it is closed`
+    : `${gone}, and ${flagsClosed} flags on it are closed`;
+};
 
 /**
  * Role-gated inline moderator takedown (D32/D37) — hide or remove a **visible** report/comment, each
@@ -124,7 +146,7 @@ function Takedown({
       const done = await setStatus({ targetType, targetId, status, reason: reason.trim() });
       void announce({
         title: `${NOUN[targetType]} ${status}`,
-        description: receiptLine(targetType, reports),
+        description: receiptLine(targetType, reports, done.flagsClosed ?? 0),
         target: { targetType, targetId },
         actionId: done.actionId,
         ...(done.undoable ? { undoNeedsReason: done.undoNeedsReason } : { undoable: false }),
@@ -156,6 +178,9 @@ function Takedown({
           <DialogTitle>Hide or remove this {targetType}?</DialogTitle>
           <DialogDescription>
             <span className="block">{takes(targetType, reports)}</span>
+            <span className="mt-2 block">
+              {[FLAGS, TOLD[targetType]].filter(Boolean).join(' ')}
+            </span>
             <span className="mt-2 block">{UNDOABLE}</span>
           </DialogDescription>
         </DialogHeader>

@@ -166,7 +166,26 @@ describe('what a takedown says', () => {
   ] as const)('a %s says what goes and what stays', async (targetType, stays) => {
     render(<ModeratorActions targetType={targetType} targetId="x1" />);
     await userEvent.click(screen.getByRole('button', { name: 'Moderate' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent(stays);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(stays);
+    expect(dialog).toHaveTextContent(
+      'Any flags open on it are closed, and whoever sent them is told.',
+    );
+    // A hazard's author gets no notice, so the box doesn't say one goes.
+    const told = 'Its author is told too, but not who did it or why.';
+    if (targetType === 'hazard') expect(dialog).not.toHaveTextContent(told);
+    else expect(dialog).toHaveTextContent(told);
+  });
+
+  it.each([
+    [0, 'Skaters no longer see it'],
+    [1, 'Skaters no longer see it, and the flag on it is closed'],
+    [3, 'Skaters no longer see it, and 3 flags on it are closed'],
+  ])('says how many flags it closed: %i', async (flagsClosed, after) => {
+    mocks.answer = { ...mocks.answer, flagsClosed };
+    await press(<ModeratorActions targetType="report" targetId="r1" />, 'Hide');
+    await act(async () => mocks.land());
+    expect(mocks.toasts[0]).toMatchObject({ title: 'Report hidden', description: after });
   });
 });
 

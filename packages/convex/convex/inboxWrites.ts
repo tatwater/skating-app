@@ -37,6 +37,7 @@ import { auditContextArgs, checkedReason, composed } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { PUBLIC_ACCESS_VERDICTS } from './lib/enums';
 import {
+  closeFlagsOnTakedown,
   closeFlagsRestPage,
   closeFlagsUnder,
   isOpenFlag,
@@ -251,23 +252,21 @@ export const takeDown = mutation({
     await assertInboxVerb(ctx, actor, it.item, status === 'hidden' ? 'hide' : 'remove', it.facts);
     const { reason } = reasonFor(given, true, '');
     const typed = checkedReason(reason);
-    const now = Date.now();
+    const { targetType, targetId } = it;
     const { actionId } = await setContentStatus(ctx, actor, {
-      targetType: it.targetType as ContentTargetType,
-      targetId: it.targetId,
+      targetType: targetType as ContentTargetType,
+      targetId,
       status,
       reason: typed,
     });
-    const flags = await openFlagsOn(ctx, it.targetType, it.targetId);
-    await closeFlagsUnder(ctx, actor, flags, {
-      resolution: 'actioned',
-      decision: status,
+    const closed = await closeFlagsOnTakedown(ctx, actor, {
+      targetType,
+      targetId,
+      status,
       reason: typed,
-      defaulted: false,
-      now,
       lead: actionId,
     });
-    return { ...(await resultOf(ctx, actor, itemId, actionId, flags.length)), status };
+    return { ...(await resultOf(ctx, actor, itemId, actionId, closed)), status };
   },
 });
 

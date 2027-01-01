@@ -60,6 +60,7 @@ import { refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
+import { closeFlagsOnTakedown } from './lib/inboxFlags';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
@@ -633,7 +634,8 @@ async function recordWriteResult(
 /**
  * Hide, remove or restore a report, Post, comment, hazard or photo (D32/D37, D222), `content.moderate`. A takedown
  * asks a reason; a restore is a give-back and takes one only if given (D226), else a default marked
- * `reasonDefaulted` so History can leave it out. Refuses through `lib/recordRules` (the record sheet's
+ * `reasonDefaulted` so History can leave it out. A takedown closes the open flags on it too, as the
+ * Inbox's does ({@link closeFlagsOnTakedown}), whichever page it was pressed on. Refuses through `lib/recordRules` (the record sheet's
  * `can` answers by the same rule). Returns the audit row and whether this viewer can undo it now.
  */
 export const setModerationStatus = mutation({
@@ -646,19 +648,34 @@ export const setModerationStatus = mutation({
     /** A Post restore only: members to restore with it (founder call, 2026-11-13). */
     withReportIds: v.optional(v.array(v.id('reports'))),
   },
-  handler: async (ctx, { reason: given, ...args }): Promise<RecordWriteResult> => {
+  handler: async (
+    ctx,
+    { reason: given, ...args },
+  ): Promise<RecordWriteResult & { flagsClosed: number }> => {
     const actor = await requireCapability(ctx, 'content.moderate');
     const { reason, defaulted } = reasonFor(
       given,
       args.status !== 'visible',
       RESTORE_DEFAULT_REASON,
     );
+    const checked = checkedReason(reason);
     const { targetId, actionId } = await setContentStatus(ctx, actor, {
       ...args,
-      reason: checkedReason(reason),
+      reason: checked,
       ...(defaulted ? { reasonDefaulted: true } : {}),
     });
-    return recordWriteResult(ctx, actor, targetId, actionId);
+    const { targetType, status } = args;
+    const flagsClosed =
+      status === 'visible'
+        ? 0
+        : await closeFlagsOnTakedown(ctx, actor, {
+            targetType,
+            targetId,
+            status,
+            reason: checked,
+            lead: actionId,
+          });
+    return { ...(await recordWriteResult(ctx, actor, targetId, actionId)), flagsClosed };
   },
 });
 
@@ -706,8 +723,8 @@ export type ReportTakedown = {
  * **What the report's own page tells staff of a report a moderator took down** (D685). `reports.get`
  * answers it with nothing, staff included, so the page can't tell it from one that never was.
  * `null` — and so the same words as ever — for anybody without `content.read`, for a report that is up
- * or gone, for one its author deleted, and for the staffer who wrote it: what a writer is told of a
- * takedown isn't decided here.
+ * or gone, for one its author deleted, and for the staffer who wrote it: they are told what any writer
+ * is, without who did it ({@link ownReportTakedown}).
  */
 export const reportTakedown = query({
   args: { reportId: v.string() },
