@@ -52,6 +52,7 @@ vi.mock('./skater/CrashScreen', () => ({
   ),
 }));
 
+import { heldClient, heldClients } from '../lib/convexClient';
 import { AppProviders } from './AppProviders';
 
 function Page() {
@@ -59,7 +60,7 @@ function Page() {
   return <p>the page</p>;
 }
 
-it('a crash’s Try again goes on with the page’s one Convex client, where what’s waiting to be sent is', () => {
+it('a crash’s Try again connects anew, and the client with what’s waiting to be sent is still held', () => {
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
   const view = () => (
     <AppProviders>
@@ -73,7 +74,10 @@ it('a crash’s Try again goes on with the page’s one Convex client, where wha
   m.crash = false;
   act(() => void fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
   expect(screen.getByText('the page')).toBeInTheDocument();
-  expect(m.made).toBe(1);
-  expect(new Set(m.clients).size).toBe(1);
+  const [first, second] = new Set(m.clients);
+  expect(m.made).toBe(2);
+  expect(heldClients()).toEqual([first, second]);
+  expect(heldClients()[0]).toBe(first);
+  expect(heldClient()).toBe(second);
   quiet.mockRestore();
 });

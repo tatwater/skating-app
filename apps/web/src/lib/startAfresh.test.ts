@@ -35,6 +35,10 @@ function nextPage() {
   order.length = 0;
   close.mockClear();
   reload.mockClear();
+  holdClient({
+    sync: { close },
+    connectionState: () => ({ isWebSocketConnected: false }),
+  } as unknown as ConvexReactClient);
 }
 function online(on: boolean) {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on });
@@ -45,7 +49,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.sessionStorage.clear();
   nextPage();
-  holdClient({ sync: { close } } as unknown as ConvexReactClient);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -81,6 +84,12 @@ describe('who has left', () => {
     expect(clearAuth).toHaveBeenCalledOnce();
     signedInHere('kate');
     client.clearAuth();
+    expect(clearAuth).toHaveBeenCalledOnce();
+    // The one that a crash's *Try again* brings, from its own first sign-in on.
+    const next = { sync: { close }, clearAuth } as unknown as ConvexReactClient;
+    holdClient(next);
+    signedInHere('kate');
+    next.clearAuth();
     expect(clearAuth).toHaveBeenCalledOnce();
   });
 
@@ -163,6 +172,9 @@ describe('a Sign out that didn’t go through', () => {
     // A browser that's wrong about its network.
     connected(true);
     expect(noWayToSignOut()).toBe(false);
+    // Nor by the one a crash left behind, while the page's own is still connecting.
+    connected(false);
+    expect(noWayToSignOut()).toBe(false);
   });
 });
 
@@ -176,6 +188,14 @@ describe('startAfresh', () => {
     startAfresh();
     await vi.advanceTimersByTimeAsync(SETTLES_MS);
     expect(order.at(-1)).toBe('loaded');
+  });
+
+  it('hangs up the one that a crash left finishing its sending, too', () => {
+    const closeNext = vi.fn(async () => {});
+    holdClient({ sync: { close: closeNext } } as unknown as ConvexReactClient);
+    startSigningOut('kate');
+    expect(close).toHaveBeenCalledOnce();
+    expect(closeNext).toHaveBeenCalledOnce();
   });
 
   it('doesn’t load when Clerk couldn’t be asked', async () => {

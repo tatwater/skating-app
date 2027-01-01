@@ -103,7 +103,7 @@ vi.mock('./env', () => ({ isConfigured: { sentry: false } }));
 
 const { retryConvexSignIn, useAuthForConvex, useConvexSignIn } = await import('./convexSignIn');
 const { anythingSending, sending } = await import('./sends');
-const { heldClient, holdClient } = await import('./convexClient');
+const { heldClients, holdClient } = await import('./convexClient');
 const { useSignOut } = await import('./sheetOwner');
 const afresh = await import('./startAfresh');
 const { useConnection } = await import('./useConnection');
@@ -269,23 +269,27 @@ let pressSignOut: () => Promise<void>;
 /** The page loading again. Here it only counts: what the last one leaves must be safe without it. */
 const reload = vi.spyOn(afresh.page, 'reload').mockImplementation(() => {});
 vi.spyOn(afresh.page, 'answers').mockImplementation(async () => m.online);
-/** The providers, on the page's one client if there is one, as `AppProviders` has it. */
-const mount = () =>
+/** The providers, on a client of their own, as `AppProviders` has them: a *Try again* too. */
+function mount() {
+  client = connect();
+  holdClient(client);
   render(
     <StrictMode>
-      <ConvexProviderWithClerk
-        client={heldClient() as ConvexReactClient}
-        useAuth={useAuthForConvex as never}
-      >
+      <ConvexProviderWithClerk client={client} useAuth={useAuthForConvex as never}>
         <Page />
       </ConvexProviderWithClerk>
     </StrictMode>,
   );
+}
+/** What a crash does: all of the page goes, and the providers with it. Its client stays. */
+const crash = cleanup;
 async function open() {
-  client = connect();
-  holdClient(client);
   mount();
   await pass(1000);
+}
+async function close() {
+  cleanup();
+  for (const one of heldClients()) await one.close();
 }
 /** Clerk has somebody else signed in, or nobody. */
 async function person(who: string | null | undefined) {
@@ -315,8 +319,7 @@ beforeEach(() => {
   read = { signIn: '', connection: '', seen: [] };
 });
 afterEach(async () => {
-  cleanup();
-  await client.close();
+  await close();
   vi.useRealTimers();
   vi.mocked(Math.random).mockRestore();
   Reflect.deleteProperty(navigator, 'onLine');
@@ -356,8 +359,7 @@ describe('a write sent with no signal', () => {
       signal(false);
       send();
       await pass(30_000);
-      // What a crash does: all of it goes, and the providers with it.
-      cleanup();
+      crash();
       if (wait < 0) signal(true);
       await pass(wait < 0 ? 20_000 : wait);
       mount();
@@ -369,6 +371,122 @@ describe('a write sent with no signal', () => {
       expect(reload).not.toHaveBeenCalled();
     },
   );
+
+  /** The server has the page back and won't take its old sign-in, and there's no new one yet. */
+  const untilRefused = async () => {
+    await open();
+    signal(false);
+    send();
+    await pass(120_000);
+    m.clerk = unreachable;
+    signal(true);
+    while (Socket.last.identity !== null || Socket.last.readyState !== 3) await pass(500);
+  };
+
+  it.each([0, 1000, 30_000])(
+    'goes out, and the page is back, though it crashed just as its sign-in was refused and Try again is pressed %d ms later',
+    async (wait) => {
+      await untilRefused();
+      crash();
+      await pass(wait);
+      mount();
+      await pass(5000);
+      m.clerk = 'up';
+      await pass(120_000);
+      expect(read).toMatchObject({ signIn: 'confirmed', connection: 'online' });
+      expect(Socket.ranAs).toEqual(['kate']);
+      send();
+      await pass(1000);
+      expect(Socket.ranAs).toEqual(['kate', 'kate']);
+      expect(reload).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never goes out as nobody while the page after a crash waits for Clerk and the line comes and goes', async () => {
+    await open();
+    signal(false);
+    send();
+    await pass(120_000);
+    m.clerk = unreachable;
+    crash();
+    mount();
+    for (let n = 0; n < 12; n++) {
+      signal(n % 2 === 0, n % 3 > 0);
+      if (n === 6) act(() => retryConvexSignIn());
+      await pass(9000);
+      expect(Socket.ranAs).toEqual([]);
+    }
+    m.clerk = 'up';
+    signal(true);
+    await pass(120_000);
+    expect(Socket.ranAs).toEqual(['kate']);
+    expect(read).toMatchObject({ signIn: 'confirmed', connection: 'online' });
+  });
+
+  it('nor when the page after the crash starts its sign-in over before the one from before it asks again', async () => {
+    await open();
+    signal(false);
+    send();
+    m.clerk = unreachable;
+    crash();
+    mount();
+    act(() => retryConvexSignIn());
+    await pass(250_000);
+    signal(true);
+    await pass(5000);
+    expect(Socket.ranAs).toEqual([]);
+    m.clerk = 'up';
+    await pass(120_000);
+    expect(Socket.ranAs).toEqual(['kate']);
+    expect(read.signIn).toBe('confirmed');
+  });
+
+  it('stays hers whatever order it all happens in, and is sent in the end if she stays', {
+    timeout: 60_000,
+  }, async () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      seeded(seed);
+      afresh.resetAfreshForTests();
+      window.sessionStorage.clear();
+      reload.mockClear();
+      Object.assign(m, { online: true, hangsUp: seed % 2 === 0, person: 'kate', clerk: null });
+      Socket.forget();
+      // Its own, so that Convex's waits don't move it.
+      let n = seed * 7919;
+      const any = (upTo: number) => {
+        n = (n * 48_271) % 2_147_483_647;
+        return n % upTo;
+      };
+      await open();
+      signal(false);
+      send();
+      let up = true;
+      const leaves = seed % 3 === 0;
+      for (let step = 0; step < 14; step++) {
+        const what = any(5);
+        if (what === 0) signal(!m.online, any(2) === 0);
+        if (what === 1) m.clerk = m.clerk === null ? unreachable : null;
+        if (what === 2 && up) {
+          crash();
+          up = false;
+        } else if (what > 1 && !up) {
+          mount();
+          up = true;
+        }
+        await pass([300, 5000, 30_000, 70_000][any(4)] as number, 2000);
+      }
+      if (!up) mount();
+      if (leaves) await person('bo');
+      m.clerk = null;
+      signal(true);
+      await pass(200_000, 2000);
+      const as = Socket.ranAs;
+      if (leaves) expect([seed, as.filter((who) => who !== 'kate')]).toEqual([seed, []]);
+      else expect([seed, as, read.signIn]).toEqual([seed, ['kate'], 'confirmed']);
+      expect([seed, reload.mock.calls.length]).toEqual([seed, leaves ? 1 : 0]);
+      await close();
+    }
+  });
 
   it('doesn’t go out on the next person’s token in the moment before the page knows of them', async () => {
     await open();
@@ -438,8 +556,7 @@ describe('somebody leaves with something unsent, and somebody else signs in', ()
         await pass(120_000, 2_000);
         expect(Socket.ranAs.filter((who) => who !== 'kate')).toEqual([]);
         expect(reload).toHaveBeenCalledOnce();
-        cleanup();
-        await client.close();
+        await close();
       }
     },
   );

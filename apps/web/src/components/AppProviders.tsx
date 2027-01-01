@@ -4,7 +4,7 @@ import { ConvexReactClient } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { type ReactNode, useEffect, useState } from 'react';
 import { CLERK_APPEARANCE } from '../lib/clerkAppearance';
-import { heldClient, holdClient } from '../lib/convexClient';
+import { holdClient } from '../lib/convexClient';
 import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { FeatureFlagsProvider } from '../lib/featureFlags';
@@ -52,8 +52,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
  * answered by ours too (`ReverificationProvider`, D490).
  */
 function AuthedProviders({ children }: { children: ReactNode }) {
-  // The page's one, a crash and its *Try again* included: what's waiting to be sent is in it.
-  const [convex] = useState(() => heldClient() ?? new ConvexReactClient(env.convexUrl));
+  // A new one for a crash's *Try again*: the last one may be stopped, waiting for a sign-in that another
+  // wouldn't start again. It goes on by itself, as what's waiting to be sent is in it (`lib/convexClient`).
+  const [convex] = useState(() => new ConvexReactClient(env.convexUrl));
   useEffect(() => holdClient(convex), [convex]);
   const { resolvedTheme } = useTheme();
   // `resolvedTheme` is undefined until the provider has read the OS scheme on the client. Light is

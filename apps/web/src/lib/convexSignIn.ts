@@ -144,18 +144,28 @@ export function useAuthForConvex(): ClerkAuth {
   // Loading and signed out together: the provider resets to "loading" and asks for no token yet,
   // so the next render — Clerk's real answer — asks for exactly one.
   // On the fresh render too: Convex's provider keeps the first `getToken` it sees of a session.
+  const mine = useRef({ had: false, gone: false });
+  useEffect(() => {
+    mine.current.gone = false;
+    return () => {
+      mine.current.gone = true;
+    };
+  }, []);
   const answer: ClerkAuth = {
     ...auth,
     getToken: async (options) => {
       const ask = () => auth.getToken(options);
       const asked = `${auth.sessionId}#${attempt}`;
-      const again = hadToken(asked);
+      const { had, gone } = mine.current;
+      // A client that a crash left to finish by itself isn't part of a new attempt.
+      const again = hadToken(asked) || (had && gone);
       const theirs = async () => {
         const token = await ask();
         return token !== null && isFor(token, auth.userId) ? token : null;
       };
       const token = await (again ? tokenOnceHeard(theirs) : theirs());
       if (token === null || !auth.userId) return token;
+      mine.current.had = true;
       signedInHere(auth.userId, asked);
       return token;
     },

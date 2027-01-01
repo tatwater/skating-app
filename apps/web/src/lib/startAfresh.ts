@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { heldClient } from './convexClient';
+import { forgetClientsForTests, heldClients } from './convexClient';
 
 /**
  * **When whoever is signed in leaves, the page starts afresh**: their own *Sign out*, a session ended
@@ -52,12 +52,10 @@ export const useLeaving = (): Leaving | null =>
 /** Convex has had this person's sign-in. */
 export function signedInHere(person: string, signIn: string | null = heard): void {
   heard = signIn;
-  if (here !== null) return;
-  here = person;
-  // The providers tell it "nobody" whenever they go, as they do in a crash, and it would send what's
+  // The providers tell theirs "nobody" whenever they go, as they do in a crash, and it would send what's
   // waiting as that. Nobody signed in, here, is another page's to say.
-  const client = heldClient();
-  if (client) client.clearAuth = () => {};
+  for (const client of heldClients()) client.clearAuth = () => {};
+  here ??= person;
 }
 
 /** Whether this sign-in has had one: the page's to remember, as a crash takes the providers with it. */
@@ -81,12 +79,13 @@ export function refuse(): void {
 }
 
 /**
- * Closes the connection for good. Not the client's own `close()`, after which any read still on the page
+ * Closes every connection for good. Not the client's own `close()`, after which any read still on the page
  * throws: the one beneath it, which then only has nothing to say. Convex's types leave that out.
  */
 function hangUp(): void {
-  const { sync } = (heldClient() ?? {}) as { sync?: { close: () => Promise<void> } };
-  void sync?.close();
+  for (const client of heldClients()) {
+    void (client as unknown as { sync: { close: () => Promise<void> } }).sync.close();
+  }
 }
 
 /**
@@ -96,7 +95,7 @@ function hangUp(): void {
 export const noWayToSignOut = (): boolean =>
   typeof navigator !== 'undefined' &&
   !navigator.onLine &&
-  heldClient()?.connectionState().isWebSocketConnected !== true;
+  !heldClients().some((client) => client.connectionState().isWebSocketConnected);
 
 const PRESSED = 'gli-signing-out';
 
@@ -280,6 +279,7 @@ export function startAfresh({ signedOut = false } = {}): void {
 
 /** Test support: a page just loaded. */
 export function resetAfreshForTests(): void {
+  forgetClientsForTests();
   here = null;
   heard = null;
   leaving = null;
