@@ -92,6 +92,7 @@ import {
   useEntryStore,
 } from '@/lib/entryHold';
 
+import { sending } from '@/lib/sends';
 import { resetGeocoderSession } from '../settings/geocoder';
 import {
   KnowBeforeYouGoPage,
@@ -528,8 +529,50 @@ describe('/know-before-you-go', () => {
     expect(screen.getByText('Winter 2026–27')).toBeInTheDocument();
     expect(screen.queryByText('3 of 5')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
+    await waitFor(() => expect(m.signOut).toHaveBeenCalledOnce());
     expect(m.capture).toHaveBeenCalledWith('season_check_signed_out');
-    expect(m.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('counts a season’s Not now only when they do sign out, not when they cancel the question', async () => {
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { ...LIVE, knowBeforeYouGoAt: Date.UTC(2025, 10, 16) });
+    fakes.queries.set('consent:watchAnchor', {
+      season: 'winter-2026-27',
+      label: 'Winter 2026–27',
+      openedAt: Date.UTC(2026, 10, 20),
+    });
+    let arrive = () => {};
+    void sending('comment', new Promise<void>((done) => (arrive = done)));
+    render(<KnowBeforeYouGoPage />);
+    await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Sign out before it’s sent?')).toBeNull());
+    expect(m.capture).not.toHaveBeenCalledWith('season_check_signed_out');
+    expect(m.signOut).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
+    const asked = within(await screen.findByRole('dialog'));
+    await user.click(asked.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(m.signOut).toHaveBeenCalledOnce());
+    expect(
+      m.capture.mock.calls.filter(([name]) => name === 'season_check_signed_out'),
+    ).toHaveLength(1);
+    await act(async () => arrive());
+  });
+
+  it.each([
+    ['the questions', KnowBeforeYouGoPage],
+    ['the terms', TermsPage],
+  ])('asks before signing out of %s with something unsent', async (_, Page) => {
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { ...LIVE, knowBeforeYouGoAt: undefined });
+    let arrive = () => {};
+    void sending('comment', new Promise<void>((done) => (arrive = done)));
+    render(<Page />);
+    await user.click(screen.getAllByRole('button', { name: /^Sign out/ })[0] as HTMLElement);
+    expect(await screen.findByText('Sign out before it’s sent?')).toBeInTheDocument();
+    expect(m.signOut).not.toHaveBeenCalled();
+    await act(async () => arrive());
   });
 
   it('stops on a blocking update screen when the server doesn’t know its words, and offers a reload', async () => {

@@ -840,6 +840,19 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   set_rate: 'Set rate',
   withdraw_rate: 'Withdrew rate',
   note_rate: 'Changed rate note',
+  // Lake cams (B10). Words for the copy pass.
+  add_lake_cam: 'Added lake cam',
+  edit_lake_cam: 'Edited lake cam',
+  place_lake_cam: 'Placed lake cam',
+  confirm_lake_cam: 'Confirmed lake cam’s place',
+  take_down_lake_cam: 'Took down lake cam',
+  put_back_lake_cam: 'Put back lake cam',
+  restore_lake_cam: 'Brought back lake cam',
+  hide_lake_cam: 'Hid lake cam',
+  unhide_lake_cam: 'Stopped hiding lake cam',
+  say_lake_cam_off: 'Said lake cam is off',
+  say_lake_cam_on: 'Said lake cam is on',
+  remove_lake_cam: 'Removed lake cam',
 };
 
 /**
@@ -873,6 +886,7 @@ const TARGET_WORDS: Record<AuditTarget, string> = {
   accessAlert: 'Access alert',
   waterBodyRequest: 'Request',
   bodyLandmark: 'Landmark',
+  lakeCam: 'Lake cam',
   corpusPlaceName: 'Place name',
   supportTicket: 'Support ticket',
   importRun: 'Import run',

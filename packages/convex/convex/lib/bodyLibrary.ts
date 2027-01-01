@@ -833,9 +833,12 @@ const LINK_ONLY: ReadonlySet<ModerationTargetType> = new Set([
   'accessAlert',
 ]);
 
-/** Whether an audited action on this kind of target refreshes the bodies it is linked to. */
+/**
+ * Whether an audited action on this kind of target refreshes the bodies it is linked to. The library
+ * counts no camera, so a lake cam's row is linked and refreshes nothing.
+ */
 export const refreshesTheBody = (targetType: ModerationTargetType): boolean =>
-  !LINK_ONLY.has(targetType);
+  !LINK_ONLY.has(targetType) && targetType !== 'lakeCam';
 
 /** Whether a target kind is one `auditLinks:backfillContent` links (and the whole-log one leaves). */
 export const isContentTarget = (targetType: ModerationTargetType): boolean =>
@@ -937,6 +940,20 @@ export async function bodiesOfTarget(
     }
     case 'corpusPlaceName': {
       const id = ctx.db.normalizeId('corpusPlaceNames', targetId);
+      return one(id ? (await ctx.db.get(id))?.waterBodyId : null);
+    }
+    case 'lakeCam': {
+      // The lake its row recorded (a removed camera's is nowhere else), and the one an edit took it
+      // off, so a move is in both lakes' History.
+      const { waterBodyId, prev } = (metadata ?? {}) as {
+        waterBodyId?: unknown;
+        prev?: { waterBodyId?: unknown };
+      };
+      const recorded = [waterBodyId, prev?.waterBodyId].flatMap((raw) =>
+        typeof raw === 'string' ? (ctx.db.normalizeId('waterBodies', raw) ?? []) : [],
+      );
+      if (recorded.length > 0) return { bodies: [...new Set(recorded)], changes };
+      const id = ctx.db.normalizeId('lakeCams', targetId);
       return one(id ? (await ctx.db.get(id))?.waterBodyId : null);
     }
     case 'contentFlag': {

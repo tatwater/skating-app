@@ -11,12 +11,14 @@ import { useQuery } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { moveOfHazard, useSending } from '@/lib/sends';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import type { OpenOffer } from '../actions/ReshapeFlow';
 import { RESHAPE_LABEL } from '../actions/reshapeModel';
+import { StillWaiting } from '../StillWaiting';
 import { MoveSpotSheet } from '../sheet/MoveSpotSheet';
 import { ReshapeSheet } from '../sheet/ReshapeSheet';
 
@@ -42,6 +44,8 @@ export function ReshapeHazard({
 }) {
   const offer = useQuery(api.hazardReshape.offer, { hazardId: hazardId as Id<'hazards'> });
   const now = useMinuteNow();
+  // Its form can be closed before it's gone through.
+  const saving = useSending(moveOfHazard(hazardId));
   // As it stood when they pressed the button: what's being drawn doesn't change under them.
   const [opened, setOpened] = useState<OpenOffer | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -72,6 +76,8 @@ export function ReshapeHazard({
           spot={spot}
           onCrossing={onCrossing}
           ref={button}
+          saving={saving}
+          editing={editing}
           onOpen={() => {
             if (offer.open) setOpened(offer);
           }}
@@ -105,11 +111,16 @@ export function ReshapeHazard({
 export function ReshapeHazardView({
   why,
   onOpen,
+  saving = false,
+  editing = false,
   ref,
   ...about
 }: ClosedFor & {
   why: ReshapeClosed | null;
   onOpen: () => void;
+  /** A change to it is on its way, its form closed or (`editing`) still up to say so. */
+  saving?: boolean;
+  editing?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   if (why === 'off_map') return null;
@@ -123,8 +134,18 @@ export function ReshapeHazardView({
       </p>
     );
   return (
-    <Button ref={ref} size="sm" className="self-start" data-attr="hazard-reshape" onClick={onOpen}>
-      {about.spot ? ACCIDENT_WEB_WORDS.moveSpot : RESHAPE_LABEL}
-    </Button>
+    <>
+      <Button
+        ref={ref}
+        size="sm"
+        className="self-start"
+        data-attr="hazard-reshape"
+        disabled={saving}
+        onClick={onOpen}
+      >
+        {about.spot ? ACCIDENT_WEB_WORDS.moveSpot : RESHAPE_LABEL}
+      </Button>
+      <StillWaiting waiting={saving && !editing} about="Your changes haven’t been saved yet." />
+    </>
   );
 }

@@ -10,7 +10,7 @@ import * as H from './healthWords';
 
 /**
  * ***Every job*** (board 6.0; D357): every cron in its family — *On your machine* first, then the
- * eleven families in core's order — in two columns of *Job · Schedule · State · Last run*. A built
+ * twelve families in core's order — in two columns of *Job · Schedule · State · Last run*. A built
  * family's head links its page (*Weather →*); a family whose page is still to come has no link, and
  * its rows open their runs in the drawer here. Kit-shaped (`FamilyTable`): a promotion candidate.
  */

@@ -64,6 +64,8 @@ const OTHER_NAME_WRITERS: Record<string, string> = {
   'landmarks.ts:createLandmarkImpl': 'a landmark',
   'landmarks.ts:updateLandmarkImpl': 'a landmark',
   'machineryGroups.ts:seed': 'a skating group (`skatingGroups`, B08-3a)',
+  'lakeCamsChecker.ts:keepChannelName':
+    'a YouTube channel, as YouTube names it (`lakeCamChannels`)',
 };
 
 /** Writes of a `searchText` to other tables. */

@@ -2132,6 +2132,7 @@ const ON_BODY_TARGETS: ReadonlySet<ModerationTargetType> = new Set([
   'putIn',
   'parkingArea',
   'accessAlert',
+  'lakeCam',
 ]);
 
 /**

@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
     userId?: string | null;
     sessionId?: string | null;
   },
+  /** Clerk's own script has answered: until then it's the server's word. */
+  clerkLoaded: true,
   profile: undefined as unknown,
   watch: null as unknown,
   pathname: '/',
@@ -26,7 +28,10 @@ const mocks = vi.hoisted(() => ({
   convex: 'confirmed' as 'settling' | 'confirmed' | 'refused',
 }));
 
-vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => mocks.auth }));
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useAuth: () => mocks.auth,
+  useClerk: () => ({ loaded: mocks.clerkLoaded }),
+}));
 vi.mock('convex/react', () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === 'skip') return undefined;
@@ -48,6 +53,7 @@ const signedOut = vi.hoisted(() => ({
   say: vi.fn(),
   sayStill: vi.fn(),
   drop: vi.fn(),
+  dropStill: vi.fn(),
   // The session another tab said it was signing out.
   elsewhere: null as string | null,
 }));
@@ -56,6 +62,7 @@ vi.mock('../lib/signedOutHere', async (original) => ({
   saySignedOut: signedOut.say,
   sayStillSignedIn: signedOut.sayStill,
   dropSignedOut: signedOut.drop,
+  dropStillSignedIn: signedOut.dropStill,
   leftInAnotherTab: (id: string | null) => id !== null && id === signedOut.elsewhere,
 }));
 vi.mock('../lib/convexSignIn', () => ({ useConvexSignIn: () => mocks.convex }));
@@ -66,6 +73,7 @@ vi.mock('./skater/LeavingPage', () => ({
   LeavingPage: ({ why, children }: { why: string; children: ReactNode }) => (
     <div data-testid={`leaving-${why}`}>{children}</div>
   ),
+  SignOutUnsure: () => <p>splash</p>,
 }));
 vi.mock('./AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div data-testid="shell">{children}</div>,
@@ -124,6 +132,7 @@ function clearBootCookie() {
 
 beforeEach(() => {
   mocks.auth = { isLoaded: true, isSignedIn: false };
+  mocks.clerkLoaded = true;
   mocks.profile = undefined;
   mocks.watch = null;
   mocks.pathname = '/';
@@ -138,6 +147,7 @@ beforeEach(() => {
   mocks.convex = 'confirmed';
   signedOut.say.mockClear();
   signedOut.sayStill.mockClear();
+  signedOut.dropStill.mockClear();
   signedOut.drop.mockClear();
   signedOut.elsewhere = null;
   clearBootCookie();
@@ -1504,14 +1514,47 @@ describe('whoever was signed in leaves, and the page starts afresh', () => {
     expect(signedOut.sayStill).not.toHaveBeenCalled();
     view.unmount();
     resetAfreshForTests();
-    // Clerk may say nobody before it has looked.
+    signedOut.say.mockClear();
+    // Before Clerk has looked, it's the server's word, which can be a moment old either way.
+    mocks.clerkLoaded = false;
     const next = render(<AuthGate>page</AuthGate>);
+    for (const was of [null, 'user_a']) {
+      is(was);
+      next.rerender(<AuthGate>page</AuthGate>);
+      expect(signedOut.sayStill).not.toHaveBeenCalled();
+      // And neither home is drawn on it.
+      expect(screen.queryByText('page')).toBeNull();
+      expect(screen.getByText('splash')).toBeInTheDocument();
+    }
+    mocks.clerkLoaded = true;
     is(userId);
     mocks.auth = { ...mocks.auth, sessionId };
     next.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.queryByText('splash')).toBeNull();
+    // They pressed it themselves: there's nothing to explain.
+    expect(signedOut.say).not.toHaveBeenCalled();
     next.unmount();
     render(<AuthGate>page</AuthGate>);
     expect(signedOut.sayStill.mock.calls).toEqual(Array.from({ length: times }, () => ['after']));
+  });
+
+  it('a Sign out that lands after the next page has said it didn’t takes that back', async () => {
+    const view = open('/settings');
+    expect(signedOut.dropStill).not.toHaveBeenCalled();
+    is(null);
+    view.again();
+    expect(signedOut.dropStill).toHaveBeenCalledOnce();
+    expect(await loaded()).toBe(1);
+  });
+
+  it('a page anyone may read isn’t held for whether a Sign out worked', () => {
+    window.sessionStorage.setItem(
+      'gli-signing-out',
+      JSON.stringify({ person: 'user_a', session: 'user_a' }),
+    );
+    mocks.clerkLoaded = false;
+    open('/privacy');
+    expect(screen.getByText('page')).toBeInTheDocument();
   });
 
   it('Clerk couldn’t be asked: it says so, and loads nothing by itself', async () => {

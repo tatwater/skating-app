@@ -197,7 +197,7 @@ launch list are [`phases/B10-lake-cams.md`](./phases/B10-lake-cams.md).
 
 | Source | Role | Terms and limits |
 | --- | --- | --- |
-| **YouTube** — the embedded player and the Data API v3 (`YOUTUBE_API_KEY`). Never a channel's public feed, which its `robots.txt` rules out | live video, and whether a stream is live and may be embedded. We keep the channel, since a stream's address changes when it restarts | free: 10,000 units a day, one unit for 50 streams; search apart, 100 calls a day. The player and data rules are in L21 |
+| **YouTube** — the embedded player, and the Data API v3 (`YOUTUBE_API_KEY`). Never a channel's public feed, which YouTube's `robots.txt` disallows | live video, and whether a stream is live and may be embedded. We keep the channel, since a stream's address changes when it restarts: a stream we hold is asked about by its id, and a channel with one missing is searched, within a daily budget | free: 10,000 units a day, one unit for 50 streams; search apart, 100 calls a day. The player and data rules are in L21 |
 | **New England Compass** road cameras ([portal](http://nec-por.ne-compass.com/DeveloperPortal)) | still pictures, a hand-picked few in Vermont | no key; use and redistribution allowed with credit, revocable (L21). A whole state comes at once, 15.6 MB for Vermont |
 | **USGS** river and lake cameras ([NIMS API](https://api.waterdata.usgs.gov/docs/nims)) | still pictures, every 15 minutes to an hour: Lake Champlain at Port Henry and Rouses Point | federal, public. A free api.data.gov key raises the hourly limit; we don't plan on one |
 | **Owners' own sites** — marinas, a resort, community webcam pages | still pictures | no terms found either way; shown until the owner says no (D731) |

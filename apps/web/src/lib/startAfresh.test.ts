@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdClient } from './convexClient';
 import {
+  ASK_AGAIN_MS,
   hasLeft,
   LOADS_WITHIN_MS,
   loadAgain,
@@ -34,6 +35,10 @@ function nextPage() {
   order.length = 0;
   close.mockClear();
   reload.mockClear();
+  holdClient({
+    sync: { close },
+    connectionState: () => ({ isWebSocketConnected: false }),
+  } as unknown as ConvexReactClient);
 }
 function online(on: boolean) {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on });
@@ -44,7 +49,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.sessionStorage.clear();
   nextPage();
-  holdClient({ sync: { close } } as unknown as ConvexReactClient);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -70,6 +74,23 @@ describe('who has left', () => {
     expect(staysTheirs({ isLoaded: true, userId: 'bo' })).toBe(false);
     expect(staysTheirs({ isLoaded: false, userId: undefined })).toBe(false);
     expect(close).not.toHaveBeenCalled();
+  });
+
+  it('from then on nothing tells Convex "nobody": what’s waiting would go out as that', () => {
+    const clearAuth = vi.fn();
+    const client = { sync: { close }, clearAuth } as unknown as ConvexReactClient;
+    holdClient(client);
+    client.clearAuth();
+    expect(clearAuth).toHaveBeenCalledOnce();
+    signedInHere('kate');
+    client.clearAuth();
+    expect(clearAuth).toHaveBeenCalledOnce();
+    // The one that a crash's *Try again* brings, from its own first sign-in on.
+    const next = { sync: { close }, clearAuth } as unknown as ConvexReactClient;
+    holdClient(next);
+    signedInHere('kate');
+    next.clearAuth();
+    expect(clearAuth).toHaveBeenCalledOnce();
   });
 
   it('and once Clerk won’t have them, though it says they’re there', () => {
@@ -114,6 +135,12 @@ describe('a Sign out that didn’t go through', () => {
     expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
   });
 
+  it('nor after Clerk has said that nobody’s there', () => {
+    press();
+    expect(takeStillSignedIn(null, null)).toBe(false);
+    expect(takeStillSignedIn('kate', 'sess_1')).toBe(false);
+  });
+
   it('isn’t told where nothing was pressed, or nothing readable was kept', () => {
     signedInHere('kate');
     startAfresh();
@@ -145,53 +172,92 @@ describe('a Sign out that didn’t go through', () => {
     // A browser that's wrong about its network.
     connected(true);
     expect(noWayToSignOut()).toBe(false);
+    // Nor by the one a crash left behind, while the page's own is still connecting.
+    connected(false);
+    expect(noWayToSignOut()).toBe(false);
   });
 });
 
 describe('startAfresh', () => {
-  it('hangs up at the press of Sign out, and loads the page only once Clerk is done', () => {
+  it('hangs up at the press of Sign out, and loads the page only once Clerk is done', async () => {
     startSigningOut('kate');
     expect(order).toEqual(['closed']);
     expect(staysTheirs({ isLoaded: true, userId: 'kate' })).toBe(false);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(reload).not.toHaveBeenCalled();
     startAfresh();
-    vi.advanceTimersByTime(SETTLES_MS);
+    await vi.advanceTimersByTimeAsync(SETTLES_MS);
     expect(order.at(-1)).toBe('loaded');
   });
 
-  it('doesn’t load when Clerk couldn’t be asked', () => {
+  it('hangs up the one that a crash left finishing its sending, too', () => {
+    const closeNext = vi.fn(async () => {});
+    holdClient({ sync: { close: closeNext } } as unknown as ConvexReactClient);
+    startSigningOut('kate');
+    expect(close).toHaveBeenCalledOnce();
+    expect(closeNext).toHaveBeenCalledOnce();
+  });
+
+  it('doesn’t load when Clerk couldn’t be asked', async () => {
     startSigningOut('kate');
     notSignedOut();
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(reload).not.toHaveBeenCalled();
     expect(staysTheirs({ isLoaded: true, userId: 'kate' })).toBe(false);
   });
 
-  it('hangs up at once, and loads only when the history has settled', () => {
+  it('hangs up at once, and loads only when the history has settled', async () => {
     startAfresh();
-    vi.advanceTimersByTime(SETTLES_MS - 1);
+    await vi.advanceTimersByTimeAsync(SETTLES_MS - 1);
     expect(order).toEqual(['closed']);
-    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(order).toEqual(['closed', 'loaded']);
   });
 
-  it('loads once, however many say so', () => {
+  it('loads once, however many say so', async () => {
     startAfresh({ signedOut: true });
     startAfresh();
     startSigningOut('kate');
     notSignedOut();
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(order).toEqual(['closed', 'loaded']);
   });
 
-  it('waits for a network: the browser’s own error is no page to leave them on', () => {
-    online(false);
-    startAfresh();
-    vi.advanceTimersByTime(60_000);
-    expect(order).toEqual(['closed']);
-    online(true);
-    expect(order).toEqual(['closed', 'loaded']);
+  describe('with no network, by the browser’s word', () => {
+    const ask = vi.fn(async () => new Response());
+    beforeEach(() => {
+      ask.mockReset();
+      vi.stubGlobal('fetch', ask);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('waits for one: the browser’s own error is no page to leave them on', async () => {
+      ask.mockRejectedValue(new TypeError('Failed to fetch'));
+      online(false);
+      startAfresh();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(order).toEqual(['closed']);
+      online(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(order).toEqual(['closed', 'loaded']);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('loads all the same where the browser is wrong: the site answers', async () => {
+      ask.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(new Response());
+      online(false);
+      startAfresh();
+      await vi.advanceTimersByTimeAsync(SETTLES_MS);
+      expect(order).toEqual(['closed']);
+      await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+      expect(order).toEqual(['closed', 'loaded']);
+      // Of the site itself, and never of a copy the browser kept.
+      expect(ask).toHaveBeenLastCalledWith(
+        '/favicon.ico',
+        expect.objectContaining({ method: 'HEAD', cache: 'no-store' }),
+      );
+    });
   });
 
   it('isn’t stopped by a "leave this page?" from Convex or from us', () => {
@@ -205,65 +271,63 @@ describe('startAfresh', () => {
     window.removeEventListener('beforeunload', asks);
   });
 
-  it('never loads for ever: so many times in so long, and again after that', () => {
-    const go = () => {
+  it('never loads for ever: so many times in so long, and again after that', async () => {
+    const go = async () => {
       nextPage();
       startAfresh();
-      vi.advanceTimersByTime(1000);
+      await vi.advanceTimersByTimeAsync(1000);
       return reload.mock.calls.length;
     };
-    expect(Array.from({ length: MOST_LOADS + 2 }, go)).toEqual([
-      ...Array.from({ length: MOST_LOADS }, () => 1),
-      0,
-      0,
-    ]);
+    const loads: number[] = [];
+    for (let n = 0; n < MOST_LOADS + 2; n++) loads.push(await go());
+    expect(loads).toEqual([...Array.from({ length: MOST_LOADS }, () => 1), 0, 0]);
     // It's still closed, which is what keeps everybody safe.
     expect(close).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(LOADS_WITHIN_MS);
-    expect(go()).toBe(1);
+    await vi.advanceTimersByTimeAsync(LOADS_WITHIN_MS);
+    expect(await go()).toBe(1);
   });
 
-  it('a pressed Sign out always loads, and isn’t one of those', () => {
-    const signOut = () => {
+  it('a pressed Sign out always loads, and isn’t one of those', async () => {
+    const signOut = async () => {
       nextPage();
       startSigningOut('kate');
       startAfresh();
-      vi.advanceTimersByTime(SETTLES_MS);
+      await vi.advanceTimersByTimeAsync(SETTLES_MS);
       return reload.mock.calls.length;
     };
-    for (let n = 0; n < MOST_LOADS + 2; n++) expect(signOut()).toBe(1);
+    for (let n = 0; n < MOST_LOADS + 2; n++) expect(await signOut()).toBe(1);
     nextPage();
     startAfresh();
-    vi.advanceTimersByTime(SETTLES_MS);
+    await vi.advanceTimersByTimeAsync(SETTLES_MS);
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('nor where it can’t count: that takes a press', () => {
+  it('nor where it can’t count: that takes a press', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
     startAfresh();
-    vi.advanceTimersByTime(1000);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(order).toEqual(['closed']);
   });
 
-  it('leaves word for the next page that nobody here did it, for it to say once', () => {
+  it('leaves word for the next page that nobody here did it, for it to say once', async () => {
     expect(takeSignedOut()).toBe(false);
     startAfresh({ signedOut: true });
-    vi.advanceTimersByTime(SETTLES_MS);
+    await vi.advanceTimersByTimeAsync(SETTLES_MS);
     nextPage();
     expect(takeSignedOut()).toBe(true);
     expect(takeSignedOut()).toBe(false);
     // And the loads are still counted.
     for (let n = 1; n < MOST_LOADS; n++) {
       startAfresh();
-      vi.advanceTimersByTime(SETTLES_MS);
+      await vi.advanceTimersByTimeAsync(SETTLES_MS);
       expect(reload).toHaveBeenCalledOnce();
       nextPage();
     }
     expect(takeSignedOut()).toBe(false);
     startAfresh({ signedOut: true });
-    vi.advanceTimersByTime(SETTLES_MS);
+    await vi.advanceTimersByTimeAsync(SETTLES_MS);
     expect(reload).not.toHaveBeenCalled();
   });
 

@@ -91,7 +91,8 @@ export interface HazardPanelViewProps {
   data: HazardPanelData;
   /** Absent: no verdicts (a retired marker, a leaving account). */
   onVerdict?: (verdict: HazardVerdict) => void;
-  confirming?: boolean;
+  /** The answer on its way, which takes the rows with it. */
+  confirming?: HazardVerdict | null;
   /** A verdict that didn't land says so: silence would let a skater think they'd warned the next one. */
   confirmError?: string | null;
   /** This reader's own answer, said back to them with what it did (`ownAnswerLine`). */
@@ -115,7 +116,7 @@ export interface HazardPanelViewProps {
 export function HazardPanelView({
   data,
   onVerdict,
-  confirming = false,
+  confirming = null,
   confirmError = null,
   answered,
   action,
@@ -285,7 +286,7 @@ export function HazardPanelView({
                       size="sm"
                       variant="primary"
                       data-attr="hazard-healed-confirm"
-                      disabled={confirming}
+                      disabled={confirming !== null}
                       onClickCapture={notYet}
                       className="bg-acc text-inv-fg [--dot-opacity:0] lit:bg-acc lit:text-inv-fg lit:[--dot-opacity:0] pressed:bg-acc"
                       onClick={() => {
@@ -309,14 +310,19 @@ export function HazardPanelView({
                   key={verdict}
                   verdict={verdict}
                   type={data.type}
-                  disabled={confirming}
+                  disabled={confirming !== null}
                   onPress={() =>
                     verdict === 'fully_healed' ? setArming(true) : onVerdict(verdict)
                   }
                 />
               ),
             )}
-            <StillWaiting waiting={confirming} />
+            <StillWaiting
+              waiting={confirming !== null}
+              {...(confirming !== null
+                ? { about: `You answered “${verdictLabel(confirming, data.type)}”.` }
+                : {})}
+            />
             {confirmError !== null && (
               <p role="alert" className="m-0 text-assist text-bad">
                 {confirmError}

@@ -32,7 +32,8 @@ get wrong:
 - **A YouTube camera is its channel, and our words for picking out its stream.** A live stream is the
   camera when its title has all of them. Never write down a video's id or title, or use a title as a
   camera's name: those are YouTube's data, to refresh or erase within 30 days. Keep the numbers in: two
-  of Boston and Maine Live's streams differ only in "cam 1" and "cam 2".
+  of Boston and Maine Live's streams differ only in "cam 1" and "cam 2". A camera without words is never checked, so it has to be `off`
+  and its `notes` have to say why.
 - **A pin, a direction and a width each say where they came from:** `published` by the camera's owner,
   or our `guess`, with a confidence and what it rests on. The founder checks the guesses in the console,
   so the loader must record them as guesses, never as a person's placement. A camera that is, or may be,

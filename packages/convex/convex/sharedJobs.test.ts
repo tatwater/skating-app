@@ -39,7 +39,7 @@ type T = ReturnType<typeof harness>;
 const T0 = Date.UTC(2026, 11, 17, 15, 0);
 const DAY = 86_400_000;
 
-/** The 16 the registry marks `production`, in registry order. */
+/** The 17 the registry marks `production`, in registry order. */
 const PRODUCTION = [
   'sweep water-body coverage',
   'reconcile weather cell registry',
@@ -57,6 +57,7 @@ const PRODUCTION = [
   'retry parked body geometry',
   'repair body geometry drift',
   'find bodies missing geometry',
+  'check lake cams',
 ];
 
 /** Each kind of deployment the rule meets, and whether it writes shared data. */
@@ -126,10 +127,10 @@ describe('the marks', () => {
     for (const entry of CRON_JOBS) expect(CRON_RUNS_ON, entry.name).toContain(entry.runsOn);
   });
 
-  test('16 production-only, 44 on both, job by job', () => {
+  test('17 production-only, 45 on both, job by job', () => {
     const production = CRON_JOBS.filter((j) => j.runsOn === 'production').map((j) => j.name);
     expect(production).toEqual(PRODUCTION);
-    expect(CRON_JOBS.filter((j) => j.runsOn === 'both')).toHaveLength(44);
+    expect(CRON_JOBS.filter((j) => j.runsOn === 'both')).toHaveLength(45);
   });
 
   test('the continuations’ list is the registry’s production marks', () => {

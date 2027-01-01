@@ -4753,6 +4753,11 @@ export default defineSchema({
     pictureFileId: v.optional(v.id('_storage')),
     /** When the picture last changed (core's `pictureChangedAt`): never simply when we fetched it. */
     changedAt: v.optional(v.number()),
+    /**
+     * The usual time between changes, copied from `lakeCamChecks` as the picture is written
+     * (`keepPicture`): staff's list reads a camera's pace here, so it doesn't re-run at every look.
+     */
+    usualIntervalMs: v.optional(v.number()),
     /** When it was last seen working, where neither time above says. */
     lastSeenAt: v.optional(v.number()),
     /** Pictures storage wouldn't delete. No reader serves one; the checker tries again. */
@@ -4788,8 +4793,21 @@ export default defineSchema({
         bytes: v.number(),
         width: v.optional(v.number()),
         height: v.optional(v.number()),
+        /** The `cameraSourceKey` it came from: another address's picture dates nothing here. */
+        from: v.optional(v.string()),
+        /** When we first got any picture from there: one that never changes is stuck from here. */
+        since: v.optional(v.number()),
       }),
     ),
+    /**
+     * When each picture still being stored was begun: its file carries this camera and this time
+     * (`lib/lakeCams/files.ts`), so one left behind by a run that was cut off is found and deleted.
+     */
+    storing: v.optional(v.array(v.number())),
+    /** How far the files have been read for the entry `of`, where one pass couldn't read them all. */
+    storingRead: v.optional(v.object({ of: v.number(), to: v.number() })),
+    /** YouTube gave no answer at the last look, so what the camera shows is from before it. */
+    noAnswerAt: v.optional(v.number()),
     /** Where the address now leads, when it has moved. */
     movedTo: v.optional(v.string()),
     certificateEndsAt: v.optional(v.number()),

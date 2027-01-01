@@ -17727,8 +17727,10 @@ open report covered the one notice that said why.
   it is, and never "failed" while it waits.
 - **"Keep Gli open" is the whole of the promise.** A waiting write, and the words of it, are in the page's memory. They
   outlast a move to another page of the app, and are lost when the tab is closed or reloaded. So the browser asks before
-  that (*Try again* reloads too), where it can: a phone that ends the tab by itself asks nobody. It asks for those
+  that, on any page, a crash's too, where it can: a phone that ends the tab by itself asks nobody. It asks for those
   writes only, never for the small ones the app makes by itself.
+- ***Try again* never loads the page over something that's waiting** (2027-01-01). It tries the connection again instead, and
+  loads the page only when nothing is. The offline screen and the crash screen say that something hasn't gone through yet.
 - **It goes out as the person who sent it.** A sign-in lasts a minute, and Convex took "no new one, there's no network" for a
   sign-out: after a longer gap it sent everything as nobody, and the server refused it. Once a page has had a sign-in, only
   Clerk's own word ends it (nobody signed in, the session over, the person refused), and anything else is asked again: with
@@ -17749,11 +17751,22 @@ open report covered the one notice that said why.
   - **Where the page couldn't know**, it says so as soon as it does: at once if Clerk can't be asked, and otherwise on the page
     that loads next, to that person in that same session and nobody else: "You're still signed in. The sign-out didn't go
     through." It never says that they're out before it knows.
+- **An edit's form can be closed while it waits, and Gli still tries to send it** (2027-01-01): a report's, or a hazard moved or redrawn.
+  The report's asks "Close before it's saved?", and says that Gli will still try to send the changes as long as it stays
+  open, and that they're lost with the tab; the hazard's just closes. It doesn't promise that they'll arrive: new photos go one at
+  a time, and a signal that drops again can fail them. The report's or the hazard's own page then says that they haven't been saved yet, and a second edit waits for the first. A
+  toast says how it ended, and nothing they've opened since is touched.
+  Opened again before then, by the browser's Forward say, the edit's form waits for the first to end: it would start from the
+  words before it, and saving those would put them back.
+- **Neither is a crash a sign-out.** The page's connection, with what's waiting in it and the sign-in it had, outlasts the crash.
+  *Try again* opens another beside it, and a leaving closes them all.
+- **The browser can be wrong about having no network**, so a page waiting to load after somebody has left asks the site itself.
+- **One no from Clerk isn't enough** to take somebody who's listed as signed in off the page: it's asked again, and a second one is.
 - **Refused when it arrives** (the thing deleted, the person blocked, a daily limit), a toast says so.
 - **The flag form says when it can't check** whether they've flagged this already, and can still be sent. A blank one says
   that they haven't.
-- **A flag or a delete on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
-  switched off meanwhile, as it was.
+- **A flag, a delete, a report's edit or a hazard's move on its way has *Close*, not *Cancel*.** It can't be called back, and still
+  goes. A reply's or a comment's edit's *Cancel* stays switched off meanwhile, as it was.
 
 ---
 
