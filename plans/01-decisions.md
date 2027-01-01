@@ -16923,8 +16923,13 @@ the page was loaded again.
   clipped and can't be scrolled.
 - **Going to a mark by key moves the map** to it, clear of what lies over the map, at the same zoom. At once for somebody
   who asks for less motion. Somebody who takes hold of the map, or has moved it since the page was opened, is left to it.
-- **A hazard opened from a report, or by its link, is shown on the map only if it can't be seen there already.** One
-  pressed on the map, or in the lake's own list, leaves the map alone, as before.
+- **A hazard opened from a report, from the lake's own list, or by its link, is shown on the map only if it can't be seen
+  there already** (the list: founder, 2027-01-01, in place of board 2.1's map that never moved). Off the edge, or under the
+  key, the zoom buttons, Layers or the credits, it can't be. A map that already shows it never moves, and one pressed on
+  the map leaves it alone, as before.
+- **No move the app makes puts the hazard it's about under the map's controls.** On a phone a lake is framed with room
+  below and beside it for a mark on its very shore, and a hazard just opened stays in view as its page comes up. Somebody
+  can still pan one under the row along the foot: the half that shows opens it, and the row's presses are the row's.
 - **What a mark says goes with the page it was said on**, and is there again only by pointing at the mark or tabbing to it.
   A finger's press on a hazard opens it and leaves no name over the page that comes up. A name goes to a side of its mark
   where it lies over no hazard, if one is free.
@@ -16944,7 +16949,8 @@ pressed the lake under it, which put the report away.
 
 - **A pin opens its photo** in the report's own viewer, and closing the viewer comes back to the pin with the report as it
   was.
-- **They lie under every hazard and put-in.** A press on any of what's drawn of a hazard, or near one and not on a photo,
+- **They lie under every hazard and put-in**, and a put-in under every hazard: a finger on any of a hazard's mark opens
+  the hazard, as a mouse there does. A press on any of what's drawn of a hazard, or near one and not on a photo,
   is the hazard's (D3).
 - **Of two that touch, the one whose middle is nearest the press opens.** Photos within 5 m of each other are one place to
   press: the lowest number opens, and the viewer's arrows reach the rest. A key reaches each.
