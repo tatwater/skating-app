@@ -475,6 +475,25 @@ describe('LatestPage · text search (latest-text-search)', () => {
     }
   });
 
+  it('starts the list over when its reader changes a filter, and not when more of it or a saved filter comes', () => {
+    m.filters = { qualityFloor: 'good' };
+    fakes.paginated = { results: [POST], status: 'CanLoadMore', loadMore: vi.fn() };
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
+    for (const press of ['Great', 'Clear all']) {
+      scroller.scrollTop = 640;
+      fireEvent.click(screen.getByRole('button', { name: press }));
+      expect(scroller.scrollTop, press).toBe(0);
+    }
+    scroller.scrollTop = 640;
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(scroller.scrollTop).toBe(640);
+    // The saved ones, read a moment after the page drew: Back had just put it at its place.
+    m.filters = { noSnow: true };
+    rerender(inFrame({}));
+    expect(scroller.scrollTop).toBe(640);
+  });
+
   it('says it is showing the closest hundred, and never counts under a filter', () => {
     m.flags['latest-text-search'] = true;
     m.filters = { qualityFloor: 'good' };

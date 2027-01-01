@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { type LatestPhonePane, useChromeStore } from '@/stores/chromeStore';
-import { usePageArea, usePagePlace } from '../pageArea';
+import { movePage, usePageArea, usePagePlace } from '../pageArea';
 import { PanelDrawerHost } from '../panels/PanelDrawer';
 import { LatestPhoneBar } from '../phone/LatestPhoneBar';
 import { HeldColumn } from './HeldColumn';
@@ -33,7 +33,8 @@ import { useKeptPost } from './useKeptPost';
  * leads it too between `md` and `xl`, where nothing else opens it; a phone's bar has its own tab.
  *
  * The page's place belongs to what it shows: a search, or one skater's posts, starts at its top, and
- * Back to the list before it finds that one's place again (`usePagePlace`). A phone's three columns
+ * Back to the list before it finds that one's place again (`usePagePlace`). A changed filter starts the
+ * list at its top too; the side columns don't move for either. A phone's three columns
  * share the scroller, so each is put back where it was left. A window made wider or narrower keeps the
  * post at the top of the view there (`useKeptPost`).
  */
@@ -46,6 +47,7 @@ export function LatestFrame({
   report,
   filterCount = 0,
   listing = '',
+  refiltered = 0,
 }: {
   filters: ReactNode;
   feed: ReactNode;
@@ -61,6 +63,8 @@ export function LatestFrame({
   filterCount?: number;
   /** What the feed lists, when it isn't everything: its own place is kept under this name. */
   listing?: string;
+  /** How many times the reader has changed the filters: each starts the list over. */
+  refiltered?: number;
 }) {
   const open = report !== undefined && report !== null;
   const midWidth = useIsMidWidth();
@@ -73,7 +77,7 @@ export function LatestFrame({
   useEffect(() => {
     if (open) useChromeStore.getState().setLatestPhonePane('feed');
   }, [open]);
-  usePanePlaces(pane, listing);
+  usePanePlaces(pane, listing, refiltered);
   useKeptPost();
   const side = (children: ReactNode) => {
     const column = <div className={SIDE_COLUMN}>{children}</div>;
@@ -158,13 +162,14 @@ const PHONE_COLUMN =
 
 /**
  * Puts the page at the place of what it shows now: a new list at its top, and a phone's column where
- * it was last left. Searching from a phone's filters moves the reports', which aren't on screen.
+ * it was last left. Searching or filtering from a phone's filters moves the reports', which aren't on
+ * screen.
  */
-function usePanePlaces(pane: LatestPhonePane, listing: string): void {
+function usePanePlaces(pane: LatestPhonePane, listing: string, refiltered: number): void {
   const scroller = usePageArea()?.scroller;
   usePagePlace(pane === 'feed' ? listing : pane);
   const left = useRef<Partial<Record<LatestPhonePane, number>>>({});
-  const shown = useRef({ pane, listing });
+  const shown = useRef({ pane, listing, refiltered });
   useEffect(() => {
     const page = scroller?.current;
     if (!page) return;
@@ -177,10 +182,10 @@ function usePanePlaces(pane: LatestPhonePane, listing: string): void {
   }, [scroller]);
   useLayoutEffect(() => {
     const was = shown.current;
-    shown.current = { pane, listing };
-    const relisted = was.listing !== listing;
+    shown.current = { pane, listing, refiltered };
+    const relisted = was.listing !== listing || was.refiltered !== refiltered;
     if (relisted) left.current.feed = 0;
     if (was.pane === pane && !(relisted && pane === 'feed')) return;
-    if (scroller?.current) scroller.current.scrollTop = left.current[pane] ?? 0;
-  }, [scroller, pane, listing]);
+    if (scroller?.current) movePage(scroller.current, left.current[pane] ?? 0);
+  }, [scroller, pane, listing, refiltered]);
 }

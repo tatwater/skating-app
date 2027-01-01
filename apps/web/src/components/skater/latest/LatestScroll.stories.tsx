@@ -281,7 +281,10 @@ const staysUnderThePointer =
           [least, most] = [Math.min(least, at), Math.max(most, at)];
           await new Promise(requestAnimationFrame);
         }
-        await expect(most - least, `${size[0]} wide, from ${way.join(', ')}`).toBeLessThan(1);
+        const where = `${size[0]} wide, from ${way.join(', ')}`;
+        await expect(most - least, where).toBeLessThan(1);
+        // And the new list is at its top.
+        await expect(page.scrollTop, where).toBe(0);
       }
     }
   };
@@ -289,8 +292,69 @@ const staysUnderThePointer =
 const filtered = (to: Listed): Story => ({
   args: {} as never,
   render: () => inWindow(<Filtered to={to} />),
-  play: staysUnderThePointer([1600]),
+  // At the filters' end, and part of the way back to their head.
+  play: staysUnderThePointer([1600], [1600, 1590]),
 });
+
+/** A changed filter starts the list at its top, cleared ones too. More of the same list doesn't. */
+export const AFilterStartsTheListOver: Story = {
+  args: {} as never,
+  render: () => inWindow(<Filtered to="more" initial={{ noSnow: true }} />),
+  play: async ({ canvasElement }) => {
+    await laptopScreen(1440, 900);
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    const first = () =>
+      must(canvasElement.querySelector('[data-slot="feed-card"]')).getBoundingClientRect().top;
+    await waitFor(() => expect(first()).toBeLessThan(300));
+    const atTop = first();
+    const down = async () => {
+      await realPointer().wheel({ x: 700, y: 400 }, 1600);
+      await expect(await still(page)).toBe(1600);
+    };
+    for (const press of [
+      () => q.getByRole('button', { name: 'Clear all' }),
+      noSnow.bind(null, canvasElement),
+    ]) {
+      await down();
+      await realPointer().press(press());
+      await new Promise((done) => setTimeout(done, 600));
+      await expect(page.scrollTop).toBe(0);
+      await expect(first()).toBe(atTop);
+    }
+  },
+};
+
+/** On a phone the filters are a column of their own: they stay, and the reports are at their top after. */
+export const AFilterStartsAPhonesListOver: Story = {
+  args: {} as never,
+  render: () => inWindow(<Filtered to="fewer" initial={WEATHER} />),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 560);
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    const show = async (name: string) => {
+      await userEvent.click(await q.findByRole('button', { name: new RegExp(`^${name}`) }));
+      await frame();
+    };
+    await waitFor(() => must(canvasElement.querySelector('aside[aria-label="Wanted"]')));
+    page.scrollTop = 2000;
+    await frame();
+    await show('Filters');
+    const filter = noSnow(canvasElement);
+    filter.scrollIntoView({ block: 'center' });
+    await frame();
+    const left = page.scrollTop;
+    await expect(left).toBeGreaterThan(100);
+    const was = filter.getBoundingClientRect().top;
+    await realPointer().press(filter);
+    await new Promise((done) => setTimeout(done, 600));
+    await expect(page.scrollTop).toBe(left);
+    await expect(filter.getBoundingClientRect().top).toBe(was);
+    await show('Reports');
+    await expect(page.scrollTop).toBe(0);
+  },
+};
 
 /** Its head, out of view with the page at its top, comes back to a reader who goes on scrolling up. */
 export const HeadComesBackAtTheTop: Story = {

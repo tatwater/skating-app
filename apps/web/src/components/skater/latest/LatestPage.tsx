@@ -232,12 +232,15 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   );
 
   // ── Navigation ───────────────────────────────────────────────────────────────────────────────
+  // Counted, not read off the filters: the saved ones arriving change them too, and move nothing.
+  const [refiltered, setRefiltered] = useState(0);
   const setFilters = useCallback(
     (next: FeedFilters) => {
       for (const filter of changedFilters(value, next)) {
         analytics.capture('latest_filter_changed', { filter });
       }
       filters.set(next);
+      setRefiltered((times) => times + 1);
     },
     [analytics, filters, value],
   );
@@ -336,6 +339,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
       <LatestFrame
         filterCount={activeFilterCount(value)}
         listing={[query && `q=${query}`, skater && `skater=${skater}`].filter(Boolean).join('&')}
+        refiltered={refiltered}
         filters={
           <FilterColumn
             filters={value}

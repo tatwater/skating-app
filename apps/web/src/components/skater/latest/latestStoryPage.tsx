@@ -119,6 +119,12 @@ export function Page({
   onFilters,
 }: PageProps) {
   const [filters, setFilters] = useState<FeedFilters>(initial);
+  const [refiltered, setRefiltered] = useState(0);
+  const change = (next: FeedFilters) => {
+    setFilters(next);
+    setRefiltered((times) => times + 1);
+    onFilters?.(next);
+  };
   const weatherOn = filters.weather !== undefined;
   const props: FeedColumnProps = {
     state,
@@ -141,7 +147,7 @@ export function Page({
     reportHref: (id) => `/latest?report=${id}`,
     onOpenReport: noop,
     onOpenLake: noop,
-    onClearFilters: () => setFilters({}),
+    onClearFilters: () => change({}),
     onWeatherOff: noop,
     onOpenMap: noop,
     onClearSearch: noop,
@@ -158,13 +164,11 @@ export function Page({
     <StoryRouter>
       <SkaterFrame className="h-full" topBar={bar} phoneChrome={phoneBar} page="/latest">
         <LatestFrame
+          refiltered={refiltered}
           filters={
             <FilterColumn
               filters={filters}
-              onChange={(next) => {
-                setFilters(next);
-                onFilters?.(next);
-              }}
+              onChange={change}
               weather={{ available: weatherAvailable, asOfDayMs: NOW - 86_400_000 }}
               search={
                 search !== undefined ? (
