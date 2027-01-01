@@ -594,7 +594,23 @@ function LookalikeMark(props: MarkSvgProps & MarkState) {
   );
 }
 
+/** A lake cam: a white square with a camera cut in the ground. */
+function CameraMark({ big = false, ...props }: SizedMarkProps) {
+  const r = big ? 9 : 7;
+  return (
+    <Mark slot="camera-mark" kind="camera" face={r} {...props}>
+      <rect x={-r} y={-r} width={2 * r} height={2 * r} className="fill-fg" />
+      <path
+        d="M-4.5 -3 H1.5 V-1 L4.5 -3 V3 L1.5 1 V3 H-4.5 Z"
+        transform={big ? `scale(${r / 7})` : undefined}
+        className="fill-bg"
+      />
+    </Mark>
+  );
+}
+
 export {
+  CameraMark,
   HazardMark,
   type HazardTone,
   KEY_GLYPH,

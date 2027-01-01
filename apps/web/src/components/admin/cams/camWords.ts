@@ -1,4 +1,10 @@
-import type { CameraHiddenReason, CameraStanding, OwnerNoSource } from '@skating/core';
+import type {
+  CameraHiddenReason,
+  CameraStanding,
+  GuessConfidence,
+  OwnerNoSource,
+  Placed,
+} from '@skating/core';
 
 /** What staff read about taking a lake cam down, in the Inbox and on the lake's page alike. */
 
@@ -60,4 +66,19 @@ export function hideFacts(
           : 'You can stop hiding it',
     },
   ];
+}
+
+// ── Where it stands ─────────────────────────────────────────────────────────────────────────────
+
+const GUESS_WORDS: Readonly<Record<GuessConfidence, string>> = {
+  high: 'We’re fairly sure',
+  medium: 'Our best guess',
+  low: 'Mostly a guess',
+};
+
+/** Who says so, for one part of a camera's place. */
+export function placedWords(placed: Placed, nameOf: (userId: string) => string | null): string {
+  if (placed.from === 'guess') return GUESS_WORDS[placed.confidence ?? 'medium'];
+  if (placed.from === 'published') return `From ${placed.publisher ?? 'its owner'}`;
+  return `Checked by ${nameOf(placed.byUserId) ?? 'staff'}`;
 }
