@@ -8,28 +8,20 @@ import { useSyncExternalStore } from 'react';
  * Only what a person wrote or pressed. Convex's own count has the app's writes in it too (the time zone,
  * the day's sign-in record), and nobody is asked to stay for those.
  */
-let out = new Map<string, number>();
+const out = new Map<string, number>();
 const listeners = new Set<() => void>();
 
-function count(of: Map<string, number>, what: string, by: number) {
-  const now = (of.get(what) ?? 0) + by;
-  if (now > 0) of.set(what, now);
-  else of.delete(what);
-  for (const onChange of listeners) onChange();
-}
-
-/** None of it is the next person's: it went with the one who sent it (`ConvexForPerson`). */
-export function forgetSending(): void {
-  out = new Map();
+function count(what: string, by: number) {
+  const now = (out.get(what) ?? 0) + by;
+  if (now > 0) out.set(what, now);
+  else out.delete(what);
   for (const onChange of listeners) onChange();
 }
 
 /** Counts `answer` as waiting until it comes, one way or the other. `what` is for `useSending`. */
 export function sending<T>(what: string, answer: Promise<T>): Promise<T> {
-  // An answer that comes after `forgetSending` is taken off the person's own count, not the next one's.
-  const mine = out;
-  count(mine, what, 1);
-  const answered = () => count(mine, what, -1);
+  count(what, 1);
+  const answered = () => count(what, -1);
   answer.then(answered, answered);
   return answer;
 }

@@ -1,12 +1,13 @@
 import { ClerkProvider } from '@clerk/tanstack-react-start';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { ConvexReactClient } from 'convex/react';
-import type { ReactNode } from 'react';
+import { ConvexProviderWithClerk } from 'convex/react-clerk';
+import { type ReactNode, useState } from 'react';
 import { CLERK_APPEARANCE } from '../lib/clerkAppearance';
+import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { FeatureFlagsProvider } from '../lib/featureFlags';
 import { AnalyticsBridge } from './Analytics';
-import { ConvexForPerson } from './ConvexForPerson';
 import { SessionWatch } from './SessionWatch';
 import { ReverificationProvider } from './skater/auth/reverification';
 import { CrashScreen } from './skater/CrashScreen';
@@ -16,8 +17,8 @@ import { ThemeProvider, useTheme } from './theme-provider';
  * App-wide providers (D26/D2/D7/D34), mirroring the mobile provider stack:
  * theme → Clerk (auth) → Convex-with-Clerk (authed reactive data). Clerk reads its keys
  * server-side via the request middleware (`src/start.ts`), so `<ClerkProvider>` needs no
- * key props. The Convex client is held in state (`ConvexForPerson`), so it's stable across renders
- * and never shared across server requests.
+ * key props. The Convex client is created once per client via `useState` so it's stable across
+ * renders and never shared across server requests.
  *
  * The theme sits **outermost** (it used to be innermost) because Clerk's prebuilt components take
  * their palette as a prop rather than reading CSS, so `<ClerkProvider>` has to be able to see the
@@ -41,8 +42,6 @@ export function AppProviders({ children }: { children: ReactNode }) {
   );
 }
 
-const connectConvex = () => new ConvexReactClient(env.convexUrl);
-
 /**
  * Clerk + Convex, under the theme so Clerk's `appearance` can follow it.
  *
@@ -52,6 +51,7 @@ const connectConvex = () => new ConvexReactClient(env.convexUrl);
  * answered by ours too (`ReverificationProvider`, D490).
  */
 function AuthedProviders({ children }: { children: ReactNode }) {
+  const [convex] = useState(() => new ConvexReactClient(env.convexUrl));
   const { resolvedTheme } = useTheme();
   // `resolvedTheme` is undefined until the provider has read the OS scheme on the client. Light is
   // the D34 default, so falling back to it matches what the surrounding page paints on first frame.
@@ -59,7 +59,8 @@ function AuthedProviders({ children }: { children: ReactNode }) {
 
   return (
     <ClerkProvider appearance={appearance}>
-      <ConvexForPerson connect={connectConvex}>
+      {/* Clerk's `useAuth`, made to start Convex afresh for each session (`lib/convexSignIn`). */}
+      <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         {/* PostHog on a yes only (B07-4), and the flags it no longer serves. */}
         <AnalyticsBridge />
         {/* Signed out from another device: this one asks Clerk at once. */}
@@ -68,7 +69,7 @@ function AuthedProviders({ children }: { children: ReactNode }) {
           {/* Clerk's "confirm it's you", in our own dialog (D490): one, for every Settings change. */}
           <ReverificationProvider>{children}</ReverificationProvider>
         </FeatureFlagsProvider>
-      </ConvexForPerson>
+      </ConvexProviderWithClerk>
     </ClerkProvider>
   );
 }

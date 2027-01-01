@@ -1,5 +1,8 @@
+import { ClerkAPIResponseError, ClerkOfflineError } from '@clerk/shared/error';
+import { retry } from '@clerk/shared/retry';
 import { act, cleanup, render } from '@testing-library/react';
-import { ConvexReactClient, useConvex } from 'convex/react';
+import { ConvexReactClient } from 'convex/react';
+import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { makeFunctionReference } from 'convex/server';
 import { StrictMode, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,20 +15,49 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   online: true,
-  /** What Clerk throws with no signal: what it knew, or what it ran into. */
-  code: 'clerk_offline',
   /** What the server does with a token that's run out: says so, or only hangs up. */
   hangsUp: false,
   /** Who Clerk has signed in. */
   person: 'kate' as string | null,
-  /** Whether Clerk can be reached, where that isn't whether the server can. */
-  clerkUp: null as boolean | null,
+  /** What asking Clerk runs into, where that isn't whether the server can be reached. */
+  clerk: null as 'up' | (() => Error) | null,
 }));
-/** Clerk's own: a token of a minute, and with no way to it, it gives up after its few tries. */
-const getToken = async () => {
-  if (!(m.clerkUp ?? m.online)) throw Object.assign(new Error('no network'), { code: m.code });
-  return m.person && token(m.person);
-};
+const unreachable = () =>
+  new Error(
+    'ClerkJS: Network error at "https://clerk.example.com/tokens" - TypeError: Failed to fetch. Please try again.',
+  );
+const answers = (status: number, code: string) => () =>
+  new ClerkAPIResponseError(code, { status, data: [{ code, message: code }] });
+/**
+ * A token of a minute, as clerk-js 6.44 fetches one: its own tries, with its own waits between them (162 s
+ * of them while the browser says it has a network, 15 s when it doesn't), and its own errors at the end.
+ */
+async function getToken(): Promise<string | null> {
+  const fetched = async () => {
+    const trouble = m.clerk ?? (m.online ? 'up' : unreachable);
+    if (trouble !== 'up') throw trouble();
+    return m.person && token(m.person);
+  };
+  try {
+    return await retry(fetched, {
+      factor: 1.55,
+      initialDelay: 3000,
+      maxDelayBetweenRetries: 50_000,
+      jitter: false,
+      shouldRetry: (error, tries) => {
+        const { status = 0 } = error as { status?: number };
+        return (
+          (status < 400 || status >= 500 || status === 429) && tries <= (navigator.onLine ? 8 : 3)
+        );
+      },
+    });
+  } catch (error) {
+    if (!navigator.onLine && !(error instanceof ClerkAPIResponseError)) {
+      throw new ClerkOfflineError('offline');
+    }
+    throw error;
+  }
+}
 const clerk = new Set<() => void>();
 function useAuth() {
   const person = useSyncExternalStore(
@@ -50,9 +82,8 @@ vi.mock('@clerk/tanstack-react-start', () => ({ useAuth }));
 vi.mock('@sentry/tanstackstart-react', () => ({ captureException: vi.fn() }));
 vi.mock('./env', () => ({ isConfigured: { sentry: false } }));
 
-const { retryConvexSignIn, useConvexSignIn } = await import('./convexSignIn');
-const { ConvexForPerson } = await import('../components/ConvexForPerson');
-const { anythingSending, forgetSending, sending } = await import('./sends');
+const { retryConvexSignIn, useAuthForConvex, useConvexSignIn } = await import('./convexSignIn');
+const { anythingSending, sending } = await import('./sends');
 const { useConnection } = await import('./useConnection');
 
 let minted = 0;
@@ -179,21 +210,20 @@ let read: { signIn: string; connection: string; seen: string[] };
 function Page() {
   const signIn = useConvexSignIn();
   const connection = useConnection().status;
-  client = useConvex();
   read = { signIn, connection, seen: [...(read?.seen ?? []), connection] };
   return null;
 }
-const app = (
-  <StrictMode>
-    <ConvexForPerson connect={connect}>
-      <Page />
-    </ConvexForPerson>
-  </StrictMode>
-);
 
 let client: ConvexReactClient;
 async function open() {
-  render(app);
+  client = connect();
+  render(
+    <StrictMode>
+      <ConvexProviderWithClerk client={client} useAuth={useAuthForConvex as never}>
+        <Page />
+      </ConvexProviderWithClerk>
+    </StrictMode>,
+  );
   await pass(1000);
 }
 /** Clerk has somebody else signed in, or nobody. */
@@ -209,20 +239,13 @@ const send = () =>
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(m, {
-    online: true,
-    code: 'clerk_offline',
-    hangsUp: false,
-    person: 'kate',
-    clerkUp: null,
-  });
+  Object.assign(m, { online: true, hangsUp: false, person: 'kate', clerk: null });
   Socket.ranAs = [];
   read = { signIn: '', connection: '', seen: [] };
 });
 afterEach(async () => {
   cleanup();
   await client.close();
-  forgetSending();
   vi.useRealTimers();
   Reflect.deleteProperty(navigator, 'onLine');
 });
@@ -238,7 +261,7 @@ describe('a write sent with no signal', () => {
     async ({ gone, known, hangsUp }) => {
       await open();
       expect(read.signIn).toBe('confirmed');
-      Object.assign(m, { hangsUp, code: known ? 'clerk_offline' : 'network_error' });
+      m.hangsUp = hangsUp;
       signal(false, known);
       send();
       await pass(gone);
@@ -249,28 +272,6 @@ describe('a write sent with no signal', () => {
       expect(anythingSending()).toBe(false);
     },
   );
-
-  it.each([
-    ['signs out first', ['', 'bo']],
-    ['is simply there next', ['bo']],
-  ])('never goes out as somebody else, nor waits for them, who %s', async (_how, then) => {
-    await open();
-    signal(false);
-    send();
-    await pass(120_000);
-    // Signing in takes Clerk, so it's back before the server is.
-    m.clerkUp = true;
-    for (const who of then) await person(who || null);
-    expect(anythingSending()).toBe(false);
-    signal(true);
-    await pass(60_000);
-    expect(read.signIn).toBe('confirmed');
-    expect(Socket.ranAs).toEqual([]);
-    // And theirs goes out as them.
-    send();
-    await pass(1000);
-    expect(Socket.ranAs).toEqual(['bo']);
-  });
 
   it('doesn’t go out on the next person’s sign-in in the moment before the page knows of them', async () => {
     await open();
@@ -285,37 +286,31 @@ describe('a write sent with no signal', () => {
     await pass(5000);
     expect(read.signIn).toBe('confirmed');
   });
-
-  it('isn’t given up when nothing was waiting as somebody left', async () => {
-    await open();
-    const was = client;
-    await person(null);
-    await person('bo');
-    expect(client).toBe(was);
-    expect(read.signIn).toBe('confirmed');
-  });
 });
 
 describe('Clerk can’t be reached, and everything else can', () => {
-  beforeEach(() => {
-    m.code = 'network_error';
-  });
-
   it('a page just opened says the sign-in didn’t work, and trying again does', async () => {
-    m.clerkUp = false;
+    m.clerk = answers(403, 'user_banned');
     await open();
     await pass(5000);
     expect(read.signIn).toBe('refused');
-    m.clerkUp = true;
+    m.clerk = 'up';
     act(() => retryConvexSignIn());
     await pass(5000);
     expect(read.signIn).toBe('confirmed');
   });
 
+  it('a page just opened says so too when it’s only out of reach, as long as Clerk takes over it', async () => {
+    m.clerk = unreachable;
+    await open();
+    await pass(12 * 60_000);
+    expect(read.signIn).toBe('refused');
+  });
+
   it('somebody signed in goes on until their sign-in runs out, then is told, and loses nothing', async () => {
     m.hangsUp = true;
     await open();
-    m.clerkUp = false;
+    m.clerk = unreachable;
     send();
     await pass(1000);
     expect(Socket.ranAs).toEqual(['kate']);
@@ -325,12 +320,42 @@ describe('Clerk can’t be reached, and everything else can', () => {
     expect(read.connection).toBe('offline');
     // It stays said, though the server takes each call before it hangs up.
     const since = read.seen.indexOf('offline');
-    await pass(60_000);
+    await pass(300_000);
     expect(new Set(read.seen.slice(since))).toEqual(new Set(['offline']));
     expect(anythingSending()).toBe(true);
-    m.clerkUp = true;
-    await pass(60_000);
+    m.clerk = 'up';
+    await pass(80_000);
     expect(Socket.ranAs).toEqual(['kate', 'kate']);
     expect(read).toMatchObject({ connection: 'online', signIn: 'confirmed' });
+  });
+
+  it.each([
+    ['it’s down', answers(503, 'service_unavailable')],
+    ['it’s had too many', answers(429, 'too_many_requests')],
+    ['a hotel’s page comes back instead', () => new SyntaxError('Unexpected token <')],
+  ])('nothing goes out as nobody when %s', async (_, trouble) => {
+    await open();
+    m.clerk = trouble;
+    await pass(50_000);
+    signal(false, false);
+    send();
+    await pass(250_000);
+    signal(true, false);
+    await pass(5000);
+    expect(Socket.ranAs).toEqual([]);
+    m.clerk = 'up';
+    await pass(80_000);
+    expect(Socket.ranAs).toEqual(['kate']);
+  });
+
+  it.each([
+    ['the session is over', answers(404, 'resource_not_found')],
+    ['the person is refused', answers(403, 'user_banned')],
+  ])('the page is told when %s', async (_, no) => {
+    await open();
+    expect(read.signIn).toBe('confirmed');
+    m.clerk = no;
+    await pass(70_000);
+    expect(read.signIn).toBe('refused');
   });
 });

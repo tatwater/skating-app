@@ -1,4 +1,5 @@
 import { useAuth } from '@clerk/tanstack-react-start';
+import { isClerkAPIResponseError } from '@clerk/tanstack-react-start/errors';
 import * as Sentry from '@sentry/tanstackstart-react';
 import {
   type ConvexSignIn,
@@ -73,10 +74,22 @@ function useAttemptKey(auth: ClerkAuth): string | null {
   return auth.isLoaded && auth.isSignedIn ? `${auth.sessionId}#${tries}` : null;
 }
 
-/** How long before Clerk is asked again for a token it had no network to fetch, if the browser says nothing. */
+/** How long before Clerk is asked again for a token it couldn't fetch, if the browser says nothing. */
 const ASK_AGAIN_MS = 10_000;
-/** Clerk's own words for a request that never reached it. */
-const NEVER_REACHED = new Set(['clerk_offline', 'network_error']);
+/** Clerk's answers that are about the moment, not the person: too slow, too early, too many. */
+const NOT_NOW = new Set([408, 425, 429]);
+
+/**
+ * Clerk itself saying no: this session is over, or this person is refused. Nothing else is: with no way
+ * to it Clerk throws a plain `Error` after nearly three minutes of its own tries, if the browser thinks
+ * it has a network, and a hotel's sign-in page where its answer should be is a `SyntaxError`.
+ */
+function clerkSaidNo(error: unknown): boolean {
+  if (!isClerkAPIResponseError(error)) return false;
+  const { status, errors } = error;
+  const answered = status >= 400 && status < 500 && !NOT_NOW.has(status) && errors.length > 0;
+  return answered && errors[0]?.code !== 'requires_captcha';
+}
 
 /** The browser finding a network again, or `ASK_AGAIN_MS`: it can be wrong about having none. */
 function nextChance(): Promise<void> {
@@ -110,11 +123,10 @@ function isFor(token: string, userId: string | null | undefined): boolean {
 async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string | null> {
   for (;;) {
     try {
-      const token = await ask();
-      if (token !== null || navigator.onLine) return token;
+      // "None" is an answer too: nobody's signed in. Clerk throws when it only couldn't ask.
+      return await ask();
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code;
-      if (navigator.onLine && !NEVER_REACHED.has(code as string)) throw error;
+      if (clerkSaidNo(error)) throw error;
     }
     await nextChance();
   }
@@ -122,7 +134,7 @@ async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string
 
 /**
  * Clerk's `useAuth`, made to start Convex afresh for every session and every retry, and, once it has had
- * a token, never to answer "none" for want of a network (`tokenOnceHeard`). Before that it answers what
+ * a token, to answer "none" only when Clerk does (`tokenOnceHeard`). Before that it answers what
  * Clerk does: there's nothing waiting, and the gate's own screens say that the sign-in didn't work.
  */
 export function useAuthForConvex(): ClerkAuth {
