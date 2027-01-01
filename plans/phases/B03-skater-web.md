@@ -2718,15 +2718,16 @@ stored, and nothing to run. Decisions: D626, D627, D628, D629, D630.
 
 **Proved on a throwaway local backend** (localhost only), every report at its most: 25 located sightings that make a hazard, 30 ice kinds
 and 30 surfaces with notes, 50 readings, 15 photos, 5,000 characters of notes; 20 people following each lake. Limits: 32,000 documents
-read and 16,000 written, 16.8 MB each way, 1 s of the function's own time. The times are from a busy
-machine, where the slowest post was stopped at 1 s and went through on another try.
+read and 16,000 written, 16.8 MB each way, 1 s of the function's own time. The times are from a
+busy machine: the low end is a quieter moment, and at its busiest the largest posts were stopped at 1 s and went through on
+another try.
 
 | | documents read | written | read | written | function time |
 | --- | --- | --- | --- | --- | --- |
-| posting twenty, on twenty lakes | 3,394 | 1,622 | 9.20 MB | 3.87 MB | 332 to 796 ms |
+| posting twenty, on twenty lakes | 3,394 | 1,622 | 9.20 MB | 3.87 MB | 332 to 983 ms |
 | posting twenty visits to one lake | 3,636 | 1,481 | 8.30 MB | 3.59 MB | 245 to 812 ms |
 | posting twenty, on the region's twenty largest outlines | | | 11.69 MB | 5.39 MB | 631 ms |
-| posting twenty everyday ones, two hazards drawn on each | 2,964 | 1,324 | 2.76 MB | 0.99 MB | 242 ms |
+| posting twenty everyday ones, two hazards drawn on each | 2,964 | 1,324 | 2.76 MB | 0.99 MB | 242 to 937 ms |
 | editing one of them | 371 at most | 7 | 7.63 MB at most | 0.68 MB | 115 to 317 ms |
 | deleting the post | 820 at most | 191 | 12.72 MB at most | 4.59 MB | 98 to 303 ms |
 | posting twenty, each with 25 hazards of 20 corners | | | 15.99 MB | | fits; at 30 corners it's refused |
