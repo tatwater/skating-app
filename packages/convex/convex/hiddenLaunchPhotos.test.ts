@@ -224,7 +224,7 @@ describe('a report that hides where its author got on', () => {
     }
   });
 
-  test('a track gone with its account takes none of the cover with it: only a hand-placed spot is left', async () => {
+  test('a track gone with nobody having checked the photos near it: only a hand-placed spot is shown', async () => {
     const w = await world();
     const spots = [
       { coord: TRACK_END },
@@ -238,6 +238,13 @@ describe('a report that hides where its author got on', () => {
       true,
     ]);
     expect((await see(w, 'mod', reportId)).map((p) => p.placeOnMap)).toEqual([true, true, true]);
+    // Checked as the track went (`accountDeletion`), what's left is shown, and nobody is told of it.
+    const checked = await addReport(w, spots, { source: 'activity', trackPhotosChecked: true });
+    expect((await see(w, 'skater', checked.reportId)).every((p) => p.placeOnMap)).toBe(true);
+    const reader = w.t.withIdentity({ subject: 'skater' });
+    const served = await reader.query(api.reports.get, { reportId: checked.reportId });
+    expect(served?.showPutIn).toBe(false);
+    expect(served).not.toHaveProperty('trackPhotosChecked');
     // With the launch shown there was nothing to cover, and every photo stays where it was (D485).
     const open = await addReport(w, spots, { source: 'activity', showPutIn: undefined });
     expect((await see(w, 'skater', open.reportId)).every((p) => p.placeOnMap)).toBe(true);

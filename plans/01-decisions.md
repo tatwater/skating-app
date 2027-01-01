@@ -13962,8 +13962,8 @@ without Clerk's link.
 sign-in, so the list holds them and a sign-in by a code to that same inbox sends no email.
 
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
-> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** On a report that hid where its author got on, only the
-> photos they placed by hand keep their place for other people once the track is gone.
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** On a report that hid where its author got on, a photo
+> whose place was held back from other people loses it as the track is erased. Every other photo keeps its place, as below.
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
 
@@ -18275,9 +18275,10 @@ track. A photo the app had put on the map from the photo's own location still sh
   older photos placed by hand lose their spot too. Adding the photo to the report again and placing it brings it back.
 - **The ends of the track count as the launch does** (the builder's call), as they do when the track is trimmed. So does the
   launch on the lake's list that the author picked, which can be a way along the shore from the track's first point.
-- **When a track goes with its author's account, its ends go too** (D485). On a report that hid its launch, only the photos placed
-  by hand keep their spot for others after that (the builder's call; the founder can change it). Closing an account would
-  otherwise have shown a spot that was hidden while it was open. On a report that showed its launch, every photo stays, as D485 has it.
+- **When a track goes with its author's account** (D485), the photos it held back lose their spots for good, in the same step.
+  The photos stay, and every other photo keeps its spot. Without this, closing an account would have shown a spot that was hidden
+  while it was open. Nothing worked out from the track is kept, only that the photos were looked at; where they weren't, a reader
+  gets the spots placed by hand and no others. From then on staff don't see the spots that came off either.
 - **With no launch picked and no track there is nowhere to measure from**, so the spots stay, and the words by the switch say
   what it covers.
 - **It's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in

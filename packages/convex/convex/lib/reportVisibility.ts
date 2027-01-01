@@ -11,7 +11,13 @@
  * concern the read paths annotate, not a gate). `loadBlockSets` below is the single source of both sets.
  */
 
-import { accidentForReaders, canViewReport, hiddenLaunchPlaces, isLeaving } from '@skating/core';
+import {
+  accidentForReaders,
+  canViewReport,
+  type HiddenPlaces,
+  hiddenLaunchPlaces,
+  isLeaving,
+} from '@skating/core';
 import type { LineString } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -172,12 +178,6 @@ export async function redactPutIn(
  * a photo the app placed near the launch, or near either end of the track, without its spot. It comes
  * as any photo that was never placed, so nothing says one was kept back. A `null` viewer is someone who
  * may see nothing more: a reader with no account, or an email.
- *
- * The launch is measured from both where the report puts it and where the lake has it: a track's first
- * point can be a way along the shore from the launch it was matched to. A `point` nobody placed is the
- * lake's default, where nobody got on, so it isn't one. Once a track has gone with its author's account
- * (D485) there are no ends to measure from, and only what the author placed by hand keeps its spot:
- * closing an account never shows a spot that was held back while it was open.
  */
 export async function servedReportPhotos(
   ctx: QueryCtx,
@@ -195,17 +195,31 @@ export async function servedReportPhotos(
       : report.activityId !== undefined
         ? await ctx.db.get(report.activityId)
         : null;
-  if (track === null && report.source === 'activity') {
-    return resolvePhotoUrls(ctx, report.photoIds, 'track_gone');
+  return resolvePhotoUrls(ctx, report.photoIds, await hiddenPlacesOf(ctx, report, track));
+}
+
+/**
+ * Where a report that hides its launch keeps its photos away from (D746), its track in hand (`null`: it
+ * has none). Asked as the report is read, and once more as an account's deletion erases the track.
+ *
+ * The launch is measured from both where the report puts it and where the lake has it: a track's first
+ * point can be a way along the shore from the launch it was matched to. A `point` nobody placed is the
+ * lake's default, where nobody got on, so it isn't one. A track that went with nobody checking the photos
+ * near its ends (`trackPhotosChecked`) leaves `track_gone`: closing an account never shows a spot that was
+ * held back while it was open.
+ */
+export async function hiddenPlacesOf(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  track: Doc<'gpsActivities'> | null,
+): Promise<HiddenPlaces> {
+  if (track === null && report.source === 'activity' && report.trackPhotosChecked !== true) {
+    return 'track_gone';
   }
   const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : null;
-  return resolvePhotoUrls(
-    ctx,
-    report.photoIds,
-    hiddenLaunchPlaces(
-      [report.pointPlaced === true ? report.point : undefined, launch?.coord],
-      track?.path?.type === 'LineString' ? (track.path as LineString) : undefined,
-    ),
+  return hiddenLaunchPlaces(
+    [report.pointPlaced === true ? report.point : undefined, launch?.coord],
+    track?.path?.type === 'LineString' ? (track.path as LineString) : undefined,
   );
 }
 
@@ -234,6 +248,7 @@ export async function servedReport(
     answeredAgain: _again,
     movedThenTakenBack: _gone,
     hazardIdsLeftOut: _unticked,
+    trackPhotosChecked: _checked,
     ...rest
   } = shown;
   return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };

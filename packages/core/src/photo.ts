@@ -29,8 +29,8 @@ export interface PhotoSpot {
 }
 
 /**
- * What a report keeps its photos away from: places, or `track_gone` when they were known once and can't
- * be told now.
+ * What a report keeps its photos away from: places, or `track_gone` when its track went before anybody
+ * took the spots near its ends off its photos, so where they were can't be told.
  */
 export type HiddenPlaces = readonly LatLng[] | 'track_gone';
 

@@ -3688,6 +3688,13 @@ export default defineSchema({
      */
     hazardIdsLeftOut: v.optional(v.array(v.id('hazards'))),
     /**
+     * This report hides its launch and its track has been erased with its author's account (D485): as the
+     * track went, the photos it held back near its ends lost their spots for good (D746), so the ones
+     * left can be shown. Only ever `true`. Absent with the track gone ⇒ nobody checked them, and a
+     * reader gets only the spots placed by hand. Staff's only (`servedReport`).
+     */
+    trackPhotosChecked: v.optional(v.boolean()),
+    /**
      * Hazards this report answered about whose author has answered about them again since, somewhere else:
      * a skater has one answer on a hazard, so the later one took this one's place (`hazardConfirmations`).
      * Kept so the report's page says that, and never looks as if it had said nothing. `verdict` is what it

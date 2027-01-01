@@ -19,6 +19,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { MAX_TRACK_POINTS } from './gpsActivities';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import schema from './schema';
 
@@ -1992,6 +1993,158 @@ describe('a track that goes with the account (D485)', () => {
       { lat: 0.5, lng: 0.41 },
       { lat: 0.5, lng: 0.6 },
     ]);
+  });
+
+  /** The track runs east from (0.5, 0.2) to (0.5, 0.77); a photo by either end, and the rest. */
+  const byStart = { lat: 0.5005, lng: 0.2 };
+  const byEnd = { lat: 0.5005, lng: 0.77 };
+  const midway = { lat: 0.5, lng: 0.41 };
+  const hideLaunch = (
+    t: ReturnType<typeof convexTest>,
+    reportId: Id<'reports'>,
+    photoByHand?: Id<'photos'>,
+  ) =>
+    t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { showPutIn: false });
+      if (photoByHand) await ctx.db.patch(photoByHand, { placedByHand: true });
+    });
+
+  test('a hidden launch: the spots its track held back go with it, and every other photo keeps its own', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    const activityId = await seedTrack(t, user, 'watch');
+    const photoIds = [
+      await seedPhoto(t, user, byStart),
+      await seedPhoto(t, user, byEnd),
+      await seedPhoto(t, user, midway),
+      await seedPhoto(t, user, byEnd),
+      await seedPhoto(t, user, null),
+    ];
+    const reportId = await report(user, bodyId, activityId, photoIds);
+    await hideLaunch(t, reportId, photoIds[3]);
+    const seen = async () =>
+      (await viewer.as.query(api.photos.getUrls, { reportId })).map((p) => p.coord);
+    const shown = [undefined, undefined, midway, byEnd, undefined];
+    expect(await seen()).toEqual(shown);
+
+    await finalize(t, user.id);
+
+    // A reader sees just what they saw, and every photo is still there.
+    expect(await seen()).toEqual(shown);
+    expect(await t.run((ctx) => ctx.db.get(activityId))).toBeNull();
+    const rows = await t.run((ctx) => Promise.all(photoIds.map((id) => ctx.db.get(id))));
+    expect(rows.map((p) => p?.coord)).toEqual(shown);
+    expect(rows.map((p) => p?.placeOnMap)).toEqual([false, false, true, true, false]);
+    const kept = await t.run((ctx) => ctx.db.get(reportId));
+    expect(kept?.photoIds).toEqual(photoIds);
+    expect(kept).toMatchObject({ trackPhotosChecked: true, showPutIn: false });
+    expect(kept?.activityId).toBeUndefined();
+  });
+
+  test('our own recording stays, so its photos are left as they are and are still measured from it', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    const activityId = await seedTrack(t, user, 'phone', 'native');
+    const photoId = await seedPhoto(t, user, byEnd);
+    const reportId = await report(user, bodyId, activityId, [photoId]);
+    await hideLaunch(t, reportId);
+
+    await finalize(t, user.id);
+
+    expect((await t.run((ctx) => ctx.db.get(photoId)))?.coord).toEqual(byEnd);
+    const urls = await viewer.as.query(api.photos.getUrls, { reportId });
+    expect(urls[0]?.placeOnMap).toBe(false);
+  });
+
+  test('more photos than one page looks at: the rest wait for the next, and none is missed', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const bodyId = await seedBody(t);
+    const photoIds: Id<'photos'>[] = [];
+    // A phone's own recording among them, severed once and passed over on the way back through.
+    const nativeId = await seedTrack(t, user, 'phone', 'native');
+    await report(user, bodyId, nativeId);
+    for (let i = 0; i < 4; i++) {
+      const activityId = await seedTrack(t, user, `watch-${i}`);
+      const own = await Promise.all(Array.from({ length: 100 }, () => seedPhoto(t, user, byEnd)));
+      photoIds.push(...own);
+      await hideLaunch(t, await report(user, bodyId, activityId, own));
+    }
+    await t.run((ctx) =>
+      ctx.db.patch(user.id, { deletionRequestedAt: T0, status: 'deleting' as const }),
+    );
+    const page = (cursor?: string) =>
+      t.mutation(internal.accountDeletion.finalizeAccount, {
+        userId: user.id,
+        stage: 'tracks',
+        ...(cursor !== undefined ? { cursor } : {}),
+      });
+    const left = () =>
+      t.run(async (ctx) => ({
+        tracks: (await ctx.db.query('gpsActivities').collect()).length,
+        spots: (await ctx.db.query('photos').collect()).filter((p) => p.coord).length,
+      }));
+    expect(await page()).toMatchObject({ stage: 'tracks', done: false });
+    expect(await left()).toEqual({ tracks: 2, spots: 100 });
+    expect(await page()).toMatchObject({ stage: 'tracks', done: true });
+    expect(await left()).toEqual({ tracks: 1, spots: 0 });
+    // Run a third time, it finds nothing to do.
+    expect(await page()).toMatchObject({ stage: 'tracks', done: true });
+    expect(await left()).toEqual({ tracks: 1, spots: 0 });
+    expect(photoIds).toHaveLength(400);
+  });
+
+  test('a page of the longest tracks a skater can have, on the fullest reports, fits one transaction', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const bodyId = await seedBody(t);
+    const long = {
+      type: 'LineString' as const,
+      coordinates: Array.from({ length: MAX_TRACK_POINTS }, (_, i) => [
+        0.2 + (0.57 * i) / (MAX_TRACK_POINTS - 1),
+        0.5,
+      ]),
+    };
+    const firstId = await seedTrack(t, user, 'watch-0');
+    const firstReport = await report(user, bodyId, firstId);
+    await hideLaunch(t, firstReport);
+    await t.run((ctx) => ctx.db.patch(firstId, { path: long }));
+    // Copies, past what one person may post in a day.
+    for (let i = 1; i < 30; i++) {
+      const photoIds = await Promise.all(
+        Array.from({ length: i <= 3 ? 100 : 0 }, () => seedPhoto(t, user, byEnd)),
+      );
+      await t.run(async (ctx) => {
+        const track = await ctx.db.get(firstId);
+        const posted = await ctx.db.get(firstReport);
+        if (!track || !posted) throw new Error('the first went missing');
+        const { _id: _t, _creationTime: _tc, ...trackRow } = track;
+        const { _id: _r, _creationTime: _rc, ...reportRow } = posted;
+        const activityId = await ctx.db.insert('gpsActivities', {
+          ...trackRow,
+          providerActivityId: `garmin-watch-${i}`,
+        });
+        const reportId = await ctx.db.insert('reports', { ...reportRow, activityId, photoIds });
+        await ctx.db.patch(activityId, { linkedReportId: reportId });
+      });
+    }
+    await t.run((ctx) =>
+      ctx.db.patch(user.id, { deletionRequestedAt: T0, status: 'deleting' as const }),
+    );
+    await t.mutation(internal.accountDeletion.finalizeAccount, {
+      userId: user.id,
+      stage: 'tracks',
+    });
+    // The harness holds the mutation to the real limits: 16 MiB, and 4,096 reads.
+    const left = await t.run(async (ctx) => ({
+      tracks: (await ctx.db.query('gpsActivities').collect()).length,
+      spots: (await ctx.db.query('photos').collect()).filter((photo) => photo.coord).length,
+    }));
+    expect(left).toEqual({ tracks: 5, spots: 0 });
   });
 
   test('a copy the erased Garmin row had superseded draws in its place', async () => {

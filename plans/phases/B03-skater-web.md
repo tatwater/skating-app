@@ -3541,8 +3541,8 @@ the field, optional, and keeps `countThumbs`, or the marked ones would be counte
 
 ### 8.60 Photos near a hidden launch (2027-01-01)
 
-For a report that hides where its author got on. Web, phone app and server; one optional field on a photo, and nothing to
-run. Decision: D746.
+For a report that hides where its author got on. Web, phone app and server; one optional field on a photo and one on a report, and
+nothing to run. Decision: D746.
 
 | | Before | Now |
 | --- | --- | --- |
@@ -3551,7 +3551,7 @@ run. Decision: D746.
 | **One the author put there by hand** | on the map | on the map |
 | **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
 | **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either |
-| **A photo on such a report once a watch's track has gone with its author's account** | on the map | on the map only if they put it there by hand |
+| **The same photo once a watch's track has gone with its author's account** | on the map | with no spot, for anybody: it came off as the track was erased. The report's other photos keep theirs |
 
 **One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
 for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
@@ -3566,6 +3566,14 @@ nothing the report's holds back. A hazard's own place is as public as it was.
 
 **Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. An edit of a report can take a posted photo off but
 not move one, so an edit marks only the photos it adds.
+
+**As a watch's track is erased** (`releaseReportTrack`), the spots it held back come off in the same write, so a second run has nothing
+to do. A page looks at 300 photos at most, three full reports. It takes 25 tracks where it took 200: 110 of the longest tracks
+were more than one write may read, and that account would never have finished being deleted.
+
+**The server goes out first.** An older one refuses a photo that says who placed it, and the report with it. Both websites wait for
+their server's deploy, so neither can get ahead. A phone build has to follow the deploy of the server it talks to. A pull
+request's preview talks to dev, so until this is merged a photo placed by hand can't be sent from there.
 
 **What the review found.** The matched launch wasn't measured from, and deleting an account would have shown the spots a watch's
 track had held back. Both are fixed.
