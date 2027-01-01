@@ -506,6 +506,23 @@ describe('the card', () => {
     expect(screen.queryByRole('link', { name: /place/i })).toBeNull();
   });
 
+  it('says where an address went, as words and never a link, and when a certificate ends', () => {
+    cams = [
+      {
+        ...BEACH,
+        movedTo: 'https://new.example.com/cam.jpg',
+        certificateEndsAt: CAM_NOW,
+        troubles: [
+          { trouble: 'address_moved', startedAt: 1 },
+          { trouble: 'certificate', startedAt: 1 },
+        ] as never,
+      },
+    ];
+    open(cams[0]);
+    expect(screen.getByText('https://new.example.com/cam.jpg').closest('a')).toBeNull();
+    expect(screen.getByText('Good until 1 Jan 2027')).toBeInTheDocument();
+  });
+
   it('waits for its camera, and says when it couldn’t be read', () => {
     m.answers['lakeCamsStaff:get'] = () => undefined;
     open(BEACH);

@@ -78,7 +78,9 @@ export function CamPicture({
           ? `Picture changed ${ageInWords(shows.changedAt, at).toLowerCase()}`
           : held !== null && shows.as !== 'video'
             ? heldWords(cam, at)
-            : null;
+            : cam.noAnswerAt !== null
+              ? `YouTube didn’t answer when we last asked, ${ageInWords(cam.noAnswerAt, at).toLowerCase()}`
+              : null;
   return (
     <div data-slot="cam-picture" className={cn('flex min-w-0 flex-col gap-(--space-3)', className)}>
       <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-lift-05">
