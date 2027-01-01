@@ -132,21 +132,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // the report shows in full without it.
   const aroundRead = useSpareRead(api.hazards.aroundReport, useSignedInArgs({ reportId }));
   const around = answerOf(aroundRead);
-  // Only where one isn't by anything: then it's said by how far off the nearest named place is.
   const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
   const lots = useQuery(
     api.accessPoints.accessForBody,
     lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
+  // For the lot alone: each hazard comes with its place already said.
   const landmarks = useQuery(
     api.landmarks.listForBody,
-    report &&
-      (lotUnnamed ||
-        [...(hazards ?? []), ...(answers ?? []), ...(around?.also ?? [])].some(
-          (h) => h.placeLine === undefined,
-        ))
-      ? { waterBodyId: report.waterBodyId }
-      : 'skip',
+    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
   );
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
@@ -207,8 +201,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const phone = useIsPhone();
   const bodyBbox = body?.available ? body.body.bbox : undefined;
   const spot = useMemo(
-    () => (report?.accident === undefined ? null : accidentSpotOf(hazards, now)),
-    [report?.accident, hazards, now],
+    () => (report?.accident === undefined ? null : accidentSpotOf(hazards, now, units)),
+    [report?.accident, hazards, now, units],
   );
   const awaitingSpot = report?.accident !== undefined && hazards === undefined;
   const phoneFit = useMemo(() => {
@@ -355,7 +349,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     answers ?? [],
     markedBy === null ? undefined : around,
     now,
-    { own: isOwn, place: { landmarks }, units },
+    { own: isOwn, units },
   );
   const thin = thinIceOf(report.iceThickness);
   // One with no name is *this lake* in a sentence, as the phone has it.

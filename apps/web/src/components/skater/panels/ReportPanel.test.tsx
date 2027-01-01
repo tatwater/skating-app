@@ -254,6 +254,25 @@ describe('ReportPanel', () => {
     );
   });
 
+  it('says how far off the nearest place a hazard is, without loading the lake’s own', async () => {
+    seed();
+    const one = {
+      id: 'h6',
+      type: 'open_water',
+      fromLandmark: { name: 'Fox Point', meters: 499, way: 'south' },
+      firstReportedAt: Date.now(),
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+    };
+    fakes.queries.set('hazards:listForReport', [one]);
+    const loads = () =>
+      fakes.calls.some((c) => c.name === 'landmarks:listForBody' && c.args !== 'skip');
+    renderPanel();
+    expect(await screen.findByText(/About 1,650 ft south of Fox Point/)).toBeInTheDocument();
+    expect(loads()).toBe(false);
+  });
+
   describe('what its lake has besides what it filed', () => {
     const mark = (id: string, over: object = {}) => ({
       id,
@@ -291,7 +310,14 @@ describe('ReportPanel', () => {
 
     it('lists what its author marked there that day, apart, under their name', async () => {
       around({
-        also: [mark('h1'), mark('h2', { type: 'thin_ice' })],
+        also: [
+          mark('h1'),
+          mark('h2', {
+            type: 'thin_ice',
+            placeLine: undefined,
+            fromLandmark: { name: 'Fox Point', meters: 499, way: 'south' },
+          }),
+        ],
         thinIceMarked: true,
         markedToo: [{ hazardId: 'h2', names: ['Noreen'], others: 0 }],
         onLake: ['h1', 'h2', 'h3', 'h4'],
@@ -306,6 +332,9 @@ describe('ReportPanel', () => {
           .map((a) => a.getAttribute('href')),
       ).toEqual(['/hazard/h2']);
       expect(also).toHaveTextContent('Noreen marked it too');
+      // Where it is comes with it, and the lake's named places aren't loaded to say it.
+      expect(also).toHaveTextContent('About 1,650 ft south of Fox Point');
+      expect(fakes.calls.some((c) => c.name === 'landmarks:listForBody')).toBe(false);
       expect(screen.getByText('Thin ice marked by Pat Lacasse.')).toBeInTheDocument();
       expect(document.querySelector('[data-attr="thin-ice-banner"]')).not.toHaveTextContent(/\d/);
 

@@ -29,6 +29,11 @@ describe('accidentSpotOf', () => {
       coord: COORD,
       drawn: true,
     });
+    const fromLandmark = { name: 'Fox Point', meters: 400, way: 'south' as const };
+    const off = hazard({ wentThrough: { fromLandmark, coord: COORD } });
+    expect(accidentSpotOf([off], NOW, 'metric')?.story.place).toBe(
+      'About 400 m south of Fox Point',
+    );
     expect(accidentSpotOf([hazard({ wentThrough: { coord: COORD } })], NOW)?.story).toEqual({
       hazardId: 'h1',
     });

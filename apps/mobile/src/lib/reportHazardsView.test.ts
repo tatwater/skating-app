@@ -29,7 +29,12 @@ describe('reportHazardsView', () => {
         also: [
           mark('a'),
           mark('b', { type: 'open_water', retired: true }),
-          mark('c', { type: 'ridge_crossing', expired: true }),
+          mark('c', {
+            type: 'ridge_crossing',
+            expired: true,
+            placeLine: undefined,
+            fromLandmark: { name: 'Fox Point', meters: 499, way: 'south' },
+          }),
         ],
         markedToo: [{ hazardId: 'b', names: ['Noreen'], others: 0 }],
         onLake: ['a', 'x', 'y'],
@@ -44,6 +49,7 @@ describe('reportHazardsView', () => {
       ['c', undefined],
     ]);
     expect(view?.also[0]?.detail).toMatch(/^The Narrows · Seen .* · Retired$/);
+    expect(view?.also[1]?.detail).toMatch(/^About 1,650 ft south of Fox Point · /);
     expect(view?.others).toBe('2 more known hazards on Lake Morey');
   });
 

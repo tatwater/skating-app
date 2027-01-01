@@ -96,8 +96,8 @@ export const REPORT_PAT: ReportPanelData = {
     {
       id: 'h1',
       label: 'Pressure ridge',
-      detail: 'The Narrows, by Shaker Bridge · Reported today · A line about 1,200 ft long',
-      called: 'Pressure ridge · The Narrows, by Shaker Bridge',
+      detail: 'In the Narrows, by Shaker Bridge · Reported today · A line about 1,200 ft long',
+      called: 'Pressure ridge · In the Narrows, by Shaker Bridge',
       words: 'It opened up a foot wide by the bridge. We went around by the east shore.',
     },
   ],

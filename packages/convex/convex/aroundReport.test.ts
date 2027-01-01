@@ -77,6 +77,32 @@ describe('the hazards its author marked apart from it', () => {
     expect(card).not.toHaveProperty('thickness');
   });
 
+  test('say where they are as the hazards it filed do: how far from a place they aren’t by', async () => {
+    const { t, lake, author, reader } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('bodyLandmarks', {
+        waterBodyId: lake,
+        name: 'Fox Point',
+        kind: 'bridge',
+        point: { lat: 0.5, lng: 0.5 },
+        source: 'osm',
+        externalIds: [],
+        aliases: [],
+        createdAt: NOW,
+        updatedAt: NOW,
+      }),
+    );
+    await draw(author, lake, { type: 'pressure_ridge', seenAt: OFF_ICE }, 900);
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      hazards: [pinArgs({ type: 'wet_crack' }, 900)],
+    });
+    const [also] = (await around(reader, reportId)).also;
+    expect(also?.fromLandmark).toMatchObject({ name: 'Fox Point', way: 'east' });
+    const [filed] = await reader.as.query(api.hazards.listForReport, { reportId });
+    expect(also?.fromLandmark).toEqual(filed?.fromLandmark);
+  });
+
   test('are on the card by kind: each once, never a way across, nor what a sighting put up', async () => {
     const { t, lake, author, reader } = await world();
     const elsewhere = await seedLake(t, 'Quiet Lake');

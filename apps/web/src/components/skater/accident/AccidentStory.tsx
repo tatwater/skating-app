@@ -16,7 +16,7 @@ import { panelTriggerProps } from '../panels/panelNavigation';
 /** The spot, as an ordinary hazard of the lake's: the pin to open, and its place in the lake's own words. */
 export interface AccidentStorySpot {
   hazardId: string;
-  /** "The Narrows, by Shaker Bridge"; absent where nothing nearby has a name. */
+  /** "In the Narrows, by Shaker Bridge"; absent where nothing nearby has a name. */
   place?: string;
 }
 

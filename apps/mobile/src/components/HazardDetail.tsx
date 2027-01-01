@@ -35,6 +35,7 @@ import { Image, View } from 'react-native';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { saveHazardItem } from '../lib/draftStore';
 import { queueAfterServerFailure } from '../lib/flushService';
+import { hazardSeenLine } from '../lib/hazardSeenLine';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { AccidentPinNote } from './AccidentStory';
 import { useDrawerScroll } from './DrawerScrollContext';
@@ -108,6 +109,13 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
   const confirmerNames = (confirmations ?? [])
     .filter((c) => c.verdict === 'still_there' && !c.isAuthor && c.displayName !== undefined)
     .map((c) => c.displayName as string);
+  const evidence = hazard
+    ? evidenceClause(
+        confirmerNames,
+        hazard,
+        clusterMembers?.map((member) => member.reporterName),
+      )
+    : null;
   const { setHighlightWaterBodyId, setFocus } = useMapSelection();
   const { scrollToY } = useDrawerScroll();
 
@@ -276,14 +284,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
       <Paragraph color="foregroundMuted" fontSize={13}>
         {/* Attribution (name + TrustAvatar) is the row above — Phase 06's richer treatment supersedes
             Phase 09b's plain `hazard.reporterName` here, so this line only carries when + confirms. */}
-        Reported {formatWhen(hazard.firstReportedAt)}
-        {' · '}
-        {evidenceClause(
-          confirmerNames,
-          hazard,
-          clusterMembers?.map((member) => member.reporterName),
-        ) ?? 'nobody else has confirmed it yet'}
-        .
+        {hazardSeenLine(hazard, evidence, formatWhen)}
       </Paragraph>
 
       {/* Which season this pin belongs to, said out loud. A hazard's season is its `firstReportedAt`

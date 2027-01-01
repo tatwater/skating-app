@@ -38,8 +38,9 @@ import {
   HAZARD_DEFAULT_RADIUS_M,
   HAZARD_OFF_WATER_WORDS,
   type HazardConsensus,
+  type HazardPlace,
   type HazardShape,
-  hazardPlaceLine,
+  hazardPlace,
   heldByLake,
   initialLifecycleState,
   isInSeason,
@@ -48,15 +49,14 @@ import {
   isPassageMarker,
   isUnconfirmed,
   isValidHazardShape,
-  nearestLandmarkWithin,
   promotionTargetFor,
   REPORT_MAX_CHIPS_PER_FIELD,
   rankPromotionCandidates,
   resolveSeason,
   type Season,
+  type SeenByAnother,
   STALE_HAZARD_MESSAGE,
   STALE_SIGHTING_MESSAGE,
-  saysStillPresent,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -98,6 +98,7 @@ import {
   unmergeHazard,
 } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS, HAZARD_TYPES_VALIDATOR } from './lib/hazardValidators';
+import { lastSawIt } from './lib/hazardVotes';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
@@ -567,11 +568,13 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   promotedFeatureType?: string;
   /**
    * Where the pin is, in the lake's own words (B03 §11): its bay and the nearest named landmark
-   * within `HAZARD_LANDMARK_RADIUS_M` — "The Narrows, by Shaker Bridge" (`hazardPlaceLine`).
+   * within `HAZARD_LANDMARK_RADIUS_M` — "In the Narrows, by Shaker Bridge" (`hazardPlace`).
    * Single-hazard path only, like `promotedFeatureType`: a body's landmarks are up to 1,500 rows, a
    * read the map's live list must not pay per subscription. Absent when nothing derivable exists.
    */
-  placeLine?: string;
+  placeLine?: string | undefined;
+  /** Too far from any to be by one: how far it is from the nearest, for the reader's own units to say. */
+  fromLandmark?: HazardPlace['fromLandmark'];
   /**
    * Set only when this hazard shares a cluster with at least one other pin (D80). `confirmCount` on
    * this view is then the **pooled** number and these two say so, which is what lets the drawer print
@@ -589,35 +592,51 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   /** The newest sighting anywhere in the cluster: what `freshness` is counted from. */
   clusterLastConfirmedAt?: number;
   /**
-   * Every later sighting of it is its own reporter's, and nobody else stands behind it: so *last seen
+   * Its newest sighting is its own reporter's, and nobody else stands behind it: so *last seen
    * today* can say whose it was wherever it's said, and never reads as somebody else's word.
    */
   seenAgainByReporter?: true;
+  /**
+   * Somebody else has seen it too, though nobody stands behind it now: what they say of it has changed since,
+   * or was never a confirmation. Theirs is the newest sighting, or was before the reporter's own. Which answer
+   * they gave after isn't in this, and no reader is told of it.
+   */
+  seenByAnother?: SeenByAnother;
 }
 
-/** `seenAgainByReporter`, off the answers themselves: only a hazard seen again and unconfirmed is read for. */
-async function sightingsAreReporters(
+/** Whose its later sightings are, off the answers themselves: only an unconfirmed hazard with any is read for. */
+async function laterSightings(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
   consensus: HazardConsensus | undefined,
-): Promise<{ seenAgainByReporter?: true }> {
+): Promise<Pick<HazardView, 'seenAgainByReporter' | 'seenByAnother'>> {
   // Somebody else's pin folded into it counts as a confirmation, so past here every one is its reporter's.
   if ((consensus?.confirmCount ?? hazard.confirmCount) > 0) return {};
-  if ((consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt) <= hazard.firstReportedAt) return {};
+  const clock = consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt;
+  // A sighting the clock doesn't show, from before the day its report gives it, has an answer over it.
+  const answered = hazard.goneCount > 0 || (hazard.healingState ?? 'none') !== 'none';
+  if (clock <= hazard.firstReportedAt && !answered) return {};
   const pins = (consensus?.memberIds ?? [hazard._id]) as Id<'hazards'>[];
-  let again = pins.length > 1;
+  let own = pins.length > 1 ? clock : undefined;
+  let others: number | undefined;
   for (const pin of pins) {
     const votes = await ctx.db
       .query('hazardConfirmations')
       .withIndex('by_hazard', (q) => q.eq('hazardId', pin))
       .collect();
     for (const vote of votes) {
-      if (!saysStillPresent(vote.verdict) && vote.stillThereAt === undefined) continue;
-      if (vote.userId !== hazard.createdByUserId) return {};
-      again = true;
+      const at = lastSawIt(vote);
+      if (at === undefined) continue;
+      if (vote.userId === hazard.createdByUserId) own = Math.max(own ?? at, at);
+      else others = Math.max(others ?? at, at);
     }
   }
-  return again ? { seenAgainByReporter: true } : {};
+  if (others !== undefined && others >= clock) return { seenByAnother: 'last' };
+  return {
+    ...(others !== undefined ? { seenByAnother: 'before' } : {}),
+    // A clock nobody's answer holds any more is nobody's.
+    ...(own !== undefined && own >= clock ? { seenAgainByReporter: true } : {}),
+  };
 }
 
 function toView(
@@ -926,10 +945,10 @@ async function renderInScope(
     return pins.length === 0 ? {} : { foldedDrawings: pins.map(drawnShapeOf) };
   };
   const shown = new Map<string, Id<'photos'>[]>();
-  const again = new Map<string, { seenAgainByReporter?: true }>();
+  const sightings = new Map<string, Awaited<ReturnType<typeof laterSightings>>>();
   for (const h of rendered) {
     shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
-    again.set(h._id, await sightingsAreReporters(ctx, h, pooled.get(h._id)));
+    sightings.set(h._id, await laterSightings(ctx, h, pooled.get(h._id)));
   }
   return (
     rendered
@@ -941,7 +960,7 @@ async function renderInScope(
           visibleIds,
           marks.get(h._id),
         ),
-        ...again.get(h._id),
+        ...sightings.get(h._id),
         ...foldedDrawings(h),
       }))
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
@@ -1118,21 +1137,15 @@ const centerOf = ({ bbox }: Pick<Doc<'hazards'>, 'bbox'>) => ({
   lng: (bbox.minLng + bbox.maxLng) / 2,
 });
 
-/**
- * The place line, from data that already exists: the bay stamp and the live landmarks. The footprint's
- * box center stands for the pin: for a line or an area it is the middle of what was drawn, which is what
- * "by" should be measured from.
- */
-function placeLineOf(
+/** Where it is, from data that already exists: the bay stamp and the live landmarks. */
+const placeOfPin = (
   hazard: Doc<'hazards'>,
   landmarks: Awaited<ReturnType<typeof liveLandmarksForBody>>,
-): string | undefined {
-  const landmark = nearestLandmarkWithin(centerOf(hazard), landmarks);
-  return hazardPlaceLine({
-    ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
-    ...(landmark ? { landmarkName: landmark.name } : {}),
-  });
-}
+): HazardPlace =>
+  hazardPlace(
+    { subAreaName: hazard.subAreaName, coord: centerOf(hazard), shape: drawnShapeOf(hazard) },
+    landmarks,
+  );
 
 /**
  * A single hazard for its detail drawer. `null` when missing or moderator-hidden.
@@ -1174,7 +1187,7 @@ export const get = query({
         undefined,
         marks.get(hazard._id),
       ),
-      ...(await sightingsAreReporters(ctx, hazard, pooled.get(hazard._id))),
+      ...(await laterSightings(ctx, hazard, pooled.get(hazard._id))),
     };
 
     if (await ridgeGone(ctx, hazard)) {
@@ -1191,8 +1204,8 @@ export const get = query({
       if (feature?.active) view.promotedFeatureType = feature.type;
     }
 
-    const placeLine = placeLineOf(hazard, await liveLandmarksForBody(ctx, hazard.waterBodyId));
-    if (placeLine !== undefined) view.placeLine = placeLine;
+    const landmarks = await liveLandmarksForBody(ctx, hazard.waterBodyId);
+    Object.assign(view, placeOfPin(hazard, landmarks));
 
     // Resolve "reported by <name>", withheld when the viewer and the author have blocked each other
     // (D32) — the drawer just omits the line then, exactly as a blocked comment's author is withheld.
@@ -1212,11 +1225,10 @@ export const get = query({
 });
 
 /** One of a report's hazards, as its page and its sheet list them. */
-export interface ReportHazard {
+export interface ReportHazard extends HazardPlace {
   /** The pin the map draws for it: its own, or the one it was folded into. */
   id: Id<'hazards'>;
   type: Doc<'hazards'>['type'];
-  placeLine?: string;
   /** Its middle, the kind of drawing it is and how big: what tells it from another of its kind there. */
   coord: { lat: number; lng: number };
   geometryKind: Doc<'hazards'>['geometryKind'];
@@ -1243,7 +1255,7 @@ export interface ReportHazard {
    * This is where the report says someone went through (D542): the author's own spot, in words and as a
    * point, wherever the pin that draws it now sits.
    */
-  wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
+  wentThrough?: HazardPlace & { coord: { lat: number; lng: number } };
   /** What its author wrote on it, whatever pin draws it now. None of one made from an answer: nobody wrote that. */
   words?: string;
 }
@@ -1259,7 +1271,6 @@ export async function listedHazard(
   /** Whose sighting it's dated by, when that isn't the pin the map draws for it. */
   seen: Pick<Doc<'hazards'>, 'firstReportedAt' | 'createdAt' | 'createdByUserId'> = live,
 ): Promise<ListedHazard> {
-  const placeLine = placeLineOf(live, near);
   const drawn = drawnShapeOf(live);
   const [extentMeters, shore] = [
     drawnExtent(drawn),
@@ -1277,7 +1288,7 @@ export async function listedHazard(
   return {
     id: live._id,
     type: live.type,
-    ...(placeLine !== undefined ? { placeLine } : {}),
+    ...placeOfPin(live, near),
     coord: centerOf(live),
     geometryKind: live.geometryKind,
     ...(extentMeters !== undefined ? { extentMeters } : {}),
@@ -1325,10 +1336,7 @@ async function reportHazards(
       near = await liveLandmarksForBody(ctx, live.waterBodyId);
       landmarks.set(live.waterBodyId, near);
     }
-    const spotLine = marked ? placeLineOf(pin, near) : undefined;
-    const wentThrough = marked
-      ? { ...(spotLine !== undefined ? { placeLine: spotLine } : {}), coord: centerOf(pin) }
-      : undefined;
+    const wentThrough = marked ? { ...placeOfPin(pin, near), coord: centerOf(pin) } : undefined;
     if (already !== undefined) {
       if (wentThrough !== undefined) already.wentThrough = wentThrough;
       continue;
