@@ -328,9 +328,49 @@ describe('opening', () => {
     expect(
       await screen.findByText('No connection. The report will open once you’re back online.'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Editing a post' })).toBeInTheDocument();
     await act(async () => answer({ ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'r1' } }));
     expect(await screen.findByTestId('sheet')).toBeInTheDocument();
     expect(screen.queryByText(/No connection/)).toBeNull();
+  });
+
+  it.each([
+    ['the browser’s Forward', null],
+    ['its address, over a new report left open', { ...freshSheet('b1'), dirty: true }],
+  ])('an edit still being saved isn’t opened again from before it, by %s', async (_, kept) => {
+    const words = /^Your last changes haven’t been saved yet/;
+    h.openWebDoor.mockImplementation(async () => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    }));
+    let arrive = () => {};
+    void sending(editOfReport('r1'), new Promise<void>((done) => (arrive = done)));
+    setSheet(kept);
+    const router = renderAt('/');
+    await screen.findByText('Explore');
+    await act(() => router.navigate({ to: '/', search: { post: 'r1' } } as never));
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+    await act(async () => arrive());
+    await waitFor(() => expect(screen.getByTestId('sheet')).toHaveAttribute('data-mode', 'edit'));
+    expect(h.openWebDoor).toHaveBeenCalledOnce();
+    expect(screen.queryByText(words)).toBeNull();
+    expect(opened()).toEqual([['report_sheet_opened', { entry: 'edit' }]]);
+  });
+
+  it('the form that’s being saved is still there after a crash', async () => {
+    let arrive = () => {};
+    void sending(editOfReport('r1'), new Promise<void>((done) => (arrive = done)));
+    setSheet({ ...freshSheet('b1'), dirty: true, mode: { kind: 'edit', reportId: 'r1' } });
+    renderAt('/?post=r1');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-mode', 'edit');
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Close before it’s saved?' }),
+    ).toBeInTheDocument();
+    await act(async () => arrive());
   });
 
   it('says so when the edit door names a report that is not the viewer’s', async () => {

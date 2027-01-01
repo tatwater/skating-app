@@ -374,6 +374,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     [capture],
   );
 
+  /**
+   * The last edit of this door's report is still waiting to be saved. Opened now, the form would have the
+   * words from before it, and saving those would put them back.
+   */
+  const editWaiting = useSending(door.kind === 'edit' ? editOfReport(door.reportId) : '');
+
   // ── Opening: the door, the restore, the analytics ───────────────────────────────────────────────
   useEffect(() => {
     if (!open) {
@@ -386,6 +392,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     }
     if (!isAuthenticated || profile === undefined) return;
     if (answered.current === key) return;
+    const params = webDoorParams(door);
+    // A sheet already open for this door is the one being written — never rebuilt under the author.
+    // A sent Post is kept whatever the door: it may be live, and only a retry finds out.
+    const writing =
+      sheet !== null && (restoreMatchesDoor(sheet, params) || postCreateSent(getSheetAttempt()));
+    // Opened once it's saved, or wasn't. The form that sent it, still up after a crash, is shown.
+    if (editWaiting && !writing) return;
     answered.current = key;
     opening.current += 1;
     up.current = null;
@@ -403,7 +416,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     };
     if (door.kind !== 'skate') counted();
 
-    const params = webDoorParams(door);
     const turn = opening.current;
     const still = () => opening.current === turn;
     const putUp = (draftId: string) => {
@@ -426,12 +438,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       putUp(draft.draftId);
       return true;
     };
-    // A sheet already open for this door is the one being written — never rebuilt under the author.
-    // A sent Post is kept whatever the door: it may be live, and only a retry finds out.
-    if (
-      sheet !== null &&
-      (restoreMatchesDoor(sheet, params) || postCreateSent(getSheetAttempt()))
-    ) {
+    if (writing) {
       void (async () => {
         if (!(await toBeOpened(sheet))) return;
         settleAbandon(sheet.draftId);
@@ -529,6 +536,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     navigate,
     leaveTo,
     askAbout,
+    editWaiting,
   ]);
 
   // ── Abandonment: a page hidden over an unsent, touched draft leaves a marker ──────────────────
@@ -560,7 +568,9 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const savingEdit = useSending(
     sheet?.mode.kind === 'edit' ? editOfReport(sheet.mode.reportId) : '',
   );
-  const ready = sheet !== null && !restoring && !waiting && error === null;
+  // A new report left open behind the edit isn't what this door opens.
+  const behind = editWaiting && sheet?.mode.kind === 'create' && !postCreateSent(attempt);
+  const ready = sheet !== null && !behind && !restoring && !waiting && error === null;
   const startOn =
     sheet !== null && door.kind === 'new' && door.waterBodyId !== undefined
       ? reportOnLake(sheet, door.waterBodyId)?.id
@@ -598,7 +608,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           className={cn(SHEET_FRAME, SHEET_CLIP, 'bg-bg data-phone:inset-0')}
         >
           <DialogTitle className="sr-only">
-            {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}
+            {(ready ? sheet.mode.kind : door.kind) === 'edit' ? 'Editing a post' : 'New report'}
           </DialogTitle>
           <SheetContainerProvider value={container}>
             <SheetSlotsProvider value={SHEET_SLOTS}>
@@ -632,7 +642,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
                     <CellLoader
                       label={restoring ? 'Bringing your draft back' : 'Opening the report'}
                     />
-                    {door.kind === 'edit' ? <OpensOnceOnline /> : null}
+                    {door.kind === 'edit' ? <OpensOnce saved={editWaiting} /> : null}
                   </div>
                 </div>
               )}
@@ -674,12 +684,16 @@ function keptOverSkate(kept: PostSheet, skate: string | undefined, sent: boolean
   toast({ title: SKATE_DOOR_WORDS.keptDraft, tone: 'default' });
 }
 
-/** An edit starts from what's posted, which has to be fetched: with no connection, what it's waiting for. */
-function OpensOnceOnline() {
+/** An edit starts from what's posted, which has to be there and be fetched: what it's waiting for. */
+function OpensOnce({ saved }: { saved: boolean }) {
   const { status } = useConnection();
   return (
     <p role="status" className="m-0 text-center text-row text-fg2 [text-wrap:pretty] empty:hidden">
-      {status === 'offline' ? 'No connection. The report will open once you’re back online.' : null}
+      {saved
+        ? 'Your last changes haven’t been saved yet. The report will open once they have.'
+        : status === 'offline'
+          ? 'No connection. The report will open once you’re back online.'
+          : null}
     </p>
   );
 }

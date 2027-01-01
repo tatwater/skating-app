@@ -43,7 +43,7 @@ import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { useGpxOnTheWay } from '@/lib/gpxRuns';
 import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
-import { editOfReport, sending } from '@/lib/sends';
+import { editOfReport, sending, useSending } from '@/lib/sends';
 import { useShareDay } from '@/lib/shareDay';
 import {
   editPhotos,
@@ -272,7 +272,15 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, [post, minute]);
   const footMessage =
     message?.words ?? (refusals.length > 0 ? refusalMessage(refusals, post.reports.length) : null);
-  const [saving, setSaving] = useState(false);
+  // Not this form's to remember: one drawn again after a crash is over the same save.
+  const saving = useSending(post.mode.kind === 'edit' ? editOfReport(post.mode.reportId) : '');
+  const drawn = useRef(true);
+  useEffect(() => {
+    drawn.current = true;
+    return () => {
+      drawn.current = false;
+    };
+  }, []);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
   // Taking the lake off the only Report goes back to *Quick start* with the answers: a change, and asked
   // as one. Kept as it was asked, so the words hold still while the question closes.
@@ -553,7 +561,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       return;
     }
     if (post.mode.kind === 'edit') {
-      setSaving(true);
       // It can be closed while it waits for a connection: what comes of it is said all the same, and
       // whatever they've opened since is left alone.
       const stillUp = () => getSheet()?.draftId === post.draftId;
@@ -581,7 +588,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         if (up) updateSheet(editTried, { quiet: true });
         if (toastLimitRefusal(error)) return;
         const words = error instanceof Error ? error.message : String(error);
-        if (!up) {
+        // Nor is anything said on a form that a crash has taken down.
+        if (!up || !drawn.current) {
           toast({
             title: EDIT_CLOSED_WORDS.notSaved,
             description: words,
@@ -593,8 +601,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         const badDay = hazardDayRefusal(words);
         if (badDay !== null) toast({ title: badDay, tone: 'bad' });
         else setMessage(untilChanged(words));
-      } finally {
-        setSaving(false);
       }
       return;
     }

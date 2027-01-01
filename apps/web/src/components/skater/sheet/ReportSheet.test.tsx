@@ -1986,6 +1986,30 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
       await act(async () => land('r1'));
     });
 
+    it('drawn again after a crash, still waits for that save, and can’t send a second', async () => {
+      save().unmount();
+      render(<Connected />);
+      expect(await screen.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^Saving/ }));
+      expect(h.save).toHaveBeenCalledOnce();
+      await act(async () => land('r1'));
+      expect(exits.onDone).toHaveBeenCalledExactlyOnceWith('r1');
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+    });
+
+    it('drawn again after a crash, a save that didn’t go through is said, and can be tried again', async () => {
+      save().unmount();
+      render(<Connected />);
+      await act(async () => fail(new Error('Not now.')));
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+        title: EDIT_CLOSED_WORDS.notSaved,
+        description: 'Not now.',
+        tone: 'bad',
+        timeout: 0,
+      });
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    });
+
     it('closed, says it when they’re saved, and leaves alone what’s been opened since', async () => {
       save().unmount();
       const next = withLake(openSheet());
