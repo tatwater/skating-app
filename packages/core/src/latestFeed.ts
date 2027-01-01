@@ -1,4 +1,5 @@
 import {
+  type FeedCardData,
   type FeedSection,
   feedSectionForTime,
   feedSectionRank,
@@ -6,6 +7,9 @@ import {
   type PostCardData,
   withoutRecommended,
 } from './feed';
+import type { FeedFilters } from './feedFilters';
+import { FILTER_GROUPS, type FilterGroup, filterGroupHeadings, postInGroup } from './filterGroups';
+import type { Units } from './units';
 import { type BodyResultData, interleaveLatest, type LatestItem } from './weatherDiscovery';
 
 /** One row of Latest: a Post, or a lake the weather filter matched (D165). */
@@ -23,6 +27,11 @@ export const FAVORITE_LIFT_PER_SECTION = 5;
  * with what it has, lifting nothing it doesn't know yet: a slow or lost read never hides the feed.
  */
 export const LATEST_HEADS_WAIT_MS = 1500;
+
+const rowTime = (row: LatestRow) =>
+  row.kind === 'report' ? row.data.latestSkateEndTime : row.data.eventMs;
+const rowKey = (row: LatestRow) =>
+  row.kind === 'report' ? row.data.postId : `body:${row.data.waterBodyId}`;
 
 const sectionRankAt = (t: number, now: number) => feedSectionRank(feedSectionForTime(t, now).key);
 
@@ -94,8 +103,7 @@ export function latestFeedSections(input: LatestFeedInput): FeedSection<LatestRo
       if (rankOf(body.eventMs) <= reached) rows.push({ kind: 'body', data: body });
     }
   }
-  const time = (row: LatestRow) =>
-    row.kind === 'report' ? row.data.latestSkateEndTime : row.data.eventMs;
+  const time = rowTime;
   // Stable, so the interleave's order holds wherever times tie.
   rows.sort((a, b) => time(b) - time(a));
   return groupFeedSections(
@@ -109,3 +117,88 @@ export function latestFeedSections(input: LatestFeedInput): FeedSection<LatestRo
         : row.data.isFavorite),
   );
 }
+
+// ── In groups, under a filter a report can leave unanswered (D675) ──────────────────────────────
+
+/** How far down a group is drawn: what was loaded when another group asked for more. */
+export interface GroupStop {
+  /** The oldest Post loaded then. */
+  at: number;
+  /** The rows loaded then, for the ones that share its time. */
+  drawn: ReadonlySet<string>;
+}
+/** A group that isn't here draws everything loaded. */
+export type GroupStops = Partial<Record<FilterGroup, GroupStop>>;
+
+export interface LatestGroup {
+  key: FilterGroup;
+  label: string;
+  rows: LatestRow[];
+  /** Its rows loaded since it stopped: behind its own *Show more*, never let in on their own. */
+  held: LatestRow[];
+}
+
+/**
+ * Latest under a filter some reports leave unanswered: one list for each of `filterGroupHeadings`, newest
+ * first. Nothing is lifted (a favorite keeps its star and its time slot), and the recommended reports are
+ * out as ever. A lake the weather matched gave no report at all, so it goes with what leaves the detail out.
+ *
+ * **The pages still come newest first, over every group at once**, so the next one can hold a report for a
+ * group the reader is past. Each group therefore ends where it was when another asked for more
+ * ({@link openGroup}), and what came since waits at its own foot: nothing is put in above what was read.
+ */
+export function latestFeedGroups(
+  input: Pick<LatestFeedInput, 'posts' | 'bodies' | 'exhausted' | 'recommendedIds'> & {
+    filters: FeedFilters;
+    units: Units;
+    stops: GroupStops;
+  },
+): LatestGroup[] {
+  const rows = loadedRows(input);
+  return filterGroupHeadings(input.filters, input.units).map(({ key, label }) => {
+    const mine = rows.flatMap((row): LatestRow[] => {
+      if (row.kind === 'body') return key === 'leavesOut' ? [row] : [];
+      const post = postInGroup(row.data, key);
+      return post ? [{ kind: 'report', data: post }] : [];
+    });
+    const stop = input.stops[key];
+    const waits = (row: LatestRow) =>
+      stop !== undefined && rowTime(row) <= stop.at && !stop.drawn.has(rowKey(row));
+    return { key, label, rows: mine.filter((r) => !waits(r)), held: mine.filter(waits) };
+  });
+}
+
+const loadedRows = ({
+  posts,
+  bodies,
+  exhausted,
+  recommendedIds,
+}: Pick<LatestFeedInput, 'posts' | 'bodies' | 'exhausted' | 'recommendedIds'>): LatestRow[] =>
+  interleaveLatest(
+    withoutRecommended(posts, recommendedIds),
+    (p) => p.latestSkateEndTime,
+    bodies,
+    exhausted,
+  );
+
+/**
+ * The stops once `key` has asked for more: it draws everything loaded and whatever comes next, and every
+ * other group still open ends at what is loaded now.
+ */
+export function openGroup(
+  stops: GroupStops,
+  key: FilterGroup,
+  loaded: Pick<LatestFeedInput, 'posts' | 'bodies' | 'exhausted' | 'recommendedIds'>,
+): GroupStops {
+  const now: GroupStop = {
+    at: loaded.posts[loaded.posts.length - 1]?.latestSkateEndTime ?? Number.POSITIVE_INFINITY,
+    drawn: new Set(loadedRows(loaded).map(rowKey)),
+  };
+  const next: GroupStops = {};
+  for (const group of FILTER_GROUPS) if (group !== key) next[group] = stops[group] ?? now;
+  return next;
+}
+
+/** The reports of some rows, for what is said of them together. */
+export const reportsIn = (rows: readonly LatestRow[]): FeedCardData[] =>
+  rows.flatMap((row) => (row.kind === 'report' ? row.data.reports : []));

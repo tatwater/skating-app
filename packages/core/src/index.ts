@@ -77,6 +77,7 @@ export * from './featureFlags';
 export * from './feed';
 export * from './feedFilters';
 export * from './fetchFailure';
+export * from './filterGroups';
 export * from './forecastPlan';
 export * from './frameIndex';
 export * from './freezeUpCaption';

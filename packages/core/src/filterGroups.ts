@@ -1,0 +1,292 @@
+/**
+ * **Where a filtered report goes on Latest** (D675, D676). A filter lets through a report that leaves out
+ * the detail asked for (`matchesFilters`), and the list says so: what gives the detail comes first, then,
+ * for a thickness, what has a reading under the figure too, then what doesn't give it.
+ *
+ * ⚠ **A heading says what was reported, and never that it's better ice (D3).** The thickness in the first
+ * group's is the one the reader typed. Nothing here ranks a lake.
+ */
+
+import type { FeedCardData, PostCardData } from './feed';
+import type { FeedFilters, FilterableReading, FilterableReport } from './feedFilters';
+import type { LakeAxis } from './lakeParts';
+import { iceTypeKeys, surfaceTagKeys } from './reportFields';
+import { humanizeEnum, SKATE_QUALITY_LABELS, THICKNESS_METHOD_LABELS } from './reportView';
+import { THICKNESS_BOX_UNIT } from './thicknessEntry';
+import {
+  asTypedOf,
+  formatThickness,
+  type ThicknessFigure,
+  thicknessFloorShown,
+} from './thicknessShown';
+import { fewPokes } from './thinIce';
+import type { ThicknessMethod } from './types';
+import type { Units } from './units';
+import { describeWhere } from './where';
+
+/** The groups, in the order they're read. */
+export const FILTER_GROUPS = ['gives', 'someUnder', 'leavesOut'] as const;
+export type FilterGroup = (typeof FILTER_GROUPS)[number];
+
+/** One reading as a card says it: its figure or its pokes, whose it is, and where, in words. */
+export interface ReadingSaid extends ThicknessFigure {
+  method: ThicknessMethod;
+  pokeCount?: number;
+  /** *at the north end*: only the words, never a point. Absent where the author didn't say. */
+  place?: string;
+}
+
+/** What the server says of a report against the filters it was asked with. Only for one that passed them. */
+export interface FilterFit {
+  group: FilterGroup;
+  /** In the middle group: the thickest reading, when another is the thinnest. */
+  thickest?: ReadingSaid;
+  /** In the middle group: the thinnest, which the filter's figure alone would have hidden. */
+  thinnest?: ReadingSaid;
+}
+
+// ── What was asked ──────────────────────────────────────────────────────────────────────────────
+
+type Detail = 'quality' | 'thickness' | 'ice' | 'surface' | 'snow';
+
+/**
+ * The details a report can leave out, that these filters ask for. A lake's distance, its weather and the
+ * report's age aren't among them: we know those of every report.
+ */
+function detailsAsked(filters: FeedFilters): Detail[] {
+  const asked: Detail[] = [];
+  if (filters.qualityFloor !== undefined) asked.push('quality');
+  if (filters.thicknessFloorCm) asked.push('thickness');
+  if (filters.iceTypes?.length) asked.push('ice');
+  if (filters.surfaceTags?.length) asked.push('surface');
+  if (filters.noSnow) asked.push('snow');
+  return asked;
+}
+
+/** Do these filters put the list in groups? */
+export const filtersGroup = (filters: FeedFilters): boolean => detailsAsked(filters).length > 0;
+
+// ── Which group ─────────────────────────────────────────────────────────────────────────────────
+
+const lowestCm = (r: ThicknessFigure) => r.valueCm ?? r.minCm;
+const highestCm = (r: ThicknessFigure) => r.valueCm ?? r.maxCm ?? r.minCm;
+
+/** A spot that gave way, whatever figure was guessed beside it: its pokes are the reading (D502). */
+const gaveWay = (r: FilterableReading) =>
+  fewPokes(r) || (r.supportable === false && lowestCm(r) === undefined);
+
+/**
+ * Might this reading be of ice under the figure? One that gave way counts, and so does a range that starts
+ * under it, and an *at least* that doesn't reach it: how thick that was, nobody said.
+ */
+const mayBeUnder = (r: FilterableReading, floorCm: number) =>
+  gaveWay(r) || (lowestCm(r) ?? floorCm) < floorCm;
+
+/** Does the report say there was no snow on it, and nothing anywhere that there was? */
+function saysNoSnow(report: FilterableReport): boolean {
+  const { snow } = report;
+  const some =
+    (snow?.coverage !== undefined && snow.coverage !== 'none') ||
+    (snow?.depthCm ?? 0) > 0 ||
+    report.sawSnow === true;
+  // A surface described with no snow in it says so, as the filter has always read it.
+  return !some && (snow !== undefined || surfaceTagKeys(report.surfaceTags).length > 0);
+}
+
+/**
+ * The group of a report that passed `filters`. With several asked for, it gives all of them or it goes
+ * last; a reading under the figure outranks a detail left out, since it's the one to know about.
+ */
+export function filterGroupOf(report: FilterableReport, filters: FeedFilters): FilterGroup {
+  const readings = report.iceThickness?.readings ?? [];
+  const figured = readings.some((r) => lowestCm(r) !== undefined);
+  const gives: Record<Detail, () => boolean> = {
+    quality: () => report.skateQuality !== undefined,
+    thickness: () => figured,
+    ice: () => iceTypeKeys(report.iceTypes).length > 0,
+    surface: () => surfaceTagKeys(report.surfaceTags).length > 0,
+    snow: () => saysNoSnow(report),
+  };
+  const floorCm = filters.thicknessFloorCm;
+  if (floorCm && figured && readings.some((r) => mayBeUnder(r, floorCm))) return 'someUnder';
+  return detailsAsked(filters).every((detail) => gives[detail]()) ? 'gives' : 'leavesOut';
+}
+
+/** Where a reading was, to follow its figure: *at the north end*, *near Apple Island*. */
+function readingPlace(
+  reading: FilterableReading,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string | undefined {
+  const { where } = reading;
+  const spot = where?.point !== undefined || reading.coord !== undefined;
+  if (where === undefined) return spot ? 'at one spot' : undefined;
+  const { extent: _extent, ...part } = where;
+  const words = describeWhere(part, bayNames, axisDeg);
+  if (words === '') return spot ? 'at one spot' : undefined;
+  if (part.sector === 'near_shore') return words;
+  if (part.sector === 'head' || part.sector === 'mouth') return `at ${words}`;
+  if (part.sector !== undefined) {
+    const lead = / end\b/.test(words) ? 'at' : / side\b/.test(words) ? 'on' : 'in';
+    return `${lead} the ${words}`;
+  }
+  const inBay = part.subAreaId !== undefined && bayNames?.[part.subAreaId] !== undefined;
+  return inBay ? `in ${words}` : words;
+}
+
+/**
+ * A passed report's group, and in the middle one the two readings its card gives. `bayNames` and `axisDeg`
+ * are only for the thinnest's place.
+ */
+export function filterFitOf(
+  report: FilterableReport,
+  filters: FeedFilters,
+  ground: { bayNames?: Readonly<Record<string, string>>; axisDeg?: LakeAxis } = {},
+): FilterFit {
+  const group = filterGroupOf(report, filters);
+  if (group !== 'someUnder') return { group };
+  const readings = report.iceThickness?.readings ?? [];
+  // Nothing is thinner than a spot that gave way.
+  const thin = (r: FilterableReading) =>
+    gaveWay(r) ? -1 : (lowestCm(r) ?? Number.POSITIVE_INFINITY);
+  const thinnest = readings.reduce((a, b) => (thin(b) < thin(a) ? b : a));
+  const others = readings.filter((r) => r !== thinnest && !gaveWay(r) && lowestCm(r) !== undefined);
+  const thickest = others.reduce<FilterableReading | undefined>(
+    (a, b) => (a === undefined || (highestCm(b) ?? 0) > (highestCm(a) ?? 0) ? b : a),
+    undefined,
+  );
+  const place = readingPlace(thinnest, ground.bayNames, ground.axisDeg);
+  return {
+    group,
+    ...(thickest ? { thickest: readingSaid(thickest) } : {}),
+    thinnest: { ...readingSaid(thinnest), ...(place !== undefined ? { place } : {}) },
+  };
+}
+
+function readingSaid(r: FilterableReading): ReadingSaid {
+  const asTyped = asTypedOf(r);
+  return {
+    // Every stored reading says; one that didn't is never taken for a measurement.
+    method: r.method ?? 'estimated',
+    ...(r.valueCm !== undefined ? { valueCm: r.valueCm } : {}),
+    ...(r.minCm !== undefined ? { minCm: r.minCm } : {}),
+    ...(r.maxCm !== undefined ? { maxCm: r.maxCm } : {}),
+    ...(asTyped ? { asTyped } : {}),
+    ...(fewPokes(r) && r.pokeCount !== undefined ? { pokeCount: r.pokeCount } : {}),
+  };
+}
+
+// ── The words ───────────────────────────────────────────────────────────────────────────────────
+
+/** `3 in`, `at least 2 in`, `through in 1 poke`, and whose it is when nobody measured it. */
+function saidFigure(said: ReadingSaid, units: Units): string {
+  const { pokeCount, place: _place, ...figure } = said;
+  const whose = said.method === 'measured' ? '' : ` (${THICKNESS_METHOD_LABELS[said.method]})`;
+  if (pokeCount !== undefined)
+    return pokeCount === 0
+      ? 'through without a poke'
+      : `through in ${pokeCount} ${pokeCount === 1 ? 'poke' : 'pokes'}`;
+  const shown = formatThickness(figure, units);
+  if (shown === null) return `a spot that didn’t hold${said.method === 'told' ? whose : ''}`;
+  const floor = /\+/.test(shown);
+  const text = shown.replace('+', '').replace('″', ` ${THICKNESS_BOX_UNIT.us.short}`);
+  return `${floor ? `at least ${text}` : text}${whose}`;
+}
+
+/** A middle-group card's line: `3 in, and 1.75 in near the inlet`. `null` on every other card. */
+export function thicknessSpreadLine(
+  fit: FilterFit | undefined,
+  units: Units = 'us',
+): string | null {
+  if (fit?.thinnest === undefined) return null;
+  const { place } = fit.thinnest;
+  const thin = `${saidFigure(fit.thinnest, units)}${place !== undefined ? ` ${place}` : ''}`;
+  if (fit.thickest !== undefined) return `${saidFigure(fit.thickest, units)}, and ${thin}`;
+  return `${thin.charAt(0).toUpperCase()}${thin.slice(1)}`;
+}
+
+const anyOf = (keys: readonly string[]) =>
+  keys
+    .map((key, i) => (i === 0 ? humanizeEnum(key) : humanizeEnum(key).toLowerCase()))
+    .join(' or ');
+
+/**
+ * What the groups are called for these filters, in the reader's units. One detail asked for is named; with
+ * several, one plain heading stands for them all. Empty when nothing asked for can be left out.
+ */
+export function filterGroupHeadings(
+  filters: FeedFilters,
+  units: Units = 'us',
+): { key: FilterGroup; label: string }[] {
+  const asked = detailsAsked(filters);
+  const [only, ...more] = asked;
+  if (only === undefined) return [];
+  const figure = `${thicknessFloorShown(filters.thicknessFloorCm, units)} ${THICKNESS_BOX_UNIT[units].short}`;
+  const quality = filters.qualityFloor ?? 'good';
+  const words: Record<Detail, [gives: string, leavesOut: string]> = {
+    quality: [
+      `Rated ${SKATE_QUALITY_LABELS[quality].toLowerCase()}${quality === 'great' ? '' : ' or better'}`,
+      'No quality given',
+    ],
+    thickness: [`Every reading ${figure} or more`, 'No thickness given'],
+    ice: [`${anyOf(filters.iceTypes ?? [])} reported`, 'No ice type given'],
+    surface: [`${anyOf(filters.surfaceTags ?? [])} reported`, 'No surface given'],
+    snow: ['Reported with no snow', 'Snow not ruled out'],
+  };
+  const [gives, leavesOut] =
+    more.length > 0 ? ['Matches your filters', 'Missing something you asked for'] : words[only];
+  return [
+    { key: 'gives', label: gives },
+    ...(asked.includes('thickness')
+      ? [{ key: 'someUnder' as const, label: `Some readings under ${figure}` }]
+      : []),
+    { key: 'leavesOut', label: leavesOut },
+  ];
+}
+
+// ── A post in groups, and the warnings further down ─────────────────────────────────────────────
+
+/**
+ * A post's lakes that go in `group`, as a post of their own, or `null` when it has none there. One post can
+ * be in more than one group: a lake is never under a heading that isn't true of it. What was asked before
+ * the server could say goes last, where nothing is claimed for it.
+ */
+export function postInGroup(post: PostCardData, group: FilterGroup): PostCardData | null {
+  const reports = post.reports.filter((r) => (r.filterFit?.group ?? 'leavesOut') === group);
+  if (reports.length === 0) return null;
+  const elsewhere = post.reports.length - reports.length;
+  return elsewhere === 0 ? post : { ...post, reports, elsewhereCount: elsewhere };
+}
+
+/** The line under a post some of whose lakes are in another group. */
+export const elsewhereLabel = (count: number): string | null =>
+  count <= 0
+    ? null
+    : `${count} more ${count === 1 ? 'lake' : 'lakes'} from this post under another heading`;
+
+const WARNINGS: readonly { is: (r: FeedCardData) => boolean; words: string }[] = [
+  { is: (r) => r.wentThrough === true, words: 'someone through the ice' },
+  { is: (r) => r.suitability === 'dont_go', words: 'Don’t go' },
+  { is: (r) => r.thinIce !== undefined, words: 'thin ice' },
+];
+
+/**
+ * What the later groups hold that a reader of the first should know of: a report that says *Don't go*, thin
+ * ice, or that someone went through, lower in the list than its day would have put it. `null` with none.
+ */
+export function warningsBelow(
+  reports: readonly FeedCardData[],
+): { count: number; line: string; firstReportId: string } | null {
+  const warned = reports.filter((r) => WARNINGS.some((w) => w.is(r)));
+  const [first] = warned;
+  if (first === undefined) return null;
+  const kinds = WARNINGS.filter((w) => warned.some(w.is)).map((w) => w.words);
+  const last = kinds.pop();
+  const said = kinds.length > 0 ? `${kinds.join(', ')} and ${last}` : last;
+  const many = warned.length !== 1;
+  return {
+    count: warned.length,
+    line: `${warned.length} ${many ? 'reports' : 'report'} further down ${many ? 'have' : 'has'} a warning: ${said}.`,
+    firstReportId: first.reportId,
+  };
+}

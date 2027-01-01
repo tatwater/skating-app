@@ -17,10 +17,16 @@ import {
   type FeedAuthor,
   type FeedCardData,
   type FeedFilters,
+  type FilterableReport,
+  type FilterFit,
+  filterFitOf,
+  filterGroupOf,
+  filtersGroup,
   iceTypeKeys,
   isFavoriteReport,
   type LatLng,
   type LngLat,
+  lakeAxis,
   matchesFilters,
   matchWeatherFilter,
   normalizeUsername,
@@ -35,6 +41,7 @@ import {
   seasonOf,
   sectorOrigin,
   shownAudience,
+  sightingsOf,
   silhouettePath,
   silhouetteRings,
   standingOf,
@@ -44,6 +51,7 @@ import {
   viewerDriveTime,
   visiblePostReports,
   type WeatherDiscoveryFilter,
+  withUsableRadius,
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -452,6 +460,8 @@ export interface FeedViewer {
   now: number;
   caches: FeedCardCaches;
   weatherCaches: { bayCells: Map<string, string | null>; digests: Map<string, boolean> };
+  /** What a reading's bay is called, for the card that says where it was; `null` caches one that is gone. */
+  bayNames: Map<string, string | null>;
   /** The bay's own drive-time coordinate (A09 kickoff call 2); `null` caches a bay that is gone. */
   bayCoords: Map<string, LatLng | null>;
 }
@@ -472,10 +482,11 @@ export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promis
     favorites,
     bands,
     home: origin,
-    filters: sanitizeFeedFilters(rawFilters),
+    filters: withUsableRadius(sanitizeFeedFilters(rawFilters), origin),
     now,
     caches: { bodyInfo: new Map(), authors: new Map(), bayRings: new Map(), viewer },
     weatherCaches: { bayCells: new Map(), digests: new Map() },
+    bayNames: new Map(),
     bayCoords: new Map(),
   };
 }
@@ -508,22 +519,63 @@ export async function reportMatchesFeed(
     viewer.filters.weather === undefined
       ? undefined
       : await weatherMatchedFor(ctx, r, body, viewer.filters.weather, viewer.weatherCaches);
-  return matchesFilters(
-    {
-      skateEndTime: r.skateEndTime,
-      ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
-      iceTypes: iceTypeKeys(r.iceTypes),
-      surfaceTags: surfaceTagKeys(r.surfaceTags),
-      ...(r.iceThickness !== undefined ? { iceThickness: r.iceThickness } : {}),
-    },
-    viewer.filters,
-    {
-      band,
-      isFavorite,
-      now: viewer.now,
-      ...(weatherMatched !== undefined ? { weatherMatched } : {}),
-    },
-  );
+  return matchesFilters(filterable(r), viewer.filters, {
+    band,
+    isFavorite,
+    now: viewer.now,
+    ...(weatherMatched !== undefined ? { weatherMatched } : {}),
+  });
+}
+
+/** A Report as the filters read it. */
+function filterable(r: Doc<'reports'>): FilterableReport {
+  return {
+    skateEndTime: r.skateEndTime,
+    ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
+    iceTypes: iceTypeKeys(r.iceTypes),
+    surfaceTags: surfaceTagKeys(r.surfaceTags),
+    ...(r.iceThickness !== undefined ? { iceThickness: r.iceThickness } : {}),
+    ...(r.snow !== undefined ? { snow: r.snow } : {}),
+    ...(sightingsOf(r).some((seen) => seen.type === 'snow_covered') ? { sawSnow: true } : {}),
+  };
+}
+
+/**
+ * Which of the list's headings a Report that passed the filters goes under (D675), and in the middle one
+ * the two readings its card gives. Nothing when the filters ask for no detail. The thinnest's place is
+ * sent in words alone: its bay's name is one read per distinct bay on the page, and how the lake lies
+ * comes off the outline the card already has.
+ */
+async function filterFitFor(
+  ctx: QueryCtx,
+  r: Doc<'reports'>,
+  body: BodyInfo,
+  viewer: FeedViewer,
+): Promise<{ filterFit?: FilterFit }> {
+  const { filters } = viewer;
+  if (!filtersGroup(filters)) return {};
+  const report = filterable(r);
+  if (filterGroupOf(report, filters) !== 'someUnder')
+    return { filterFit: filterFitOf(report, filters) };
+  const bayNames: Record<string, string> = {};
+  for (const { where } of r.iceThickness?.readings ?? []) {
+    const id = where?.subAreaId;
+    if (id === undefined) continue;
+    let name = viewer.bayNames.get(id);
+    if (name === undefined) {
+      const bayId = ctx.db.normalizeId('waterBodySubAreas', id);
+      const bay = bayId ? await ctx.db.get(bayId) : null;
+      name = bay && bay.removedAt === undefined ? bay.name : null;
+      viewer.bayNames.set(id, name);
+    }
+    if (name !== null) bayNames[id] = name;
+  }
+  return {
+    filterFit: filterFitOf(report, filters, {
+      bayNames,
+      axisDeg: lakeAxis(silhouetteBaseOf(body)),
+    }),
+  };
 }
 
 /**
@@ -618,15 +670,14 @@ export async function toPostCard(
       omittedCount++;
       continue;
     }
-    reports.push(
-      await toFeedCard(
-        ctx,
-        r,
-        viewer.caches,
-        { blocked: viewer.blocked, favorites: viewer.favorites },
-        viewer.now,
-      ),
+    const card = await toFeedCard(
+      ctx,
+      r,
+      viewer.caches,
+      { blocked: viewer.blocked, favorites: viewer.favorites },
+      viewer.now,
     );
+    reports.push({ ...card, ...(await filterFitFor(ctx, r, body, viewer)) });
   }
   const first = reports[0];
   if (!first) return null;

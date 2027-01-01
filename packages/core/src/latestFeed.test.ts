@@ -1,7 +1,15 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { feedSectionForTime, feedSectionRank, type PostCardData } from './feed';
-import { type LatestRow, latestFeedSections } from './latestFeed';
+import type { FilterGroup } from './filterGroups';
+import {
+  type GroupStops,
+  type LatestRow,
+  latestFeedGroups,
+  latestFeedSections,
+  openGroup,
+  reportsIn,
+} from './latestFeed';
 import type { BodyResultData } from './weatherDiscovery';
 
 const HOUR = 3_600_000;
@@ -189,6 +197,148 @@ describe('latestFeedSections (D292)', () => {
           }
         },
       ),
+    );
+  });
+});
+
+describe('latestFeedGroups (D675)', () => {
+  const filters = { thicknessFloorCm: 7.62 };
+  const inGroup = (id: string, ageHours: number, group: FilterGroup, favorite = false) => {
+    const p = post(id, ageHours, favorite);
+    return { ...p, reports: p.reports.map((r) => ({ ...r, filterFit: { group } })) };
+  };
+  const loaded = (
+    posts: PostCardData[],
+    over: { bodies?: BodyResultData[]; exhausted?: boolean; recommendedIds?: Set<string> } = {},
+  ) => ({ posts, bodies: [], exhausted: false, recommendedIds: new Set<string>(), ...over });
+  const groups = (input: ReturnType<typeof loaded>, stops: GroupStops = {}) =>
+    latestFeedGroups({ ...input, filters, units: 'us', stops });
+  const drawn = (input: ReturnType<typeof loaded>, stops?: GroupStops) =>
+    groups(input, stops).map((g) => g.rows.map(rowId));
+  const held = (input: ReturnType<typeof loaded>, stops?: GroupStops) =>
+    groups(input, stops).map((g) => g.held.map(rowId));
+
+  const page1 = [
+    inGroup('u1', 1, 'leavesOut'),
+    inGroup('m1', 2, 'gives'),
+    inGroup('s1', 3, 'someUnder'),
+    inGroup('m2', 4, 'gives', true),
+  ];
+  const page2 = [inGroup('m3', 5, 'gives'), inGroup('u2', 6, 'leavesOut')];
+
+  it('is one list for each heading, newest first, a favorite in its own time', () => {
+    expect(groups(loaded(page1)).map((g) => g.label)).toEqual([
+      'Every reading 3 in or more',
+      'Some readings under 3 in',
+      'No thickness given',
+    ]);
+    expect(drawn(loaded(page1))).toEqual([['m1', 'm2'], ['s1'], ['u1']]);
+  });
+
+  it('keeps an empty group, so its heading never appears over what was read', () => {
+    expect(drawn(loaded([inGroup('u1', 1, 'leavesOut')]))).toEqual([[], [], ['u1']]);
+  });
+
+  it('asking the last group for more puts nothing in the ones above it', () => {
+    const stops = openGroup({}, 'leavesOut', loaded(page1));
+    const both = loaded([...page1, ...page2]);
+    expect(drawn(both, stops)).toEqual([['m1', 'm2'], ['s1'], ['u1', 'u2']]);
+    expect(held(both, stops)).toEqual([['m3'], [], []]);
+    // The first group's own foot lets them in, and the last stays where it is.
+    const next = openGroup(stops, 'gives', both);
+    expect(drawn(both, next)).toEqual([['m1', 'm2', 'm3'], ['s1'], ['u1', 'u2']]);
+    expect(held(both, next).flat()).toEqual([]);
+  });
+
+  it('lets in a report posted since, at the top, as the feed always has', () => {
+    const stops = openGroup({}, 'leavesOut', loaded(page1));
+    expect(drawn(loaded([inGroup('new', 0, 'gives'), ...page1]), stops)[0]).toEqual([
+      'new',
+      'm1',
+      'm2',
+    ]);
+  });
+
+  it('holds back a later page’s report of the very same time', () => {
+    const stops = openGroup({}, 'leavesOut', loaded(page1));
+    const both = loaded([...page1, inGroup('tie', 4, 'gives')]);
+    expect(drawn(both, stops)[0]).toEqual(['m1', 'm2']);
+    expect(held(both, stops)[0]).toEqual(['tie']);
+  });
+
+  it('puts a lake the weather matched with what gives no detail, and holds it the same way', () => {
+    const bodies = [lake('W', 2), lake('late', 9)];
+    expect(drawn(loaded(page1, { bodies }))).toEqual([['m1', 'm2'], ['s1'], ['u1', 'W']]);
+    const stops = openGroup({}, 'gives', loaded(page1, { bodies }));
+    const all = loaded([...page1, ...page2], { bodies, exhausted: true });
+    expect(held(all, stops)[2]).toEqual(['u2', 'late']);
+  });
+
+  it('with no post loaded yet, draws only what was there', () => {
+    const before = loaded([], { bodies: [lake('W', 2)] });
+    const stops = openGroup({}, 'gives', before);
+    expect(drawn(loaded([], { bodies: [lake('W', 2)] }), stops)[2]).toEqual(['W']);
+  });
+
+  it('leaves out what the strips above already show', () => {
+    expect(drawn(loaded(page1, { recommendedIds: new Set(['m1-r']) }))[0]).toEqual(['m2']);
+  });
+
+  it('splits a post whose lakes are in two groups', () => {
+    const two = {
+      ...post('two', 1),
+      reports: [
+        { reportId: 'a', filterFit: { group: 'gives' } },
+        { reportId: 'b', filterFit: { group: 'leavesOut' } },
+      ],
+    } as unknown as PostCardData;
+    const [first, , last] = groups(loaded([two]));
+    expect(reportsIn(first?.rows ?? []).map((r) => r.reportId)).toEqual(['a']);
+    expect(reportsIn(last?.rows ?? []).map((r) => r.reportId)).toEqual(['b']);
+  });
+
+  it('property: nothing is lost, and only the group that asked ever grows, at its foot', () => {
+    const arb = fc.array(
+      fc.record({
+        age: fc.integer({ min: 0, max: 12 }),
+        group: fc.constantFrom<FilterGroup>('gives', 'someUnder', 'leavesOut'),
+      }),
+      { minLength: 1, maxLength: 30 },
+    );
+    const presses = fc.array(fc.constantFrom<FilterGroup>('gives', 'someUnder', 'leavesOut'), {
+      maxLength: 6,
+    });
+    fc.assert(
+      fc.property(arb, presses, (all, asks) => {
+        const season = [...all]
+          .sort((a, b) => a.age - b.age)
+          .map((p, i) => inGroup(`p${i}`, p.age, p.group));
+        let count = 5;
+        let stops: GroupStops = {};
+        let before = drawn(loaded(season.slice(0, count)));
+        for (const key of asks) {
+          const now = loaded(season.slice(0, count));
+          const waiting = groups(now, stops).find((g) => g.key === key)?.held.length ?? 0;
+          stops = openGroup(stops, key, now);
+          if (waiting === 0) count += 5;
+          const input = loaded(season.slice(0, count));
+          const after = groups(input, stops);
+          for (const [i, group] of after.entries()) {
+            const was = before[i] ?? [];
+            const is = group.rows.map(rowId);
+            expect(is.slice(0, was.length)).toEqual(was);
+            if (group.key !== key) expect(is).toEqual(was);
+          }
+          const everything = after.flatMap((g) => [...g.rows, ...g.held]).map(rowId);
+          expect(everything.sort()).toEqual(
+            season
+              .slice(0, count)
+              .map((p) => p.postId)
+              .sort(),
+          );
+          before = after.map((g) => g.rows.map(rowId));
+        }
+      }),
     );
   });
 });

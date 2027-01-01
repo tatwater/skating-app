@@ -10,6 +10,7 @@
 
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
+import { elsewhereLabel, type FilterFit, thicknessSpreadLine } from './filterGroups';
 import type { ChipInput } from './reportFields';
 import { cardHazardLabels, thinIceLabel } from './reportHazards';
 import {
@@ -244,6 +245,8 @@ export interface FeedCardData {
   hazardsUnread?: true;
   /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
+  /** Where it goes under the filters it was asked with (D675). Absent when they ask for no detail. */
+  filterFit?: FilterFit;
   /**
    * The start of the author's notes (B03 §11) — `notesExcerpt`. Author content, so it rides only
    * where the whole report already rides: a card is only ever built for a visible report.
@@ -374,6 +377,8 @@ export interface PostCardData {
   /** Never empty: a Post with no matching Report is not in the page. */
   reports: FeedCardData[];
   omittedCount: number;
+  /** Its lakes that are under another of the list's headings (`postInGroup`). Never the server's. */
+  elsewhereCount?: number;
 }
 
 /**
@@ -396,6 +401,7 @@ export interface PostCardView {
   isFavorite: boolean;
   reports: FeedCardView[];
   omittedLabel: string | null;
+  elsewhereLabel: string | null;
 }
 
 export function omittedReportsLabel(count: number): string | null {
@@ -450,7 +456,11 @@ export function buildPostCardView(
   const body = data.body ?? null;
   return {
     postId: data.postId,
-    hasHeader: title !== null || body !== null || reports.length > 1 || data.omittedCount > 0,
+    hasHeader:
+      title !== null ||
+      body !== null ||
+      reports.length + (data.elsewhereCount ?? 0) > 1 ||
+      data.omittedCount > 0,
     title,
     body,
     relativeTime: formatRelativeTime(data.latestSkateEndTime, now),
@@ -460,6 +470,7 @@ export function buildPostCardView(
     isFavorite: data.isFavorite,
     reports,
     omittedLabel: omittedReportsLabel(data.omittedCount),
+    elsewhereLabel: elsewhereLabel(data.elsewhereCount ?? 0),
   };
 }
 
@@ -502,6 +513,8 @@ export interface FeedCardView {
   hazardLabels: string[];
   /** `3″ · measured once`: what the author found, or nothing where the thin-ice mark says it (D628). */
   thicknessLabels: string[];
+  /** `3 in, and 1.75 in near the inlet`, under a thickness filter only part of it reaches (D676). */
+  thicknessSpread: string | null;
   /** `Went through the ice`, the first mark on the card, or `null` (D503). */
   accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
@@ -660,6 +673,7 @@ export function buildFeedCardView(
     // author marked thin ice and gave no thin figure has a warning too, and no figure to go by on its card.
     thicknessLabels: thinLabel === null ? thicknessLabels(data.thicknessFound, units) : [],
     hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
+    thicknessSpread: thicknessSpreadLine(data.filterFit, units),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     conflicting: data.conflicting === true,
     chips,

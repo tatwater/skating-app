@@ -272,3 +272,10 @@ export const DRIVE_TIME_ZONES_COPY = {
   missingAlerts:
     'Until we do, nearby alerts that reach 30 or 60 minutes out may not come: the daily digest, great reports, thin ice, bounties near you, or someone going through the ice. Alerts set to 90 minutes still come, and so do the ones about lakes you’ve favorited.',
 } as const;
+
+/** What Latest says when a drive time is picked and there's no home to measure it from (D677). */
+export const DRIVE_TIME_NO_HOME = {
+  lead: 'You haven’t set a home yet.',
+  line: 'We can’t tell how far any lake is without one, so these are from any distance.',
+  action: 'Set home',
+} as const;

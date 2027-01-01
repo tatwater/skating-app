@@ -8,6 +8,8 @@
  * corpus reports carry a thickness reading). A quality/thickness floor therefore must NOT drop a
  * report that simply *omits* the attribute — otherwise a "≥4 in" filter hides ~84% of the feed. So
  * every attribute filter here treats a missing field as a PASS; only a present-but-below value fails.
+ * A pass isn't a match: the list puts what leaves the detail out under a heading of its own (D675,
+ * `filterGroupOf`).
  * The one hard filter is **distance**: a radius selection excludes out-of-band lakes outright — except
  * favorites, which are exempt from distance but still obey quality / snow / recency (decision #1).
  *
@@ -15,7 +17,9 @@
  */
 
 import { bandWithinRadius, type DriveTimeBand, isDriveTimeBand } from './driveTime';
-import { type ChipInput, iceTypeKeys, surfaceTagKeys } from './reportFields';
+import type { LatLng } from './geometry';
+import { type ChipInput, iceTypeKeys, type Snow, surfaceTagKeys } from './reportFields';
+import type { ThicknessReading } from './reportView';
 import {
   ICE_TYPES,
   type IceType,
@@ -25,12 +29,16 @@ import {
   type SurfaceTag,
 } from './types';
 import { sanitizeWeatherFilter, type WeatherDiscoveryFilter } from './weatherDiscovery';
+import type { Where } from './where';
 
 /** Surface tags that mark a report as snow-covered — the basis for the "no snow" filter (decision #3). */
 export const SNOW_SURFACE_TAGS: readonly SurfaceTag[] = ['snow_covered', 'drifted'];
 
 /** Ascending skate-quality rank so a floor comparison is a simple `>=` (great is best). */
 const QUALITY_RANK: Record<SkateQuality, number> = { poor: 0, fair: 1, good: 2, great: 3 };
+
+/** A reading as the filters read it: its figure, and for its group and its card what else was said of it. */
+export type FilterableReading = Partial<ThicknessReading> & { where?: Where; coord?: unknown };
 
 /**
  * The report fields the filters read. All attribute fields optional — a report may omit any of them.
@@ -43,7 +51,11 @@ export interface FilterableReport {
   skateQuality?: SkateQuality;
   iceTypes?: readonly ChipInput<IceType>[];
   surfaceTags?: readonly ChipInput<SurfaceTag>[];
-  iceThickness?: { readings: { valueCm?: number; minCm?: number; maxCm?: number }[] };
+  iceThickness?: { readings: readonly FilterableReading[] };
+  /** For which group it goes in, never for whether it shows. */
+  snow?: Snow;
+  /** It was seen snow-covered (`sightings`), which counts the same way. */
+  sawSnow?: boolean;
 }
 
 /**
@@ -231,6 +243,16 @@ export function sanitizeFeedFilters(raw: unknown): FeedFilters {
   if (input.onlyReports === true) filters.onlyReports = true;
 
   return filters;
+}
+
+/**
+ * The row without a drive time that has nowhere to start (D677): with no home and no travel base, no lake
+ * is within any time, and a filter that can't tell leaves nothing out. `origin` is `driveOrigin`'s.
+ */
+export function withUsableRadius(filters: FeedFilters, origin: LatLng | undefined): FeedFilters {
+  if (origin !== undefined || filters.radiusMinutes === undefined) return filters;
+  const { radiusMinutes: _radiusMinutes, ...rest } = filters;
+  return rest;
 }
 
 /** Does this filter row engage discovery at all — is there a weather filter to draw or list by? */

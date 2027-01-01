@@ -109,6 +109,15 @@ async function seedBody(t: ReturnType<typeof convexTest>): Promise<Id<'waterBodi
   );
 }
 
+/** A small closed ring with its corner at `(at, at)`. */
+const square = (at: number): number[][] => [
+  [at, at],
+  [at + 0.1, at],
+  [at + 0.1, at + 0.1],
+  [at, at + 0.1],
+  [at, at],
+];
+
 /** A report row with no Post (the Post backfill's input); chips in the stored shape. */
 async function seedLegacyReport(
   t: ReturnType<typeof convexTest>,
@@ -877,6 +886,92 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
       filters: { thicknessFloorCm: 1, qualityFloor: 'great', recencyHours: 1 },
     });
     expect(none.page).toEqual([]);
+  });
+
+  test('each card says which heading it goes under, and the middle one both figures and where (D675)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const body = await seedBody(t);
+    const bay = await t.run((ctx) =>
+      ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: body,
+        name: 'North Bay',
+        searchText: 'North Bay',
+        polygon: { type: 'Polygon', coordinates: [square(0.6)] },
+        bbox: { minLat: 0.6, minLng: 0.6, maxLat: 0.7, maxLng: 0.7 },
+        centroid: { lat: 0.65, lng: 0.65 },
+        surfaceAreaSqM: 1_000_000,
+        displayScore: 1,
+        minVisibleZoom: 10,
+        createdByUserId: author.id,
+        createdAt: T0,
+        updatedAt: T0,
+      }),
+    );
+    const report = (readings: object[] | null, ago: number) => ({
+      waterBodyId: body,
+      skateEndTime: T0 - ago * 60_000,
+      suitability: 'not_for_beginners' as const,
+      surfaceTags: ['glass' as const],
+      ...(readings ? { iceThickness: { readings } } : {}),
+    });
+    const drilled = (inches: number, where?: object) => ({
+      valueCm: inches * 2.54,
+      method: 'measured',
+      ...(where ? { where } : {}),
+    });
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        report([drilled(3), drilled(4)], 1),
+        report([drilled(3), drilled(1.75, { subAreaId: bay, sector: 'mouth' })], 2),
+        report([drilled(3), drilled(1, { sector: 'N' })], 3),
+        report(null, 4),
+        report([drilled(1)], 5),
+      ] as never,
+    });
+    const fits = async (filters?: object) =>
+      (
+        await t.withIdentity(READER).query(api.posts.listFeed, { ...ALL, filters })
+      ).page[0]?.reports.map((r) => r.filterFit);
+
+    expect(await fits({ thicknessFloorCm: 3 * 2.54 })).toMatchObject([
+      { group: 'gives' },
+      {
+        group: 'someUnder',
+        thickest: { valueCm: 3 * 2.54 },
+        thinnest: { valueCm: 1.75 * 2.54, place: 'at the mouth of North Bay' },
+      },
+      { group: 'someUnder', thinnest: { place: 'at the north end' } },
+      { group: 'leavesOut' },
+    ]);
+    // Nothing to sort by, and the card is what it always was.
+    expect(await fits({ recencyHours: 24 })).toEqual(Array(5).fill(undefined));
+    expect(await fits()).toEqual(Array(5).fill(undefined));
+
+    // A bay that was taken away isn't named.
+    await t.run((ctx) => ctx.db.patch(bay, { removedAt: T0 }));
+    const gone = await fits({ thicknessFloorCm: 3 * 2.54 });
+    expect(gone?.[1]?.thinnest?.place).toBe('at the mouth');
+  });
+
+  test('with no home, a drive time leaves nothing out (D677)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    await author.as.mutation(api.posts.create, {
+      reports: [{ ...FRESH, waterBodyId: await seedBody(t), skateEndTime: T0 }],
+    });
+    const within = async () =>
+      (await author.as.query(api.posts.listFeed, { ...ALL, filters: { radiusMinutes: 30 } })).page
+        .length;
+    expect(await within()).toBe(1);
+    // A home, or a base while traveling, is somewhere to measure from, and the lake is far from it.
+    const far = { lat: 44, lng: -72 };
+    await t.run((ctx) =>
+      ctx.db.patch(author.id, { travelBase: { coord: far, until: T0 + 86_400_000 } }),
+    );
+    expect(await within()).toBe(0);
+    await t.run((ctx) => ctx.db.patch(author.id, { travelBase: undefined, homeCoord: far }));
+    expect(await within()).toBe(0);
   });
 
   test('a member a moderator hid is neither shown nor counted; the Post keeps its prose', async () => {
