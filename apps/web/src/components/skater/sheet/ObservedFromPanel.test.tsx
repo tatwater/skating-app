@@ -317,6 +317,14 @@ describe('What did you see? — located sightings (D210)', () => {
     expect(selectedValues(get().sheet, 'sightings')).toEqual([]);
   });
 
+  it('secondhand: asks what was seen, by whoever it was', () => {
+    renderPanel([
+      { type: 'select', field: 'observedFrom', key: 'secondhand', value: 'secondhand' },
+    ]);
+    expect(screen.getByText('What was seen?')).toBeInTheDocument();
+    expect(screen.queryByText('What did you see?')).not.toBeInTheDocument();
+  });
+
   it('from shore: any sighting, no where asked for', () => {
     const get = renderPanel([
       { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },

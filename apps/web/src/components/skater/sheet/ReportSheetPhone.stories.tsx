@@ -456,7 +456,10 @@ export const TheRowByKeyboard: Story = {
     };
     await userEvent.tab();
     await open(3);
-    await expect(getComputedStyle(openTab()).boxShadow).not.toBe('none');
+    // Inside the tab, where the row that scrolls can't cut it off.
+    await waitFor(() =>
+      expect(getComputedStyle(openTab()).boxShadow.match(/inset/g)).toHaveLength(2),
+    );
     await userEvent.keyboard('{ArrowRight}');
     await open(4);
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');

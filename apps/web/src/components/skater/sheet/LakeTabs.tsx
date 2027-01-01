@@ -30,6 +30,12 @@ import { answersNeeded, gapsFor, lakeIsTracks } from './sheetModel';
  * that fades under an arrow, and *All lakes*.
  */
 
+/**
+ * The kit's focus ring turned inward: what fills the bar's whole height has no room for one outside it, and
+ * the row that scrolls cuts off all but a line.
+ */
+const FOCUS_INSIDE = 'focus-visible:shadow-[inset_0_0_0_3px_var(--bg),inset_0_0_0_4px_var(--fg)]';
+
 /** From this many lakes there's a list of them all: two are both in sight, or a swipe apart. */
 export const LAKES_LISTED_FROM = 3;
 
@@ -288,7 +294,10 @@ function ReportTab({
           e.preventDefault();
           onRemove();
         }}
-        className="flex h-full min-w-0 items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap in-data-phone:px-(--space-4)"
+        className={cn(
+          'flex h-full min-w-0 items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap in-data-phone:px-(--space-4)',
+          FOCUS_INSIDE,
+        )}
       >
         {n !== null ? <LakeNumber n={n} /> : null}
         <span
@@ -438,7 +447,8 @@ export function AllLakes({
         inert={inert}
         {...(phone ? { 'aria-label': `${limit?.join(' ') ?? words}, all lakes` } : {})}
         className={cn(
-          'flex shrink-0 cursor-pointer items-center gap-(--space-2) border-0 border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head whitespace-nowrap text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:text-fg',
+          'flex shrink-0 cursor-pointer items-center gap-(--space-2) border-0 border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head whitespace-nowrap text-fg2 uppercase outline-none hover:text-fg data-popup-open:text-fg',
+          FOCUS_INSIDE,
           phone
             ? cn(
                 '-ml-(--space-4) h-full px-(--space-4) font-medium',

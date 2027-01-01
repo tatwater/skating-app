@@ -28,6 +28,8 @@ export interface TimelineOtherReport {
   label: string;
   startMs?: number;
   endMs: number;
+  /** Seen from off the ice (`seenOffIce`): one moment, with no start and no length. */
+  offIce?: boolean;
 }
 
 export interface TimelinePhotoInput {
@@ -236,7 +238,12 @@ export function timelineModel(input: TimelineInput): TimelineModel {
   const onDay = (ms: number) => dayFmt.format(ms) === anchorDay;
   // Everything the ruler draws is on the anchor's day: another day's Report, photo or ladder chip
   // (a draft resumed tomorrow carries today's ladder) is not stretched to and not drawn.
-  const others = (input.others ?? []).filter((o) => onDay(o.endMs));
+  const others = (input.others ?? []).flatMap((o) => {
+    if (!onDay(o.endMs)) return [];
+    // A skate nobody gave a start is half an hour of bar; a look is the moment it was.
+    const fromMs = o.offIce ? o.endMs : (o.startMs ?? o.endMs - 30 * MINUTE_MS);
+    return [{ ...o, fromMs, startMs: o.offIce ? undefined : o.startMs }];
+  });
   const photos = (input.photos ?? []).filter((ph) => onDay(ph.takenAtMs));
   const ladder = (input.ladder ?? []).filter((l) => onDay(l.ms));
   const nowOnDay = onDay(nowMs);
@@ -252,7 +259,11 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     highs.push(endMs + EDGE_MS);
   }
   if (startMs !== undefined) lows.push(startMs - EDGE_MS);
-  if (nowOnDay) highs.push(nowMs + EDGE_MS / 2);
+  if (nowOnDay) {
+    // Before the sun is up, *now* is where the day so far begins.
+    lows.push(nowMs);
+    highs.push(nowMs + EDGE_MS / 2);
+  }
   for (const o of others) {
     lows.push((o.startMs ?? o.endMs) - EDGE_MS / 2);
     highs.push(o.endMs + EDGE_MS / 2);
@@ -335,11 +346,10 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     });
   }
   for (const o of others) {
-    const from = o.startMs ?? o.endMs - 30 * MINUTE_MS;
     spans.push({
       id: o.id,
       label: o.label,
-      from: timelineFraction(model, from),
+      from: timelineFraction(model, o.fromMs),
       to: timelineFraction(model, o.endMs),
       mine: false,
     });

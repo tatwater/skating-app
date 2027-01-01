@@ -116,6 +116,43 @@ describe('timelineModel', () => {
     expect(p1.fraction).toBeGreaterThan(p2.fraction);
   });
 
+  it('draws another lake looked at from shore as the moment it was, and a skate with no start as half an hour', () => {
+    const at = (offIce: boolean, startMs?: number) =>
+      timelineModel({
+        timeZone: TZ,
+        nowMs: local(18),
+        endMs: local(16, 12),
+        sun,
+        others: [
+          {
+            id: 'mascoma',
+            label: '1 · Mascoma',
+            endMs: local(10, 30),
+            offIce,
+            ...(startMs !== undefined ? { startMs } : {}),
+          },
+        ],
+      });
+    const from = (m: ReturnType<typeof at>) => m.spans[0]?.from;
+    const look = at(true);
+    expect(from(look)).toBe(timelineFraction(look, local(10, 30)));
+    expect(look.spans[0]?.to).toBe(from(look));
+    // A start left from before they said so is nobody's to read.
+    expect(at(true, local(7, 5))).toEqual(look);
+    expect(from(at(false))).toBe(timelineFraction(look, local(10)));
+  });
+
+  it('reaches back to now in the small hours, before there is a time', () => {
+    const m = timelineModel({ timeZone: TZ, nowMs: local(0, 5), sun });
+    expect(m.fromMs).toBe(local(0));
+    expect(m.ticks[0]?.label).toBe('12 AM');
+    const now = m.marks.find((k) => k.kind === 'now');
+    expect(now?.label).toBe('NOW 12:05');
+    expect(now?.fraction).toBeCloseTo(5 / 60 / ((m.toMs - m.fromMs) / HOUR));
+    // Later in the day it's where it was: an hour before the sun.
+    expect(timelineModel({ timeZone: TZ, nowMs: local(9), sun }).fromMs).toBe(local(6));
+  });
+
   it('places the ladder ticks, labeled in the zone, and stretches to the earliest of them', () => {
     const m = timelineModel({
       timeZone: TZ,

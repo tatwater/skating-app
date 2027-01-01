@@ -110,6 +110,39 @@ describe('WeatherBand', () => {
     expect(drawn(26)).toBe(true);
   });
 
+  it('stands a row’s cards together near their hours, where a day from midnight leaves each too little', () => {
+    const drawn = (from: number, count: number) => {
+      const hours = Array.from({ length: count }, (_, i) => hour(from + i));
+      const view = render(
+        <WeatherBand
+          hours={hours}
+          windowHours={hours}
+          endMs={local(from + count - 1)}
+          timeZone={TZ}
+          sun={sun}
+          // Midnight to midnight, so an hour is 33 of the ruler's 800 px.
+          fractionOf={(ms) => (ms - local(0)) / (24 * 3600_000)}
+          report={report}
+          dispatch={() => {}}
+        />,
+      );
+      const row = view.container.querySelector<HTMLElement>('[data-slot="weather-cards"]');
+      const found = {
+        left: row?.style.paddingLeft,
+        cards: screen.getAllByRole('listitem').map((li) => / flex-1 /.test(` ${li.className} `)),
+      };
+      view.unmount();
+      return found;
+    };
+    // The hour from 10 AM: its card's middle is under half past.
+    expect(drawn(10, 1)).toEqual({ left: `${(10.5 / 24) * 800 - 28}px`, cards: [false] });
+    // It never leaves the ruler, at either end.
+    expect(drawn(0, 2)).toEqual({ left: '0px', cards: [false, false] });
+    expect(drawn(23, 1)).toEqual({ left: '744px', cards: [false] });
+    // More than fit in a row: they fill it, and scroll.
+    expect(drawn(2, 15)).toEqual({ left: '', cards: Array(15).fill(true) });
+  });
+
   it('measures the room its cards have once there are hours, however long that took', () => {
     const wide = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
     const hours = Array.from({ length: 12 }, (_, i) => hour(i + 4));

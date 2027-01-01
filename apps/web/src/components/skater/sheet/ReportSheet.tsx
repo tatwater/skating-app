@@ -1469,10 +1469,12 @@ export function SheetFoot({
   return (
     <div
       data-slot="sheet-foot"
-      className="flex shrink-0 items-center gap-(--space-3) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5)"
+      className="flex shrink-0 flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5)"
     >
+      {/* Over the buttons, the form's whole width: between them it was a column of up to eight lines. */}
+      {says !== null ? <div className="flex basis-full">{says}</div> : null}
       {cancel}
-      {says ?? <span className="flex-1" />}
+      <span className="flex-1" />
       {post}
     </div>
   );

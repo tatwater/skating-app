@@ -41,6 +41,7 @@ import {
   SURFACE_TAGS,
   type SurfaceTag,
   sectionSummary,
+  seenQuestion,
   selectedChips,
   selectedValues,
   sheetQualityChoices,
@@ -237,9 +238,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
       {unsaid ? <SheetHint>{SIGHTING_NEEDS_VANTAGE_WORDS}</SheetHint> : null}
       {from !== undefined || unsaid ? (
         <>
-          <SubLabel>
-            {from === 'on_ice' ? 'What did you see but not skate?' : 'What did you see?'}
-          </SubLabel>
+          <SubLabel>{seenQuestion(from)}</SubLabel>
           {from === 'on_ice' ? (
             <SheetHint>
               Open water down the lake, ice you didn’t reach — each with where it was.

@@ -45,6 +45,7 @@ import {
   type SurfaceTag,
   saidSame,
   sectionSummary,
+  seenQuestion,
   selectedChips,
   selectedValues,
   sheetAudience,
@@ -391,7 +392,7 @@ export function ObservedFromPanel({
               ? { tip: 'Open water down the lake, ice you didn’t reach — each with where it was.' }
               : {})}
           >
-            {from === 'on_ice' ? 'What did you see but not skate?' : 'What did you see?'}
+            {seenQuestion(from)}
           </SubLabel>
           <ChipRow<'sightings', Sighting>
             sheet={sheet}

@@ -1111,7 +1111,9 @@ export function minimumSetMessage(
   if (gaps.includes('accidentWho')) parts.push('who went through the ice');
   if (gaps.includes('howWasIt')) parts.push('how it was');
   if (gaps.includes('observation'))
-    parts.push('one thing you saw — an ice or surface chip, a thickness, or a hazard of your own');
+    parts.push(
+      `one thing ${observedFrom === 'secondhand' ? 'that was seen' : 'you saw'} — an ice or surface chip, a thickness, or a hazard of your own`,
+    );
   if (parts.length === 0) return '';
   const list =
     parts.length === 1
