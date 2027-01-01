@@ -53,6 +53,15 @@ describe('reportHazardsView', () => {
     expect(view?.others).toBe('2 more known hazards on Lake Morey');
   });
 
+  it('says “marked”, and not “also”, over the only ones it lists', () => {
+    const label = (filed: never[], by: Parameters<typeof reportHazardsView>[2]) =>
+      reportHazardsView(filed, around({ also: [mark('b')] }), by, IN)?.alsoLabel;
+    expect(label([], { name: 'Pat' })).toBe('Marked by Pat');
+    expect(label([], { own: true })).toBe('Marked by you');
+    expect(label([], { name: null })).toBe('Marked that day');
+    expect(label([mark('a')], { name: 'Pat' })).toBe('Also marked by Pat');
+  });
+
   it('lists its own when the rest couldn’t be read, and says there may be more', () => {
     const failed = new Error('Could not find public function');
     const view = reportHazardsView([mark('a')], failed, { name: 'Pat' }, IN);

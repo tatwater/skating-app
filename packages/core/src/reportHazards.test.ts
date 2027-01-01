@@ -46,9 +46,15 @@ describe('seenThatDay', () => {
 
 describe('whose mark it is', () => {
   it('names the author, or you, or only the day when there’s no name to give', () => {
-    expect(alsoMarkedLabel({ name: 'Noreen' })).toBe('Also marked by Noreen');
-    expect(alsoMarkedLabel({ own: true })).toBe('Also marked by you');
-    expect(alsoMarkedLabel({ name: null })).toBe('Also marked that day');
+    const after = { first: false };
+    expect(alsoMarkedLabel({ name: 'Noreen' }, after)).toBe('Also marked by Noreen');
+    expect(alsoMarkedLabel({ own: true }, after)).toBe('Also marked by you');
+    expect(alsoMarkedLabel({ name: null }, after)).toBe('Also marked that day');
+    // With nothing above it, "also" would follow nothing.
+    const first = { first: true };
+    expect(alsoMarkedLabel({ name: 'Noreen' }, first)).toBe('Marked by Noreen');
+    expect(alsoMarkedLabel({ own: true }, first)).toBe('Marked by you');
+    expect(alsoMarkedLabel({ name: null }, first)).toBe('Marked that day');
   });
 
   it('says who else marked the same one', () => {

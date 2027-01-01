@@ -9,6 +9,7 @@ import {
   type HazardEvidence,
   type HazardSightings,
   lastSeenClause,
+  type MarkedBy,
   nobodyElseClause,
   runtimeTimeZone,
   saysLastSeen,
@@ -80,6 +81,23 @@ export function hazardWhen(
 }
 
 /**
+ * When it was seen and by whom: "Seen Monday, posted Wednesday by Noreen", the words its own page has.
+ * Somebody who can't be named to this reader is said to be somebody: "First seen Monday by another skater".
+ */
+export function hazardWhenBy(
+  hazard: { firstReportedAt: number; createdAt: number },
+  now: number,
+  by?: MarkedBy,
+): string {
+  const when = hazardWhen(hazard, now);
+  if (by === undefined) return when;
+  if ('own' in by) return `${when} by you`;
+  return by.name === null
+    ? `First seen ${dayInSentence(hazard.firstReportedAt, now)} by another skater`
+    : `${when} by ${by.name}`;
+}
+
+/**
  * The day a hazard was last seen, when that's later than the day it was first: "today", "Thursday".
  * `null` when the first day is the whole story.
  */
@@ -110,14 +128,13 @@ export function hazardSentence(
   now: number,
   who: { reporter?: string | undefined; evidence?: string | null } = {},
 ): string {
-  const when = hazardWhen(h, now);
   const lastSeenAt = h.clusterLastConfirmedAt ?? h.lastConfirmedAt;
   const last = saysLastSeen(h, h.firstReportedAt, lastSeenAt)
     ? dayInSentence(lastSeenAt, now)
     : lastSeenDay({ firstReportedAt: h.firstReportedAt, lastSeenAt }, now);
   const evidence = who.evidence === undefined ? evidenceClause([], h) : who.evidence;
   return [
-    who.reporter === undefined ? when : `${when} by ${who.reporter}`,
+    hazardWhenBy(h, now, who.reporter === undefined ? undefined : { name: who.reporter }),
     last === null ? null : lastSeenClause(last, evidence === null ? h : {}),
     evidence ?? nobodyElseClause(h),
   ]

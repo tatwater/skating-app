@@ -347,10 +347,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const lines = reportPageHazards(
     hazards ?? [],
     answers ?? [],
-    markedBy === null ? undefined : around,
+    // After the ones above them, or the words over them would change as the rest is read.
+    markedBy === null || hazards === undefined || answers === undefined ? undefined : around,
     now,
     { own: isOwn, units },
   );
+  const takenBack = isOwn ? sightingsTakenBack(report) : [];
   const thin = thinIceOf(report.iceThickness);
   // One with no name is *this lake* in a sentence, as the phone has it.
   const named = (body?.available && body.body.name) || 'this lake';
@@ -431,7 +433,13 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
     hazards: lines,
-    ...(markedBy !== null ? { alsoMarked: alsoMarkedLabel(markedBy) } : {}),
+    ...(markedBy !== null
+      ? {
+          alsoMarked: alsoMarkedLabel(markedBy, {
+            first: takenBack.length === 0 && lines.every((line) => line.also === true),
+          }),
+        }
+      : {}),
     lake:
       bodyId === undefined || body === undefined
         ? null
@@ -452,7 +460,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                     ),
                   },
           },
-    takenBack: isOwn ? sightingsTakenBack(report) : [],
+    takenBack,
     iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),

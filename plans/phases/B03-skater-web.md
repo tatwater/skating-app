@@ -3055,6 +3055,15 @@ the server; no new field, nothing to run. Decision: D695.
 | **Open water with no place** | *Open water* | the same: never taken for the whole lake |
 | **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
 
+Two small things about an opened report's hazards went with it (D655):
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard the report only answered about** | *Seen Monday*, which read as the report author's | *Seen Monday by Noreen*, or *First seen Monday by another skater* |
+| **The author's other marks, with nothing above them** | *Also marked by* | *Marked by* |
+
+The phone app's report doesn't list the hazards it answered about, so the first is the web's alone.
+
 **What the review found.** Said on the second of two places, the *Open water* chip looked unpressed, and a press on it added
 another answer. A spot said again after the whole lake would have put a second hazard over the first. Words typed beside a
 place in a bay could have taken its hazard down and put another up. All are fixed.

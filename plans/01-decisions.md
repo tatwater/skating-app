@@ -17076,6 +17076,9 @@ thin ice from the lake's page and then wrote their report left readers of the re
   has no figure and never gets one. A reading is said first when there is one. It changes nothing else: not who the report
   is for, its alerts, or whether it's recommended.
 - **Nobody is named across a block, or once their account is gone** (D32). The hazard is there all the same.
+- **One the report only answered about says whose sighting its day is**: *Seen Monday by Noreen*, as the hazard's own page
+  does, or *First seen Monday by another skater* where they can't be named. Without it the day read as the report author's.
+- **Over the ones marked apart it's *Marked by*** when nothing else is listed above them: "also" would follow nothing.
 
 - **What couldn't be read is said**, never taken for none (D3). A hazard drawn 5 km wide is stored with all the shore it
   covers, so one read has a limit of weight, far past any real lake's. Past it a card says *May have hazards*, or *May have

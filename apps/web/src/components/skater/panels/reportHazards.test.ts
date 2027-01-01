@@ -68,6 +68,19 @@ describe('reportPageHazards', () => {
     expect(words([lead], true)[1]).toEqual(['h9', 'You said it was still there']);
   });
 
+  it('says whose sighting one it only answered about is, and nothing of who on its own', () => {
+    const details = (seenBy: object) =>
+      reportPageHazards([hazard()], [{ ...lead, seenBy }] as never, undefined, NOW, {
+        own: false,
+      }).map((line) => line.detail);
+    expect(details({ name: 'Noreen' })).toEqual([
+      'Reported yesterday',
+      'Reported yesterday by Noreen',
+    ]);
+    expect(details({ own: true })[1]).toBe('Reported yesterday by you');
+    expect(details({ name: null })[1]).toBe('First seen yesterday by another skater');
+  });
+
   it('says when they answered about one again, and nothing of what the report had said', () => {
     const later = { ...lead, againAt: NOW - DAY };
     expect(words([later])[1]).toEqual(['h9', 'They answered about this one again yesterday']);

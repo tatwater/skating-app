@@ -398,6 +398,29 @@ describe('ReportPanel', () => {
       expect(await screen.findByText('Also marked that day')).toBeInTheDocument();
     });
 
+    it('says “marked”, and not “also”, with nothing of the report’s above them', async () => {
+      fakes.queries.set('hazards:listForReport', []);
+      around({ also: [mark('h2')] });
+      const alone = renderPanel();
+      expect(await screen.findByText('Marked by Pat Lacasse')).toBeInTheDocument();
+      alone.unmount();
+
+      // One it answered about is above them, and isn't its author's: its line says whose.
+      fakes.queries.set('hazardAnswers:inReport', [
+        { ...mark('h5'), verdict: 'still_there', seenBy: { name: 'Noreen' } },
+      ]);
+      const answered = renderPanel();
+      expect(await screen.findByText('Also marked by Pat Lacasse')).toBeInTheDocument();
+      expect(section('report-hazards')).toHaveTextContent(/ by Noreen/);
+      answered.unmount();
+
+      // Until the ones above are known, neither is said.
+      fakes.queries.delete('hazardAnswers:inReport');
+      renderPanel();
+      await screen.findByText('Ice types');
+      expect(screen.queryByText(/marked by/i)).toBeNull();
+    });
+
     it('leads with the reading where there is one', async () => {
       seed({ iceThickness: { readings: [{ valueCm: 3.81, method: 'measured' }] } });
       around({ also: [mark('h2', { type: 'thin_ice' })], thinIceMarked: true });
