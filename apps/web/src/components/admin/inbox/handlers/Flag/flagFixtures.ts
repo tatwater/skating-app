@@ -13,6 +13,7 @@ import type {
   PersonLockupData,
   ReportSubjectData,
 } from './flagTypes';
+import type { MarkedHazard } from './ReportHazards';
 
 /**
  * Boards 2.1 (Safety · Unsafe report, its drawer) and 2.6 (Content flags · Access alert), as data,
@@ -197,6 +198,28 @@ export const SAFETY_ITEM: FlagItem = {
   flags: [SARAH_FLAG],
   author: ROB_AUTHOR,
 };
+
+/** {@link SAFETY_ITEM} as posted under a title. */
+export const TITLED_ITEM: FlagItem = {
+  ...SAFETY_ITEM,
+  target: {
+    ...(SAFETY_ITEM.target as Extract<FlagItem['target'], { targetType: 'report'; exists: true }>),
+    postTitle: 'North end before the wind picked up',
+  },
+};
+
+/** What that report marked: one with words, and one the map no longer shows. */
+export const MARKED_HAZARDS: readonly MarkedHazard[] = [
+  {
+    id: id<'hazards'>('h_island'),
+    type: 'open_water',
+    placeLine: 'South end, past the island',
+    words: 'Open from the point to the island.',
+    retired: false,
+    expired: false,
+  },
+  { id: id<'hazards'>('h_ridge'), type: 'pressure_ridge', retired: true, expired: false },
+];
 
 export const WEATHER: ClaimWeatherData = {
   dayMs: Date.UTC(2026, 9, 9),
@@ -654,6 +677,15 @@ export const DOWN_ITEM: FlagItem = {
   },
 };
 
+/** The same, to the staffer who sent the flag (D289): nothing here is theirs to decide. */
+export const DOWN_REFUSED_ITEM: FlagItem = {
+  ...DOWN_ITEM,
+  can: {
+    dismiss: 'You filed this, so another staff member decides it.',
+    restore: 'You filed this, so another staff member decides it.',
+  },
+};
+
 /** Its author deleted it; the flag still waits. */
 export const GONE_ITEM: FlagItem = {
   ...COMMENT_ITEM,
@@ -779,12 +811,25 @@ export const UNREADABLE_ITEM: FlagItem = {
     ...(COMMENT_ITEM.target as Extract<FlagItem['target'], { exists: true }>),
     moderationStatus: 'hidden',
     summary: '',
+    wordsHeld: true,
     comment: {
       ...(COMMENT_ITEM.target.exists && COMMENT_ITEM.target.targetType === 'comment'
         ? COMMENT_ITEM.target.comment
         : (undefined as never)),
       body: '',
     },
+  } as FlagItem['target'],
+};
+
+/** A hidden report with no notes, to staff who read hidden ones in full: nothing was held back. */
+export const DOWN_NO_NOTES_ITEM: FlagItem = {
+  ...SAFETY_ITEM,
+  itemId: id<'inboxItems'>('i_down_no_notes'),
+  can: { dismiss: null, restore: null },
+  target: {
+    ...(SAFETY_ITEM.target as Extract<FlagItem['target'], { exists: true }>),
+    moderationStatus: 'hidden',
+    report: { ...ROB_REPORT, notes: null, moderationStatus: 'hidden' },
   } as FlagItem['target'],
 };
 

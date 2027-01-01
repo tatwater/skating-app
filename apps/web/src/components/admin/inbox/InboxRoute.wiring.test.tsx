@@ -166,6 +166,21 @@ describe('an item the server couldn’t read (R8: a required row past the budget
   });
 });
 
+describe('a link to a flag about the moderator reading', () => {
+  it('says one waits for somebody else: not “No such item”, and nothing of the flag', () => {
+    h.lanes = { ...LANES, aboutYou: true } satisfies InboxLanesView;
+    h.search = { lane: 'contentFlags', item: 'flag:f_theirs' };
+    h.answers['inbox:item'] = () => ({ item: null, aboutYou: true, pending: false });
+    mount();
+    const pane = must(document.querySelector<HTMLElement>('[data-pane="detail"]'), 'the inspector');
+    expect(pane).toHaveTextContent('A flag about you is waiting for another moderator.');
+    expect(pane).not.toHaveTextContent('No such item');
+    expect(document.querySelector('[data-slot="inbox-about-you"]')).toHaveTextContent(
+      'A flag about you is waiting for another moderator.',
+    );
+  });
+});
+
 describe('the flag handler’s Open in Body', () => {
   it('is the router’s link with the way back, as every handler builds it', () => {
     h.lanes = LANES;

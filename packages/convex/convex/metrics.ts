@@ -150,7 +150,7 @@ export const keepingUp = query({
     const week = lastDays(now, 7);
 
     // Now: the queue as it stands (`lib/openFlags`).
-    const open = await readOpenFlags(ctx, OPEN_FLAG_CAP);
+    const open = await readOpenFlags(ctx, OPEN_FLAG_CAP, viewer._id);
     const oldest = open.flags[0];
     const openFlags = open.capped
       ? null

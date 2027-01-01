@@ -92,6 +92,12 @@ export type ReportSubjectProps = {
   /** *Try again* for a failed weather or *Around it* read. */
   retry?: Retry;
   map?: ReactNode;
+  /** The title it was posted under. */
+  postTitle?: string | undefined;
+  /** Skaters can open it, so staff can too: its page shows nothing of one that is down or withdrawn. */
+  open?: boolean;
+  /** The hazards it marked. */
+  hazards?: ReactNode;
   /** *What happened*, for a report that someone went through (D503); empty for any other. */
   accident?: ReactNode;
   timeZone?: string;
@@ -110,12 +116,22 @@ export function ReportSubject({
   onCompare,
   retry,
   map,
+  postTitle,
+  open = false,
+  hazards,
   accident,
   timeZone,
 }: ReportSubjectProps) {
   return (
     <SubjectRow map={map} data-subject="report">
-      <ReportCore report={report} safety={safety} timeZone={timeZone} />
+      <ReportCore
+        report={report}
+        safety={safety}
+        timeZone={timeZone}
+        postTitle={postTitle}
+        open={open}
+      />
+      {hazards}
       {accident}
       {weather !== undefined && <ClaimWeather weather={weather} {...retry} />}
       {around !== undefined && (
@@ -135,11 +151,16 @@ export function ReportCore({
   report,
   safety,
   timeZone,
+  postTitle,
+  open = false,
   compact = false,
 }: {
   report: ReportSubjectData;
   safety: boolean;
   timeZone?: string | undefined;
+  postTitle?: string | undefined;
+  /** {@link ReportSubjectProps.open} */
+  open?: boolean;
   /** A Post's member: the body's name stays in the kicker, not as a title. */
   compact?: boolean;
 }) {
@@ -155,15 +176,39 @@ export function ReportCore({
       ) : (
         <SubjectTitle kicker={reportKicker(report, timeZone)} title={report.body.name} />
       )}
+      {postTitle !== undefined && (
+        <SubjectText data-slot="post-title" className="font-medium break-words text-fg">
+          {postTitle}
+        </SubjectText>
+      )}
       {report.notes !== null && report.notes.trim() !== '' ? (
         <SubjectText>{report.notes}</SubjectText>
-      ) : isDownStatus(report.moderationStatus) ? (
+      ) : report.wordsHeld ? (
         <WordsHidden />
       ) : (
         <SubjectText className="text-fg3">{W.noNotes}</SubjectText>
       )}
       <ClaimChips chips={claimChips(report.claims, safety)} />
+      {open && <OpenInApp reportId={report.reportId} className="self-start" />}
     </>
+  );
+}
+
+/** The report's own page in the skating app, in a tab of its own. */
+function OpenInApp({ reportId, className }: { reportId: string; className?: string }) {
+  return (
+    <Button
+      variant="link"
+      size="xs"
+      external
+      nativeButton={false}
+      // Base UI would call it a button, and it goes somewhere.
+      role="link"
+      className={className}
+      render={<a href={`/report/${reportId}`} target="_blank" rel="noopener noreferrer" />}
+    >
+      {W.openInApp}
+    </Button>
   );
 }
 
@@ -173,16 +218,22 @@ export function ReportCore({
 export function PostSubject({
   post,
   safety,
-  down = false,
+  wordsHeld = false,
+  withdrawn = false,
+  hazardsOf,
   accidentOf,
   timeZone,
 }: {
   post: PostSubjectData;
+  /** Its author withdrew it, and its reports with it. */
+  withdrawn?: boolean;
+  /** The hazards each of its reports marked. */
+  hazardsOf?: (reportId: string) => ReactNode;
   /** *What happened*, for each of its reports (D503). */
   accidentOf?: (reportId: string) => ReactNode;
   safety: boolean;
-  /** Hidden or removed: words the server held back say so. */
-  down?: boolean;
+  /** The server held its words back, and says so; else an empty text is one nobody wrote. */
+  wordsHeld?: boolean;
   timeZone?: string;
 }) {
   return (
@@ -191,7 +242,7 @@ export function PostSubject({
       {post.body !== null && post.body.trim() !== '' ? (
         <SubjectText>{post.body}</SubjectText>
       ) : (
-        down && post.title === null && <WordsHidden />
+        wordsHeld && <WordsHidden />
       )}
       <SubHead>{W.postReports(post.reports.length)}</SubHead>
       <ol className="m-0 flex list-none flex-col gap-(--space-4) p-0">
@@ -201,7 +252,14 @@ export function PostSubject({
             data-slot="post-report"
             className="flex flex-col gap-(--space-2) border-0 border-s-(length:--stroke-hair) border-solid border-line ps-(--space-3)"
           >
-            <ReportCore report={r} safety={safety} timeZone={timeZone} compact />
+            <ReportCore
+              report={r}
+              safety={safety}
+              timeZone={timeZone}
+              open={!withdrawn && r.moderationStatus === 'visible'}
+              compact
+            />
+            {hazardsOf?.(r.reportId)}
             {accidentOf?.(r.reportId)}
           </li>
         ))}
@@ -215,12 +273,12 @@ export function PostSubject({
 /** **A comment** (derived from 2.1): its thread's head above it, as far as the view gives it. */
 export function CommentSubject({
   comment,
-  down = false,
+  wordsHeld = false,
   timeZone,
 }: {
   comment: CommentSubjectData;
-  /** Hidden or removed: words the server held back say so. */
-  down?: boolean;
+  /** The server held its words back, and says so; else an empty text is one nobody wrote. */
+  wordsHeld?: boolean;
   timeZone?: string;
 }) {
   const head = comment.on.head;
@@ -248,7 +306,7 @@ export function CommentSubject({
           {comment.body}
         </SubjectText>
       ) : (
-        down && <WordsHidden />
+        wordsHeld && <WordsHidden />
       )}
     </SubjectRow>
   );
@@ -259,13 +317,13 @@ export function CommentSubject({
 /** **A hazard** (derived from 2.1): its kind, its words, its footprint on the map, its votes. */
 export function HazardSubject({
   hazard,
-  down = false,
+  wordsHeld = false,
   map,
   timeZone,
 }: {
   hazard: HazardSubjectData;
-  /** Hidden or removed: words the server held back say so. */
-  down?: boolean;
+  /** The server held its words back, and says so; else an empty text is one nobody wrote. */
+  wordsHeld?: boolean;
   map?: ReactNode;
   timeZone?: string;
 }) {
@@ -278,7 +336,7 @@ export function HazardSubject({
       {hazard.note !== null && hazard.note.trim() !== '' ? (
         <SubjectText>{hazard.note}</SubjectText>
       ) : (
-        down && <WordsHidden />
+        wordsHeld && <WordsHidden />
       )}
       <HazardVotes hazard={hazard} />
       {hazard.point === null && (
@@ -458,8 +516,6 @@ export function BodySubject({
 
 // ── The states a target can be in ──────────────────────────────────────────────────────────
 
-const isDownStatus = (s: string | null) => s === 'hidden' || s === 'removed';
-
 /**
  * Hidden or removed words the server didn't send: only staff who can read hidden content get them
  * (`content.read`) — said, never drawn as an empty report.
@@ -522,12 +578,18 @@ export function GoneSubject() {
   );
 }
 
-/** The content was already down when this flag was read: Restore is what the bar offers. */
-export function DownNote({ status }: { status: 'hidden' | 'removed' }) {
+/** The content is down; what Restore would do is said only to somebody the bar offers it to. */
+export function DownNote({
+  status,
+  canRestore,
+}: {
+  status: 'hidden' | 'removed';
+  canRestore: boolean;
+}) {
   return (
     <Note tone="warn" data-slot="subject-down" data-status={status}>
       <strong>{W.down[status]}</strong>
-      <span className="block">{W.downSub}</span>
+      {canRestore && <span className="block">{W.downSub}</span>}
     </Note>
   );
 }
@@ -569,17 +631,7 @@ export function ContradictedReports({
                 .filter((x): x is string => x !== null)
                 .join(' · ')}
             </span>
-            <Button
-              variant="link"
-              size="xs"
-              external
-              nativeButton={false}
-              render={
-                <a href={`/report/${r.reportId}`} target="_blank" rel="noopener noreferrer" />
-              }
-            >
-              {W.openInApp}
-            </Button>
+            <OpenInApp reportId={r.reportId} />
           </li>
         ))}
       </ol>

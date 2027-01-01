@@ -70,6 +70,7 @@ import {
   mergeLoadOf,
 } from './lib/mergeLoad';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
+import { sentMetadata } from './lib/ownFlags';
 import {
   CHARGED_QUERY_BUDGET,
   DOC_MAX,
@@ -594,7 +595,7 @@ export async function historyPage(
         targetType: row.targetType,
         targetId: row.targetId,
         reason: row.reason,
-        ...(row.metadata !== undefined ? { metadata: row.metadata } : {}),
+        ...sentMetadata(row.metadata),
         createdAt: row.createdAt,
         actor: people.get(row.actorId ?? '') ?? null,
         ...(row.undoesActionId !== undefined ? { undoesActionId: row.undoesActionId } : {}),
