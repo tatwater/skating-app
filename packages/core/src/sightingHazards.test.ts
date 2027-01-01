@@ -15,12 +15,19 @@ import {
   fitToVertexCap,
   landmarkPointsOf,
   mayBeSameHazard,
+  pinGroundOf,
+  SIGHTING_PIN_HINT,
+  SIGHTING_PIN_UNSURE_HINT,
   sightingHazardShape,
   sightingKey,
+  sightingPin,
+  sightingPinHints,
   sightingPinKey,
+  sightingPinOutlook,
   sightingsMakePins,
   whereNamesPinShape,
 } from './sightingHazards';
+import type { Where } from './where';
 
 type Fixture = { polygon: Polygon | MultiPolygon; interiorPoint: LatLng | null };
 const WILLOUGHBY = (outlines as unknown as Record<string, Fixture>).willoughby as Fixture;
@@ -527,5 +534,135 @@ describe('describeSightings', () => {
       'Still open, part of the lake',
       plain[1],
     ]);
+  });
+});
+
+describe('a place in words, and the hazard (D210)', () => {
+  const words = 'off the red barn';
+  const spot = { coord: { lat: 44.74, lng: -72.06 }, radiusMeters: 75 };
+
+  it('words alone put nothing on the map; beside a place, the place does', () => {
+    expect(sightingHazardShape({ type: 'open', where: { words } }, ctx)).toBeNull();
+    expect(sightingHazardShape({ type: 'open', where: { words, point: spot } }, ctx)).toEqual(
+      sightingHazardShape({ type: 'open', where: { point: spot } }, ctx),
+    );
+    expect(sightingsMakePins([{ type: 'open', where: { words } }])).toBe(false);
+  });
+
+  it('two said differently are two answers, and two hazards filed', () => {
+    const open = (where: Where) => ({ type: 'open' as const, where });
+    expect(sightingKey(open({ words }))).not.toBe(sightingKey(open({ words: 'past the culvert' })));
+    expect(sightingKey(open({ words }))).not.toBe(sightingKey({ type: 'open' }));
+    expect(sightingPinKey('r', 'b', open({ words }))).not.toBe(
+      sightingPinKey('r', 'b', open({ words: 'past the culvert' })),
+    );
+  });
+
+  it('beside a picked place they change neither key, so a hazard already up isn’t taken back for a typo', () => {
+    for (const where of [{ point: spot }, { sector: 'N' }, { subAreaId: 'b' }] as Where[]) {
+      const bare = { type: 'open' as const, where };
+      const said = { type: 'open' as const, where: { ...where, words } };
+      expect(sightingKey(said)).toBe(sightingKey(bare));
+      expect(sightingPinKey('r', 'b', said)).toBe(sightingPinKey('r', 'b', bare));
+    }
+  });
+});
+
+describe('what the sheet says will be on the map', () => {
+  const box = (x0: number, y0: number, x1: number, y1: number): Polygon => ({
+    type: 'Polygon',
+    coordinates: [
+      [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+        [x0, y0],
+      ],
+    ],
+  });
+  const point = { lat: 44.52, lng: -72.9 };
+  const lake = {
+    polygon: box(-73, 44, -72.95, 44.05),
+    bays: [
+      { id: 'bay', polygon: box(-73, 44, -72.98, 44.02) },
+      { id: 'dry', polygon: box(-71, 44, -70.98, 44.02) },
+      { id: 'named-only' },
+    ],
+    landmarks: [{ _id: 'lm', point }],
+  };
+  const ground = pinGroundOf(lake);
+  const spot = (lat: number, lng: number): Where => ({
+    point: { coord: { lat, lng }, radiusMeters: 75 },
+  });
+  const byName: Where = {
+    point: { coord: point, radiusMeters: 75, name: 'The Point', landmarkId: 'lm', byName: true },
+  };
+  const outlook = (where: Where | undefined, on = ground) =>
+    sightingPinOutlook({ type: 'open', ...(where ? { where } : {}) }, on);
+
+  it('is the same rule the server files by, for every kind of place', () => {
+    const wheres: [Where, 'pin' | 'no_pin'][] = [
+      [{ sector: 'N' }, 'pin'],
+      [{ subAreaId: 'bay' }, 'pin'],
+      [{ subAreaId: 'bay', sector: 'S' }, 'pin'],
+      [{ subAreaId: 'dry' }, 'no_pin'],
+      [spot(44.02, -72.97), 'pin'],
+      [spot(44.5, -72.97), 'no_pin'],
+      [byName, 'no_pin'],
+      [{ ...byName, subAreaId: 'bay' }, 'pin'],
+      [{ sector: 'near_shore' }, 'no_pin'],
+      [{ extent: 'patches' }, 'no_pin'],
+      [{ words: 'off the red barn' }, 'no_pin'],
+    ];
+    for (const [where, want] of wheres) {
+      expect(outlook(where), JSON.stringify(where)).toBe(want);
+      const filed = sightingPin({ type: 'open', where }, { ...ground, outline: lake.polygon });
+      expect(filed !== null, JSON.stringify(where)).toBe(want === 'pin');
+    }
+    expect(outlook(undefined)).toBe('no_pin');
+  });
+
+  it('a part too jagged to store is said to be off the map, not promised', () => {
+    // Every tooth is taller than the coarsest simplifying, so no part of the shore fits the cap.
+    const teeth = Array.from({ length: 1_400 }, (_, i): [number, number] => [
+      -73 + i * 0.0002,
+      44.1 + (i % 2) * 0.01,
+    ]);
+    const jagged: Polygon = {
+      type: 'Polygon',
+      coordinates: [[[-73, 44], ...teeth, [-72.72, 44], [-73, 44]]],
+    };
+    expect(outlook({ sector: 'N' }, { outline: jagged })).toBe('no_pin');
+  });
+
+  it('with no outline to check it by, it’s unsure; what could never be a hazard is still no', () => {
+    const blind = pinGroundOf({ ...lake, polygon: null });
+    expect(outlook({ sector: 'N' }, blind)).toBe('unsure');
+    expect(outlook(spot(44.02, -72.97), blind)).toBe('unsure');
+    expect(outlook(byName, blind)).toBe('no_pin');
+    expect(outlook({ words: 'off the red barn' }, blind)).toBe('no_pin');
+    expect(outlook({ sector: 'N' }, pinGroundOf(null))).toBe('unsure');
+    expect(outlook({ subAreaId: 'named-only' })).toBe('unsure');
+    expect(outlook({ ...spot(44.02, -72.97), subAreaId: 'named-only' })).toBe('pin');
+  });
+
+  it('says it of every one that won’t be there, by name, and never says nothing', () => {
+    const yes = { type: 'open' as const, where: { subAreaId: 'bay' } };
+    const no = { type: 'open' as const, where: byName };
+    const skim = { type: 'skim' as const, where: { words: 'off the red barn' } };
+    const off = (label: string) =>
+      `“${label}” won’t be on the map yet. Mark the water to put it there.`;
+    expect(sightingPinHints([yes], ground)).toEqual([SIGHTING_PIN_HINT]);
+    expect(sightingPinHints([no], ground)).toEqual([off('Still open')]);
+    expect(sightingPinHints([yes, skim], ground)).toEqual([SIGHTING_PIN_HINT, off('Skim ice')]);
+    expect(sightingPinHints([yes, no], ground)).toEqual([
+      SIGHTING_PIN_HINT,
+      '1 of your 2 places for “Still open” won’t be on the map yet. Mark the water to put it there.',
+    ]);
+    expect(sightingPinHints([yes], pinGroundOf(null))).toEqual([SIGHTING_PIN_UNSURE_HINT]);
+    expect(sightingPinHints([{ type: 'open' }], ground)).toEqual([off('Still open')]);
+    // What nobody could go into is no hazard, wherever it is, and nothing is said of it.
+    expect(sightingPinHints([{ type: 'frozen', where: { sector: 'N' } }], ground)).toEqual([]);
   });
 });

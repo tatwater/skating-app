@@ -764,8 +764,9 @@ export const update = mutation({
     // Landmark ids settled as at create (D202); an edit never counts toward prominence.
     await resolveLocatedLandmarks(
       ctx,
-      existing.waterBodyId,
+      body ?? { _id: existing.waterBodyId },
       locatedParts(n).map((part) => part.where),
+      locatedParts(existing).map((part) => part.where),
     );
     const subAreas = await resolveReportSubAreas(
       ctx,

@@ -588,7 +588,7 @@ export async function createReportRow(
   // name; anything else keeps the author's words and loses the id (never a failed Post).
   const namedLandmarks = await resolveLocatedLandmarks(
     ctx,
-    body._id,
+    body,
     locatedParts(n).map((part) => part.where),
   );
   const subAreas = await resolveReportSubAreas(

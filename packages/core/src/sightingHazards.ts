@@ -15,7 +15,10 @@
  * point is where its label sits — an island's middle, a headland's tip, the town — which is land,
  * and a circle there would pin the open water on the island and miss the water. It pins what the
  * rest of its `where` names (a wedge, a bay), else nothing. A *tap* that took a landmark's name is
- * still the tap, and pins its circle.
+ * still the tap, and pins its circle. A place said only in the author's **words** is nowhere on the map.
+ *
+ * `sightingPin` is the whole of what's filed, so the sheet can run it too and say, before anyone posts, which
+ * of these will be on the map and which won't (`sightingPinHints`).
  */
 
 import type { MultiPolygon, Polygon, Position } from 'geojson';
@@ -38,11 +41,12 @@ import {
   storableShape,
 } from './hazardGeometry';
 import type { PartitionSector } from './lakeParts';
+import { hazardOnWater } from './pinPlacement';
 import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
-import { describeSighting, type Where } from './where';
+import { describeSighting, onlyInWords, type Where } from './where';
 
 /**
  * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
@@ -56,8 +60,22 @@ export function sightingPinKey(
   waterBodyId: string | undefined,
   sighting: { type: Sighting; where?: Where },
 ): string {
-  const text = JSON.stringify([waterBodyId ?? null, sighting.type, sighting.where ?? null]);
+  const text = JSON.stringify([
+    waterBodyId ?? null,
+    sighting.type,
+    pickedPlace(sighting.where) ?? null,
+  ]);
   return `${reportKey}:pin:${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
+}
+
+/**
+ * A `where` without the words said beside a place that was picked: they're what its author calls it, and the
+ * hazard it makes is the same whatever that is. On their own they're the place, and two are two.
+ */
+export function pickedPlace(where: Where | undefined): Where | undefined {
+  if (where?.words === undefined || onlyInWords(where)) return where;
+  const { words: _said, ...place } = where;
+  return place;
 }
 
 /**
@@ -99,12 +117,13 @@ export function sightingPinKeys(
 /**
  * What a sighting says, as one key: its kind and its place, whatever order the place's parts come in (a
  * stored row's come back sorted). A point is where they put it, not what the map calls the spot: a
- * landmark a moderator has renamed or taken away since leaves the same answer. Two that share it are the
+ * landmark a moderator has renamed or taken away since leaves the same answer, and so does what they typed
+ * beside it (`pickedPlace`). Two that share it are the
  * same answer, and a pin carries the one it was made for (`hazards.fromSighting`), so taking the answer
  * off a report finds its pin.
  */
 export function sightingKey(sighting: { type: Sighting; where?: Where }): string {
-  const { point, ...place } = sighting.where ?? {};
+  const { point, ...place } = pickedPlace(sighting.where) ?? {};
   const spot = point && { coord: point.coord, radiusMeters: point.radiusMeters };
   const text = JSON.stringify([sighting.type, sorted({ ...place, point: spot })]);
   return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
@@ -304,18 +323,19 @@ function simplifyGeometry(
   return parts.length > 0 ? { type: 'MultiPolygon', coordinates: parts } : null;
 }
 
-/** What's been worked out for one lake's sightings: the frame of each area named, and each named part's shape. */
+/** What's been worked out for one outline, a lake's or a bay's: its frame, and the shape of each part named. */
 interface NamedParts {
-  frames: Map<string, SectorFrame | null>;
-  shapes: Map<string, HazardShape | null>;
+  frame?: SectorFrame | null;
+  shapes: Map<PartitionSector | null, HazardShape | null>;
 }
 
-const named = new WeakMap<SightingGeometryContext, NamedParts>();
+const named = new WeakMap<Polygon | MultiPolygon, NamedParts>();
 
 /**
  * The shape of a part of the lake said by name (a wedge, a bay, a bay's wedge), or `null` for none. Worked
- * out once for each `ctx`: cutting a part out of a long shoreline is most of what a Report costs the
- * server, and one that says *open* and *skim* for every side of the lake names nine parts, not eighteen.
+ * out once for each outline: cutting a part out of a long shoreline is most of what a Report costs the
+ * server, and one that says *open* and *skim* for every side of the lake names nine parts, not eighteen. The
+ * sheet asks again on every keystroke.
  */
 function namedPartShape(where: Where, ctx: SightingGeometryContext): HazardShape | null {
   const bayId = where.subAreaId;
@@ -327,24 +347,20 @@ function namedPartShape(where: Where, ctx: SightingGeometryContext): HazardShape
     where.sector !== undefined && PARTITION.has(where.sector)
       ? (where.sector as PartitionSector)
       : null;
-  let known = named.get(ctx);
-  if (!known) {
-    known = { frames: new Map(), shapes: new Map() };
-    named.set(ctx, known);
-  }
-  const areaKey = bayId ?? '';
-  const key = JSON.stringify([areaKey, sector]);
-  const had = known.shapes.get(key);
-  if (had !== undefined) return had;
   const area = bay ?? ctx.outline;
+  let known = named.get(area);
+  if (!known) {
+    known = { shapes: new Map() };
+    named.set(area, known);
+  }
+  const had = known.shapes.get(sector);
+  if (had !== undefined) return had;
   let part: Polygon | MultiPolygon | null = bay ?? null;
   if (sector !== null) {
-    let frame = known.frames.get(areaKey);
-    if (frame === undefined) {
-      frame = sectorFrame(area, bay ? undefined : ctx.interiorPoint);
-      known.frames.set(areaKey, frame);
+    if (known.frame === undefined) {
+      known.frame = sectorFrame(area, bay ? undefined : ctx.interiorPoint);
     }
-    part = frame ? sectorPolygon(frame, area, sector) : null;
+    part = known.frame ? sectorPolygon(known.frame, area, sector) : null;
   }
   const fitted = part ? fitToVertexCap(part) : null;
   // A wedge that barely grazes the water is still where it was seen, and the server files it as the
@@ -352,7 +368,7 @@ function namedPartShape(where: Where, ctx: SightingGeometryContext): HazardShape
   // refuse the whole Report.
   const shape: HazardShape | null = fitted ? { geometryKind: 'polygon', geometry: fitted } : null;
   const made = shape && storableShape(shape) !== null ? shape : null;
-  known.shapes.set(key, made);
+  known.shapes.set(sector, made);
   return made;
 }
 
@@ -379,6 +395,103 @@ export function sightingHazardShape(
   }
   const shape = namedPartShape(where, ctx);
   return shape && { type, shape };
+}
+
+/**
+ * The hazard a sighting puts on this lake's map, or `null` for none: no shape, or one nowhere near the water
+ * (D508), which stays a line on the card. What the server files and what the sheet promises.
+ */
+export function sightingPin(
+  sighting: { type: Sighting; where?: Where },
+  ctx: SightingGeometryContext,
+): { type: HazardType; shape: HazardShape } | null {
+  const derived = sightingHazardShape(sighting, ctx);
+  if (derived === null) return null;
+  // A side of the lake was cut from its water.
+  if (derived.shape.geometryKind === 'polygon' && sighting.where?.subAreaId === undefined) {
+    return derived;
+  }
+  return hazardOnWater(derived.shape, ctx.outline) !== null ? derived : null;
+}
+
+/** What the sheet has of a lake to run {@link sightingPin} on: the same, with an outline it may not have. */
+export type PinGround = Omit<SightingGeometryContext, 'outline'> & {
+  outline: Polygon | MultiPolygon | null;
+};
+
+/** A lake's outline, bays and landmarks as {@link PinGround}. */
+export function pinGroundOf(
+  lake:
+    | {
+        polygon: Polygon | MultiPolygon | null;
+        bays: readonly { id: string; polygon?: Polygon | MultiPolygon }[];
+        landmarks: readonly { _id: string; point: LatLng }[];
+      }
+    | null
+    | undefined,
+): PinGround {
+  const landmarkPoints = landmarkPointsOf(lake);
+  return {
+    outline: lake?.polygon ?? null,
+    bays: Object.fromEntries(
+      (lake?.bays ?? []).flatMap((b) => (b.polygon ? [[b.id, b.polygon]] : [])),
+    ),
+    ...(landmarkPoints !== undefined ? { landmarkPoints } : {}),
+  };
+}
+
+/** Will it be on the map? `unsure` where the outline that settles it isn't known here. */
+export type PinOutlook = 'pin' | 'no_pin' | 'unsure';
+
+export function sightingPinOutlook(
+  sighting: { type: Sighting; where?: Where },
+  ground: PinGround,
+): PinOutlook {
+  const { type, where } = sighting;
+  if (SIGHTING_HAZARD_TYPE[type] === undefined || where === undefined) return 'no_pin';
+  if (!whereNamesPinShape(where, ground.landmarkPoints)) return 'no_pin';
+  const { outline } = ground;
+  const spot = where.point !== undefined && !landmarkChosenByName(where, ground.landmarkPoints);
+  const bayUnseen =
+    !spot && where.subAreaId !== undefined && ground.bays?.[where.subAreaId] === undefined;
+  if (outline === null || bayUnseen) return 'unsure';
+  return sightingPin(sighting, { ...ground, outline }) !== null ? 'pin' : 'no_pin';
+}
+
+/** Said of one whose outline hasn't come, so no hazard is promised that may not fit. */
+export const SIGHTING_PIN_UNSURE_HINT =
+  'We can’t tell yet whether this will go on the map as a hazard. That takes the lake’s shape, which hasn’t loaded.';
+
+const MARK_TO_PIN = 'Mark the water to put it there.';
+
+/**
+ * **What the sheet says of each open water or skim ice sighting before it's posted**: that it goes on the
+ * map, or that it won't, by name. Never nothing: one that quietly stays off the map is a hazard its author
+ * thinks everyone has been told of (D3).
+ */
+export function sightingPinHints(
+  sightings: readonly { type: Sighting; where?: Where }[],
+  ground: PinGround,
+): string[] {
+  const of = new Map<Sighting, PinOutlook[]>();
+  for (const s of sightings) {
+    if (SIGHTING_HAZARD_TYPE[s.type] === undefined) continue;
+    of.set(s.type, [...(of.get(s.type) ?? []), sightingPinOutlook(s, ground)]);
+  }
+  const all = [...of.values()].flat();
+  return [
+    ...(all.includes('pin') ? [SIGHTING_PIN_HINT] : []),
+    ...(all.includes('unsure') ? [SIGHTING_PIN_UNSURE_HINT] : []),
+    ...[...of].flatMap(([type, outlooks]) => {
+      const off = outlooks.filter((o) => o === 'no_pin').length;
+      if (off === 0) return [];
+      const label = `“${SIGHTING_LABELS[type]}”`;
+      if (off === outlooks.length) return [`${label} won’t be on the map yet. ${MARK_TO_PIN}`];
+      return [
+        `${off} of your ${outlooks.length} places for ${label} won’t be on the map yet. ${MARK_TO_PIN}`,
+      ];
+    }),
+  ];
 }
 
 /**

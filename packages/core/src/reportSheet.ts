@@ -75,6 +75,7 @@ import {
   snowImpedimentWords,
 } from './reportView';
 import { sightingKey } from './sightingHazards';
+import { MAX_WHERE_WORDS_CHARS } from './textCaps';
 import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
   audienceChoices,
@@ -101,6 +102,7 @@ import type {
 } from './types';
 import { cmToInches, inchesToCm, type Units } from './units';
 import { describeLocatedChip, describeSighting, type Where } from './where';
+import type { PlacesTooLong } from './wherePick';
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────
 
@@ -150,6 +152,11 @@ export interface SheetChip<V> {
    * a default is what stands until someone says otherwise, and the author's prose counts.
    */
   defaulted?: boolean;
+  /**
+   * Its place was read from the author's writing as a part of a lake too long for one to be a place ("the
+   * east side" of Champlain): their words are kept, and *where* is still to answer. Gone once they answer.
+   */
+  askWhere?: true;
 }
 
 export interface ChipField<V> {
@@ -456,6 +463,8 @@ export type SheetAction =
       seq: number;
       floors: Partial<Record<SheetFieldKey, number>>;
       fields: Partial<{ [K in SheetFieldKey]: ExtractedValue<FieldValue<K>>[] }>;
+      /** Where a part read from the writing isn't a place (`placesTooLong`); without it, every part is. */
+      tooLong?: PlacesTooLong;
     }
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The answer about a hazard taken back, however it was given: nothing is said of it. */
@@ -641,7 +650,8 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         const next = chips.map((c) => {
           if (c.key !== action.key) return c;
           const { where: _dropped, ...rest } = c.value;
-          return { ...c, value: action.where ? { ...rest, where: action.where } : rest };
+          const { askWhere: _answered, ...chip } = c;
+          return { ...chip, value: action.where ? { ...rest, where: action.where } : rest };
         });
         return { ...field, chips: next, touched: true } as typeof field;
       });
@@ -689,24 +699,27 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         const floor = action.floors[fieldKey] ?? DEFAULT_PRECISION_FLOOR;
         next = withField(next, fieldKey, (field) => {
           let chips = field.chips as SheetChip<unknown>[];
-          for (const v of values) {
+          for (const read of values) {
+            const v = withPlaceToAsk(read, action.tooLong);
+            const asks = v.askWhere ? ({ askWhere: true } as const) : {};
             const tier: ChipTier = v.confidence >= floor ? 'extracted' : 'ghost';
             const existing = chips.find((c) => c.key === v.key);
             if (existing) {
               // Never change a selection the author made or unmade; refresh evidence on the rest.
               if (field.touched || authorSolid(existing)) continue;
-              chips = chips.map((c) =>
-                c.key === v.key
-                  ? {
-                      ...c,
-                      value: v.value,
-                      tier,
-                      confidence: v.confidence,
-                      evidence: v.evidence,
-                      source: 'extraction',
-                    }
-                  : c,
-              );
+              chips = chips.map((c) => {
+                if (c.key !== v.key) return c;
+                const { askWhere: _was, ...chip } = c;
+                return {
+                  ...chip,
+                  value: v.value,
+                  tier,
+                  confidence: v.confidence,
+                  evidence: v.evidence,
+                  source: 'extraction',
+                  ...asks,
+                };
+              });
               continue;
             }
             // A touched field takes new values as ghosts only — the author is done deciding here.
@@ -720,6 +733,7 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
                 confidence: v.confidence,
                 evidence: v.evidence,
                 source: 'extraction',
+                ...asks,
               },
             ];
           }
@@ -847,6 +861,39 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
     case 'setCollapsed':
       return { ...state, collapsed: { ...state.collapsed, [action.section]: action.collapsed } };
   }
+}
+
+/**
+ * A value read from the author's writing, with a part of too long a lake taken back out of it: "open along
+ * the east side" of Champlain is what they wrote, and no place to put a hazard. What they wrote of it stays,
+ * as their words.
+ */
+function withPlaceToAsk(
+  read: ExtractedValue<unknown>,
+  tooLong: PlacesTooLong | undefined,
+): ExtractedValue<unknown> & { askWhere?: true } {
+  const { where } = read.value as { where?: Where };
+  if (tooLong === undefined || where?.sector === undefined || where.sector === 'near_shore') {
+    return read;
+  }
+  const { sector: _part, ...rest } = where;
+  const long =
+    where.subAreaId === undefined ? tooLong.lake : tooLong.bayIds.includes(where.subAreaId);
+  if (!long) return read;
+  const words = read.evidence.text.trim();
+  const kept: Where = {
+    ...rest,
+    ...(rest.words === undefined && words !== ''
+      ? { words: words.slice(0, MAX_WHERE_WORDS_CHARS).trim() }
+      : {}),
+  };
+  const { where: _was, ...value } = read.value as { where?: Where };
+  const asks = kept.subAreaId === undefined && kept.point === undefined;
+  return {
+    ...read,
+    value: Object.keys(kept).length > 0 ? { ...value, where: kept } : value,
+    ...(asks ? { askWhere: true } : {}),
+  };
 }
 
 /**

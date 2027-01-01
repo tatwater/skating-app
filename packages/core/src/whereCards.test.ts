@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { landmarkPoint, type SheetLandmark } from './landmarkWhere';
 import { emptySheet, type SheetAction, sheetReducer, toReportInput } from './reportSheet';
 import { SECTORS } from './types';
+import type { Where } from './where';
 import { deselectEveryPlace, whereCardsFor, whereMarkText } from './whereCards';
 
 describe('the mark on a chip', () => {
@@ -61,5 +63,82 @@ describe('whereCardsFor — the where cards both sheets render (Greptile P2 on #
     expect(whereMarkText(state, 'sightings', 'open')).toBe('◇ +1');
     deselectEveryPlace(state, 'sightings', 'open', dispatch);
     expect(whereCardsFor(state, 'sightings', dispatch, words)).toEqual([]);
+  });
+});
+
+describe('what is still to answer', () => {
+  const THOMPSONS: SheetLandmark = {
+    _id: 'lm1',
+    name: 'Thompson’s Point',
+    kind: 'point',
+    point: { lat: 44.5, lng: -73.3 },
+    aliases: [],
+    prominence: 5,
+  };
+  const lake = { landmarks: [THOMPSONS] };
+  const named: Where = { point: landmarkPoint(THOMPSONS, 75) };
+  const card = (field: 'sightings' | 'surfaceTags', type: string, where?: Where) => {
+    const state = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'select',
+      field,
+      key: type,
+      value: { type, ...(where ? { where } : {}) },
+    });
+    const [made] = whereCardsFor(state, field, () => {}, { label: (t) => t }, lake);
+    return {
+      unanswered: made?.unanswered,
+      marksWater: made?.marksWater,
+      mark: whereMarkText(state, field, type, lake),
+    };
+  };
+
+  it('a landmark’s name is the whole answer, but for water somebody could go into', () => {
+    expect(card('surfaceTags', 'smooth', named)).toEqual({
+      unanswered: false,
+      marksWater: false,
+      mark: '◆',
+    });
+    expect(card('sightings', 'snow_covered', named).unanswered).toBe(false);
+    for (const type of ['open', 'skim']) {
+      expect(card('sightings', type, named)).toEqual({
+        unanswered: true,
+        marksWater: true,
+        mark: '◇',
+      });
+    }
+  });
+
+  it('marked, in a bay, or said in words, it’s answered', () => {
+    for (const where of [
+      { point: { coord: { lat: 44.51, lng: -73.3 }, radiusMeters: 75 } },
+      { ...named, subAreaId: 'b1' },
+      { subAreaId: 'b1' },
+      { words: 'off the red barn' },
+    ] satisfies Where[]) {
+      expect(card('sightings', 'open', where)).toMatchObject({ unanswered: false, mark: '◆' });
+    }
+    expect(card('sightings', 'open')).toMatchObject({ unanswered: true, mark: '◇' });
+  });
+
+  it('words we put there for them, from their own writing, are still to answer', () => {
+    const state = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'applyExtraction',
+      seq: 1,
+      floors: { sightings: 0.5 },
+      fields: {
+        sightings: [
+          {
+            key: 'open',
+            value: { type: 'open', where: { sector: 'E' } },
+            confidence: 0.9,
+            evidence: { start: 0, end: 9, text: 'east side' },
+          },
+        ],
+      },
+      tooLong: { lake: true, bayIds: [] },
+    });
+    const [made] = whereCardsFor(state, 'sightings', () => {}, { label: (t) => t }, lake);
+    expect(made).toMatchObject({ unanswered: true, where: { words: 'east side' } });
+    expect(whereMarkText(state, 'sightings', 'open', lake)).toBe('◇');
   });
 });

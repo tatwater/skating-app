@@ -1,7 +1,7 @@
 /**
  * The hazard pins a Report's located sightings imply (D210), written with the Report.
  *
- * `sightingHazardShape` (core) decides the shape; this reads what it needs — the body's outline and
+ * `sightingPin` (core) decides the shape, by the rule the sheet promises it by; this reads what it needs — the body's outline and
  * only the bays the sightings name, so the read is bounded by the Report — and writes through
  * `insertHazard`, the path every in-report hazard takes, with the Report as provenance. A derived pin
  * the author already drew (same type, under the tap or covering the rest — `drawnCoversDerived`) is
@@ -23,19 +23,19 @@ import {
   expandBBox,
   type HazardShape,
   hazardFootprint,
-  hazardOnWater,
   isInSeason,
   type LocatedSighting,
   type MappedHazard,
   mayBeSameHazard,
+  pickedPlace,
   polygonBBox,
   REPORT_MAX_CHIPS_PER_FIELD,
   type SaidSame,
   SIGHTING_HAZARD_TYPE,
   type SightingGeometryContext,
   seasonOf,
-  sightingHazardShape,
   sightingKey,
+  sightingPin,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -152,20 +152,6 @@ async function geometryFor(
   return { geometry, bayNames };
 }
 
-/**
- * The hazard a sighting makes on this lake, or `null` for none: no shape, or one nowhere near the water
- * (D508), which stays a line on the card.
- */
-function pinOf(sighting: LocatedSighting, geometry: SightingGeometryContext): DrawnHazard | null {
-  const derived = sightingHazardShape(sighting, geometry);
-  if (derived === null) return null;
-  // A side of the lake was cut from its water.
-  if (derived.shape.geometryKind === 'polygon' && sighting.where?.subAreaId === undefined) {
-    return derived;
-  }
-  return hazardOnWater(derived.shape, geometry.outline) !== null ? derived : null;
-}
-
 /** Is it still a hazard on this lake's map: not hidden, nor cleared, nor moved to another, nor last winter's? */
 const isUpHere = (
   h: Doc<'hazards'> | null,
@@ -221,7 +207,7 @@ export async function hazardsToAskAbout(
   if (possible.length === 0) return [];
   const { geometry } = await geometryFor(ctx, body, possible);
   const pins = possible.flatMap((sighting) => {
-    const pin = pinOf(sighting, geometry);
+    const pin = sightingPin(sighting, geometry);
     if (pin === null) return [];
     return [{ key: sightingKey(sighting), pin, box: polygonBBox(hazardFootprint(pin.shape)) }];
   });
@@ -300,7 +286,7 @@ export async function couldBeAnyOf(
   if (body.polygon.type !== 'Polygon' && body.polygon.type !== 'MultiPolygon') return false;
   const { geometry } = await geometryFor(ctx, body, sightings);
   return sightings.some((sighting) => {
-    const pin = pinOf(sighting, geometry);
+    const pin = sightingPin(sighting, geometry);
     return pin !== null && mayBeSameHazard(pin, mappedHazardOf(hazard));
   });
 }
@@ -362,7 +348,7 @@ export async function deriveSightingHazards(
       continue;
     }
     // A refusal here would refuse the whole Report for a spot tapped on the bank: it's skipped.
-    const derived = pinOf(sighting, geometry);
+    const derived = sightingPin(sighting, geometry);
     const said = same.get(sightingKey(sighting));
     if (
       !derived ||
@@ -382,7 +368,8 @@ export async function deriveSightingHazards(
         ...(derived.shape.radiusMeters !== undefined
           ? { radiusMeters: derived.shape.radiusMeters }
           : {}),
-        description: `Seen, not skated: ${describeSighting(sighting, bayNames)}`,
+        // Without the words they typed beside it: those are edited, and erased, on the Report alone.
+        description: `Seen, not skated: ${describeSighting({ type: sighting.type, where: pickedPlace(sighting.where) }, bayNames)}`,
         ...(args.seenAt !== undefined ? { seenAt: args.seenAt } : {}),
         ...(args.drawnInReport !== undefined ? { drawnInReport: args.drawnInReport } : {}),
         ...(key !== undefined ? { idempotencyKey: key } : {}),

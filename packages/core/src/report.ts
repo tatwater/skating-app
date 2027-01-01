@@ -402,6 +402,8 @@ function errorSentence({ field, message }: ReportValidationError): string {
   if (field === 'sightings' && message === SIGHTING_FROM_ICE_MESSAGE) return sentence(message);
   if (field === 'sightings' && message === SIGHTING_NEEDS_VANTAGE)
     return SIGHTING_NEEDS_VANTAGE_WORDS;
+  if (field.endsWith('.where.words'))
+    return 'The words you gave for a place are too long. Shorten them.';
   const part = PART_WORDS[field.split(/[.[]/)[0] as string] ?? 'this report';
   return `Something about ${part} didn’t come through right. Check it and try again.`;
 }

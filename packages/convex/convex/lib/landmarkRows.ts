@@ -9,15 +9,19 @@ import {
   distanceToShorelineMeters,
   filledPolygon,
   haversineMeters,
+  keepsLandmarkName,
   type LandmarkKind,
   landmarkIdsToKeep,
   landmarkNameKey,
   landmarksAreSamePlace,
   MAX_LANDMARKS_PER_BODY,
   normalizeLandmarkNames,
+  outlineReachMeters,
   pointInPolygon,
   type SubAreaCandidate,
   subAreaForLandmark,
+  type Where,
+  type WherePoint,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -599,16 +603,27 @@ export function landmarkEditRefusal(
  *   spot it now is) and the author's words stay. A report must
  *   never fail because a label changed under it; an old report whose landmark became a bay still
  *   says "near Kingsland Bay", and an offline draft still posts.
+ *
+ * A spot marked farther from its landmark than one may be and still be *near* it (`keepsLandmarkName`, which
+ * the sheet names it by too) is only a spot: the name goes with the id, since neither is where they were.
+ * Not one the Report says already (`held`): an outline redrawn or a landmark moved since takes nothing
+ * off what's been posted.
  */
 export async function resolveLocatedLandmarks(
   ctx: QueryCtx,
-  waterBodyId: Id<'waterBodies'>,
-  wheres: readonly (
-    | { point?: { name?: string; landmarkId?: string; byName?: boolean } }
-    | undefined
-  )[],
+  body: Pick<Doc<'waterBodies'>, '_id'> & Partial<Pick<Doc<'waterBodies'>, 'polygon'>>,
+  wheres: readonly (Where | undefined)[],
+  held: readonly (Where | undefined)[] = [],
 ): Promise<Doc<'bodyLandmarks'>[]> {
   const rows = new Map<string, Doc<'bodyLandmarks'> | null>();
+  const named = new Set<Doc<'bodyLandmarks'>>();
+  let lengthM: number | undefined;
+  const nearEnough = (point: WherePoint, landmark: Doc<'bodyLandmarks'>): boolean => {
+    if (point.byName === true || saidAlready(point, held)) return true;
+    const outline = body.polygon as unknown as Polygon | MultiPolygon | undefined;
+    if (outline !== undefined) lengthM ??= outlineReachMeters(outline);
+    return keepsLandmarkName(point.coord, landmark.point, lengthM);
+  };
   for (const where of wheres) {
     const point = where?.point;
     const id = point?.landmarkId;
@@ -616,21 +631,29 @@ export async function resolveLocatedLandmarks(
     if (!rows.has(id)) {
       const normalized = ctx.db.normalizeId('bodyLandmarks', id);
       const row = normalized ? await ctx.db.get(normalized) : null;
-      rows.set(
-        id,
-        row && row.waterBodyId === waterBodyId && row.removedAt === undefined ? row : null,
-      );
+      rows.set(id, row && row.waterBodyId === body._id && row.removedAt === undefined ? row : null);
     }
     const row = rows.get(id);
-    if (row) point.name = row.name;
-    else {
-      // Without its landmark the point is a spot like any other, and pins its circle.
-      delete point.landmarkId;
-      delete point.byName;
+    if (row && nearEnough(point, row)) {
+      point.name = row.name;
+      named.add(row);
+      continue;
     }
+    if (row) delete point.name;
+    // Without its landmark the point is a spot like any other, and pins its circle.
+    delete point.landmarkId;
+    delete point.byName;
   }
-  return [...rows.values()].filter((row): row is Doc<'bodyLandmarks'> => row !== null);
+  return [...named];
 }
+
+const saidAlready = (point: WherePoint, held: readonly (Where | undefined)[]): boolean =>
+  held.some(
+    (where) =>
+      where?.point?.landmarkId === point.landmarkId &&
+      where?.point?.coord.lat === point.coord.lat &&
+      where?.point?.coord.lng === point.coord.lng,
+  );
 
 /**
  * Count a report naming these landmarks (D202's prominence evidence): +1 each, **once, when the
