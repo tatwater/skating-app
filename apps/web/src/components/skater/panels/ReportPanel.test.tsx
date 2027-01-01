@@ -1302,6 +1302,32 @@ describe('ReportPanel', () => {
     expect(document.querySelector('[data-slot="inset-card-foot"]')).toBeNull();
   });
 
+  it('has its own readings on its map, those with a spot, and takes them with it when it goes', async () => {
+    seed({
+      iceThickness: {
+        readings: [
+          {
+            valueCm: 2.54 * 4,
+            method: 'measured',
+            where: { point: { coord: { lat: 43.65, lng: -72.15 }, radiusMeters: 20 } },
+          },
+          { valueCm: 2.54 * 3, method: 'measured', where: { sector: 'N' } },
+        ],
+      },
+    });
+    const drawn = () =>
+      useSkaterMapStore.getState().specs.view?.overlays.readings?.data.features ?? [];
+    const { unmount } = render(
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>,
+    );
+    await waitFor(() => expect(drawn()).toHaveLength(1));
+    expect(drawn()[0]?.properties).toMatchObject({ letter: 'A', text: '4″' });
+    unmount();
+    expect(drawn()).toEqual([]);
+  });
+
   describe('the map’s key', () => {
     /** What the panel tells the region map to key the track with. */
     const key = () => useSkaterMapStore.getState().specs.view?.trackKey ?? null;
@@ -1317,6 +1343,7 @@ describe('ReportPanel', () => {
       fakes.queries.set('profiles:current', someoneElse);
       fakes.queries.set('gpsActivities:getForReport', {
         ...(fakes.queries.get('gpsActivities:getForReport') as object),
+        clipped: false,
         credit: 'Garmin fēnix 8',
       });
       render(panel);
@@ -1329,9 +1356,25 @@ describe('ReportPanel', () => {
     it('names the viewer’s own track as theirs, and a track with no device alone', async () => {
       seed();
       fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
+      fakes.queries.set('gpsActivities:getForReport', {
+        ...(fakes.queries.get('gpsActivities:getForReport') as object),
+        clipped: false,
+      });
       render(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
       await waitFor(() => expect(key()).toEqual({ title: 'Your track' }));
+    });
+
+    it('says the track’s ends are hidden where the put-in was kept back, as the picture of it does', async () => {
+      seed();
+      fakes.queries.set('profiles:current', someoneElse);
+      fakes.queries.set('gpsActivities:getForReport', {
+        ...(fakes.queries.get('gpsActivities:getForReport') as object),
+        clipped: true,
+      });
+      render(panel);
+      await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
+      await waitFor(() => expect(key()).toEqual({ title: 'Pat’s track · ends hidden' }));
     });
 
     it('waits to know who is looking, so an author’s own track never first reads as another’s', async () => {

@@ -156,3 +156,7 @@ export function trackKeyTitle({ own, displayName, deleted }: TrackKeyAuthor): st
   const first = deleted ? '' : (displayName?.trim().split(/\s+/)[0] ?? '');
   return first === '' ? 'The skater’s track' : `${first}’s track`;
 }
+
+/** With the launch kept back the line stops short at both ends (D58), and would pass for the whole skate. */
+export const trackTitle = (title: string, clipped: boolean): string =>
+  clipped ? `${title} · ends hidden` : title;

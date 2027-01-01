@@ -83,6 +83,15 @@ describe('what its mark says', () => {
     expect(readingMark({ method: 'measured', supportable: true })?.said).toBe('No figure');
   });
 
+  it('has its lowest figure, and none where the pokes are what was found', () => {
+    expect(readingMark(inches(1.5))?.inches).toBeCloseTo(1.5);
+    expect(
+      readingMark({ minCm: inchesToCm(2), maxCm: inchesToCm(4), method: 'measured' })?.inches,
+    ).toBeCloseTo(2);
+    expect(readingMark(inches(4, { method: 'poke', pokeCount: 1 }))?.inches).toBeNull();
+    expect(readingMark({ method: 'measured', supportable: false })?.inches).toBeNull();
+  });
+
   it('is thin by the warning’s own rule', () => {
     expect(readingMark(inches(1.5))?.thin).toBe(true);
     expect(readingMark(inches(2))?.thin).toBe(true);

@@ -459,6 +459,7 @@ const read = (letter: string, text: string, lng: number, lat: number, thin = fal
   text,
   said: `${text} (measured)`,
   thin,
+  inches: null,
   lng,
   lat,
 });

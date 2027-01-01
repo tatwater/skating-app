@@ -89,6 +89,7 @@ import {
   spotOverlay,
   trackKeyTitle,
   trackOverlay,
+  trackTitle,
 } from './reportMap';
 import { answerOf, useSpareRead } from './useSpareRead';
 import { WeatherSince } from './WeatherSince';
@@ -339,7 +340,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               trackKey:
                 keyTitle === null
                   ? null
-                  : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
+                  : {
+                      title: trackTitle(keyTitle, trackClipped),
+                      ...(credit !== undefined ? { credit } : {}),
+                    },
             }),
     [
       hosted,
@@ -353,6 +357,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       readings$,
       keyTitle,
       credit,
+      trackClipped,
       phone,
       phoneFit,
     ],

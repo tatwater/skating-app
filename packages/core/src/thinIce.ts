@@ -55,7 +55,7 @@ export const THIN_ICE_POKES = 2;
 type Readings = { readings: readonly ThicknessReading[] } | undefined;
 
 /** A reading's lowest figure in inches (a value, or a range's or lower bound's floor), if it has one. */
-function lowestInches(reading: ThicknessReading): number | undefined {
+export function lowestInches(reading: ThicknessReading): number | undefined {
   const cm = reading.valueCm ?? reading.minCm;
   return cm === undefined || !Number.isFinite(cm) ? undefined : thicknessInches(cm);
 }

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-import { ReadingDot, ReadingTag } from '@/components/kit/reading-tag';
+import { ReadingDot, ReadingStem, ReadingTag } from '@/components/kit/reading-tag';
 
 import type { ProjectingMap } from './MapMarksLayer';
 import {
@@ -11,7 +11,7 @@ import {
   tagWords,
 } from './readingSpots';
 
-/** The plates and their dots, each on its spot, for a map or a picture of one. */
+/** The plates, their stems and their dots, each on its spot, for a map or a picture of one. */
 export function ReadingMarks({
   tags,
   dots,
@@ -21,6 +21,16 @@ export function ReadingMarks({
 }) {
   return (
     <>
+      {tags.map(({ id, at, rows, x, y }) => (
+        <ReadingStem
+          key={id}
+          data-reading={id}
+          at={at}
+          thin={rows[0]?.thin === true}
+          className="absolute top-0 left-0"
+          style={{ transform: `translate(${x}px, ${y}px)` }}
+        />
+      ))}
       {dots.map(({ letter, thin, x, y }) => (
         <span
           key={letter}
@@ -39,7 +49,7 @@ export function ReadingMarks({
           data-reading={tag.id}
           rows={tag.rows}
           more={tag.more}
-          side={tag.side}
+          at={tag.at}
           className="absolute top-0 left-0"
           style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
         />
@@ -53,12 +63,15 @@ export function ReadingTags({
   map,
   readings,
   clearOf,
+  avoid,
   placed: placedRef,
 }: {
   map: ProjectingMap;
   readings: readonly ReadingModel[];
   /** What's drawn over them as the map is now. It's the same one while that is the same. */
   clearOf: () => readonly Box[];
+  /** What they're drawn over, and leave to be seen where they can: the photos. The same one, likewise. */
+  avoid: () => readonly Box[];
   /** Where the plates are now, for a press on one, and for a lake's name to keep off them. */
   placed: RefObject<readonly PlacedTag[]>;
 }) {
@@ -66,17 +79,20 @@ export function ReadingTags({
   const [drawn, setDrawn] = useState<readonly PlacedTag[]>([]);
   // Moved by hand with the map, as every mark is, and rendered again only when a plate changes.
   const follow = useCallback(() => {
-    const put = (node: HTMLElement | null | undefined, { x, y }: { x: number; y: number }) => {
+    const put = (node: HTMLElement | undefined, { x, y }: { x: number; y: number }) => {
       if (node) node.style.transform = `translate(${x}px, ${y}px)`;
     };
-    const tags = placeReadings((at) => map.project(at), readings, clearOf());
+    const tags = placeReadings((at) => map.project(at), readings, {
+      clearOf: clearOf(),
+      avoid: avoid(),
+    });
     placedRef.current = tags;
     const nodes = [...(host.current?.querySelectorAll<HTMLElement>('[data-reading]') ?? [])];
-    for (const tag of tags)
-      put(
-        nodes.find(({ dataset }) => dataset.reading === tag.id),
-        tag,
-      );
+    // Each has two: its plate, and its stem under all of them.
+    for (const node of nodes) {
+      const tag = tags.find(({ id }) => id === node.dataset.reading);
+      if (tag) put(node, tag);
+    }
     const dots = [...(host.current?.querySelectorAll<HTMLElement>('[data-spot]') ?? [])];
     for (const { letter, lng, lat } of readings)
       put(
@@ -84,7 +100,7 @@ export function ReadingTags({
         map.project([lng, lat]),
       );
     setDrawn((was) => (plates(was) === plates(tags) ? was : tags));
-  }, [map, readings, clearOf, placedRef]);
+  }, [map, readings, clearOf, avoid, placedRef]);
   // After every render, since what one put in the page is where the map was.
   useLayoutEffect(follow);
   useLayoutEffect(() => {
@@ -105,4 +121,4 @@ export function ReadingTags({
 
 /** What's on each plate and how it hangs: all that a move of the map can change but where it is. */
 const plates = (tags: readonly PlacedTag[]) =>
-  JSON.stringify(tags.map(({ rows, more, side }) => [rows, more, side]));
+  JSON.stringify(tags.map(({ rows, more, at }) => [rows, more, at]));

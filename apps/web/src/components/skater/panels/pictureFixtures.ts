@@ -99,3 +99,103 @@ export const PICTURE_INPUT: PictureInput = {
   width: 500,
   height: 208,
 };
+
+/** A made-up lake is laid out on a grid, `[east, north]`, in the sea off Africa: this many squares to a degree. */
+const SQUARES = 2000;
+type Square = readonly [east: number, north: number];
+
+const box = (west: number, south: number, east: number, north: number): LngLat[] =>
+  (
+    [
+      [west, south],
+      [east, south],
+      [east, north],
+      [west, north],
+    ] as const
+  ).map(([x, y]) => [x / SQUARES, y / SQUARES]);
+
+/** What one report drew on a plain box of a lake, and the hazards known on it. */
+function crowded(
+  lake: readonly LngLat[],
+  hazards: readonly LngLat[][],
+  readings: readonly (readonly [inches: number, spot: Square])[],
+  photos: readonly Square[],
+): Omit<PictureInput, 'width' | 'height'> {
+  return {
+    water: { type: 'Polygon', coordinates: [[...ring(lake), ring(lake)[0] as number[]]] },
+    hazards: hazards.map((points, i) => pictureHazard(`h${i}`, points)),
+    track: null,
+    // The report lists them, so they're in its frame.
+    listed: new Set(hazards.map((_, i) => `h${i}`)),
+    photos: photosOverlay(
+      'r1',
+      photos.map(([x, y], i) => ({
+        photoId: `p${i}`,
+        coord: { lat: y / SQUARES, lng: x / SQUARES },
+        thumbUrl: 'a',
+      })),
+    ),
+    readings: readingsOverlay(
+      'r1',
+      placedReadings(
+        readings.map(([inches, [x, y]]) => ({
+          valueCm: inchesToCm(inches),
+          method: 'measured',
+          where: at(x / SQUARES, y / SQUARES),
+        })),
+        'us',
+      ),
+    ),
+  };
+}
+
+/** Two made-up lakes with many marks close together: a hazard is beside, or on, nearly every reading. */
+export const CROWDED_LAKES = {
+  narrow: crowded(
+    box(-25, -250, 100, 110),
+    [
+      box(38, 4, 39, 6),
+      box(35, 14, 52, 19),
+      box(23, 52, 55, 54),
+      box(10, 96, 19, 100),
+      box(36, 0, 39, 3),
+    ],
+    [
+      [5, [1, 87]],
+      [4.5, [18, 69]],
+      [5.5, [41, 47]],
+      [3.5, [43, 23]],
+      [1, [41, 17]],
+      [6, [55, 42]],
+      [5, [16, 95]],
+    ],
+    [
+      [21, 94],
+      [20, 96],
+    ],
+  ),
+  broad: crowded(
+    box(-60, -900, 140, 400),
+    [
+      box(20, 48, 44, 50),
+      box(23, 49, 23.5, 49.5),
+      box(16, 57, 17, 58),
+      box(1, 80, 17, 81),
+      box(26, 12, 27, 13),
+    ],
+    [
+      [6.5, [24, 0]],
+      [4, [26, 7]],
+      [3.5, [25, 16]],
+      [5.5, [20, 28]],
+      [4, [18, 39]],
+      [6, [18, 65]],
+      [5, [9, 79]],
+      [4.5, [0, 99]],
+    ],
+    [
+      [26, 47],
+      [38, 57],
+    ],
+  ),
+} as const;

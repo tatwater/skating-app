@@ -1,9 +1,9 @@
-import type { ComponentProps, CSSProperties } from 'react';
+import type { ComponentProps } from 'react';
 
 import { cn } from '@/lib/utils';
 
 /**
- * **A thickness reading on a map**: a dot on the spot and a small plate over it with the figure, as a gauge
+ * **A thickness reading on a map**: a dot on the spot and a small plate beside it with the figure, as a gauge
  * is read. It has its own shape on purpose: a hazard's mark is a square with a sign in it and a photo's pin a
  * round number, and this must be taken for neither. Plain ink on the plate, and the warning's color for a
  * reading the thin-ice warning is for.
@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
  * It takes no pointer: whatever is under it, a hazard above all, gets the press.
  */
 
-/** From the spot up to the plate, px: clear of a mark on the same spot. */
+/** From the spot to the nearest a plate goes, px: clear of a mark on the same spot. */
 const READING_STEM = 13;
 /** One reading's line on the plate, px. */
 const READING_ROW = 15;
@@ -25,53 +25,69 @@ interface ReadingRow {
   thin: boolean;
 }
 
-/** Which side of its spot a plate hangs on. */
-type ReadingSide = 'above' | 'below' | 'left' | 'right';
+/** Where a plate's middle is from its spot, px. */
+interface ReadingAt {
+  x: number;
+  y: number;
+}
 
-const STEM_ON: Record<ReadingSide, string> = {
-  above: 'bottom-0 -left-px h-(--stem) w-0.5',
-  below: 'top-0 -left-px h-(--stem) w-0.5',
-  right: 'left-0 -top-px h-0.5 w-(--stem)',
-  left: 'right-0 -top-px h-0.5 w-(--stem)',
-};
-const PLATE_ON: Record<ReadingSide, string> = {
-  above: 'bottom-(--stem) left-0 -translate-x-1/2',
-  below: 'top-(--stem) left-0 -translate-x-1/2',
-  right: 'left-(--stem) top-0 -translate-y-1/2',
-  left: 'right-(--stem) top-0 -translate-y-1/2',
-};
+/** Straight over the spot, for a plate with `rows` lines. */
+const overSpot = (rows: number): ReadingAt => ({
+  x: 0,
+  y: -(READING_STEM + (rows * READING_ROW + 2) / 2),
+});
+
+/** From the spot to its plate, whose middle it runs to: drawn under every plate, so it's never through a figure. */
+function ReadingStem({
+  at = overSpot(1),
+  thin = false,
+  className,
+  ...props
+}: Omit<ComponentProps<'span'>, 'children'> & { at?: ReadingAt; thin?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="reading-stem"
+      className={cn('block size-0', className)}
+      {...props}
+    >
+      <i
+        className={cn(
+          'absolute -top-px left-0 block h-0.5 origin-left ring-1 ring-(--map-ground)',
+          thin ? 'bg-warn' : 'bg-fg',
+        )}
+        style={{
+          width: Math.hypot(at.x, at.y),
+          transform: `rotate(${Math.atan2(at.y, at.x)}rad)`,
+        }}
+      />
+    </span>
+  );
+}
 
 /**
- * The plate and its stem, its point at the element's own top left. Several readings too near one another to
+ * The plate, its spot at the element's own top left. Several readings too near one another to
  * tell apart share one, a row each; `more` counts those it has no row for.
  */
 function ReadingTag({
   rows,
   more = 0,
-  side = 'above',
+  at,
   className,
-  style,
   ...props
 }: Omit<ComponentProps<'span'>, 'children'> & {
   rows: readonly ReadingRow[];
   more?: number;
-  side?: ReadingSide;
+  /** Straight over its spot unless it's told. */
+  at?: ReadingAt;
 }) {
+  const { x, y } = at ?? overSpot(rows.length + (more > 0 ? 1 : 0));
   return (
-    <span
-      data-slot="reading-tag"
-      data-side={side}
-      className={cn('block size-0', className)}
-      style={{ '--stem': `${READING_STEM}px`, ...style } as CSSProperties}
-      {...props}
-    >
-      <i aria-hidden="true" className={cn('absolute block bg-fg', STEM_ON[side])} />
+    <span data-slot="reading-tag" className={cn('block size-0', className)} {...props}>
       <span
         aria-hidden="true"
-        className={cn(
-          'absolute flex w-max flex-col overflow-hidden rounded-[3px] border border-solid border-fg bg-bg text-[11px] font-semibold tabular-nums ring-1 ring-(--map-ground)',
-          PLATE_ON[side],
-        )}
+        className="absolute flex w-max -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[3px] border border-solid border-fg bg-bg text-[11px] font-semibold tabular-nums ring-1 ring-(--map-ground)"
+        style={{ left: x, top: y }}
       >
         {rows.map(({ letter, text, thin }) => (
           <span
@@ -132,9 +148,10 @@ function ReadingLetter({ letter, thin }: Pick<ReadingRow, 'letter' | 'thin'>) {
 export {
   READING_ROW,
   READING_STEM,
+  type ReadingAt,
   ReadingDot,
   ReadingLetter,
   type ReadingRow,
-  type ReadingSide,
+  ReadingStem,
   ReadingTag,
 };

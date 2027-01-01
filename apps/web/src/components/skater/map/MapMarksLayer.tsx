@@ -582,6 +582,12 @@ export function MapMarksLayer({
     [map, hazards, selectedHazardId, putIns],
   );
 
+  /** And what they're drawn over, for them to leave it to be seen. */
+  const underReadings = useCallback(
+    () => photos.map(({ lng, lat }) => boxAround(map.project([lng, lat]), MARK_FACE)),
+    [map, photos],
+  );
+
   const frame = useCallback(() => {
     const container = map.getContainer();
     const size = { width: container.clientWidth, height: container.clientHeight };
@@ -611,7 +617,7 @@ export function MapMarksLayer({
       marks.push(markObstacle(p.x, p.y));
     }
 
-    for (const { box } of placedReadings.current) obstacles.push(box);
+    for (const { box } of placedReadings.current) marks.push(box);
 
     const candidates = labels.map((label) => ({
       id: label.id,
@@ -758,7 +764,13 @@ export function MapMarksLayer({
         </div>
       )}
       {readings.length > 0 && (
-        <ReadingTags map={map} readings={readings} clearOf={overReadings} placed={placedReadings} />
+        <ReadingTags
+          map={map}
+          readings={readings}
+          clearOf={overReadings}
+          avoid={underReadings}
+          placed={placedReadings}
+        />
       )}
       {putIns.map((m) => {
         const key = putInKey(m.id);

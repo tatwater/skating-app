@@ -1,3 +1,4 @@
+import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useEffect, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
@@ -19,6 +20,7 @@ import { FlagDialogView } from './FlagDialogView';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
 import {
+  CROWDED_LAKES,
   PICTURE_DRAWN,
   PICTURE_HAZARDS,
   PICTURE_READ,
@@ -26,9 +28,10 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
+import { PART_OF_LAKE } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { NO_SIGNAL, ReportPictureView } from './ReportPicture';
+import { HAZARDS_NOW, NO_SIGNAL, ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -184,7 +187,7 @@ export const GoneInClose: Story = {
         within(picture).getByText('3 more known hazards are outside this picture'),
       ).toBeVisible();
       await expect(picture).toHaveAccessibleName(
-        'Map of Mascoma Lake: 1 hazard known now, 2 photos. 3 more known hazards are outside this picture. Open the full map',
+        'Map of part of Mascoma Lake: 1 hazard known now, 2 photos. 3 more known hazards are outside this picture. Open the full map',
       );
     }
   },
@@ -258,6 +261,74 @@ export const WhereItWasMeasured: Story = {
       const plates = must([...picture.querySelectorAll('[data-slot="reading-tag"]')].at(-1));
       const hazard = must(picture.querySelector('[data-slot="hazard-mark"]'));
       await expect(plates.compareDocumentPosition(hazard)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+  },
+};
+
+/** Many marks close together: every figure is out from under the hazards, the thin one first. */
+function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
+  const { water, hazards, readings = null, photos, listed = new Set() } = CROWDED_LAKES[kind];
+  return {
+    render: () => (
+      <SkaterPair height="48rem">
+        {() => (
+          <Open
+            data={{
+              ...READ,
+              thinIce:
+                kind === 'narrow' ? { underTwo: true, throughout: false, found: '1″' } : null,
+            }}
+            water={water}
+            hazards={hazards}
+            drawn={{ track: null, photos, readings, listed, trackKey: null }}
+          />
+        )}
+      </SkaterPair>
+    ),
+    play: async ({ canvasElement }) => {
+      for (const quad of pairQuads(canvasElement)) {
+        const picture = await pictureIn(quad);
+        await expect(within(picture).getByText(PART_OF_LAKE)).toBeVisible();
+        const boxes = (selector: string) =>
+          [...picture.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
+        const plates = boxes('[data-slot="reading-tag"] > span');
+        const marks = boxes('[data-slot="hazard-mark"] > rect');
+        await expect(plates.length).toBeGreaterThan(4);
+        await expect(marks.length).toBeGreaterThan(2);
+        for (const plate of plates)
+          for (const other of [...marks, ...plates])
+            if (other !== plate)
+              await expect(
+                plate.left < other.right &&
+                  other.left < plate.right &&
+                  plate.top < other.bottom &&
+                  other.top < plate.bottom,
+              ).toBe(false);
+      }
+    },
+  };
+}
+export const MarksClose: Story = crowdedLake('narrow');
+export const MarksCloseOnABigLake: Story = crowdedLake('broad');
+
+/** No hazard known: an empty map under *Good* could look clear, so it says what that doesn't mean. */
+export const NoneKnown: Story = {
+  render: () => (
+    <SkaterPair height="48rem">
+      {() => (
+        <Open data={REPORT_PAT} hazards={[]} drawn={{ ...PICTURE_DRAWN, trackClipped: true }} />
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      const line = within(picture).getByText(NO_KNOWN_HAZARDS_SHORT);
+      await expect(line).toBeVisible();
+      await expect(within(picture).queryByText(HAZARDS_NOW)).toBeNull();
+      // In the room the row had from the start.
+      const row = must(line.closest<HTMLElement>('[data-slot="report-picture-key"]'));
+      await expect(row.offsetHeight).toBe(parseFloat(getComputedStyle(row).minHeight));
     }
   },
 };

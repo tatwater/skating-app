@@ -815,8 +815,16 @@ describe('MapMarksLayer', () => {
 
   describe('a report’s thickness readings', () => {
     const readings = [
-      { letter: 'A', text: '4″', said: '4″ (measured)', thin: false, lng: 5, lat: 5 },
-      { letter: 'B', text: '1.5″', said: '1.5″ (estimated)', thin: true, lng: 7, lat: 5 },
+      { letter: 'A', text: '4″', said: '4″ (measured)', thin: false, inches: 4, lng: 5, lat: 5 },
+      {
+        letter: 'B',
+        text: '1.5″',
+        said: '1.5″ (estimated)',
+        thin: true,
+        inches: 1.5,
+        lng: 7,
+        lat: 5,
+      },
     ];
     const draw = (over: Partial<Parameters<typeof MapMarksLayer>[0]> = {}) => {
       const { map, handlers } = fakeMap();

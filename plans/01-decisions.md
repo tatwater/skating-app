@@ -17676,10 +17676,13 @@ report's track with its credit, and its photos by number.
 - **It's drawn from the outline and the rows already read**, with no tiles and no WebGL, so ten reports in a row leave
   nothing behind. A second live map was the other way, and a phone has room for few.
 - **Hazards are the lake's own map's, by its rules**: the same read, fading, marks for a crowd, and the one someone went
-  through picked out. One outside the picture is counted on it. With none known it says nothing of that (D3).
+  through picked out. One outside the picture is counted on it.
 - **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
 - **The thin-ice warning comes before it**, a little apart, so the two don't read as one thing.
-- **It says *Hazards known now***, since they aren't the report's day's. With none known it doesn't (D3).
+- **It says *Hazards known now***, since they aren't the report's day's.
+- **With none known, it says what the lake's page does**: *No known hazards. That does not mean the ice is safe.* An empty map
+  under *Good* could look clear (D3). Where some are outside the picture, or there may be more, it says that instead, never both.
+- **It says *Part of the lake* where it is**, or its edge could pass for the lake's.
 - **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
   What can't be drawn, or isn't read in ten seconds, is the link alone, and then no photo or reading is said to be on a map.
 - **With no signal, one that's drawn stays, and one that isn't says so in its room**: *No connection. The map will be here when
@@ -17692,7 +17695,9 @@ report's track with its credit, and its photos by number.
 - **The watch is named once, beside whoever skated it** (*by Pat Lacasse via Garmin fēnix 8*), in view together with the picture.
   Where nobody is named, it's under the picture instead, and in the name a screen reader gives the link. The full map names it
   by the track, as before. Who may see a track is the server's to say.
-- **A track whose put-in was kept back says *ends hidden* beside its name**, or it would pass for the whole skate (D58).
+- **A track whose put-in was kept back says *ends hidden* beside its name**, or it would pass for the whole skate (D58). So does the full
+  map's key.
+- **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
 - **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.
 
 **Related:** D3, D6, D651, D655, D656, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
@@ -17713,10 +17718,14 @@ that hasn't. It's on the report's map over its lake, and on the picture over Lat
   or a spot that gave way.
 - **A landmark picked by name is a place in words**, and isn't drawn: nobody drilled at its label. Nor is a bay, a side, or the
   author's own words.
-- **Several at one spot share a plate**, a row each, thin ones first, and so do any there's no room to part. Past four rows the
-  rest are counted.
+- **Several at one spot share a plate**, a row each, the thinnest first, and so do any there's no room to part. Past four rows
+  the rest are counted.
 - **It takes no press.** A hazard has every press on it. Anywhere else a press on a plate does nothing, like one beside a
-  photo's pin, so that the report isn't put away by it. A plate hangs on the side where no hazard covers it.
+  photo's pin, so that the report isn't put away by it.
+- **No plate goes under a hazard, and no hazard under a plate.** Each is as near its spot as there's a clear place for it, on a
+  stem as long as that takes, and off the photos' numbers where there's room. The stems run under the plates, so none goes
+  through a figure. One that would be far off shares the nearest's plate instead, but never a thin one: the warning is about it.
+- **One near a launch its author hid is drawn like any other**: D58 keeps a reading's spot, whatever becomes of the put-in.
 
 **Related:** D3, D502, D659, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
 

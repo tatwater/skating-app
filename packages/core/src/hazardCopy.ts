@@ -600,12 +600,16 @@ export const NO_ALERT_IS_NOT_ALL_CLEAR =
 export const UNREPORTED_HAZARDS_POSSIBLE =
   "It's possible there are unreported hazards on this ice.";
 
+const NONE_KNOWN = 'No known hazards. That does not mean the ice is safe';
+
 /**
  * A lake's hazard list with nothing on it. The absence of a marker is not information, so the empty
  * state says so in full rather than showing an empty list (D3).
  */
-export const NO_KNOWN_HAZARDS =
-  'No known hazards. That does not mean the ice is safe — only that nobody has reported one on this lake.';
+export const NO_KNOWN_HAZARDS = `${NONE_KNOWN} — only that nobody has reported one on this lake.`;
+
+/** The same under a small map with no hazard on it, which has a line's room (D690). */
+export const NO_KNOWN_HAZARDS_SHORT = `${NONE_KNOWN}.`;
 
 /**
  * The standing caveat under any hazard footprint. Reinforces that the shape is an approximation drawn

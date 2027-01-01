@@ -1,7 +1,7 @@
 import type { LatLng } from './geometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { formatThickness } from './thicknessShown';
-import { thinIceOf } from './thinIce';
+import { fewPokes, lowestInches, thinIceOf } from './thinIce';
 import type { Units } from './units';
 import type { Where } from './where';
 
@@ -28,6 +28,8 @@ export interface ReadingMark {
   said: string;
   /** The report carries the thin-ice warning for this one. */
   thin: boolean;
+  /** The lowest figure in it, to tell the thinnest of several; `null` where none was found, or only guessed beside pokes. */
+  inches: number | null;
 }
 
 /**
@@ -52,12 +54,13 @@ export function readingMark(reading: ThicknessReading, units: Units = 'us'): Rea
             ? figure
             : `~${figure}`;
   const thin = thinIceOf({ readings: [reading] }) !== null;
+  const inches = (fewPokes(reading) ? undefined : lowestInches(reading)) ?? null;
   if (found !== null) {
     const { supportable: held, ...rest } = reading;
     const said = formatThicknessReading(held === false ? reading : rest, units) ?? found;
-    return { text: supportable === false ? `${found}, didn’t hold` : found, said, thin };
+    return { text: supportable === false ? `${found}, didn’t hold` : found, said, thin, inches };
   }
   if (supportable === undefined) return null;
   const text = supportable ? 'No figure' : told ? 'Told it didn’t hold' : 'Didn’t hold';
-  return { text, said: text, thin };
+  return { text, said: text, thin, inches };
 }

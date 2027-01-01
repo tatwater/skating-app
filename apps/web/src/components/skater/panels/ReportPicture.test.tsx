@@ -6,6 +6,7 @@ import { convexWithActions, panelRouter } from './panelTestMocks';
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
 
+import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import {
   PICTURE_DRAWN,
   PICTURE_HAZARDS,
@@ -14,7 +15,9 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
+import { PART_OF_LAKE } from './pictureModel';
 import { HAZARDS_NOW, NO_SIGNAL, PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
+import { photosOverlay } from './reportMap';
 
 const view = (over: Partial<Parameters<typeof ReportPictureView>[0]> = {}) => (
   <ReportPictureView
@@ -88,18 +91,38 @@ describe('a report’s map over Latest', () => {
     expect(link()).not.toHaveAccessibleName(/hidden/);
   });
 
-  it('says which day its hazards are of, and nothing of them where none is known', () => {
+  it('says which day its hazards are of, and with none known that it doesn’t mean safe', () => {
     const { rerender } = render(view());
     expect(link()).toHaveTextContent(HAZARDS_NOW);
     expect(link()).toHaveTextContent('© OpenStreetMap');
     // All of them outside it is still some.
     rerender(view({ hazards: [pictureHazard('far', spotAt(-71, 42))] }));
     expect(link()).toHaveTextContent(HAZARDS_NOW);
+    expect(link()).not.toHaveTextContent(/No known hazards/);
     rerender(view({ hazards: [] }));
-    expect(link()).not.toHaveTextContent(/hazard/i);
-    expect(link()).not.toHaveAccessibleName(/hazard/i);
+    expect(link()).toHaveTextContent(NO_KNOWN_HAZARDS_SHORT);
+    expect(link()).not.toHaveTextContent(HAZARDS_NOW);
+    expect(link()).toHaveAccessibleName(
+      /\. No known hazards\. That does not mean the ice is safe\. Open the full map$/,
+    );
+    // There may be some after all, and then that's what it says.
+    rerender(view({ hazards: [], drawn: { ...PICTURE_DRAWN, unsure: true } }));
+    expect(link()).toHaveTextContent('There may be known hazards');
+    expect(link()).not.toHaveTextContent(/No known hazards/);
     rerender(view({ hazards: undefined }));
     expect(link()).not.toHaveTextContent(/hazard/i);
+  });
+
+  it('says so where it’s only part of the lake, and not where it’s all of it', () => {
+    const { rerender } = render(view());
+    expect(link()).not.toHaveTextContent(PART_OF_LAKE);
+    expect(link()).toHaveAccessibleName(/^Map of Mascoma Lake:/);
+    const photos = photosOverlay('r1', [
+      { photoId: 'a', coord: { lat: 43.6435, lng: -72.1735 }, thumbUrl: 'a' },
+    ]);
+    rerender(view({ drawn: { ...PICTURE_DRAWN, track: null, photos } }));
+    expect(link()).toHaveTextContent(PART_OF_LAKE);
+    expect(link()).toHaveAccessibleName(/^Map of part of Mascoma Lake:/);
   });
 
   it('names a watch under the map only where it’s told to', () => {

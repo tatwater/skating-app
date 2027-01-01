@@ -33,6 +33,7 @@ import {
   lastSeenClause,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
+  NO_KNOWN_HAZARDS_SHORT,
   nobodyElseClause,
   ownAnswerLine,
   passedVerdictLabel,
@@ -406,6 +407,7 @@ describe("a lake's hazard list (no standing caveat)", () => {
   it('says in its empty state that no marker does not mean safe ice', () => {
     expect(NO_KNOWN_HAZARDS).toMatch(/does not mean the ice is safe/);
     expect(NO_KNOWN_HAZARDS).toMatch(/nobody has reported/);
+    expect(NO_KNOWN_HAZARDS_SHORT).toBe('No known hazards. That does not mean the ice is safe.');
     expect(NO_KNOWN_HAZARDS.replace('does not mean the ice is safe', '')).not.toMatch(/\bsafe\b/i);
   });
 });

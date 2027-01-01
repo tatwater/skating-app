@@ -17,7 +17,10 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: vi.fn() }),
 }));
 
+import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { pinLinkState, useClosePanel, usePanelDoor } from './panelNavigation';
+import { polyfillAnimate } from './panelTestMocks';
+import { ReportPictureView } from './ReportPicture';
 
 /**
  * The way back from a card, through the router itself: what the mocked tests can't say is where the
@@ -28,6 +31,31 @@ const BAY = { ...LAKE, subAreaId: 's1' };
 
 /** What the map is on, by the page's address, as the lake's page has it. */
 const focusOf = (search: { sub?: string }) => (search.sub === undefined ? LAKE : BAY);
+
+/** Latest, with a report open over it and the way to its full map in that. */
+function Latest() {
+  const open = useRouterState({ select: (s) => 'report' in (s.location.search as object) });
+  return (
+    <PanelDrawerHost
+      drawer={
+        open ? (
+          <PanelDrawer label="Report" backTo="Latest" returnKey="report:r1" onClose={() => {}}>
+            <ReportPictureView
+              reportId="r1"
+              over="Latest"
+              lake="Lake Morey"
+              water={null}
+              drawn={undefined}
+              hazards={[]}
+            />
+          </PanelDrawer>
+        ) : undefined
+      }
+    >
+      <p>Latest</p>
+    </PanelDrawerHost>
+  );
+}
 
 /** The map, under every page: two of its lake's pins, and one of the next lake's. */
 function Root() {
@@ -75,6 +103,8 @@ function open(entries: string[]) {
       page('/', () => <p>Explore</p>),
       page('/water/$id', () => <p>The lake</p>),
       page('/hazard/$id', Card),
+      page('/latest', Latest),
+      page('/report/$id', () => <p>The full map</p>),
     ]),
     history: createMemoryHistory({ initialEntries: entries }),
   });
@@ -122,4 +152,27 @@ it('a pin pressed over a linked card has no lake’s page to go back to, and ope
   await press('Close /hazard/h2');
   await screen.findByText('The lake');
   await waitFor(() => expect(router.state.location.href).toBe('/water/w1'));
+});
+
+it('Back from a report’s full map has focus on the picture that led to it, and only then', async () => {
+  polyfillAnimate();
+  const router = open(['/latest?report=r1']);
+  const picture = () => screen.findByRole('link', { name: 'Open the full map of Lake Morey' });
+  await picture();
+  // As it opens, focus is on the card itself.
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+  fireEvent.click(await picture());
+  await screen.findByText('The full map');
+  router.history.back();
+  const again = await picture();
+  await waitFor(() => expect(again).toHaveFocus());
+  // And it's left there, whatever the card does as it opens.
+  await new Promise((done) => setTimeout(done, 100));
+  expect(again).toHaveFocus();
+  // Opened afresh, it's the card again.
+  router.history.push('/');
+  await screen.findByText('Explore');
+  router.history.push('/latest?report=r1');
+  await picture();
+  await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
 });

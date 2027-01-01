@@ -1,7 +1,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { type Box, boxAround } from '../map/readingSpots';
 import {
+  CROWDED_LAKES,
   PICTURE_HAZARDS,
   PICTURE_INPUT,
   PICTURE_READ,
@@ -9,9 +11,11 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
-import { drawPicture, footLine, pictureFrame, pictureWords } from './pictureModel';
+import { drawPicture, footLine, noneLine, pictureFrame, pictureWords } from './pictureModel';
 import { photosOverlay, trackOverlay } from './reportMap';
 
+const meet = (a: Box, b: Box) =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const ALONE = { ...PICTURE_INPUT, track: null, photos: null };
 const photoAt = (lat: number, lng: number) =>
   photosOverlay('r1', [{ photoId: 'a', coord: { lat, lng }, thumbUrl: 'a' }]);
@@ -76,6 +80,40 @@ describe('a report’s picture', () => {
       'Map of Lake Morey: 4 hazards known now, 3 photos, 4 thickness readings. Open the full map',
     );
   });
+
+  it.each(
+    (['narrow', 'broad'] as const).flatMap((lake) =>
+      (
+        [
+          ['a phone', 390, 168],
+          ['a laptop', 499, 208],
+        ] as const
+      ).map(([screen, width, height]) => [lake, screen, width, height] as const),
+    ),
+  )(
+    'has every figure in the clear where marks are close: a %s lake on %s',
+    (lake, _, width, height) => {
+      const { hazards, readings, photos } = drawPicture({ ...CROWDED_LAKES[lake], width, height });
+      const marks = hazards.map((mark) => boxAround(mark, 10));
+      expect(marks.length).toBeGreaterThanOrEqual(3);
+      for (const { box, more } of readings.tags) {
+        expect(more).toBe(0);
+        for (const other of [...marks, ...readings.tags.map((tag) => tag.box)])
+          if (other !== box) expect(meet(other, box)).toBe(false);
+        for (const pin of photos) expect(meet(boxAround(pin, 10), box)).toBe(false);
+        expect(box.left >= 0 && box.right <= width && box.top >= 0 && box.bottom <= height).toBe(
+          true,
+        );
+      }
+      expect(readings.tags.flatMap(({ rows }) => rows)).toHaveLength(readings.dots.length);
+      // The one the warning is about is near its own spot.
+      if (lake === 'narrow') {
+        const thin = readings.tags[0];
+        expect(thin?.rows[0]).toMatchObject({ letter: 'E', text: '1″', thin: true });
+        expect(Math.hypot(thin?.at.x ?? 99, thin?.at.y ?? 99)).toBeLessThan(75);
+      }
+    },
+  );
 
   it('keeps a reading in the frame', () => {
     const far = {
@@ -197,9 +235,13 @@ describe('what the picture says', () => {
     );
   });
 
-  it('with no hazard known, says nothing of hazards', () => {
+  it('with no hazard known, says that it doesn’t mean the ice is safe', () => {
     const empty = drawPicture({ ...ALONE, hazards: [] });
-    expect(pictureWords('Lake Morey', empty, none)).toBe('Map of Lake Morey. Open the full map');
+    expect(pictureWords('Lake Morey', empty, none)).toBe(
+      'Map of Lake Morey. No known hazards. That does not mean the ice is safe. Open the full map',
+    );
+    expect(noneLine({ shown: 0, outside: 2, unsure: false })).toBeNull();
+    expect(noneLine({ shown: 0, outside: 0, unsure: true })).toBeNull();
     expect(footLine(empty)).toBeNull();
   });
 

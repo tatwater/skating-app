@@ -42,6 +42,14 @@ describe('reportMap', () => {
       [
         { valueCm: 2.54 * 4, method: 'measured', where: spot(-72.33) },
         { valueCm: 2.54 * 5, method: 'measured', where: { sector: 'N' } },
+        // Nobody marked these: a bay, words, and a landmark by its name, whose point is its label's.
+        { valueCm: 2.54 * 5, method: 'measured', where: { subAreaId: 's1' } },
+        { valueCm: 2.54 * 5, method: 'measured', where: { words: 'off the red barn' } },
+        {
+          valueCm: 2.54 * 5,
+          method: 'measured',
+          where: { point: { ...spot(-72.3).point, landmarkId: 'l1', byName: true } },
+        },
         { valueCm: 2.54, method: 'estimated', where: spot(-72.32) },
         // Nothing to say, so nothing to draw.
         { method: 'measured', where: spot(-72.31) },
@@ -50,6 +58,9 @@ describe('reportMap', () => {
     );
     expect(placed.map((r) => r && [r.letter, r.text, r.thin])).toEqual([
       ['A', '4″', false],
+      null,
+      null,
+      null,
       null,
       ['B', '~1″', true],
       null,

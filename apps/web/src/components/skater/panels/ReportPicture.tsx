@@ -21,15 +21,18 @@ import type { MapTrackKey } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
 import { ReadingMarks } from '../map/ReadingTags';
 import { TrackKey } from '../map/TrackKey';
-import { pictureLinkState } from './panelNavigation';
+import { pictureLinkState, useEntryKey } from './panelNavigation';
 import {
   drawPicture,
   footLine,
+  noneLine,
   OPEN_MAP,
+  PART_OF_LAKE,
   type Picture,
   type PictureInput,
   pictureWords,
 } from './pictureModel';
+import { trackTitle } from './reportMap';
 
 /**
  * **Where a report happened, over Latest**: its map as a picture (`pictureModel`), under the head and the
@@ -123,6 +126,29 @@ function PictureLink({
   );
 }
 
+/** The history entry a full map was last gone to from. */
+let leftAt: string | null = null;
+
+/** Back from the full map, focus is on the picture that led to it, so Tab goes on from there. */
+function useBackFromMap() {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const entry = useEntryKey();
+  const cameTo = useRef(entry);
+  useLayoutEffect(() => {
+    const back = leftAt === cameTo.current;
+    leftAt = null;
+    const link = ref.current;
+    const active = document.activeElement;
+    // Nobody has gone on to anything else: focus is on the page, or on the card as it opened.
+    if (back && link && (active === null || active.contains(link)))
+      link.focus({ preventScroll: true });
+  }, []);
+  const onClick = () => {
+    leftAt = entry;
+  };
+  return { ref, onClick };
+}
+
 function ToFullMap({
   reportId,
   over,
@@ -134,8 +160,10 @@ function ToFullMap({
   label: string;
   children: ReactNode;
 }) {
+  const back = useBackFromMap();
   return (
     <Link
+      {...back}
       to="/report/$id"
       params={{ id: reportId }}
       state={pictureLinkState(over)}
@@ -214,6 +242,7 @@ export function ReportPictureView({
   const trackKey = picture?.track ? (drawn?.trackKey ?? null) : null;
   const clipped = drawn?.trackClipped === true;
   const foot = picture && footLine(picture);
+  const none = picture && noneLine(picture);
   return (
     <ToFullMap
       reportId={reportId}
@@ -260,21 +289,27 @@ export function ReportPictureView({
       <span
         aria-hidden="true"
         data-slot="report-picture-key"
-        className="flex min-h-[2.375rem] flex-wrap items-center gap-x-(--space-3) gap-y-(--space-1) px-(--card-pad) py-(--space-1_5) text-[0.625rem] leading-none text-fg3"
+        className="flex min-h-[2.625rem] flex-wrap items-center gap-x-(--space-3) gap-y-(--space-1) px-(--card-pad) py-(--space-1_5) text-[0.625rem] leading-none text-fg3"
       >
         {trackKey !== null && (
           <TrackKey
             {...trackKey}
             // The page says why, but far below: here the line would pass for the whole skate.
-            title={clipped ? `${trackKey.title} · ends hidden` : trackKey.title}
+            title={trackTitle(trackKey.title, clipped)}
             className="p-0"
           />
         )}
-        {/* Not the report's day's. With none known it isn't said: it would read as that there are none (D3). */}
+        {/* Not the report's day's. With none known, the line below is what's said (D3). */}
         {picture !== null && picture.shown + picture.outside > 0 && (
           <span className="text-fg2">{HAZARDS_NOW}</span>
         )}
+        {picture?.partOfLake && <span className="text-fg2">{PART_OF_LAKE}</span>}
         {!noSignal && <span className="ms-auto">{OUTLINE_CREDIT}</span>}
+        {none && (
+          <span data-slot="report-picture-none" className="basis-full text-assist text-fg1">
+            {none}
+          </span>
+        )}
       </span>
     </ToFullMap>
   );

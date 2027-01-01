@@ -6,6 +6,7 @@ import {
   type LatLng,
   type LngLat,
   lineToPath,
+  NO_KNOWN_HAZARDS_SHORT,
   type Projection,
   polygonBBox,
   representativePoint,
@@ -110,6 +111,8 @@ export interface Picture {
   outside: number;
   /** There may be others. */
   unsure: boolean;
+  /** Some of the lake is outside it. */
+  partOfLake: boolean;
 }
 
 /** Room around what's framed, px: half a mark and its halo. */
@@ -202,6 +205,7 @@ function drawOver(input: PictureInput, foot: number): Picture {
     return { x, y };
   };
   const view = boxShown(p, width, input.height, 0);
+  const lake = polygonBBox(input.water);
   const clear = boxShown(p, width, height, FACE_PX);
   const isClear = ({ x, y }: At) =>
     x >= FACE_PX && x <= width - FACE_PX && y >= FACE_PX && y <= height - FACE_PX;
@@ -279,18 +283,21 @@ function drawOver(input: PictureInput, foot: number): Picture {
     // The lowest number is the one on top.
     photos: photos.reverse(),
     readings: {
-      tags: placeReadings(
-        ([lng, lat]) => at(lng, lat),
-        readings,
-        // Out from under every hazard, and off the photos where that can be.
-        [...hazards, ...photos].map((mark) => boxAround(mark, FACE_PX)),
-        { width, height },
-      ),
+      tags: placeReadings(([lng, lat]) => at(lng, lat), readings, {
+        clearOf: hazards.map((mark) => boxAround(mark, FACE_PX)),
+        avoid: photos.map((mark) => boxAround(mark, FACE_PX)),
+        size: { width, height },
+      }),
       dots: readings.map(({ letter, thin, lng, lat }) => ({ letter, thin, ...at(lng, lat) })),
     },
     shown,
     outside: input.hazards.length - shown,
     unsure: input.unsure === true,
+    partOfLake:
+      lake.minLng < view.minLng ||
+      lake.maxLng > view.maxLng ||
+      lake.minLat < view.minLat ||
+      lake.maxLat > view.maxLat,
   };
 }
 
@@ -329,8 +336,22 @@ export function footLine({
 }
 
 /**
+ * Under a picture with no hazard on it: an empty one under *Good* would look like a clear lake. Never where some
+ * are outside it or there may be more, which the line on the picture says ({@link footLine}).
+ */
+export const noneLine = ({
+  shown,
+  outside,
+  unsure,
+}: Pick<Picture, 'shown' | 'outside' | 'unsure'>): string | null =>
+  shown === 0 && outside <= 0 && !unsure ? NO_KNOWN_HAZARDS_SHORT : null;
+
+/** Said of a picture that goes in to what was drawn: without it, its edge could pass for the lake's. */
+export const PART_OF_LAKE = 'Part of the lake';
+
+/**
  * What the picture shows, for somebody who can't see it: "Map of Lake Morey: 6 hazards known now, 3 photos". With
- * no hazard known it names none, and never says that there are none (D3).
+ * no hazard known it says the line under it, and never that there are none and no more (D3).
  */
 export function pictureWords(
   lake: string,
@@ -354,9 +375,9 @@ export function pictureWords(
       ? [trackTitle, ...(credit?.trim() ? [`recorded on ${credit.trim()}`] : [])]
       : []),
   ];
-  const foot = picture && footLine(picture);
+  const foot = picture && (footLine(picture) ?? noneLine(picture)?.replace(/\.$/, ''));
   return [
-    `Map of ${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
+    `Map of ${picture?.partOfLake ? 'part of ' : ''}${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
     ...(foot ? [foot] : []),
     OPEN_MAP,
   ].join('. ');

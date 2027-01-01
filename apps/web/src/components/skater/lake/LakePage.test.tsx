@@ -800,6 +800,8 @@ describe('actions over the sidebar (row 3)', () => {
     renderLake();
     const spec = useSkaterMapStore.getState().specs.view;
     expect(spec?.id).toBe('lake');
+    // A reading is on its own report's map alone: here, figures of other days would pass for a chart of the ice.
+    expect(spec?.overlays.readings).toBeNull();
     expect(spec?.fit).toEqual({ kind: 'body', bodyId: 'mascoma' });
   });
 

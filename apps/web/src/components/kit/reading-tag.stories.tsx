@@ -4,10 +4,11 @@ import { expect } from 'storybook/test';
 
 import { HazardMark, MARK_BOX, PhotoPin } from './map-marks';
 import {
+  type ReadingAt,
   ReadingDot,
   ReadingLetter,
   type ReadingRow,
-  type ReadingSide,
+  ReadingStem,
   ReadingTag,
 } from './reading-tag';
 import { must } from './storyKit';
@@ -19,7 +20,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A thickness reading on a map: a dot on the spot and a plate over it with the letter its line in the report has, and the figure. The warning’s color is for one the thin-ice warning is for. Readings too near to tell apart share a plate, a row each. It takes no pointer, so a hazard under it gets the press.',
+          'A thickness reading on a map: a dot on the spot and a plate beside it, on a stem, with the letter its line in the report has, and the figure. The warning’s color is for one the thin-ice warning is for. Readings too near to tell apart share a plate, a row each. It takes no pointer, so a hazard under it gets the press.',
       },
     },
   },
@@ -29,7 +30,7 @@ export default meta;
 type Story = StoryObj;
 
 const row = (letter: string, text: string, thin = false): ReadingRow => ({ letter, text, thin });
-const TAGS: { rows: ReadingRow[]; more?: number; side?: ReadingSide }[] = [
+const TAGS: { rows: ReadingRow[]; more?: number; at?: ReadingAt }[] = [
   { rows: [row('A', '4″')] },
   { rows: [row('B', '1.5″', true)] },
   { rows: [row('C', '3″+')] },
@@ -37,9 +38,9 @@ const TAGS: { rows: ReadingRow[]; more?: number; side?: ReadingSide }[] = [
   { rows: [row('E', '3″ told')] },
   { rows: [row('G', '1.5″', true), row('F', '5″')] },
   { rows: [row('H', '2 pokes', true), row('I', '4″'), row('J', 'No figure')], more: 2 },
-  { rows: [row('K', 'Didn’t hold', true)], side: 'below' },
-  { rows: [row('L', '6″')], side: 'right' },
-  { rows: [row('M', '6″')], side: 'left' },
+  { rows: [row('K', 'Didn’t hold', true)], at: { x: 0, y: 22 } },
+  { rows: [row('L', '6″')], at: { x: 32, y: 0 } },
+  { rows: [row('M', '6″')], at: { x: -50, y: -34 } },
 ];
 const GROUND = { '--map-ground': 'var(--map-earth)' } as CSSProperties;
 
@@ -50,6 +51,11 @@ export const Kinds: Story = {
       {TAGS.map(({ rows, ...tag }) => (
         <span key={rows[0]?.letter} className="relative block size-0">
           <ReadingDot thin={rows[0]?.thin === true} />
+          <ReadingStem
+            {...(tag.at ? { at: tag.at } : {})}
+            thin={rows[0]?.thin === true}
+            className="absolute"
+          />
           <ReadingTag rows={rows} {...tag} className="absolute" />
         </span>
       ))}

@@ -3185,7 +3185,18 @@ The founder's call after the same look. Built for the web only: nothing on the s
 **What it costs**, on a desktop slowed six times to stand for a slow phone: 5 ms to work out for Mascoma, and about 50 ms for
 a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens no canvas.
 
-**Not tried:** any of it in a signed-in app, or on a real phone.
+**What the first look at it signed in found** (test accounts, a phone's screen and a laptop's, 2027-01-01):
+
+- **Back from the full map could land part-way down a report nobody had scrolled.** The router knew the drawer's scroller by its
+  spot in the page, which is every report's, and Latest opens one without moving the page, so the place the last report was
+  read to went along unseen and was used on Back. The drawer's scroller is now named for each opening. The card over a lake
+  (`InsetCard`) has no name either, and nothing was seen to go wrong there.
+- **Hazards covered plates where marks are close**, once the very reading the thin-ice warning was about. Plates were tried on
+  four sides, and took the least covered. Two made-up lakes as crowded are the test now (`CROWDED_LAKES`).
+- **A hazard opened from the full map goes back to the report by Back, and to its lake by Esc.** That's how every card opened from
+  a pin works, so it's left.
+
+**Not tried:** a real phone.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 
