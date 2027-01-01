@@ -16,8 +16,10 @@ import {
   realPointer,
   settled,
 } from '../../kit/storyKit';
+import { FeedbackDialog } from '../feedback/FeedbackDialog';
 import { movePage } from '../pageArea';
 import { CARD_PAT, POST_ANA } from '../panels/panelFixtures';
+import { PhoneMenuSheetView } from '../phone/PhoneMenuSheetView';
 import { LatestFrame } from './LatestFrame';
 import { latestSections } from './latestModel';
 import { GroupsHarness, NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
@@ -979,5 +981,63 @@ export const LoadedWithAReport: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
     await expect(getComputedStyle(must(sheet(canvasElement))).translate).toBe('none');
+  },
+};
+
+const nothing = () => {};
+
+/** The report's own *Back to Latest*, and what the browser finds there. */
+const onTheReport = (root: HTMLElement) => {
+  const back = within(must(sheet(root))).getByRole('button', { name: /^Back to/, hidden: true });
+  const { x, y } = middleOf(back);
+  return must(document.elementFromPoint(x, y)).getAttribute('data-slot');
+};
+
+/** What opens from the bar over an open report is over it: dimmed with the page, and out of reach. */
+export const TheAccountMenuCoversAReport: Story = {
+  args: {} as never,
+  render: () =>
+    inWindow(
+      <>
+        <ReportHarness feed={LONG_FEED} opened />
+        <PhoneMenuSheetView
+          open
+          onOpenChange={nothing}
+          person={{ name: 'Kate Wren', username: 'kwren' }}
+          isModerator={false}
+          theme="light"
+          onThemeChange={nothing}
+          onNavigate={nothing}
+          onSignOut={nothing}
+          onFeedback={nothing}
+        />
+      </>,
+    ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await waitFor(() => expect(onTheReport(canvasElement)).toBe('drawer-scrim'));
+  },
+};
+export const AQuestionFromTheBarCoversAReport: Story = {
+  args: {} as never,
+  render: () =>
+    inWindow(
+      <>
+        <ReportHarness feed={LONG_FEED} opened />
+        <FeedbackDialog
+          open
+          onOpenChange={nothing}
+          text=""
+          onTextChange={nothing}
+          sending={false}
+          onSend={nothing}
+          hazardHref={null}
+          onHazard={nothing}
+        />
+      </>,
+    ),
+  play: async ({ canvasElement }) => {
+    await laptopScreen(1280, 800);
+    await waitFor(() => expect(onTheReport(canvasElement)).toBe('dialog-scrim'));
   },
 };
