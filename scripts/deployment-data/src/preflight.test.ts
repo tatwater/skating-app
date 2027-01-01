@@ -83,6 +83,7 @@ describe('the preflight', () => {
         'STRAVA_CLIENT_SECRET',
         'POSTHOG_PERSONS_KEY',
         'POSTHOG_PROJECT_ID',
+        'YOUTUBE_API_KEY',
       ].sort(),
     );
     expect(at('production', 'optional').sort()).toEqual(

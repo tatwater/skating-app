@@ -1,20 +1,32 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('./OfflineBoundary', () => ({
+  FirstLoadHold: ({ children, late }: { children: ReactNode; late: ReactNode }) => (
+    <>
+      <div data-testid="at-first">{children}</div>
+      {late}
+    </>
+  ),
+}));
+vi.mock('../Splash', () => ({ Splash: () => <p>splash</p> }));
 vi.mock('./RegionBackdrop', () => ({ RegionBackdrop: () => <i data-testid="region" /> }));
 
 import { page } from '@/lib/startAfresh';
 
-import { GONE_BY_MS, LeavingPage, SIGNED_OUT_BY_MS } from './LeavingPage';
+import { GONE_BY_MS, LeavingPage, SIGNED_OUT_BY_MS, SignOutUnsure } from './LeavingPage';
 
 const reload = vi.spyOn(page, 'reload').mockImplementation(() => {});
+const answers = vi.spyOn(page, 'answers').mockImplementation(async () => navigator.onLine);
 
 function setOnline(on: boolean) {
   Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on });
   act(() => void window.dispatchEvent(new Event(on ? 'online' : 'offline')));
 }
 const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
-const press = () => fireEvent.click(screen.getByRole('button', { name: 'Reload the page' }));
+const press = () =>
+  act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Reload the page' })));
 const title = () => screen.queryByRole('heading')?.textContent ?? null;
 
 beforeEach(() => {
@@ -27,14 +39,14 @@ afterEach(() => {
 });
 
 describe('LeavingPage', () => {
-  it('only holds while the page loads again, and has something to press if it doesn’t', () => {
+  it('only holds while the page loads again, and has something to press if it doesn’t', async () => {
     render(<LeavingPage why="left">hold</LeavingPage>);
     pass(GONE_BY_MS - 1);
     expect(title()).toBeNull();
     expect(screen.getByText('hold')).toBeInTheDocument();
     pass(1);
     expect(title()).toBe('Reload the page to go on');
-    press();
+    await press();
     expect(reload).toHaveBeenCalledOnce();
   });
 
@@ -55,14 +67,22 @@ describe('LeavingPage', () => {
     expect(title()).toBe('You’re still signed in');
   });
 
-  it('says at once that it waits for a network, and doesn’t load without one', () => {
+  it('says at once that it waits for a network, and doesn’t load without one', async () => {
     render(<LeavingPage why="left">hold</LeavingPage>);
     setOnline(false);
     expect(title()).toBe('You’re offline');
-    press();
+    await press();
     expect(reload).not.toHaveBeenCalled();
     setOnline(true);
     expect(title()).toBeNull();
+  });
+
+  it('loads when it’s pressed where the browser is wrong about having no network', async () => {
+    setOnline(false);
+    render(<LeavingPage why="left">hold</LeavingPage>);
+    answers.mockResolvedValueOnce(true);
+    await press();
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it('after a press of Sign out never says that they’re in, or out, or that somebody changed', () => {
@@ -85,5 +105,19 @@ describe('LeavingPage', () => {
     render(<LeavingPage why="refused">hold</LeavingPage>);
     pass(GONE_BY_MS);
     expect(title()).toBe('Reload the page to go on');
+  });
+});
+
+describe('SignOutUnsure', () => {
+  it('holds, and if that’s for long says what isn’t known and has something to press', async () => {
+    render(<SignOutUnsure />);
+    expect(screen.getByTestId('at-first')).toHaveTextContent(/^splash$/);
+    expect(title()).toBe('Checking whether you’re signed out');
+    expect(screen.getByText(/you may still be signed in/)).toBeInTheDocument();
+    answers.mockResolvedValueOnce(false);
+    await press();
+    expect(reload).not.toHaveBeenCalled();
+    await press();
+    expect(reload).toHaveBeenCalledOnce();
   });
 });

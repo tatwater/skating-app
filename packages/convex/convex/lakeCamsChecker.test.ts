@@ -1,0 +1,1523 @@
+/**
+ * The camera checker and the picture keeper (B10 §13), over a made-up YouTube and made-up owners'
+ * servers: what a skater is shown after each look, and what is left in storage.
+ */
+
+import { crc32, deflateSync } from 'node:zlib';
+import {
+  type CameraSource,
+  CONVEX_NODE_ACTION_LIMIT_MS,
+  type CronReport,
+  cameraShows,
+  cameraSourceKey,
+  DEFAULT_CHECK_EVERY_MS,
+  isBeingChecked,
+  MAX_KEPT_CHECKS,
+  PICTURE_GONE_MS,
+  PICTURE_OLD_MS,
+  PICTURE_RUN_MS,
+  pictureAge,
+  VIDEO_TRUST_MS,
+  YOUTUBE_KEEP_MS,
+  YOUTUBE_SEARCHES_A_DAY,
+} from '@skating/core';
+import { convexTest } from 'convex-test';
+import fc from 'fast-check';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { type CheckNowAnswer, YOUTUBE_PROVIDER } from './lakeCamsChecker';
+import { cameraFileType } from './lib/lakeCams/files';
+import { GONE_TABLES } from './lib/lakeCams/gone';
+import type { Got } from './lib/lakeCams/request';
+import { checksOf, deleteCamera, dropPicture, factsOf, stateOf } from './lib/lakeCams/rows';
+import schema from './schema';
+
+const askFor = vi.hoisted(() => vi.fn<(url: string) => Promise<Got>>());
+vi.mock('./lib/lakeCams/request', () => ({ askFor }));
+/** What the cleaner says of the next pictures, in place of cleaning them. */
+const cleaner = vi.hoisted(() => ({ says: undefined as object | undefined }));
+vi.mock('@skating/core', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@skating/core')>();
+  return { ...real, cleanImage: (bytes: Uint8Array) => cleaner.says ?? real.cleanImage(bytes) };
+});
+const storage = vi.hoisted(() => ({ refuses: false }));
+vi.mock('./lib/storageBlobs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./lib/storageBlobs')>();
+  return {
+    ...real,
+    deleteStoredBlob: (...args: Parameters<typeof real.deleteStoredBlob>) =>
+      storage.refuses ? Promise.resolve('refused') : real.deleteStoredBlob(...args),
+  };
+});
+
+const modules = import.meta.glob('./**/*.*s');
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+const NOW = Date.UTC(2027, 0, 1, 17);
+/** Lets real work go on while the clock is a made-up one. */
+const realSetImmediate = setImmediate;
+const realMoment = () => new Promise<void>((done) => realSetImmediate(done));
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const EVERY = DEFAULT_CHECK_EVERY_MS;
+
+// ─── The world outside ──────────────────────────────────────────────────────────────────────────
+
+/** A real grayscale PNG of `w`×40 that doesn't compress, so each `seed` is another picture. */
+function png(seed: number, { w = 200, note = '' } = {}): Uint8Array {
+  const text = (s: string) => new TextEncoder().encode(s);
+  const chunk = (type: string, data: Uint8Array) => {
+    const body = new Uint8Array([...text(type), ...data]);
+    const out = new DataView(new ArrayBuffer(12 + data.length));
+    out.setUint32(0, data.length);
+    new Uint8Array(out.buffer).set(body, 4);
+    out.setUint32(8 + data.length, crc32(body));
+    return [...new Uint8Array(out.buffer)];
+  };
+  const head = new DataView(new ArrayBuffer(13));
+  head.setUint32(0, w);
+  head.setUint32(4, 40);
+  head.setUint8(8, 8);
+  let at = seed * 7919 + 1;
+  const rows = Uint8Array.from({ length: (w + 1) * 40 }, (_, i) => {
+    at = (at * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return i % (w + 1) === 0 ? 0 : at >> 16;
+  });
+  return Uint8Array.from([
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...chunk('IHDR', new Uint8Array(head.buffer)),
+    ...(note === '' ? [] : chunk('tEXt', text(`Comment\0${note}`))),
+    ...chunk('IDAT', deflateSync(rows)),
+    ...chunk('IEND', new Uint8Array()),
+  ]);
+}
+const sends = (bytes: Uint8Array, extra: object = {}): Got => ({ ok: true, bytes, ...extra });
+
+const CHANNEL = `UC${'a'.repeat(22)}`;
+const OTHER_CHANNEL = `UC${'b'.repeat(22)}`;
+const ID = 'jB4Iwn2GJS4';
+const ID2 = 'kC5Jxo3HKT5';
+interface Stream {
+  title: string;
+  channelId?: string;
+  ended?: boolean;
+  embeddable?: boolean;
+  kids?: boolean;
+}
+/** YouTube as it stands: what `videos.list` knows, and what a search finds. */
+let videos: Map<string, Stream>;
+let youTubeSays: number;
+let youTube: ReturnType<typeof vi.fn>;
+const calls = (what: 'search' | 'videos') =>
+  youTube.mock.calls.filter(([url]) => String(url).includes(`/v3/${what}?`)).length;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  vi.stubEnv('YOUTUBE_API_KEY', 'not-a-real-key');
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  storage.refuses = false;
+  cleaner.says = undefined;
+  askFor.mockReset().mockResolvedValue({ ok: false, why: 'no_answer' });
+  videos = new Map();
+  youTubeSays = 200;
+  youTube = vi.fn(async (address: string) => {
+    const url = new URL(address);
+    if (youTubeSays !== 200) return new Response('no', { status: youTubeSays });
+    if (url.pathname.endsWith('/search')) {
+      const live = [...videos].filter(
+        ([, v]) => !v.ended && (v.channelId ?? CHANNEL) === url.searchParams.get('channelId'),
+      );
+      return Response.json({ items: live.map(([videoId]) => ({ id: { videoId } })) });
+    }
+    const items = (url.searchParams.get('id') ?? '').split(',').flatMap((id) => {
+      const v = videos.get(id);
+      if (v === undefined) return [];
+      return [
+        {
+          id,
+          snippet: {
+            title: v.title,
+            channelId: v.channelId ?? CHANNEL,
+            channelTitle: 'The Echo',
+            liveBroadcastContent: v.ended ? 'none' : 'live',
+          },
+          status: { embeddable: v.embeddable ?? true, madeForKids: v.kids ?? false },
+        },
+      ];
+    });
+    return Response.json({ items });
+  });
+  vi.stubGlobal('fetch', youTube);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+// ─── The rows ───────────────────────────────────────────────────────────────────────────────────
+
+const PIN = { lat: 44.5, lng: -73 };
+const lake = (t: T) =>
+  t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      name: 'Lake Morey',
+      searchText: 'Lake Morey',
+      type: 'lakePond',
+      source: 'osm',
+      polygon: { type: 'Polygon', coordinates: [] },
+      bbox: { minLat: 44, minLng: -74, maxLat: 45, maxLng: -72 },
+      centroid: PIN,
+      dedupStatus: 'clean',
+      createdAt: NOW,
+    }),
+  );
+type Row = Omit<Doc<'lakeCams'>, '_id' | '_creationTime'>;
+const still = (host: string): CameraSource => ({
+  kind: 'still',
+  from: 'address',
+  url: `https://${host}.example/cam.jpg`,
+});
+const youtube = (...matchWords: string[]): CameraSource => ({
+  kind: 'youtube',
+  channelId: CHANNEL,
+  matchWords,
+});
+async function add(t: T, source: CameraSource, extra: Partial<Row> = {}): Promise<Id<'lakeCams'>> {
+  const waterBodyId = extra.waterBodyId ?? (await lake(t));
+  return t.run((ctx) =>
+    ctx.db.insert('lakeCams', {
+      waterBodyId,
+      name: 'The resort',
+      source,
+      sourceKey: cameraSourceKey(source) ?? undefined,
+      pageUrl: 'https://resort.example/webcam',
+      permission: { basis: 'none_found_against', lookedAt: NOW },
+      createdAt: NOW,
+      updatedAt: NOW,
+      ...extra,
+    }),
+  );
+}
+/** What a skater is shown of it right now. */
+const shows = (t: T, id: Id<'lakeCams'>) =>
+  t.run(async (ctx) => {
+    const camera = (await ctx.db.get(id)) as Doc<'lakeCams'>;
+    return cameraShows(await factsOf(ctx, camera, Date.now()), Date.now());
+  });
+const rows = (t: T, id: Id<'lakeCams'>) =>
+  t.run(async (ctx) => {
+    return {
+      camera: await ctx.db.get(id),
+      state: await stateOf(ctx, id),
+      checks: await checksOf(ctx, id),
+      troubles: await ctx.db
+        .query('lakeCamTroubles')
+        .withIndex('by_camera_started', (q) => q.eq('cameraId', id))
+        .collect(),
+    };
+  });
+const files = (t: T) => t.run((ctx) => ctx.db.system.query('_storage').collect());
+const channels = (t: T) => t.run((ctx) => ctx.db.query('lakeCamChannels').collect());
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+/** One scheduled run, `ms` from now. */
+async function run(t: T, ms = 0): Promise<CronReport> {
+  later(ms);
+  const done = await t.action(internal.lakeCamsChecker.checkDue, {});
+  return (done as { cronReport: CronReport }).cronReport;
+}
+/** A camera whose picture has been seen to change, so a skater has one to look at. */
+async function showing(t: T, source = still('resort'), extra: Partial<Row> = {}) {
+  const id = await add(t, source, extra);
+  askFor.mockResolvedValue(sends(png(1)));
+  await run(t);
+  askFor.mockResolvedValue(sends(png(2)));
+  await run(t, EVERY);
+  expect(await shows(t, id)).toMatchObject({ as: 'picture' });
+  return id;
+}
+
+/** Runs the made-up clock until this is done, whatever it waits for and however slow the machine is. */
+async function runOut<X>(going: Promise<X>): Promise<X> {
+  let over = false;
+  const end = () => {
+    over = true;
+  };
+  going.then(end, end);
+  while (!over) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    await realMoment();
+  }
+  return going;
+}
+/**
+ * One server's cameras got turns ten seconds apart, and none was asked before its own. Not the time
+ * between two requests: the clock here is made up, and runs on while a slow machine works.
+ */
+const inTurn = async (t: T, cameraIds: Id<'lakeCams'>[], asked: { url: string; at: number }[]) => {
+  expect(asked).toHaveLength(cameraIds.length);
+  const turns: number[] = [];
+  for (const id of cameraIds) {
+    const { camera, checks } = await rows(t, id);
+    const turn = checks?.visitedAt as number;
+    turns.push(turn);
+    const url = camera?.source.kind === 'still' && 'url' in camera.source && camera.source.url;
+    expect(asked.find((a) => a.url === url)?.at).toBeGreaterThanOrEqual(turn);
+  }
+  turns.sort((a, b) => a - b);
+  for (const [i, turn] of turns.slice(1).entries()) {
+    expect(turn - (turns[i] as number)).toBeGreaterThanOrEqual(10_000);
+  }
+};
+
+// ─── Pictures ───────────────────────────────────────────────────────────────────────────────────
+
+describe('a picture camera', () => {
+  test('shows nothing until its picture is seen to change, and dates it from the look before', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockResolvedValue(sends(png(1)));
+    expect(await run(t)).toMatchObject({
+      worked: true,
+      counts: { looked: 1, stored: 1, failed: 0 },
+    });
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: null });
+    expect((await rows(t, id)).camera?.onSince).toBeUndefined();
+
+    askFor.mockResolvedValue(sends(png(2)));
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'picture', changedAt: NOW, age: 'fresh' });
+    expect((await rows(t, id)).camera?.onSince).toBe(NOW + EVERY);
+    expect(askFor).toHaveBeenLastCalledWith('https://resort.example/cam.jpg', expect.anything());
+  });
+
+  test('the same picture is stored once, writes nothing a skater’s page would re-run on, and ages', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const before = await rows(t, id);
+    const report = await run(t, EVERY);
+    expect(report).toMatchObject({ worked: false, counts: { looked: 1, stored: 0 } });
+    const after = await rows(t, id);
+    expect(after.state).toEqual(before.state);
+    expect(after.camera).toEqual(before.camera);
+    expect(after.checks).toMatchObject({ failuresInARow: 0, picture: { seenAt: NOW + 2 * EVERY } });
+    expect(await files(t)).toHaveLength(1);
+    await run(t, PICTURE_OLD_MS);
+    expect(await shows(t, id)).toMatchObject({ as: 'picture', age: 'old' });
+  });
+
+  test('a new date written inside the same picture doesn’t make it new', async () => {
+    const t = harness();
+    const id = await showing(t);
+    askFor.mockResolvedValue(sends(png(2, { note: 'January 2, 2027' })));
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ changedAt: NOW });
+    expect(await files(t)).toHaveLength(1);
+  });
+
+  test('keeps one file: each new picture deletes the last', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const first = (await files(t))[0]?._id;
+    askFor.mockResolvedValue(sends(png(3)));
+    await run(t, EVERY);
+    const left = await files(t);
+    expect(left).toHaveLength(1);
+    expect(left[0]?._id).not.toBe(first);
+    const { state, checks } = await rows(t, id);
+    expect(state?.pictureFileId).toBe(left[0]?._id);
+    expect(checks?.storing).toBeUndefined();
+    expect(left[0]?.contentType).toMatch(/^image\/png; gli-lake-cam=/);
+  });
+
+  test('back after a takedown made by mistake, an unchanged picture shows at once, dated as before', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const was = await shows(t, id);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { ownerNo: { how: 'terms', at: Date.now() }, onSince: undefined });
+      await dropPicture(ctx, id);
+    });
+    expect(await files(t)).toHaveLength(0);
+    await t.run((ctx) => ctx.db.patch(id, { ownerNo: undefined }));
+    expect(await shows(t, id)).toMatchObject({ as: 'off' });
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'picture', changedAt: NOW });
+    expect(was).toMatchObject({ changedAt: NOW });
+  });
+
+  test('pointed at another address, it isn’t dated by the last one’s changes', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const source = still('elsewhere');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { source, sourceKey: cameraSourceKey(source) ?? undefined });
+      await dropPicture(ctx, id);
+    });
+    for (let look = 0; look < 2; look++) {
+      await run(t, EVERY);
+      expect(await shows(t, id)).toMatchObject({ as: 'off' });
+    }
+    expect((await rows(t, id)).checks?.changes).toEqual([]);
+  });
+
+  test('its pace goes onto the picture’s row with the picture that taught it', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    for (let n = 1; n <= 12; n++) {
+      askFor.mockResolvedValue(sends(png(n)));
+      await run(t, EVERY);
+      const { state, checks } = await rows(t, id);
+      expect(state?.usualIntervalMs).toBe(checks?.usualIntervalMs);
+    }
+    expect((await rows(t, id)).state?.usualIntervalMs).toBe(EVERY);
+  });
+
+  test('a file that isn’t this look’s own is never kept or deleted', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const at = Date.now();
+    const look = (fileId: Id<'_storage'>, storingAt?: number) =>
+      t.mutation(internal.lakeCamsChecker.pictureLooked, {
+        cameraId: id,
+        source: still('resort'),
+        at,
+        ms: 1,
+        storingAt,
+        got: { ok: true, hash: 'x', bytes: 9_000, width: 1, height: 1, fileId },
+      });
+    const photo = await t.run((ctx) =>
+      ctx.storage.store(new Blob(['a skater’s photo'], { type: 'image/jpeg' })),
+    );
+    await expect(look(photo, at)).rejects.toThrow('isn’t this look’s own');
+    const earlier = await t.run((ctx) =>
+      ctx.storage.store(new Blob(['x'], { type: cameraFileType('png', id, at - 1) })),
+    );
+    await expect(look(earlier, at)).rejects.toThrow('isn’t this look’s own');
+    await expect(look(earlier)).rejects.toThrow('isn’t this look’s own');
+    await t.run((ctx) => ctx.storage.delete(earlier));
+    await expect(look(earlier, at - 1)).rejects.toThrow('isn’t this look’s own');
+    expect((await files(t)).map((f) => f._id)).toContain(photo);
+  });
+
+  test('one that freezes goes amber, red and off by itself, and staff see it stuck', async () => {
+    const t = harness();
+    const id = await showing(t);
+    await run(t, 7 * HOUR);
+    expect(await shows(t, id)).toMatchObject({ age: 'last' });
+    expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'stuck' }]);
+    await run(t, PICTURE_GONE_MS);
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: NOW });
+    expect((await rows(t, id)).camera?.onSince).toBeUndefined();
+
+    askFor.mockResolvedValue(sends(png(9)));
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'picture', age: 'fresh' });
+    expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'stuck', endedAt: Date.now() }]);
+  });
+
+  test('after days of not looking, a new picture is as old as the last look', async () => {
+    const t = harness();
+    const id = await showing(t);
+    askFor.mockResolvedValue({ ok: false, why: 'timed_out' });
+    for (let i = 0; i < 4; i++) await run(t, 12 * HOUR);
+    const { checks, troubles } = await rows(t, id);
+    expect(checks).toMatchObject({ failuresInARow: 4, picture: { seenAt: NOW + EVERY } });
+    expect(checks?.recent.at(-1)).toMatchObject({ ok: false, trouble: 'dark', why: 'timed_out' });
+    // Dark since it first failed.
+    expect(troubles).toMatchObject([{ trouble: 'dark', startedAt: NOW + EVERY + 12 * HOUR }]);
+    askFor.mockResolvedValue(sends(png(5)));
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ changedAt: NOW + EVERY, age: 'old' });
+    expect((await rows(t, id)).troubles[0]?.endedAt).toBe(Date.now());
+  });
+
+  test.each([
+    ['a tiny file', sends(new Uint8Array(900)), 'tiny_file'],
+    ['something that isn’t a picture', sends(new Uint8Array(9_000)), 'not_a_picture'],
+  ])('%s isn’t put up, and the last picture ages', async (_, got, why) => {
+    const t = harness();
+    const id = await showing(t);
+    askFor.mockResolvedValue(got);
+    const report = await run(t, 8 * HOUR);
+    expect(report.lines).toMatchObject([
+      { kind: 'warn', text: `The resort: no picture (${why.replaceAll('_', ' ')})` },
+    ]);
+    // An owner's server is the camera's trouble, never the run's.
+    expect(report.outcome).toBeUndefined();
+    expect(await shows(t, id)).toMatchObject({ changedAt: NOW, age: 'last' });
+    expect((await rows(t, id)).checks?.recent.at(-1)).toMatchObject({ ok: false, why });
+    expect(await files(t)).toHaveLength(1);
+  });
+
+  test('a HEIC isn’t kept: most browsers can’t draw one', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    cleaner.says = { ok: true, type: 'heic', bytes: new Uint8Array(9_000), width: 9, height: 9 };
+    askFor.mockResolvedValue(sends(new Uint8Array(9_000)));
+    await run(t);
+    expect((await rows(t, id)).checks?.recent).toMatchObject([{ ok: false, why: 'not_a_picture' }]);
+    expect(await files(t)).toEqual([]);
+  });
+
+  test('pointed at a new address, it’s stuck only six hours after its first picture there', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    await run(t);
+    // A week of no answer, or of another address, isn't a week of one picture.
+    askFor.mockResolvedValue(sends(png(1)));
+    await run(t, 7 * DAY);
+    expect((await rows(t, id)).troubles).toEqual([]);
+    await run(t, 5 * HOUR);
+    expect((await rows(t, id)).troubles).toEqual([]);
+    await run(t, 2 * HOUR);
+    expect((await rows(t, id)).troubles).toMatchObject([{ trouble: 'stuck' }]);
+  });
+
+  test('its size, its address and its certificate are staff’s to see', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const certificateEndsAt = NOW + DAY;
+    askFor.mockResolvedValue(
+      sends(png(3, { w: 210 }), { movedTo: 'https://new.example/', certificateEndsAt }),
+    );
+    await run(t, EVERY);
+    const { checks, troubles } = await rows(t, id);
+    expect(checks).toMatchObject({ movedTo: 'https://new.example/', certificateEndsAt });
+    expect(troubles.map((s) => s.trouble).sort()).toEqual([
+      'address_moved',
+      'certificate',
+      'size_changed',
+    ]);
+  });
+
+  test('its checks are kept to a cap, and its pace is learned', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    for (let i = 0; i < MAX_KEPT_CHECKS + 3; i++) {
+      askFor.mockResolvedValue(sends(png(i)));
+      await run(t, EVERY);
+    }
+    const { checks } = await rows(t, id);
+    expect(checks?.recent).toHaveLength(MAX_KEPT_CHECKS);
+    expect(checks?.usualIntervalMs).toBe(EVERY);
+  });
+
+  test('USGS’s own time is believed, the first time too', async () => {
+    const t = harness();
+    const id = await add(t, { kind: 'still', from: 'usgs', cameraId: 'NY_X' });
+    const taken = NOW - HOUR;
+    askFor.mockImplementation(async (url) =>
+      url.includes('cameras?')
+        ? sends(
+            new TextEncoder().encode(
+              JSON.stringify([{ camId: 'NY_X', newestImageDT: new Date(taken).toISOString() }]),
+            ),
+          )
+        : sends(png(1)),
+    );
+    await run(t);
+    expect(await shows(t, id)).toMatchObject({ as: 'picture', changedAt: taken });
+  });
+
+  test('a camera pointed at another address starts over: its first picture proves nothing', async () => {
+    const t = harness();
+    const id = await showing(t);
+    await t.run((ctx) => ctx.db.patch(id, { source: still('another') }));
+    askFor.mockResolvedValue(sends(png(7)));
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'off' });
+  });
+
+  test('however the clocks run, no picture is ever dated after the look that found it', async () => {
+    const look = fc.record({
+      wait: fc.integer({ min: EVERY, max: 4 * DAY }),
+      picture: fc.constantFrom(1, 2, 3, null),
+    });
+    await fc.assert(
+      fc.asyncProperty(fc.array(look, { minLength: 1, maxLength: 7 }), async (looks) => {
+        vi.setSystemTime(NOW);
+        const t = harness();
+        const id = await add(t, still('resort'));
+        /** What was there at each look that got a picture. */
+        const got: { at: number; picture: number }[] = [];
+        for (const { wait, picture } of looks) {
+          askFor.mockResolvedValue(
+            picture === null ? { ok: false, why: 'no_answer' } : sends(png(picture)),
+          );
+          await run(t, wait);
+          if (picture !== null) got.push({ at: Date.now(), picture });
+          const now = await shows(t, id);
+          const newest = got.at(-1)?.picture;
+          // The run of looks, up to now, that found this same picture, and the look before it.
+          let first = got.length - 1;
+          while (first > 0 && got[first - 1]?.picture === newest) first--;
+          const before = got[first - 1];
+          const honest = before !== undefined && pictureAge(before.at, Date.now()) !== 'gone';
+          expect(now.as).toBe(honest ? 'picture' : 'off');
+          if (now.as === 'picture') {
+            expect(now.changedAt).toBe(before?.at);
+            expect(now.age).toBe(pictureAge(before?.at, Date.now()));
+          }
+          expect((await files(t)).length).toBe(got.length > 0 ? 1 : 0);
+        }
+      }),
+      { numRuns: 15 },
+    );
+  }, 60_000);
+});
+
+// ─── What we may not do ─────────────────────────────────────────────────────────────────────────
+
+describe('a camera we may not show or may not ask about', () => {
+  test.each<[string, CameraSource, Partial<Row>]>([
+    ['whose owner said no', still('a'), { ownerNo: { how: 'asked', at: NOW } }],
+    [
+      'whose robots.txt rules it out',
+      { ...still('a'), robotsDisallowed: true } as CameraSource,
+      {},
+    ],
+    ['that staff hid', still('a'), { hidden: { reason: 'shows_a_home', at: NOW } }],
+    ['with no permission on record', still('a'), { permission: undefined }],
+    ['that is link only', youtube('echo'), { permission: { basis: 'link_only', lookedAt: NOW } }],
+    ['that is a link', { kind: 'link' }, {}],
+    ['whose stream we have no words for', youtube(), {}],
+  ])(
+    '%s is never asked for, by the schedule or a fetch already queued',
+    async (_, source, extra) => {
+      const t = harness();
+      const id = await add(t, source, extra);
+      await run(t);
+      await t.action(internal.lakeCamsFetch.look, { cameraIds: [id] });
+      await t.action(internal.lakeCamsChecker.lookAtStream, { cameraId: id });
+      expect(askFor).not.toHaveBeenCalled();
+      expect(youTube).not.toHaveBeenCalled();
+      expect((await rows(t, id)).checks).toBeNull();
+    },
+  );
+
+  const takenDown = (t: T, id: Id<'lakeCams'>) =>
+    t.run(async (ctx) => {
+      await ctx.db.patch(id, { ownerNo: { how: 'asked', at: Date.now() }, onSince: undefined });
+      await dropPicture(ctx, id);
+    });
+
+  test('a takedown while its picture is being fetched: nothing of it is kept', async () => {
+    const t = harness();
+    const id = await showing(t);
+    askFor.mockImplementation(async () => {
+      await takenDown(t, id);
+      return sends(png(3));
+    });
+    await run(t, EVERY);
+    expect(await files(t)).toEqual([]);
+    expect(await shows(t, id)).toEqual({ as: 'link', url: 'https://resort.example/webcam' });
+    const { state, checks, camera } = await rows(t, id);
+    expect(state?.pictureFileId).toBeUndefined();
+    expect(checks?.storing).toBeUndefined();
+    expect(camera?.onSince).toBeUndefined();
+    askFor.mockClear();
+    await run(t, DAY);
+    expect(askFor).not.toHaveBeenCalled();
+  });
+
+  test('robots.txt ruled it out while its picture was being fetched: not kept either', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockImplementation(async () => {
+      await t.run((ctx) =>
+        ctx.db.patch(id, { source: { ...still('resort'), robotsDisallowed: true } as never }),
+      );
+      return sends(png(3));
+    });
+    await run(t);
+    expect(await files(t)).toEqual([]);
+  });
+
+  test('a takedown while YouTube was being asked: its stream isn’t put back', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    videos.set(ID, { title: 'Echo' });
+    const real = youTube.getMockImplementation() as (url: string) => Promise<Response>;
+    youTube.mockImplementation(async (url: string) => {
+      await takenDown(t, id);
+      return real(url);
+    });
+    await run(t);
+    expect((await rows(t, id)).state).toBeNull();
+  });
+
+  test('one taken down while it waited its turn on the same server is never asked for', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    await add(t, still('marina'), { waterBodyId });
+    const second = { ...still('marina'), url: 'https://marina.example/2.jpg' } as CameraSource;
+    const id = await add(t, second, { waterBodyId });
+    askFor.mockResolvedValue(sends(png(1)));
+    const going = run(t);
+    await vi.waitFor(() => expect(askFor).toHaveBeenCalledTimes(1));
+    await takenDown(t, id);
+    await runOut(going);
+    expect(askFor).toHaveBeenCalledTimes(1);
+  });
+
+  test('a camera deleted while its picture was being fetched leaves no file', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockImplementation(async () => {
+      await t.run(async (ctx) => {
+        for (const row of await ctx.db.query('lakeCamChecks').collect())
+          await ctx.db.delete(row._id);
+        await ctx.db.delete(id);
+      });
+      return sends(png(3));
+    });
+    await run(t);
+    expect(await files(t)).toEqual([]);
+  });
+});
+
+// ─── A run that is cut off ──────────────────────────────────────────────────────────────────────
+
+describe('a run cut off halfway', () => {
+  /** A file stored at `at`, as a run stores it, whose row was never written. */
+  const leftBehind = (t: T, id: Id<'lakeCams'>) =>
+    t.run(async (ctx) => {
+      const at = Date.now();
+      const checks = (await ctx.db.query('lakeCamChecks').collect()).find((c) => c.cameraId === id);
+      await ctx.db.patch((checks as Doc<'lakeCamChecks'>)._id, { storing: [at] });
+      const type = cameraFileType('png', id, at);
+      return ctx.storage.store(new Blob(['left behind'], { type }));
+    });
+
+  test('leaves no file: it’s deleted once that run can’t be alive, and the kept one stays', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const kept = (await rows(t, id)).state?.pictureFileId;
+    later(EVERY);
+    const orphan = await leftBehind(t, id);
+    await run(t, 5 * MIN);
+    expect((await files(t)).map((f) => f._id)).toContain(orphan);
+    storage.refuses = true;
+    await run(t, CONVEX_NODE_ACTION_LIMIT_MS);
+    expect((await rows(t, id)).checks?.storing).toHaveLength(1);
+    storage.refuses = false;
+    await run(t, MIN);
+    expect((await files(t)).map((f) => f._id)).toEqual([kept]);
+    expect((await rows(t, id)).checks?.storing).toBeUndefined();
+  });
+
+  test('among more files than one pass reads, it’s still found', async () => {
+    const t = harness();
+    const id = await showing(t);
+    later(EVERY);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 4_001; i++) await ctx.storage.store(new Blob(['x']));
+    });
+    const orphan = await leftBehind(t, id);
+    await run(t, 30 * MIN);
+    const { checks } = await rows(t, id);
+    expect(checks?.storingRead?.of).toBe(checks?.storing?.[0]);
+    expect((await files(t)).map((f) => f._id)).toContain(orphan);
+    await run(t, MIN);
+    expect((await files(t)).map((f) => f._id)).not.toContain(orphan);
+    const after = (await rows(t, id)).checks;
+    expect([after?.storing, after?.storingRead]).toEqual([undefined, undefined]);
+  });
+
+  test('of a camera taken down since, where no schedule runs: the daily sweep finds it', async () => {
+    const t = harness();
+    const id = await showing(t);
+    later(EVERY);
+    await leftBehind(t, id);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { ownerNo: { how: 'asked', at: Date.now() } });
+      await dropPicture(ctx, id);
+    });
+    await expect(
+      t.run((ctx) => deleteCamera(ctx, id, 'x' as Id<'profiles'>, Date.now())),
+    ).rejects.toThrow('being fetched right now');
+    later(DAY);
+    await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    expect(await files(t)).toEqual([]);
+  });
+
+  test('makes no second visit: its turn was taken before it went', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    await t.mutation(internal.lakeCamsChecker.claim, { cameraIds: [id], now: Date.now() });
+    await run(t, 5 * MIN);
+    expect(askFor).not.toHaveBeenCalled();
+    await run(t, 5 * MIN);
+    expect(askFor).toHaveBeenCalledTimes(1);
+  });
+
+  test('a picture storage won’t delete is owed, and tried again at the next look', async () => {
+    const t = harness();
+    const id = await showing(t);
+    storage.refuses = true;
+    askFor.mockResolvedValue(sends(png(3)));
+    await run(t, EVERY);
+    expect((await rows(t, id)).state?.filesOwed).toHaveLength(1);
+    await run(t, EVERY);
+    expect((await rows(t, id)).state?.filesOwed).toHaveLength(1);
+    storage.refuses = false;
+    await t.action(internal.lakeCamsFetch.look, { cameraIds: [id] });
+    expect((await rows(t, id)).state?.filesOwed).toBeUndefined();
+    expect(await files(t)).toHaveLength(1);
+  });
+
+  test('a picture we may not keep that storage won’t delete stays findable', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    askFor.mockImplementation(async () => {
+      await t.run((ctx) => ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW } }));
+      storage.refuses = true;
+      return sends(png(3));
+    });
+    const report = await run(t);
+    expect(report).toMatchObject({ outcome: 'failed', counts: { stopped: 1 } });
+    expect((await rows(t, id)).checks?.storing).toHaveLength(1);
+    storage.refuses = false;
+    await run(t, CONVEX_NODE_ACTION_LIMIT_MS + MIN);
+    expect(await files(t)).toEqual([]);
+  });
+});
+
+// ─── A whole run ────────────────────────────────────────────────────────────────────────────────
+
+describe('a whole run', () => {
+  test('one camera’s failure, even ours, never stops the others', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const ids: Id<'lakeCams'>[] = [];
+    for (const host of ['down', 'breaks', 'fine']) {
+      ids.push(await add(t, still(host), { waterBodyId, name: host }));
+    }
+    const stream = await add(t, youtube('echo'), { waterBodyId });
+    videos.set(ID, { title: 'Echo' });
+    askFor.mockImplementation(async (url) => {
+      if (url.includes('down')) return { ok: false, why: 'refused' };
+      if (url.includes('breaks')) throw new Error('ours');
+      return sends(png(1));
+    });
+    const report = await run(t);
+    expect(report).toMatchObject({
+      outcome: 'failed',
+      detail: '1 looks stopped partway · 3 cameras looked at',
+      counts: { looked: 3, stored: 1, failed: 1, stopped: 1, turnedOn: 1, searches: 1 },
+    });
+    expect((await rows(t, ids[2] as Id<'lakeCams'>)).checks?.picture).toBeDefined();
+    expect(await shows(t, stream)).toMatchObject({ as: 'video', videoId: ID });
+  });
+
+  test('a road network is one visit, whichever of its cameras is due', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    for (const id of ['A', 'B']) {
+      await add(t, { kind: 'still', from: 'vermont_roads', netId: 'Vermont', id }, { waterBodyId });
+    }
+    expect((await run(t)).counts).toMatchObject({ looked: 2, failed: 2 });
+    expect(askFor).toHaveBeenCalledTimes(1);
+  });
+
+  test('one road camera staff look at daily doesn’t hold back its network', async () => {
+    const t = harness();
+    const road = (id: string) =>
+      ({ kind: 'still', from: 'vermont_roads', netId: 'Vermont', id }) as const;
+    await add(t, road('A'));
+    await run(t);
+    const asked = askFor.mock.calls.length;
+    await add(t, road('B'), { checkEveryMs: DAY });
+    await run(t, 30 * MIN);
+    expect(askFor.mock.calls.length).toBeGreaterThan(asked);
+  });
+
+  test('a server promised to many presses is left for later, and the rest get their look', async () => {
+    const t = harness();
+    const at = (n: number) =>
+      ({ ...still('marina'), url: `https://marina.example/${n}.jpg` }) as CameraSource;
+    for (let n = 0; n < 5; n++) {
+      const id = await add(t, at(n));
+      await t.mutation(internal.lakeCamsChecker.claim, { cameraIds: [id], now: Date.now() });
+    }
+    const waiting = await add(t, at(5));
+    const other = await add(t, still('resort'));
+    await run(t);
+    expect(askFor.mock.calls.map(([url]) => url)).toEqual(['https://resort.example/cam.jpg']);
+    // Not claimed, so it's still due.
+    expect((await rows(t, waiting)).checks).toBeNull();
+    expect((await rows(t, other)).checks?.recent).toHaveLength(1);
+  });
+
+  test('a run out of time leaves the rest due, and the next one starts with them', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    for (const host of ['a', 'b']) await add(t, still(host), { waterBodyId });
+    askFor.mockImplementation(async () => {
+      later(PICTURE_RUN_MS);
+      return { ok: false, why: 'timed_out' };
+    });
+    const report = await run(t);
+    expect(report.lines?.at(-1)?.text).toBe('Out of time: 1 visits wait for the next run');
+    await run(t, 10 * MIN);
+    expect(askFor.mock.calls.map(([url]) => new URL(url).hostname)).toEqual([
+      'a.example',
+      'b.example',
+    ]);
+  });
+
+  test('two cameras on one server are asked ten seconds apart', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const cams: Id<'lakeCams'>[] = [];
+    for (const n of [1, 2]) {
+      const source = { ...still('marina'), url: `https://marina.example/${n}.jpg` };
+      cams.push(await add(t, source as CameraSource, { waterBodyId }));
+    }
+    const asked: { url: string; at: number }[] = [];
+    askFor.mockImplementation(async (url: string) => {
+      asked.push({ url, at: Date.now() });
+      return sends(png(1));
+    });
+    await runOut(run(t));
+    await inTurn(t, cams, asked);
+  });
+
+  test('nothing runs on a deployment that isn’t production', async () => {
+    const t = harness();
+    await add(t, still('resort'));
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    expect(await t.action(internal.lakeCamsChecker.checkDue, {})).toBeNull();
+    expect(askFor).not.toHaveBeenCalled();
+  });
+
+  test('a step that breaks is reported, and the run goes on', async () => {
+    const t = harness();
+    await add(t, still('resort'));
+    await add(t, youtube('echo'));
+    await t.run(async (ctx) => {
+      // Two rows for one channel: a claim on it throws.
+      for (let i = 0; i < 2; i++) {
+        await ctx.db.insert('lakeCamChannels', { channelId: CHANNEL, searches: [], unsettled: 0 });
+      }
+    });
+    const report = await run(t);
+    expect(report).toMatchObject({ outcome: 'failed', counts: { looked: 2 } });
+    expect(report.detail).toContain('checking streams stopped partway');
+  });
+});
+
+// ─── YouTube ────────────────────────────────────────────────────────────────────────────────────
+
+describe('a YouTube camera', () => {
+  const live = async (t: T, source = youtube('echo')) => {
+    const id = await add(t, source);
+    videos.set(ID, { title: 'Echo Center', kids: true });
+    await run(t);
+    expect(await shows(t, id)).toMatchObject({ as: 'video', videoId: ID });
+    return id;
+  };
+
+  test('is found by one search, then asked about by its id', async () => {
+    const t = harness();
+    const id = await live(t);
+    expect([calls('search'), calls('videos')]).toEqual([1, 1]);
+    expect(await channels(t)).toMatchObject([
+      { channelId: CHANNEL, unsettled: 0, title: { name: 'The Echo', fetchedAt: NOW } },
+    ]);
+    const { state, camera } = await rows(t, id);
+    expect(state?.video).toEqual({
+      videoId: ID,
+      title: 'Echo Center',
+      madeForKids: true,
+      fetchedAt: NOW,
+    });
+    expect(camera?.onSince).toBe(NOW);
+    await run(t, EVERY);
+    expect([calls('search'), calls('videos')]).toEqual([1, 2]);
+    const units = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+    expect(units).toMatchObject([{ provider: YOUTUBE_PROVIDER, calls: 2, weightedCalls: 2 }]);
+  });
+
+  test('still live is written down hourly, not at every look', async () => {
+    const t = harness();
+    const id = await live(t);
+    const first = (await rows(t, id)).state;
+    for (let i = 0; i < 5; i++) await run(t, EVERY);
+    expect((await rows(t, id)).state).toEqual(first);
+    await run(t, EVERY);
+    expect((await rows(t, id)).state).toMatchObject({
+      confirmedAt: NOW + HOUR,
+      video: { fetchedAt: NOW + HOUR },
+    });
+  });
+
+  test('that ends and restarts under a new address is found again', async () => {
+    const t = harness();
+    const id = await live(t);
+    later(HOUR);
+    videos.set(ID, { title: 'Echo Center', ended: true });
+    videos.set(ID2, { title: 'Echo Center' });
+    const report = await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'video', videoId: ID2 });
+    expect(report.counts).toMatchObject({ searches: 1 });
+  });
+
+  test.each([
+    ['ends', { title: 'Echo Center', ended: true }],
+    ['goes private or is deleted', undefined],
+    ['becomes another stream', { title: 'A parking lot' }],
+  ])('that %s goes off at once, and keeps when we last saw it', async (_, becomes) => {
+    const t = harness();
+    const id = await live(t);
+    if (becomes === undefined) videos.delete(ID);
+    else videos.set(ID, becomes);
+    await run(t, EVERY);
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: NOW });
+    const { camera, state, troubles, checks } = await rows(t, id);
+    expect(camera?.onSince).toBeUndefined();
+    expect(state?.video).toBeUndefined();
+    expect(troubles).toMatchObject([{ trouble: 'dark' }]);
+    // No history to make a figure of YouTube's data from.
+    expect(checks).toMatchObject({ recent: [], changes: [] });
+
+    // It comes back by itself, and its trouble leaves no trace.
+    videos.set(ID, { title: 'Echo Center' });
+    await run(t, 2 * HOUR);
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    expect((await rows(t, id)).troubles).toEqual([]);
+  });
+
+  test('an answer we didn’t get changes nothing, and is trusted three hours', async () => {
+    const t = harness();
+    const id = await live(t);
+    youTubeSays = 500;
+    const report = await run(t, EVERY);
+    expect(report).toMatchObject({ outcome: 'failed', causes: [{ cause: 'serverError' }] });
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    expect(calls('search')).toBe(1);
+    await run(t, VIDEO_TRUST_MS);
+    expect(await shows(t, id)).toMatchObject({ as: 'off' });
+    expect((await rows(t, id)).camera?.onSince).toBeUndefined();
+    youTubeSays = 200;
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+  });
+
+  test('with embedding off isn’t shown, is held, and costs no more searches', async () => {
+    const t = harness();
+    const id = await live(t);
+    videos.set(ID, { title: 'Echo Center', embeddable: false });
+    await run(t, EVERY);
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: NOW });
+    expect((await rows(t, id)).troubles.map((s) => s.trouble).sort()).toEqual([
+      'dark',
+      'embedding_off',
+    ]);
+    await run(t, DAY);
+    expect(calls('search')).toBe(1);
+    videos.set(ID, { title: 'Echo Center' });
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+  });
+
+  test('two that fit are never picked between: it stays off and staff are told', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    videos.set(ID, { title: 'Echo north' });
+    videos.set(ID2, { title: 'Echo south' });
+    await run(t);
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: null });
+    expect((await rows(t, id)).troubles.map((s) => s.trouble).sort()).toEqual([
+      'dark',
+      'unclear_match',
+    ]);
+    expect(await channels(t)).toMatchObject([{ unsettled: 1 }]);
+    // Only the next search can settle it: a look while the channel waits its turn says nothing of it.
+    await run(t, EVERY);
+    expect(calls('search')).toBe(1);
+    expect((await rows(t, id)).troubles).toHaveLength(2);
+    videos.delete(ID2);
+    await run(t, HOUR);
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    expect((await rows(t, id)).troubles).toEqual([]);
+  });
+
+  test('that restarts just after a search is found within the hour, though another there stays dark', async () => {
+    const t = harness();
+    const id = await live(t);
+    await add(t, youtube('birches'));
+    for (const wait of [1, 2, 4, 8]) await run(t, wait * HOUR);
+    const before = calls('search');
+    videos.set(ID, { title: 'Echo Center', ended: true });
+    videos.set(ID2, { title: 'Echo Center' });
+    await run(t, 20 * MIN);
+    expect([calls('search'), (await shows(t, id)).as]).toEqual([before, 'off']);
+    await run(t, 41 * MIN);
+    expect([calls('search'), (await shows(t, id)).as]).toEqual([before + 1, 'video']);
+  });
+
+  test('a look isn’t over until its search is, and ends whether or not YouTube answers', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    const real = youTube.getMockImplementation() as (url: string) => Promise<Response>;
+    const during: unknown[] = [];
+    youTube.mockImplementation(async (url: string) => {
+      const { checks } = await rows(t, id);
+      during.push(isBeingChecked(checks, Date.now()));
+      return real(url);
+    });
+    const look = async () => {
+      later(HOUR);
+      await t.mutation(internal.lakeCamsChecker.claim, { cameraIds: [id], now: Date.now() });
+      await t.action(internal.lakeCamsChecker.lookAtStream, { cameraId: id });
+      const { checks } = await rows(t, id);
+      expect(isBeingChecked(checks, Date.now())).toBe(false);
+      return checks?.noAnswerAt;
+    };
+    youTubeSays = 500;
+    expect(await look()).toBe(Date.now());
+    youTubeSays = 200;
+    videos.set(ID, { title: 'Echo' });
+    expect(await look()).toBeUndefined();
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    youTubeSays = 500;
+    expect(await look()).toBe(Date.now());
+    // What it showed still stands.
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    youTubeSays = 200;
+    videos.set(ID, { title: 'Echo', ended: true });
+    videos.set(ID2, { title: 'Echo' });
+    expect(await look()).toBeUndefined();
+    expect(await shows(t, id)).toMatchObject({ videoId: ID2 });
+    expect(during.length).toBeGreaterThan(5);
+    expect(new Set(during)).toEqual(new Set([true]));
+  });
+
+  test('one search serves every camera on its channel, and leaves the live ones alone', async () => {
+    const t = harness();
+    const first = await live(t);
+    const second = await add(t, youtube('birches'));
+    videos.set(ID2, { title: 'The Birches' });
+    await run(t, 2 * HOUR);
+    expect(calls('search')).toBe(2);
+    expect(await shows(t, first)).toMatchObject({ videoId: ID });
+    expect(await shows(t, second)).toMatchObject({ videoId: ID2 });
+    expect(await channels(t)).toMatchObject([{ unsettled: 0 }]);
+  });
+
+  test('a dark channel is searched at 0, 1, 3, 7 and 15 hours in its first day', async () => {
+    const t = harness();
+    await add(t, youtube('echo'));
+    const at: number[] = [];
+    for (let i = 0; i < 24 * 6; i++) {
+      const before = calls('search');
+      await run(t, i === 0 ? 0 : EVERY);
+      if (calls('search') > before) at.push((Date.now() - NOW) / HOUR);
+    }
+    expect(at).toEqual([0, 1, 3, 7, 15]);
+  });
+
+  test('when the budget runs short, the channel searched least goes first', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    await add(t, youtube('echo'), { waterBodyId });
+    await add(t, { ...youtube('other'), channelId: OTHER_CHANNEL } as CameraSource, {
+      waterBodyId,
+    });
+    const old = Array.from({ length: YOUTUBE_SEARCHES_A_DAY - 1 }, (_, i) => NOW - 20 * HOUR + i);
+    await t.run((ctx) =>
+      ctx.db.insert('lakeCamChannels', { channelId: CHANNEL, searches: old, unsettled: 0 }),
+    );
+    await run(t);
+    const searched = youTube.mock.calls.flatMap(([url]) =>
+      String(url).includes('/search?') ? [new URL(String(url)).searchParams.get('channelId')] : [],
+    );
+    expect(searched).toEqual([OTHER_CHANNEL]);
+  });
+
+  test('a search that fails, or whose streams can’t be asked about, says nothing of its cameras', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    videos.set(ID, { title: 'Echo' });
+    const real = youTube.getMockImplementation() as (url: string) => Promise<Response>;
+    for (const broken of ['/search?', '/videos?']) {
+      youTube.mockImplementation(async (url: string) =>
+        url.includes(broken) ? new Response('', { status: 429 }) : real(url),
+      );
+      expect(await run(t, DAY)).toMatchObject({ causes: [{ cause: 'rateLimit', count: 1 }] });
+      expect(await shows(t, id)).toMatchObject({ as: 'off' });
+    }
+  });
+
+  test('a channel’s name is kept fresh a day at a time', async () => {
+    const t = harness();
+    await live(t);
+    await run(t, 2 * HOUR);
+    expect((await channels(t))[0]?.title?.fetchedAt).toBe(NOW);
+    await run(t, DAY);
+    expect((await channels(t))[0]?.title?.fetchedAt).toBe(Date.now());
+  });
+
+  test('with no key, still pictures go on and the run says what wasn’t checked', async () => {
+    const t = harness();
+    const picture = await add(t, still('resort'));
+    const id = await add(t, youtube('echo'));
+    vi.stubEnv('YOUTUBE_API_KEY', ' ');
+    askFor.mockResolvedValue(sends(png(1)));
+    const report = await run(t);
+    expect(report).toMatchObject({
+      outcome: 'failed',
+      detail: expect.stringContaining('YOUTUBE_API_KEY isn’t set here'),
+      counts: { looked: 1 },
+    });
+    expect((await rows(t, picture)).checks?.picture).toBeDefined();
+    // No visit was made, so none was spent.
+    expect((await rows(t, id)).checks).toBeNull();
+    await t.action(internal.lakeCamsChecker.lookAtStream, { cameraId: id });
+    expect(youTube).not.toHaveBeenCalled();
+  });
+
+  test.each(['daily', 'scheduled'] as const)(
+    'more than one pass can hold is finished by the %s run',
+    async (by) => {
+      const t = harness();
+      const old = NOW - YOUTUBE_KEEP_MS;
+      // No words for its stream, so no look would get to these.
+      const source = youtube();
+      const waterBodyId = await lake(t);
+      for (let i = 0; i < 105; i++) {
+        const cameraId = await add(t, source, { waterBodyId, onSince: old });
+        await t.run(async (ctx) => {
+          const video = { videoId: ID, title: 'Echo', fetchedAt: old };
+          await ctx.db.insert('lakeCamStates', { cameraId, video, confirmedAt: old });
+          const title = { name: 'The Echo', fetchedAt: old };
+          await ctx.db.insert('lakeCamChannels', {
+            channelId: `c${i}`,
+            searches: [],
+            unsettled: 0,
+            title,
+          });
+        });
+      }
+      if (by === 'daily') {
+        await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } else {
+        askFor.mockResolvedValue(sends(png(1)));
+        const last = await add(t, still('resort'));
+        expect(await run(t)).toMatchObject({ counts: { turnedOff: 105, looked: 1 } });
+        expect((await rows(t, last)).checks?.recent).toHaveLength(1);
+      }
+      const left = await t.run(async (ctx) => ({
+        videos: (await ctx.db.query('lakeCamStates').collect()).filter(
+          (s) => s.video !== undefined,
+        ),
+        titles: (await ctx.db.query('lakeCamChannels').collect()).filter(
+          (c) => c.title !== undefined,
+        ),
+        marks: (await ctx.db.query('lakeCams').collect()).filter((c) => c.onSince !== undefined),
+      }));
+      expect(left).toEqual({ videos: [], titles: [], marks: [] });
+    },
+  );
+
+  test('what YouTube told us is erased before its 30 days, on dev too, and our own notes stay', async () => {
+    const t = harness();
+    const id = await live(t);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    later(YOUTUBE_KEEP_MS - 1);
+    await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await rows(t, id)).state?.video).toBeDefined();
+    later(1);
+    await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const { state } = await rows(t, id);
+    expect(state?.video).toBeUndefined();
+    expect(state?.confirmedAt).toBe(NOW);
+    expect(await shows(t, id)).toEqual({ as: 'off', lastSeenAt: NOW });
+    expect((await channels(t))[0]?.title).toBeUndefined();
+  });
+});
+
+// ─── Check now ──────────────────────────────────────────────────────────────────────────────────
+
+describe('the rows of a camera that’s gone', () => {
+  const daily = async (t: T) => {
+    await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+  };
+  /** What a refresh of dev leaves: everything about a camera but the camera. */
+  async function orphan(t: T) {
+    const id = await showing(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert('lakeCamTroubles', { cameraId: id, trouble: 'dark', startedAt: NOW });
+      for (let i = 0; i < 130; i++) {
+        await ctx.db.insert('lakeCamOpens', { cameraId: id, day: i * DAY, count: 1 });
+      }
+      await ctx.db.delete(id);
+    });
+    return id;
+  }
+  const left = (t: T, id: Id<'lakeCams'>) =>
+    t.run(async (ctx) => {
+      const counts: Record<string, number> = {};
+      for (const table of GONE_TABLES) {
+        const all = await ctx.db.query(table).collect();
+        counts[table] = all.filter((r) => r.cameraId === id).length;
+      }
+      return counts;
+    });
+
+  test('go daily, the picture first, and one that’s here loses nothing', async () => {
+    const t = harness();
+    const here = await showing(t, still('here'));
+    const before = await left(t, here);
+    const gone = await orphan(t);
+    expect(await files(t)).toHaveLength(2);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    await daily(t);
+    expect(await left(t, gone)).toEqual(Object.fromEntries(GONE_TABLES.map((n) => [n, 0])));
+    expect(await left(t, here)).toEqual(before);
+    expect(await files(t)).toHaveLength(1);
+    expect((await rows(t, here)).state?.pictureFileId).toBe((await files(t))[0]?._id);
+  });
+
+  test('are kept while a file of theirs is still there to delete', async () => {
+    const t = harness();
+    const gone = await orphan(t);
+    const at = Date.now();
+    await t.run(async (ctx) => {
+      const checks = (await checksOf(ctx, gone)) as Doc<'lakeCamChecks'>;
+      await ctx.db.patch(checks._id, { storing: [at] });
+      await ctx.storage.store(new Blob(['x'], { type: cameraFileType('png', gone, at) }));
+    });
+    storage.refuses = true;
+    await daily(t);
+    const { state } = await rows(t, gone);
+    expect(state?.filesOwed).toHaveLength(1);
+    expect(state?.pictureFileId).toBeUndefined();
+    expect(await left(t, gone)).toMatchObject({
+      lakeCamStates: 1,
+      lakeCamChecks: 1,
+      lakeCamOpens: 0,
+    });
+    storage.refuses = false;
+    later(CONVEX_NODE_ACTION_LIMIT_MS + 1);
+    await daily(t);
+    expect(await left(t, gone)).toMatchObject({ lakeCamStates: 0, lakeCamChecks: 0 });
+    expect(await files(t)).toHaveLength(0);
+  });
+});
+
+describe('check now', () => {
+  const person = (t: T, role: 'member' | 'moderator') =>
+    t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: role,
+        displayName: 'Staff Person',
+        username: role,
+        driveTimePrefMinutes: 60,
+        profileVisibility: 'public',
+        notificationPrefs: {
+          activityDetected: true,
+          bountyRequest: true,
+          hazardConfirmation: true,
+          bountyAnswered: true,
+          reportRated: true,
+          reportCommented: true,
+          contentFlagResolved: true,
+          favoriteReport: true,
+          nearbyReportDigest: false,
+          greatReportNearby: false,
+          moderatorDecision: false,
+          supportEmailReceived: false,
+        },
+        dateOfBirth: 0,
+        reputationPoints: 0,
+        role,
+        status: 'active',
+        createdAt: 0,
+      }),
+    );
+  const press = async (
+    t: T,
+    cameraId: Id<'lakeCams'>,
+    role: 'member' | 'moderator' = 'moderator',
+  ) => {
+    const done = await t
+      .withIdentity({ subject: role })
+      .mutation(api.lakeCamsChecker.checkNow, { cameraId });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    return done;
+  };
+
+  test('looks at once, on dev too, and only once an interval', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    const id = await add(t, still('resort'));
+    askFor.mockResolvedValue(sends(png(1)));
+    expect(await press(t, id)).toEqual({
+      started: true,
+      startsAt: expect.closeTo(NOW, -2),
+      cameraIds: [id],
+    });
+    expect(askFor).toHaveBeenCalledTimes(1);
+    expect((await rows(t, id)).checks?.recent).toHaveLength(1);
+    expect(await press(t, id)).toMatchObject({
+      started: false,
+      why: 'checked_lately',
+      // The scheduler's own clock moves by a millisecond here.
+      nextAt: expect.closeTo(NOW + EVERY, -2),
+    });
+    expect(askFor).toHaveBeenCalledTimes(1);
+    const link = await add(t, { kind: 'link' });
+    expect(await press(t, link)).toEqual({ started: false, why: 'never_checked', nextAt: null });
+  });
+
+  test('a run of presses over the launch’s cameras: each is asked once, and no server is hurried', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    const waterBodyIds = [await lake(t), await lake(t)];
+    const addOne = (source: CameraSource, i: number) =>
+      add(t, source, { waterBodyId: waterBodyIds[i % 2] as Id<'waterBodies'> });
+    const marina: Id<'lakeCams'>[] = [];
+    for (let i = 0; i < 4; i++) {
+      const source = { ...still('marina'), url: `https://marina.example/${i}.jpg` };
+      marina.push(await addOne(source as CameraSource, i));
+    }
+    const alone: Id<'lakeCams'>[] = [];
+    for (let i = 0; i < 9; i++) alone.push(await addOne(still(`resort${i}`), i));
+    const roads: Id<'lakeCams'>[] = [];
+    for (const id of ['A', 'B', 'C']) {
+      const source = { kind: 'still', from: 'vermont_roads', netId: 'Vermont', id } as const;
+      roads.push(await addOne(source, 0));
+    }
+    const streams: Id<'lakeCams'>[] = [];
+    for (let i = 0; i < 21; i++) {
+      streams.push(await addOne(youtube(`lake${String.fromCharCode(97 + i)}`), i));
+      videos.set(`video${String(i).padStart(6, '0')}`, {
+        title: `Lake${String.fromCharCode(97 + i)} live`,
+      });
+    }
+    const asked: { url: string; at: number }[] = [];
+    askFor.mockImplementation(async (url: string) => {
+      asked.push({ url, at: Date.now() });
+      return sends(png(1));
+    });
+
+    const as = t.withIdentity({ subject: 'moderator' });
+    const answers = new Map<Id<'lakeCams'>, CheckNowAnswer>();
+    for (const cameraId of [...marina, ...alone, ...roads, ...streams]) {
+      answers.set(cameraId, await as.mutation(api.lakeCamsChecker.checkNow, { cameraId }));
+    }
+    expect(answers.size).toBe(37);
+    expect(marina.map((id) => answers.get(id))).toEqual(
+      marina.map((id, i) => ({
+        started: true,
+        startsAt: expect.closeTo(NOW + i * 10_000, -2),
+        cameraIds: [id],
+      })),
+    );
+    for (const id of [...alone, ...streams]) {
+      expect(answers.get(id)).toEqual({
+        started: true,
+        startsAt: expect.closeTo(NOW, -2),
+        cameraIds: [id],
+      });
+    }
+    expect(answers.get(roads[0] as Id<'lakeCams'>)).toMatchObject({ cameraIds: roads });
+    // The first press is looking at these too.
+    for (const id of roads.slice(1)) expect(answers.get(id)).toMatchObject({ why: 'checking' });
+    expect(
+      await as.mutation(api.lakeCamsChecker.checkNow, { cameraId: marina[3] as Id<'lakeCams'> }),
+    ).toMatchObject({ started: false, why: 'checking' });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await inTurn(
+      t,
+      marina,
+      asked.filter((a) => a.url.includes('marina')),
+    );
+    expect(asked.filter((a) => a.url.includes('resort'))).toHaveLength(9);
+    // Twenty-one streams on one channel: the first press's search finds them all.
+    expect(calls('search')).toBe(1);
+    for (const id of streams) expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    for (const cameraId of [marina[0], streams[0], roads[1]] as Id<'lakeCams'>[]) {
+      expect(await as.mutation(api.lakeCamsChecker.checkNow, { cameraId })).toMatchObject({
+        why: 'checked_lately',
+      });
+    }
+  });
+
+  test('the schedule waits for a server a press has just asked', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    const source = (n: number) =>
+      ({ ...still('marina'), url: `https://marina.example/${n}.jpg` }) as CameraSource;
+    const cams = [await add(t, source(1)), await add(t, source(2))];
+    const first = cams[0] as Id<'lakeCams'>;
+    const asked: { url: string; at: number }[] = [];
+    askFor.mockImplementation(async (url: string) => {
+      asked.push({ url, at: Date.now() });
+      return sends(png(1));
+    });
+    await t
+      .withIdentity({ subject: 'moderator' })
+      .mutation(api.lakeCamsChecker.checkNow, { cameraId: first });
+    await runOut(run(t));
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await inTurn(t, cams, asked);
+  });
+
+  test('a press that found nothing doesn’t undo what another found meanwhile', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    videos.set(ID, { title: 'Echo' });
+    await run(t);
+    const nothing = (held?: string) =>
+      t.mutation(internal.lakeCamsChecker.streamsLooked, {
+        looks: [{ cameraId: id, channelId: CHANNEL, look: { found: 'ended' }, held }],
+        now: Date.now(),
+      });
+    // It asked before the stream was found.
+    expect(await nothing()).toMatchObject({ unfound: [], turnedOff: 0 });
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    expect(await nothing(ID)).toMatchObject({ turnedOff: 1 });
+  });
+
+  test('searches for a stream without waiting the channel’s turn', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    const id = await add(t, youtube('echo'));
+    await run(t);
+    await run(t, HOUR);
+    expect(calls('search')).toBe(2);
+    later(HOUR);
+    videos.set(ID, { title: 'Echo' });
+    await press(t, id);
+    expect(calls('search')).toBe(3);
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    youTubeSays = 500;
+    later(HOUR);
+    await press(t, id);
+    expect(console.warn).toHaveBeenLastCalledWith('lake cams: YouTube answered HTTP 500');
+  });
+
+  test('is staff’s, and says so when there is no key, before it takes the camera’s turn', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    await person(t, 'member');
+    const id = await add(t, youtube('echo'));
+    await expect(press(t, id, 'member')).rejects.toThrow();
+    vi.stubEnv('YOUTUBE_API_KEY', '');
+    await expect(press(t, id)).rejects.toThrow('there is no YouTube key yet');
+    expect((await rows(t, id)).checks).toBeNull();
+  });
+});

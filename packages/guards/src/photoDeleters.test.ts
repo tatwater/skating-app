@@ -81,6 +81,11 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   // A lake cam's kept picture (B10): a public webcam's, never a person's photo. Every caller, a new
   // picture, a takedown and a deleted camera, goes through it.
   'lib/lakeCams/rows.ts:deleteFiles': 'a lake cam’s last picture',
+  // Each deletes only a file carrying the lake cams' own tag, or one a camera's row named.
+  'lib/lakeCams/looks.ts:recordPicture':
+    'a lake cam’s new picture, when the camera came down meanwhile',
+  'lib/lakeCams/looks.ts:retryOwed': 'a lake cam’s old picture, refused at its first delete',
+  'lib/lakeCams/files.ts:deleteLeftBehind': 'a lake cam’s picture a cut-off run never wrote down',
   'lib/groupShares.ts:deleteOrphanMapFiles':
     'a group share’s map file no share lists (the send’s, refused at its first delete), retried',
 };
@@ -220,6 +225,8 @@ const STORAGE_ID_TAKERS: Record<string, string> = {
   'schema.ts:<module>': 'gpsActivities.inviteMapStorageId: written only by attachInviteMap',
   'emailImages.ts:attach':
     'internal, the keep run’s own file: refuses one not tagged with the row (notOurs), untouched',
+  'lakeCamsChecker.ts:pictureLooked':
+    'internal, the look’s own just-stored file: refuses one not tagged with its camera and its time, untouched',
 };
 
 test('every function that takes a storage id from a caller is listed with its check', () => {

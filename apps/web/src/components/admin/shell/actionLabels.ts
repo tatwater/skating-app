@@ -38,6 +38,7 @@ const TARGET: Record<AuditTarget, string> = {
   ledgerInvoice: 'an invoice',
   ledgerRate: 'a rate',
   skatingGroup: 'a skating group',
+  lakeCam: 'a lake cam',
 };
 
 /** `{t}` is the target's words; a verb with no `{t}` names its subject itself. */
@@ -192,6 +193,19 @@ const VERB: Record<AuditAction, string> = {
   set_rate: 'Set {t}',
   withdraw_rate: 'Withdrew {t}',
   note_rate: 'Changed the note on {t}',
+  // Lake cams (B10). Invented, for the copy pass.
+  add_lake_cam: 'Added {t}',
+  edit_lake_cam: 'Edited {t}',
+  place_lake_cam: 'Placed {t}',
+  confirm_lake_cam: 'Confirmed where {t} stands',
+  take_down_lake_cam: 'Took down {t}',
+  put_back_lake_cam: 'Put back {t}',
+  restore_lake_cam: 'Brought back {t} on its owner’s yes',
+  hide_lake_cam: 'Hid {t}',
+  unhide_lake_cam: 'Stopped hiding {t}',
+  say_lake_cam_off: 'Said {t} is off',
+  say_lake_cam_on: 'Said {t} is on again',
+  remove_lake_cam: 'Removed {t} for good',
 };
 
 /** The row's sentence: "Hid a report", "Approved a request". */

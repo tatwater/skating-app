@@ -1,4 +1,4 @@
-import { useAuth } from '@clerk/tanstack-react-start';
+import { useAuth, useClerk } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
 import { isWatchMaker, resolveEntryRoute } from '@skating/core';
 import { useRouter, useRouterState } from '@tanstack/react-router';
@@ -21,6 +21,7 @@ import {
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
 import {
   dropSignedOut,
+  dropStillSignedIn,
   leftInAnotherTab,
   saySignedOut,
   sayStillSignedIn,
@@ -32,6 +33,7 @@ import {
   takeSignedOut,
   takeStillSignedIn,
   useLeaving,
+  useSignOutPending,
 } from '../lib/startAfresh';
 import { useEntryNow } from '../lib/useEntryNow';
 import { AppShell } from './AppShell';
@@ -40,7 +42,7 @@ import { SignedOutStage } from './public/stage/SignedOutStage';
 import { onStage, stageStateAt } from './public/stage/stageState';
 import { Splash } from './Splash';
 import { BootScreen } from './skater/BootScreen';
-import { LeavingPage } from './skater/LeavingPage';
+import { LeavingPage, SignOutUnsure } from './skater/LeavingPage';
 import { FirstLoadHold, FirstLoadSplash } from './skater/OfflineBoundary';
 import { SignInFailedScreen } from './skater/SignInFailedScreen';
 
@@ -146,6 +148,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [likelyVisitor] = useState(() => !readLikelySignedIn());
   const { isLoaded, isSignedIn, userId, sessionId } = useAuth();
   const owner = isSignedIn ? (userId ?? null) : null;
+  // Until then, who's here is what the server read off the request.
+  const clerkAnswered = useClerk().loaded;
+  const signOutPending = useSignOutPending();
   // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
   const convex = useConvexSignIn();
   const profile = useQuery(api.profiles.current, isSignedIn ? {} : 'skip');
@@ -235,12 +240,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!isLoaded) return;
     // Said by the page before this one, as it went.
     if (takeSignedOut() && owner === null) saySignedOut();
-    if (owner !== null && takeStillSignedIn(owner, sessionId)) sayStillSignedIn('after');
+    if (clerkAnswered && takeStillSignedIn(owner, sessionId)) sayStillSignedIn('after');
     const was = session.current.owner;
+    // The server's word for who's here comes before Clerk's own, and can be a moment old.
+    if (was !== null && was !== owner) dropStillSignedIn();
     let { endedFor } = session.current;
     let ranOut = !session.current.settled && !isSignedIn && wasSignedInLastLoad(booted);
     if (was !== null && owner === null) {
-      endedFor = takeSigningOut() ? null : was;
+      // Pressed here, or on the page before this one.
+      endedFor = takeSigningOut() || signOutPending ? null : was;
       if (endedFor === null) forgetReturnPath();
       ranOut = endedFor !== null && !leftInAnotherTab(session.current.sessionId);
     } else if (was !== owner && owner !== null) {
@@ -262,7 +270,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (pathname !== '/') return;
     setLeavingMap(true);
     router.history.replace('/sign-in');
-  }, [isLoaded, isSignedIn, owner, sessionId, booted, bare, pathname, router]);
+  }, [
+    isLoaded,
+    isSignedIn,
+    clerkAnswered,
+    signOutPending,
+    owner,
+    sessionId,
+    booted,
+    bare,
+    pathname,
+    router,
+  ]);
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
   // (React's development double-run) must send them to the same place, not to the map.
@@ -332,6 +351,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (gone !== null) return <LeavingPage why={gone}>{shape ?? <Splash />}</LeavingPage>;
 
   if (bare) return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
+  // They pressed *Sign out* and it isn't known whether it worked: neither home would be true yet.
+  if (signOutPending && !clerkAnswered && !OPEN_PATHS.has(pathname)) return <SignOutUnsure />;
   // The signed-out stage around a page of its own. One shape every time (the ground, a page while
   // the session loads, the page after), so React keeps the stage between them.
   const onTheStage = (drawnPage: ReactNode, cover?: ReactNode) => (

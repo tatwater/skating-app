@@ -10,6 +10,7 @@ import { useBackToClose } from '@/lib/useBackToClose';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { moveOfHazard, sending } from '../../../lib/sends';
 import { toast } from '../../kit/toast';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import {
@@ -135,7 +136,7 @@ export function ReshapeFlow({
     setSaving(true);
     apply(stopPlacing);
     try {
-      const { crossings } = await save({
+      const saved = save({
         hazardId: hazardId as Id<'hazards'>,
         geometryKind: shape.geometryKind,
         geometry: shape.geometry,
@@ -147,6 +148,7 @@ export function ReshapeFlow({
           ? { crossesHazardId: placing.crossesHazardId as Id<'hazards'> }
           : {}),
       });
+      const { crossings } = await sending(moveOfHazard(hazardId), saved);
       toast({ title: savedWords(crossings) });
       leave();
     } catch (error) {

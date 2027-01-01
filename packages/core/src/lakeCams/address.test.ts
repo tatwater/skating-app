@@ -6,6 +6,7 @@ import {
   isCamerasStream,
   isWebAddress,
   isYouTubeChannelId,
+  mayBeSameStream,
   parseYouTubeAddress,
   toWebAddress,
 } from './address';
@@ -147,6 +148,20 @@ describe('cameraSourceKey', () => {
         id: 'HARDWICK  VT-14',
       }),
     ).toBe('vermont_roads:vermont/hardwick vt-14');
+  });
+  it('takes two for one stream when one title could be either’s', () => {
+    const words = (...matchWords: string[]) => ({ ...channel, matchWords });
+    expect(mayBeSameStream(words('birches'), words('Cam 1', 'Birches'))).toBe(true);
+    expect(mayBeSameStream(words('cam 1', 'birches'), words('birches'))).toBe(true);
+    expect(mayBeSameStream(words('cam'), words('cam 1'))).toBe(true);
+    expect(mayBeSameStream(words(), words('sunset'))).toBe(true);
+    expect(mayBeSameStream({ ...words('a'), onlyStream: true }, words('b'))).toBe(true);
+    expect(mayBeSameStream(words('b'), { ...words('a'), onlyStream: true })).toBe(true);
+    expect(mayBeSameStream(words('cam 1'), words('cam 2'))).toBe(false);
+    const elsewhere = { ...words('birches'), channelId: `UC${'b'.repeat(22)}` };
+    expect(mayBeSameStream(words('birches'), elsewhere)).toBe(false);
+    expect(mayBeSameStream({ kind: 'link' }, words('birches'))).toBe(false);
+    expect(mayBeSameStream(words('birches'), { kind: 'link' })).toBe(false);
   });
   it('matches a stream only when its title has every word, or nothing else is on the channel', () => {
     const cam1 = { ...channel, matchWords: ['birches', 'cam 1'] };

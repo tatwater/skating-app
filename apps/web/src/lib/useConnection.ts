@@ -2,6 +2,7 @@ import { useConvexConnectionState } from 'convex/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { heldClient } from './convexClient';
+import { anythingSending } from './sends';
 
 /**
  * Whether the app can reach the server, for the offline states (B03 §1.6: boards 8.12, 8.13 and
@@ -194,16 +195,19 @@ export function useConnection(): Connection {
 }
 
 /**
- * What "Try again" does. Convex exposes no reconnect, and its client retries on its own; the one
- * thing a press can add is a reload — but only when the browser says it has a network. Reloading
- * with none would swap the page the skater was on for the browser's own error page, which is the
- * opposite of "the page you were on stays".
+ * What "Try again" does, when the browser says it has a network: with none, a reload would swap the page
+ * the skater was on for the browser's own error page, which is the opposite of "the page you were on stays".
+ *
+ * It reloads, unless something they sent is still waiting: that's in the page's memory (`lib/sends`) and
+ * would go with it. Then the page is told what the browser says as it finds a network, which is what Convex
+ * reconnects on at once, and a sign-in that couldn't be renewed is asked for again (`nextChance`).
  */
 export function retryConnection(
   browserOnline: boolean,
   reload: () => void = () => window.location.reload(),
 ): boolean {
   if (!browserOnline) return false;
-  reload();
+  if (anythingSending()) window.dispatchEvent(new Event('online'));
+  else reload();
   return true;
 }

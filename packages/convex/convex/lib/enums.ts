@@ -554,6 +554,22 @@ export const MODERATION_ACTIONS = [
   'set_rate',
   'withdraw_rate',
   'note_rate',
+  // ── Lake cams (B10, D730–D739) ───────────────────────────────────────────────────────────────────
+  // Each on the `lakeCam` target, its row's metadata holding what it replaced (`prev`). A takedown is an
+  // owner's "no"; `put_back_lake_cam` is only ever the undo of a mistaken one, and `restore_lake_cam`
+  // the owner's recorded yes. Nothing else brings a picture back.
+  'add_lake_cam',
+  'edit_lake_cam',
+  'place_lake_cam',
+  'confirm_lake_cam',
+  'take_down_lake_cam',
+  'put_back_lake_cam',
+  'restore_lake_cam',
+  'hide_lake_cam',
+  'unhide_lake_cam',
+  'say_lake_cam_off',
+  'say_lake_cam_on',
+  'remove_lake_cam',
 ] as const;
 export const MODERATION_TARGET_TYPES = [
   'report',
@@ -585,6 +601,7 @@ export const MODERATION_TARGET_TYPES = [
   'corpusTask', // B01-7d (GR45): a pass task decided with nothing written on its subject (*Leave hidden*)
   'ledgerInvoice', // B01-8f (D227): an invoice in the cost ledger; its id the `ledgerInvoices` row
   'ledgerRate', // B01-8f (D227, D362): a price or limit version; its id the `ledgerRates` row
+  'lakeCam', // B10 (D730): a public webcam on a lake; its id the `lakeCams` row
   'skatingGroup', // B08-3a (D452): a skating group added or changed; its id the `skatingGroups` row
 ] as const;
 

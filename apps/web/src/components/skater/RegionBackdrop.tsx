@@ -1,6 +1,13 @@
+import type { SyntheticEvent } from 'react';
+
 import regionDark from '@/assets/basemap/region-dark.png';
 import regionLight from '@/assets/basemap/region-light.png';
 import { cn } from '@/lib/utils';
+
+/** One that can't be fetched shows nothing: the browser would draw its broken picture over the ground. */
+const showNothing = (event: SyntheticEvent<HTMLImageElement>) => {
+  event.currentTarget.style.visibility = 'hidden';
+};
 
 /**
  * The ground of every sign-in and system screen: the region, never one lake (Review 4). One picture
@@ -28,6 +35,7 @@ export function RegionBackdrop({ className }: { className?: string }) {
         alt=""
         loading="lazy"
         decoding="async"
+        onError={showNothing}
         data-theme-picture="dark"
         className="hidden size-full object-cover object-bottom [:root:not([data-mode])_&]:[@media(prefers-color-scheme:dark)]:block [:root[data-mode=dark]_&]:block"
       />
@@ -36,6 +44,7 @@ export function RegionBackdrop({ className }: { className?: string }) {
         alt=""
         loading="lazy"
         decoding="async"
+        onError={showNothing}
         data-theme-picture="light"
         className="hidden size-full object-cover object-bottom [:root:not([data-mode])_&]:[@media(prefers-color-scheme:light)]:block [:root[data-mode=light]_&]:block"
       />
