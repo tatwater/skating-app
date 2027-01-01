@@ -38,6 +38,12 @@ import { literals } from './lib/validators';
 /** What a person whose flagging is switched off is told. */
 export const FLAGGING_RESTRICTED = 'Your flagging has been restricted';
 
+/**
+ * What's said when there's nothing there to flag: never there, erased, or a photo they can't see. One
+ * sentence for all of them, so it tells nobody which.
+ */
+export const NOTHING_TO_FLAG = 'That isn’t here any more, so there’s nothing to flag.';
+
 /** The table each flag target type refers to — used to validate the target actually exists. */
 const TARGET_TABLE: Record<(typeof FLAG_TARGET_TYPES)[number], TableNames> = {
   report: 'reports',
@@ -83,28 +89,28 @@ export const flag = mutation({
     // Validate the target exists (and that targetId is a real id for its table).
     const table = TARGET_TABLE[args.targetType];
     const normalized = ctx.db.normalizeId(table, args.targetId);
-    if (!normalized) throw new ConvexError('Target not found');
+    if (!normalized) throw new ConvexError(NOTHING_TO_FLAG);
     let target = await ctx.db.get(normalized as Id<TableNames>);
-    if (!target) throw new ConvexError('Target not found');
+    if (!target) throw new ConvexError(NOTHING_TO_FLAG);
     // A merged-away body's asks are its survivor's (a merge moves them), so a flag filed through a
     // stale id lands there too — normalized here, once, for every write below.
     let targetId: string = normalized;
     if (args.targetType === 'waterbody') {
       const survivor = await resolveSurvivor(ctx, normalized as Id<'waterBodies'>);
-      if (!survivor) throw new ConvexError('Target not found');
+      if (!survivor) throw new ConvexError(NOTHING_TO_FLAG);
       target = survivor;
       targetId = survivor._id;
     }
     // An erased comment's placeholder is nobody's words any more (D248): there is nothing to report.
     if ('erasedAt' in target && target.erasedAt !== undefined) {
-      throw new ConvexError('Target not found');
+      throw new ConvexError(NOTHING_TO_FLAG);
     }
     // A photo the flagger can't see — hidden, removed or purged (B01-5e) — is gone to them, in the
     // same words: no skater learns it exists, and a re-filed flag can't hold a removed photo's bytes.
     if (args.targetType === 'photo') {
       const photo = target as Doc<'photos'>;
       if (!photoVisible(photo) || photo.purgedAt !== undefined) {
-        throw new ConvexError('Target not found');
+        throw new ConvexError(NOTHING_TO_FLAG);
       }
     }
 

@@ -15,6 +15,10 @@ import {
 import { ConvexError } from 'convex/values';
 import { toast } from '../components/kit/toast';
 
+/** The server's word for a session that lapsed mid-call (`requireProfile`): no sentence for a skater. */
+const SIGNED_OUT = 'Not authenticated';
+const SIGNED_OUT_WORDS = 'You’re signed out. Sign in and try again.';
+
 /** Toast a refusal the server answered with rather than threw (the address field's). */
 export function toastRefusal(refusal: LimitRefusal): void {
   // One toast per limit, updated in place: a lake page's forecast and history refused together say
@@ -37,7 +41,9 @@ export function toastLimitRefusal(error: unknown): boolean {
 export function toastServerRefusal(error: unknown): boolean {
   if (toastLimitRefusal(error)) return true;
   if (serverFailureIn(error)) toast({ title: SERVER_TROUBLE_WORDS, tone: 'bad' });
-  else if (error instanceof ConvexError) toast({ title: flushErrorMessage(error), tone: 'bad' });
-  else return false;
+  else if (error instanceof ConvexError) {
+    const said = flushErrorMessage(error);
+    toast({ title: said === SIGNED_OUT ? SIGNED_OUT_WORDS : said, tone: 'bad' });
+  } else return false;
   return true;
 }

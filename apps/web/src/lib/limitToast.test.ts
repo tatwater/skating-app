@@ -47,4 +47,12 @@ describe('a limit’s refusal reaches a toast (B07-2)', () => {
       expect.objectContaining({ title: error.data.message, tone: 'bad' }),
     );
   });
+
+  it('a session that lapsed is said as that, never in the server’s code word', () => {
+    expect(toastServerRefusal(new ConvexError('Not authenticated'))).toBe(true);
+    expect(toast).toHaveBeenCalledWith({
+      title: 'You’re signed out. Sign in and try again.',
+      tone: 'bad',
+    });
+  });
 });

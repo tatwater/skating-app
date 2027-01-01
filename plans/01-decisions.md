@@ -16745,7 +16745,7 @@ Safety item, no email to staff.
   two people flag one thing.
 - **One person is one person.** The Inbox says how many people flagged something, not how many flags it has.
 - **One decision is one notice.** Two of a person's flags closed together, or within the minute a notice waits, tell them
-  once, and "something was done" wins.
+  once, and "something was done" wins. If that one is undone first, they hear about the other.
 - **An undo opens a flag again** unless the same person has flagged it for that same reason since.
 - **Each can be taken back by itself**, each new one counts to the daily limit, and anything they're on is kept from
   erasure while any is open. A merge of two lakes moves each reason the other doesn't have from that person.
@@ -16772,6 +16772,8 @@ that went wrong, so somebody whose flagging was restricted was sent to look at t
   *Report no public access*.
 - **"Check your connection" is only for a write that never got an answer**, and is said in place.
 - **A flag's note stops at the server's limit**, and says how many characters are left near the end.
+- **Words nobody could read are put plainly:** a session that lapsed, and a flag on something that's gone.
+- **The phone app isn't changed yet.** Its flag form says a daily limit and nothing else the server refuses.
 
 **Related:** D268, D645, [`phase-B03`](./phases/B03-skater-web.md).
 
@@ -16782,7 +16784,8 @@ that went wrong, so somebody whose flagging was restricted was sent to look at t
 **Decided (2026-12-31, the builder's call):** a thumbs-down between two people with a block between them isn't counted, as
 a possible grudge. The button was there all the same, and a press did nothing and said nothing.
 
-- **Whoever did the blocking doesn't see the button.** They know there's a block, so it tells them nothing new.
+- **Whoever did the blocking doesn't see the button** on the web. They know there's a block, so it tells them
+  nothing new. The phone app still shows it.
 - **One they gave before the block still shows as theirs.** *Helpful* is there as before, and counts.
 - **Whoever was blocked still sees it, and a press still does nothing.** Words there would be how they find out. What they
   should see is an open question.

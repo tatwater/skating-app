@@ -2,9 +2,9 @@
  * How long a person's free text may be, decided at the write (B01, the read-budget inventory).
  *
  * Each of these fields was uncapped, so every read of its rows had to be charged as a whole document.
- * No client sets a limit on any of them (the web and phone apps write none of them with a
- * `maxLength`), so the caps are the founder-approved defaults. A write past one is refused with a
- * message a person can act on; rows already longer stay as they are.
+ * The caps are the founder-approved defaults. Most boxes don't stop at them (the web's flag notes do,
+ * D646; the phone's don't yet), so a write past one is refused with a message a person can act on; rows
+ * already longer stay as they are.
  */
 
 /**

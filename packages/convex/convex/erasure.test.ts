@@ -18,6 +18,7 @@ import { heldRowDrift } from '../test/heldRows';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
+import { NOTHING_TO_FLAG } from './contentFlags';
 import { ERASED_KINDS, MAX_SETTLE_ATTEMPTS, PASS_NEED, ROW_MAX } from './erasure';
 import * as audit from './lib/audit';
 import * as eraseClock from './lib/eraseClock';
@@ -676,7 +677,7 @@ describe('a comment', () => {
         targetId: parent,
         reason: 'spam',
       }),
-    ).rejects.toThrow(/not found/);
+    ).rejects.toThrow(NOTHING_TO_FLAG);
     // And nobody answers it.
     await expect(
       other.as.mutation(api.comments.create, { reportId, parentCommentId: parent, body: 'what?' }),
