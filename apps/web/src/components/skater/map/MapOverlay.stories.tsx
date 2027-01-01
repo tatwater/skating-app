@@ -33,6 +33,7 @@ import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './MapOverlay';
 import { fitPaddingFor, middleOver } from './mapCover';
+import { MARK_FACE } from './showOnMap';
 import type { HazardMarkModel } from './mapDerive';
 import { pressOpened } from './openedPress';
 import type { PhotoPinModel } from './photoPins';
@@ -1705,6 +1706,56 @@ export const AHazardOnTheDepthKey: Story = {
 export const AHazardByTheDepthKeyOnAPhone: Story = {
   render: () => <OverARealMap />,
   play: overTheKey(true),
+};
+
+/** Half under the row along a phone's foot, a hazard opens by the half that shows, and the row keeps its own. */
+export const AHazardHalfUnderTheRowOnAPhone: Story = {
+  render: () => <OverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, slot } = await ready(canvasElement);
+    await waitFor(() => expect(slot('map-key').contains(slot('depth-legend'))).toBe(true));
+    const key = slot('map-key').getBoundingClientRect();
+    const at = middle(pin('a'));
+    const x = key.left + key.width / 2;
+    map.panBy([at.x - x, at.y - key.top], { animate: false });
+    await waitFor(() => expect(middle(pin('a')).y).toBeCloseTo(key.top, 0));
+    await wait(TAP_APART);
+    await realFinger()([{ x, y: key.top + 6 }]);
+    await wait(TAP_APART);
+    await expect(openHazard).not.toHaveBeenCalled();
+    for (const up of [3, 7]) {
+      openHazard.mockClear();
+      await realFinger()([{ x, y: key.top - up }]);
+      await waitFor(() => expect(openHazard).toHaveBeenCalledExactlyOnceWith('a'));
+      await wait(1300);
+    }
+  },
+};
+
+/** A lake framed over a phone's sheet has room round it for a mark on its very shore: clear of the row, the buttons. */
+export const RoomForAMarkOnTheShoreOnAPhone: Story = {
+  render: () => <OverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { slot } = await ready(canvasElement);
+    await waitFor(() => expect(slot('map-key').contains(slot('depth-legend'))).toBe(true));
+    const root = document.documentElement;
+    try {
+      for (const size of ['16px', '20px', '24px']) {
+        root.style.fontSize = size;
+        const { right, bottom } = fitPaddingFor(1);
+        await expect(bottom - 1 - MARK_FACE, `row, ${size}`).toBeGreaterThan(
+          slot('map-key').offsetHeight,
+        );
+        await expect(right - MARK_FACE, `buttons, ${size}`).toBeGreaterThanOrEqual(
+          innerWidth - slot('map-dock').getBoundingClientRect().left,
+        );
+      }
+    } finally {
+      root.style.removeProperty('font-size');
+    }
+  },
 };
 
 /** Every mark's middle is where the map draws its coordinates, to the pixel. */

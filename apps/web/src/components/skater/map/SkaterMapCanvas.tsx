@@ -50,7 +50,7 @@ import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
-import { COVERED_FOOT, fitPaddingFor, middleOver, useMapCover } from './mapCover';
+import { coveredFoot, fitPaddingFor, middleOver, useMapCover } from './mapCover';
 import {
   hitProperty,
   isUnlistedWater,
@@ -545,6 +545,7 @@ export default function SkaterMapCanvas() {
     // A phone's sheet covers the foot of the map: what's framed is framed in the part that shows.
     const cover = useMapCover.getState().bottom;
     const padding = fitPaddingFor(cover);
+    const offset = middleOver(cover);
     switch (pendingFit.kind) {
       case 'body': {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
@@ -560,7 +561,7 @@ export default function SkaterMapCanvas() {
         map.flyTo({
           center: [pendingFit.lng, pendingFit.lat],
           zoom: pendingFit.zoom ?? map.getZoom(),
-          ...(cover > 0 ? { offset: [0, -cover / 2] as [number, number] } : {}),
+          ...(offset ? { offset } : {}),
           animate,
         });
         break;
@@ -820,7 +821,7 @@ export default function SkaterMapCanvas() {
       // Under a phone's sheet, and the key along its top edge: half a name there reads as a bug.
       const { bottom } = useMapCover.getState();
       if (bottom > 0) {
-        const top = host.height - bottom - COVERED_FOOT;
+        const top = host.height - bottom - coveredFoot();
         boxes.push({ left: 0, top, right: host.width, bottom: host.height });
       }
       return boxes;

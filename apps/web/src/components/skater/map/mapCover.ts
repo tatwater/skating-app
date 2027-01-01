@@ -1,6 +1,8 @@
 import { useLayoutEffect, useState } from 'react';
 import { create } from 'zustand';
 
+import { MARK_FACE } from './showOnMap';
+
 /**
  * How much of the map's foot a phone's sheet covers, in px (row 9). Below `md` the map fills the
  * page area and a view's drawer, or the strip of a request, lies over the bottom of it. The map itself can't
@@ -45,14 +47,25 @@ export const FIT_PADDING = { top: 72, bottom: 72, left: 72, right: 88 };
 /**
  * The same over a covered foot. A phone's map is what the drawer leaves, so the margins are the
  * least that keep the shore off the edges, off the dock's column on the right, and above the key
- * and the credits that ride on the drawer's top edge.
+ * and the credits that ride on the drawer's top edge: a hazard's whole mark too, on the very shore.
  */
-const COVERED_PADDING = { top: 16, left: 24, right: 72 };
+const COVERED_PADDING = { top: 16, left: 24 };
+/** The dock's column beside it, its margin and a button, and the key's row under it, `rem`. */
+const DOCK_REM = 3.75;
+const FOOT_REM = 2;
+/** Room for a mark on the shore, px: its face, and a little. */
+const MARK_ROOM = MARK_FACE + 2;
+
+/** Both are drawn in `rem`, so a reader's larger text makes them larger. */
+const rem = () => Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
 /** What the key and the credits take above a covered foot, px. */
-export const COVERED_FOOT = 32;
+export const coveredFoot = (): number => FOOT_REM * rem();
 
 export function fitPaddingFor(cover: number): typeof FIT_PADDING {
-  return cover > 0 ? { ...COVERED_PADDING, bottom: cover + COVERED_FOOT + 8 } : FIT_PADDING;
+  if (cover === 0) return FIT_PADDING;
+  const bottom = cover + coveredFoot() + MARK_ROOM;
+  return { ...COVERED_PADDING, right: DOCK_REM * rem() + MARK_ROOM, bottom };
 }
 
 /** The middle of the part a fit frames over a covered foot, from the map's own middle, px. */

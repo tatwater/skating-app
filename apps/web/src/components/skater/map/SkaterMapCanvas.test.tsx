@@ -328,7 +328,7 @@ const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
 const { bodyFit, exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import(
   './mapSpec'
 );
-const { fitPaddingFor, useMapCover } = await import('./mapCover');
+const { fitPaddingFor, middleOver, useMapCover } = await import('./mapCover');
 const { useMapSpec, usePanelLoadingSpec } = await import('./useMapSpec');
 const { PanelColumn } = await import('../panels/InsetCard');
 const {
@@ -634,6 +634,14 @@ describe('the spec, applied', () => {
     expect(map().flyTo).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 8 }));
     view.rerender(<Harness spec={defineMapSpec({ id: 'd', fit: { kind: 'region' } })} />);
     expect(map().flyTo).toHaveBeenCalledTimes(3);
+  });
+
+  it('goes to a point over a phone’s sheet in the middle of what a lake would be framed in there', async () => {
+    const sheet = {};
+    act(() => useMapCover.getState().set(sheet, 400));
+    onTestFinished(() => useMapCover.getState().set(sheet, null));
+    await mount(defineMapSpec({ id: 'c', fit: { kind: 'point', key: 'q', lng: -71, lat: 42 } }));
+    expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining({ offset: middleOver(400) }));
   });
 
   /** Mascoma's northern half, and a little bay in its southwest corner. */
@@ -2282,8 +2290,8 @@ describe('the camera', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
     act(() => useMapCover.getState().set(owner, null));
     tall.mockRestore();
-    // Between the 16 px kept at its top and the 440 at its foot, and clear of the buttons beside it.
-    expect(map().zoomTo.mock.calls).toEqual([[map().getZoom() - 1, { offset: [-24, -212] }]]);
+    // Between the 16 px kept at its top and the 444 at its foot, and clear of the buttons beside it.
+    expect(map().zoomTo.mock.calls).toEqual([[map().getZoom() - 1, { offset: [-24, -214] }]]);
   });
 });
 

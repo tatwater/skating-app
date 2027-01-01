@@ -145,10 +145,11 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             hazardId,
             ...(subAreaId !== undefined ? { subAreaId } : {}),
             ...(framed ? (fit !== undefined ? { fit } : {}) : { fit: loading.fit }),
-            // From the map or the lake's own list, the camera stays as they have it (board 2.1).
-            reveal: framed && !fromMap,
+            // From the map or the lake's own list, the camera stays as they have it (board 2.1). Not on a phone,
+            // where the card's sheet comes up over the mark just pressed, and may grow after it's framed.
+            reveal: framed && (phone || !fromMap),
           }),
-    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading, fromMap],
+    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading, fromMap, phone],
   );
   useMapSpec(spec);
   usePanelViewed('hazard_viewed', hazardId);

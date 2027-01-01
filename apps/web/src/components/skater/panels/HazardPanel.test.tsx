@@ -2,7 +2,7 @@ import { ACCIDENT_READ, accidentPinLine } from '@skating/core';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ANALYTICS_ENUMS } from '@/lib/analytics';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
@@ -368,31 +368,41 @@ describe('HazardPanel', () => {
       renderPanel();
       await screen.findByRole('dialog', { name: 'Open water / lead' });
       expect(framedAs()).toMatchObject({ kind: 'point', key: 'card:hazard:h1' });
+      // And it's kept in view as the card's sheet comes up over it.
+      expect(useSkaterMapStore.getState().specs.view?.focus).toMatchObject({ reveal: true });
     } finally {
       restore();
     }
   });
 
-  it('opened from a report, asks the map for its mark and leaves the frame be; pressed on the map or the list, neither', async () => {
-    seed();
-    const restore = stubPhone();
-    try {
-      const shown = () => useSkaterMapStore.getState().specs.view;
-      // The report's own map was on this lake, and its door says nothing.
+  describe('whether the map is asked to go to its mark', () => {
+    const shown = () => useSkaterMapStore.getState().specs.view;
+    /** Opens the hazard over its lake's own map, by `panelSource`; a report's door says nothing. */
+    const openFrom = async (panelSource?: string) => {
+      seed();
+      if (panelSource !== undefined) panelFakes.state = { panelSource };
       openOverLake(<HazardPanel hazardId="h1" />);
       await screen.findByRole('dialog', { name: 'Open water / lead' });
-      expect(shown()).toMatchObject({ focus: { hazardId: 'h1', reveal: true }, fit: null });
-      cleanup();
-      for (const panelSource of ['map', 'water_body']) {
-        panelFakes.state = { panelSource };
-        openOverLake(<HazardPanel hazardId="h1" />);
-        await screen.findByRole('dialog', { name: 'Open water / lead' });
-        expect(shown()?.focus).toEqual({ bodyId: 'w1', hazardId: 'h1' });
-        cleanup();
-      }
-    } finally {
-      restore();
-    }
+      return shown()?.focus?.reveal ?? false;
+    };
+
+    it.each([
+      [undefined, true],
+      ['map', false],
+      ['water_body', false],
+    ])('beside a column, opened by %s: %s', async (from, asked) => {
+      expect(await openFrom(from)).toBe(asked);
+    });
+
+    it.each([undefined, 'map', 'water_body'])(
+      'always on a phone, whose card comes up over the mark: %s',
+      async (from) => {
+        onTestFinished(stubPhone());
+        expect(await openFrom(from)).toBe(true);
+        // From a report the lake is framed already.
+        if (from === undefined) expect(shown()?.fit).toBeNull();
+      },
+    );
   });
 
   it('takes a verdict, and counts it by the taxonomy’s name', async () => {
