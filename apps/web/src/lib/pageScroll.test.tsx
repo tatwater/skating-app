@@ -6,16 +6,19 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  useNavigate,
   useRouterState,
 } from '@tanstack/react-router';
-import { act, render, waitFor } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LatestFrame } from '@/components/skater/latest/LatestFrame';
+import { usePagePlace } from '@/components/skater/pageArea';
+import { PanelDrawer } from '@/components/skater/panels/PanelDrawer';
 import { SkaterFrame } from '@/components/skater/SkaterFrame';
 
-import { GIVE_UP_MS, keepPagePlaces, SETTLED_MS } from './pageScroll';
+import { GIVE_UP_MS, keepPagePlaces, PAGE_TAKEN, SETTLED_MS } from './pageScroll';
 
 /**
  * Through the real router, restoring scroll as the app has it do, over the app's own frame. The feed
@@ -46,6 +49,47 @@ function Listing() {
   return <LatestFrame filters="Filters" aside="Wanted" feed="Posts" listing={q ? `q=${q}` : ''} />;
 }
 
+/** A report loaded at its own address, over the list its card is far down. */
+function ReportAtItsAddress() {
+  const navigate = useNavigate();
+  const open = useRouterState({ select: (s) => 'report' in (s.location.search as object) });
+  return (
+    <LatestFrame
+      filters="Filters"
+      aside="Wanted"
+      feed={<button type="button" data-panel-trigger="report:r1" />}
+      report={
+        open ? (
+          <PanelDrawer
+            label="Report"
+            backTo="Latest"
+            returnKey="report:r1"
+            onClose={() =>
+              void navigate({
+                to: '/opened',
+                search: {},
+                replace: true,
+                resetScroll: false,
+              } as never)
+            }
+          >
+            The report
+          </PanelDrawer>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** A page that says which of its columns is up only once it has drawn, as Latest does on a phone. */
+let showColumn = (_: string) => {};
+function Columns() {
+  const [column, setColumn] = useState('');
+  showColumn = setColumn;
+  usePagePlace(column);
+  return <p>Columns</p>;
+}
+
 /** The slow page's data, held until the test lets it go. */
 let letSlowIn = () => {};
 
@@ -67,6 +111,8 @@ function app() {
       page('/latest', Latest),
       page('/about', () => <p>About</p>),
       page('/listing', Listing),
+      page('/opened', ReportAtItsAddress),
+      page('/columns', Columns),
       // A card on its own address, with the page it was opened from drawn again behind it.
       page('/report', () => (
         <section>
@@ -156,20 +202,84 @@ describe('a page’s place', () => {
 
   it('is the list’s own: a search starts at its top, and Back finds the last list where it was', async () => {
     await go('/listing');
-    const list = () => document.querySelector<HTMLElement>('[data-slot="latest-feed-scroll"]');
-    scroll(list(), 700);
+    scroll(main(), 700);
     // Something else in the address lists the same posts, and moves nothing.
     await go('/listing?report=r1');
-    expect(list()?.scrollTop).toBe(700);
+    expect(main().scrollTop).toBe(700);
     await go('/listing?q=ice');
-    expect(list()?.scrollTop).toBe(0);
-    scroll(list(), 250);
+    expect(main().scrollTop).toBe(0);
+    scroll(main(), 250);
     await go('/listing?q=snow');
-    expect(list()?.scrollTop).toBe(0);
+    expect(main().scrollTop).toBe(0);
     await step(-1);
-    expect(list()?.scrollTop).toBe(250);
+    expect(main().scrollTop).toBe(250);
     await step(-1);
-    expect(list()?.scrollTop).toBe(700);
+    expect(main().scrollTop).toBe(700);
+  });
+
+  it('is the column’s own, found on Back even by one that comes up with nothing new drawn', async () => {
+    await go('/columns');
+    await act(async () => showColumn('wanted'));
+    scroll(main(), 300);
+    await go('/about');
+    await step(-1);
+    expect(main().scrollTop).toBe(0);
+    await act(async () => showColumn('wanted'));
+    await waitFor(() => expect(main().scrollTop).toBe(300));
+  });
+
+  describe('once a report closes', () => {
+    const CARD = 706;
+    /** Something more drawn: what has the page put back where it was. */
+    const more = document.createElement('i');
+    /** The card is this far down the page, and jsdom lays nothing out. */
+    const layOut = () => {
+      const card = () => document.querySelector('[data-panel-trigger]') as HTMLElement;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+        this: Element,
+      ) {
+        const top = this === card() ? 1000 - main().scrollTop : 0;
+        return new DOMRect(0, top, 600, this === card() ? 100 : 600);
+      });
+      Element.prototype.scrollIntoView = () => {
+        main().scrollTop = CARD;
+      };
+      return card;
+    };
+    afterEach(() => {
+      more.remove();
+      vi.restoreAllMocks();
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+
+    it('is the card’s, when the page was loaded at the report’s address', async () => {
+      await go('/opened?report=r1');
+      const card = layOut();
+      await screen.findByText('The report');
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
+      await waitFor(() => expect(card()).toHaveFocus());
+      await waitFor(() => expect(screen.queryByText('The report')).toBeNull());
+      await feedArrives(true);
+      await act(async () => {
+        document.body.append(more);
+      });
+      expect(main().scrollTop).toBe(CARD);
+    });
+
+    it('is still the one it was left at, for a page that hasn’t filled', async () => {
+      await go('/listing');
+      scroll(main(), 900);
+      await go('/about');
+      await step(-1);
+      // Cut by a page too short for it as yet, when the focus goes looking for its row.
+      main().scrollTop = 200;
+      main().dispatchEvent(new CustomEvent(PAGE_TAKEN));
+      main().scrollTop = CARD;
+      await act(async () => {
+        document.body.append(more);
+      });
+      await waitFor(() => expect(main().scrollTop).toBe(900));
+    });
   });
 
   it('stays put while the next page is still loading', async () => {

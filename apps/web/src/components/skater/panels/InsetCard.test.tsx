@@ -9,6 +9,7 @@ import { panelRouter, polyfillAnimate, stubPhone } from './panelTestMocks';
 
 vi.mock('@tanstack/react-router', () => panelRouter);
 
+import { Dialog, DialogContent, DialogTitle } from '../../kit/dialog';
 import {
   CardHead,
   CardNote,
@@ -57,6 +58,22 @@ describe('InsetCard', () => {
     // It portals into the column it covers, over what's behind.
     expect(dialog.closest('[data-slot="panel-column"]')).not.toBeNull();
     expect(screen.getByText('behind')).toBeInTheDocument();
+  });
+
+  it('is dimmed with the whole window under a map opened from it, which is wider than the card', async () => {
+    render(
+      <Card
+        body={
+          <Dialog open>
+            <DialogContent size="viewer">
+              <DialogTitle>Move it</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        }
+      />,
+    );
+    await screen.findByRole('dialog', { name: 'Move it' });
+    expect(document.querySelector('[data-slot="dialog-scrim"].bg-scrim-deep')).not.toBeNull();
   });
 
   it('paints its own opaque ground, so the map never shows through', () => {

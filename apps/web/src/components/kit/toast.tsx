@@ -282,6 +282,8 @@ function Toaster({
         <ToastPrimitive.Portal container={container}>
           <ToastPrimitive.Viewport
             data-slot="toast-viewport"
+            // Laid over the page, and never a reason it can't be scrolled (`SkaterFrame`).
+            data-scrolls-page=""
             data-placement={placement}
             data-dock={atTop ? 'top' : 'foot'}
             style={atTop ? { top: `calc(${seenFrom}px + var(--space-3))` } : undefined}

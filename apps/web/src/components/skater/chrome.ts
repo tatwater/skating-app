@@ -32,19 +32,30 @@ export function useChromeOverlay(kind: ChromeOverlay): {
   return { open, onOpenChange };
 }
 
+/** Dialogs by their role, over a page that stays live. */
+const LIVE_PAGE =
+  ':not([inert]):not([data-slot="popover-content"]):not([data-slot="inset-card"]):not([data-slot="phone-lake-drawer"]):not([data-slot="toast"])';
+const BLOCKS = `[role="dialog"]${LIVE_PAGE},[role="alertdialog"]:not([data-slot="toast"]),[data-slot="sheet-content"]`;
+
 /**
  * A modal surface the top bar must not open search over: a dialog, an alert dialog, or a sheet
  * (the New report sheet is a dialog). The bell's own plate is a dialog too, but it's chrome — `/`
  * from inside it moves to search, as the one-overlay rule says. An inset card (a report, hazard or
  * bounty) is a non-modal dialog that *is* the page's column, so it doesn't block either — nor does
- * the phone's lake drawer (row 9), the same column in a sheet over the map.
+ * the phone's lake drawer (row 9), the same column in a sheet over the map. Nor does a report that's
+ * been closed and is still sliding out (`PanelDrawer`), nor a toast, which Base UI calls a dialog too.
  */
 export function blockingModalOpen(root: ParentNode = document): boolean {
-  return (
-    root.querySelector(
-      '[role="dialog"]:not([data-slot="popover-content"]):not([data-slot="inset-card"]):not([data-slot="phone-lake-drawer"]),[role="alertdialog"],[data-slot="sheet-content"]',
-    ) !== null
-  );
+  return root.querySelector(BLOCKS) !== null;
+}
+
+/**
+ * Whether something modal covers the page now: what stops a wheel or `/` from reaching it. One that's been
+ * closed and is still on its way out doesn't. `blockingModalOpen` counts that one too, for the Esc that
+ * closed it: nothing else may hear the same press and close as well.
+ */
+export function pageCovered(root: ParentNode = document): boolean {
+  return [...root.querySelectorAll(BLOCKS)].some((el) => !el.hasAttribute('data-closed'));
 }
 
 /**
@@ -69,7 +80,7 @@ export function useChromeKeys(onOpenSearch: () => void): void {
       }
       if (event.key !== '/' || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (focusOwnsPrintableKeys() || blockingModalOpen()) return;
+      if (focusOwnsPrintableKeys() || pageCovered()) return;
       event.preventDefault();
       onOpenSearch();
     };

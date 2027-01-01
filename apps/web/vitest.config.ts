@@ -7,7 +7,13 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // extensionless import (`src/test/configImports.test.ts`).
 import { alias, storybookPlugins } from './.storybook/vite.config.ts';
 import { DealtShards } from './src/test/dealtShards.ts';
-import { finger, parkPointer, pressTwice, touchScreen } from './src/test/pointer.commands.ts';
+import {
+  finger,
+  parkPointer,
+  pressTwice,
+  touchScreen,
+  wheel,
+} from './src/test/pointer.commands.ts';
 import { swipe } from './src/test/swipe.commands.ts';
 
 /**
@@ -170,7 +176,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            commands: { finger, parkPointer, pressTwice, swipe, touchScreen },
+            commands: { finger, parkPointer, pressTwice, swipe, touchScreen, wheel },
             instances: [{ browser: 'chromium' }],
           },
         },

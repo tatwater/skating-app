@@ -400,6 +400,7 @@ describe('Latest on a phone', () => {
   });
 
   it('the frame shows the chosen column below md, and the feed while a report is open', () => {
+    phone.matches = true;
     const frame = (report?: string) => (
       <LatestFrame
         filters={<p>filters</p>}
@@ -416,9 +417,14 @@ describe('Latest on a phone', () => {
     expect(column('Filters')).not.toContain('max-md:hidden');
     expect(column('Latest')).toContain('max-md:hidden');
     act(() => useChromeStore.getState().setLatestPhonePane('wanted'));
-    expect(column('Recommended and wanted')).toContain('max-md:flex');
+    expect(column('Wanted')).toContain('max-md:block');
     rerender(frame('the report'));
     expect(column('Latest')).not.toContain('max-md:hidden');
-    expect(document.querySelector('[data-slot="latest-phone-bar"]')).toBeNull();
+    // The bar keeps its room, so the feed under the report doesn't move.
+    expect(document.querySelector('[data-slot="latest-phone-bar"]')).toHaveAttribute('inert');
+    // The report goes back to its row, so the feed is what it closes to.
+    rerender(frame());
+    expect(column('Latest')).not.toContain('max-md:hidden');
+    expect(column('Wanted')).not.toContain('max-md:block');
   });
 });

@@ -3,9 +3,8 @@ import { type ReactNode, useState } from 'react';
 import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { useChromeStore } from '@/stores/chromeStore';
-
+import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { FIVE } from '../../kit/photoFixtures';
-import { SETTLED_MS } from '../../kit/settled-presses';
 import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
 import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
 import { ImagerySheet } from '../actions/ImagerySheet';
@@ -192,7 +191,7 @@ export const DoubleTap: Story = {
       await expect(pressed).not.toHaveBeenCalled();
     }
     // It's only early: a moment later the same press is a press.
-    await wait(SETTLED_MS);
+    await wait(DOUBLE_PRESS_MS);
     await finger([there]);
     await waitFor(() => expect(pressed).toHaveBeenCalledOnce());
   },
@@ -209,7 +208,7 @@ export const CloseStaysInReach: Story = {
     await phoneScreen(390, 844);
     closed.mockClear();
     await sheetAt('half');
-    await wait(SETTLED_MS);
+    await wait(DOUBLE_PRESS_MS);
     await realFinger()([middle(body.getByRole('button', { name: 'Show more of Mascoma Lake' }))]);
     await sheetAt('full');
     const column = slot('lake-sidebar');
@@ -223,7 +222,7 @@ export const CloseStaysInReach: Story = {
     await expect(Number(getComputedStyle(slot('drawer-grab')).zIndex)).toBeGreaterThan(
       Number(getComputedStyle(slot('phone-sheet-bar')).zIndex),
     );
-    await wait(SETTLED_MS);
+    await wait(DOUBLE_PRESS_MS);
     await realFinger()([middle(close)]);
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
   },
@@ -264,14 +263,14 @@ export const DialogTakesATouch: Story = {
     await sheetAt('half');
     await userEvent.click(body.getByRole('button', { name: 'Show more of Mascoma Lake' }));
     await sheetAt('full');
-    await wait(SETTLED_MS);
+    await wait(DOUBLE_PRESS_MS);
     await realFinger()([middle(body.getByRole('button', { name: 'Ask for this lake back' }))]);
     const dialog = await body.findByRole('dialog', { name: 'Ask for this lake back' });
     await settled(dialog);
     await expect(sheet().contains(dialog)).toBe(false);
     const note = within(dialog).getByRole('textbox');
     reachable(note);
-    await wait(SETTLED_MS);
+    await wait(DOUBLE_PRESS_MS);
     await realFinger()([middle(note)]);
     await waitFor(() => expect(note).toHaveFocus());
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
@@ -309,7 +308,7 @@ const backRow: Story['play'] = async () => {
   await phoneScreen(390, 844);
   back.mockClear();
   await sheetAt('half');
-  await wait(SETTLED_MS);
+  await wait(DOUBLE_PRESS_MS);
   const finger = realFinger();
   const row = () => must(document.querySelector<HTMLElement>('[data-sheet-back]'));
   const close = () => must(document.querySelector<HTMLElement>('[data-attr="phone-lake-close"]'));
@@ -337,7 +336,7 @@ const backRow: Story['play'] = async () => {
     if (snap === 'full') {
       await finger([middle(bar())]);
       await sheetAt('full');
-      await wait(SETTLED_MS);
+      await wait(DOUBLE_PRESS_MS);
     }
     for (const control of [row, close]) {
       await expect(control().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -412,7 +411,7 @@ export const BarOverALake: Story = {
   play: async () => {
     await phoneScreen(390, 844);
     await sheetAt('half');
-    await wait(SETTLED_MS);
+    await wait(DOUBLE_PRESS_MS);
     const bar = () => must(document.querySelector<HTMLElement>('[data-attr="phone-lake-snap"]'));
     await expect(bar().getBoundingClientRect().height).toBeCloseTo(38, 0);
     await realFinger()([{ x: 195, y: bar().getBoundingClientRect().bottom - 2 }]);

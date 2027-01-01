@@ -1,10 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-
 import { UnitsProvider } from '@/lib/units';
+import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { MapKey } from '../../kit/map-key';
-import { SETTLED_MS } from '../../kit/settled-presses';
 import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
 import { DepthKeyEntry } from './DepthLegend';
 import { MapDockControls } from './MapDockControls';
@@ -127,7 +126,7 @@ export const LayersScroll: Story = {
         must(document.querySelector<HTMLElement>('[data-slot="popover-content"]')),
       );
       await settled(plate);
-      await wait(SETTLED_MS);
+      await wait(DOUBLE_PRESS_MS);
       const box = plate.getBoundingClientRect();
       await expect(box.top).toBeGreaterThanOrEqual(0);
       await expect(box.bottom).toBeLessThanOrEqual(height);

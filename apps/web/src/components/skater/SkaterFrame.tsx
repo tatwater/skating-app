@@ -1,7 +1,11 @@
-import { type ReactNode, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 
+import { onMac } from '@/lib/keys';
 import { pageScrollName } from '@/lib/pageScroll';
 import { cn } from '@/lib/utils';
+
+import { pageCovered } from './chrome';
+import { PageAreaProvider, usePageAreaState, wheelUnit } from './pageArea';
 
 /**
  * The shell's layout, props only: the top bar over the page in one grid, the page filling the rest
@@ -14,7 +18,11 @@ import { cn } from '@/lib/utils';
  * and tab bar, agent L) when given, otherwise the page full-bleed.
  *
  * **One scroller, every page.** `page` names it for the page it's showing, so each opens at its top
- * and Back finds the last one where it was left (`lib/pageScroll`).
+ * and Back finds the last one where it was left (`lib/pageScroll`). It runs the whole width of the
+ * window, so its bar is at the window's edge and the margins scroll with the rest; a wheel over what
+ * sits beside it or over it (`data-scrolls-page`: the bars, the dock, a notice, a toast) moves it too.
+ * A page that lists more than one thing names each list's place, and one with a sheet of its own lays
+ * it over the scroller, so it neither scrolls away nor covers the dock (`pageArea`).
  */
 export function SkaterFrame({
   topBar,
@@ -35,6 +43,9 @@ export function SkaterFrame({
   className?: string;
 }) {
   const scroller = useRef<HTMLElement>(null);
+  const { area, setBox, place } = usePageAreaState(scroller, page);
+  useWheelBeside(scroller);
+  useKeysStayInFields(scroller);
   // Before the router puts back an entry's own place, which it does once this has drawn.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new page is what moves it.
   useLayoutEffect(() => {
@@ -49,7 +60,7 @@ export function SkaterFrame({
         className,
       )}
     >
-      <div data-slot="skater-chrome" className="min-w-0">
+      <div data-slot="skater-chrome" data-top-bar="" data-scrolls-page="" className="min-w-0">
         <div className="max-md:hidden">{topBar}</div>
         {phoneChrome !== undefined && <div className="md:hidden">{phoneChrome}</div>}
       </div>
@@ -61,17 +72,85 @@ export function SkaterFrame({
           phoneChrome !== undefined && 'max-md:mb-16',
         )}
       >
-        <main
-          ref={scroller}
-          data-slot="skater-page"
-          data-scroll-restoration-id={page === undefined ? undefined : pageScrollName(page)}
-          className="min-h-0 flex-1 overflow-y-auto"
+        <div
+          ref={setBox}
+          data-slot="skater-page-box"
+          className="relative flex min-h-0 flex-1 flex-col"
         >
-          {children}
-        </main>
-        {dock}
-        {overlay}
+          <main
+            ref={scroller}
+            data-slot="skater-page"
+            data-scroll-restoration-id={
+              page === undefined ? undefined : pageScrollName(page, place)
+            }
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto',
+              // A page that scrolls keeps the bar's room while it's short or still filling, so
+              // nothing in it shifts when the bar comes.
+              'has-[[data-page-scrolls]]:[scrollbar-gutter:stable]',
+              // What sticks to its top on a phone: a row brought into view stops under it.
+              'max-md:has-[[data-page-bar]]:scroll-pt-(--space-14)',
+            )}
+          >
+            <PageAreaProvider value={area}>{children}</PageAreaProvider>
+          </main>
+        </div>
+        <div data-scrolls-page="" className="contents">
+          {dock}
+          {overlay}
+        </div>
       </div>
     </div>
   );
+}
+
+/**
+ * A wheel over what sits beside the page, or is laid over it, moves the page. Never under something
+ * modal: an open report leaves the top bar lit, and the page beneath it stays where it is. A zoom (Ctrl)
+ * isn't a scroll.
+ */
+function useWheelBeside(scroller: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const onWheel = (event: WheelEvent) => {
+      const page = scroller.current;
+      if (page === null || event.ctrlKey || event.shiftKey || event.deltaY === 0) return;
+      if (!(event.target instanceof Element) || !event.target.closest('[data-scrolls-page]'))
+        return;
+      if (pageCovered()) return;
+      page.scrollTop += event.deltaY * wheelUnit(event, page);
+    };
+    window.addEventListener('wheel', onWheel, { passive: true });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [scroller]);
+}
+
+const SCROLL_KEYS = ['PageUp', 'PageDown', 'Home', 'End'];
+/** The fields typed in on one line, and those of them a caret can be put in from here. */
+const CARET_MOVES = ['text', 'search', 'tel', 'url', 'password'];
+const LINE_OF_TEXT = [...CARET_MOVES, 'email', 'number'];
+
+/**
+ * A key pressed while typing never moves the page. Left to itself the browser scrolls it from a
+ * one-line field: for Page Up and Page Down anywhere, and for Home and End on a Mac, where they move
+ * the caret here as they do elsewhere.
+ */
+function useKeysStayInFields(scroller: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const field = event.target;
+      if (event.defaultPrevented || !SCROLL_KEYS.includes(event.key)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (!(field instanceof HTMLInputElement) || !LINE_OF_TEXT.includes(field.type)) return;
+      if (!scroller.current?.contains(field)) return;
+      if (event.key === 'PageUp' || event.key === 'PageDown') {
+        event.preventDefault();
+      } else if (onMac() && CARET_MOVES.includes(field.type)) {
+        event.preventDefault();
+        const caret = event.key === 'Home' ? 0 : field.value.length;
+        field.setSelectionRange(caret, caret);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [scroller]);
 }

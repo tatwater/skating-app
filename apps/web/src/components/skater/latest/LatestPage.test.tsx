@@ -13,6 +13,7 @@ import {
   stubPhone,
 } from '../panels/panelTestMocks';
 
+import { SkaterFrame } from '../SkaterFrame';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 const m = vi.hoisted(() => ({
@@ -92,6 +93,12 @@ function lastNavigation(prev: Record<string, unknown> = {}) {
 }
 
 const page = (search: Record<string, unknown> = {}) => render(<LatestPage search={search} />);
+/** The page in the frame that scrolls it. */
+const inFrame = (search: Record<string, unknown>) => (
+  <SkaterFrame topBar={null} page="/latest">
+    <LatestPage search={search} />
+  </SkaterFrame>
+);
 
 describe('LatestPage', () => {
   it('draws the three columns: filters, the feed, Recommended and Wanted (4.1, 4.16)', () => {
@@ -163,32 +170,53 @@ describe('LatestPage', () => {
   });
 
   it('keeps the feed’s scroll under the open report, and closes back to it with Esc', () => {
-    const { rerender } = page();
-    const scroller = document.querySelector('[data-slot="latest-feed-scroll"]') as HTMLElement;
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
+    const feed = screen.getByRole('region', { name: 'Latest' });
     scroller.scrollTop = 640;
 
-    rerender(<LatestPage search={{ report: 'rep1' }} />);
+    rerender(inFrame({ report: 'rep1' }));
     expect(m.hosts.at(-1)).toMatchObject({ reportId: 'rep1', host: { backTo: 'Latest' } });
-    expect(document.querySelector('[data-slot="latest-feed-scroll"]')).toBe(scroller);
-    expect(scroller).toHaveAttribute('inert');
+    expect(screen.getByLabelText('Latest')).toBe(feed);
+    expect(feed).toHaveAttribute('inert');
+    expect(scroller.scrollTop).toBe(640);
     // The report is the page's drawer, beside the columns rather than over the center one.
     const opened = screen.getByRole('button', { name: 'Back to Latest' });
     expect(opened.closest('[data-slot="panel-drawer-host"]')).not.toBeNull();
-    expect(opened.closest('main')).toBeNull();
+    expect(opened.closest('[data-slot="latest-page"]')).toBeNull();
     // The selected report is marked in the feed under the card.
     expect(document.querySelector('[aria-current="true"]')).not.toBeNull();
 
     // Opened from the feed: Back is one step back in history.
     panelFakes.state = { panelSource: 'latest' };
     panelFakes.canGoBack = true;
-    rerender(<LatestPage search={{ report: 'rep1' }} />);
+    rerender(inFrame({ report: 'rep1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
     expect(panelFakes.back).toHaveBeenCalledTimes(1);
 
-    rerender(<LatestPage search={{}} />);
-    expect(document.querySelector('[data-slot="latest-feed-scroll"]')).toBe(scroller);
+    rerender(inFrame({}));
+    expect(screen.getByLabelText('Latest')).toBe(feed);
     expect(scroller.scrollTop).toBe(640);
-    expect(scroller).not.toHaveAttribute('inert');
+    expect(feed).not.toHaveAttribute('inert');
+  });
+
+  it('goes back one step a close, however often it’s asked, and none once it’s closed', () => {
+    panelFakes.state = { panelSource: 'latest' };
+    panelFakes.canGoBack = true;
+    const { rerender } = page({ report: 'rep1' });
+    const close = () => m.hosts.at(-1)?.host.onClose();
+    close();
+    close();
+    expect(panelFakes.back).toHaveBeenCalledTimes(1);
+    // A delete that was on its way is answered once the page is back at the list.
+    const late = m.hosts.at(-1)?.host.onClose;
+    rerender(<LatestPage search={{}} />);
+    late?.();
+    expect(panelFakes.back).toHaveBeenCalledTimes(1);
+    // The next report's close is its own, however soon.
+    rerender(<LatestPage search={{ report: 'rep2' }} />);
+    close();
+    expect(panelFakes.back).toHaveBeenCalledTimes(2);
   });
 
   it('closes a deep-linked report by dropping the param with replace', () => {
@@ -457,13 +485,55 @@ describe('LatestPage · text search (latest-text-search)', () => {
   it('starts what it lists at the top: a search, one skater’s posts, and everything again', () => {
     m.flags['latest-text-search'] = true;
     m.flags['latest-skater-filter'] = true;
-    const { rerender } = page();
-    const scroller = document.querySelector('[data-slot="latest-feed-scroll"]') as HTMLElement;
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
     for (const search of [{ q: 'narrows' }, { q: 'narrows', skater: 'u1' }, { skater: 'u1' }, {}]) {
       scroller.scrollTop = 640;
-      rerender(<LatestPage search={search as never} />);
+      rerender(inFrame(search));
       expect(scroller.scrollTop).toBe(0);
     }
+  });
+
+  it('starts the list over when its reader changes a filter, and not when more of it or a saved filter comes', () => {
+    m.filters = { qualityFloor: 'good' };
+    fakes.paginated = { results: [POST], status: 'CanLoadMore', loadMore: vi.fn() };
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
+    for (const press of ['Great', 'Clear all']) {
+      scroller.scrollTop = 640;
+      fireEvent.click(screen.getByRole('button', { name: press }));
+      expect(scroller.scrollTop, press).toBe(0);
+    }
+    scroller.scrollTop = 640;
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(scroller.scrollTop).toBe(640);
+    // The saved ones, read a moment after the page drew: Back had just put it at its place.
+    m.filters = { noSnow: true };
+    rerender(inFrame({}));
+    expect(scroller.scrollTop).toBe(640);
+  });
+
+  it('stays where it is when a box says the same number again, as it does on losing the focus', () => {
+    const set = vi.fn((next: Record<string, unknown>) => {
+      m.filters = next;
+    });
+    m.setFilters = set;
+    const { rerender } = render(inFrame({}));
+    const scroller = screen.getByRole('main');
+    const say = (...typed: string[]) => {
+      const box = screen.getByRole('textbox', { name: 'Thickness at least' });
+      fireEvent.focus(box);
+      for (const value of typed) fireEvent.change(box, { target: { value } });
+      scroller.scrollTop = 640;
+      fireEvent.blur(box);
+      rerender(inFrame({}));
+    };
+    say('5');
+    expect(scroller.scrollTop).toBe(0);
+    expect(m.filters).toHaveProperty('thicknessFloorCm');
+    say('50', '5');
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(scroller.scrollTop).toBe(640);
   });
 
   it('says it is showing the closest hundred, and never counts under a filter', () => {
