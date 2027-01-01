@@ -1,4 +1,4 @@
-import { FLAG_NOTE_MAX_CHARS, type PostCardData } from '@skating/core';
+import type { PostCardData } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -87,13 +87,6 @@ function publicProfile(over: Record<string, unknown> = {}) {
     posts: [POST],
     ...over,
   };
-}
-
-/** Base UI's select takes a mouse click only when the press started on the option. */
-async function pick(name: string) {
-  const option = await screen.findByRole('option', { name });
-  fireEvent.pointerDown(option, { pointerType: 'mouse' });
-  fireEvent.click(option);
 }
 
 const navigate = vi.fn();
@@ -202,113 +195,36 @@ describe('someone else’s profile', () => {
     expect(confirm()).not.toHaveAttribute('aria-busy', 'true');
   });
 
-  it('says why the server wouldn’t take a flag in a toast, and keeps what was typed', async () => {
-    mutation('contentFlags:flag').mockRejectedValueOnce(
-      new ConvexError('Your flagging has been restricted'),
-    );
-    page();
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
-    await pick('Spam');
-    const note = within(dialog).getByPlaceholderText(/Add any context/);
-    expect(note).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
-    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
-    expect(within(dialog).getByText('5 characters left')).toBeInTheDocument();
-    fireEvent.paste(note, { clipboardData: { getData: () => 'too long' } });
-    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS) } });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('The last 3 characters didn’t fit');
-    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
-    );
-    expect(toasts.toast).toHaveBeenLastCalledWith({
-      title: 'Your flagging has been restricted',
-      tone: 'bad',
-    });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(note).toHaveValue('n'.repeat(FLAG_NOTE_MAX_CHARS - 5));
-    expect(within(dialog).getByRole('combobox', { name: 'Reason' })).toHaveTextContent('Spam');
-  });
-
-  it('flags with a reason and an optional note', async () => {
+  it('flags with the form everything else is flagged with', async () => {
     const flag = mutation('contentFlags:flag');
+    fakes.queries.set('contentFlags:mine', []);
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('button', { name: 'Submit flag' })).toHaveAttribute(
-      'data-disabled',
-    );
-    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
-    await pick('Harassment');
-    fireEvent.change(within(dialog).getByPlaceholderText(/Add any context/), {
+    const dialog = screen.getByRole('dialog', { name: 'Flag this profile' });
+    expect(within(dialog).queryByRole('radio', { name: 'Not their photo' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Harassment' }));
+    fireEvent.change(within(dialog).getByRole('textbox'), {
       target: { value: '  Rude in comments. ' },
     });
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
-    );
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Send' })));
     expect(flag).toHaveBeenCalledWith({
       targetType: 'user',
       targetId: 'p2',
       reason: 'harassment',
       note: 'Rude in comments.',
     });
-    expect(screen.getByText(/a moderator will look at it/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-    // Sent, it's done with: the next one starts empty.
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('');
+    expect(screen.getByText('Thanks. A moderator will review it.')).toBeInTheDocument();
   });
 
-  it('keeps a flag’s note when its box closes, and the page too', async () => {
+  it('keeps a flag’s note when the page is left', async () => {
+    fakes.queries.set('contentFlags:mine', []);
     const first = page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    fireEvent.change(screen.getByPlaceholderText(/Add any context/), {
-      target: { value: 'They keep' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'They keep' } });
     first.unmount();
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('They keep');
-  });
-
-  it('doesn’t thank someone for a flag they closed before it landed', async () => {
-    let land = () => {};
-    fakes.mutations.set(
-      'contentFlags:flag',
-      vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            land = resolve;
-          }),
-      ),
-    );
-    page();
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    fireEvent.click(screen.getByRole('combobox', { name: 'Reason' }));
-    await pick('Spam');
-    fireEvent.click(screen.getByRole('button', { name: 'Submit flag' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    await act(async () => land());
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    expect(screen.getByPlaceholderText(/Add any context/)).toBeInTheDocument();
-    expect(screen.queryByText(/a moderator will look at it/)).toBeNull();
-  });
-
-  it('says so when the flag fails, and sends no note when there is none', async () => {
-    const flag = mutation('contentFlags:flag').mockRejectedValueOnce(new Error('x'));
-    page();
-    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
-    const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('combobox', { name: 'Reason' }));
-    await pick('Spam');
-    await act(async () =>
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
-    );
-    expect(flag).toHaveBeenCalledWith({ targetType: 'user', targetId: 'p2', reason: 'spam' });
-    expect(screen.getByRole('alert')).toHaveTextContent('didn’t go through');
+    expect(screen.getByRole('textbox')).toHaveValue('They keep');
   });
 
   it('is private: the header, the lock line, nothing else', () => {

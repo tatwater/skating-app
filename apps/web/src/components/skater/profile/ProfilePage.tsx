@@ -1,11 +1,11 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBan, faFlag, faPen, faRotateLeft } from '@fortawesome/sharp-light-svg-icons';
+import { faBan, faPen, faRotateLeft } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { DELETION_GRACE_MS, isLeaving } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
 import { useMutation, useQueries, useQuery } from 'convex/react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { useRole } from '@/lib/useRole';
@@ -14,9 +14,9 @@ import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { PostPhotoHost } from '../cards/PostPhotos';
-import { useUnsentFlag } from '../unsentWords';
+import { FlagDialog } from '../panels/FlagDialog';
 import { ProfileModeratorTools } from './ModeratorTools';
-import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
+import { BlockDialog, type DialogState } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
 import { type BountyDetail, bountyCards, profileSubLine, trustMark } from './profileModel';
 import { YourBounties } from './YourBounties';
@@ -35,7 +35,7 @@ function longDay(ms: number): string {
 /**
  * A skater's page, wired (row 6): `profiles.getPublicProfile` decides what's visible (a block in
  * either direction, a ghost, a private profile), your own adds your bounties, and a moderator's
- * view adds the levers. Block and flag are dialogs in component state.
+ * view adds the levers. Block is a dialog in component state; flag is the one everything else has.
  */
 export function ProfilePage({
   username,
@@ -69,15 +69,9 @@ export function ProfilePage({
   const details = useQueries(useSignedInQueries(detailQueries));
   const cancelBounty = useMutation(api.bounties.cancel);
   const block = useMutation(api.blocks.block);
-  const flag = useMutation(api.contentFlags.flag);
 
-  const [dialog, setDialog] = useState<'block' | 'flag' | null>(null);
+  const [blocking, setBlocking] = useState(false);
   const [blockState, setBlockState] = useState<DialogState>('idle');
-  const [flagState, setFlagState] = useState<DialogState | 'sent'>('idle');
-  const unsentFlag = useUnsentFlag('user', profile?.userId ?? '');
-  // Whose page this is, and whether their flag is open, for an answer that comes back later.
-  const showing = useRef({ person: '', flagging: false });
-  showing.current = { person: profile?.userId ?? '', flagging: dialog === 'flag' };
   const [canceling, setCanceling] = useState<string | null>(null);
   const now = Date.now();
 
@@ -152,14 +146,11 @@ export function ProfilePage({
       </Button>
     ) : (
       <>
-        <Button size="sm" onClick={() => setDialog('block')} data-attr="profile-block">
+        <Button size="sm" onClick={() => setBlocking(true)} data-attr="profile-block">
           <FontAwesomeIcon icon={faBan} aria-hidden="true" />
           Block
         </Button>
-        <Button size="sm" onClick={() => setDialog('flag')} data-attr="profile-flag">
-          <FontAwesomeIcon icon={faFlag} aria-hidden="true" />
-          Flag
-        </Button>
+        <FlagDialog target="user" targetId={profile.userId} />
       </>
     );
 
@@ -199,62 +190,25 @@ export function ProfilePage({
         }
       />
       {profile && !isSelf && (
-        <>
-          <BlockDialog
-            name={profile.displayName}
-            open={dialog === 'block'}
-            state={blockState}
-            onOpenChange={(open) => {
-              setDialog(open ? 'block' : null);
-              if (!open) setBlockState('idle');
-            }}
-            onConfirm={() => {
-              setBlockState('busy');
-              block({ targetUserId: profile.userId as Id<'profiles'> }).then(
-                () => {
-                  setBlockState('idle');
-                  setDialog(null);
-                },
-                (error: unknown) => setBlockState(toastServerRefusal(error) ? 'idle' : 'failed'),
-              );
-            }}
-          />
-          <FlagDialog
-            open={dialog === 'flag'}
-            state={unsentFlag.sending ? 'busy' : flagState}
-            unsent={unsentFlag}
-            onOpenChange={(open) => {
-              setDialog(open ? 'flag' : null);
-              if (open) return;
-              unsentFlag.closed();
-              setFlagState('idle');
-            }}
-            onSubmit={(reason: FlagReason, note: string) => {
-              setFlagState('idle');
-              const out = unsentFlag.sent();
-              const person = profile.userId;
-              const here = () => showing.current.person === person;
-              flag({
-                targetType: 'user',
-                targetId: person,
-                reason,
-                ...(note ? { note } : {}),
-              }).then(
-                () => {
-                  out.done();
-                  // Closed meanwhile, or on somebody else's page: nothing was sent about them.
-                  if (here() && showing.current.flagging) setFlagState('sent');
-                },
-                // Refused, the dialog stays open with what was typed (D268).
-                (error: unknown) => {
-                  out.failed();
-                  const said = toastServerRefusal(error);
-                  if (here()) setFlagState(said ? 'idle' : 'failed');
-                },
-              );
-            }}
-          />
-        </>
+        <BlockDialog
+          name={profile.displayName}
+          open={blocking}
+          state={blockState}
+          onOpenChange={(open) => {
+            setBlocking(open);
+            if (!open) setBlockState('idle');
+          }}
+          onConfirm={() => {
+            setBlockState('busy');
+            block({ targetUserId: profile.userId as Id<'profiles'> }).then(
+              () => {
+                setBlockState('idle');
+                setBlocking(false);
+              },
+              (error: unknown) => setBlockState(toastServerRefusal(error) ? 'idle' : 'failed'),
+            );
+          }}
+        />
       )}
     </PostPhotoHost>
   );

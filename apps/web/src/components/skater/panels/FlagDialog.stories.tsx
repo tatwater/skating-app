@@ -163,3 +163,19 @@ export const NoRoomLeft: Story = {
     await expectControlsInside(dialog, dialog);
   },
 };
+
+/** A person, flagged with the same form from beside their name: the reason for a photo isn't among them. */
+export const APerson: Story = {
+  args: {} as never,
+  render: () => (
+    <div className="p-(--space-5)">
+      <FlagDialogView target="user" onSubmit={async () => {}} />
+    </div>
+  ),
+  play: async () => {
+    await userEvent.click(within(document.body).getByRole('button', { name: 'Flag' }));
+    const dialog = await within(document.body).findByRole('dialog', { name: 'Flag this profile' });
+    await expect(within(dialog).getAllByRole('radio')).toHaveLength(5);
+    await expect(within(dialog).getByRole('button', { name: 'Send' })).toBeDisabled();
+  },
+};

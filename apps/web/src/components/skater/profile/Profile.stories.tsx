@@ -7,7 +7,7 @@ import { Button } from '../../kit/button';
 import { must, phoneScreen } from '../../kit/storyKit';
 import { SkaterPair } from '../storySupport';
 import { ModeratorToolsView } from './ModeratorTools';
-import { BlockDialog, FlagDialog } from './ProfileDialogs';
+import { BlockDialog } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
 import { bountyCards } from './profileModel';
 import { YourBounties } from './YourBounties';
@@ -280,30 +280,6 @@ export const Block: Story = {
     const again = await waitFor(() => must(document.querySelector<HTMLElement>('[role="dialog"]')));
     await userEvent.click(within(again).getByRole('button', { name: 'Block' }));
     await expect(blocked).toHaveBeenCalled();
-  },
-};
-
-/** 6.5: Flag, with its reason and note. */
-export const Flag: Story = {
-  args: {} as never,
-  render: () => (
-    <SkaterPair height="44rem">
-      {(_mode, c) => (
-        <>
-          <ProfileView model={PAT} now={NOW} onNavigate={() => {}} />
-          <FlagDialog open state="idle" onOpenChange={() => {}} onSubmit={() => {}} container={c} />
-        </>
-      )}
-    </SkaterPair>
-  ),
-  play: async ({ canvasElement }) => {
-    for (const q of quads(canvasElement)) {
-      const dialog = await waitFor(() => must(q.querySelector<HTMLElement>('[role="dialog"]')));
-      await expect(within(dialog).getByText('Flag this profile')).toBeInTheDocument();
-      await expect(
-        within(dialog).getByRole('button', { name: 'Submit flag', hidden: true }),
-      ).toHaveAttribute('data-disabled');
-    }
   },
 };
 

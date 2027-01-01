@@ -22,7 +22,7 @@ import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
-import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
+import { type FlagReason, type FlagTarget, flagNoun, flagReasons } from './flagReasons';
 import { agoInSentence } from './panelTime';
 import { type SentFlag, SentFlags } from './SentFlags';
 import { type UnsentFlag, useOwnFlag } from './unsentFlag';
@@ -35,7 +35,7 @@ export interface FlagDialogViewProps {
   onSubmit: (reason: FlagReason, note: string | undefined) => Promise<void>;
   /** Story quads keep the dialog inside themselves. */
   container?: HTMLElement | null;
-  /** The trigger's size: `sm` in a foot, `xs` under a comment. */
+  /** The trigger's size: `sm` in a foot or beside a name, `xs` under a comment. */
   size?: 'sm' | 'xs';
   /** The trigger is one of the photo viewer's own controls, the bare icon. */
   inViewer?: boolean;
@@ -167,7 +167,7 @@ export function FlagDialogView({
       }}
     >
       <DialogTrigger
-        data-attr={`flag-${target}`}
+        data-attr={target === 'user' ? 'profile-flag' : `flag-${target}`}
         render={
           inViewer ? (
             <Button variant="bare" size="icon" className={PHOTO_CONTROL} />
@@ -191,7 +191,7 @@ export function FlagDialogView({
         {...(container !== undefined ? { container } : {})}
       >
         <DialogHeader>
-          <DialogTitle>Flag this {target}</DialogTitle>
+          <DialogTitle>Flag this {flagNoun(target)}</DialogTitle>
           <DialogDescription>
             {mine && shown.length > 0
               ? 'You’ve flagged this already. Here’s what you sent. You can take it back until a moderator decides.'
