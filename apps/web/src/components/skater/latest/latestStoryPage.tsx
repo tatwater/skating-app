@@ -5,6 +5,7 @@ import {
   type FilterGroup,
   type GroupStops,
   latestFeedGroups,
+  leftOutLine,
   openGroup,
   type PostCardData,
 } from '@skating/core';
@@ -254,6 +255,8 @@ const IN_GROUPS: PostCardData[] = Array.from({ length: 24 }, (_, i) => {
   } as PostCardData;
 });
 
+const LEFT_OUT = leftOutLine({ count: 3, thinIce: 2 }, { thicknessFloorCm: 7.62 }, 'us', true);
+
 /** The same first page with nothing to warn of, then a last one that's all for the last group, and warns. */
 const FOR_THE_LAST: PostCardData[] = IN_GROUPS.map((post, i) => ({
   ...post,
@@ -300,6 +303,8 @@ export function GroupsHarness({
         canLoadMore: !exhausted && !loading,
         loadingMore: loading,
         loadingGroup: asked,
+        // The last page read past some, so the line at the top has more to say by then.
+        leftOut: lastOnly && exhausted ? LEFT_OUT : null,
         exhausted,
         onMoreInGroup: (key) => {
           setStops(openGroup(stops, key, loaded));

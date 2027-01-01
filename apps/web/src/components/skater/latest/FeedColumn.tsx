@@ -39,6 +39,8 @@ export interface FeedColumnProps {
   onMoreInGroup?: (key: FilterGroup) => void;
   /** The group that last asked for a page. */
   loadingGroup?: FilterGroup | undefined;
+  /** How many reports the thickness left out, said at the top (D676). */
+  leftOut?: string | null;
   /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
   noHome?: { line: string; onSet: () => void } | undefined;
   now: number;
@@ -68,11 +70,15 @@ export interface FeedColumnProps {
 }
 
 export function FeedColumn(props: FeedColumnProps) {
-  const { state, header, noHome } = props;
+  const { state, header, noHome, leftOut } = props;
   return (
     <div data-slot="latest-feed" className="flex flex-col gap-(--space-8)">
       {header}
       {noHome && <NoHomeNotice {...noHome} />}
+      {/* The groups say it themselves, with what the later ones warn of. */}
+      {leftOut && state !== 'loading' && !(state === 'feed' && props.groups) && (
+        <TopBox leftOut={leftOut} />
+      )}
       {state === 'loading' ? (
         <FeedLoading />
       ) : state === 'feed' ? (
@@ -177,15 +183,18 @@ function Groups({
   groups,
   ...props
 }: FeedColumnProps & { groups: readonly LatestGroup[] }): ReactNode {
-  const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup } = props;
+  const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null } = props;
   const list = useRef<HTMLDivElement>(null);
   const later = groups.slice(1);
   const top = useRef<HTMLSpanElement>(null);
   // The ones in view first, then the ones waiting behind a group's own *Show more*.
-  const warned = useFromTheTop(
-    top,
-    warningsBelow([...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn)),
-  );
+  const said = useFromTheTop(top, {
+    warned: warningsBelow(
+      [...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn),
+    ),
+    leftOut,
+  });
+  const { warned } = said;
   const showFirst = (reportId: string) => {
     const waiting = later.find((g) => reportsIn(g.held).some((r) => r.reportId === reportId));
     const at =
@@ -199,23 +208,24 @@ function Groups({
   return (
     <div ref={list} data-slot="latest-groups" className="relative flex flex-col gap-(--space-10)">
       <span ref={top} aria-hidden="true" className="absolute top-0 size-px" />
-      {warned && (
-        <div
-          data-slot="latest-warnings-below"
-          className="flex items-center gap-(--space-3) bg-raise px-(--space-4) py-(--space-3)"
-        >
-          <p className="m-0 min-w-0 text-assist leading-body text-fg [text-wrap:pretty]">
-            {warned.line}
-          </p>
-          <Button
-            size="xs"
-            className="ml-auto shrink-0"
-            data-attr="latest-show-warned"
-            onClick={() => showFirst(warned.firstReportId)}
-          >
-            {warned.count === 1 ? 'Show it' : 'Show the first'}
-          </Button>
-        </div>
+      {(warned || said.leftOut) && (
+        <TopBox leftOut={said.leftOut}>
+          {warned && (
+            <div className="flex items-center gap-(--space-3)">
+              <p className="m-0 min-w-0 text-assist leading-body text-fg [text-wrap:pretty]">
+                {warned.line}
+              </p>
+              <Button
+                size="xs"
+                className="ml-auto shrink-0"
+                data-attr="latest-show-warned"
+                onClick={() => showFirst(warned.firstReportId)}
+              >
+                {warned.count === 1 ? 'Show it' : 'Show the first'}
+              </Button>
+            </div>
+          )}
+        </TopBox>
       )}
       {groups.map(({ key, label, rows, held }, g) => {
         const loading = loadingMore && loadingGroup === key;
@@ -257,6 +267,21 @@ function Groups({
           </Section>
         );
       })}
+    </div>
+  );
+}
+
+/** What a reader of the first reports should know of the rest: the warnings further down, and what isn't there. */
+function TopBox({ leftOut, children }: { leftOut: string | null; children?: ReactNode }) {
+  return (
+    <div
+      data-slot="latest-top-box"
+      className="flex flex-col gap-(--space-2) bg-raise px-(--space-4) py-(--space-3)"
+    >
+      {children}
+      {leftOut && (
+        <p className="m-0 text-assist leading-body text-fg [text-wrap:pretty]">{leftOut}</p>
+      )}
     </div>
   );
 }

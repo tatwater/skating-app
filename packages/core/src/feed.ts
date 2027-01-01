@@ -379,6 +379,15 @@ export interface PostCardData {
   omittedCount: number;
   /** Its lakes that are under another of the list's headings (`postInGroup`). Never the server's. */
   elsewhereCount?: number;
+  /** Only on the item a page ends with when it was asked for one, which is no post (`leftOutItem`). */
+  leftOut?: LeftOut;
+}
+
+/** The reports a page read past because none of their readings reaches the thickness asked for. */
+export interface LeftOut {
+  count: number;
+  /** How many of those carry the thin-ice warning (D502). */
+  thinIce: number;
 }
 
 /**

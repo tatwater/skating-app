@@ -1,4 +1,4 @@
-import { FAVORITE_LIFT_PER_SECTION } from '@skating/core';
+import { askLeftOut, FAVORITE_LIFT_PER_SECTION, splitLeftOut } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -952,6 +952,40 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
     await t.run((ctx) => ctx.db.patch(bay, { removedAt: T0 }));
     const gone = await fits({ thicknessFloorCm: 3 * 2.54 });
     expect(gone?.[1]?.thinnest?.place).toBe('at the mouth');
+  });
+
+  test('a page that’s asked says how many reports their thickness kept out, and how many warn (D676)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const waterBodyId = await seedBody(t);
+    const drilled = (inches: number, ago: number, over: object = {}) => ({
+      ...FRESH,
+      waterBodyId,
+      skateEndTime: T0 - ago * 60_000,
+      iceThickness: { readings: [{ valueCm: inches * 2.54, method: 'measured' }] },
+      ...over,
+    });
+    // One post gone whole, and one short of a lake.
+    await author.as.mutation(api.posts.create, { reports: [drilled(1.5, 5)] as never });
+    await author.as.mutation(api.posts.create, {
+      reports: [drilled(6, 1), drilled(4, 2)] as never,
+    });
+    const filters = { thicknessFloorCm: 5 * 2.54 };
+    const read = async (asked: object) =>
+      (await t.withIdentity(READER).query(api.posts.listFeed, { ...ALL, filters: asked })).page;
+
+    const { posts, leftOut } = splitLeftOut(await read(askLeftOut(filters)));
+    expect(posts.map((p) => p.reports.length)).toEqual([1]);
+    expect(leftOut).toEqual({ count: 2, thinIce: 1 });
+    // A page with nothing left on it still says so.
+    const bare = splitLeftOut(await read(askLeftOut({ thicknessFloorCm: 7 * 2.54 })));
+    expect(bare).toEqual({ posts: [], leftOut: { count: 3, thinIce: 1 } });
+    // Nothing kept out, nothing added.
+    expect(await read(askLeftOut({ thicknessFloorCm: 2.54 }))).toHaveLength(2);
+    // An app from before this never asks, and gets posts alone, each with a report in it.
+    const older = await read(filters);
+    expect(older).toHaveLength(1);
+    expect(older.every((p) => p.reports.length > 0)).toBe(true);
   });
 
   test('with no home, a drive time leaves nothing out (D677)', async () => {

@@ -39,17 +39,23 @@ export interface GroupPaging {
   asked: FilterGroup | undefined;
 }
 
-/** What's said over the first group of the later ones, or `null` with nothing to say. */
-export function topLine(groups: readonly LatestGroup[]): string | null {
+/**
+ * What's said over the first group: the warnings in the later ones, then what the thickness left out
+ * (`leftOutLine`). `null` with nothing to say.
+ */
+export function topLine(
+  groups: readonly LatestGroup[],
+  leftOut: string | null = null,
+): string | null {
   const later = groups.slice(1);
-  return (
-    warningsBelow([...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn))
-      ?.line ?? null
+  const warned = warningsBelow(
+    [...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn),
   );
+  return [warned?.line, leftOut].filter(Boolean).join(' ') || null;
 }
 
 /**
- * The rows, or none at all when nothing loaded matches: the list's own empty line speaks then. `top` is the
+ * The rows, or none at all with nothing loaded and nothing to say: the list's own empty line speaks then. `top` is the
  * line over them as it was, for a reader further down: one that came or grew there would push what they're
  * reading. Nothing else above them changes height either, so a foot with no more to load keeps its row.
  */
@@ -58,7 +64,8 @@ export function groupedItems(
   paging: GroupPaging,
   top: string | null = topLine(groups),
 ): GroupedItem[] {
-  if (groups.every((g) => g.rows.length === 0 && g.held.length === 0)) return [];
+  const empty = groups.every((g) => g.rows.length === 0 && g.held.length === 0);
+  if (groups.length === 0 || (empty && top === null)) return [];
   const { canLoadMore, loadingMore, asked } = paging;
   return [
     ...(top !== null ? [{ kind: 'warned' as const, key: 'warned', line: top }] : []),

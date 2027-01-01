@@ -1,16 +1,21 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { feedSectionForTime, feedSectionRank, type PostCardData } from './feed';
+import { sanitizeFeedFilters } from './feedFilters';
 import type { FilterGroup } from './filterGroups';
 import {
+  askLeftOut,
   type GroupStops,
   type LatestRow,
   latestFeedGroups,
   latestFeedSections,
+  leftOutItem,
+  leftOutLine,
   noHomeLine,
   openGroup,
   reportsIn,
   saysGroups,
+  splitLeftOut,
 } from './latestFeed';
 import type { BodyResultData } from './weatherDiscovery';
 
@@ -199,6 +204,49 @@ describe('latestFeedSections (D292)', () => {
           }
         },
       ),
+    );
+  });
+});
+
+describe('what a thickness left out', () => {
+  const at5 = { thicknessFloorCm: 12.7 };
+  it('is asked for only under one, in a way an older server never reads', () => {
+    expect(askLeftOut({ noSnow: true })).toEqual({ noSnow: true });
+    expect(sanitizeFeedFilters(askLeftOut(at5))).toEqual(at5);
+  });
+
+  it('is added up over the pages, and never drawn as a post', () => {
+    const [a, b] = [post('a', 1), post('b', 2)];
+    const pages = [
+      a,
+      leftOutItem({ count: 2, thinIce: 1 }),
+      b,
+      leftOutItem({ count: 1, thinIce: 0 }),
+    ];
+    expect(splitLeftOut(pages)).toEqual({ posts: [a, b], leftOut: { count: 3, thinIce: 1 } });
+    const none = [a, b];
+    expect(splitLeftOut(none)).toEqual({ posts: none, leftOut: null });
+    // The same list, so what waits on it isn't woken.
+    expect(splitLeftOut(none).posts).toBe(none);
+  });
+
+  it('is said with how many of them warn of thin ice', () => {
+    const line = (count: number, thinIce: number, done = false) =>
+      leftOutLine({ count, thinIce }, at5, 'us', done);
+    expect(line(3, 2)).toBe(
+      '3 more reports are left out so far: no reading in them reaches 5 in. 2 of them have a thin ice warning.',
+    );
+    expect(line(3, 1, true)).toBe(
+      '3 more reports are left out: no reading in them reaches 5 in. 1 of them has a thin ice warning.',
+    );
+    expect(line(2, 2, true)).toMatch(/All of them have a thin ice warning\.$/);
+    expect(line(1, 1, true)).toBe(
+      '1 more report is left out: no reading in it reaches 5 in. It has a thin ice warning.',
+    );
+    expect(line(4, 0)).toMatch(/reaches 5 in\.$/);
+    expect(leftOutLine(null, at5, 'us', true)).toBeNull();
+    expect(leftOutLine({ count: 1, thinIce: 0 }, { thicknessFloorCm: 8 }, 'metric', true)).toMatch(
+      /8 cm\.$/,
     );
   });
 });

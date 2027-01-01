@@ -5,6 +5,7 @@ import {
   type FeedFilters,
   type FilterableReading,
   type FilterableReport,
+  leftOutByThickness,
   matchesFilters,
   withUsableRadius,
 } from './feedFilters';
@@ -407,6 +408,18 @@ describe('warningsBelow', () => {
     ).toBe(
       '2 reports further down have a warning: someone through the ice, Don’t go and thin ice.',
     );
+  });
+});
+
+describe('leftOutByThickness', () => {
+  it('is a report only its thickness kept out', () => {
+    const at5: FeedFilters = { thicknessFloorCm: inch(5), qualityFloor: 'good' };
+    const out = (given: FilterableReport, filters = at5) => leftOutByThickness(given, filters, ctx);
+    expect(out(readings(drilled(2), drilled(4)))).toBe(true);
+    expect(out(readings(drilled(5)))).toBe(false);
+    expect(out(report())).toBe(false);
+    expect(out({ ...readings(drilled(2)), skateQuality: 'poor' })).toBe(false);
+    expect(out(readings(drilled(2)), { qualityFloor: 'good' })).toBe(false);
   });
 });
 

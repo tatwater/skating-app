@@ -186,6 +186,20 @@ export function matchesFilters(
   return true;
 }
 
+/** Is its thickness all that kept this report out? With no figure asked for, nothing was. */
+export function leftOutByThickness(
+  report: FilterableReport,
+  filters: FeedFilters,
+  ctx: FilterContext,
+): boolean {
+  const { thicknessFloorCm, ...rest } = filters;
+  return (
+    thicknessFloorCm !== undefined &&
+    !matchesFilters(report, { thicknessFloorCm }, ctx) &&
+    matchesFilters(report, rest, ctx)
+  );
+}
+
 /** Keep only the members of `wanted` present in `valid`, de-duplicated and order-preserving. */
 function cleanEnumList<T extends string>(raw: unknown, valid: readonly T[]): T[] | undefined {
   if (!Array.isArray(raw)) return undefined;

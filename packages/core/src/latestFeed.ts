@@ -5,11 +5,14 @@ import {
   feedSectionForTime,
   feedSectionRank,
   groupFeedSections,
+  type LeftOut,
   type PostCardData,
   withoutRecommended,
 } from './feed';
 import type { FeedFilters } from './feedFilters';
 import { FILTER_GROUPS, type FilterGroup, filterGroupHeadings, postInGroup } from './filterGroups';
+import { THICKNESS_BOX_UNIT } from './thicknessEntry';
+import { thicknessFloorShown } from './thicknessShown';
 import type { Units } from './units';
 import { type BodyResultData, interleaveLatest, type LatestItem } from './weatherDiscovery';
 
@@ -117,6 +120,64 @@ export function latestFeedSections(input: LatestFeedInput): FeedSection<LatestRo
         ? lifted.has(row.data.postId) && showsFavorite(row.data)
         : row.data.isFavorite),
   );
+}
+
+// ── What a thickness left out (D676) ────────────────────────────────────────────────────────────
+
+/**
+ * The filters as a list asks for them that will say how many reports the thickness left out. It goes in with
+ * the filters, since a server from before this reads past a filter it doesn't know and refuses an argument
+ * it doesn't.
+ */
+export const askLeftOut = (filters: FeedFilters): FeedFilters & { countLeftOut?: true } =>
+  filters.thicknessFloorCm ? { ...filters, countLeftOut: true } : filters;
+
+export const asksLeftOut = (raw: unknown): boolean =>
+  (raw as { countLeftOut?: unknown } | null | undefined)?.countLeftOut === true;
+
+/**
+ * What a page that was asked ends with. Convex's paging hook hands on a page's items and nothing else of
+ * it, so the count goes as one: no post, with no reports, and {@link splitLeftOut} takes it out again. An
+ * app that doesn't ask is never sent one.
+ */
+export const leftOutItem = (leftOut: LeftOut): PostCardData =>
+  ({ postId: 'left-out', reports: [], leftOut }) as unknown as PostCardData;
+
+/** The posts of some pages, and what they left out between them; `null` with nothing, or no word of it. */
+export function splitLeftOut(items: PostCardData[]): {
+  posts: PostCardData[];
+  leftOut: LeftOut | null;
+} {
+  const counts = items.flatMap((item) => item.leftOut ?? []);
+  if (counts.length === 0) return { posts: items, leftOut: null };
+  const sum = (key: keyof LeftOut) => counts.reduce((n, c) => n + c[key], 0);
+  return {
+    posts: items.filter((item) => item.leftOut === undefined),
+    leftOut: { count: sum('count'), thinIce: sum('thinIce') },
+  };
+}
+
+/** *3 more reports are left out: no reading in them reaches 5 in. 2 of them have a thin ice warning.* */
+export function leftOutLine(
+  leftOut: LeftOut | null,
+  filters: FeedFilters,
+  units: Units,
+  exhausted: boolean,
+): string | null {
+  if (leftOut === null) return null;
+  const { count, thinIce } = leftOut;
+  const one = count === 1;
+  const figure = `${thicknessFloorShown(filters.thicknessFloorCm, units)} ${THICKNESS_BOX_UNIT[units].short}`;
+  const whose = one
+    ? 'It has'
+    : thinIce === count
+      ? 'All of them have'
+      : `${thinIce} of them ${thinIce === 1 ? 'has' : 'have'}`;
+  return [
+    `${count} more ${one ? 'report is' : 'reports are'} left out${exhausted ? '' : ' so far'}:`,
+    `no reading in ${one ? 'it' : 'them'} reaches ${figure}.`,
+    ...(thinIce > 0 ? [`${whose} a thin ice warning.`] : []),
+  ].join(' ');
 }
 
 // ── In groups, under a filter a report can leave unanswered (D675) ──────────────────────────────

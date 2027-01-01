@@ -7,6 +7,7 @@
  */
 
 import {
+  asksLeftOut,
   bandForCoord,
   CARD_COUNT_CAP,
   canViewComment,
@@ -25,8 +26,11 @@ import {
   iceTypeKeys,
   isFavoriteReport,
   type LatLng,
+  type LeftOut,
   type LngLat,
   lakeAxis,
+  leftOutByThickness,
+  leftOutItem,
   matchesFilters,
   matchWeatherFilter,
   normalizeUsername,
@@ -460,6 +464,8 @@ export interface FeedViewer {
   now: number;
   caches: FeedCardCaches;
   weatherCaches: { bayCells: Map<string, string | null>; digests: Map<string, boolean> };
+  /** Counted as the page is read, when it was asked to be: what the thickness alone kept out (D676). */
+  leftOut?: LeftOut;
   /** What a reading's bay is called, for the card that says where it was; `null` caches one that is gone. */
   bayNames: Map<string, string | null>;
   /** The bay's own drive-time coordinate (A09 kickoff call 2); `null` caches a bay that is gone. */
@@ -486,6 +492,7 @@ export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promis
     now,
     caches: { bodyInfo: new Map(), authors: new Map(), bayRings: new Map(), viewer },
     weatherCaches: { bayCells: new Map(), digests: new Map() },
+    ...(asksLeftOut(rawFilters) ? { leftOut: { count: 0, thinIce: 0 } } : {}),
     bayNames: new Map(),
     bayCoords: new Map(),
   };
@@ -519,13 +526,25 @@ export async function reportMatchesFeed(
     viewer.filters.weather === undefined
       ? undefined
       : await weatherMatchedFor(ctx, r, body, viewer.filters.weather, viewer.weatherCaches);
-  return matchesFilters(filterable(r), viewer.filters, {
+  const report = filterable(r);
+  const context = {
     band,
     isFavorite,
     now: viewer.now,
     ...(weatherMatched !== undefined ? { weatherMatched } : {}),
-  });
+  };
+  if (matchesFilters(report, viewer.filters, context)) return true;
+  const { leftOut } = viewer;
+  if (leftOut && leftOutByThickness(report, viewer.filters, context)) {
+    leftOut.count++;
+    if (thinIceOf(r.iceThickness)) leftOut.thinIce++;
+  }
+  return false;
 }
+
+/** A page's posts, and at its end what the thickness kept out of it, when it was asked and there's any. */
+export const withLeftOut = (page: PostCardData[], { leftOut }: FeedViewer): PostCardData[] =>
+  leftOut && leftOut.count > 0 ? [...page, leftOutItem(leftOut)] : page;
 
 /** A Report as the filters read it. */
 function filterable(r: Doc<'reports'>): FilterableReport {

@@ -3,6 +3,7 @@ import * as Sentry from '@sentry/react-native';
 import { api } from '@skating/convex/api';
 import {
   ACCIDENT_STRIP_TITLE,
+  askLeftOut,
   type BodyResultData,
   driveOrigin,
   type FeedCardData,
@@ -14,11 +15,13 @@ import {
   LATEST_HEADS_WAIT_MS,
   latestFeedGroups,
   latestFeedSections,
+  leftOutLine,
   noHomeLine,
   type PostCardData,
   postCardForCachedReport,
   saysGroups,
   seasonOf,
+  splitLeftOut,
 } from '@skating/core';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
@@ -91,11 +94,16 @@ export default function NewsfeedScreen() {
     api.weatherDiscovery.listBodyResults,
     wantBodies ? { filters: filters.value } : 'skip',
   );
-  const { results, status, loadMore } = usePaginatedQuery(
+  const {
+    results: items,
+    status,
+    loadMore,
+  } = usePaginatedQuery(
     api.posts.listFeed,
-    useSignedInArgs({ filters: filters.value }),
+    useSignedInArgs({ filters: askLeftOut(filters.value) }),
     { initialNumItems: PAGE_SIZE },
   );
+  const { posts: results, leftOut } = useMemo(() => splitLeftOut(items), [items]);
   const now = Date.now();
   const units = useUnits();
   const asksGroups = filtersGroup(filters.value);
@@ -256,11 +264,14 @@ export default function NewsfeedScreen() {
     if (next.loadPage) loadMore(PAGE_SIZE);
   };
   // The line over the groups, as it was when the top of the list was last in view: see `groupedItems`.
+  const top = topLine(
+    groups,
+    inGroups ? leftOutLine(leftOut, filters.value, units, status === 'Exhausted') : null,
+  );
   const headHeight = useRef(Number.POSITIVE_INFINITY);
   const [keptTop, setKeptTop] = useState<{ list: string; line: string | null }>();
   const scrolledPast = (past: boolean) => {
-    if (past && keptTop?.list !== filtersKey)
-      setKeptTop({ list: filtersKey, line: topLine(groups) });
+    if (past && keptTop?.list !== filtersKey) setKeptTop({ list: filtersKey, line: top });
     else if (!past && keptTop !== undefined) setKeptTop(undefined);
   };
   const groupItems = groupedItems(
@@ -270,7 +281,7 @@ export default function NewsfeedScreen() {
       loadingMore: status === 'LoadingMore',
       asked: asked?.list === filtersKey ? asked.last : undefined,
     },
-    keptTop?.list === filtersKey ? keptTop.line : undefined,
+    keptTop?.list === filtersKey ? keptTop.line : top,
   );
   // The filters this list has been scrolled under. Until it has, nothing of it was read past, so the
   // pages that fill a short one go straight into their groups.

@@ -76,6 +76,17 @@ describe('groupedItems (D675)', () => {
     expect(topLine(grouped(posts))).toBeNull();
   });
 
+  it('says what the thickness left out after the warnings, over an empty list too', () => {
+    const LEFT = '2 more reports are left out.';
+    const warned = [...posts, post('warned', 2, ['leavesOut'], { suitability: 'dont_go' })];
+    expect(topLine(grouped(posts), LEFT)).toBe(LEFT);
+    expect(topLine(grouped(warned), LEFT)).toBe(
+      '1 report further down has a warning: Don’t go. 2 more reports are left out.',
+    );
+    const items = groupedItems(grouped([]), OPEN, topLine(grouped([]), LEFT));
+    expect(items.slice(0, 3).map((i) => i.kind)).toEqual(['warned', 'header', 'none']);
+  });
+
   it('says nothing when nothing matched, and leaves that to the list', () => {
     expect(groupedItems(grouped([]), OPEN)).toEqual([]);
   });

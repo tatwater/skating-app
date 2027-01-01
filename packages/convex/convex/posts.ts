@@ -49,6 +49,7 @@ import {
   resolveFeedSkater,
   servedFeedSeason,
   toPostCard,
+  withLeftOut,
 } from './lib/feedCards';
 import { latestShareOf } from './lib/groupShares';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
@@ -371,7 +372,12 @@ export const listFeed = query({
     }
     // `season` + `isPastSeason` are what let the client label the fallback instead of silently mixing
     // two winters. Sent on every page so a client that started mid-scroll still knows what it's showing.
-    return { ...result, page, season: served, isPastSeason: served !== current };
+    return {
+      ...result,
+      page: withLeftOut(page, viewer),
+      season: served,
+      isPastSeason: served !== current,
+    };
   },
 });
 
@@ -624,7 +630,7 @@ export const searchFeed = query({
     }
     const last = posts[posts.length - 1];
     return {
-      page,
+      page: withLeftOut(page, viewer),
       isDone: start + size >= matches.length,
       continueCursor: last ? searchCursor(last) : '',
       matched: matches.length,

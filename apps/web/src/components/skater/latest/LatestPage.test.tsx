@@ -1,4 +1,9 @@
-import { ACCIDENT_STRIP_TITLE, type FeedFilters, LATEST_HEADS_WAIT_MS } from '@skating/core';
+import {
+  ACCIDENT_STRIP_TITLE,
+  type FeedFilters,
+  LATEST_HEADS_WAIT_MS,
+  leftOutItem,
+} from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -608,6 +613,24 @@ describe('LatestPage · in groups (D675)', () => {
     expect(screen.queryByText('That’s everything')).toBeNull();
     press(/^Show it/);
     expect(document.activeElement).toHaveTextContent('Show 1 more: No thickness given');
+  });
+
+  it('says over the list how many the thickness left out, and how many of them warn', () => {
+    const results = [...FIRST, leftOutItem({ count: 3, thinIce: 2 })];
+    fakes.paginated = { results, status: 'Exhausted', loadMore };
+    const view = page();
+    const LINE =
+      '3 more reports are left out: no reading in them reaches 3 in. 2 of them have a thin ice warning.';
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(drawn().map((g) => g.length)).toEqual([2, 2, 2]);
+    expect(fakes.paginatedArgs).toContainEqual({
+      filters: { ...AT_LEAST_3, countLeftOut: true },
+    });
+    // And where that left nothing at all.
+    fakes.paginated = { results: results.slice(3), status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="latest-groups"]')).toBeNull();
   });
 
   it('splits a post whose lakes are under two headings, and says so under each', () => {

@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
 import {
+  askLeftOut,
   driveOrigin,
   type FeedFilters,
   type FilterGroup,
@@ -9,10 +10,12 @@ import {
   hasWeatherFilter,
   LATEST_HEADS_WAIT_MS,
   latestFeedGroups,
+  leftOutLine,
   noHomeLine,
   openGroup,
   type PostCardData,
   saysGroups,
+  splitLeftOut,
   withoutWeatherFilter,
   withUsableRadius,
 } from '@skating/core';
@@ -97,12 +100,14 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   // ── The feed: the filtered list, or the search over it ───────────────────────────────────────
   const feed = usePaginatedQuery(
     api.posts.listFeed,
-    useSignedInArgs(searching ? 'skip' : { filters: value, ...skaterArg }),
+    useSignedInArgs(searching ? 'skip' : { filters: askLeftOut(value), ...skaterArg }),
     { initialNumItems: PAGE_SIZE },
   );
   const found = usePaginatedQuery(
     api.posts.searchFeed,
-    useSignedInArgs(query !== undefined ? { query, filters: value, ...skaterArg } : 'skip'),
+    useSignedInArgs(
+      query !== undefined ? { query, filters: askLeftOut(value), ...skaterArg } : 'skip',
+    ),
     { initialNumItems: PAGE_SIZE },
   );
   const page = searching ? found : feed;
@@ -200,7 +205,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   // One clock per render: the feed re-renders as reports stream, and its labels move with it.
   const now = Date.now();
   const status = page.status as PageStatus;
-  const posts = page.results as PostCardData[];
+  const { posts, leftOut: outOfReach } = splitLeftOut(page.results as PostCardData[]);
   const bodies = bodyResults?.results ?? [];
   // The sections wait for what decides their heads (D292): drawn before the favorites, the matched
   // lakes or the strips above answer, a favorite would move at the top of a section a moment
@@ -423,6 +428,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             groups={groups}
             onMoreInGroup={moreInGroup}
             loadingGroup={asked?.list === listKey ? asked.last : undefined}
+            leftOut={leftOutLine(outOfReach, value, units, exhausted)}
             noHome={
               homeless && value.radiusMinutes !== undefined
                 ? { line: noHomeLine(posts), onSet: () => goTo('/settings/home') }
