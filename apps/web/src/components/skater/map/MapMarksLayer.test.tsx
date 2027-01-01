@@ -747,6 +747,7 @@ describe('MapMarksLayer', () => {
     const draw = (hazards: HazardMarkModel[] = []) => {
       const onOpenPhoto = vi.fn();
       const onOpenHazard = vi.fn();
+      const onChooseHazard = vi.fn();
       render(
         <MapMarksLayer
           map={fakeMap().map}
@@ -756,11 +757,11 @@ describe('MapMarksLayer', () => {
           photos={pins}
           onOpenPhoto={onOpenPhoto}
           onOpenHazard={onOpenHazard}
-          onChooseHazard={vi.fn()}
+          onChooseHazard={onChooseHazard}
         />,
       );
       const pin = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
-      return { onOpenPhoto, onOpenHazard, pin };
+      return { onOpenPhoto, onOpenHazard, onChooseHazard, pin };
     };
 
     it('are pins on their spots that say what they open, the first of two on a spot on top', () => {
@@ -875,6 +876,26 @@ describe('MapMarksLayer', () => {
         // The second is over it while it has the focus.
         press(pin('f2'), 480);
         expect(onOpenPhoto).toHaveBeenLastCalledWith('f2', pin('f2'));
+      });
+
+      it('a press on any of a hazard is the hazard’s, its corner and a number’s edge too (D3)', () => {
+        const at = (el: HTMLElement, clientX: number, clientY: number) =>
+          fireEvent.click(el, { detail: 1, clientX, clientY });
+        // 16 px across and down from the third photo: its corner is nearer the photo's middle than its own.
+        const one = draw([hazard({ id: 'h', lng: 7.16, lat: 5.16 })]);
+        at(one.pin('h'), 707, 507);
+        expect(one.onOpenHazard).toHaveBeenCalledExactlyOnceWith('h');
+        expect(one.onOpenPhoto).not.toHaveBeenCalled();
+        cleanup();
+        forgetPress();
+        // Two on one spot: one mark, with the edge of another behind it.
+        const two = draw([
+          hazard({ id: 'h', lng: 7.2, lat: 5 }),
+          hazard({ id: 'i', lng: 7.2, lat: 5 }),
+        ]);
+        at(two.pin('h'), 708, 500);
+        expect(two.onChooseHazard).toHaveBeenCalledOnce();
+        expect(two.onOpenPhoto).not.toHaveBeenCalled();
       });
 
       it('a press near a hazard is the hazard’s, unless it’s on a photo and not on the hazard (D3)', () => {

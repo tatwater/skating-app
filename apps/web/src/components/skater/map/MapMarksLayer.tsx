@@ -125,6 +125,8 @@ const NOTHING_OVER = (): readonly Rect[] => [];
 const NO_PHOTOS: readonly PhotoPinModel[] = [];
 /** Two pins nearer than this are in one place to whoever presses them. */
 const SAME_SPOT_PX = 4;
+/** What's drawn of one mark for several, px from its point: the second edge behind it, or the ring around it. */
+const NUMBER_FACE = 15;
 
 /** One mark for several: the hazard it's drawn for, all it stands for, and whether they're together. */
 type Crowd = Pick<PlacedMark, 'id' | 'ids' | 'spread'>;
@@ -229,8 +231,9 @@ export function MapMarksLayer({
   /**
    * The mark a press on `own` meant: under a finger the one whose center is nearest, since their rooms
    * overlap; `own` itself on a tie, and always under a mouse, which has no room and points at one. A photo's
-   * pin is meant only by a press on it that isn't on a hazard or a put-in, or by one that's near neither. Of
-   * the pins, it's the one whose middle is nearest, for a mouse too: the boxes of two that touch overlap.
+   * pin is meant only by a press on it that isn't on any of what's drawn of a hazard or a put-in, or by one
+   * that's near neither. Of the pins, it's the one whose middle is nearest, for a mouse too: the boxes of two
+   * that touch overlap.
    */
   const aimed = useCallback(
     (own: string, press: { clientX: number; clientY: number }): string => {
@@ -241,6 +244,14 @@ export function MapMarksLayer({
         if (!c) return Number.POSITIVE_INFINITY;
         return Math.hypot(press.clientX - host.left - c.x, press.clientY - host.top - c.y);
       };
+      // A square mark's corner is as much of it as its side.
+      const isOn = (key: string) => {
+        const c = centers.current.get(key);
+        if (!c) return false;
+        const across = Math.abs(press.clientX - host.left - c.x);
+        const down = Math.abs(press.clientY - host.top - c.y);
+        return Math.max(across, down) <= (crowds.has(key.slice(2)) ? NUMBER_FACE : MARK_FACE);
+      };
       const keys = [...centers.current.keys()];
       let mark = own;
       for (const key of keys) if (!isPhoto(key) && away(key) < away(mark)) mark = key;
@@ -250,7 +261,7 @@ export function MapMarksLayer({
       const at = pin && centers.current.get(pin);
       if (pin === undefined || !at) return mark;
       // Every other mark is over the pins: a press that reached one was near none of them.
-      const onPhoto = away(pin) <= MARK_FACE && (isPhoto(mark) || away(mark) > MARK_FACE);
+      const onPhoto = away(pin) <= MARK_FACE && (isPhoto(mark) || !isOn(mark));
       if (!isPhoto(own) && !onPhoto) return mark;
       // Of those on one spot, the one on top, however the press leaned: the one it landed on, or the first.
       const here = keys.filter((key) => {
@@ -259,7 +270,7 @@ export function MapMarksLayer({
       });
       return here.includes(own) ? own : (here[0] ?? pin);
     },
-    [map, touch],
+    [map, touch, crowds],
   );
   // A tap's plate: the put-in it's for, until the next press anywhere or the map moves under it.
   const heldId = hover?.held ?? null;
