@@ -20,6 +20,7 @@ import {
 } from './panelTestMocks';
 
 vi.mock('convex/react', () => convexWithActions);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@tanstack/react-router', () => panelRouter);
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('../../kit/toast', async (load) => ({
@@ -908,9 +909,17 @@ describe('HazardPanelView', () => {
   });
 
   it('says where the pin is by its landmark when the server names one', async () => {
-    seed({ placeLine: 'Mascoma North, by Shaker Bridge' });
+    seed({ placeLine: 'In Mascoma North, by Shaker Bridge' });
     renderPanel();
-    expect(await screen.findByText(/Mascoma North, by Shaker Bridge/)).toBeInTheDocument();
+    expect(await screen.findByText(/In Mascoma North, by Shaker Bridge/)).toBeInTheDocument();
+  });
+
+  it('says how far off the nearest landmark is when it’s too far to be by it', async () => {
+    seed({ fromLandmark: { name: 'Glen Falls Brook', meters: 499, way: 'east' } });
+    renderPanel();
+    expect(
+      await screen.findByText(/^In .+, about 1,650 ft east of Glen Falls Brook/),
+    ).toBeVisible();
   });
 
   it('draws without a lake name or reporter', async () => {

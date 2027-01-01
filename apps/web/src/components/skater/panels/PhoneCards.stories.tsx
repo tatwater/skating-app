@@ -10,7 +10,7 @@ import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { MASCOMA_TRACK } from '../map/mapStoryDepth';
 import { BountyAnswers } from './BountyPanel';
 import { BountyPanelView } from './BountyPanelView';
-import { FlagDialogView } from './FlagDialog';
+import { FlagDialogView } from './FlagDialogView';
 import { GroupShareView } from './GroupShare';
 import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';

@@ -148,7 +148,7 @@ const NARROWS: HazardRowInput = {
   type: 'open_water',
   freshness: 'fresh',
   provisional: false,
-  subAreaName: 'The Narrows, by Shaker Bridge',
+  subAreaName: 'In the Narrows, by Shaker Bridge',
   firstReportedAt: NOW - 2 * DAY,
   createdAt: NOW - 2 * DAY,
   lastConfirmedAt: NOW - 2 * DAY,

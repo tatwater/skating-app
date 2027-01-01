@@ -6,11 +6,12 @@ import { create } from 'zustand';
 import { accountScoped } from '@/lib/accountScoped';
 
 import { commentsUnder, type UnsentByPlace, type UnsentComments } from './panels/unsentComments';
+import { flagFrom, type HeldFlag, type UnsentFlag } from './panels/unsentFlag';
 import type { SupportState, SupportTopic } from './settings/SupportSection';
 
 /**
  * **Words written and not sent yet** (Contact support's message, Send feedback's, a comment under a
- * report, the note asking for a lake), kept for this tab, so Back, a look at another page or a wrong
+ * report, a flag's note, the note asking for a lake), kept for this tab, so Back, a look at another page or a wrong
  * tap doesn't cost someone what they typed.
  *
  * - **The writer's alone.** Kept under the person's own id and read only by it, so another account
@@ -28,6 +29,8 @@ export interface UnsentWords {
   supportState: SupportState;
   /** By what they're under: a report, or a comment of someone's (`commentsUnder`). */
   comments: UnsentByPlace;
+  /** Flags not sent yet, by what they're on (`report:…`, `user:…`). */
+  flags: Readonly<Record<string, HeldFlag>>;
   /** The notes asking for a lake, each where its water was tapped: in memory only, like the click. */
   requests: readonly UnsentRequest[];
 }
@@ -48,6 +51,7 @@ const EMPTY: UnsentWords = {
   supportBody: '',
   supportState: 'idle',
   comments: {},
+  flags: {},
   requests: [],
 };
 
@@ -84,6 +88,26 @@ export function useUnsentComments(reportId: string): UnsentComments {
         }),
       ),
     [me, comments, reportId],
+  );
+}
+
+/**
+ * A flag on one thing, half written or on its way, the signed-in person's own: kept as its box closes,
+ * so a look back at what's being flagged doesn't cost the note about it. Like a comment's, its answer
+ * lands on whoever wrote it, and on nobody after a sign-out.
+ */
+export function useUnsentFlag(target: string, targetId: string): UnsentFlag {
+  const me = useAuth().userId ?? '';
+  const key = `${target}:${targetId}`;
+  const held = useStore((s) => (s[me] ?? EMPTY).flags[key]);
+  return flagFrom(held, (from) =>
+    useStore.setState((s) => {
+      const mine = s[me] ?? EMPTY;
+      const { [key]: was, ...others } = mine.flags;
+      const next = from(was);
+      if (next === was) return s;
+      return { [me]: { ...mine, flags: next === undefined ? others : { ...others, [key]: next } } };
+    }),
   );
 }
 

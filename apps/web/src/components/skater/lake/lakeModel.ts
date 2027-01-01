@@ -258,7 +258,7 @@ export interface HazardRowInput extends HazardStory {
 export interface HazardRowModel {
   id: string;
   title: string;
-  /** "Mascoma North, by Shaker Bridge · Reported Wednesday · confirmed by 2 skaters · A line about 400 ft long". */
+  /** "In Mascoma North, by Shaker Bridge · Reported Wednesday · confirmed by 2 skaters · A line about 400 ft long". */
   line: string;
   /** How sure the report still is — confidence in the observation, never a state of the ice. */
   confidence: string;
