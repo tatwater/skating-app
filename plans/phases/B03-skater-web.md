@@ -3478,7 +3478,7 @@ reads like one a moderator hid. A comment is never refused over a block. The exp
 
 ### 8.59 "By a skater", and a thumbs-down that isn't counted (2027-01-01)
 
-The founder's two answers to what §8.55 left open. Web, phone and server. One optional field is added to a rating, and there's
+The founder's two answers to what §8.55 left open, and the builder's calls around them. Web, phone and server. One optional field is added to a rating, and there's
 nothing to run. Decision: D730.
 
 | | What the page says |
@@ -3488,9 +3488,12 @@ nothing to run. Decision: D730.
 | **"Also marked by"**, to staff who blocked the author | the author's name, as on the hazard's own page |
 
 **What was looked at.** Every read of `reportRatings`: the two tallies and the trend go through `countThumbs`, which leaves these out;
-the restore's count and the rater's own badge leave them out themselves; cards, notices and the two metrics read *Helpful* alone, which
+the restore's count leaves them out itself, and the rater's own badge for what they did counts them like any; cards, notices and the two metrics read *Helpful* alone, which
 never has the mark. Every place that says who reported a hazard: its page, the pins drawn as one with it, and its answers go by one rule.
 Lists and the map name nobody. A report's own list still says "First seen Monday by another skater".
+
+**Deploying.** Going back takes care: once a rating has the field, Convex refuses a schema without it. So a revert keeps
+the field, optional, and keeps `countThumbs`, or the marked ones would be counted.
 
 **What it left.** The words on deleting an account say hazards stay under "Deleted skater". A hazard's page now says "a skater".
 

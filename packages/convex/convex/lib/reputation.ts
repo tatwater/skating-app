@@ -266,8 +266,9 @@ export async function computeBadgeStats(
     USER_HISTORY_CAP,
     `computeBadgeStats.ratingsGiven(${userId})`,
   );
+  // What they did themselves, so one that isn't in a hazard's count is in this as any is (D730).
   for (const rt of myRatings) {
-    if (rt.targetType !== 'hazard' || rt.uncounted) continue;
+    if (rt.targetType !== 'hazard') continue;
     const hid = ctx.db.normalizeId('hazards', rt.targetId);
     if (!hid) continue;
     const h = await ctx.db.get(hid);

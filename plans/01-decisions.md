@@ -17955,19 +17955,23 @@ a confirmer across a block without naming them.
 
 **Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open.
 
-- **A hazard whose reporter isn't named says "Reported Monday by a skater"**, on its page on the web and the phone. It's the same
-  across a block either way, for a deleted account (asked for or done) and signed out. The server sends the same in every one,
-  with no id, for the pins drawn as one with it too. Staff who read content get the name, or what a deletion left of it.
-- ***Not helpful* from somebody the author blocked is theirs, as on any report.** It's stored with a mark (`uncounted`) and is in
-  nobody's count: not the tally, a report's freshness, the author's points or badges, a notice, the automatic flag, the
-  trend staff read, or the rater's own badges. The mark is never sent, and isn't in the person's own copy of their data;
-  the answer is. Deleting an account leaves it where the person's other ratings stay.
-- **It takes an earlier *Helpful* away**, as it does anywhere. *Helpful* counts as it always did.
-- **The same goes for whoever did the blocking**, who is offered it on the phone alone (D647).
+- **A hazard's page says "Reported by a skater"** across a block, and the same when the reporter's account was deleted.
+- ***Not helpful* from somebody the author blocked shows as theirs, as on any report, and is left out of the count.**
+  Nothing tells them about a block.
 
-**The builder's calls (the founder can change them):**
+**The rest is the builder's calls, which the founder can change:**
+- **The server sends the same in both cases**, with no id, for the pins drawn as one with the hazard too; and it's the same from
+  the day a deletion is asked for. **Signed out it's "a skater" too**, where the page named nobody. Staff who read
+  content get the name, or what a deletion left of it.
+- **The press is stored with a mark (`uncounted`)**, and is left out of everything about the report or hazard and its author: the
+  tally, a report's freshness for a bounty, the author's points and badges, a notice, the automatic flag and the trend staff
+  read. **The badge the rater has for what they did themselves counts it**, as it counts any.
+- **The mark is never sent, and isn't in the person's own copy of their data**; the answer is. Deleting an account leaves it
+  where the person's other ratings stay.
 - **Whether it counts is settled when it's pressed.** One from before a block stays counted, and one from during it stays
   uncounted once the block is lifted, until it's given again.
-- **"A skater" when signed out too**, where the page named nobody.
+- **It takes an earlier *Helpful* away**, as it does anywhere. *Helpful* counts as it always did, and a bounty one fulfilled
+  stays so.
+- **It's the same whoever did the blocking.** Whoever did is offered the button on the phone alone (D647).
 
 **Related:** D3, D32, D50, D62, D647, D665, D719.

@@ -263,7 +263,7 @@ export const rate = mutation({
       // Verdict change. If they retract a helpful (→ unhelpful), reverse the award honestly.
       if (existing.verdict === 'helpful') await takeBackHelpful(ctx, target.authorId, targetId);
       // One that isn't counted is on no flag either, and a switch from *Helpful* to it asks nobody: the next
-      // one that counts does. Nor are the rater's own badges worked out at the press, as they never are here.
+      // one that counts does.
       if (uncounted) await uncountOnFlag(ctx, existing);
       await ctx.db.patch(existing._id, {
         verdict,

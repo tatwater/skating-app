@@ -772,28 +772,44 @@ describe('across a block', () => {
     expect(await occurrences()).toEqual([3]);
   });
 
-  test('on somebody’s hazard, it goes to no badge of the rater’s', async () => {
+  test('on somebody’s hazard, it’s in the rater’s own badge as any is, and in nothing of its author’s', async () => {
     const t = harness();
-    const [author, rater] = [await seedUser(t, 'author'), await seedUser(t, 'rater')];
+    const rater = await seedUser(t, 'rater');
     const waterBodyId = await seedBody(t);
-    const targetId = await author.as.mutation(api.hazards.create, {
-      waterBodyId,
-      type: 'open_water',
-      geometryKind: 'point_radius',
-      geometry: { type: 'Point', coordinates: [0.5, 0.5] },
-      radiusMeters: 40,
-    });
-    const press = { targetType: 'hazard' as const, targetId, verdict: 'unhelpful' as const };
-    const acted = () =>
-      t.run(async (ctx) => (await computeBadgeStats(ctx, rater.id)).othersHazardsActedOn);
-    await rater.as.mutation(api.ratings.rate, press);
-    expect(await acted()).toBe(1);
-    await rater.as.mutation(api.ratings.takeBack, press);
-    await t.run((ctx) =>
-      ctx.db.insert('blocks', { blockerId: author.id, blockedId: rater.id, createdAt: Date.now() }),
-    );
-    await rater.as.mutation(api.ratings.rate, press);
-    expect(await acted()).toBe(0);
+    const stats = (who: Actor) => t.run((ctx) => computeBadgeStats(ctx, who.id));
+    for (const [name, blocks] of [
+      ['plain', false],
+      ['author', true],
+    ] as const) {
+      const author = await seedUser(t, name);
+      const targetId = await author.as.mutation(api.hazards.create, {
+        waterBodyId,
+        type: 'open_water',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+        radiusMeters: 40,
+      });
+      if (blocks)
+        await t.run((ctx) =>
+          ctx.db.insert('blocks', { blockerId: author.id, blockedId: rater.id, createdAt: 1 }),
+        );
+      const own = async () => (await stats(rater)).othersHazardsActedOn;
+      const [theirs, score, before] = [
+        await stats(author),
+        await points(t, author.id),
+        await own(),
+      ];
+      const press = { targetType: 'hazard' as const, targetId, verdict: 'unhelpful' as const };
+      await rater.as.mutation(api.ratings.rate, press);
+      expect(await own()).toBe(before + 1);
+      expect(await stats(author)).toEqual(theirs);
+      expect(await points(t, author.id)).toBe(score);
+      const { unhelpful } = await t.query(api.ratings.summaryForTarget, {
+        targetType: 'hazard',
+        targetId,
+      });
+      expect(unhelpful).toBe(blocks ? 0 : 1);
+    }
   });
 
   test('whether it counts is settled when it’s pressed', async () => {
