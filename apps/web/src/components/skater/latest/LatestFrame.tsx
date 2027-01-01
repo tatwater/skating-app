@@ -6,6 +6,7 @@ import { usePageArea, usePagePlace } from '../pageArea';
 import { PanelDrawerHost } from '../panels/PanelDrawer';
 import { LatestPhoneBar } from '../phone/LatestPhoneBar';
 import { HeldColumn } from './HeldColumn';
+import { useKeptPost } from './useKeptPost';
 
 /**
  * Latest's three columns (board 4.1): filters left (`--size-latest-filters`, 296 — widened from
@@ -33,7 +34,8 @@ import { HeldColumn } from './HeldColumn';
  *
  * The page's place belongs to what it shows: a search, or one skater's posts, starts at its top, and
  * Back to the list before it finds that one's place again (`usePagePlace`). A phone's three columns
- * share the scroller, so each is put back where it was left.
+ * share the scroller, so each is put back where it was left. A window made wider or narrower keeps the
+ * post at the top of the view there (`useKeptPost`).
  */
 export function LatestFrame({
   filters,
@@ -72,6 +74,7 @@ export function LatestFrame({
     if (open) useChromeStore.getState().setLatestPhonePane('feed');
   }, [open]);
   usePanePlaces(pane, listing);
+  useKeptPost();
   const side = (children: ReactNode) => {
     const column = <div className={SIDE_COLUMN}>{children}</div>;
     return phone ? column : <HeldColumn>{column}</HeldColumn>;

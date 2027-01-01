@@ -16755,6 +16755,7 @@ page".
 - **Nothing moves the page sideways**, whatever is put in it. Only a row of photos does, inside itself.
 - **Each list keeps its own place**, as before: a search, one skater's posts, and everything. A phone's three columns
   share the page and each opens where it was left.
+- **A new width keeps the post at the top of the view there**, whatever steps in or out over the feed.
 - **A key moves the page only when nobody is typing.** On a Mac, Home and End in the search move its caret.
 - **The page under an open report doesn't move**, by a wheel over the scrim or over the bar.
 
