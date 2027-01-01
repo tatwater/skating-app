@@ -700,7 +700,7 @@ export const setModerationStatus = mutation({
   handler: async (
     ctx,
     { reason: given, ...args },
-  ): Promise<RecordWriteResult & { flagsClosed: number }> => {
+  ): Promise<RecordWriteResult & { flagsClosed: number; reportsMoved?: number }> => {
     const actor = await requireCapability(ctx, 'content.moderate');
     const { reason, defaulted } = reasonFor(
       given,
@@ -708,7 +708,7 @@ export const setModerationStatus = mutation({
       RESTORE_DEFAULT_REASON,
     );
     const checked = checkedReason(reason);
-    const { targetId, actionId } = await setContentStatus(ctx, actor, {
+    const { targetId, actionId, reportsMoved } = await setContentStatus(ctx, actor, {
       ...args,
       reason: checked,
       ...(defaulted ? { reasonDefaulted: true } : {}),
@@ -724,7 +724,11 @@ export const setModerationStatus = mutation({
             reason: checked,
             lead: actionId,
           });
-    return { ...(await recordWriteResult(ctx, actor, targetId, actionId)), flagsClosed };
+    return {
+      ...(await recordWriteResult(ctx, actor, targetId, actionId)),
+      flagsClosed,
+      ...(reportsMoved !== undefined ? { reportsMoved } : {}),
+    };
   },
 });
 
@@ -923,6 +927,8 @@ export async function setContentStatus(
 ): Promise<{
   targetId: Id<'reports'> | Id<'posts'> | Id<'comments'> | Id<'hazards'> | Id<'photos'>;
   actionId: Id<'moderationActions'>;
+  /** A Post's only: how many of its Reports it moved. */
+  reportsMoved?: number;
 }> {
   {
     if (args.reason.trim().length === 0) throw new ConvexError('A reason is required');
@@ -1176,7 +1182,11 @@ export async function setContentStatus(
       if (args.undoes !== undefined) await recordUndoneVerdict(ctx, entry, args.undoes);
       else await recordVerdict(ctx, entry);
     }
-    return { targetId, actionId };
+    return {
+      targetId,
+      actionId,
+      ...(args.targetType === 'post' ? { reportsMoved: cascaded.length } : {}),
+    };
   }
 }
 

@@ -182,6 +182,17 @@ describe('what a takedown says', () => {
   });
 });
 
+it('a post’s receipt counts the reports the server took down, whatever the box had loaded', async () => {
+  mocks.answer = { ...mocks.answer, flagsClosed: 0, reportsMoved: 3 } as never;
+  render(<ModeratorActions targetType="post" targetId="p1" />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Moderate' }));
+  await user.type(await screen.findByRole('textbox', { name: 'Reason' }), 'Spam');
+  await user.click(screen.getByRole('button', { name: 'Hide' }));
+  await act(async () => mocks.land());
+  expect(mocks.toasts[0]).toMatchObject({ description: 'Its 3 reports went with it' });
+});
+
 describe('HazardModeratorControls', () => {
   it('the permission lost while a promotion is out: its dialog isn’t drawn, so the refusal is a toast, once', async () => {
     const view = render(<HazardModeratorControls hazardId={'h1' as never} />);

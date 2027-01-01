@@ -154,7 +154,8 @@ function Takedown({
       const done = await setStatus({ targetType, targetId, status, reason: reason.trim() });
       void announce({
         title: `${NOUN[targetType]} ${status}`,
-        description: receiptLine(targetType, reports, done.flagsClosed ?? 0),
+        // What it did, not what the box had counted: that may still have been loading.
+        description: receiptLine(targetType, done.reportsMoved ?? reports, done.flagsClosed ?? 0),
         target: { targetType, targetId },
         actionId: done.actionId,
         ...(done.undoable ? { undoNeedsReason: done.undoNeedsReason } : { undoable: false }),
