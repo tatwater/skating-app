@@ -1,8 +1,11 @@
 import { SIGN_IN_FAILED_COPY } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 
-import logoBlack from '@/assets/gli-black-duotone.svg';
-import logoWhite from '@/assets/gli-white-duotone.svg';
+// In the code itself: some of these are drawn with no network to fetch a picture over.
+import logoBlack from '@/assets/gli-black-duotone.svg?inline';
+import logoWhite from '@/assets/gli-white-duotone.svg?inline';
+import type { Leaving } from '@/lib/startAfresh';
+import { useBrowserOnline } from '@/lib/useConnection';
 import { cn } from '@/lib/utils';
 
 import { Button } from '../kit/button';
@@ -55,11 +58,13 @@ export function SystemStage({ backdrop, logo = true, children, className }: Syst
           <img src={logoWhite} alt="Gli" className="hidden h-[1.375rem] w-auto dark:block" />
         </div>
       )}
-      <div className="absolute right-bar-x bottom-bar-x z-1 bg-bg px-[0.5625rem] py-(--space-1_5)">
-        <span className="text-[0.6875rem] leading-none text-fg3">
-          State lines: U.S. Census Bureau · Water: OpenStreetMap contributors
-        </span>
-      </div>
+      {backdrop && (
+        <div className="absolute right-bar-x bottom-bar-x z-1 bg-bg px-[0.5625rem] py-(--space-1_5)">
+          <span className="text-[0.6875rem] leading-none text-fg3">
+            State lines: U.S. Census Bureau · Water: OpenStreetMap contributors
+          </span>
+        </div>
+      )}
       {children}
     </div>
   );
@@ -207,6 +212,65 @@ export function SignInFailedView({ backdrop, onRetry, onSignOut }: SignInFailedV
   );
 }
 
+// ── Whoever was signed in has left, and the page hasn't loaded again ─────────────────────────────
+
+const LEAVING_WORDS = {
+  signingOut: {
+    kicker: 'Signing out',
+    title: 'Still signing you out',
+    lede: 'This is taking longer than it should. You can wait, or reload the page to see whether you’re still signed in.',
+  },
+  signedOut: {
+    kicker: 'Signing out',
+    title: 'Reload the page to finish',
+    lede: 'Signing out isn’t finished until the page has started again.',
+  },
+  signedOutOffline: {
+    kicker: 'Signing out',
+    title: 'You may still be signed in',
+    lede: 'The connection dropped while you were signing out. Gli will check when you’re back online. If other people use this device, wait until it has.',
+  },
+  notSignedOut: {
+    kicker: 'Signing out',
+    title: 'You’re still signed in',
+    lede: 'Gli couldn’t reach the service that signs you out. Check your connection, then reload the page and try again.',
+  },
+  left: {
+    kicker: 'Sign-in',
+    title: 'Reload the page to go on',
+    lede: 'Who’s signed in here has changed, so the page has to start again.',
+  },
+  offline: {
+    kicker: 'Sign-in',
+    title: 'You’re offline',
+    lede: 'Who’s signed in here has changed, so the page has to start again. It will once you’re back online.',
+  },
+} as const;
+
+export interface LeavingViewProps {
+  backdrop: ReactNode;
+  why: Leaving | 'offline' | 'signedOutOffline';
+  onReload: () => void;
+}
+
+export function LeavingView({ backdrop, why, onReload }: LeavingViewProps) {
+  const { kicker, title, lede } = LEAVING_WORDS[why === 'refused' ? 'left' : why];
+  return (
+    <SystemStage backdrop={backdrop}>
+      <SystemMessage
+        kicker={kicker}
+        title={title}
+        lede={lede}
+        actions={
+          <Button variant="primary" className={INK_PRIMARY} onClick={onReload}>
+            Reload the page
+          </Button>
+        }
+      />
+    </SystemStage>
+  );
+}
+
 // ── 8.12 Offline, first load ─────────────────────────────────────────────────────────────────
 
 export interface OfflineViewProps {
@@ -244,30 +308,68 @@ export function OfflineView({ backdrop, lastTriedAt, onRetry }: OfflineViewProps
 
 // ── 8.13 / 8.17 Offline over the page ────────────────────────────────────────────────────────
 
+/** What somebody may be part-way down: the page, and a report or a hazard open over it or beside it. */
+const READ_IN = ['skater-page', 'panel-drawer-body', 'inset-card-body']
+  .map((slot) => `[data-slot="${slot}"]`)
+  .join();
+
+/** Somebody part-way down something keeps their place in it as the strip comes and goes. */
+function keepPlaces(strip: HTMLElement, it: 'comes' | 'goes') {
+  const shell = strip.closest('[data-slot="skater-shell"]');
+  const top = (el: Element) => el.getBoundingClientRect().top;
+  const places = [...(shell?.querySelectorAll(READ_IN) ?? [])].map((el) => {
+    return { el, at: el.scrollTop, under: top(el) };
+  });
+  // How far it moves each of them, by what's there now: a phone may have been turned since it came.
+  strip.style.display = 'none';
+  const moves = places.map(({ el, under }) => under - top(el));
+  strip.style.display = '';
+  places.forEach(({ el, at }, i) => {
+    const by = moves[i] as number;
+    if (it === 'goes') el.scrollTop = at - by;
+    else if (at > 0) el.scrollTop = at + by;
+  });
+}
+
 export interface OfflinePlateProps {
   /** When the connection was last up: how old what's on screen is. */
   since: number | null;
-  onRetry: () => void;
-  className?: string;
+  /** `false` when there was no network to try. */
+  onRetry: () => boolean;
 }
 
 /**
- * The connection dropped mid-session: the page stays, and one plate over it says how old it is. An
- * amber rule on its leading edge (amber waits on something), square like every plate.
+ * The connection dropped mid-session: the page stays, and one plate says how old it is. An amber rule
+ * on its leading edge (amber waits on something).
+ *
+ * It takes a strip of its own at the head of the page area (`SkaterFrame`'s overlay slot) and the page
+ * starts under it. Floating, it was covered by the first report opened, and lifted over that it would
+ * have covered the report's way back or a warning. Raised only past what Base UI lays over the window
+ * under an open sheet, so that *Try again* can be pressed. `aria-live` is spelled out because Base UI
+ * hides from a screen reader whatever is outside an open sheet and hasn't got it.
  */
-export function OfflinePlate({ since, onRetry, className }: OfflinePlateProps) {
+export function OfflinePlate({ since, onRetry }: OfflinePlateProps) {
+  const online = useBrowserOnline();
+  const [triedWithNone, setTriedWithNone] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const own = strip.current;
+    if (!own) return;
+    keepPlaces(own, 'comes');
+    return () => keepPlaces(own, 'goes');
+  }, []);
   return (
     <div
+      ref={strip}
       role="status"
+      aria-live="polite"
       data-slot="offline-plate"
-      className={cn(
-        'flex w-[31.25rem] max-w-[calc(100%-2*var(--space-4))] items-center gap-(--space-3_5) rounded-container',
-        'border border-l-2 border-solid border-line2 border-l-warn bg-panel py-(--space-3) pr-(--space-3) pl-(--space-4) shadow-plate',
-        className,
-      )}
+      className="relative z-(--z-raised) flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-l-2 border-solid border-line2 border-l-warn bg-panel px-(--space-4) py-(--space-2_5)"
     >
       <div className="flex min-w-0 flex-col gap-(--space-0_5)">
-        <span className="text-body leading-(--lead-snug) font-medium text-fg">You’re offline</span>
+        <span className="text-body leading-(--lead-snug) font-medium text-fg">
+          {triedWithNone && !online ? 'Still no signal' : 'You’re offline'}
+        </span>
         <span className="text-assist leading-body text-fg2">
           {since === null ? (
             'What’s on screen may be out of date.'
@@ -280,7 +382,7 @@ export function OfflinePlate({ since, onRetry, className }: OfflinePlateProps) {
           New reports and hazards can’t reach you until you’re back online.
         </span>
       </div>
-      <Button size="sm" className="ml-auto shrink-0" onClick={onRetry}>
+      <Button size="sm" className="ml-auto shrink-0" onClick={() => setTriedWithNone(!onRetry())}>
         Try again
       </Button>
     </div>

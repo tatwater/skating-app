@@ -605,7 +605,7 @@ const deleteCommentStory = (mode: 'light' | 'dark'): Story => ({
   globals: { surface: 'skater', mode },
   render: () => (
     <div className="p-(--space-6)">
-      <DeleteComment onDelete={async () => {}} />
+      <DeleteComment commentId="c1" onDelete={async () => {}} />
     </div>
   ),
   play: async ({ canvasElement }) => {

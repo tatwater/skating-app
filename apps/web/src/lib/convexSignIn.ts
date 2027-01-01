@@ -1,4 +1,5 @@
 import { useAuth } from '@clerk/tanstack-react-start';
+import { isClerkAPIResponseError } from '@clerk/tanstack-react-start/errors';
 import * as Sentry from '@sentry/tanstackstart-react';
 import {
   type ConvexSignIn,
@@ -7,8 +8,9 @@ import {
   socketDropsSince,
 } from '@skating/core';
 import { useConvex, useConvexAuth } from 'convex/react';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isConfigured } from './env';
+import { refuse, signedInHere, staysTheirs } from './startAfresh';
 
 /**
  * Whether Convex accepted the Clerk sign-in, for the gate (core's `readConvexSignIn`, which says why
@@ -73,7 +75,75 @@ function useAttemptKey(auth: ClerkAuth): string | null {
   return auth.isLoaded && auth.isSignedIn ? `${auth.sessionId}#${tries}` : null;
 }
 
-/** Clerk's `useAuth`, made to start Convex afresh for every session and every retry. */
+/** How long before Clerk is asked again for a token it couldn't fetch, if the browser says nothing. */
+const ASK_AGAIN_MS = 10_000;
+/** Clerk's answers that are about the moment, not the person: too slow, too early, too many. */
+const NOT_NOW = new Set([408, 425, 429]);
+
+/**
+ * Clerk itself saying no: this session is over, or this person is refused. Nothing else is: with no way
+ * to it Clerk throws a plain `Error` after nearly three minutes of its own tries, if the browser thinks
+ * it has a network, and a hotel's sign-in page where its answer should be is a `SyntaxError`.
+ */
+function clerkSaidNo(error: unknown): boolean {
+  if (!isClerkAPIResponseError(error)) return false;
+  const { status, errors } = error;
+  const answered = status >= 400 && status < 500 && !NOT_NOW.has(status) && errors.length > 0;
+  return answered && errors[0]?.code !== 'requires_captcha';
+}
+
+/** The browser finding a network again, or `ASK_AGAIN_MS`: it can be wrong about having none. */
+function nextChance(): Promise<void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', go);
+      resolve();
+    };
+    const timer = setTimeout(go, ASK_AGAIN_MS);
+    window.addEventListener('online', go);
+  });
+}
+
+/** Whose token it is. Clerk hands out the current person's, even to an ask the last one left behind. */
+function isFor(token: string, userId: string | null | undefined): boolean {
+  try {
+    const claims = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(claims)).sub === userId;
+  } catch {
+    return true; // Not one we can read: the server's to judge.
+  }
+}
+
+/**
+ * A token for Convex, however long the network is gone. Convex asks for a new one every minute, and takes
+ * "none" for a sign-out: when the signal came back it sent everything that was waiting as nobody, and the
+ * server refused it. Left without an answer it keeps the sign-in it has, which the server turns away with
+ * everything behind it until the new one arrives.
+ *
+ * So once there's been one, it's never told "none". If that's so, the person has left, and the page starts
+ * afresh (`lib/startAfresh`); this goes on asking until it does.
+ */
+async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string> {
+  for (;;) {
+    try {
+      const token = await ask();
+      if (token !== null) return token;
+    } catch (error) {
+      if (clerkSaidNo(error)) refuse();
+    }
+    await nextChance();
+  }
+}
+
+/**
+ * Clerk's `useAuth`, made to start Convex afresh for every session and every retry, and, once it has had
+ * a token, never to answer "none" (`tokenOnceHeard`). Before that it answers what Clerk does: there's
+ * nothing waiting, and the gate's own screens say that the sign-in didn't work.
+ *
+ * And never to name anybody but the first person it named: from the first render that Clerk says otherwise,
+ * or says nothing, Convex is told what it was told before.
+ */
 export function useAuthForConvex(): ClerkAuth {
   const auth = useAuth();
   const key = useAttemptKey(auth);
@@ -84,7 +154,29 @@ export function useAuthForConvex(): ClerkAuth {
   }, [fresh, key]);
   // Loading and signed out together: the provider resets to "loading" and asks for no token yet,
   // so the next render — Clerk's real answer — asks for exactly one.
-  return fresh ? ({ ...auth, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : auth;
+  // On the fresh render too: Convex's provider keeps the first `getToken` it sees of a session.
+  const heard = useRef<string | null>(null);
+  const answer: ClerkAuth = {
+    ...auth,
+    getToken: async (options) => {
+      const ask = () => auth.getToken(options);
+      const asked = `${auth.sessionId}#${attempt}`;
+      const again = heard.current === asked;
+      const theirs = async () => {
+        const token = await ask();
+        return token !== null && isFor(token, auth.userId) ? token : null;
+      };
+      const token = await (again ? tokenOnceHeard(theirs) : theirs());
+      if (token === null || !auth.userId) return token;
+      heard.current = asked;
+      signedInHere(auth.userId);
+      return token;
+    },
+  };
+  const before = useRef(answer);
+  if (!staysTheirs(auth)) return before.current;
+  before.current = answer;
+  return fresh ? ({ ...answer, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : answer;
 }
 
 /**

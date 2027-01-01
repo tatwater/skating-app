@@ -2,8 +2,9 @@ import { ClerkProvider } from '@clerk/tanstack-react-start';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { ConvexReactClient } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { CLERK_APPEARANCE } from '../lib/clerkAppearance';
+import { holdClient } from '../lib/convexClient';
 import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { FeatureFlagsProvider } from '../lib/featureFlags';
@@ -52,6 +53,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
  */
 function AuthedProviders({ children }: { children: ReactNode }) {
   const [convex] = useState(() => new ConvexReactClient(env.convexUrl));
+  useEffect(() => holdClient(convex), [convex]);
   const { resolvedTheme } = useTheme();
   // `resolvedTheme` is undefined until the provider has read the OS scheme on the client. Light is
   // the D34 default, so falling back to it matches what the surrounding page paints on first frame.

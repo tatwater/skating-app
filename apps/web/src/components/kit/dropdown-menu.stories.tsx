@@ -42,8 +42,6 @@ const popup = (root: ParentNode = document) =>
 const item = (name: string | RegExp) => within(must(popup())).getByRole('menuitem', { name });
 
 const chose = fn();
-/** Called once the menu has finished opening (or closing). */
-const settled = fn();
 
 /** Waits for the open menu's highlight to land on `name` (and says where it is if not). */
 const highlighted = (name: string) =>
@@ -166,17 +164,12 @@ export const Default: Story = {
  * to a key cap), ⏎ runs it, Esc closes and gives focus back.
  */
 export const Keyboard: Story = {
-  render: () => <CopyMenu onOpenChangeComplete={settled} />,
-  beforeEach: () => {
-    chose.mockClear();
-    settled.mockClear();
-  },
+  render: () => <CopyMenu />,
+  beforeEach: () => chose.mockClear(),
   play: async ({ canvasElement }) => {
     const trigger = within(canvasElement).getByRole('button', { name: 'Copy log' });
     trigger.focus();
     await userEvent.keyboard('{ArrowDown}');
-    // Navigate once the menu has opened, as a person would; keys sent mid-transition race it.
-    await waitFor(() => expect(settled).toHaveBeenCalledWith(true));
     await highlighted('Copy the whole log');
     await userEvent.keyboard('{ArrowDown}');
     await highlighted('Copy warnings and errors');
@@ -194,6 +187,33 @@ export const Keyboard: Story = {
     await waitFor(() => expect(popup()).toBeNull());
     // `data-open` drops as the close starts; focus comes home only once the exit has run.
     await waitFor(() => expect(trigger).toHaveFocus());
+  },
+};
+
+/**
+ * Arrows pressed right behind the key that opens the menu all count, so Enter behind them runs the
+ * item they reached. Focus goes into the menu a frame after it opens; these arrive before that.
+ */
+export const ArrowsRightBehindOpening: Story = {
+  render: () => <CopyMenu />,
+  beforeEach: () => chose.mockClear(),
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole('button', { name: 'Copy log' });
+    const fast = userEvent.setup({ delay: null });
+    const runs = async (keys: string, action: string) => {
+      chose.mockClear();
+      trigger.focus();
+      await fast.keyboard(`${keys}{Enter}`);
+      await waitFor(() => expect(chose).toHaveBeenCalledOnce());
+      await expect(chose).toHaveBeenCalledWith(action);
+      await waitFor(() => expect(popup()).toBeNull());
+      await waitFor(() => expect(trigger).toHaveFocus());
+    };
+    await runs('{Enter}{ArrowDown}', 'warnings');
+    await runs('{Enter}{ArrowDown}{ArrowDown}', 'prompt');
+    await runs('{ArrowDown}{ArrowDown}', 'warnings');
+    // ↑ opens on the last item that can be chosen.
+    await runs('{ArrowUp}{ArrowUp}', 'warnings');
   },
 };
 

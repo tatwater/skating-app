@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const convex = vi.hoisted(() => ({
-  state: { isWebSocketConnected: false, hasEverConnected: false },
+  state: { isWebSocketConnected: false, hasEverConnected: false, connectionRetries: 0 },
 }));
 vi.mock('convex/react', () => ({
   useConvexConnectionState: () => convex.state,
@@ -10,12 +10,17 @@ vi.mock('convex/react', () => ({
 const sentry = vi.hoisted(() => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@sentry/tanstackstart-react', () => sentry);
 
+import type { ConvexReactClient } from 'convex/react';
+
+import { holdClient } from './convexClient';
 import {
   connectionStatus,
   FIRST_LOAD_GRACE_MS,
   RECONNECT_GRACE_MS,
   RETRY_STAMP_MS,
   retryConnection,
+  STAYED_UP_MS,
+  STILL_THERE_MS,
   useBrowserOnline,
   useConnection,
 } from './useConnection';
@@ -30,6 +35,8 @@ describe('connectionStatus', () => {
     browserOnline: true,
     socketConnected: false,
     hasEverConnected: true,
+    catchingUp: false,
+    wasOffline: false,
     downForMs: 0,
   };
   it('trusts a live socket over the browser flag', () => {
@@ -77,7 +84,7 @@ describe('useConnection', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2027-01-16T12:00:00Z'));
     setOnline(true);
-    convex.state = { isWebSocketConnected: false, hasEverConnected: false };
+    convex.state = { isWebSocketConnected: false, hasEverConnected: false, connectionRetries: 0 };
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -88,7 +95,7 @@ describe('useConnection', () => {
     const { result, rerender } = renderHook(() => useConnection());
     expect(result.current.status).toBe('connecting');
     expect(result.current.firstLoad).toBe(true);
-    convex.state = { isWebSocketConnected: true, hasEverConnected: true };
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
     rerender();
     expect(result.current.status).toBe('online');
     expect(result.current.firstLoad).toBe(false);
@@ -111,13 +118,13 @@ describe('useConnection', () => {
   });
 
   it('remembers when the socket dropped and reads offline after the reconnect grace', () => {
-    convex.state = { isWebSocketConnected: true, hasEverConnected: true };
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
     const { result, rerender } = renderHook(() => useConnection());
     act(() => {
       vi.advanceTimersByTime(60_000);
     });
     const droppedAt = Date.now();
-    convex.state = { isWebSocketConnected: false, hasEverConnected: true };
+    convex.state = { isWebSocketConnected: false, hasEverConnected: true, connectionRetries: 0 };
     rerender();
     expect(result.current.status).toBe('connecting');
     expect(result.current.lastConnectedAt).toBe(droppedAt);
@@ -126,16 +133,84 @@ describe('useConnection', () => {
     });
     expect(result.current.status).toBe('offline');
     expect(result.current.firstLoad).toBe(false);
-    convex.state = { isWebSocketConnected: true, hasEverConnected: true };
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
     rerender();
     expect(result.current.status).toBe('online');
     expect(result.current.lastTriedAt).toBeNull();
   });
 
-  it('reads offline at once when the browser loses its network, and reports nothing to Sentry', () => {
-    convex.state = { isWebSocketConnected: true, hasEverConnected: true };
+  it('a server that takes the call and hangs up each time is offline, steadily, from the first drop', () => {
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
     const { result, rerender } = renderHook(() => useConnection());
-    convex.state = { isWebSocketConnected: false, hasEverConnected: true };
+    const droppedAt = Date.now();
+    const seen: string[] = [];
+    for (let tries = 1; tries <= 8; tries++) {
+      convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: tries };
+      rerender();
+      act(() => void vi.advanceTimersByTime(3_000));
+      seen.push(result.current.status);
+      convex.state = { ...convex.state, isWebSocketConnected: true };
+      rerender();
+      act(() => void vi.advanceTimersByTime(50));
+      seen.push(result.current.status);
+    }
+    // Nothing was heard after the drop, so what's on screen is from then.
+    expect(result.current.lastConnectedAt).toBe(droppedAt);
+    expect(seen.slice(seen.indexOf('offline')).every((status) => status === 'offline')).toBe(true);
+    expect(seen.filter((status) => status === 'offline').length).toBeGreaterThan(8);
+    convex.state = { ...convex.state, connectionRetries: 0 };
+    rerender();
+    expect(result.current.status).toBe('online');
+  });
+
+  it('is back when the line has stayed up, though one thing sent before is slow to be answered', () => {
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
+    const { result, rerender } = renderHook(() => useConnection());
+    convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 3 };
+    rerender();
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(result.current.status).toBe('offline');
+    convex.state = { ...convex.state, isWebSocketConnected: true };
+    rerender();
+    act(() => void vi.advanceTimersByTime(STAYED_UP_MS - 1));
+    expect(result.current.status).toBe('offline');
+    act(() => void vi.advanceTimersByTime(1));
+    expect(result.current.status).toBe('online');
+    expect(result.current.lastConnectedAt).toBe(Date.now());
+    // The next drop is a new one, with its own time to come back in.
+    convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 4 };
+    rerender();
+    expect(result.current.status).toBe('connecting');
+  });
+
+  it('finds out that Convex has hung up though it was never told, and that it’s back', () => {
+    let up = true;
+    holdClient({
+      connectionState: () => ({ isWebSocketConnected: up }),
+    } as unknown as ConvexReactClient);
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
+    const { result, rerender } = renderHook(() => useConnection());
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(result.current.status).toBe('online');
+    up = false;
+    act(() => void vi.advanceTimersByTime(STILL_THERE_MS));
+    expect(result.current.status).toBe('connecting');
+    act(() => void vi.advanceTimersByTime(RECONNECT_GRACE_MS + 1));
+    expect(result.current.status).toBe('offline');
+    // Told at last, as it opens a new line.
+    convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 1 };
+    rerender();
+    expect(result.current.status).toBe('offline');
+    up = true;
+    convex.state = { ...convex.state, isWebSocketConnected: true, connectionRetries: 0 };
+    rerender();
+    expect(result.current.status).toBe('online');
+  });
+
+  it('reads offline at once when the browser loses its network, and reports nothing to Sentry', () => {
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
+    const { result, rerender } = renderHook(() => useConnection());
+    convex.state = { isWebSocketConnected: false, hasEverConnected: true, connectionRetries: 0 };
     act(() => setOnline(false));
     rerender();
     expect(result.current.status).toBe('offline');

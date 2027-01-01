@@ -148,7 +148,10 @@ const QUESTIONS = {
     ),
   },
   cancelBounty: { press: 'Cancel bounty', foot: <CancelBounty bountyId="b1" /> },
-  deleteComment: { press: 'Delete', body: <DeleteComment onDelete={async () => {}} /> },
+  deleteComment: {
+    press: 'Delete',
+    body: <DeleteComment commentId="c1" onDelete={async () => {}} />,
+  },
   takeBack: {
     press: 'Take this hazard back',
     body: (

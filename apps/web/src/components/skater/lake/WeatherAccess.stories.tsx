@@ -154,9 +154,9 @@ export const Weather: Story = {
     // The keyboard path: "Weather at", then the window's tooltip, then into the chart's slider.
     const select = q.getByRole('combobox', { name: 'Which part of the lake the weather is for' });
     select.focus();
-    await userEvent.keyboard('{Enter}');
+    // No pause between the keys: arrows right behind the Enter that opens the list all count.
+    await userEvent.setup({ delay: null }).keyboard('{Enter}{ArrowDown}{ArrowDown}');
     const south = await within(document.body).findByRole('option', { name: 'Mascoma South' });
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
     await waitFor(() => expect(south).toHaveAttribute('data-highlighted'));
     await userEvent.keyboard('{Enter}');
     await expect(pick).toHaveBeenCalledWith('south');

@@ -46,6 +46,7 @@ vi.mock('../lib/skaterChunks', () => ({ warmSkater: () => mocks.warmSkater() }))
 vi.mock('../lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
 const signedOut = vi.hoisted(() => ({
   say: vi.fn(),
+  sayStill: vi.fn(),
   drop: vi.fn(),
   // The session another tab said it was signing out.
   elsewhere: null as string | null,
@@ -53,12 +54,18 @@ const signedOut = vi.hoisted(() => ({
 vi.mock('../lib/signedOutHere', async (original) => ({
   ...(await original<typeof import('../lib/signedOutHere')>()),
   saySignedOut: signedOut.say,
+  sayStillSignedIn: signedOut.sayStill,
   dropSignedOut: signedOut.drop,
   leftInAnotherTab: (id: string | null) => id !== null && id === signedOut.elsewhere,
 }));
 vi.mock('../lib/convexSignIn', () => ({ useConvexSignIn: () => mocks.convex }));
 vi.mock('./skater/SignInFailedScreen', () => ({
   SignInFailedScreen: () => <p>sign-in failed</p>,
+}));
+vi.mock('./skater/LeavingPage', () => ({
+  LeavingPage: ({ why, children }: { why: string; children: ReactNode }) => (
+    <div data-testid={`leaving-${why}`}>{children}</div>
+  ),
 }));
 vi.mock('./AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div data-testid="shell">{children}</div>,
@@ -79,6 +86,16 @@ import { BOOT_COOKIE, bootCookieString, readBootZoneFromCookie } from '../lib/bo
 import { finishReceipt, forgetEntry, holdForReceipt, recordReceipt } from '../lib/entryHold';
 import { useEntryRoute } from '../lib/entryRouteContext';
 import { noteSigningOut, RETURN_PATH_MAX_AGE_MS, takeSigningOut } from '../lib/returnPath';
+import {
+  notSignedOut,
+  page,
+  refuse,
+  resetAfreshForTests,
+  SETTLES_MS,
+  signedInHere,
+  startAfresh,
+  startSigningOut,
+} from '../lib/startAfresh';
 import { AuthGate, usesOldShell } from './AuthGate';
 
 /** A page that shows where the gate says the way in stands. */
@@ -113,12 +130,14 @@ beforeEach(() => {
   mocks.href = null;
   mocks.warmSkater = vi.fn();
   sessionStorage.clear();
+  resetAfreshForTests();
   mocks.drawn = null;
   mocks.notFound = false;
   mocks.replace = vi.fn();
   mocks.push = vi.fn();
   mocks.convex = 'confirmed';
   signedOut.say.mockClear();
+  signedOut.sayStill.mockClear();
   signedOut.drop.mockClear();
   signedOut.elsewhere = null;
   clearBootCookie();
@@ -1380,6 +1399,159 @@ describe('a session nobody here ended', () => {
     signIn();
     view.rerender(<AuthGate>page</AuthGate>);
     expect(signedOut.drop).toHaveBeenCalled();
+  });
+});
+
+describe('whoever was signed in leaves, and the page starts afresh', () => {
+  const reload = vi.spyOn(page, 'reload').mockImplementation(() => {});
+  /** Where the address had been put by the time it loaded again. */
+  const loaded = async () => {
+    await act(async () => void (await new Promise((done) => setTimeout(done, SETTLES_MS + 20))));
+    return reload.mock.calls.length;
+  };
+  const is = (userId: string | null) => {
+    mocks.auth = { isLoaded: true, isSignedIn: userId !== null, userId, sessionId: userId };
+    mocks.profile = userId === null ? undefined : PROVISIONED;
+  };
+  /** On a page that Convex has had her sign-in for (`lib/convexSignIn`, stood in for here). */
+  const open = (pathname: string) => {
+    is('user_a');
+    mocks.pathname = pathname;
+    const view = render(<AuthGate>page</AuthGate>);
+    signedInHere('user_a');
+    return { ...view, again: () => view.rerender(<AuthGate>page</AuthGate>) };
+  };
+  beforeEach(() => void reload.mockClear());
+
+  it.each([
+    ['/lakes', '/sign-in'],
+    ['/', '/sign-in'],
+    ['/admin/queue', '/sign-in'],
+    ['/about', null],
+  ])(
+    'her session ends elsewhere at %s: the address is put right first, and the next page says so',
+    async (from, to) => {
+      const view = open(from);
+      let putAt: string | null = null;
+      mocks.replace.mockImplementation((where: string) => {
+        expect(reload).not.toHaveBeenCalled();
+        putAt = where;
+      });
+      is(null);
+      view.again();
+      // Nothing of hers is drawn from that moment, the pages anybody may read included.
+      expect(screen.queryByText('page')).not.toBeInTheDocument();
+      expect(screen.getByTestId(/^leaving/)).toBeInTheDocument();
+      expect(await loaded()).toBe(1);
+      expect(putAt).toBe(to);
+      // The page after it.
+      view.unmount();
+      resetAfreshForTests();
+      signedOut.say.mockClear();
+      mocks.pathname = to ?? from;
+      render(<AuthGate>page</AuthGate>).unmount();
+      expect(signedOut.say).toHaveBeenCalledOnce();
+      render(<AuthGate>page</AuthGate>);
+      expect(signedOut.say).toHaveBeenCalledOnce();
+      expect(screen.getByText('page')).toBeInTheDocument();
+      expect(await loaded()).toBe(1);
+    },
+  );
+
+  it.each(['/lakes', '/admin/queue', '/about'])(
+    'somebody else is signed in from another tab at %s: it stays there, and says nothing',
+    async (at) => {
+      const view = open(at);
+      is('user_b');
+      view.again();
+      expect(screen.queryByText('page')).not.toBeInTheDocument();
+      expect(await loaded()).toBe(1);
+      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(signedOut.say).not.toHaveBeenCalled();
+    },
+  );
+
+  it('she signs out: it holds until Clerk is done, and loads at home, where Clerk went', async () => {
+    const view = open('/settings');
+    noteSigningOut();
+    act(() => startSigningOut('user_a'));
+    expect(screen.getByTestId('leaving-signingOut')).toBeInTheDocument();
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    view.again();
+    expect(await loaded()).toBe(0);
+    mocks.pathname = '/';
+    is(null);
+    view.again();
+    act(() => startAfresh());
+    expect(await loaded()).toBe(1);
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(signedOut.say).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the same session is still going: she’s told, once', 'user_a', 'user_a', 1],
+    ['it worked, and she signed in again', 'user_a', 'sess_new', 0],
+    ['it worked, and he signed in', 'user_b', 'user_b', 0],
+    ['it worked, and nobody is there', null, null, 0],
+  ])('the page after a Sign out: %s', async (_, userId, sessionId, times) => {
+    const view = open('/settings');
+    act(() => startSigningOut('user_a', 'user_a'));
+    is(null);
+    mocks.pathname = '/';
+    view.again();
+    expect(screen.getByTestId('leaving-signedOut')).toBeInTheDocument();
+    expect(await loaded()).toBe(1);
+    expect(signedOut.sayStill).not.toHaveBeenCalled();
+    view.unmount();
+    resetAfreshForTests();
+    // Clerk may say nobody before it has looked.
+    const next = render(<AuthGate>page</AuthGate>);
+    is(userId);
+    mocks.auth = { ...mocks.auth, sessionId };
+    next.rerender(<AuthGate>page</AuthGate>);
+    next.unmount();
+    render(<AuthGate>page</AuthGate>);
+    expect(signedOut.sayStill.mock.calls).toEqual(Array.from({ length: times }, () => ['after']));
+  });
+
+  it('Clerk couldn’t be asked: it says so, and loads nothing by itself', async () => {
+    const view = open('/settings');
+    act(() => {
+      startSigningOut('user_a');
+      notSignedOut();
+    });
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    view.again();
+    expect(screen.getByTestId('leaving-notSignedOut')).toBeInTheDocument();
+    expect(await loaded()).toBe(0);
+  });
+
+  it('Clerk won’t have her, though it says she’s there', async () => {
+    open('/lakes');
+    act(() => refuse());
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    expect(await loaded()).toBe(1);
+  });
+
+  it('a moment of Clerk saying nothing, and signing in, load nothing', async () => {
+    const view = open('/lakes');
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    view.again();
+    is('user_a');
+    view.again();
+    expect(screen.getByText('page')).toBeInTheDocument();
+    view.unmount();
+    resetAfreshForTests();
+    is(null);
+    mocks.pathname = '/sign-in';
+    const next = render(<AuthGate>page</AuthGate>);
+    is('user_b');
+    next.rerender(<AuthGate>page</AuthGate>);
+    signedInHere('user_b');
+    mocks.pathname = '/';
+    next.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(await loaded()).toBe(0);
   });
 });
 

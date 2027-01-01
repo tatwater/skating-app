@@ -6,8 +6,9 @@ import {
   BACKDROP_FILL,
   BACKDROP_UNDER_TOP_BAR,
   CrashView,
+  LeavingView,
+  type LeavingViewProps,
   NotFoundView,
-  OfflinePlate,
   OfflineView,
   SignInFailedView,
   SplashView,
@@ -123,6 +124,31 @@ export const SignInFailed: Story = {
   },
 };
 
+/** Whoever was signed in has left, and the page hasn't loaded again by itself. */
+const onReload = fn();
+const leaving = (why: LeavingViewProps['why'], title: string): Story => ({
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="40rem">
+      {() => <LeavingView backdrop={fill} why={why} onReload={onReload} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    onReload.mockClear();
+    await cardChecks(canvasElement);
+    const q = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    await expect(within(q).getByRole('heading', { name: title })).toBeInTheDocument();
+    await userEvent.click(within(q).getByRole('button', { name: 'Reload the page' }));
+    await expect(onReload).toHaveBeenCalledTimes(1);
+  },
+});
+export const StillSigningOut: Story = leaving('signingOut', 'Still signing you out');
+export const SignedOutUnloaded: Story = leaving('signedOut', 'Reload the page to finish');
+export const SignedOutOffline: Story = leaving('signedOutOffline', 'You may still be signed in');
+export const NotSignedOut: Story = leaving('notSignedOut', 'You’re still signed in');
+export const SomebodyLeft: Story = leaving('left', 'Reload the page to go on');
+export const SomebodyLeftOffline: Story = leaving('offline', 'You’re offline');
+
 /** 8.12: a first load that never reached the server. */
 export const OfflineFirstLoad: Story = {
   args: {} as never,
@@ -163,34 +189,6 @@ export const NotFound: Story = {
       q.querySelector('[data-slot="system-stage"] > img + img, [data-slot="system-stage"] > img'),
     ).not.toBeNull();
     await expect(within(q).queryByAltText('Gli')).toBeNull();
-  },
-};
-
-/** 8.13 / 8.17: offline mid-session — the page stays (a stand-in here), one plate over the map. */
-export const OfflineOverExplore: Story = {
-  args: {} as never,
-  render: () => (
-    <SkaterPair height="20rem">
-      {() => (
-        <div className="relative flex h-full">
-          <div className="w-(--size-sidebar) shrink-0 border-0 border-r border-solid border-line bg-bg" />
-          <div className="flex-1 bg-raise" />
-          <OfflinePlate
-            since={AT}
-            onRetry={() => {}}
-            className="absolute top-(--space-4) left-[calc(var(--size-sidebar)+(100%-var(--size-sidebar))/2)] -translate-x-1/2"
-          />
-        </div>
-      )}
-    </SkaterPair>
-  ),
-  play: async ({ canvasElement }) => {
-    for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
-      const plate = must(q.querySelector<HTMLElement>('[data-slot="offline-plate"]'));
-      await expect(getComputedStyle(plate).borderRadius).toBe('0px');
-      await expect(getComputedStyle(plate).borderLeftWidth).toBe('2px');
-      await expect(within(plate).getByText(/What’s on screen is from/)).toBeInTheDocument();
-    }
   },
 };
 
