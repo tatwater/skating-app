@@ -6,7 +6,7 @@
  * refusal.
  */
 
-import { corpusPassesOwed } from '@skating/core';
+import { corpusPassesOwed, ISOCHRONES } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
@@ -1251,6 +1251,26 @@ describe('Run now', () => {
       admin.mutation(api.machineryHealth.runNow, { job: 'retry parked recurring work' }),
     ).resolves.toMatchObject({ actionId: expect.any(String) });
     expect(await t.run((ctx) => ctx.db.query('moderationActions').collect())).toHaveLength(1);
+  });
+
+  test('the recurring retry counts drive-time zones whose quick retry never came, not one still coming', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    const job = 'retry parked recurring work' as const;
+    // Failed an hour ago: its own quick retry may still come, and the daily run would pass it over.
+    await seedFailure(t, 'driveTimeZones', 'a', false);
+    await expect(admin.mutation(api.machineryHealth.runNow, { job })).rejects.toThrow(
+      NOTHING_PARKED,
+    );
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('jobFailures').first();
+      if (row === null) throw new Error('no row');
+      await ctx.db.patch(row._id, { lastFailedAt: T0 - ISOCHRONES.lostAfterMs - MINUTE });
+    });
+    const receipt = await admin.mutation(api.machineryHealth.runNow, { job });
+    expect((await t.run((ctx) => ctx.db.get(receipt.actionId)))?.metadata).toMatchObject({
+      parked: 1,
+    });
   });
 
   test('the geometry retry is not refused when only a parked mark walk exists', async () => {
