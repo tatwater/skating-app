@@ -3207,10 +3207,64 @@ says the whole lake is open.
 
 **Not tried:** a real phone, or larger text on one.
 
+### 8.52 Cards and Latest (2027-01-01)
+
+What §8.39, §8.44 and §8.45 left about a report's card, and two things pressed in a browser that did nothing. Web, server, the
+group's email, and a little in the phone app. Nothing stored changes, and nothing to run. Decisions: D704, D705, D715, D716.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A card with the thin-ice warning** | the warning alone | the warning, then "1.5–4″ · 3 measurements" in gray (D704) |
+| **A card on a phone** | its badges and chips in the column beside the lake's shape, broken over two lines | under it, over the card's width, 8 px from the screen |
+| **A page of very large posts** | nothing loaded | loads a few at a time (D705) |
+| **A post that can't be read** | took its page with it | its name, its lakes, a link, "didn't load", *Try again* |
+| **A card's title and words** | did nothing | open its report (D716) |
+| **A phone's little map over the form, with a bay picked** | the whole lake | the bay |
+
+**How a thickness is said (D715).**
+
+| Where | Before | Now |
+| --- | --- | --- |
+| a report's reading, and its line in the group's email | 3″ (estimated) | about 3″ (estimated) |
+| | 3″ (poke test) | about 3″ (poke test) |
+| under the readings | 1 reading · 3 readings | Measured once · Estimated · 3 measurements · 1 measurement, 1 estimate |
+| the same in the email | only with thin ice | always |
+| a filter's line | 4 in (estimated), and 2 in | About 4 in (estimated), and 2 in |
+| a report opened from a card that says "just under 8 cm" | 8 cm | just under 8 cm |
+| the warning, of "at most ½" (card, report, email, phone) | under ½″ | up to ½″ |
+| the card's own chip | 3″ · measured once | the same |
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only), against 4,096 reads and 1 s of the function's own time. A
+report costs 8 reads and one for each photo, and one more under a thickness filter. Two hazards were marked by each.
+
+| Posts on the page | Before: the most that loaded | Now |
+| --- | --- | --- |
+| one report, a few photos | 20 | 20 |
+| twenty reports, 3 photos each | 17 (16 filtered), so a page of 20 failed | the first 5 in 0.3 s, and all 25 of 25 |
+| ten reports at their largest | 16 | 5 at a time, 0.35 s each, 20 of 20 |
+| twenty reports at their largest | 8, and one run in four timed out at 7 | 2 at a time, 0.35 s each, 12 of 12 |
+| the same, each with a 4,000-point track | 4, and 5 on some runs | 2 at a time, 0.6 s each, 6 of 6 |
+
+A page sent back for being too much costs about 0.04 s. No post measured needed the card that says it didn't load: the largest
+one there can be reads alone in 0.33 s.
+
+**What the build found.**
+- **A full page of everyday trips of twenty lakes had stopped loading**, not only the largest ones. Cards came to read hazards in
+  §8.44 and §8.45, and that took the last of the room.
+- **Fewer reads a report isn't a small change**: 15 of its 23 are photos, each with a row of its own.
+
+**What it left.**
+- The card's chip and the report's own line say "0–½″" of an "at most ½". Only the warning says "up to".
+- The phone app's card opens from its block alone, and shows no thickness without a warning or a filter (on B04's list).
+
+**With the founder:** the questions are in the pull request.
+
+**Not tried:** any of it in a signed-in app or on a phone.
+
 ### 8.53 Moderators read the whole report (2027-01-01)
 
 What checking §8.47 in a browser found. Web, server and phone app; an optional field and an index on comments, nothing to run.
-Decisions: D706, D707, D708. §8.50 to §8.52 are held for work being built or in review.
+Decisions: D706, D707, D708. §8.50 and §8.51 are held for work being built or in review.
 
 | | Before | Now |
 | --- | --- | --- |
