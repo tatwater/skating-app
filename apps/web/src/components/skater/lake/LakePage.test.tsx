@@ -514,6 +514,30 @@ describe('the Reports tab', () => {
     expect(fakes.paginated.loadMore).toHaveBeenCalledWith(20);
   });
 
+  it('says which part of the lake a hazard is in, once it’s known that nothing with a name is near', () => {
+    const square = [
+      [-72.2, 43.6],
+      [-72.1, 43.6],
+      [-72.1, 43.7],
+      [-72.2, 43.7],
+      [-72.2, 43.6],
+    ];
+    const bbox = { minLat: 43.65, maxLat: 43.65, minLng: -72.11, maxLng: -72.11 };
+    const read = {
+      'waterBodies:get': lake({ polygon: { type: 'Polygon', coordinates: [square] } }),
+      'hazards:listForBody': [{ ...HAZARD, subAreaName: undefined, bbox }],
+    };
+    const list = () => document.querySelector('[data-slot="hazard-list"]');
+    answer(read);
+    const first = renderLake();
+    // Not yet: it could be by something, and the words would change.
+    expect(list()).not.toHaveTextContent('Toward');
+    first.unmount();
+    answer({ ...read, 'landmarks:listForBody': [] });
+    renderLake();
+    expect(list()).toHaveTextContent('Toward the east');
+  });
+
   it('holds the frames while the lists load', () => {
     answer({ 'hazards:listForBody': undefined });
     fakes.paginated = { results: [], status: 'LoadingFirstPage', loadMore: vi.fn() };

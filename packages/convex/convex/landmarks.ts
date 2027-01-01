@@ -33,6 +33,7 @@ import {
   landmarksAreSamePlace,
   MAX_LANDMARK_EXTERNAL_ID_CHARS,
   MAX_LANDMARKS_PER_BODY,
+  mouthsApartOf,
   nextLandmarkSourceBar,
   normalizeLandmarkNames,
 } from '@skating/core';
@@ -88,6 +89,7 @@ function toView(row: Doc<'bodyLandmarks'>) {
     corpusMessages: row.corpusMessages,
     reportCount: row.reportCount,
   };
+  const mouths = mouthsApartOf(row);
   return {
     _id: row._id,
     name: row.name,
@@ -96,6 +98,7 @@ function toView(row: Doc<'bodyLandmarks'>) {
     aliases: row.aliases,
     ...(row.subAreaId !== undefined ? { subAreaId: row.subAreaId } : {}),
     ...(row.areaSqM !== undefined ? { areaSqM: row.areaSqM } : {}),
+    ...(mouths.length > 0 ? { mouths } : {}),
     prominence: landmarkProminence(input),
     minZoom: landmarkLabelMinZoom({ ...input, lat: row.point.lat }),
   };

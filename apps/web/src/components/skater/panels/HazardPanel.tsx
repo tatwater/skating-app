@@ -37,6 +37,7 @@ import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
 import { RevisionHistory } from '../../RevisionHistory';
+import { useLakeSides } from '../lake/useLakeSides';
 import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { useBayBehind } from './bayBehind';
@@ -166,6 +167,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     [loaded, bodyId, subAreaId],
   );
   const close = useClosePanel(lake, behind);
+  const frame = useLakeSides(body?.available ? body.body : null);
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
 
   const common = {
@@ -257,7 +259,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         clippedFootprint: hazard.clippedFootprint,
       },
     ],
-    {},
+    { frame },
     units,
   ).get(hazardId);
   const data: HazardPanelData = {
