@@ -107,6 +107,9 @@ const CRAMPED_MAP = 220;
 /** The depth key, alone or in its card under a track's. */
 const DEPTH_KEY =
   '[data-slot="map-foot-controls"] > :is([data-slot="depth-legend"], [data-slot="map-legend"])';
+/** What lies over the map besides the dock and the foot's plates: its key, its credits, a mode's bar, the imagery timeline. */
+const MAPS_OWN =
+  '[data-slot="map-key"], .maplibregl-ctrl-attrib, [data-slot="map-mode-bar"], [data-slot="map-float-slot"] > *';
 /** How often the labels' "today" is re-read against the clock. */
 export const LABEL_CLOCK_MS = 60_000;
 /**
@@ -719,14 +722,12 @@ export default function SkaterMapCanvas() {
   }, [spec.mode]);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
-  // The map's own controls, in map px: the plates are see-through, and a name under one reads as a
-  // bug. Asked again when the depth key comes or goes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `depthDrawn` puts a box on the map.
-  const controlBoxes = useCallback(
-    (selector: string): Rect[] => {
+  /** The boxes of what `selector` finds, in map px. */
+  const boxesIn = useCallback(
+    (root: Element | null, selector: string): Rect[] => {
       const host = containerRef.current?.getBoundingClientRect();
       if (!host) return [];
-      return [...(dockRef.current?.querySelectorAll(selector) ?? [])]
+      return [...(root?.querySelectorAll(selector) ?? [])]
         .map((el) => el.getBoundingClientRect())
         .filter((box) => box.width > 0)
         .map((box) => ({
@@ -736,7 +737,14 @@ export default function SkaterMapCanvas() {
           bottom: box.bottom - host.top,
         }));
     },
-    [containerRef, depthDrawn],
+    [containerRef],
+  );
+  // The map's own controls: the plates are see-through, and a name under one reads as a bug. Asked again
+  // when the depth key comes or goes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `depthDrawn` puts a box on the map.
+  const controlBoxes = useCallback(
+    (selector: string) => boxesIn(dockRef.current, selector),
+    [boxesIn, depthDrawn],
   );
   const reserved = useMemo(
     () => (): Rect[] => {
@@ -753,6 +761,15 @@ export default function SkaterMapCanvas() {
     },
     [containerRef, controlBoxes],
   );
+  // All of what lies over the map, for a mark to be shown clear of. Not the depth key under a finger, which gives
+  // way to a mark by itself.
+  const covers = useCallback((): Rect[] => {
+    const frame = containerRef.current?.closest('[data-slot="map-frame-map"]') ?? null;
+    const boxes = boxesIn(frame, MAPS_OWN).concat(reserved());
+    if (!window.matchMedia('(pointer: coarse)').matches) return boxes;
+    const [depth] = controlBoxes(DEPTH_KEY);
+    return boxes.filter((box) => box.left !== depth?.left || box.top !== depth.top);
+  }, [containerRef, controlBoxes, boxesIn, reserved]);
   // The depth key gives way to a mark: on a phone's map it would lie over a put-in, or a hazard.
   const onMarksPlaced = useCallback(
     (marks: readonly Rect[]) => {
@@ -828,6 +845,7 @@ export default function SkaterMapCanvas() {
                 }
               : {})}
             reserved={reserved}
+            covers={covers}
             onMarksPlaced={onMarksPlaced}
             imagery={imageryOn}
             placedLabels={placedLabels}

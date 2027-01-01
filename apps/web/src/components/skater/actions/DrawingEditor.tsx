@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { isPassageMarker, type LatLng, type Projection } from '@skating/core';
 import {
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
@@ -18,6 +19,7 @@ import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
+import { panToShow } from '../map/showOnMap';
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
 import {
   type Box,
@@ -336,6 +338,23 @@ function Handles({
       y,
       tone,
       'data-handle': keyOf(handle),
+      // Gone to by a key, and off the map or under something: the map goes to it.
+      onFocus: (e: FocusEvent<HTMLButtonElement>) => {
+        if (!e.currentTarget.matches(':focus-visible')) return;
+        const { width, height } = projection;
+        const by = panToShow(
+          { x, y },
+          { width, height },
+          controls.map(({ left, top, ...box }) => ({
+            left,
+            top,
+            right: left + box.width,
+            bottom: top + box.height,
+          })),
+        );
+        if (by !== null)
+          map.easeTo?.({ center: coordAt(projection, [width / 2 + by[0], height / 2 + by[1]]) });
+      },
       onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
         if (e.button !== 0 || !e.isPrimary) return;
         dragged.current = false;

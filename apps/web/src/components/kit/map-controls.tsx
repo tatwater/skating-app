@@ -51,12 +51,16 @@ import { Plate } from './plate';
 
 // ── Pane ─────────────────────────────────────────────────────────────────────────────────────
 
-/** The map's frame: everything docks to its edges. */
+/**
+ * The map's frame: everything docks to its edges. **Clipped, never `overflow-hidden`**, and so is every
+ * layer over a map: a hidden overflow still scrolls when the browser brings something in it into view (the
+ * focus, find in page, a screen reader), and the marks slid off their places with the map standing still.
+ */
 function MapPane({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
       data-slot="map-pane"
-      className={cn('relative isolate overflow-hidden bg-bg', className)}
+      className={cn('relative isolate overflow-clip bg-bg', className)}
       {...props}
     />
   );

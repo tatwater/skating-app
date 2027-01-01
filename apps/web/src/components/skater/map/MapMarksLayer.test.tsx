@@ -541,6 +541,72 @@ describe('MapMarksLayer', () => {
     expect(document.querySelector('[data-slot="map-hover-plate"]')).toBeNull();
   });
 
+  describe('going to a mark that can’t be seen', () => {
+    const DOCK = { left: 940, top: 0, right: 1000, bottom: 300 };
+    const setup = () => {
+      const { map } = fakeMap();
+      const panBy = vi.fn();
+      const isMoving = vi.fn(() => false);
+      Object.assign(map, { panBy, isMoving });
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[
+            hazard({ id: 'here' }),
+            hazard({ id: 'off', lng: 13, lat: 4 }),
+            hazard({ id: 'under', lng: 9.6, lat: 1 }),
+          ]}
+          covers={() => [DOCK]}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      const mark = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
+      return { map, panBy, isMoving, mark };
+    };
+
+    it('by a key, the map slides to it, clear of what lies over the map', () => {
+      const { panBy, mark } = setup();
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => mark('here').focus());
+      expect(panBy).not.toHaveBeenCalled();
+      act(() => mark('off').focus());
+      expect(panBy).toHaveBeenLastCalledWith([340, 0]);
+      act(() => mark('under').focus());
+      expect(panBy).toHaveBeenLastCalledWith([48, 0]);
+    });
+
+    it('handed back the focus by a card that closes, the map stays where it is', () => {
+      const { panBy, mark } = setup();
+      fireEvent.pointerDown(document.body);
+      act(() => mark('off').focus());
+      expect(panBy).not.toHaveBeenCalled();
+    });
+
+    it('waits for a map that’s on its way somewhere, and then only for the one still in focus', () => {
+      const { map, panBy, isMoving, mark } = setup();
+      isMoving.mockReturnValue(true);
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => mark('off').focus());
+      act(() => mark('under').focus());
+      expect(panBy).not.toHaveBeenCalled();
+      act(() => map.rest());
+      expect(panBy).toHaveBeenCalledExactlyOnceWith([48, 0]);
+      // Its own slide is no move to wait for: the next one takes over from it.
+      act(() => mark('off').focus());
+      expect(panBy).toHaveBeenLastCalledWith([340, 0]);
+      // Once that has ended, somebody else's is.
+      act(() => map.rest());
+      panBy.mockClear();
+      act(() => mark('under').focus());
+      act(() => mark('under').blur());
+      act(() => map.rest());
+      expect(panBy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a plate over a map that moves under it', () => {
     const plateOf = () => document.querySelector<HTMLElement>('[data-slot="map-hover-plate"]');
     const setup = () => {

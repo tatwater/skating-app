@@ -24,8 +24,10 @@ import {
   worstTone,
 } from './hazardCrowds';
 import { LakeLabel } from './LakeLabel';
+import { watchTouch, wentThere } from './lastTouch';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
 import { forgetPress, isSecondPress, pressOpened } from './openedPress';
+import { onceStill, showOnMap } from './showOnMap';
 
 /**
  * The DOM half of the map: put-in and hazard marks and the lake labels, kept on their points as the
@@ -51,6 +53,10 @@ import { forgetPress, isSecondPress, pressOpened } from './openedPress';
  * **Where hazards crowd, one mark says how many** (`placeHazards`), and pressing it asks which, or goes in
  * closer where they aren't together (`spread`). The marks of the rest are still here, unseen: what's focused
  * stays the same element as the map zooms.
+ *
+ * **A mark is only ever drawn on its own spot.** The layer is clipped and can't be scrolled, so whatever the
+ * browser brings into view in it leaves the marks where they are. Where somebody goes to one that can't be
+ * seen, the map goes to it instead (`showOnMap`).
  */
 
 /** What this layer needs of a map: projection, size and camera events. Faked in tests. */
@@ -61,6 +67,9 @@ export interface ProjectingMap {
   getMaxZoom(): number;
   on(event: string, handler: () => void): unknown;
   off(event: string, handler: () => void): unknown;
+  /** Absent on a map that can't move. */
+  panBy?(by: [number, number]): unknown;
+  isMoving?(): boolean;
 }
 
 export interface PutInMarkModel {
@@ -90,6 +99,8 @@ export interface MapMarksLayerProps {
   onOpenPutIn?: (putIn: PutInMarkModel) => void;
   /** Screen boxes no label may cover beyond the marks (the dock), in map px. */
   reserved?: () => readonly Rect[];
+  /** Everything that lies over the map, in map px: what a mark somebody goes to is shown clear of. */
+  covers?: () => readonly Rect[];
   /** Where every mark is now, in map px, each time they're placed: what must not lie over one. */
   onMarksPlaced?: (marks: readonly Rect[]) => void;
   /** A satellite picture is up: the hazard mark under the mouse fades to show the ice beneath. */
@@ -102,6 +113,7 @@ export interface MapMarksLayerProps {
 }
 
 const HALF = MARK_BOX / 2;
+const NOTHING_OVER = (): readonly Rect[] => [];
 
 /** One mark for several: the hazard it's drawn for, all it stands for, and whether they're together. */
 type Crowd = Pick<PlacedMark, 'id' | 'ids' | 'spread'>;
@@ -170,6 +182,7 @@ export function MapMarksLayer({
   onChooseHazard,
   onOpenPutIn,
   reserved,
+  covers = reserved ?? NOTHING_OVER,
   onMarksPlaced,
   imagery = false,
   placedLabels,
@@ -240,6 +253,33 @@ export function MapMarksLayer({
       tapped.current = null;
     };
   }, [heldId, map, aimed]);
+  useEffect(watchTouch, []);
+  /** The map's own slide to the mark in focus: another one's focus takes it over, and waits for no other move. */
+  const sliding = useRef(false);
+  const callOff = useRef(() => {});
+  useEffect(() => () => callOff.current(), []);
+  /** The focus is on this mark. Where a person went there, the map shows it to them. */
+  const showFocused = (key: string) => {
+    callOff.current();
+    if (!wentThere()) return;
+    const show = () => {
+      // By the time the map has stopped, the focus may have gone on.
+      if (markNodes.current.get(key) !== document.activeElement) return;
+      showOnMap(map, centers.current.get(key), covers());
+      sliding.current = map.isMoving?.() === true;
+    };
+    if (sliding.current) show();
+    else callOff.current = onceStill(map, show);
+  };
+  useEffect(() => {
+    const stopped = () => {
+      sliding.current = false;
+    };
+    map.on('moveend', stopped);
+    return () => {
+      map.off('moveend', stopped);
+    };
+  }, [map]);
   // A mark can be under the pointer, or focused, while the map moves: a drag or a wheel that began on
   // it is the map's. Its plate comes off for that, and is put back on it where the map stops.
   const lifted = useRef<Plate | null>(null);
@@ -502,10 +542,7 @@ export function MapMarksLayer({
   const plate = hover && ofHazard ? words && { ...hover, caption: undefined, ...words } : hover;
 
   return (
-    <div
-      data-slot="map-marks"
-      className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
-    >
+    <div data-slot="map-marks" className="pointer-events-none absolute inset-0 z-[1] overflow-clip">
       {putIns.map((m) => {
         const key = putInKey(m.id);
         const mark = {
@@ -548,6 +585,7 @@ export function MapMarksLayer({
             )}
             onMouseDown={(e) => keepFocus(key, e)}
             onClick={(e) => press(key, e)}
+            onFocus={() => showFocused(key)}
             {...mark}
           >
             <PutInMark />
@@ -594,6 +632,8 @@ export function MapMarksLayer({
             // A number's own list says all its plate does, and hands the focus back as it's put away: by then
             // the finger is somewhere else, and nothing would put the plate away.
             onFocus={({ currentTarget }) => {
+              // First, since a map asked for less motion is there at once, and the plate is put where the mark is.
+              showFocused(key);
               if (crowd === undefined || currentTarget.matches(':focus-visible')) showHazard(key);
             }}
             onBlur={hidePlate}

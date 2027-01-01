@@ -66,6 +66,7 @@ class FakeMap {
   flyTo = vi.fn();
   jumpTo = vi.fn();
   zoomTo = vi.fn();
+  panBy = vi.fn();
   isMoving = () => false;
   resize = vi.fn();
   removed = false;
@@ -441,7 +442,12 @@ function Harness({
   onOpenImagery?: () => void;
 }) {
   useMapSpec(spec, { onCapture, onExitMode, onOpenImagery });
-  return <SkaterMapCanvas />;
+  // In the page's frame (`MapFrame`), as the app has it.
+  return (
+    <div data-slot="map-frame-map">
+      <SkaterMapCanvas />
+    </div>
+  );
 }
 
 const map = () => FakeMap.instances.at(-1) as FakeMap;
@@ -1039,6 +1045,32 @@ describe('data into the map', () => {
       .closest('[data-slot="lake-label"]') as HTMLElement;
     expect(label.style.visibility).toBe('hidden');
     rect.mockRestore();
+  });
+
+  it('goes to a mark a key went to, clear of the key along the foot', async () => {
+    let over = '';
+    // One thing over the mark's own place, and everything else jsdom's zero box.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const at = map().project([-72.14, 43.61]);
+        return this.getAttribute('data-slot') === over
+          ? new DOMRect(at.x - 20, at.y - 20, 300, 40)
+          : new DOMRect();
+      });
+    onTestFinished(() => rect.mockRestore());
+    await mount();
+    const mark = await screen.findByRole('button', { name: /^Hazard: / });
+    const goTo = () => {
+      map().panBy.mockClear();
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => mark.blur());
+      act(() => mark.focus());
+      return map().panBy.mock.calls.length;
+    };
+    expect(goTo()).toBe(0);
+    over = 'map-key';
+    expect(goTo()).toBe(1);
   });
 
   it('hides the put-ins with their switch, and their key with them', async () => {

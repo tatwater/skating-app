@@ -6,6 +6,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { MapModeBar, MapPane } from '@/components/kit/map-controls';
 import { MAP_FOOT_ROOM, MapKey } from '@/components/kit/map-key';
+import type { Rect } from '@/lib/lakeLabelLayout';
 import { FoldedAttributionControl } from '@/lib/mapAttribution';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
 import { cn } from '@/lib/utils';
@@ -55,6 +56,12 @@ const HAZARDS = [
 ].map((h) => ({ ...h, tone: 'danger' as const, provisional: false }));
 const PUT_INS = [{ id: 'p', lng: -72, lat: 44.8, name: 'Shakoma Beach' }];
 
+/** Both off the map as it starts: one past its right edge, one past its foot. */
+const OFF_THE_MAP = [
+  { ...HAZARDS[0], id: 'east', lng: -50, lat: 44.4 },
+  { ...HAZARDS[1], id: 'south', lng: -73, lat: 30 },
+] as HazardMarkModel[];
+
 const openHazard = fn();
 const openPutIn = fn();
 const chooseHazard = fn();
@@ -66,11 +73,14 @@ let live: MapLibreMap | null = null;
 function RealMap({
   over,
   credited = false,
+  still = false,
   className = 'h-dvh w-full',
 }: {
   over: (map: MapLibreMap | null) => ReactNode;
   /** With the credits the app's maps have, behind their ⓘ. */
   credited?: boolean;
+  /** For somebody who asks for less motion: MapLibre reads that off the system. */
+  still?: boolean;
   className?: string;
 }) {
   const container = useRef<HTMLDivElement | null>(null);
@@ -80,6 +90,7 @@ function RealMap({
       container: must(container.current),
       ...START,
       attributionControl: false,
+      ...(still ? { reduceMotion: true } : {}),
       style: {
         version: 8,
         sources: {},
@@ -103,7 +114,7 @@ function RealMap({
       live = null;
       made.remove();
     };
-  }, [credited]);
+  }, [credited, still]);
   return (
     // The frame's `touch-none` (`MapFrame`), which this stands in for.
     <MapPane className={cn('touch-none', INSTRUMENT_BOX, MAP_FOOT_ROOM, className)}>
@@ -113,8 +124,17 @@ function RealMap({
   );
 }
 
-const OverARealMap = () => (
+const OverARealMap = ({
+  hazards = HAZARDS,
+  covers,
+  still = false,
+}: {
+  hazards?: readonly HazardMarkModel[];
+  covers?: () => readonly Rect[];
+  still?: boolean;
+}) => (
   <RealMap
+    still={still}
     over={(map) => (
       <>
         {map && (
@@ -122,7 +142,8 @@ const OverARealMap = () => (
             map={map}
             labels={[]}
             putIns={PUT_INS}
-            hazards={HAZARDS}
+            hazards={hazards}
+            {...(covers ? { covers } : {})}
             onOpenHazard={openHazard}
             onChooseHazard={chooseHazard}
             onOpenPutIn={openPutIn}
@@ -1486,5 +1507,108 @@ export const HiddenKeyLetsGo: Story = {
     await expect(getComputedStyle(key).pointerEvents).toBe('auto');
     await expect(getComputedStyle(slot('map-foot-controls')).pointerEvents).toBe('none');
     await expect(getComputedStyle(slot('map-dock')).pointerEvents).toBe('none');
+  },
+};
+
+/** Every mark's middle is where the map draws its coordinates, to the pixel. */
+const expectOnTheirSpots = async (
+  map: MapLibreMap,
+  marks: readonly { id: string; lng: number; lat: number }[],
+  pin: (id: string) => HTMLElement,
+) => {
+  const { left, top } = map.getContainer().getBoundingClientRect();
+  // The ground itself hasn't slid out from under its box either.
+  await expect(map.getCanvas().getBoundingClientRect().left).toBe(left);
+  await expect(map.getCanvas().getBoundingClientRect().top).toBe(top);
+  for (const { id, lng, lat } of marks) {
+    const at = map.project([lng, lat]);
+    const { x, y } = middle(pin(id));
+    await expect(Math.abs(x - left - at.x), `${id} across`).toBeLessThanOrEqual(1);
+    await expect(Math.abs(y - top - at.y), `${id} down`).toBeLessThanOrEqual(1);
+  }
+};
+
+/** The dock's buttons, the depth key and the key along the foot, as the page tells the marks' layer of them. */
+const overTheMap = () =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="map-dock"] button, [data-slot="map-foot-controls"] > *, [data-slot="map-key"]',
+    ),
+  ].map((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    return { left, top, right, bottom };
+  });
+
+/**
+ * Tab to a hazard the map doesn't show, and the map goes there: every mark is still on its own spot, and the
+ * one in focus is on the map with nothing over it, at the zoom it was.
+ */
+const tabToOneOffTheMap: Story['play'] = async ({ canvasElement }) => {
+  const { map, pin } = await ready(canvasElement);
+  const marks = [...HAZARDS, ...OFF_THE_MAP];
+  pin('b').focus();
+  for (const { id } of OFF_THE_MAP) {
+    await realKeyboard().press('{Tab}');
+    await expect(pin(id)).toHaveFocus();
+    // On the way as much as once it's there.
+    await expectOnTheirSpots(map, marks, pin);
+    await waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });
+    await expectOnTheirSpots(map, marks, pin);
+    const { x, y } = middle(pin(id));
+    await expect(pin(id)).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
+    await expect(map.getZoom()).toBe(START.zoom);
+  }
+};
+export const TabToOneOffTheMap: Story = {
+  render: () => <OverARealMap hazards={[...HAZARDS, ...OFF_THE_MAP]} covers={overTheMap} />,
+  play: tabToOneOffTheMap,
+};
+
+/** And for anyone who asks for less motion, it's there at once. */
+export const TabToOneOffTheMapWithoutMotion: Story = {
+  render: () => <OverARealMap hazards={[...HAZARDS, ...OFF_THE_MAP]} covers={overTheMap} still />,
+  play: async ({ canvasElement }) => {
+    const { map, pin } = await ready(canvasElement);
+    pin('b').focus();
+    await realKeyboard().press('{Tab}');
+    await expect(pin('east')).toHaveFocus();
+    await expect(map.isMoving()).toBe(false);
+    await expectOnTheirSpots(map, [...HAZARDS, ...OFF_THE_MAP], pin);
+    await expect(map.project([-50, 44.4]).x).toBeLessThan(window.innerWidth);
+  },
+};
+
+/** Whatever else brings a mark into view, a page's own script or a find in the page, slides no mark off its spot. */
+export const BroughtIntoView: Story = {
+  render: () => <OverARealMap hazards={[...HAZARDS, ...OFF_THE_MAP]} />,
+  play: async ({ canvasElement }) => {
+    const { map, pin } = await ready(canvasElement);
+    const marks = [...HAZARDS, ...OFF_THE_MAP];
+    for (const { id } of OFF_THE_MAP) {
+      pin(id).scrollIntoView({ block: 'center', inline: 'center' });
+      await wait(50);
+      await expectOnTheirSpots(map, marks, pin);
+    }
+    pin('south').focus();
+    await expectOnTheirSpots(map, marks, pin);
+  },
+};
+
+/** The report's and the hazard form's map the same. */
+export const BroughtIntoViewInTheForms: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => must(canvasElement.querySelector('[data-slot="instrument-marks"] > *')), {
+      timeout: 10_000,
+    });
+    const map = must(live);
+    map.jumpTo({ center: [-95, 44] });
+    await wait(50);
+    const mark = must(canvasElement.querySelector('[data-slot="instrument-marks"] > *'));
+    const was = middle(mark);
+    mark.scrollIntoView({ block: 'center', inline: 'center' });
+    await wait(50);
+    await expect(middle(mark)).toEqual(was);
+    await expect(map.getCanvas().getBoundingClientRect().left).toBe(0);
   },
 };
