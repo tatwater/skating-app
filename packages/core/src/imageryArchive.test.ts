@@ -257,7 +257,13 @@ describe('snowIndexOf — the staff-only snow index (D750)', () => {
       mean: 0.31,
       pixels: 100,
       snowPct: 0.25,
+      seenPct: 1,
     });
+  });
+
+  it('⚠ carries how much of the lake the pass saw, since the share is only of that', () => {
+    const row = { coveragePct: 0.55, ndsiMean: 0.9, ndsiPixels: 55, ndsiHist: hist({ 38: 55 }) };
+    expect(snowIndexOf(cut(row, FIXED), 'mascoma')).toMatchObject({ snowPct: 1, seenPct: 0.55 });
   });
 
   it('⚠ never hands over a number cut before the fix', () => {
@@ -280,6 +286,7 @@ describe('snowIndexOf — the staff-only snow index (D750)', () => {
       mean: 0,
       pixels: 0,
       snowPct: null,
+      seenPct: 1,
     });
   });
 });

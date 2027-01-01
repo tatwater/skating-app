@@ -18304,7 +18304,8 @@ until it's cut again.
 pass being looked at. Moderators and admins alike.
 
 **The rest is the builder's calls, which the founder can change:**
-- **Two numbers:** the lake's average, and how much of the lake reads as snow (0.4 and up).
+- **Two numbers:** the lake's average, and how much of it reads as snow (0.4 and up). When the pass saw only part of
+  the lake, the card says how much, and that both are of that part.
 - **It says what it can't tell.** Open water and clear ice can land anywhere on the scale, so a low number says
   nothing about ice.
 - **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.

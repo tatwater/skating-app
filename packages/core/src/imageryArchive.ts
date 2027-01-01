@@ -471,7 +471,15 @@ export const SNOW_INDEX_THRESHOLD = 0.4;
 
 /** What one pass says of a lake's snow index (NDSI). */
 export type SnowIndexReading =
-  | { kind: 'measured'; mean: number; pixels: number; snowPct: number | null }
+  | {
+      kind: 'measured';
+      mean: number;
+      pixels: number;
+      /** ⚠ Of the part the pass saw, never of the lake: say {@link seenPct} beside it. */
+      snowPct: number | null;
+      /** How much of the lake the pass saw. */
+      seenPct: number;
+    }
   /** Cut before the fix of D750: the number in the file is wrong, so it isn't handed over. */
   | { kind: 'stale' }
   /** Radar, a pond with no water clear of its shore, or a pass that saw none of it. */
@@ -503,6 +511,7 @@ export function snowIndexOf(
     mean,
     pixels: stats?.ndsiPixels ?? 0,
     snowPct: total > 0 ? snowy / total : null,
+    seenPct: stats?.coveragePct ?? 0,
   };
 }
 

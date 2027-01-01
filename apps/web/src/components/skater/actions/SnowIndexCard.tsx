@@ -12,6 +12,8 @@ import { ModeratorFrame } from '../lake/ModeratorCard';
  * not a secret: the number sits in the archive's public file for the pass.
  */
 export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
+  // Both numbers are of what the pass saw, so a pass over part of the lake says how much that was.
+  const partly = reading.kind === 'measured' && reading.seenPct < 0.995;
   return (
     <ModeratorFrame title="Snow index (NDSI)">
       {reading.kind === 'measured' ? (
@@ -20,8 +22,9 @@ export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
             <span className="font-(family-name:--family-mono) text-fg">{signed(reading.mean)}</span>
             <span>
               on average (the scale is −1 to 1).
+              {partly && ` This pass saw only ${Math.floor(reading.seenPct * 100)}% of the lake.`}
               {reading.snowPct !== null &&
-                ` ${Math.round(reading.snowPct * 100)}% of the lake reads as snow, at 0.4 and up.`}
+                ` ${Math.round(reading.snowPct * 100)}% of ${partly ? 'that part' : 'the lake'} reads as snow, at 0.4 and up.`}
             </span>
           </p>
           <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">

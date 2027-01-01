@@ -371,6 +371,17 @@ describe('the snow index, for staff only (D751)', () => {
     expect(card()).not.toHaveTextContent('0.99');
   });
 
+  it('⚠ a pass over part of the lake never speaks for all of it', () => {
+    as('admin');
+    const part = manifest(0.6);
+    hooks.manifests = { g12: { ...part, bodies: [{ ...part.bodies[0], coveragePct: 0.559 }] } };
+    mount();
+    expect(card()).toHaveTextContent(
+      'This pass saw only 55% of the lake. 25% of that part reads as snow',
+    );
+    expect(card()).not.toHaveTextContent('25% of the lake');
+  });
+
   it('a lake with no reading says so', () => {
     as('admin');
     hooks.manifests = { g12: manifest(null) };

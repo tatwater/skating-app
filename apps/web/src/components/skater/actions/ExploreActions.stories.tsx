@@ -770,7 +770,7 @@ export const ImagerySnowIndex: Story = {
         band="sw"
         staff={
           <SnowIndexCardView
-            reading={{ kind: 'measured', mean: -0.0384, pixels: 23640, snowPct: 0.12 }}
+            reading={{ kind: 'measured', mean: -0.0384, pixels: 23640, snowPct: 0.12, seenPct: 1 }}
           />
         }
       />
