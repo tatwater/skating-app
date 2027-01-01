@@ -1,12 +1,9 @@
 import {
   asksForPlace,
   type BBox,
-  expandBBox,
   type LatLng,
-  landmarkKeepMeters,
-  outlineReachMeters,
   type Projection,
-  polygonBBox,
+  placeBox,
   type Where,
   type WhereLake,
 } from '@skating/core';
@@ -18,27 +15,6 @@ import { mapProjection } from './instrumentProjection';
 
 /** Clear of the frame's edges, px. */
 const FRAME_ROOM_PX = 24;
-
-/** The least of the lake shown round a spot already marked, meters each way: enough to know it by. */
-const SPOT_ROOM_M = 1_000;
-
-const boxAbout = ({ lat, lng }: LatLng, meters: number): BBox =>
-  expandBBox({ minLat: lat, maxLat: lat, minLng: lng, maxLng: lng }, meters);
-
-/**
- * The stretch of a long lake a question's answer is on: a landmark with all the water that's near it, a bay,
- * or round a spot that's marked. `null` with none of them, or on a lake short enough to show whole.
- */
-export function placeBox(lake: WhereLake | null, where: Where | undefined): BBox | null {
-  if (!asksForPlace(lake) || !lake?.polygon) return null;
-  const point = where?.point;
-  if (point?.byName === true)
-    return boxAbout(point.coord, landmarkKeepMeters(outlineReachMeters(lake.polygon)));
-  if (point !== undefined)
-    return boxAbout(point.coord, Math.max(SPOT_ROOM_M, point.radiusMeters * 2));
-  const bay = lake.bays.find((b) => b.id === where?.subAreaId)?.polygon;
-  return bay ? polygonBBox(bay) : null;
-}
 
 /** The camera that fits a stretch of the lake into what a frame's top and its key leave. */
 export function boxCamera(

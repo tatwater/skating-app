@@ -682,6 +682,9 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     () => hazardDraftToFeatureCollection(hazardDraft, hazardDraftType, hazardOutline),
     [hazardDraft, hazardDraftType, hazardOutline],
   );
+  // A draft of no kind is only where something was (`whereDraw`): not in a warning's red.
+  const draftColor =
+    hazardDraftType === null ? hazardPalette.feature : hazardColorExpression(hazardPalette);
 
   // ── Bathymetric contours for the open lake (A06b / D81 / D82).
   //
@@ -1316,14 +1319,14 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
             id="hazard-draft-fill"
             type="fill"
             paint={{
-              'fill-color': hazardColorExpression(hazardPalette) as never,
+              'fill-color': draftColor as never,
               'fill-opacity': 0.35,
             }}
           />
           <Layer
             id="hazard-draft-outline"
             type="line"
-            paint={{ 'line-color': hazardColorExpression(hazardPalette) as never, 'line-width': 2 }}
+            paint={{ 'line-color': draftColor as never, 'line-width': 2 }}
           />
           {/* The tapped vertices. A one-vertex line has no honest footprint yet, so without these the
             first tap of a trace would land with no feedback at all. */}
@@ -1333,7 +1336,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
             filter={['==', ['get', 'role'], 'vertex']}
             paint={{
               'circle-radius': 6,
-              'circle-color': hazardColorExpression(hazardPalette) as never,
+              'circle-color': draftColor as never,
               'circle-stroke-color': pinHalo,
               'circle-stroke-width': 2,
             }}

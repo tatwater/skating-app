@@ -13,8 +13,10 @@ import {
   patchPart,
   patchWhere,
   patchWords,
+  placeBox,
   placesTooLong,
   pressBay,
+  pressSpot,
   resizeSpot,
   searchPlaces,
   spotSizeWords,
@@ -198,5 +200,78 @@ describe('what each press makes of the answer', () => {
 it('says how much water a spot is in the units they use, and only about', () => {
   expect(spotSizeWords(75)).toMatch(/^About [\d,]+ ft across$/);
   expect(spotSizeWords(75, 'metric')).toBe('About 150 m across');
-  expect(spotSizeWords(2_000)).toMatch(/^About [\d.]+ mi across$/);
+  expect(spotSizeWords(2_000)).toBe('About 2.5 miles across');
+});
+
+describe('a press on the lake', () => {
+  // The box lake's west shore is at -73, and the landmark's name stands on it.
+  const inside = { lat: 44.21, lng: -72.99 };
+
+  it('on the water, it’s a spot of the size asked for, or of the one it replaces', () => {
+    expect(pressSpot(undefined, inside, lakeOf(60))?.point).toEqual({
+      coord: inside,
+      radiusMeters: WHERE_SPOT_RADIUS_M,
+    });
+    const was: Where = { extent: 'patches', point: { coord: inside, radiusMeters: 400 } };
+    const moved = pressSpot(was, { lat: 44.4, lng: -72.9 }, lakeOf(60));
+    expect(moved).toEqual({
+      extent: 'patches',
+      point: { coord: { lat: 44.4, lng: -72.9 }, radiusMeters: 400 },
+    });
+    expect(pressSpot(was, inside, lakeOf(60), { radiusMeters: 800 })?.point?.radiusMeters).toBe(
+      800,
+    );
+    // A landmark's own point has no size of its own to keep.
+    const named: Where = { point: { ...landmarkPoint(POINT, 2_000) } };
+    expect(pressSpot(named, inside, lakeOf(60))?.point?.radiusMeters).toBe(WHERE_SPOT_RADIUS_M);
+  });
+
+  it('one that only just misses the lake is brought to its shore', () => {
+    const at = pressSpot(undefined, { lat: 44.4, lng: -73.0003 }, lakeOf(60))?.point?.coord;
+    expect(at?.lng).toBeCloseTo(-73, 4);
+    expect(at?.lat).toBeCloseTo(44.4, 3);
+  });
+
+  it('off the lake it’s refused, unless it’s by a landmark and isn’t open water', () => {
+    expect(pressSpot(undefined, { lat: 44.4, lng: -73.1 }, lakeOf(60))).toBeNull();
+    const byName = { lat: 44.2, lng: -73.0012 };
+    expect(pressSpot(undefined, byName, lakeOf(60))?.point).toMatchObject({
+      coord: byName,
+      landmarkId: 'lm1',
+    });
+    expect(pressSpot(undefined, byName, lakeOf(60), { marksWater: true })).toBeNull();
+  });
+
+  it('with no outline to check it by, it’s taken where it lands', () => {
+    const anywhere = { lat: 10, lng: 10 };
+    expect(pressSpot(undefined, anywhere, null)?.point?.coord).toEqual(anywhere);
+  });
+});
+
+describe('where a map goes for an answer on a long lake', () => {
+  const across = (box: ReturnType<typeof placeBox>) =>
+    box === null ? 0 : (box.maxLat - box.minLat) * 111_320;
+
+  it('to a landmark with the water near it, a bay, or round a spot', () => {
+    const lake = lakeOf(60);
+    expect(across(placeBox(lake, { point: landmarkPoint(POINT, 75) }))).toBeCloseTo(4_000, -2);
+    const bay = placeBox(lake, { subAreaId: 'small' });
+    expect(across(bay)).toBeCloseTo(6_000, -2);
+    const spot = { coord: { lat: 44.3, lng: -72.9 }, radiusMeters: 75 };
+    expect(across(placeBox(lake, { point: spot }))).toBeCloseTo(2_000, -2);
+    expect(across(placeBox(lake, { point: { ...spot, radiusMeters: 2_000 } }))).toBeCloseTo(
+      8_000,
+      -2,
+    );
+    // The spot is the finer answer.
+    expect(across(placeBox(lake, { subAreaId: 'small', point: spot }))).toBeCloseTo(2_000, -2);
+  });
+
+  it('nowhere for a lake shown whole, or an answer with no place in it', () => {
+    expect(placeBox(lakeOf(9), { subAreaId: 'small' })).toBeNull();
+    expect(placeBox(null, { subAreaId: 'small' })).toBeNull();
+    expect(placeBox(lakeOf(60), undefined)).toBeNull();
+    expect(placeBox(lakeOf(60), { words: 'by the barn' })).toBeNull();
+    expect(placeBox(lakeOf(60), { subAreaId: 'unseen' })).toBeNull();
+  });
 });

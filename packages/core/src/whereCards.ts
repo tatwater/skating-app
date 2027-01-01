@@ -15,7 +15,7 @@ import {
   selectedChips,
 } from './reportSheet';
 import { SIGHTING_HAZARD_TYPE } from './sightingHazards';
-import type { Sighting } from './types';
+import type { HazardType, Sighting } from './types';
 import { isCompassSector, sectorLabel, type Where } from './where';
 import { type WhereLake, waterUnmarked } from './wherePick';
 
@@ -30,6 +30,8 @@ export interface WhereCardModel {
   unanswered: boolean;
   /** Open water or skim ice: what's marked is a hazard, so a landmark's name isn't the whole answer. */
   marksWater: boolean;
+  /** What that hazard is. */
+  hazardType?: HazardType;
   onChange: (where: Where | undefined) => void;
   /** Add one more place of this card's type; returns the new card's id, for the caller to open. */
   onAnotherPlace: () => string;
@@ -50,6 +52,7 @@ export function whereCardsFor(
     const question = words.question?.(type);
     const { where } = chip.value as { where?: Where };
     const marksWater = marksWaterIn(field, type);
+    const hazardType = marksWater ? SIGHTING_HAZARD_TYPE[type as Sighting] : undefined;
     return {
       id: `${field}:${chip.key}`,
       label: n === 1 ? words.label(type) : `${words.label(type)} (${n})`,
@@ -57,6 +60,7 @@ export function whereCardsFor(
       where,
       unanswered: toAnswer(chip, marksWater, lake),
       marksWater,
+      ...(hazardType !== undefined ? { hazardType } : {}),
       onChange: (where) =>
         dispatch({
           type: 'setWhere',

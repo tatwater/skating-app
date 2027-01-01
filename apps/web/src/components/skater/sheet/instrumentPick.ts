@@ -3,7 +3,7 @@
  * console's `ConsoleMode` callbacks are fed by, pure over a projection so it is a unit test.
  *
  * - **where** (5.13/5.14): the click is a spot on the water, at any zoom — named for the landmark it
- *   lands near or was asked for by (`markSpot`); one well off the lake is refused, in words. A whole part of
+ *   lands near or was asked for by (`pressSpot`); one well off the lake is refused, in words. A whole part of
  *   the lake is only ever asked for: an arc of the ring, which sits outside the lake, or its chip.
  * - **put-in** (5.15): a launch or lot within reach of the click wins (snap), else the shore nearest
  *   it takes it as *somewhere else* (D508); one well away from the lake is refused, in words.
@@ -18,20 +18,17 @@ import {
   compassRing,
   HAZARD_OFF_WATER_WORDS,
   type LatLng,
-  markSpot,
-  nearestLandmark,
   offeredSectors,
   onRing,
   type Projection,
   PUT_IN_OFF_SHORE_WORDS,
   patchPart,
+  pressSpot,
   putInOnShore,
   ringSectorAtXY,
   type SheetLandmark,
   type SilhouetteData,
-  spotOnWater,
   tooLongForParts,
-  WHERE_SPOT_RADIUS_M,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { ConsoleMode } from './ConsoleMode';
@@ -130,18 +127,14 @@ export function pickOnInstrument(mode: ConsoleMode | null, coord: LatLng, ctx: P
         return;
       }
     }
-    const was = mode.where?.point;
-    const size = was === undefined || was.byName ? WHERE_SPOT_RADIUS_M : was.radiusMeters;
-    const at = ctx.outline ? spotOnWater(coord, size, ctx.outline) : coord;
-    // An island or a beach is a place on the lake, though its name stands on land; open water isn't there.
-    const named = mode.marksWater !== true && nearestLandmark(coord, ctx.landmarks) !== null;
-    if (at === null && !named) {
-      ctx.onRefuse(HAZARD_OFF_WATER_WORDS);
-      return;
-    }
-    mode.onChange(
-      markSpot(mode.where, at ?? coord, { landmarks: ctx.landmarks, polygon: ctx.outline }),
+    const marked = pressSpot(
+      mode.where,
+      coord,
+      { landmarks: ctx.landmarks, polygon: ctx.outline },
+      { marksWater: mode.marksWater === true },
     );
+    if (marked === null) ctx.onRefuse(HAZARD_OFF_WATER_WORDS);
+    else mode.onChange(marked);
     return;
   }
   if (mode.kind === 'putIn') {

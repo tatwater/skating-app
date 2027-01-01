@@ -5,6 +5,7 @@ import {
   markSpot,
   outlineReachMeters,
   type Projection,
+  placeBox,
   type Where,
 } from '@skating/core';
 import { renderHook } from '@testing-library/react';
@@ -13,7 +14,7 @@ import type { ConsoleMode } from './ConsoleMode';
 import type { OverlayMap } from './InstrumentOverlay';
 import { mapProjection } from './instrumentProjection';
 import { LONG_LAKE, LONG_LAKE_OUTLINE, landmarkNamed } from './longLakeStoryData';
-import { boxCamera, placeBox, usePlaceFraming } from './placeFraming';
+import { boxCamera, usePlaceFraming } from './placeFraming';
 import type { SheetBody } from './useSheetBody';
 
 const burlington = landmarkNamed('Burlington');

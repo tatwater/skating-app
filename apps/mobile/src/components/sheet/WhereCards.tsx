@@ -1,11 +1,23 @@
-import { pointFromTap, type Where } from '@skating/core';
+import {
+  asksForPlace,
+  HAZARD_OFF_WATER_WORDS,
+  type HazardType,
+  landmarkLetGo,
+  partsToOffer,
+  patchPart,
+  pressSpot,
+  type SheetReport,
+  type Where,
+} from '@skating/core';
 import { useMemo, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
+import { useToast } from '../Toast';
 import { LakeMap } from './LakeMap';
 import { QuestionBlock, SheetHint } from './SheetSection';
 import type { SheetBody } from './useSheetBody';
-import { POINT_RADIUS_M, patchWhere, WherePicker } from './WherePicker';
+import { useWhereMap } from './useWhereMap';
+import { WherePicker } from './WherePicker';
 
 /** One selected chip's where question. */
 export interface WhereCard {
@@ -15,19 +27,28 @@ export interface WhereCard {
   /** The card's question when "Where is the {label}?" does not read — a sighting is a state (D210). */
   question?: string;
   where: Where | undefined;
+  /** Still to answer, where that's more than having no `where` (core `whereCardsFor`). */
+  unanswered?: boolean;
+  /** Open water or skim ice, so what's marked is a hazard of this type. */
+  hazardType?: HazardType;
   onChange: (where: Where | undefined) => void;
   /** Say it of one more place — returns the new card's id (core `whereCardsFor`). */
   onAnotherPlace?: () => string;
 }
+
+/** Is this card's place still to say? */
+export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.where === undefined;
 
 /**
  * The where cards on the phone (A10-6, founder call 2026-09-23): one card per selected ice or
  * surface chip, as a carousel with its peers visible — a row of card tabs, a dot on any card with
  * no answer yet, *Skip* and *Done* — and the lake with its compass ring **inside the block**, since
  * a phone has no second column for the ring to live in. A tap on an arc lights the sector; a tap
- * on the water, when *a point* is armed, places one. Any order; D187 is not a wizard.
+ * on the water, when *a point* is armed, places one. A lake too long for its ends and sides to be a place
+ * has no ring, and its points are put on the real map (`whereDraw`). Any order; D187 is not a wizard.
  */
 export function WhereCards({
+  report,
   cards,
   body,
   open,
@@ -35,6 +56,7 @@ export function WhereCards({
   activeId,
   onActivate,
 }: {
+  report: SheetReport;
   cards: readonly WhereCard[];
   body: SheetBody | null;
   open: boolean;
@@ -42,7 +64,11 @@ export function WhereCards({
   activeId: string | null;
   onActivate: (id: string) => void;
 }) {
+  const toast = useToast();
+  const toMap = useWhereMap(report, body);
   const [placing, setPlacing] = useState(false);
+  /** The landmark this card's spot has just been marked too far from, for as long as that's the spot. */
+  const [letGo, setLetGo] = useState<{ card: string; name: string } | null>(null);
   const active = useMemo(
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
@@ -55,10 +81,27 @@ export function WhereCards({
     else onClose();
   };
   const where = active.where;
+  const marksWater = active.hazardType !== undefined;
+  const long = asksForPlace(body);
+  const question = active.question ?? `Where is the ${active.label.toLowerCase()}?`;
+  const change = (to: Where | undefined) => {
+    const name = landmarkLetGo(where, to);
+    if (name !== null) setLetGo({ card: active.id, name });
+    // Said until the place is another one: a size or a name for the spot leaves it there.
+    else if (to?.point?.coord !== where?.point?.coord) setLetGo(null);
+    active.onChange(to);
+  };
+  const openMap = () =>
+    toMap({
+      question,
+      where,
+      ...(active.hazardType !== undefined ? { type: active.hazardType } : {}),
+      keep: change,
+    });
 
   return (
     <QuestionBlock
-      title={active.question ?? `Where is the ${active.label.toLowerCase()}?`}
+      title={question}
       onDone={onClose}
       extra={
         <>
@@ -99,7 +142,7 @@ export function WhereCards({
                   onPress={() => onActivate(card.id)}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${card.label}${card.where === undefined ? ', no answer yet' : ''}`}
+                  accessibilityLabel={`${card.label}${toAnswer(card) ? ', no answer yet' : ''}`}
                 >
                   <Text
                     color={on ? 'foreground' : 'foregroundMuted'}
@@ -107,7 +150,7 @@ export function WhereCards({
                     fontWeight={on ? '600' : '400'}
                   >
                     {card.label}
-                    {card.where === undefined ? (
+                    {toAnswer(card) ? (
                       <Text color="warning" accessibilityElementsHidden>
                         {' '}
                         ·
@@ -130,36 +173,46 @@ export function WhereCards({
               : undefined
           }
           height={190}
-          ring
-          onTapSector={(sector) => active.onChange(patchWhere(where, { sector }))}
-          onTap={
-            placing
-              ? (coord) => {
-                  // Near a known landmark, the tap takes its name (D202).
-                  active.onChange(
-                    patchWhere(where, {
-                      point: pointFromTap(coord, body.landmarks, POINT_RADIUS_M),
-                    }),
-                  );
-                  setPlacing(false);
-                }
-              : undefined
-          }
+          {...(long
+            ? { label: 'The lake. Tap it to mark the spot on the big map.', onTap: openMap }
+            : {
+                label: 'The lake, with its ends and sides around it.',
+                ring: true,
+                offered: partsToOffer(body, where),
+                onTapSector: (sector) => change(patchPart(where, sector)),
+                ...(placing
+                  ? {
+                      onTap: (coord) => {
+                        // Near a known landmark, the tap takes its name (D202).
+                        const marked = pressSpot(where, coord, body, { marksWater });
+                        if (marked === null) return toast(HAZARD_OFF_WATER_WORDS);
+                        change(marked);
+                        setPlacing(false);
+                      },
+                    }
+                  : {}),
+              })}
         />
       ) : null}
       <YStack key={active.id}>
         <WherePicker
           where={where}
           body={body}
-          onChange={active.onChange}
+          onChange={change}
+          onOpenMap={openMap}
+          marksWater={marksWater}
+          letGo={letGo?.card === active.id ? letGo.name : null}
           instrument
           placing={placing}
           onPlacing={setPlacing}
         />
       </YStack>
       <SheetHint>
-        Tap a sector on the ring, a bay, or a point on the water.
-        {placing ? ' Tap the water where you mean.' : ''}
+        {long
+          ? 'Find it by name, or tap the lake to mark the spot on the big map.'
+          : placing
+            ? 'Tap the water where you mean.'
+            : 'Tap a part on the ring, a bay, or a point on the water.'}
       </SheetHint>
       {active.onAnotherPlace && where !== undefined ? (
         <Text

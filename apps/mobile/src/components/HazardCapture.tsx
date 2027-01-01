@@ -24,6 +24,7 @@ import {
   HAZARD_TYPE_LABELS,
   HAZARD_TYPE_PRESETS,
   HAZARD_TYPES,
+  type HazardDraft,
   type HazardShape,
   type HazardType,
   hazardOnWater,
@@ -63,10 +64,21 @@ import { deleteHazardItem, getHazardItem, saveHazardItem } from '../lib/draftSto
 import { queueAfterServerFailure, sendCapturedHazard } from '../lib/flushService';
 import { takeHazardPrefill } from '../lib/hazardPrefill';
 import { useSheet } from '../lib/sheetStore';
+import {
+  draftForWhere,
+  focusForWhere,
+  offTheLake,
+  onTheLake,
+  takeWhereAsk,
+  useWhereAsk,
+  type WhereAsk,
+  whereFromDraft,
+} from '../lib/whereDraw';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
 import { pickPhotos, processPhoto } from './photoPipeline';
 import { useToast } from './Toast';
+import { WhereMarkBar } from './WhereMarkBar';
 
 /**
  * On-ice hazard capture (Phase 09a, D51 §Mobile) — the FAB, the type sheet, and the adjust bar.
@@ -131,9 +143,12 @@ export function HazardCapture() {
   const [suggestedAdded, setSuggestedAdded] = useState<string[]>([]);
   // The prefill rides the nonce: taken on the ask it came with (`hazardPrefill`, a module note —
   // the sheet is on the Report tab, off this provider), never re-read on a re-render.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the nonce is the trigger; `marking` is read as it stands.
   useEffect(() => {
     if (hazardCaptureNonce === 0) return;
     fromSheet.current = true;
+    // One left up by the phone's own Back: they've gone on to something else.
+    if (marking !== null) reset();
     const prefill = takeHazardPrefill();
     if (prefill) {
       prefillCoord.current = prefill.coord ?? null;
@@ -267,6 +282,7 @@ export function HazardCapture() {
     prefillCoord.current = null;
     setSuggestedAdded([]);
     setAccident(null);
+    setMarking(null);
   }
 
   /**
@@ -291,11 +307,55 @@ export function HazardCapture() {
     setHazardDropMode(ask.shape === undefined);
     fromSheet.current = true;
   }, [asked]);
+
+  /**
+   * **Where something was**, for a question of the report sheet's (`whereDraw`). The same draw again, and only
+   * ever a spot: the map listens the whole time, so each tap moves it, and *Done* hands the place back.
+   */
+  const askedWhere = useWhereAsk();
+  const [marking, setMarking] = useState<WhereAsk | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the ask is the trigger; `reset` is a new function every render.
+  useEffect(() => {
+    if (askedWhere === null) return;
+    const ask = takeWhereAsk();
+    if (ask === null) return;
+    reset();
+    setMarking(ask);
+    setCapturedBodyId(ask.waterBodyId ?? null);
+    setHazardDraftType(ask.type ?? null);
+    setHazardDraft(draftForWhere(ask));
+  }, [askedWhere]);
+  useEffect(() => {
+    if (marking !== null && !hazardDropMode) setHazardDropMode(true);
+  }, [marking, hazardDropMode, setHazardDropMode]);
+  // A tap off the lake says so, and the spot stays where it was. One that just missed it is on its shore.
+  const lastMark = useRef<HazardDraft | null>(null);
+  useEffect(() => {
+    if (marking === null || hazardDraft === null) {
+      lastMark.current = null;
+      return;
+    }
+    if (offTheLake(marking, hazardDraft)) {
+      showToast(HAZARD_OFF_WATER_WORDS);
+      setHazardDraft(lastMark.current ?? draftForWhere(marking));
+      return;
+    }
+    const settled = onTheLake(marking, hazardDraft);
+    if (settled !== hazardDraft) setHazardDraft(settled);
+    lastMark.current = settled;
+  }, [marking, hazardDraft, setHazardDraft, showToast]);
+  // To the landmark or the bay they picked. The lake's own page frames all of it as it opens, over this.
+  const markFocus = useMemo(() => (marking === null ? null : focusForWhere(marking)), [marking]);
+  useEffect(() => {
+    if (markFocus !== null && focus !== markFocus) setFocus(markFocus);
+  }, [markFocus, focus, setFocus]);
+
   // The lake, from the phone's own copy, while nothing else has framed the map. Online the lake page
   // does it too, and to the same place.
   useEffect(() => {
-    if (accident?.waterBodyId === undefined || focus !== null) return;
-    const polygon = cachedBodyPolygon(accident.waterBodyId);
+    const bodyId = accident?.waterBodyId ?? marking?.waterBodyId;
+    if (bodyId === undefined || focus !== null || markFocus !== null) return;
+    const polygon = cachedBodyPolygon(bodyId);
     if (!polygon) return;
     const bounds = polygonBBox(polygon);
     setFocus({
@@ -303,13 +363,14 @@ export function HazardCapture() {
       lng: (bounds.minLng + bounds.maxLng) / 2,
       bounds,
     });
-  }, [accident, focus, setFocus]);
+  }, [accident, marking, markFocus, focus, setFocus]);
   // The sheet was closed, or the section taken off, while the map was up: nothing wants the spot.
   const wanted =
-    accident === null ||
-    openSheet?.reports.some(
-      (r) => r.id === accident.reportId && r.sheet.scalars.accident !== undefined,
-    ) === true;
+    (accident === null ||
+      openSheet?.reports.some(
+        (r) => r.id === accident.reportId && r.sheet.scalars.accident !== undefined,
+      ) === true) &&
+    (marking === null || openSheet?.reports.some((r) => r.id === marking.reportId) === true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reset` is a new function every render.
   useEffect(() => {
     if (!wanted) reset();
@@ -352,9 +413,17 @@ export function HazardCapture() {
     returnToSheet();
   }
 
+  function keepMark() {
+    const where = marking && whereFromDraft(marking, hazardDraft);
+    if (!where) return;
+    marking?.keep(where);
+    resetDraftState();
+    router.navigate('/report');
+  }
+
   /** *Cancel* goes back to the sheet that asked, with the spot as it was. */
   function cancel() {
-    const back = accident !== null;
+    const back = accident !== null || marking !== null;
     reset();
     if (back) router.navigate('/report');
   }
@@ -878,7 +947,15 @@ export function HazardCapture() {
 
       {/* The adjust bar — everything here is optional. It sits above the drawer peek and never
           blocks the map, because the pin is already valid and the skater may be moving. */}
-      {hazardDraft && hazardDraftType && !picking ? (
+      {hazardDraft && marking !== null && !picking ? (
+        <WhereMarkBar
+          ask={marking}
+          draft={hazardDraft}
+          onResize={setHazardDraft}
+          onCancel={cancel}
+          onDone={keepMark}
+        />
+      ) : hazardDraft && hazardDraftType && !picking ? (
         <YStack
           position="absolute"
           bottom={0}

@@ -8,16 +8,19 @@
 
 import type { MultiPolygon, Polygon } from 'geojson';
 import { offeredSectors, type SilhouetteData } from './bodySilhouette';
-import type { LatLng } from './geometry';
+import { type BBox, expandBBox, type LatLng, polygonBBox } from './geometry';
 import { stepSize } from './hazardDraft';
 import { outlineReachMeters, tooLongForParts } from './lakeParts';
 import { landmarkNameKey } from './landmarks';
 import {
+  landmarkKeepMeters,
+  nearestLandmark,
   pointFromTap,
   SHEET_LANDMARK_CHIPS,
   type SheetLandmark,
   searchLandmarks,
 } from './landmarkWhere';
+import { spotOnWater } from './pinPlacement';
 import { landmarkPointsOf, whereNamesPinShape } from './sightingHazards';
 import { COMPASS_SECTORS, type Sector } from './types';
 import { aboutLength, type Units } from './units';
@@ -117,6 +120,51 @@ export function markSpot(
     }),
     sector: undefined,
   });
+}
+
+/**
+ * A press on the lake, answered: {@link markSpot} where it lands on the water, or on the shore it just missed
+ * it by; `null` for one that's off the lake. An island or a beach is a place on the lake though its name stands
+ * on land, so a press near one of those is taken, except for open water, which isn't there (`marksWater`).
+ */
+export function pressSpot(
+  where: Where | undefined,
+  coord: LatLng,
+  lake: Pick<WhereLake, 'landmarks' | 'polygon'> | null,
+  { marksWater = false, radiusMeters }: { marksWater?: boolean; radiusMeters?: number } = {},
+): Where | null {
+  const was = where?.point;
+  const size =
+    radiusMeters ?? (was === undefined || was.byName ? WHERE_SPOT_RADIUS_M : was.radiusMeters);
+  const at = lake?.polygon ? spotOnWater(coord, size, lake.polygon) : coord;
+  if (at === null && (marksWater || nearestLandmark(coord, lake?.landmarks ?? []) === null)) {
+    return null;
+  }
+  const marked = markSpot(where, at ?? coord, lake);
+  const point = marked?.point;
+  return point === undefined ? null : { ...marked, point: { ...point, radiusMeters: size } };
+}
+
+/** The least of the lake shown round a spot already marked, meters each way: enough to know it by. */
+const SPOT_ROOM_M = 1_000;
+
+const boxAbout = ({ lat, lng }: LatLng, meters: number): BBox =>
+  expandBBox({ minLat: lat, maxLat: lat, minLng: lng, maxLng: lng }, meters);
+
+/**
+ * The stretch of a long lake a question's answer is on, for a map to go to: a landmark with all the water
+ * that's near it, a bay, or round a spot that's marked. `null` with none of them, or on a lake short enough to
+ * show whole.
+ */
+export function placeBox(lake: WhereLake | null, where: Where | undefined): BBox | null {
+  if (!asksForPlace(lake) || !lake?.polygon) return null;
+  const point = where?.point;
+  if (point?.byName === true)
+    return boxAbout(point.coord, landmarkKeepMeters(outlineReachMeters(lake.polygon)));
+  if (point !== undefined)
+    return boxAbout(point.coord, Math.max(SPOT_ROOM_M, point.radiusMeters * 2));
+  const bay = lake.bays.find((b) => b.id === where?.subAreaId)?.polygon;
+  return bay ? polygonBBox(bay) : null;
 }
 
 /** The landmark whose name a spot has just been marked too far off to keep, for the one who chose it to be told. */

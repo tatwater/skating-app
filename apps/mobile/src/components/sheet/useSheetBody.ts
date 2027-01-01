@@ -1,3 +1,4 @@
+import { useNetInfo } from '@react-native-community/netinfo';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
@@ -12,10 +13,11 @@ import {
   sectorFrame,
   silhouetteRings,
   sunTimes,
+  type WhereBay,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type { MultiPolygon, Polygon } from 'geojson';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cacheBodyTimeZone, cachedBodyPolygon, cachedBodyTimeZone } from '../../lib/bodyCache';
 import { loadCachedReportsForBody } from '../../lib/reportCache';
 import { useSignedInArgs } from '../../lib/signedInArgs';
@@ -41,7 +43,9 @@ export interface SheetBody {
   /** The outline for the mini-map, with the wedge apex — `null` until the polygon is known. */
   silhouette: SilhouetteData | null;
   frame: SectorFrame | null;
-  bays: { id: string; name: string }[];
+  /** Nobody can say yet how long the lake is, and it's still likely to come. */
+  outlinePending?: true;
+  bays: WhereBay[];
   /**
    * The body's named landmarks (D202) — the picker's chips, and what a tap near one is named. Live
    * like the bays: offline, the picker offers none and a tap stays a bare point.
@@ -62,6 +66,22 @@ export interface SheetBody {
    * the phone's own zone.
    */
   lakeTimeZone: string | null;
+}
+
+/** How long a lake's outline is waited for before the sheet goes on without it, ms: a phone that says it has
+ * signal on the ice often has none that gets through. */
+const OUTLINE_WAIT_MS = 5_000;
+
+/** Whether `on` has been true for less than that. */
+function useStillWaiting(on: boolean): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    setOver(false);
+    if (!on) return;
+    const timer = setTimeout(() => setOver(true), OUTLINE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [on]);
+  return on && !over;
 }
 
 /**
@@ -108,6 +128,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     if (waterBodyId !== undefined && liveZone !== null) cacheBodyTimeZone(waterBodyId, liveZone);
   }, [waterBodyId, liveZone]);
 
+  const offline = useNetInfo().isConnected === false;
+  const waiting = useStillWaiting(
+    !skip && bodyResult === undefined && !offline && cachedBodyPolygon(waterBodyId) === null,
+  );
+
   return useMemo(() => {
     if (waterBodyId === undefined) return null;
     const body = bodyResult?.available ? bodyResult.body : null;
@@ -148,7 +173,14 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       polygon: polygon ?? null,
       silhouette,
       frame,
-      bays: (bays ?? []).filter((b) => !b.removed).map((b) => ({ id: b._id, name: b.name })),
+      ...(waiting && !polygon ? { outlinePending: true as const } : {}),
+      bays: (bays ?? [])
+        .filter((b) => !b.removed)
+        .map((b) => ({
+          id: b._id,
+          name: b.name,
+          polygon: b.polygon as unknown as Polygon | MultiPolygon,
+        })),
       landmarks: landmarkRows ?? [],
       putIns: (access?.putIns ?? []).map((p) => ({
         id: p.id,
@@ -168,5 +200,16 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       timeZone,
       lakeTimeZone: liveZone ?? cachedBodyTimeZone(waterBodyId),
     };
-  }, [waterBodyId, bodyResult, bays, landmarkRows, access, hazardRows, recent, timeZone, liveZone]);
+  }, [
+    waiting,
+    waterBodyId,
+    bodyResult,
+    bays,
+    landmarkRows,
+    access,
+    hazardRows,
+    recent,
+    timeZone,
+    liveZone,
+  ]);
 }

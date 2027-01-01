@@ -39,6 +39,7 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SheetSection } from './SheetSection';
 import type { SectionProps } from './sectionProps';
 import { ThinIceQuestions } from './ThinIceQuestions';
+import { useWhereMap } from './useWhereMap';
 import { WherePicker } from './WherePicker';
 
 const SCOPE_LABELS: Record<ThicknessScope, string> = {
@@ -56,6 +57,7 @@ const SCOPE_LABELS: Record<ThicknessScope, string> = {
 export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
   const units = useUnits();
+  const toMap = useWhereMap(report, body);
   const chips = sheet.fields.thickness.chips;
   const picked = pickedBand(sheet);
   const band = picked?.band ?? null;
@@ -84,6 +86,16 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     addingWhere.current = undefined;
     setAddingAs(as);
     setAddingKey(key);
+  };
+  const placeProps = (key: string, where: Where | undefined) => {
+    const onChange = (next: Where | undefined) =>
+      dispatch({ type: 'setWhere', field: 'thickness', key, where: next });
+    return {
+      where,
+      body,
+      onChange,
+      onOpenMap: () => toMap({ question: 'Where did you check it?', where, keep: onChange }),
+    };
   };
   const remove = (key: string) => {
     forgetUnread(unreadId(key));
@@ -173,15 +185,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
               onWhere={() => setWhereFor(whereFor === chip.key ? null : chip.key)}
               onRemove={() => remove(chip.key)}
             />
-            {whereFor === chip.key ? (
-              <WherePicker
-                where={r.where}
-                body={body}
-                onChange={(where) =>
-                  dispatch({ type: 'setWhere', field: 'thickness', key: chip.key, where })
-                }
-              />
-            ) : null}
+            {whereFor === chip.key ? <WherePicker {...placeProps(chip.key, r.where)} /> : null}
           </ReadingCard>
         );
       })}
@@ -219,13 +223,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
             }}
           />
           {adding && whereFor === addingKey ? (
-            <WherePicker
-              where={adding.value.where}
-              body={body}
-              onChange={(where) =>
-                dispatch({ type: 'setWhere', field: 'thickness', key: addingKey, where })
-              }
-            />
+            <WherePicker {...placeProps(addingKey, adding.value.where)} />
           ) : null}
         </ReadingCard>
       ) : null}
