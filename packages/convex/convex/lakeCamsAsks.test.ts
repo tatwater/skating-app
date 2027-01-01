@@ -222,6 +222,8 @@ describe('a flag on a camera', () => {
     const done = await admin.as.mutation(api.inboxWrites.fixedFlags, pressed);
     expect(done).toMatchObject({ flagsClosed: 2, undoable: true });
     for (const id of flags) expect(await row(id)).toMatchObject({ status: 'actioned' });
+    const after = await admin.as.query(api.inbox.item, { ref: `flag:${flags[0]}` });
+    expect(after.item).toMatchObject({ decided: { decision: 'actioned', byMe: true } });
     // The home is another question, and nobody has answered it.
     expect(await row(other)).toMatchObject({ status: 'open' });
     await expect(admin.as.mutation(api.inboxWrites.fixedFlags, pressed)).rejects.toThrow(

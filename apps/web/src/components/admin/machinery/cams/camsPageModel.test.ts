@@ -60,6 +60,11 @@ describe('across the top', () => {
     expect(f.searches).toEqual({ value: '17', unit: 'searches', sub: 'Of 80 in any 24 hours' });
   });
 
+  it('never counts a link staff took off as one that might play', () => {
+    const off = { ...LINK, shows: OFF.shows };
+    expect(figures([SHOWING, off]).showing.value).toBe('1 / 1');
+  });
+
   it('is quiet when nothing is wrong', () => {
     const f = figures([SHOWING, LIVE], NOW, 1);
     expect(f.showing.sub).toBe('None are only links');
