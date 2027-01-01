@@ -39,6 +39,7 @@ import { ROW_MAX, type WaveCost } from './readBudget';
 import { termsSetBy } from './statusTerms';
 import { STRAVA_UNDO_HANDLERS } from './stravaGate';
 import { BODY_TARGET_UNDO, BODY_UNDO_HANDLERS } from './undoHandlersBody';
+import { CAMERA_UNDO_HANDLERS } from './undoHandlersCameras';
 import { CORPUS_TARGET_UNDO, CORPUS_UNDO_HANDLERS } from './undoHandlersCorpus';
 import { LEDGER_UNDO_HANDLERS } from './undoHandlersLedger';
 import { MACHINERY_UNDO_HANDLERS } from './undoHandlersMachinery';
@@ -517,6 +518,7 @@ export function undoHandlers(): Partial<Record<ModerationAction, UndoHandler>> {
     ...SUPPORT_UNDO_HANDLERS,
     ...MACHINERY_UNDO_HANDLERS,
     ...LEDGER_UNDO_HANDLERS,
+    ...CAMERA_UNDO_HANDLERS,
     // The Strava gate (D481): goes with it.
     ...STRAVA_UNDO_HANDLERS,
     ...WATCH_UNDO_HANDLERS,

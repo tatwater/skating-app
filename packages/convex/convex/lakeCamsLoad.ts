@@ -9,7 +9,7 @@
 import { v } from 'convex/values';
 import { internalMutation, internalQuery, type MutationCtx } from './_generated/server';
 import { readCamera, readPlacement } from './lib/lakeCams/fields';
-import { camRoomRefusal } from './lib/lakeCams/rows';
+import { allCams, camRoomRefusal } from './lib/lakeCams/rows';
 import { cameraToLoad } from './lib/lakeCams/validators';
 
 /** The most cameras in one call. */
@@ -59,6 +59,7 @@ export const addMissing = internalMutation({
     if (cameras.length > LOAD_BATCH) throw new Error(`At most ${LOAD_BATCH} cameras a call`);
     const now = Date.now();
     const done: LoadedCamera[] = [];
+    let inAll = (await allCams(ctx)).length;
     for (const camera of cameras) {
       const { key, pin, direction, width, off, lastSeenOn, ownerNo, hidden, ...rest } = camera;
       const say = (did: LoadedCamera['did'], why?: string) =>
@@ -85,7 +86,7 @@ export const addMissing = internalMutation({
               ? 'Its lake isn’t here.'
               : lake === undefined && hidden === undefined
                 ? 'It’s on no lake, and nothing says why.'
-                : await camRoomRefusal(ctx, lake);
+                : await camRoomRefusal(ctx, lake, undefined, inAll);
       if (why !== null || placement === null || lastSeenAt === null) {
         say('refused', why ?? undefined);
         continue;
@@ -101,6 +102,7 @@ export const addMissing = internalMutation({
         updatedAt: now,
       });
       if (lastSeenAt !== undefined) await ctx.db.insert('lakeCamStates', { cameraId, lastSeenAt });
+      inAll++;
       say('added');
     }
     return done;

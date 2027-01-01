@@ -25,7 +25,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { YOUTUBE_PROVIDER } from './lakeCamsChecker';
+import { type CheckNowAnswer, YOUTUBE_PROVIDER } from './lakeCamsChecker';
 import { cameraFileType } from './lib/lakeCams/files';
 import type { Got } from './lib/lakeCams/request';
 import { checksOf, deleteCamera, dropPicture, factsOf, stateOf } from './lib/lakeCams/rows';
@@ -286,6 +286,49 @@ describe('a picture camera', () => {
     expect(state?.pictureFileId).toBe(left[0]?._id);
     expect(checks?.storing).toBeUndefined();
     expect(left[0]?.contentType).toMatch(/^image\/png; gli-lake-cam=/);
+  });
+
+  test('back after a takedown made by mistake, an unchanged picture shows at once, dated as before', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const was = await shows(t, id);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { ownerNo: { how: 'terms', at: Date.now() }, onSince: undefined });
+      await dropPicture(ctx, id);
+    });
+    expect(await files(t)).toHaveLength(0);
+    await t.run((ctx) => ctx.db.patch(id, { ownerNo: undefined }));
+    expect(await shows(t, id)).toMatchObject({ as: 'off' });
+    await run(t, EVERY);
+    expect(await shows(t, id)).toMatchObject({ as: 'picture', changedAt: NOW });
+    expect(was).toMatchObject({ changedAt: NOW });
+  });
+
+  test('pointed at another address, it isn’t dated by the last one’s changes', async () => {
+    const t = harness();
+    const id = await showing(t);
+    const source = still('elsewhere');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(id, { source, sourceKey: cameraSourceKey(source) ?? undefined });
+      await dropPicture(ctx, id);
+    });
+    for (let look = 0; look < 2; look++) {
+      await run(t, EVERY);
+      expect(await shows(t, id)).toMatchObject({ as: 'off' });
+    }
+    expect((await rows(t, id)).checks?.changes).toEqual([]);
+  });
+
+  test('its pace goes onto the picture’s row with the picture that taught it', async () => {
+    const t = harness();
+    const id = await add(t, still('resort'));
+    for (let n = 1; n <= 12; n++) {
+      askFor.mockResolvedValue(sends(png(n)));
+      await run(t, EVERY);
+      const { state, checks } = await rows(t, id);
+      expect(state?.usualIntervalMs).toBe(checks?.usualIntervalMs);
+    }
+    expect((await rows(t, id)).state?.usualIntervalMs).toBe(EVERY);
   });
 
   test('a file that isn’t this look’s own is never kept or deleted', async () => {
@@ -967,15 +1010,61 @@ describe('a YouTube camera', () => {
     expect(youTube).not.toHaveBeenCalled();
   });
 
+  test.each(['daily', 'scheduled'] as const)(
+    'more than one pass can hold is finished by the %s run',
+    async (by) => {
+      const t = harness();
+      const old = NOW - YOUTUBE_KEEP_MS;
+      // No words for its stream, so no look would get to these.
+      const source = youtube();
+      const waterBodyId = await lake(t);
+      for (let i = 0; i < 105; i++) {
+        const cameraId = await add(t, source, { waterBodyId, onSince: old });
+        await t.run(async (ctx) => {
+          const video = { videoId: ID, title: 'Echo', fetchedAt: old };
+          await ctx.db.insert('lakeCamStates', { cameraId, video, confirmedAt: old });
+          const title = { name: 'The Echo', fetchedAt: old };
+          await ctx.db.insert('lakeCamChannels', {
+            channelId: `c${i}`,
+            searches: [],
+            unsettled: 0,
+            title,
+          });
+        });
+      }
+      if (by === 'daily') {
+        await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } else {
+        askFor.mockResolvedValue(sends(png(1)));
+        const last = await add(t, still('resort'));
+        expect(await run(t)).toMatchObject({ counts: { turnedOff: 105, looked: 1 } });
+        expect((await rows(t, last)).checks?.recent).toHaveLength(1);
+      }
+      const left = await t.run(async (ctx) => ({
+        videos: (await ctx.db.query('lakeCamStates').collect()).filter(
+          (s) => s.video !== undefined,
+        ),
+        titles: (await ctx.db.query('lakeCamChannels').collect()).filter(
+          (c) => c.title !== undefined,
+        ),
+        marks: (await ctx.db.query('lakeCams').collect()).filter((c) => c.onSince !== undefined),
+      }));
+      expect(left).toEqual({ videos: [], titles: [], marks: [] });
+    },
+  );
+
   test('what YouTube told us is erased before its 30 days, on dev too, and our own notes stay', async () => {
     const t = harness();
     const id = await live(t);
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     later(YOUTUBE_KEEP_MS - 1);
     await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await rows(t, id)).state?.video).toBeDefined();
     later(1);
     await t.mutation(internal.lakeCamsChecker.eraseOldYouTube, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     const { state } = await rows(t, id);
     expect(state?.video).toBeUndefined();
     expect(state?.confirmedAt).toBe(NOW);
@@ -1034,17 +1123,137 @@ describe('check now', () => {
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     const id = await add(t, still('resort'));
     askFor.mockResolvedValue(sends(png(1)));
-    expect(await press(t, id)).toEqual({ started: true });
+    expect(await press(t, id)).toEqual({
+      started: true,
+      startsAt: expect.closeTo(NOW, -2),
+      cameraIds: [id],
+    });
     expect(askFor).toHaveBeenCalledTimes(1);
     expect((await rows(t, id)).checks?.recent).toHaveLength(1);
     expect(await press(t, id)).toMatchObject({
       started: false,
+      why: 'checked_lately',
       // The scheduler's own clock moves by a millisecond here.
       nextAt: expect.closeTo(NOW + EVERY, -2),
     });
     expect(askFor).toHaveBeenCalledTimes(1);
     const link = await add(t, { kind: 'link' });
-    expect(await press(t, link)).toEqual({ started: false, nextAt: null });
+    expect(await press(t, link)).toEqual({ started: false, why: 'never_checked', nextAt: null });
+  });
+
+  test('a run of presses over the launch’s cameras: each is asked once, and no server is hurried', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    const waterBodyIds = [await lake(t), await lake(t)];
+    const addOne = (source: CameraSource, i: number) =>
+      add(t, source, { waterBodyId: waterBodyIds[i % 2] as Id<'waterBodies'> });
+    const marina: Id<'lakeCams'>[] = [];
+    for (let i = 0; i < 4; i++) {
+      const source = { ...still('marina'), url: `https://marina.example/${i}.jpg` };
+      marina.push(await addOne(source as CameraSource, i));
+    }
+    const alone: Id<'lakeCams'>[] = [];
+    for (let i = 0; i < 9; i++) alone.push(await addOne(still(`resort${i}`), i));
+    const roads: Id<'lakeCams'>[] = [];
+    for (const id of ['A', 'B', 'C']) {
+      const source = { kind: 'still', from: 'vermont_roads', netId: 'Vermont', id } as const;
+      roads.push(await addOne(source, 0));
+    }
+    const streams: Id<'lakeCams'>[] = [];
+    for (let i = 0; i < 21; i++) {
+      streams.push(await addOne(youtube(`lake${String.fromCharCode(97 + i)}`), i));
+      videos.set(`video${String(i).padStart(6, '0')}`, {
+        title: `Lake${String.fromCharCode(97 + i)} live`,
+      });
+    }
+    const asked: { url: string; at: number }[] = [];
+    askFor.mockImplementation(async (url: string) => {
+      asked.push({ url, at: Date.now() });
+      return sends(png(1));
+    });
+
+    const as = t.withIdentity({ subject: 'moderator' });
+    const answers = new Map<Id<'lakeCams'>, CheckNowAnswer>();
+    for (const cameraId of [...marina, ...alone, ...roads, ...streams]) {
+      answers.set(cameraId, await as.mutation(api.lakeCamsChecker.checkNow, { cameraId }));
+    }
+    expect(answers.size).toBe(37);
+    expect(marina.map((id) => answers.get(id))).toEqual(
+      marina.map((id, i) => ({
+        started: true,
+        startsAt: expect.closeTo(NOW + i * 10_000, -2),
+        cameraIds: [id],
+      })),
+    );
+    for (const id of [...alone, ...streams]) {
+      expect(answers.get(id)).toEqual({
+        started: true,
+        startsAt: expect.closeTo(NOW, -2),
+        cameraIds: [id],
+      });
+    }
+    expect(answers.get(roads[0] as Id<'lakeCams'>)).toMatchObject({ cameraIds: roads });
+    // The first press is looking at these too.
+    for (const id of roads.slice(1)) expect(answers.get(id)).toMatchObject({ why: 'checking' });
+    expect(
+      await as.mutation(api.lakeCamsChecker.checkNow, { cameraId: marina[3] as Id<'lakeCams'> }),
+    ).toMatchObject({ started: false, why: 'checking' });
+
+    for (let s = 0; s < 40; s++) await vi.advanceTimersByTimeAsync(1_000);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const marinaAt = asked.filter((a) => a.url.includes('marina')).map((a) => a.at);
+    expect(marinaAt).toHaveLength(4);
+    for (const [i, at] of marinaAt.slice(1).entries()) {
+      expect(at - (marinaAt[i] as number)).toBeGreaterThanOrEqual(9_900);
+    }
+    expect(asked.filter((a) => a.url.includes('resort'))).toHaveLength(9);
+    // Twenty-one streams on one channel: the first press's search finds them all.
+    expect(calls('search')).toBe(1);
+    for (const id of streams) expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    for (const cameraId of [marina[0], streams[0], roads[1]] as Id<'lakeCams'>[]) {
+      expect(await as.mutation(api.lakeCamsChecker.checkNow, { cameraId })).toMatchObject({
+        why: 'checked_lately',
+      });
+    }
+  });
+
+  test('the schedule waits for a server a press has just asked', async () => {
+    const t = harness();
+    await person(t, 'moderator');
+    const source = (n: number) =>
+      ({ ...still('marina'), url: `https://marina.example/${n}.jpg` }) as CameraSource;
+    const first = await add(t, source(1));
+    await add(t, source(2));
+    const at: number[] = [];
+    askFor.mockImplementation(async () => {
+      at.push(Date.now());
+      return sends(png(1));
+    });
+    await t
+      .withIdentity({ subject: 'moderator' })
+      .mutation(api.lakeCamsChecker.checkNow, { cameraId: first });
+    const going = run(t);
+    await vi.advanceTimersByTimeAsync(11_000);
+    await going;
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(at).toHaveLength(2);
+    expect((at[1] as number) - (at[0] as number)).toBeGreaterThanOrEqual(9_900);
+  });
+
+  test('a press that found nothing doesn’t undo what another found meanwhile', async () => {
+    const t = harness();
+    const id = await add(t, youtube('echo'));
+    videos.set(ID, { title: 'Echo' });
+    await run(t);
+    const nothing = (held?: string) =>
+      t.mutation(internal.lakeCamsChecker.streamsLooked, {
+        looks: [{ cameraId: id, channelId: CHANNEL, look: { found: 'dark' }, held }],
+        now: Date.now(),
+      });
+    // It asked before the stream was found.
+    expect(await nothing()).toMatchObject({ unfound: [], turnedOff: 0 });
+    expect(await shows(t, id)).toMatchObject({ as: 'video' });
+    expect(await nothing(ID)).toMatchObject({ turnedOff: 1 });
   });
 
   test('searches for a stream without waiting the channel’s turn', async () => {

@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { type CameraSource, MAX_IMAGE_BYTES, SAME_HOST_GAP_MS } from '@skating/core';
+import { type CameraSource, MAX_IMAGE_BYTES } from '@skating/core';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { addressPicture, camerasOnline, HostGap, picturesOf, SnapshotReader } from './pictures';
+import { addressPicture, camerasOnline, picturesOf, SnapshotReader } from './pictures';
 import type { Ask, Got } from './request';
 
 const askFor = vi.hoisted(() => vi.fn<(url: string, ask: Ask) => Promise<Got>>());
@@ -183,28 +183,4 @@ describe('a road feed', () => {
     reader.read(Buffer.from('<cctvSnapshot id="A"></cctvSnapshot>'));
     expect(reader.pictures.get('A')).toEqual(new Uint8Array());
   });
-});
-
-test('two requests to one owner’s server are kept apart, and only those', async () => {
-  let now = 1_000;
-  const wait = vi.fn(async (ms: number) => {
-    now += ms;
-  });
-  const gap = new HostGap(wait, () => now);
-  const at = (url: string): Still => ({ kind: 'still', from: 'address', url });
-  expect(await gap.ready(at('https://a.example/1.jpg'))).toBe(false);
-  gap.asked(at('https://a.example/1.jpg'));
-  now += 1_000;
-  expect(await gap.ready(at('https://b.example/1.jpg'))).toBe(false);
-  expect(await gap.ready(at('https://a.example/2.jpg'))).toBe(true);
-  expect(wait.mock.calls).toEqual([[SAME_HOST_GAP_MS - 1_000]]);
-  gap.asked(road('A'));
-  expect(await gap.ready(road('B'))).toBe(false);
-  const real = new HostGap();
-  vi.useFakeTimers();
-  real.asked(at('nonsense'));
-  const ready = real.ready(at('nonsense'));
-  await vi.advanceTimersByTimeAsync(SAME_HOST_GAP_MS);
-  expect(await ready).toBe(true);
-  vi.useRealTimers();
 });

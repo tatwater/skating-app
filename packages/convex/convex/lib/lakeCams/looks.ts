@@ -11,7 +11,6 @@ import {
   cameraSourceKey,
   type LookFailure,
   MAX_KEPT_CHECKS,
-  MAX_LAKE_CAMS,
   pictureChangedAt,
   stillTroubles,
   usualIntervalMs,
@@ -22,7 +21,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx } from '../../_generated/server';
 import { deleteStoredBlob } from '../storageBlobs';
 import { deleteLeftBehind, isCameraFile } from './files';
-import { allCams, checksOf, factsOf, keepPicture, mayVisit, stateOf } from './rows';
+import { checksOf, factsOf, keepPicture, mayVisit, stateOf } from './rows';
 import type { StreamLook } from './youtube';
 
 /** Spells begin and end here. A trouble the look says nothing about is left as it was. */
@@ -135,26 +134,31 @@ export async function recordPicture(ctx: MutationCtx, look: PictureLook): Promis
   await retryOwed(ctx, cameraId);
 
   let stored = false;
-  let changes = checks.changes;
+  // Another address's changes would date this one's picture.
+  let changes = (checks.picture?.from ?? from) === from ? checks.changes : [];
   let unchangedSince = checks._creationTime;
   let sizeChanged = false;
   let picture = checks.picture;
   if (got.ok) {
     const state = await stateOf(ctx, cameraId);
     const last = checks.picture?.from === from ? checks.picture : undefined;
+    // A takedown clears the state's own, and an undone one must not hide a picture we know the age of.
+    const knownChange = state?.changedAt ?? changes.at(-1);
     const changedAt = pictureChangedAt({
       ...(last !== undefined
-        ? { previous: { hash: last.hash, seenAt: last.seenAt, changedAt: state?.changedAt } }
+        ? { previous: { hash: last.hash, seenAt: last.seenAt, changedAt: knownChange } }
         : {}),
       hash: got.hash,
       takenAt: got.takenAt,
       now: at,
     });
-    if (fileId !== undefined) {
-      stored = await keepPicture(ctx, cameraId, { fileId, changedAt });
-    }
     if (last?.hash !== got.hash && changedAt !== undefined)
       changes = withChange(changes, changedAt);
+    if (fileId !== undefined) {
+      // `keepPicture` copies the pace from here.
+      await ctx.db.patch(checks._id, { usualIntervalMs: usualIntervalMs(changes) ?? undefined });
+      stored = await keepPicture(ctx, cameraId, { fileId, changedAt });
+    }
     if (changedAt !== undefined) unchangedSince = changedAt;
     sizeChanged = last !== undefined && (last.width !== got.width || last.height !== got.height);
     const { hash, bytes, width, height } = got;
@@ -213,11 +217,15 @@ export async function recordStream(
   /** The channel that was asked about. */
   channelId: string,
   now: number,
+  /** The stream the camera held when we asked. */
+  held?: string,
 ): Promise<{ turned: 'on' | 'off' | null; wasLive: boolean } | null> {
   const camera = await ctx.db.get(cameraId);
   if (camera === null || !mayVisit(camera)) return null;
   if (camera.source.kind !== 'youtube' || camera.source.channelId !== channelId) return null;
   const state = await stateOf(ctx, cameraId);
+  // Another look found it one while this was asking: "not found" is then old news.
+  if (!('stream' in look) && state?.video?.videoId !== held) return null;
   const wasLive = state?.video !== undefined && state.confirmedAt !== undefined;
 
   if ('stream' in look) {
@@ -286,33 +294,50 @@ async function retryOwed(ctx: MutationCtx, cameraId: Id<'lakeCams'>): Promise<vo
 
 /** Cut-off stores looked for in one pass: each reads a window of the storage table. */
 const LEFT_BEHIND_A_PASS = 4;
+/** Cameras read in one go: all 500, each with its history, take longer than Convex's one second. */
+export const CAMS_A_PASS = 100;
+
+/** Where a tidying has got to. Absent: at the start. */
+export type TidyPlace = { of: 'cameras' | 'channels'; cursor: string | null };
 
 /**
  * **What no look at a camera gets to**: a picture or a stream that stopped being shown by time alone, a
- * file owed or left behind by a camera we no longer visit, and YouTube's data past its time.
+ * file owed or left behind by a camera we no longer visit, and YouTube's data past its time. One pass;
+ * `next` is where the one after it starts, or `null` when everything has been seen.
  */
-export async function tidy(ctx: MutationCtx, now: number): Promise<{ turnedOff: number }> {
-  let turnedOff = 0;
-  for (const camera of await allCams(ctx)) {
-    if (camera.onSince !== undefined && (await settleMark(ctx, camera._id, now)) !== null) {
-      turnedOff++;
+export async function tidy(
+  ctx: MutationCtx,
+  now: number,
+  { of, cursor }: TidyPlace = { of: 'cameras', cursor: null },
+): Promise<{ turnedOff: number; next: TidyPlace | null }> {
+  const paging = { numItems: CAMS_A_PASS, cursor };
+  if (of === 'channels') {
+    const channels = await ctx.db.query('lakeCamChannels').paginate(paging);
+    for (const { _id, title } of channels.page) {
+      if (title !== undefined && youTubeDataIsDue(title.fetchedAt, now)) {
+        await ctx.db.patch(_id, { title: undefined });
+      }
     }
+    return { turnedOff: 0, next: channels.isDone ? null : { of, cursor: channels.continueCursor } };
   }
-  const states = await ctx.db.query('lakeCamStates').take(MAX_LAKE_CAMS);
-  for (const state of states) {
-    if (state.filesOwed !== undefined) await retryOwed(ctx, state.cameraId);
-    if (state.video !== undefined && youTubeDataIsDue(state.video.fetchedAt, now)) {
+  let turnedOff = 0;
+  let leftBehind = 0;
+  const cams = await ctx.db.query('lakeCams').paginate(paging);
+  for (const { _id: cameraId, onSince } of cams.page) {
+    if (onSince !== undefined && (await settleMark(ctx, cameraId, now)) !== null) turnedOff++;
+    const state = await stateOf(ctx, cameraId);
+    if (state?.filesOwed !== undefined) await retryOwed(ctx, cameraId);
+    if (state?.video !== undefined && youTubeDataIsDue(state.video.fetchedAt, now)) {
       await ctx.db.patch(state._id, { video: undefined });
     }
-  }
-  const channels = await ctx.db.query('lakeCamChannels').take(MAX_LAKE_CAMS);
-  for (const channel of channels) {
-    if (channel.title !== undefined && youTubeDataIsDue(channel.title.fetchedAt, now)) {
-      await ctx.db.patch(channel._id, { title: undefined });
+    const checks = await checksOf(ctx, cameraId);
+    if (checks?.storing !== undefined && leftBehind < LEFT_BEHIND_A_PASS) {
+      leftBehind++;
+      await deleteLeftBehind(ctx, checks, now);
     }
   }
-  const checks = await ctx.db.query('lakeCamChecks').take(MAX_LAKE_CAMS);
-  const storing = checks.filter((c) => c.storing !== undefined).slice(0, LEFT_BEHIND_A_PASS);
-  for (const row of storing) await deleteLeftBehind(ctx, row, now);
-  return { turnedOff };
+  return {
+    turnedOff,
+    next: cams.isDone ? { of: 'channels', cursor: null } : { of, cursor: cams.continueCursor },
+  };
 }

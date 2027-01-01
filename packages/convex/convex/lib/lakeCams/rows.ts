@@ -14,7 +14,9 @@ import {
   pictureAge,
   SEARCH_WAIT_MS,
   searchWaitMs,
+  serverFreeAt,
   sharedVisitKey,
+  visitHost,
   YOUTUBE_SEARCHES_A_DAY,
   YOUTUBE_SEARCHES_WITH_STAFF,
   youTubeDataIsDue,
@@ -24,7 +26,20 @@ import type { MutationCtx, QueryCtx } from '../../_generated/server';
 import { deleteStoredBlob } from '../storageBlobs';
 
 /** What `cameraStanding` and `cameraMark` ask of a row. */
-export function rightsOf(camera: Doc<'lakeCams'>): CameraRights & { onSince?: number } {
+export function rightsOf(
+  camera: Pick<
+    Doc<'lakeCams'>,
+    | 'source'
+    | 'waterBodyId'
+    | 'pageUrl'
+    | 'noLink'
+    | 'permission'
+    | 'ownerNo'
+    | 'hidden'
+    | 'saidOff'
+    | 'onSince'
+  >,
+): CameraRights & { onSince?: number } {
   const { source, waterBodyId, pageUrl, noLink, permission, ownerNo, hidden, saidOff, onSince } =
     camera;
   return {
@@ -59,8 +74,17 @@ export async function factsOf(
   camera: Doc<'lakeCams'>,
   now: number,
 ): Promise<CameraRights & CameraFound> {
+  return factsFrom(ctx, camera, await stateOf(ctx, camera._id), now);
+}
+
+/** {@link factsOf} for a caller that has read the camera's state. */
+export async function factsFrom(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  state: Doc<'lakeCamStates'> | null,
+  now: number,
+): Promise<CameraRights & CameraFound> {
   const rights = rightsOf(camera);
-  const state = await stateOf(ctx, camera._id);
   if (state === null) return rights;
   const { video, confirmedAt, changedAt, lastSeenAt, pictureFileId } = state;
   const mayShow = cameraStanding(rights) === 'play' && pictureAge(changedAt, now) !== 'gone';
@@ -98,8 +122,10 @@ export async function camRoomRefusal(
   waterBodyId: Id<'waterBodies'> | undefined,
   /** The camera being moved, which is in the table already. */
   moving?: Id<'lakeCams'>,
+  /** How many there are, for a caller adding several: counting reads every one. */
+  inAll?: number,
 ): Promise<string | null> {
-  if (moving === undefined && (await allCams(ctx)).length >= MAX_LAKE_CAMS) {
+  if (moving === undefined && (inAll ?? (await allCams(ctx)).length) >= MAX_LAKE_CAMS) {
     return `There are already ${MAX_LAKE_CAMS} cameras, which is the most we keep.`;
   }
   if (waterBodyId === undefined) return null;
@@ -120,23 +146,58 @@ export function checksOf(
     .unique();
 }
 
-/** Whether we may ask for this camera's picture or stream at all: shown by us, and fetchable. */
-export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
-  cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
-
 /**
  * **Leave to visit a camera's owner, taken before the visit**, so the schedule and a staff press can't
  * both go: one visit an interval, whoever asks. `cameraIds` are the cameras the one visit answers for,
- * which is a road feed's whole network and otherwise just this one. Refused for a camera we may not show
+ * which is a road feed's whole network and otherwise just this one. `at` is when to go: later than now
+ * when its server was asked moments ago, or is promised to another camera first. Refused for a camera we may not show
  * or may not fetch, whose address is never asked for; `nextAt` is when it may be, or `null` for never.
  */
 export async function claimVisit(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
   now: number,
-): Promise<{ go: true; cameraIds: Id<'lakeCams'>[] } | { go: false; nextAt: number | null }> {
+): Promise<
+  { go: true; cameraIds: Id<'lakeCams'>[]; at: number } | { go: false; nextAt: number | null }
+> {
   const camera = await ctx.db.get(cameraId);
   if (camera === null || !mayVisit(camera)) return { go: false, nextAt: null };
+  const { rows, nextAt } = await visitTogether(ctx, camera, now);
+  if (nextAt !== null) return { go: false, nextAt };
+  const at = await serverTurn(ctx, camera, now);
+  for (const { c, checks } of rows) {
+    if (checks !== null) await ctx.db.patch(checks._id, { visitedAt: at });
+    else {
+      await ctx.db.insert('lakeCamChecks', {
+        cameraId: c._id,
+        visitedAt: at,
+        failuresInARow: 0,
+        recent: [],
+        changes: [],
+      });
+    }
+  }
+  return { go: true, cameraIds: rows.map(({ c }) => c._id), at };
+}
+
+/** When this camera's server may be asked: whoever asks, two visits to one server are kept apart. */
+async function serverTurn(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number): Promise<number> {
+  const host = visitHost(camera.source);
+  if (host === null) return now;
+  const there = (await allCams(ctx)).filter((c) => visitHost(c.source) === host);
+  const checks = await Promise.all(there.map((c) => checksOf(ctx, c._id)));
+  return serverFreeAt(
+    checks.flatMap((c) => c?.visitedAt ?? []),
+    now,
+  );
+}
+
+/** Whether the checker ever asks after this camera: one we may show, from a source we may fetch. */
+export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
+  cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
+
+/** The cameras one visit answers for, and when it may next be made: `null` for now. */
+export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number) {
   const shared = sharedVisitKey(camera.source);
   const together =
     shared === null
@@ -148,21 +209,7 @@ export async function claimVisit(
   // The last visit to any of them was a visit to them all.
   const visits = rows.flatMap(({ checks }) => checks?.visitedAt ?? []);
   const last = visits.length > 0 ? Math.max(...visits) : undefined;
-  const nextAt = nextVisitAt(last, camera, now);
-  if (nextAt !== null) return { go: false, nextAt };
-  for (const { c, checks } of rows) {
-    if (checks !== null) await ctx.db.patch(checks._id, { visitedAt: now });
-    else {
-      await ctx.db.insert('lakeCamChecks', {
-        cameraId: c._id,
-        visitedAt: now,
-        failuresInARow: 0,
-        recent: [],
-        changes: [],
-      });
-    }
-  }
-  return { go: true, cameraIds: together.map((c) => c._id) };
+  return { rows, nextAt: nextVisitAt(last, camera, now) };
 }
 
 const DAY_MS = 86_400_000;
@@ -254,6 +301,7 @@ export async function keepPicture(
   const next = {
     pictureFileId: picture.fileId,
     changedAt: picture.changedAt,
+    usualIntervalMs: (await checksOf(ctx, cameraId))?.usualIntervalMs,
     filesOwed: owed.length > 0 ? owed : undefined,
   };
   if (state === null) await ctx.db.insert('lakeCamStates', { cameraId, ...next });

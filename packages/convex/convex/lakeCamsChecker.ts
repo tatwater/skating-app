@@ -12,9 +12,11 @@
  */
 
 import {
+  type CameraSource,
   type CronReport,
   type CronReportLine,
   cameraSourceKey,
+  isBeingChecked,
   nextVisitAt,
   sharedVisitKey,
 } from '@skating/core';
@@ -30,7 +32,14 @@ import {
 } from './_generated/server';
 import { recordApiCall } from './lib/apiMeter';
 import { requireCapability } from './lib/auth';
-import { type PicturesRan, recordPicture, recordStream, tidy } from './lib/lakeCams/looks';
+import {
+  CAMS_A_PASS,
+  type PicturesRan,
+  recordPicture,
+  recordStream,
+  type TidyPlace,
+  tidy,
+} from './lib/lakeCams/looks';
 import {
   allCams,
   checksOf,
@@ -63,45 +72,80 @@ export const YOUTUBE_PROVIDER = 'youtube';
 const SEARCH_RUN_MS = 2 * 60_000;
 
 const ids = v.array(v.id('lakeCams'));
+const tidyPlace = v.optional(
+  v.object({
+    of: literals(['cameras', 'channels'] as const),
+    cursor: v.union(v.string(), v.null()),
+  }),
+);
 const searchWhy = v.union(v.literal('schedule'), v.literal('newly_down'), v.literal('staff'));
 type SearchWhy = (typeof searchWhy)['type'];
 
-/** The cameras whose turn it is, longest unvisited first; one for each visit that serves several. */
+type Turn = {
+  cameraId: Id<'lakeCams'>;
+  kind: CameraSource['kind'];
+  visitedAt: number;
+  /** What it shares a visit by, if anything. */
+  shared: string | null;
+};
+
+/** The cameras whose turn it is, among one page of them. */
 export const due = internalQuery({
-  args: { now: v.number() },
-  handler: async (ctx, { now }) => {
-    const cams = (await allCams(ctx)).filter(mayVisit);
-    const turns = await Promise.all(
-      cams.map(async (camera) => ({
-        camera,
-        visitedAt: (await checksOf(ctx, camera._id))?.visitedAt,
-      })),
-    );
-    const visits = new Set<string>();
-    const streams: Id<'lakeCams'>[] = [];
-    const pictures: Id<'lakeCams'>[] = [];
-    turns.sort((a, b) => (a.visitedAt ?? 0) - (b.visitedAt ?? 0));
-    for (const { camera, visitedAt } of turns) {
+  args: { now: v.number(), cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { now, cursor }): Promise<{ turns: Turn[]; next: string | null }> => {
+    const cams = await ctx.db.query('lakeCams').paginate({ numItems: CAMS_A_PASS, cursor });
+    const turns: Turn[] = [];
+    for (const camera of cams.page) {
+      if (!mayVisit(camera)) continue;
+      const visitedAt = (await checksOf(ctx, camera._id))?.visitedAt;
       if (nextVisitAt(visitedAt, camera, now) !== null) continue;
-      const shared = sharedVisitKey(camera.source);
-      if (shared !== null && visits.has(shared)) continue;
-      if (shared !== null) visits.add(shared);
-      (camera.source.kind === 'youtube' ? streams : pictures).push(camera._id);
+      const { _id: cameraId, source } = camera;
+      turns.push({
+        cameraId,
+        kind: source.kind,
+        visitedAt: visitedAt ?? 0,
+        shared: sharedVisitKey(source),
+      });
     }
-    return { streams, pictures };
+    return { turns, next: cams.isDone ? null : cams.continueCursor };
   },
 });
 
-/** Leave to visit, taken in the transaction that writes it down. Returns every camera it serves. */
+/** Every camera whose turn it is, longest unvisited first; one for each visit that serves several. */
+async function allDue(ctx: ActionCtx) {
+  const now = Date.now();
+  const turns: Turn[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: { turns: Turn[]; next: string | null } = await ctx.runQuery(
+      internal.lakeCamsChecker.due,
+      { now, cursor },
+    );
+    turns.push(...page.turns);
+    cursor = page.next;
+  } while (cursor !== null);
+  turns.sort((a, b) => a.visitedAt - b.visitedAt);
+  const first = turns.filter(
+    ({ shared }, i) => shared === null || turns.findIndex((t) => t.shared === shared) === i,
+  );
+  const of = (youTube: boolean) =>
+    first.filter((t) => (t.kind === 'youtube') === youTube).map((t) => t.cameraId);
+  return { streams: of(true), pictures: of(false) };
+}
+
+/** Leave to visit, taken in the transaction that writes it down: every camera it serves, and when to go. */
 export const claim = internalMutation({
   args: { cameraIds: ids, now: v.number() },
-  handler: async (ctx, { cameraIds, now }): Promise<Id<'lakeCams'>[]> => {
+  handler: async (ctx, { cameraIds, now }): Promise<{ claimed: Id<'lakeCams'>[]; at: number }> => {
     const claimed: Id<'lakeCams'>[] = [];
+    let at = now;
     for (const id of cameraIds) {
       const visit = await claimVisit(ctx, id, now);
-      if (visit.go) claimed.push(...visit.cameraIds);
+      if (!visit.go) continue;
+      claimed.push(...visit.cameraIds);
+      at = Math.max(at, visit.at);
     }
-    return claimed;
+    return { claimed, at };
   },
 });
 
@@ -208,7 +252,13 @@ const DAY_MS = 86_400_000;
 export const streamsLooked = internalMutation({
   args: {
     looks: v.array(
-      v.object({ cameraId: v.id('lakeCams'), channelId: v.string(), look: streamLook }),
+      v.object({
+        cameraId: v.id('lakeCams'),
+        channelId: v.string(),
+        look: streamLook,
+        /** The stream the camera held when we asked. */
+        held: v.optional(v.string()),
+      }),
     ),
     now: v.number(),
     searched: v.optional(v.string()),
@@ -217,8 +267,8 @@ export const streamsLooked = internalMutation({
     const unfound = new Map<string, SearchWhy>();
     let turnedOn = 0;
     let turnedOff = 0;
-    for (const { cameraId, channelId, look } of looks) {
-      const done = await recordStream(ctx, cameraId, look, channelId, now);
+    for (const { cameraId, channelId, look, held } of looks) {
+      const done = await recordStream(ctx, cameraId, look, channelId, now, held);
       if (done === null) continue;
       if (done.turned === 'on') turnedOn++;
       if (done.turned === 'off') turnedOff++;
@@ -331,10 +381,8 @@ async function lookAtStreams(
     const said = failure.status !== undefined ? statusText('YouTube', failure.status) : what;
     tally.fail(causedFetchFailure(failure, said), what);
   };
-  const record = async (
-    looks: { cameraId: Id<'lakeCams'>; channelId: string; look: StreamLook }[],
-    searched?: string,
-  ) => {
+  type Looked = { cameraId: Id<'lakeCams'>; channelId: string; look: StreamLook; held?: string };
+  const record = async (looks: Looked[], searched?: string) => {
     const done = await ctx.runMutation(internal.lakeCamsChecker.streamsLooked, {
       looks,
       now: Date.now(),
@@ -353,13 +401,13 @@ async function lookAtStreams(
       held.length > 0 ? await askLive(ctx, call, held) : { ok: true as const, found: [] };
     // Cameras that hold no stream are searched for all the same.
     if (!live.ok) failed('asking about streams', live.failure);
-    const looks = group.flatMap(({ cameraId, source, videoId }) => {
+    const looks = group.flatMap(({ cameraId, source, videoId }): Looked[] => {
       if (videoId === undefined) {
-        return [{ cameraId, channelId: source.channelId, look: { found: 'dark' as const } }];
+        return [{ cameraId, channelId: source.channelId, look: { found: 'dark' } }];
       }
       if (!live.ok) return [];
       const look = heldStream(source, videoId, live.found);
-      return [{ cameraId, channelId: source.channelId, look }];
+      return [{ cameraId, channelId: source.channelId, look, held: videoId }];
     });
     for (const { channelId, why } of await record(looks)) {
       if (wanted.get(channelId) !== 'newly_down') wanted.set(channelId, staff ? 'staff' : why);
@@ -421,15 +469,22 @@ export async function checkDueHandler(ctx: ActionCtx): Promise<{ cronReport: Cro
   };
 
   await attempt('tidying up', async () => {
-    const { turnedOff } = await ctx.runMutation(internal.lakeCamsChecker.tidyUp, {});
-    tally.add('turnedOff', turnedOff);
+    let from: TidyPlace | undefined;
+    do {
+      const pass: { turnedOff: number; next: TidyPlace | null } = await ctx.runMutation(
+        internal.lakeCamsChecker.tidyUp,
+        { from },
+      );
+      tally.add('turnedOff', pass.turnedOff);
+      from = pass.next ?? undefined;
+    } while (from !== undefined);
   });
   let turn: { streams: Id<'lakeCams'>[]; pictures: Id<'lakeCams'>[] } = {
     streams: [],
     pictures: [],
   };
   await attempt('finding what is due', async () => {
-    turn = await ctx.runQuery(internal.lakeCamsChecker.due, { now: Date.now() });
+    turn = await allDue(ctx);
   });
   const call = youTubeCall();
   if (turn.streams.length > 0 && call === null) {
@@ -438,11 +493,11 @@ export async function checkDueHandler(ctx: ActionCtx): Promise<{ cronReport: Cro
   } else if (call !== null) {
     await attempt('checking streams', async () => {
       for (const group of chunks(turn.streams, YOUTUBE_PAGE)) {
-        const cameraIds = await ctx.runMutation(internal.lakeCamsChecker.claim, {
+        const { claimed } = await ctx.runMutation(internal.lakeCamsChecker.claim, {
           cameraIds: group,
           now: Date.now(),
         });
-        await lookAtStreams(ctx, call, cameraIds, tally);
+        await lookAtStreams(ctx, call, claimed, tally);
       }
     });
   }
@@ -498,44 +553,65 @@ export const lookAtStream = internalAction({
   },
 });
 
+/** What a press of *Check now* did. */
+export type CheckNowAnswer =
+  /** Under way, or from `startsAt` when its owner's server was asked moments ago. The look answers for
+   *  every camera in `cameraIds`: a road feed's whole network. */
+  | { started: true; startsAt: number; cameraIds: Id<'lakeCams'>[] }
+  /** `checking`: a look is waiting or under way. `checked_lately`: its owner is left alone until
+   *  `nextAt`. `never_checked`: one we may not show or may not ask for. */
+  | { started: false; why: 'checking' | 'checked_lately'; nextAt: number }
+  | { started: false; why: 'never_checked'; nextAt: null };
+
 /**
- * **Check a camera now**, for staff. `nextAt` is when it may be asked about again, or `null` for a
- * camera we never ask about. What it finds is on its row a few seconds later.
+ * **Check a camera now**, for staff. Presses may come in a row: each takes its turn at its owner's
+ * server. What one finds is on the camera's row once the look is over (staff's `get` says `checking`).
  */
 export const checkNow = mutation({
   args: { cameraId: v.id('lakeCams') },
-  handler: async (
-    ctx,
-    { cameraId },
-  ): Promise<{ started: true } | { started: false; nextAt: number | null }> => {
+  handler: async (ctx, { cameraId }): Promise<CheckNowAnswer> => {
     await requireCapability(ctx, 'body.cameras');
-    const onYouTube = (await ctx.db.get(cameraId))?.source.kind === 'youtube';
+    const camera = await ctx.db.get(cameraId);
+    const onYouTube = streamOf(camera) !== null;
     // Before the visit is claimed: a press that can't look mustn't use the camera's turn.
     if (onYouTube && youTubeCall() === null) {
       throw new ConvexError('YouTube cameras can’t be checked here: there is no YouTube key yet.');
     }
-    const visit = await claimVisit(ctx, cameraId, Date.now());
-    if (!visit.go) return { started: false, nextAt: visit.nextAt };
+    const now = Date.now();
+    const visit = await claimVisit(ctx, cameraId, now);
+    if (!visit.go) {
+      const { nextAt } = visit;
+      if (nextAt === null) return { started: false, why: 'never_checked', nextAt };
+      const checking = isBeingChecked(await checksOf(ctx, cameraId), now);
+      return { started: false, why: checking ? 'checking' : 'checked_lately', nextAt };
+    }
+    const { cameraIds, at } = visit;
     if (onYouTube) {
       await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.lookAtStream, { cameraId });
     } else {
-      await ctx.scheduler.runAfter(0, internal.lakeCamsFetch.look, { cameraIds: visit.cameraIds });
+      await ctx.scheduler.runAt(at, internal.lakeCamsFetch.look, { cameraIds });
     }
-    return { started: true };
+    return { started: true, startsAt: at, cameraIds };
   },
 });
 
 /** {@link tidy}, at the start of each scheduled run. */
-export const tidyUp = internalMutation({ args: {}, handler: (ctx) => tidy(ctx, Date.now()) });
+export const tidyUp = internalMutation({
+  args: { from: tidyPlace },
+  handler: (ctx, { from }) => tidy(ctx, Date.now(), from),
+});
 
 /**
  * **Erase what YouTube told us before its 30 days are up** (§2.5), daily and on every deployment. Where
  * the schedule doesn't run, this is also what takes down a mark and deletes a file left behind.
  */
 export const eraseOldYouTube = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<null> => {
-    await tidy(ctx, Date.now());
+  args: { from: tidyPlace },
+  handler: async (ctx, { from }): Promise<null> => {
+    const { next } = await tidy(ctx, Date.now(), from);
+    if (next !== null) {
+      await ctx.scheduler.runAfter(0, internal.lakeCamsChecker.eraseOldYouTube, { from: next });
+    }
     return null;
   },
 });

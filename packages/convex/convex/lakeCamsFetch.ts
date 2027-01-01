@@ -17,7 +17,7 @@ import type { Id } from './_generated/dataModel';
 import { type ActionCtx, internalAction } from './_generated/server';
 import { cameraFileType } from './lib/lakeCams/files';
 import type { LookDone, PicturesRan } from './lib/lakeCams/looks';
-import { HostGap, type Picture, picturesOf } from './lib/lakeCams/pictures';
+import { type Picture, picturesOf } from './lib/lakeCams/pictures';
 import { standInBaseUrl } from './weather';
 
 /** The picture as we'd keep it. Hashed once clean, so a new date inside the same picture isn't a new one. */
@@ -33,22 +33,16 @@ function cleaned(picture: Extract<Picture, { ok: true }>) {
 async function lookAt(
   ctx: ActionCtx,
   cameraIds: Id<'lakeCams'>[],
-  gap: HostGap,
   ran: PicturesRan,
 ): Promise<string[]> {
-  const toFetch = () => ctx.runQuery(internal.lakeCamsChecker.picturesToFetch, { cameraIds });
-  let asked = await toFetch();
-  // One taken down while we waited our turn is never asked for.
-  if (asked[0] !== undefined && (await gap.ready(asked[0].source))) asked = await toFetch();
-  const first = asked[0];
-  if (first === undefined) return [];
+  const asked = await ctx.runQuery(internal.lakeCamsChecker.picturesToFetch, { cameraIds });
+  if (asked.length === 0) return [];
   // The look's own time is from before it: a picture is never taken to be newer than that.
   const at = Date.now();
   const pictures = await picturesOf(
     asked.map((a) => a.source),
     { standIn: standInBaseUrl('LAKE_CAMS_BASE_URL') },
   );
-  gap.asked(first.source);
   const ms = Date.now() - at;
   const failures: string[] = [];
   for (const [i, { cameraId, name, source, keptHash }] of asked.entries()) {
@@ -114,7 +108,6 @@ export const visitAll = internalAction({
   args: { cameraIds: v.array(v.id('lakeCams')) },
   handler: async (ctx, { cameraIds }): Promise<PicturesRan & { lines: string[] }> => {
     const startedAt = Date.now();
-    const gap = new HostGap();
     const ran = newRun();
     const lines: string[] = [];
     for (const [i, cameraId] of cameraIds.entries()) {
@@ -123,11 +116,14 @@ export const visitAll = internalAction({
         break;
       }
       try {
-        const claimed = await ctx.runMutation(internal.lakeCamsChecker.claim, {
+        const { claimed, at } = await ctx.runMutation(internal.lakeCamsChecker.claim, {
           cameraIds: [cameraId],
           now: Date.now(),
         });
-        lines.push(...(await lookAt(ctx, claimed, gap, ran)));
+        // Its server's turn. One taken down while we wait is never asked for: `lookAt` reads it after.
+        const wait = at - Date.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        lines.push(...(await lookAt(ctx, claimed, ran)));
       } catch (err) {
         // Ours, not the camera's: its row says nothing of it, and the next camera gets its look.
         ran.stopped++;
@@ -139,11 +135,11 @@ export const visitAll = internalAction({
   },
 });
 
-/** A staff press's look. Its visit is already claimed. */
+/** A staff press's look, run when its server's turn comes. Its visit is already claimed. */
 export const look = internalAction({
   args: { cameraIds: v.array(v.id('lakeCams')) },
   handler: async (ctx, { cameraIds }): Promise<null> => {
-    await lookAt(ctx, cameraIds, new HostGap(), newRun());
+    await lookAt(ctx, cameraIds, newRun());
     return null;
   },
 });

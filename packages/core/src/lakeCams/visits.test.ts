@@ -3,20 +3,25 @@ import { describe, expect, it } from 'vitest';
 import type { CameraSource } from './address';
 import {
   DEFAULT_CHECK_EVERY_MS,
+  LOOK_TAKES_MS,
   MAX_CHECK_EVERY_MS,
   MAX_SEARCH_WAIT_MS,
   MIN_CHECK_EVERY_MS,
   ROAD_FEED_EVERY_MS,
+  SAME_HOST_GAP_MS,
   SEARCH_WAIT_MS,
   TINY_PICTURE_BYTES,
 } from './settings';
 import {
   checkEveryMs,
+  isBeingChecked,
   isChecked,
   looksBlank,
   nextVisitAt,
   searchWaitMs,
+  serverFreeAt,
   sharedVisitKey,
+  visitHost,
   youTubeDataIsDue,
 } from './visits';
 
@@ -90,4 +95,40 @@ it('a tiny file is taken for blank', () => {
   expect(looksBlank(TINY_PICTURE_BYTES - 1)).toBe(true);
   expect(looksBlank(TINY_PICTURE_BYTES)).toBe(false);
   expect(looksBlank(Number.NaN)).toBe(true);
+});
+
+describe('turns at one server', () => {
+  const at = (url: string) => ({ kind: 'still', from: 'address', url }) as const;
+  it('go by the host, and leave out what’s built to be asked', () => {
+    expect(visitHost(at('https://cams.example:183/a.jpg'))).toBe('cams.example');
+    expect(visitHost(at('nonsense'))).toBeNull();
+    expect(visitHost({ kind: 'still', from: 'usgs', cameraId: 'NY' })).toBeNull();
+    expect(visitHost({ kind: 'link' })).toBeNull();
+  });
+  it('are never closer than the gap, however the presses fall', () => {
+    fc.assert(
+      fc.property(fc.array(fc.nat(30_000), { maxLength: 40 }), (waits) => {
+        const visits: number[] = [];
+        let now = NOW;
+        for (const wait of waits) {
+          now += wait;
+          const turn = serverFreeAt(visits, now);
+          expect(turn).toBeGreaterThanOrEqual(now);
+          for (const v of visits) expect(turn - v).toBeGreaterThanOrEqual(SAME_HOST_GAP_MS);
+          visits.push(turn);
+        }
+      }),
+    );
+  });
+});
+
+describe('whether a camera is being checked', () => {
+  it('is from the promise until the answer, or until the look must have been cut off', () => {
+    expect(isBeingChecked(null, NOW)).toBe(false);
+    expect(isBeingChecked({}, NOW)).toBe(false);
+    expect(isBeingChecked({ visitedAt: NOW + 5_000 }, NOW)).toBe(true);
+    expect(isBeingChecked({ visitedAt: NOW, lastCheckedAt: NOW - 1 }, NOW)).toBe(true);
+    expect(isBeingChecked({ visitedAt: NOW, lastCheckedAt: NOW }, NOW)).toBe(false);
+    expect(isBeingChecked({ visitedAt: NOW }, NOW + LOOK_TAKES_MS)).toBe(false);
+  });
 });

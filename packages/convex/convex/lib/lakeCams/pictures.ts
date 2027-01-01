@@ -5,12 +5,7 @@
  * sent, still to be cleaned, and never throws: what a source says is a stranger's word.
  */
 
-import {
-  type CameraSource,
-  type LookFailure,
-  MAX_IMAGE_BYTES,
-  SAME_HOST_GAP_MS,
-} from '@skating/core';
+import { type CameraSource, type LookFailure, MAX_IMAGE_BYTES } from '@skating/core';
 import { type Ask, askFor, type Got } from './request';
 
 type Still = Extract<CameraSource, { kind: 'still' }>;
@@ -236,32 +231,3 @@ export async function picturesOf(
   }
   return pictures;
 }
-
-/**
- * Keeps two requests to one owner's server apart. Feeds and USGS are built to be asked and aren't held
- * to it.
- */
-export class HostGap {
-  private readonly lastAt = new Map<string, number>();
-  constructor(
-    private readonly wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
-    private readonly clock = Date.now,
-  ) {}
-
-  /** Waits until this camera's host has been left alone long enough. Returns whether it waited. */
-  async ready(source: Still): Promise<boolean> {
-    const since = this.clock() - (this.lastAt.get(hostOf(source)) ?? Number.NEGATIVE_INFINITY);
-    if (source.from !== 'address' || since >= SAME_HOST_GAP_MS) return false;
-    await this.wait(SAME_HOST_GAP_MS - Math.max(0, since));
-    return true;
-  }
-
-  asked(source: Still): void {
-    this.lastAt.set(hostOf(source), this.clock());
-  }
-}
-
-const hostOf = (source: Still): string =>
-  source.from === 'address' && URL.canParse(source.url)
-    ? new URL(source.url).hostname
-    : source.from;

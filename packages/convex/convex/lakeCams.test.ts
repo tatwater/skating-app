@@ -455,9 +455,9 @@ describe('a visit to an owner', () => {
     const id = await add(t, camera(await lake(t), { checkEveryMs: MIN_CHECK_EVERY_MS }));
     const claim = (now: number) => t.run((ctx) => claimVisit(ctx, id, now));
     const next = NOW + MIN_CHECK_EVERY_MS;
-    expect(await claim(NOW)).toEqual({ go: true, cameraIds: [id] });
+    expect(await claim(NOW)).toEqual({ go: true, cameraIds: [id], at: NOW });
     expect(await claim(next - 1)).toEqual({ go: false, nextAt: next });
-    expect(await claim(next)).toEqual({ go: true, cameraIds: [id] });
+    expect(await claim(next)).toEqual({ go: true, cameraIds: [id], at: next });
     expect(await claim(next)).toMatchObject({ go: false });
   });
 
@@ -497,12 +497,16 @@ describe('a road feed', () => {
     await road('VT-14', { ownerNo: { how: 'asked', at: NOW, recordedByUserId: who } });
     await add(t, camera(waterBodyId));
     const claim = (id: Id<'lakeCams'>, now: number) => t.run((ctx) => claimVisit(ctx, id, now));
-    expect(await claim(a, NOW)).toEqual({ go: true, cameraIds: [a, b] });
+    expect(await claim(a, NOW)).toEqual({ go: true, cameraIds: [a, b], at: NOW });
     expect(await claim(b, NOW + 1)).toEqual({ go: false, nextAt: NOW + ROAD_FEED_EVERY_MS });
     // One added since was never visited, but its feed was.
     const c = await road('VT-127');
     expect(await claim(c, NOW + 1)).toMatchObject({ go: false });
-    expect(await claim(c, NOW + ROAD_FEED_EVERY_MS)).toEqual({ go: true, cameraIds: [a, b, c] });
+    expect(await claim(c, NOW + ROAD_FEED_EVERY_MS)).toEqual({
+      go: true,
+      cameraIds: [a, b, c],
+      at: NOW + ROAD_FEED_EVERY_MS,
+    });
   });
 });
 

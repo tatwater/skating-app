@@ -6,10 +6,12 @@
 import { type CameraSource, cameraSourceKey } from './address';
 import {
   DEFAULT_CHECK_EVERY_MS,
+  LOOK_TAKES_MS,
   MAX_CHECK_EVERY_MS,
   MAX_SEARCH_WAIT_MS,
   MIN_CHECK_EVERY_MS,
   ROAD_FEED_EVERY_MS,
+  SAME_HOST_GAP_MS,
   SEARCH_WAIT_MS,
   TINY_PICTURE_BYTES,
   YOUTUBE_KEEP_MS,
@@ -68,6 +70,32 @@ export function nextVisitAt(
   if (visitedAt === undefined) return null;
   const next = visitedAt + checkEveryMs(camera);
   return now < next ? next : null;
+}
+
+/**
+ * The server a visit is kept apart from others at, or `null` for one built to be asked: a road feed,
+ * USGS and YouTube.
+ */
+export function visitHost(source: CameraSource): string | null {
+  if (source.kind !== 'still' || source.from !== 'address' || !URL.canParse(source.url))
+    return null;
+  return new URL(source.url).hostname;
+}
+
+/** When a server may next be asked, given the visits made and promised to it: one waits for the last. */
+export function serverFreeAt(visits: readonly number[], now: number): number {
+  return Math.max(now, ...visits.map((at) => at + SAME_HOST_GAP_MS));
+}
+
+/** Whether a visit is promised or under way, and hasn't said what it found. */
+export function isBeingChecked(
+  checks: { visitedAt?: number; lastCheckedAt?: number } | null,
+  now: number,
+): boolean {
+  const { visitedAt, lastCheckedAt } = checks ?? {};
+  if (visitedAt === undefined || (lastCheckedAt ?? Number.NEGATIVE_INFINITY) >= visitedAt)
+    return false;
+  return now < visitedAt + LOOK_TAKES_MS;
 }
 
 /** Whether something YouTube told us must be asked for again or erased. An unsure time is overdue. */
