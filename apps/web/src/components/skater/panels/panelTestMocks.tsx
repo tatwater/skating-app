@@ -84,6 +84,8 @@ export const panelRouter = {
 export function polyfillAnimate(): void {
   Element.prototype.animate ??= (() => ({
     cancel: () => {},
+    play: () => {},
+    pause: () => {},
     finished: Promise.resolve(),
   })) as never;
 }

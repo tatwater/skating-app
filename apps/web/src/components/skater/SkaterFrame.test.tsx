@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Toaster } from '../kit/toast';
+import { Toaster, toast } from '../kit/toast';
 import { usePageArea, usePagePlace } from './pageArea';
+import { polyfillAnimate } from './panels/panelTestMocks';
 import { SkaterFrame } from './SkaterFrame';
 
 const mac = vi.hoisted(() => ({ value: false }));
@@ -28,6 +29,7 @@ const frame = (children: React.ReactNode = <p>the page</p>, page = '/latest') =>
 );
 const page = () => screen.getByRole('main');
 
+beforeAll(polyfillAnimate);
 beforeEach(() => {
   mac.value = false;
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 600 });
@@ -50,7 +52,7 @@ describe('a wheel beside the page', () => {
     expect(page().scrollTop).toBe(720);
   });
 
-  it('moves the page from a notice laid over it, and from the toasts', () => {
+  it('moves the page from a notice laid over it, from a toast, and from the bar while one is up', async () => {
     render(
       <>
         {frame()}
@@ -59,9 +61,13 @@ describe('a wheel beside the page', () => {
     );
     fireEvent.wheel(screen.getByText('you’re offline'), { deltaY: 100 });
     expect(page().scrollTop).toBe(100);
-    const toasts = document.querySelector('[data-slot="toast-viewport"]') as HTMLElement;
-    fireEvent.wheel(toasts, { deltaY: 100 });
+    act(() => {
+      toast({ title: 'Saved' });
+    });
+    fireEvent.wheel(await screen.findByText('Saved'), { deltaY: 100 });
     expect(page().scrollTop).toBe(200);
+    fireEvent.wheel(screen.getByText('the bar'), { deltaY: 100 });
+    expect(page().scrollTop).toBe(300);
   });
 
   it('is the browser’s own over the page, and nothing when it zooms or goes sideways', () => {

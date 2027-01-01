@@ -102,7 +102,7 @@ describe('useChromeKeys', () => {
 });
 
 describe('blockingModalOpen', () => {
-  it('counts dialogs, alert dialogs and sheets, but not the bell’s plate or an inset card', () => {
+  it('counts dialogs, alert dialogs and sheets, but not the bell’s plate, an inset card or a toast', () => {
     const root = document.createElement('div');
     expect(blockingModalOpen(root)).toBe(false);
     root.innerHTML = '<div role="dialog" data-slot="popover-content"></div>';
@@ -113,6 +113,9 @@ describe('blockingModalOpen', () => {
     expect(blockingModalOpen(root)).toBe(false);
     root.innerHTML = '<div role="dialog" data-slot="inset-card"></div><div role="dialog"></div>';
     expect(blockingModalOpen(root)).toBe(true);
+    root.innerHTML =
+      '<div role="dialog" data-slot="toast"></div><div role="alertdialog" data-slot="toast"></div>';
+    expect(blockingModalOpen(root)).toBe(false);
     root.innerHTML = '<div role="alertdialog"></div>';
     expect(blockingModalOpen(root)).toBe(true);
     root.innerHTML = '<div data-slot="sheet-content"></div>';
