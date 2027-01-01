@@ -24,6 +24,19 @@ type CdpSession = {
     params: {
       type: 'touchStart' | 'touchMove' | 'touchEnd';
       touchPoints: { x: number; y: number }[];
+      timestamp?: number;
+    },
+  ) => Promise<unknown>;
+} & {
+  send: (
+    method: 'Input.dispatchMouseEvent',
+    params: {
+      type: 'mousePressed' | 'mouseReleased';
+      x: number;
+      y: number;
+      button: 'left';
+      clickCount: number;
+      timestamp: number;
     },
   ) => Promise<unknown>;
 };
@@ -37,8 +50,6 @@ type CommandContext = {
   page: {
     mouse: {
       move: (x: number, y: number) => Promise<void>;
-      down: (how: { clickCount: number }) => Promise<void>;
-      up: (how: { clickCount: number }) => Promise<void>;
       wheel: (x: number, y: number) => Promise<void>;
     };
     context: () => { newCDPSession: (page: never) => Promise<CdpSession> };
@@ -126,37 +137,48 @@ export const finger = async (
  * Two presses in one place, `apart` ms from the first lifting to the second landing, by the mouse or by a
  * finger. Timed here: a story that waits between two calls waits for both of them to come back as well.
  * Nor is the page's answer to the first waited for. A page busy drawing what it opened answers late, and
- * the second would come as late, which a hand's doesn't.
+ * the second would come as late, which a hand's doesn't. Each says when it was made, as a hand's would,
+ * since a busy machine can be late to send it: a quarter of a second more, and it's two presses.
  */
 export const pressTwice = async (
   ctx: CommandContext,
   at: { x: number; y: number },
   { by, apart, hold = 40 }: { by: 'mouse' | 'finger'; apart: number; hold?: number },
 ): Promise<void> => {
-  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-  const sent: Promise<unknown>[] = [];
-  if (by === 'finger') {
-    const box = await (await (await ctx.frame()).frameElement()).boundingBox();
-    const cdp = await sessionOf(ctx);
-    const touchPoints = [{ x: at.x + (box?.x ?? 0), y: at.y + (box?.y ?? 0) }];
-    for (const nth of [1, 2]) {
-      if (nth === 2) await wait(apart);
-      sent.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints }));
-      await wait(hold);
-      sent.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
-    }
-    await Promise.all(sent);
-    return;
-  }
   const box = await (await (await ctx.frame()).frameElement()).boundingBox();
-  await ctx.page.mouse.move(at.x + (box?.x ?? 0), at.y + (box?.y ?? 0));
+  const [x, y] = [at.x + (box?.x ?? 0), at.y + (box?.y ?? 0)];
+  let cdp: CdpSession;
+  if (by === 'finger') cdp = await sessionOf(ctx);
+  else {
+    cdp = await ctx.page.context().newCDPSession(ctx.page as never);
+    await ctx.page.mouse.move(x, y);
+  }
+  const start = Date.now();
+  const sent: Promise<unknown>[] = [];
   for (const nth of [1, 2]) {
     // The second of two this close is a double click to the browser, which counts them.
     const clickCount = nth === 2 && apart + hold < 500 ? 2 : 1;
-    if (nth === 2) await wait(apart);
-    sent.push(ctx.page.mouse.down({ clickCount }));
-    await wait(hold);
-    sent.push(ctx.page.mouse.up({ clickCount }));
+    for (const down of [true, false]) {
+      const ms = (nth - 1) * (hold + apart) + (down ? 0 : hold);
+      await new Promise((done) => setTimeout(done, start + ms - Date.now()));
+      const timestamp = (start + ms) / 1000;
+      sent.push(
+        by === 'finger'
+          ? cdp.send('Input.dispatchTouchEvent', {
+              type: down ? 'touchStart' : 'touchEnd',
+              touchPoints: down ? [{ x, y }] : [],
+              timestamp,
+            })
+          : cdp.send('Input.dispatchMouseEvent', {
+              type: down ? 'mousePressed' : 'mouseReleased',
+              x,
+              y,
+              button: 'left',
+              clickCount,
+              timestamp,
+            }),
+      );
+    }
   }
   await Promise.all(sent);
 };
