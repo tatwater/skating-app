@@ -857,10 +857,9 @@ measure_ndsi() {
 # ⚠ **Neither finds black ice.** Clear ice and open water are both near black in every one of these
 # bands, and the words beside the pictures say so (`freezeUpCaption.ts`).
 
-# Warp one band onto the frame's grid, unless an earlier picture already did.
+# Warp one band onto the frame's grid.
 warp_band() {
   local band="$1" href
-  [[ -s "${band}.tif" ]] && return 0
   href="$(asset_href "$band")"
   stage "warp_${band}" gdalwarp -q -t_srs EPSG:3857 -te "$MINX" "$MINY" "$MAXX" "$MAXY" \
     -tr "$WARP_RES" "$WARP_RES" -r bilinear -multi -co COMPRESS=DEFLATE -overwrite \
@@ -883,10 +882,14 @@ compose_picture() {
     fi
     offsets+=("$offset")
   done
+  # ⚠ **Warped for this picture alone, though the two share nir and red.** Kept for the second, they fall
+  # out of memory while the first is tiled, and reading them back off a Machine's disk took 46 s where
+  # fetching them again takes 14 (measured on Champlain, 2027-01-01).
   for band in "$@"; do warp_band "$band"; done
   stage "compose_${name}" python3 /usr/local/bin/reflectance-rgb.py \
     "$1.tif" "$2.tif" "$3.tif" "${name}-rgb.tif" --offsets "${offsets[@]}" \
     || die "$name picture failed"
+  rm -f "$1.tif" "$2.tif" "$3.tif"
 }
 
 # Tile <name>-rgb.tif into <name>.pmtiles exactly as the photograph is: same feathered alpha, same
@@ -913,6 +916,14 @@ tile_picture() {
   pmtiles convert "${name}.mbtiles" "${name}.pmtiles" >/dev/null 2>&1 \
     || die "$name pmtiles convert failed"
   rm -rf "${name}-tiles" "${name}.mbtiles" "${name}-rgb.tif"
+}
+
+# Compose, tile and name one picture, leaving nothing of it on disk but the archive to upload.
+emit_picture() {
+  compose_picture "$@"
+  [[ -s "$1-rgb.tif" ]] || return 0
+  tile_picture "$1"
+  BANDS="$(jq -c --arg b "$1" '. + [$b]' <<<"$BANDS")"
 }
 
 # The bucket's record that this granule was looked at and held nothing to cut. ⚠ **The live job's only
@@ -1043,13 +1054,6 @@ transform_granule() {
     reconcile_bodies "$OPTICAL_NULL_BODY"
   fi
 
-  # The two infrared pictures, composed here while `green.tif` is still on disk from the NDSI step and
-  # tiled below. `EMIT_INFRARED_FRAMES=0` leaves them out.
-  if [[ "${EMIT_INFRARED_FRAMES:-1}" == "1" ]]; then
-    compose_picture falsecolor nir red green
-    compose_picture shortwave swir22 nir red
-  fi
-
   # ⚠ **Drop the statistics' intermediates before tiling, because RAM is the whole budget.**
   #
   # Measured 2026-08-25 on the corpus's largest granule (Champlain, 237.7 Mpixels): `tile_visual` took
@@ -1061,7 +1065,7 @@ transform_granule() {
   #
   # They have all been consumed by this point: `bodies.json` holds everything they were read for.
   # `scl.tif` survives only if it is about to become a frame.
-  rm -f zones.tif interior.tif green.tif swir16.tif nir.tif red.tif swir22.tif water-zoned.geojson dist.tif mask.tif \
+  rm -f zones.tif interior.tif green.tif swir16.tif water-zoned.geojson dist.tif mask.tif \
     alpha_rgb.tif
   [[ "${EMIT_SCL_FRAME:-1}" == "1" ]] || rm -f scl.tif
 
@@ -1131,6 +1135,7 @@ transform_granule() {
     || die "MBTiles packing failed"
   stage pmtiles_visual sh -c 'pmtiles convert archive.mbtiles archive.pmtiles >/dev/null 2>&1' \
     || die "pmtiles convert failed"
+  rm -f scene.tif
 
   # SCL as its own *frame* is ON by default — founder call, 2026-08-25, reversing the 08-24 default.
   #
@@ -1208,14 +1213,18 @@ transform_granule() {
       --format png --name "${GRANULE_ID}-scl" || die "SCL MBTiles packing failed"
     pmtiles convert scl.mbtiles scl.pmtiles >/dev/null 2>&1 || die "SCL pmtiles convert failed"
     BANDS='["visual","scl"]'
+    rm -f scl.tif scl-rgb.tif
   fi
 
-  local picture
-  for picture in falsecolor shortwave; do
-    [[ -s "${picture}-rgb.tif" ]] || continue
-    tile_picture "$picture"
-    BANDS="$(jq -c --arg b "$picture" '. + [$b]' <<<"$BANDS")"
-  done
+  # The two infrared pictures. `EMIT_INFRARED_FRAMES=0` leaves them out.
+  #
+  # ⚠ **One whole picture at a time: composed, tiled, deleted, then the next.** The tiler is fast only while
+  # what it reads is still in memory, and on the largest granule one full-size raster nearly fills a 2 GB
+  # Machine. Both composed before any tiling took the cut from 170 s to 646 (2027-01-01).
+  if [[ "${EMIT_INFRARED_FRAMES:-1}" == "1" ]]; then
+    emit_picture falsecolor nir red green
+    emit_picture shortwave swir22 nir red
+  fi
 
   # The manifest, because a raster cannot say when it was taken or how cloudy it was — and D84, A06e §3.4
   # make the date content rather than a caption. Whatever reads this archive reads dates from here.

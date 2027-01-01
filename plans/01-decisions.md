@@ -18450,10 +18450,12 @@ until it's cut again.
 pass being looked at. Moderators and admins alike.
 
 **The rest is the builder's calls, which the founder can change:**
-- **Two numbers:** the lake's average, and how much of it reads as snow (0.4 and up). When the pass saw only part of
-  the lake, the card says how much, and that both are of that part.
-- **It says what it can't tell.** Open water and clear ice can land anywhere on the scale, so a low number says
-  nothing about ice.
+- **Two numbers:** the lake's average, and how much of it reads as snow. When the pass saw only part of the lake,
+  the card says how much, and that both are of that part.
+- **Snow has to be bright as well as score 0.4.** The score alone isn't enough: open Champlain averaged 0.93 on
+  2026-12-17, because both of its bands are near zero over dark water. The card says to go by the snow share.
+- **It says what it can't tell.** Dark water and clear ice can land anywhere on the scale, so neither number says
+  anything about ice.
 - **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.
 - **It's under the picture, not on About,** because the number belongs to one pass. Radar has none, so no card.
 - **Web only for now.** The phone app can get it if staff want it there.

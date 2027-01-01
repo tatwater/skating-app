@@ -69,21 +69,38 @@ describe('the reflectance offset', () => {
 });
 
 describe('the cutter and the apps agree on the pictures', () => {
-  const composed = [...CUTTER.matchAll(/^\s+compose_picture (\w+) /gm)].map((m) => m[1] as string);
+  const composed = [...CUTTER.matchAll(/^\s+emit_picture (\w+) /gm)].map((m) => m[1] as string);
 
   it('composes false color and shortwave', () => {
     expect(composed).toEqual(['falsecolor', 'shortwave']);
   });
 
-  it('tiles and uploads exactly the pictures it composes', () => {
+  it('uploads exactly the pictures it composes', () => {
     const loops = [...CUTTER.matchAll(/for picture in ([\w ]+); do/g)].map((m) => m[1]);
-    expect(loops).toEqual(['falsecolor shortwave', 'falsecolor shortwave']);
+    expect(loops).toEqual(['falsecolor shortwave']);
+  });
+
+  it('⚠ finishes one picture before it starts the next, and after true color, or a big cut crawls', () => {
+    const at = (text: string) => {
+      const found = CUTTER.indexOf(text);
+      expect(found, text).toBeGreaterThan(-1);
+      return found;
+    };
+    const first = at('    emit_picture falsecolor');
+    expect(at('stage tile_visual')).toBeLessThan(first);
+    expect(at('  rm -f scene.tif')).toBeLessThan(first);
+    expect(at('stage tile_scl')).toBeLessThan(first);
+    const emit = CUTTER.slice(at('emit_picture() {'), at('mark_nothing_to_cut() {'));
+    expect(emit.indexOf('compose_picture')).toBeLessThan(emit.indexOf('tile_picture'));
+    // Its bands go before it's tiled, and its raster after.
+    expect(CUTTER).toContain('rm -f "$1.tif" "$2.tif" "$3.tif"');
+    expect(CUTTER).toMatch(/rm -rf .*"\$\{name\}-rgb\.tif"/);
   });
 
   it('⚠ starts without an earlier cut’s bands and pictures, which it would take as its own', () => {
     const transform = CUTTER.slice(CUTTER.indexOf('transform_granule() {'));
     const start = transform.slice(0, transform.indexOf('asset_href visual'));
-    const bands = [...CUTTER.matchAll(/^\s+compose_picture \w+ (.+)$/gm)].flatMap((m) =>
+    const bands = [...CUTTER.matchAll(/^\s+emit_picture \w+ (.+)$/gm)].flatMap((m) =>
       (m[1] as string).split(' '),
     );
     expect(bands).toContain('swir22');

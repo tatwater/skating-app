@@ -7,8 +7,8 @@ import { ModeratorFrame } from '../lake/ModeratorCard';
 
 /**
  * The snow index (NDSI) of the pass on the map, for staff only (D751): a dashed card under the imagery
- * timeline. ⚠ **It is a snow index, never an ice one** (D3, D147): open water and clear ice both read low
- * or jump about, so the card says a low number means nothing about ice. Staff-only is what this page draws,
+ * timeline. ⚠ **It is a snow index, never an ice one** (D3, D147): open water and clear ice both throw
+ * the average anywhere, so the card points at the snow share and says neither number is about ice. Staff-only is what this page draws,
  * not a secret: the number sits in the archive's public file for the pass.
  */
 export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
@@ -22,14 +22,14 @@ export function SnowIndexCardView({ reading }: { reading: SnowIndexReading }) {
             <span className="font-(family-name:--family-mono) text-fg">{signed(reading.mean)}</span>
             <span>
               on average (the scale is −1 to 1).
-              {partly && ` This pass saw only ${Math.floor(reading.seenPct * 100)}% of the lake.`}
-              {reading.snowPct !== null &&
-                ` ${Math.round(reading.snowPct * 100)}% of ${partly ? 'that part' : 'the lake'} reads as snow, at 0.4 and up.`}
+              {partly &&
+                ` This pass saw only ${Math.floor(Math.round(reading.seenPct * 1000) / 10)}% of the lake.`}
+              {` ${Math.round(reading.snowPct * 100)}% of ${partly ? 'that part' : 'the lake'} reads as snow.`}
             </span>
           </p>
           <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
-            High means snow, and low can mean cloud. Open water and clear ice can land anywhere, so
-            a low number says nothing about ice.
+            Go by the snow share. Dark water throws the average anywhere, high or low, and so does
+            clear ice, so neither number says anything about ice.
           </p>
         </>
       ) : (

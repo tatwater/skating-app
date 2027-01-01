@@ -265,6 +265,12 @@ export interface FrameBodyStats {
    */
   ndsiMean?: number | null;
   ndsiPixels?: number;
+  /**
+   * How many of those pixels are snow: 0.4 or more, **and** bright enough to be. ⚠ The mean and the
+   * histogram can't say it. Over dark water both bands are near zero and the ratio lands anywhere: open
+   * Champlain averaged 0.93 on 2026-12-17. Absent before 2027-01-01.
+   */
+  ndsiSnowPixels?: number | null;
   /** 40 bins over −1…1. Fixed edges, so two lakes and two seasons are comparable. */
   ndsiHist?: number[] | null;
 
@@ -354,8 +360,6 @@ export interface FrameStats {
    * per-direction still looks noisier than it should.
    */
   relativeOrbit?: number | null;
-  /** The pictures this cut published. {@link snowIndexOf} reads the cutter's age from it. */
-  bands?: string[];
   bodies?: FrameBodyStats[];
 }
 
@@ -466,17 +470,15 @@ export function snowIceFractionOf(stats: FrameBodyStats): number | null {
   return stats.snowIcePct ?? stats.icePct ?? null;
 }
 
-/** Where the snow index starts to mean snow: the usual cut-off in the literature. */
-export const SNOW_INDEX_THRESHOLD = 0.4;
-
 /** What one pass says of a lake's snow index (NDSI). */
 export type SnowIndexReading =
   | {
       kind: 'measured';
+      /** ⚠ Over dark water this lands anywhere: {@link snowPct} is what says snow. */
       mean: number;
       pixels: number;
       /** ⚠ Of the part the pass saw, never of the lake: say {@link seenPct} beside it. */
-      snowPct: number | null;
+      snowPct: number;
       /** How much of the lake the pass saw. */
       seenPct: number;
     }
@@ -486,31 +488,26 @@ export type SnowIndexReading =
   | { kind: 'none' };
 
 /**
- * A lake's snow index on one pass, or why there isn't one (D750).
+ * A lake's snow index on one pass, or why there isn't one (D750, D751).
  *
- * ⚠ **A cut made before 2027-01-01 took ESA's brightness offset off twice**, which pinned most lakes near
- * ±1. The cutter that fixed it is the one that first published `falsecolor`, so a manifest without that
- * band has a wrong number. A cut with the infrared pictures switched off is called stale too: a right
- * number held back does no harm, and a wrong one shown does.
+ * ⚠ **A cut made before 2027-01-01 took ESA's brightness offset off twice,** so its number is wrong. The
+ * count of snow pixels is newer than that fix, so a row with a mean and no count is one of those.
  */
 export function snowIndexOf(
-  frame: Pick<FrameStats, 'bands' | 'bodies'>,
+  frame: Pick<FrameStats, 'bodies'>,
   waterBodyId: string,
 ): SnowIndexReading {
   const stats = bodyStatsIn(frame, waterBodyId);
   const mean = stats?.ndsiMean;
-  if (mean === undefined || mean === null) return { kind: 'none' };
-  if (!frame.bands?.includes('falsecolor')) return { kind: 'stale' };
-  const hist = stats?.ndsiHist ?? [];
-  const total = hist.reduce((sum, n) => sum + n, 0);
-  // Fixed bins over −1…1, so the threshold is always an edge between two of them.
-  const from = Math.round(((SNOW_INDEX_THRESHOLD + 1) / 2) * hist.length);
-  const snowy = hist.slice(from).reduce((sum, n) => sum + n, 0);
+  const pixels = stats?.ndsiPixels ?? 0;
+  if (mean === undefined || mean === null || pixels === 0) return { kind: 'none' };
+  const snow = stats?.ndsiSnowPixels;
+  if (snow === undefined || snow === null) return { kind: 'stale' };
   return {
     kind: 'measured',
     mean,
-    pixels: stats?.ndsiPixels ?? 0,
-    snowPct: total > 0 ? snowy / total : null,
+    pixels,
+    snowPct: snow / pixels,
     seenPct: stats?.coveragePct ?? 0,
   };
 }
