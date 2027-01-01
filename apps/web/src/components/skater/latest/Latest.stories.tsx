@@ -563,7 +563,8 @@ const cardsOnPhone = (width: number, floorIn?: number): Story => ({
     for (const card of cards) {
       const box = card.getBoundingClientRect();
       await expect(box.left).toBeGreaterThanOrEqual(8);
-      await expect(width - box.right).toBeCloseTo(8, 0);
+      // From the scroll bar, where the browser draws one beside the page and not over it.
+      await expect(document.documentElement.clientWidth - box.right).toBeCloseTo(8, 0);
       const style = getComputedStyle(card);
       const inner = card.clientWidth - Number.parseFloat(style.paddingLeft) * 2;
       const claims = must(card.querySelector<HTMLElement>('[data-slot="report-claims"]'));
