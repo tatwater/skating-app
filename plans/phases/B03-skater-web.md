@@ -2697,6 +2697,45 @@ opened. The phone app's half is on [the running list](./B04-skater-contributions
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
+### 8.39 Latest scrolls as one page (2026-12-31)
+
+The founder's four remarks on Latest, and a look at it in a browser at a desk's and a phone's size. Built 2026-12-31, for
+the web only. Nothing on the server, and nothing to run.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Scrolling Latest** | each column on its own, the feed's bar drawn over the posts | one page, its bar at the window's edge (D640) |
+| **A wheel over the margins, the gaps or the top bar** | nothing | moves the feed |
+| **The filters, taller than the window** | a second bar | they go with the page until their end shows, and hold |
+| **The window made wider or narrower, well down the page** | several posts away | the post at the top of the view is still there |
+| **Side to side** | the filters and the feed each moved a little | nothing does, but a row of photos in itself |
+| **A phone's bar of three** | its column scrolled under it | the same, with the page |
+| **A report opened from the feed** | there at once, and gone at once | slides in and out (D641) |
+| **"Why it matters", and every other question on a card** | could run over the top bar, which stayed lit; a press on the report didn't close it | under the bar, over one scrim, closed from anywhere outside (D642) |
+
+**How the scroller is shared.** The frame around every page (`SkaterFrame`) already had one scroller, and Latest had put
+its own inside it. Latest uses the frame's now. `pageArea` lends it to the page, with a name for each list's place and the
+box around it, where the report's sheet goes: in the page it would be as tall as the page, and scroll away with it.
+
+**How a side column holds.** The browser does it (`position: sticky`), so the column never trails the page. A script
+changes what it sticks to only when the reader turns round (`columnHold`, tested over random scrolls).
+
+**What the build found.**
+- The feed's sideways pixels came from the photo row, which reaches past its card, and the filters' from the corner dots
+  and press areas of their buttons. Those are meant to reach out, so they have the page's margin to do it in.
+- A dialog opened from another has no backdrop in Base UI, and a press counts as outside only on a backdrop. Each of our
+  overlays had made up for it in its own way, and the sheet's let a press do nothing.
+- Base UI plays no entrance for a sheet that mounts already open, which one opened by an address always does.
+
+**What it left:**
+- **A side column's place isn't kept through Back.** Far down the page it opens with its end showing.
+- **The card beside a lake has no motion** (D641).
+- **Typed words in *Flag* go when a press outside closes it.** That was so before, over the page; it's so over the report
+  now too.
+- **The keys are the browser's own**, so they move the page only once it has been pressed or focused.
+
+**Not tried:** a real phone, Safari or Firefox, or a signed-in app.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
