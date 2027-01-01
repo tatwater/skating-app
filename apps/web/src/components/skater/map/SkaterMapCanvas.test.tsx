@@ -6,7 +6,7 @@
  */
 
 import { pointInPolygon } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -66,6 +66,7 @@ class FakeMap {
   flyTo = vi.fn();
   jumpTo = vi.fn();
   zoomTo = vi.fn();
+  panBy = vi.fn();
   isMoving = () => false;
   resize = vi.fn();
   removed = false;
@@ -227,6 +228,8 @@ const router = vi.hoisted(() => ({
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
   useRouter: () => router,
+  useRouterState: ({ select }: { select: (s: { location: unknown }) => unknown }) =>
+    select({ location: router.latestLocation }),
 }));
 
 const toast = vi.fn();
@@ -325,7 +328,7 @@ const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
 const { bodyFit, exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import(
   './mapSpec'
 );
-const { fitPaddingFor, useMapCover } = await import('./mapCover');
+const { fitPaddingFor, middleOver, useMapCover } = await import('./mapCover');
 const { useMapSpec, usePanelLoadingSpec } = await import('./useMapSpec');
 const { PanelColumn } = await import('../panels/InsetCard');
 const {
@@ -441,7 +444,12 @@ function Harness({
   onOpenImagery?: () => void;
 }) {
   useMapSpec(spec, { onCapture, onExitMode, onOpenImagery });
-  return <SkaterMapCanvas />;
+  // In the page's frame (`MapFrame`), as the app has it.
+  return (
+    <div data-slot="map-frame-map">
+      <SkaterMapCanvas />
+    </div>
+  );
 }
 
 const map = () => FakeMap.instances.at(-1) as FakeMap;
@@ -628,6 +636,14 @@ describe('the spec, applied', () => {
     expect(map().flyTo).toHaveBeenCalledTimes(3);
   });
 
+  it('goes to a point over a phone’s sheet in the middle of what a lake would be framed in there', async () => {
+    const sheet = {};
+    act(() => useMapCover.getState().set(sheet, 400));
+    onTestFinished(() => useMapCover.getState().set(sheet, null));
+    await mount(defineMapSpec({ id: 'c', fit: { kind: 'point', key: 'q', lng: -71, lat: 42 } }));
+    expect(map().flyTo).toHaveBeenCalledWith(expect.objectContaining({ offset: middleOver(400) }));
+  });
+
   /** Mascoma's northern half, and a little bay in its southwest corner. */
   const bayOf = (id: string, name: string, lat: number, d: number) => ({
     _id: id,
@@ -709,10 +725,12 @@ describe('the spec, applied', () => {
         { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 0] }, properties: {} },
       ],
     };
-    const view = await mount(panelMapSpec('mascoma', { photos: { key: 'r1', data } }));
-    expect(map().sources.get('photo-pins')).toBe(data);
+    const view = await mount(panelMapSpec('mascoma', { track: { key: 'r1', data } }));
+    expect(map().sources.get('overlay-track')).toBe(data);
     view.rerender(<Harness spec={panelMapSpec('mascoma')} />);
-    expect((map().sources.get('photo-pins') as GeoJSON.FeatureCollection).features).toHaveLength(0);
+    expect((map().sources.get('overlay-track') as GeoJSON.FeatureCollection).features).toHaveLength(
+      0,
+    );
   });
 
   it('re-applies everything on a theme switch, without framing the lake again', async () => {
@@ -1039,6 +1057,184 @@ describe('data into the map', () => {
       .closest('[data-slot="lake-label"]') as HTMLElement;
     expect(label.style.visibility).toBe('hidden');
     rect.mockRestore();
+  });
+
+  it('goes to a mark a key went to, clear of the key along the foot', async () => {
+    let over = '';
+    // One thing over the mark's own place, and everything else jsdom's zero box.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const at = map().project([-72.14, 43.61]);
+        return this.getAttribute('data-slot') === over
+          ? new DOMRect(at.x - 20, at.y - 20, 300, 40)
+          : new DOMRect();
+      });
+    onTestFinished(() => rect.mockRestore());
+    await mount();
+    const mark = await screen.findByRole('button', { name: /^Hazard: / });
+    const goTo = () => {
+      map().panBy.mockClear();
+      fireEvent.keyDown(document.body, { key: 'Tab' });
+      act(() => mark.blur());
+      act(() => mark.focus());
+      return map().panBy.mock.calls.length;
+    };
+    expect(goTo()).toBe(0);
+    over = 'map-key';
+    expect(goTo()).toBe(1);
+  });
+
+  describe('a hazard opened from a report', () => {
+    const opened = (over = {}) =>
+      panelMapSpec('mascoma', { hazardId: 'h1', reveal: true, ...over });
+    const NO_PHOTOS = { type: 'FeatureCollection' as const, features: [] };
+    const at = (x: number, y: number) =>
+      vi.spyOn(map(), 'project').mockReturnValue({ x, y } as never);
+
+    it('is gone to once where it’s off the map, and a pan after that is left alone', async () => {
+      const { rerender } = await mount();
+      at(1400, 400);
+      rerender(<Harness spec={opened()} />);
+      expect(map().panBy).toHaveBeenCalledExactlyOnceWith([440, 0]);
+      rerender(<Harness spec={opened({ photos: { key: 'p', data: NO_PHOTOS } })} />);
+      expect(map().panBy).toHaveBeenCalledOnce();
+      // Opened again, it's asked for again.
+      rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+      rerender(<Harness spec={opened()} />);
+      expect(map().panBy).toHaveBeenCalledTimes(2);
+    });
+
+    it('moves nothing where it can be seen', async () => {
+      const { rerender } = await mount();
+      at(500, 400);
+      rerender(<Harness spec={opened()} />);
+      expect(map().panBy).not.toHaveBeenCalled();
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+    });
+
+    it('is shown again where its card’s sheet grows over it, unless somebody has moved the map', async () => {
+      const { rerender } = await mount();
+      const sheet = (px: number | null) => act(() => useMapCover.getState().set(rerender, px));
+      const box = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        // Nothing but the sheet lies over the map.
+        .mockImplementation(function (this: HTMLElement) {
+          const pane = this.dataset.slot === 'map-canvas';
+          return pane ? new DOMRect(0, 0, 1000, 800) : new DOMRect();
+        });
+      onTestFinished(() => {
+        box.mockRestore();
+        sheet(null);
+      });
+      sheet(300);
+      at(500, 400);
+      rerender(<Harness spec={opened({ fit: null })} />);
+      expect(map().panBy).not.toHaveBeenCalled();
+      sheet(600);
+      expect(map().panBy).toHaveBeenCalledOnce();
+      act(() => map().fire('movestart', { originalEvent: {} }));
+      sheet(700);
+      expect(map().panBy).toHaveBeenCalledOnce();
+    });
+
+    it('leaves a map that somebody moved before the hazards were in', async () => {
+      const hazards = results.get('hazards:listForBody');
+      results.set('hazards:listForBody', undefined);
+      const { rerender } = await mount();
+      at(1400, 400);
+      rerender(<Harness spec={opened()} />);
+      act(() => map().fire('movestart', { originalEvent: {} }));
+      results.set('hazards:listForBody', hazards);
+      rerender(<Harness spec={opened({ photos: { key: 'p', data: NO_PHOTOS } })} />);
+      expect(map().panBy).not.toHaveBeenCalled();
+    });
+
+    it.each(['wheel', 'mousedown', 'touchstart'])(
+      'leaves a map that somebody takes over while it’s still on its way, by %s',
+      async (hold) => {
+        const { rerender } = await mount();
+        at(1400, 400);
+        const moving = vi.spyOn(map(), 'isMoving').mockReturnValue(true);
+        rerender(<Harness spec={opened()} />);
+        // MapLibre says it has heard it, and then stops the map for it.
+        const originalEvent = { target: null, deltaX: 0, deltaY: 1, detail: 1, touches: [{}] };
+        act(() => map().fire(hold, { originalEvent, preventDefault: () => {} }));
+        moving.mockReturnValue(false);
+        act(() => map().fire('moveend'));
+        // Nor once what's in the new view has been read.
+        results.set('hazards:listForBody', [
+          ...(results.get('hazards:listForBody') as Record<string, unknown>[]),
+        ]);
+        rerender(<Harness spec={opened({ photos: { key: 'p', data: NO_PHOTOS } })} />);
+        expect(map().panBy).not.toHaveBeenCalled();
+      },
+    );
+
+    it('leaves a map moved while its card was still loading, by the map’s own buttons too', async () => {
+      for (const moves of [
+        () => map().fire('movestart', { originalEvent: {} }),
+        () => fireEvent.click(screen.getByRole('button', { name: 'Zoom in' })),
+      ]) {
+        // The card says which hazard only once it's read.
+        const { rerender, unmount } = await mount();
+        at(1400, 400);
+        act(moves);
+        rerender(<Harness spec={opened()} />);
+        expect(map().panBy).not.toHaveBeenCalled();
+        unmount();
+      }
+    });
+
+    it.each([
+      ['panned', () => map().fire('movestart', { originalEvent: {} })],
+      ['zoomed', () => fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))],
+    ])(
+      'is gone to on a map %s before it was pressed: each press is asked afresh',
+      async (_how, moves) => {
+        router.latestLocation = { pathname: '/water/mascoma', state: {} };
+        onTestFinished(() => {
+          router.latestLocation = { pathname: '/', state: {} };
+        });
+        const { rerender } = await mount();
+        const press = (id: string, x: number) => {
+          at(x, 400);
+          router.latestLocation = {
+            pathname: `/hazard/${id}`,
+            state: { panelSource: 'water_body' },
+          };
+          rerender(<Harness spec={opened({ hazardId: id })} />);
+        };
+        const back = () => {
+          router.latestLocation = { pathname: '/water/mascoma', state: {} };
+          rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+        };
+        act(moves);
+        press('h1', 1400);
+        expect(map().panBy).toHaveBeenCalledOnce();
+        // The same one, after moving off it again.
+        back();
+        act(moves);
+        press('h1', 1400);
+        expect(map().panBy).toHaveBeenCalledTimes(2);
+        // And never where it can be seen as the map was left.
+        back();
+        act(moves);
+        press('h1', 500);
+        expect(map().panBy).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('waits for the page’s own frame', async () => {
+      const order: string[] = [];
+      const spec = opened();
+      render(<Harness spec={spec} />);
+      map().fitBounds.mockImplementation(() => order.push('frame'));
+      map().panBy.mockImplementation(() => order.push('mark'));
+      at(1400, 400);
+      await act(async () => map().fire('load'));
+      expect(order).toEqual(['frame', 'mark']);
+    });
   });
 
   it('hides the put-ins with their switch, and their key with them', async () => {
@@ -1512,8 +1708,9 @@ describe('clicks', () => {
         hazard('h1', -72.14, 43.61),
         hazard('h2', -72.1399, 43.61, { geometryKind: 'polygon' }),
       ]);
-      await mount();
+      const view = await mount();
       navigate.mockClear();
+      return view;
     };
 
     it('asks which, where their areas lie over each other, and opens the one chosen', async () => {
@@ -1542,6 +1739,23 @@ describe('clicks', () => {
       fireEvent.click(mark, { detail: 0 });
       expect(rows()).toHaveLength(2);
       act(() => map().fire('movestart', {}));
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('the question, and a name the mouse put up, go with the page they were asked on', async () => {
+      const { rerender } = await twoLeads();
+      const mark = screen.getByRole('button', { name: /^2 hazards here/ });
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+      fireEvent.click(mark, { detail: 0 });
+      expect(plate()).not.toBeNull();
+      expect(rows()).toHaveLength(2);
+      router.latestLocation = { pathname: '/report/r1', state: {} };
+      onTestFinished(() => {
+        router.latestLocation = { pathname: '/', state: {} };
+      });
+      rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+      expect(plate()).toBeNull();
       expect(rows()).toHaveLength(0);
     });
 
@@ -1653,6 +1867,66 @@ describe('clicks', () => {
     });
   });
 
+  describe('over an open report', () => {
+    const feature = (geometry: GeoJSON.Geometry, properties = {}): GeoJSON.FeatureCollection => ({
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', geometry, properties }],
+    });
+    const LAKE_HIT = { layer: { id: 'water-fill' }, properties: { _id: 'mascoma' } };
+    const TRACK_HIT = { layer: { id: 'overlay-track' }, properties: {} };
+    /** The report's one photo, on the map at (500, 200). */
+    const photos = {
+      key: 'p',
+      data: feature({ type: 'Point', coordinates: [-72, 43.6] }, { photoId: 'p1', n: 1 }),
+    };
+    const press = (x: number, rendered: unknown[] = [LAKE_HIT]) => {
+      map().rendered = rendered;
+      map().fire('click', { point: { x, y: 200 }, lngLat: { lng: -72, lat: 43.6 } });
+    };
+
+    it('its photo’s pin opens that photo, and hands over the pin for the focus to come back to', async () => {
+      const onOpenPhoto = vi.fn();
+      function WithPhotos() {
+        useMapSpec(panelMapSpec('mascoma', { photos }), { onOpenPhoto });
+        return <SkaterMapCanvas />;
+      }
+      render(<WithPhotos />);
+      await act(async () => map().fire('load'));
+      const pin = screen.getByRole('button', { name: 'Open photo number 1' });
+      fireEvent.click(pin);
+      expect(onOpenPhoto).toHaveBeenCalledExactlyOnceWith('p1', pin);
+    });
+
+    it('a press that just misses a pin leaves the report open, and one well off it is the lake’s', async () => {
+      await mount(panelMapSpec('mascoma', { photos }));
+      press(520);
+      expect(navigate).not.toHaveBeenCalled();
+      press(530);
+      expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'mascoma' } });
+    });
+
+    it('a press on another lake beside one is still that lake’s', async () => {
+      await mount(panelMapSpec('mascoma', { photos }));
+      press(520, [{ ...LAKE_HIT, properties: { _id: 'crystal' } }]);
+      expect(navigate).toHaveBeenCalledWith({ to: '/water/$id', params: { id: 'crystal' } });
+    });
+
+    it('so does one on its track, but a hazard there still opens', async () => {
+      const line: GeoJSON.LineString = { type: 'LineString', coordinates: [] };
+      await mount(panelMapSpec('mascoma', { track: { key: 't', data: feature(line) } }));
+      press(100, [TRACK_HIT, LAKE_HIT]);
+      expect(navigate).not.toHaveBeenCalled();
+      press(100, [{ layer: { id: 'hazard-fill' }, properties: { hazardId: 'h9' } }, TRACK_HIT]);
+      expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ params: { id: 'h9' } }));
+    });
+
+    it('a track no report is showing holds nothing back', async () => {
+      await mount(lakeMapSpec('mascoma'));
+      press(100, [TRACK_HIT, LAKE_HIT]);
+      expect(navigate).toHaveBeenCalledOnce();
+    });
+  });
+
   it('asks for a lake on unlisted water, never in the URL', async () => {
     await mount(exploreMapSpec());
     click([{ source: 'protomaps', sourceLayer: 'water', layer: { id: 'water' } }]);
@@ -1695,6 +1969,32 @@ describe('clicks', () => {
     click([{ source: 'protomaps', sourceLayer: 'roads' }]);
     expect(navigate).not.toHaveBeenCalled();
     expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+  });
+});
+
+describe('the depth key on a phone', () => {
+  const was = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = was;
+  });
+
+  it('is in the row along the foot, with the marks’ kinds or without any, and nowhere over the map', async () => {
+    window.matchMedia = ((query: string) => ({
+      ...was(query),
+      matches: query === PHONE_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as typeof window.matchMedia;
+    await mount();
+    const row = () => screen.getByRole('list', { name: 'Map key' });
+    expect(within(row()).queryByRole('img', { name: /Depth bands/ })).toBeNull();
+    map().bandFeatures = [band(0), band(2)];
+    act(() => map().fire('sourcedata', { sourceId: 'bathymetry' }));
+    expect(row().lastElementChild).toHaveTextContent(/^Depth010ft$/);
+    expect(within(row()).getByRole('img', { name: /Depth bands/ })).toBe(
+      screen.getByRole('img', { name: /Depth bands/ }),
+    );
+    expect(document.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
   });
 });
 
@@ -1857,6 +2157,13 @@ describe('what lies over the map', () => {
       expect(pair(mark(), canvas)).toBe(true);
       expect(pair(canvas, mark())).toBe(true);
       expect(pair(canvas, canvas)).toBe(false);
+    });
+
+    it('nor is one on the key along the foot, which a drag still moves the map from', async () => {
+      await mount();
+      const key = screen.getByRole('list', { name: 'Map key' });
+      expect(mouse('mousedown', key, 1)).toBe(false);
+      expect(mouse('dblclick', key.firstElementChild as Element, 2)).toBe(true);
     });
 
     it('a lone finger’s taps on it aren’t counted; the water’s and a pinch’s are', async () => {
@@ -2022,8 +2329,8 @@ describe('the camera', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
     act(() => useMapCover.getState().set(owner, null));
     tall.mockRestore();
-    // Between the 16 px kept at its top and the 440 at its foot, and clear of the buttons beside it.
-    expect(map().zoomTo.mock.calls).toEqual([[map().getZoom() - 1, { offset: [-24, -212] }]]);
+    // Between the 16 px kept at its top and the 444 at its foot, and clear of the buttons beside it.
+    expect(map().zoomTo.mock.calls).toEqual([[map().getZoom() - 1, { offset: [-24, -214] }]]);
   });
 });
 

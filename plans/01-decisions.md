@@ -16826,6 +16826,10 @@ experienced could go.
 
 ---
 
+*D640 to D644 are held for §8.42 of [`phase-B03`](./phases/B03-skater-web.md), Latest scrolls as one page: built and in review.*
+
+---
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who
@@ -16910,6 +16914,78 @@ passkeys, how many just use email").** Clerk holds the ways in (D475). The conso
   banned people's stay current.
 
 **Related:** D174, D277, D475.
+
+---
+
+## D650 — A mark is only ever drawn on its own spot, and going to one the map doesn't show moves the map (B03; extends D549)
+
+**Decided (2027-01-01, the builder's call):** tabbing to a hazard off the edge of the map made the browser slide the whole
+layer of marks to show it. Every hazard, put-in and lake name was then drawn off its place, some over other water, until
+the page was loaded again.
+
+- **Nothing but the map itself moves a mark.** The layers over every map, the forms' and the console's included, are
+  clipped and can't be scrolled.
+- **Going to a mark by key moves the map** to it, clear of what lies over the map, at the same zoom. At once for somebody
+  who asks for less motion. Somebody who takes hold of the map, or has moved it since the page was opened, is left to it.
+- **A hazard opened from a report, from the lake's own list, or by its link, is shown on the map only if it can't be seen
+  there already** (the list: founder, 2027-01-01, in place of board 2.1's map that never moved). Off the edge, or under the
+  key, the zoom buttons, Layers or the credits, it can't be. A map that already shows it never moves, and one pressed on
+  the map leaves it alone, as before.
+- **No move the app makes puts the hazard it's about under the map's controls.** On a phone a lake is framed with room
+  below and beside it for a mark on its very shore, and a hazard just opened stays in view as its page comes up. Somebody
+  can still pan one under the row along the foot: the half that shows opens it, and the row's presses are the row's.
+- **What a mark says goes with the page it was said on**, and is there again only by pointing at the mark or tabbing to it.
+  A finger's press on a hazard opens it and leaves no name over the page that comes up. A name goes to a side of its mark
+  where it lies over no hazard, if one is free.
+- **The depth key never lies over a mark.** On a wide screen it stays in its corner, and a mark there is drawn over it and
+  can be pressed. On a phone it isn't over the map at all (D652).
+
+**Why:** a hazard drawn on the wrong water is a wrong warning (D3).
+
+**Related:** D3, D549, [`phase-B03`](./phases/B03-skater-web.md) §8.40.
+
+---
+
+## D651 — A report's photos are pins to press, numbered the same in the report (B03)
+
+**Decided (2027-01-01, the builder's call):** a report's photos were numbered on its map and nowhere else, and pressing one
+pressed the lake under it, which put the report away.
+
+- **A pin opens its photo** in the report's own viewer, and closing the viewer comes back to the pin with the report as it
+  was.
+- **They lie under every hazard and put-in**, and a put-in under every hazard: a finger on any of a hazard's mark opens
+  the hazard, as a mouse there does. A press on any of what's drawn of a hazard, or near one and not on a photo,
+  is the hazard's (D3).
+- **Of two that touch, the one whose middle is nearest the press opens.** Photos within 5 m of each other are one place to
+  press: the lowest number opens, and the viewer's arrows reach the rest. A key reaches each.
+- **A press just beside a pin, or on the report's own track, does nothing.** A hazard there still opens, and so does
+  another lake.
+- **The number is the pin's**, on the photo's thumbnail and in the viewer, and only beside a map that shows the pins. They
+  run from 1 over the photos that have a place, so the map has no gaps. The viewer's "3 of 5" still counts all of them.
+- **A photo whose file is gone has no pin.**
+
+**Related:** D3, [`phase-B03`](./phases/B03-skater-web.md) §8.40.
+
+---
+
+## D652 — On a phone, every lake opens at half height, and the depth key is in the row along the map's foot (B03)
+
+**Decided (2027-01-01, the builder's call):** a lake picked from search took the height the last one was left at, so after
+reading one at full height the next came up with its map covered. And the depth key lay over a corner of the little map
+there is above the sheet.
+
+- **Another lake is somewhere new in the sheet**, and opens at half. The same lake's tabs and its bays keep the height.
+- **The depths are in the row along the map's foot**, after the marks' names, and lie over none of the map. A row longer
+  than the screen is slid along with a finger, as it always was.
+
+**Tried first:** a button that said "Depth", with the key opening over the map. On a real lake it covered hazards and took
+their presses, then vanished when the map moved. A map that small has no corner to spare.
+
+**Related:** [`phase-B03`](./phases/B03-skater-web.md) §1.7, §8.40.
+
+---
+
+*D655 to D664 are held for §8.44 of [`phase-B03`](./phases/B03-skater-web.md), an opened report and its lake: built and in review.*
 
 ---
 
@@ -17003,3 +17079,27 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
   typed is untouched, and the line goes with the next thing typed.
 - **The count and the send button stay in view while someone writes**, in a window as short as a phone's with its keyboard
   up (`useRoomToWrite`).
+
+---
+
+*D670 to D674 are held for §8.46 of [`phase-B03`](./phases/B03-skater-web.md), photo flags, and taking a flag back: built and in review.*
+
+---
+
+*D675 to D679 are held for §8.45 of [`phase-B03`](./phases/B03-skater-web.md), Latest's filter groups: built and in review.*
+
+---
+
+*D680 to D684 are held for §8.43 of [`phase-B03`](./phases/B03-skater-web.md), where a hazard is, in words: built and in review.*
+
+---
+
+*D685 to D689 are held for §8.47 of [`phase-B03`](./phases/B03-skater-web.md), what a moderator and a writer are told: built and in review.*
+
+---
+
+*D690 to D694 are held for §8.48 of [`phase-B03`](./phases/B03-skater-web.md), a report's own map: built and in review.*
+
+---
+
+*D695 to D699 are held for §8.49 of [`phase-B03`](./phases/B03-skater-web.md), open water on the whole lake: built and in review.*

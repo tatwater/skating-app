@@ -2,8 +2,11 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { UnitsProvider } from '@/lib/units';
+import { MapKey } from '../../kit/map-key';
 import { SETTLED_MS } from '../../kit/settled-presses';
 import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
+import { DepthKeyEntry } from './DepthLegend';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
 
@@ -276,6 +279,75 @@ export const NearestMarkWins: Story = {
       openHazard.mockClear();
       // Half a second, or the next is this one's double tap.
       await new Promise((done) => setTimeout(done, 550));
+    }
+  },
+};
+
+/** A deep lake's bands, with three figures in most of them. */
+const DEEP = [0, 50, 100, 200, 300, 400].map((minDepthFt, i, all) => ({
+  bandIndex: i,
+  minDepthFt,
+  ...(all[i + 1] !== undefined ? { maxDepthFt: all[i + 1] as number } : {}),
+}));
+
+/**
+ * The depths in the row along a phone's foot, after everything a lake can have there: each figure is under its own
+ * swatch and clear of the next, in feet, in meters and in large text, and a finger brings the last of it in.
+ */
+export const DepthsAlongTheFoot: Story = {
+  render: () => (
+    <div className="flex flex-col">
+      {(['us', 'metric'] as const).map((units) => (
+        <UnitsProvider key={units} units={units}>
+          <div className="relative h-40 w-full overflow-clip bg-raise">
+            <MapKey
+              kinds={['putIn', 'hazard', 'healing', 'passage', 'dicey', 'trackMarks', 'track']}
+              className="touch-pan-x"
+            >
+              <DepthKeyEntry bands={DEEP} />
+            </MapKey>
+          </div>
+        </UnitsProvider>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const root = document.documentElement;
+    const was = root.style.fontSize;
+    await phoneScreen(360, 640);
+    try {
+      for (const size of ['', '200%']) {
+        root.style.fontSize = size;
+        for (const key of canvasElement.querySelectorAll<HTMLElement>('[data-slot="map-key"]')) {
+          const row = key.getBoundingClientRect();
+          const bands = [...key.querySelectorAll('b')].map((b) => {
+            const figure = must(b.nextElementSibling);
+            const words = document.createRange();
+            words.selectNodeContents(figure);
+            return { swatch: b.getBoundingClientRect(), figure: words.getBoundingClientRect() };
+          });
+          await expect(bands).toHaveLength(DEEP.length);
+          for (const [i, { swatch, figure }] of bands.entries()) {
+            await expect(figure.left).toBeCloseTo(swatch.left, 0);
+            await expect(swatch.top).toBeGreaterThanOrEqual(row.top);
+            await expect(figure.bottom).toBeLessThanOrEqual(row.bottom);
+            const next = bands[i + 1];
+            if (next) await expect(figure.right, `${i} at ${size}`).toBeLessThan(next.figure.left);
+          }
+          key.scrollLeft = 0;
+          const { x, y } = middle(key);
+          for (let i = 0; i < 12 && key.scrollLeft + key.clientWidth < key.scrollWidth - 1; i++) {
+            await realFinger()(fingerPath({ x: x + 140, y }, { x: x - 140, y }), { over: 120 });
+            await wait(300);
+          }
+          const last = must(
+            key.querySelector('[data-slot="depth-legend"]'),
+          ).getBoundingClientRect();
+          await expect(last.right).toBeLessThanOrEqual(360);
+        }
+      }
+    } finally {
+      root.style.fontSize = was;
     }
   },
 };

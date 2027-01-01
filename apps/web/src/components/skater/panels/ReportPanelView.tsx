@@ -1,6 +1,6 @@
 import { MOVED_THEN_TAKEN_BACK, type ThinIce } from '@skating/core';
 import { Link } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
@@ -12,7 +12,7 @@ import { AccidentStory, type AccidentStoryData } from '../accident/AccidentStory
 import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
-import { type CardPhoto, CardPhotos } from './CardPhotos';
+import { type CardPhoto, CardPhotos, type OpenCardPhoto } from './CardPhotos';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
 import type { ReportHazardLine } from './reportHazards';
@@ -94,6 +94,7 @@ export function ReportPanelView({
   share,
   comments,
   onSaveRescue,
+  photoOpener,
 }: {
   data: ReportPanelData;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
@@ -103,6 +104,8 @@ export function ReportPanelView({
   comments?: ReactNode;
   /** The author's own accident report: change who helped. */
   onSaveRescue?: (rescue: string | null) => Promise<boolean>;
+  /** Filled with the way to open one of its photos from its pin on the map. */
+  photoOpener?: Ref<OpenCardPhoto>;
 }) {
   return (
     <>
@@ -298,6 +301,7 @@ export function ReportPanelView({
           label="Photos"
           photos={data.photos}
           by={data.author?.displayName}
+          opener={photoOpener}
           data-attr="report-photo"
         />
         {data.trackClipped && (

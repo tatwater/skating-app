@@ -7,8 +7,8 @@ import type { MapFit, MapOverlay } from '../map/mapSpec';
 /**
  * What a card's map frames on a phone (row 9), where the card's sheet covers the foot of the map.
  *
- * Beside a column the lake keeps its own fit key, so opening a card from the lake never moves the
- * camera (board 2.1). Over a sheet that would leave the thing just opened under the sheet, or off
+ * Beside a column the lake keeps its own fit key, so opening a card from the lake never frames it
+ * again (board 2.1). Over a sheet that would leave the thing just opened under the sheet, or off
  * wherever the skater had panned to: so each card frames its own subject, once, under its own key,
  * and `SkaterMap` puts it in the part of the map that shows (`fitPaddingFor`).
  */
