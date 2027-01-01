@@ -63,6 +63,11 @@ requests (§12), the tests (§13), and what is still open (§14).
 15. **The phone is out of this phase.** The mobile build comes much later (§9).
 16. **A lake cam keeps its lake active between seasons,** as a saved put-in does, unless it was taken down,
     hidden, or hasn't worked for a year. It never wakes an inactive lake. (D740)
+17. **The website has to work and look good at phone widths.** With the app deferred, a phone's browser is
+    where people will see cameras. This holds for every web piece: the viewer, the mark,
+    the forms, the switch and the console pages.
+18. **YouTube's line goes in our terms with this launch,** knowing that everyone is asked to accept them
+    once more. The founder read the exact wording and approved it as written (§14.1).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -151,7 +156,7 @@ against it, and the date we looked), any "no" from its owner, and its last check
   all stays bounded.
 - **Merging, splitting or removing a lake** carries its cameras, like its landmarks.
 - **Every new table needs a ruling** on what the production seed and dev's refresh do with it (D464). The
-  refresh brings no files, so a refreshed dev has rows with no pictures until dev fetches its own (§14.1).
+  refresh brings no files, so a refreshed dev has rows with no pictures until staff press *Check now* (§2.1).
 
 ### §1.3 — What a picture may and may not say (D3, D733, D734)
 
@@ -181,7 +186,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 | `convex/lakeCams.ts` | built | What skaters read, and the open count |
 | `convex/lakeCamsLoad.ts` | built | The launch data's way in |
 | `convex/lib/lakeCams/rows.ts`, `fields.ts`, `validators.ts` | built | Every write of a camera goes through these |
-| `convex/lakeCamsChecker.ts`, and more in `lib/lakeCams/` | the checker | §2 |
+| `convex/lakeCamsChecker.ts`, `convex/lakeCamsFetch.ts` (Node, the pictures), and in `lib/lakeCams/` `looks.ts`, `files.ts`, `pictures.ts`, `request.ts`, `youtube.ts` | the checker, built | §2 |
 | `convex/lakeCamsStaff.ts` | the console | Staff's writes, and Machinery's reads |
 | `convex/lakeCamsAsks.ts` | flags and suggestions | §5's asks, §7 |
 
@@ -203,7 +208,10 @@ to write. A name or shape that has to change, changes here in the same commit.
   off come last.
 - `lakeCams.listMarks({})` → `LakeCamMark[]`: every mark there is, in one answer all maps share. Group them with core's `groupBySpot`, and draw a
   wedge with `viewWedgeRing`.
-- `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller.
+- `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller, or past 60 opens in one
+  ten minutes of the clock by one person (`LIMITS.cameraOpen`), and never says so. The limit is over all cameras together, holds
+  no time finer than its ten minutes, and isn't touched by a camera's first open of the day, whose row is dated:
+  so nothing we keep says which camera somebody opened.
 - An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
   where `receivedAt` is the page's own clock when the answer came.
 - `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
@@ -218,6 +226,12 @@ to write. A name or shape that has to change, changes here in the same commit.
   the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
 - **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt })` replaces the last and deletes it, or
   deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
+  `keepPicture` also copies the pace from `lakeCamChecks.usualIntervalMs` onto the state, so write the pace
+  first: staff's list reads it there, and doesn't re-run at every look.
+- **Staff's writes:** `lib/lakeCams/staffWrites.ts`. `addCamera(ctx, actor, fields, placement?)` is what `add` and
+  `approveSuggestion` both call.
+- **Whether a camera is ever checked, and when next:** `mayVisit(camera)` and `visitTogether(ctx, camera, now)`, which
+  `claimVisit` goes by.
 
 #### `lakeCamsChecker.ts`
 
@@ -225,56 +239,100 @@ to write. A name or shape that has to change, changes here in the same commit.
   `cronJobs.ts` as `runsOn: 'production'` and in `PRODUCTION_ONLY_JOBS`, and each continuation asks
   `continuesHere`.
 - **`lakeCamsChecker.checkNow({ cameraId })`**, a mutation for staff on any deployment, and dev's only way to
-  check → `{ started: true } | { started: false; nextAt: number | null }`.
+  check. For a YouTube camera it refuses, in plain words, where no key is set. It asks `body.cameras`. It answers
+  with one of these (`CheckNowAnswer`):
+  - `{ started: true, startsAt, cameraIds }`. `startsAt` is later than now when that owner's server was asked moments
+    ago, and `cameraIds` is every camera the look answers for: a road feed's whole network.
+  - `{ started: false, why: 'checking', nextAt }`: a look is waiting its turn or under way.
+  - `{ started: false, why: 'checked_lately', nextAt }`: its owner is left alone until `nextAt`.
+  - `{ started: false, why: 'never_checked', nextAt: null }`: one we may not show, or may not ask for.
+
+  Presses may come one after another. The look is over when `get`'s `checking` turns `false`, a stream's search
+  and all. If YouTube gave no answer, `get`'s `noAnswerAt` says when, and the row shows what it did before.
 - **Both call `claimVisit(ctx, cameraId, now)` first**, which writes the visit down before it's made, so an
   owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
   feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
-  out, and a stream we have no words for. The pace is `checkEveryMs`: staff's number, or else no faster than the
-  picture changes or ten minutes. A road feed's is never under thirty, staff's number or not.
+  out, and a stream we have no words for. A road feed is due when any of its cameras is. The pace is `checkEveryMs`: staff's number, or else no faster than the
+  picture changes or ten minutes. A road feed's is never under thirty, staff's number or not. **Two visits to one
+  server are 10 seconds apart,** whoever asks: it gives `at`, when to go, and writes that as `visitedAt`.
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
-  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days.
+  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days. It also does
+  the schedule's tidying: marks that lapse by time alone, files owed, and files a cut-off run left. Both go 100
+  cameras at a time.
   **It also deletes the rows of a camera that's gone,** files first: a refresh of dev replaces its cameras with
   production's, and leaves dev's own states, checks, troubles and opens behind (ids differ the first time).
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
   `claimSearch(ctx, channelId, why, now)` before its `search.list`, where `why` is `schedule`, `newly_down` or
   `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
   day of YouTube's can go over. Match with `isCamerasStream(source, title)`; two that match are
-  `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found.
+  `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found. A look that found
+  nothing is dropped when another look has found the camera's stream since. Only a search opens or settles
+  `unclear_match`. A stream that ends calls `searchSoon`: if that look may not search, the schedule does within
+  the hour, whatever the channel's wait.
 - **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
   `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS
-  alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept.
+  alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept. The hash is
+  of the cleaned file, so a new date inside the same picture isn't a new picture. `picture.from` is the source
+  it came from: a camera pointed at another address starts over, and its first picture there proves nothing. After an
+  undone takedown, an unchanged picture is dated from the last of `lakeCamChecks.changes`. `picture.since` is when
+  we first got any from that address: one that never changes is *stuck* six hours after it.
+- **Storing is two steps,** the file and then its row. `lakeCamChecks.storing` is written first, and the file's
+  content type carries the camera and that time (`files.ts`), so one left between the two is found and deleted.
+  `deleteCamera` refuses while `storing` holds anything: try again in a moment.
 - **`looksBlank(bytes)`** is trouble `tiny_file`: the picture isn't put up, and the last one ages.
+- **A look's own failure** is `why` on its row in `recent`, one of core's `LOOK_FAILURES`. What a look makes of a
+  camera's troubles is core's `stillTroubles`: *dark* is three failures in a row, dated from the first.
 - **A YouTube camera keeps no history:** no `recent`, `changes` or pace, and its trouble is deleted when it ends.
 - **`onSince`** is set when `cameraShows` starts to give a picture or a video, and cleared when it stops, also by
   time alone.
 - **Files owed:** retry `lakeCamStates.filesOwed` at each look.
+- **YouTube's units** are in `externalApiCalls` under the provider `youtube` (`YOUTUBE_PROVIDER`), one a
+  `videos.list`. Searches aren't in it: count them from `lakeCamChannels.searches`.
+- **In Health** both jobs are the family `lakeCams`, whose page is `mocked`. Whoever builds the page marks it
+  `built` and gives it a path in `HEALTH_FAMILY_PATH`.
 
 #### `lakeCamsStaff.ts`
 
-Writes need a new capability, `body.cameras` (moderator). Reads use `body.read`. Each write leaves an audit row with
+Writes need the capability `body.cameras` (moderator). Reads use `body.read`. Each write leaves an audit row with
 the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a `ConvexError` in plain words.
 
 | Function | Takes | Gives |
 | --- | --- | --- |
 | `add` | `cameraFields`, `placement?: { point, bearingDeg?, widthDeg? }` | `{ cameraId }`, or refuses, naming the camera that's already there |
-| `edit` | `cameraId`, `cameraFields` in part. Never `ownerNo`, `hidden` or a placement | `null` |
+| `edit` | `cameraId`, `cameraFields` in part; `null` clears one. Never `ownerNo`, `hidden` or a placement | `null` |
 | `place` | `cameraId`, `point?`, `bearingDeg?`, `widthDeg?`; `null` clears one | `null`. What's given becomes `person` |
 | `confirmPlacement` | `cameraId`, `saw: { point?, bearingDeg?, widthDeg? }` | `null`. *That's right*: each guess equal to what staff saw becomes `person`; refused if it has changed |
-| `takeDown` | `cameraId`, `how: 'asked' \| 'terms'`, `note?` | `{ actionId }`. Sets `ownerNo`, clears `onSince`, calls `dropPicture`, in one transaction |
-| `undoTakeDown` | `actionId` | `null`. For a mistake: only the newest takedown, and only by undo. The picture returns at the next check |
+| `takeDown` | `cameraId`, `how: 'asked' \| 'terms'`, `note?` | `{ actionId }`. Sets `ownerNo`, clears `onSince`, calls `dropPicture`, in one transaction. Refused when it has a "no" already |
+| `undoTakeDown` | `actionId` | `null`. For a mistake: refused once anything later is on the camera. The picture returns at the next check |
 | `restore` | `cameraId`, `ownersYes: { note, at }` | `null`. Clears `ownerNo`, and the permission becomes `owner_said_yes` |
-| `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too |
+| `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too, and `owner_wants_no_link` also sets `ownerNo`, so `unhide` gives a link |
 | `sayOff`, `sayOn` | `cameraId`, and for `sayOff` `lastSeenAt?` | `null`. A link whose camera staff found dark |
-| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there |
-| `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeUnitsToday }` |
+| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there. Refused for one with a "no" or hidden, and it has no undo |
+| `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeSearchesToday, servedAt }` |
+| `listForBody` | `waterBodyId` | `{ cams: StaffCamRow[], servedAt }`. One lake's, hidden ones too |
 | `get` | `cameraId` | `StaffCam \| null` |
 
-- `not_checked_yet` is core's `hasUncheckedPlacement`.
+- `not_checked_yet` is core's `hasUncheckedPlacement`, the shakiest guess first (`shakiestGuess`). `staff_only` is
+  every camera skaters see nothing of. `needs_a_look` is core's `needsALook`: an open flag, a late picture,
+  trouble (dark only after a week, `DARK_FOR_STAFF_MS`), or one we may show and can't check.
+- The counts are of every camera, whatever the filter. `youTubeSearchesToday` is over the last 24 hours: searches
+  are the budget that runs out, and the only one written down.
+- **An owner's "no" comes off** only by `restore`, or by undoing the row that set it. While it stands, `source`
+  can't be edited, and no other camera on its page or stream may be added, edited, unhidden or undone into
+  showing. A camera hidden as `owner_wants_no_link` counts as a "no" here, with or without an `ownerNo`.
+- **No text staff type may hold an email address**, so an owner's stays with their message.
+- A new `source` starts over: picture, checks and open trouble go. `visitedAt` stays, so the owner isn't visited early,
+  and so does `storing`.
 - `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
-  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`.
-- `StaffCam`: that, the whole `lakeCams` row with each part's `placed`, `recent`, `troubles`, `visitedAt`, the
-  `nextAt` it may be checked, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
+  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`. On no lake, both lake fields are `null`.
+- `StaffCam`: that, `camera` (the whole row with each part's `placed`), `people` (the staff it names), `recent`,
+  `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `checking`, `noAnswerAt`,
+  `movedTo` and `certificateEndsAt` (what *address moved* and *certificate* are about), `canCheck`, the `nextAt` it may be checked (`null` is now,
+  where `canCheck`), `servedAt`, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
   For YouTube staff see only when it was last seen live.
+- `StaffCam.storedPicture`: `{ url, ageKnown } | null`, the picture we hold, to place the camera by. `ageKnown: false`
+  is one whose age isn't proven (a first look): the screen says "Age not known yet", and skaters are shown nothing. It's
+  `null` for a camera we may not show, whose picture was deleted.
 
 #### `lakeCamsAsks.ts`
 
@@ -284,11 +342,19 @@ changes.
 | Function | Takes | Lands as |
 | --- | --- | --- |
 | `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
-| `itsMyCamera` | `cameraId`, `message`, `wants: 'link_only' \| 'nothing'` | `supportTickets`, with a new optional `lakeCamId` |
+| `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
 | `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }`. Placed by the staff member, `person` |
 | `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
 
+- `itsMyCamera`'s `replyTo` is where an owner wants the answer, kept on the ticket as `replyToEmail` only when it
+  isn't the account's own, and never on the camera. It goes with the ticket, by any door that erases one, and
+  an address's own erase finds it: support's, and that of an account that had the address.
+- **A `shows_a_home` flag goes to the Safety lane,** above everything else. A camera's other flags go to Content.
+- `flag` answers the flag's id and `itsMyCamera` the ticket's. Both refuse a camera deleted or hidden. One
+  already down to its link still takes an ask.
+- `deleteCamera` closes every open flag on the camera as handled, *The camera was removed*, and no undo puts one
+  back. An owner's ticket stays open.
 - `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
   hidden: it's recognized, and nothing about it is told. It looks for `sourceKey` and `pageKey`, and sends no
   request of ours to any address but YouTube's.
@@ -319,7 +385,9 @@ changes.
 
 ### §2.1 — The checker
 
-- **It runs on a schedule.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
+- **On a schedule on production only** (D465). Dev checks a camera when staff press *Check now*, and never by
+  itself, so an owner's server hears from us once and not twice.
+- **What it costs.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
   every ten minutes costs about 290.
 - **Each check asks `videos.list` about the video ids we hold.** That's the 290 above. A stream is down when
   its video has ended, or YouTube no longer returns it.
@@ -404,6 +472,7 @@ sees a skater's address. The builder picks, and the privacy notice follows.
   itself. After a week it's listed for staff, in case it has moved. Only staff remove one, when its owner
   says it's gone for good.
 - **One that has never worked for us says so:** *"This camera is off. We haven't seen it working yet."*
+- **One we only link to can't be checked,** so once staff mark it off, it says that and asks to be told when it's back.
 - **A camera with no lake in view is a staff-only row** with the reason, so a suggestion of it is
   recognized. Skaters never see it.
 
@@ -421,12 +490,45 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
 - **What keeps an off camera listed has to be ours:** the camera's name, its owner's name and the credit line
   as staff typed them, the channel's address as staff pasted it, its place, and when our own check last saw it
   working. The last is our reading of the rule, since it records our check and not YouTube's data.
-- **The channel can be asked about while its stream is off.** One `channels.list` call covers 50 channels for
-  one unit, so a daily one keeps every channel's name fresh. If YouTube no longer knows the channel, what came
-  from it is deleted, and staff are told.
+- **A channel's name comes with each of its streams,** so the build asks for it by no call of its own. While
+  every stream there is off the name isn't refreshed, and goes at 28 days like the rest. A channel YouTube no
+  longer knows shows as its cameras staying dark, which lists them for staff after a week.
 - **What a search returns is YouTube's data too,** under the same 30 days. The public feed isn't used (§2.1).
-- **No new metrics made from its data** (§14.1), and each embedded video is looked up for *Made for Kids*.
+- **No new metrics made from its data** (§6), and each embedded video is looked up for *Made for Kids*.
 - **No extra projects for more quota.** One for dev and one for production is allowed.
+
+### §2.6 — What the checker's build found (2027-01-01)
+
+Proven on a throwaway local backend, with the real Vermont feed saved and every other server and YouTube stood in for:
+
+- **A full run over the 64 launch rows** looked at the 40 we may check and took 79 seconds, most of it the 10 seconds
+  between one owner's cameras. Vermont's five were one fetch. It used 12 searches.
+- **Files:** three runs replaced 30 pictures and kept one file a camera, with none left over. A run killed partway left
+  no stray file, and the next one made only the visits it had missed.
+- **Memory:** the Node process peaked at 155 MB over the whole run, the 15.7 MB feed included. The feed is read as a stream.
+- **64 presses of *Check now* in 33 seconds** started 36 looks that answered for all 40. No owner's server was asked twice
+  within 9.8 seconds, and no camera was asked twice.
+- **At the cap of 500 cameras,** two functions went past Convex's one second and were changed: the tidying and the list of
+  what's due now go 100 cameras at a time, and a load of 50 counts the table once.
+- **A road feed's picture can stay the same between fetches.** Ours is stored again only when it changes.
+
+**What stands between a hostile address and our server.** Convex's pages on actions, runtimes, limits and networking (read
+2027-01-01) promise nothing about where an action may connect, so we count on none of it. These are ours, in
+`request.ts`, and each has a test:
+
+- Only `http` and `https`, no sign-in in the address, no bare IP address, no `.local` or `.internal` name.
+- A name is refused when any address it resolves to is private, asked on the connection itself, so it can't
+  answer one thing and then another. Each of at most three redirects goes through all of it again.
+- One clock over the whole visit, a cap on bytes, and no packed answers.
+- A file is kept only once `cleanImage` has read it as a picture, under the type the cleaner found. A HEIC isn't
+  kept: most browsers can't draw one.
+- A stream's title is matched, held for staff's checks, capped, and never sent to a page.
+- The YouTube key goes in a header and never follows a redirect.
+
+**A failed search still counts toward a channel's wait.** Starting the wait over would have every channel search hourly
+while a key is broken, and the day's budget would be gone when it's fixed. *Check now* searches at once.
+
+Not proven: real YouTube answers, which need the key, and a real certificate's end date.
 
 ## §3 — The lake page's viewer and the map mark
 
@@ -440,7 +542,11 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
   shows pictures and plays nothing until it's tapped.
 - **YouTube's player loads on a tap,** through YouTube's privacy-enhanced address, because YouTube learns
   something about the viewer once it loads. The page must send its address along (the `Referer` header);
-  YouTube's minimum requirements ask for it.
+  YouTube's minimum requirements ask for it. Send the site's address only, never the lake's page.
+- **A tap every time.** Going to another camera and back, or a stream that stops and starts, waits for a new tap.
+- **We send YouTube no name and no account.** Nothing about the viewer goes in the player's address or its
+  settings, and nothing of YouTube's loads before the tap: no script, no poster. The privacy notice
+  promises this.
 
 ### §3.2 — The map mark
 
@@ -451,6 +557,25 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
   has confirmed the direction.
 - **Hazard marks stay on top and always win a tap** (D3).
 - **Cameras on the same spot share one mark,** with a count.
+
+### §3.3 — How the map moves for a camera
+
+The founder's rule (2027-01-01), after seeing the first build squeeze the whole lake in beside the card: what
+matters is that the camera's place and the way it looks stay in view.
+
+- **The zoom is the skater's.** Opening a camera, going to the next one and closing the card never change it.
+- **The map slides only as far as it takes** for the open camera's mark and its whole wedge to be clear, about
+  100 pixels from the card, to its right or above it, whichever is nearer. If they're clear already, it
+  doesn't move. Where 100 pixels don't fit, it leaves less, and on a phone the clear part is above the sheet.
+  Zoomed in too far for both, it keeps the mark and as much of the wedge as fits.
+- **Once for each camera opened,** in a short slide, or a jump for anyone who asks for less motion. A new
+  picture, an aging one or new data never moves it. A camera with no mark doesn't either, and closing the card
+  leaves the map where it is.
+- **Their hands win.** A drag or a zoom under way is left to finish, and somebody who takes hold of the map
+  while it's sliding keeps it.
+- **A link straight to a camera** shows the lake's usual view first, then slides.
+
+The decision is one pure function, `camPan`, in `components/skater/map/camPan.ts`.
 
 ## §4 — The console: add, place, edit
 
@@ -479,7 +604,8 @@ cameras** (D731).
    player goes. The one thing we can't reach is a copy a browser already has (§2.2).
 5. **The camera stays as a link** to the owner's site, in a new tab. The "no" stays on its row, so neither
    a new suggestion nor a staff edit can turn the picture back on without the owner's yes. It lives on the
-   row and not the ticket, because support is cleared each July (D434).
+   row and not the ticket, because support is cleared each July (D434). The message and the owner's contact
+   address stay in support, under its rules, and are never copied to the row.
 6. **One exception:** if the owner doesn't want the link either, or the camera shows somebody's home,
    staff hide it from skaters and keep the row.
 
@@ -497,17 +623,18 @@ A *Lake cams* page in the console's Machinery (D736), one row for each camera, t
 - **On every row:** its type, its lake, how often it was opened this week, and how old its picture is or
   whether it's live.
 - **For one camera:** when its picture last changed and how often it usually does, how much of the last 30
-  days it was up, its past trouble, what skaters see right now, what lets us show it, and who placed it.
-- **Health marks:** how fast it answers; stuck on one picture; a blank or black picture; a sudden change in
-  the picture's size; a new address or a certificate about to lapse; embedding switched off; open flags. The
-  blank check looks at brightness only, and never at the ice.
+  days it was up (never for a YouTube camera, below), its past trouble, what skaters see right now, what lets
+  us show it, and who placed it.
+- **Health marks:** how fast it answers; stuck on one picture; a picture file too small to be a real view; a
+  sudden change in the picture's size; a new address or a certificate about to lapse; embedding switched
+  off; open flags. The tiny file stands in for a blank or black picture, since our cleaner never decodes one (D449).
+- **No uptime figure for a YouTube camera.** YouTube doesn't allow new metrics made from its data, and "up
+  for 27 of the last 30 days" may be one. Its row shows when we last saw it live and our own failed checks.
 - **Across the top:** how many are showing, live, fresh and off, and the day's YouTube units.
 - **"Usually" is learned from each camera,** so one that changes every two minutes and one that changes
   hourly are each late by their own clock. What skaters see keeps to six hours, a day and three days.
 - **Opens are counts by day, never who.** They come from our own table, so the page needs no analytics tool.
 - **Actions:** check now, edit, take it down.
-
-Two of these need an answer before they're built: the blank check and YouTube's uptime (§14.1).
 
 ## §7 — Suggestions
 
@@ -558,6 +685,9 @@ All of it, on the phone: the viewer, the mark, the flag, the suggestion and the 
 ## §10 — Setup, for the founder
 
 ### §10.1 — The YouTube key
+
+**Done, the founder says (2027-01-01): both are set.** `YOUTUBE_API_KEY` was seen by name on dev. Nobody has
+checked production's from here, so look for it before B10-1 reaches production.
 
 Two keys, one for each deployment, each in a Google Cloud project you already have. YouTube wants one
 project for each app, and [says plainly](https://developers.google.com/youtube/terms/developer-policies-guide)
@@ -795,29 +925,29 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
 - A takedown: the stored file is deleted, the keeper refuses its address, the camera still shows as a link,
   and no suggestion, edit or checker run brings the picture back without the owner's yes.
 - Merging, splitting and removing a lake.
+- YouTube gets nothing before the tap, and no name, account or lake page address after it.
+- A takedown request is erased with the rest of support, and the camera's "no" outlives it without naming
+  who asked.
+- Every web piece at a phone's width, in the browser tests.
 
 ## §14 — Still open
 
-### §14.1 — Questions the build has to settle
+### §14.1 — Questions the plan raised, now settled (2027-01-01)
 
-- **Which deployment checks the cameras.** D465 runs scheduled fetches of shared data on production only,
-  and the letter promises an owner one visit every ten minutes or so, not two. Suggested: the schedule runs
-  on production alone, and dev checks a camera only when staff press *Check now*. Both still need a key.
-- **The blank or black picture check needs the picture decoded.** Core's cleaner never decodes one (D449).
-  Either the check goes, or something new decodes pixels. A very small file is a cheap stand-in.
-- **YouTube's uptime on Machinery.** YouTube's
-  [developer policies](https://developers.google.com/youtube/terms/developer-policies) don't allow new
-  metrics made from its data. "Up for 27
-  of the last 30 days" may be such a metric. Suggested: for a YouTube camera, keep when we last saw it live
-  and our own failed checks, and no percentage.
-- **Videos marked *Made for Kids*.** The same policies want that looked up for every video we embed, with
-  tracking off when it is. The checker can read it in the call it already makes.
-- **Our terms and privacy notice.** The same policies (III.A) want our terms to link
-  [YouTube's](https://www.youtube.com/t/terms) and say that people using Gli agree to them. They want the
-  privacy notice to say that Gli uses YouTube API Services, link
-  [Google's privacy policy](http://www.google.com/policies/privacy), and say what is collected and shared,
-  that YouTube may show ads, and that it may keep cookies in the browser. Changing the terms' version asks every skater to
-  accept again, so that waits on the founder. It's owed before the first YouTube camera shows.
+- **Which deployment checks the cameras:** production on a schedule, dev only by *Check now* (§2.1).
+- **The blank or black picture check:** a very small file stands in for it, and nothing decodes pixels (§6).
+- **YouTube's uptime on Machinery:** no figure. We keep when we last saw it live and our own failed checks
+  (§6).
+- **Videos marked *Made for Kids*.** YouTube's
+  [developer policies](https://developers.google.com/youtube/terms/developer-policies) want that looked up for
+  every video we embed, with tracking off when it is. The checker reads it in the call it already makes, and stores it with
+  the stream (`video.madeForKids`).
+- **Our terms and privacy notice** (the same policies, III.A). The founder approved YouTube's line in the
+  terms, knowing everyone accepts again once, then read both texts and approved them as written (2027-01-01).
+  Not a word changes without asking again. They ship in the pull request that shows the first YouTube camera.
+  If that merges on a later day, both dates and both pinned hashes move with it, and the words don't.
+  What the notice promises is a requirement here: the tap and what YouTube isn't sent (§3.1), counts with no
+  person (§6), and a takedown message kept like any support mail (§5).
 
 ### §14.2 — Not checked
 

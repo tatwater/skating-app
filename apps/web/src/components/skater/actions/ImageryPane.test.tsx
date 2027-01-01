@@ -13,12 +13,14 @@ const hooks = vi.hoisted(() => ({
     loading: false,
     season: null as string | null,
     error: false,
-    index: null,
+    index: null as null | { season: string; frames: { band: string }[] },
   },
   frames: [] as Array<{ frame: unknown; slot?: string }>,
   seams: [] as unknown[],
   env: { imageryArchiveUrl: 'https://archive.example' },
   prefetch: vi.fn(async () => {}),
+  /** The passes' own files, by granule. */
+  manifests: {} as Record<string, unknown>,
 }));
 
 vi.mock('convex/react', () => convexReact);
@@ -37,6 +39,7 @@ vi.mock('../../useFreezeUpSeam', () => ({
 vi.mock('@skating/core', async (load) => ({
   ...(await load<typeof import('@skating/core')>()),
   prefetchFrames: hooks.prefetch,
+  statsLookup: () => (granuleId: string) => hooks.manifests[granuleId],
 }));
 
 import { ImageryPane } from './ImageryPane';
@@ -77,6 +80,7 @@ beforeEach(() => {
     index: null,
   };
   hooks.frames = [];
+  hooks.manifests = {};
   hooks.prefetch.mockClear();
   fakes.queries.set('waterBodies:get', {
     available: true,
@@ -161,7 +165,7 @@ describe('true color (3.14)', () => {
 describe('radar (3.15)', () => {
   it('switching keeps the day, counts the band, and draws no short tick', () => {
     const { onSearch, rerender } = mount({ frame: '2026-11-20' });
-    fireEvent.click(screen.getByRole('button', { name: 'Sentinel-1 radar (VH)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Radar' }));
     expect(fakes.capture).toHaveBeenCalledWith('imagery_opened', { band: 'vh' });
     expect(onSearch).toHaveBeenLastCalledWith({ band: 'vh', frame: '2026-11-20' });
     hooks.timeline = {
@@ -186,9 +190,69 @@ describe('radar (3.15)', () => {
     expect(ticks).toEqual(['tall', 'tall']);
     expect(screen.getByText('Smooth ice — or open water')).toBeInTheDocument();
     // Back to true color drops the band param; the chosen band again is a no-op.
-    fireEvent.click(screen.getByRole('button', { name: 'Sentinel-1 radar (VH)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sentinel-2 true color' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Radar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'True color' }));
     expect(onSearch).toHaveBeenLastCalledWith({ band: null, frame: '2026-11-22' });
+  });
+});
+
+describe('the infrared pictures', () => {
+  const index = (...bands: string[]) => ({
+    season: 'winter-2026-27',
+    frames: bands.map((band) => ({ band })),
+  });
+
+  it.each([
+    ['False color', 'fc', /Plants show red/],
+    ['Shortwave', 'sw', /Snow shows turquoise/],
+  ] as const)('%s is a button, keeps the day, and says what it can’t show', (name, band, hint) => {
+    const { onSearch, rerender } = mount({ frame: '2026-11-20' });
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(fakes.capture).toHaveBeenCalledWith('imagery_opened', { band });
+    expect(onSearch).toHaveBeenLastCalledWith({ band, frame: '2026-11-20' });
+    rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} band={band} />);
+    expect(screen.getByText(hint)).toHaveTextContent(
+      /^Open water and clear ice are both near black/,
+    );
+  });
+
+  it('only the pictures this season published are offered', () => {
+    hooks.timeline.index = index('visual', 'scl', 'vh');
+    mount();
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['True color', 'Radar']);
+  });
+
+  it('⚠ a link to a picture the season lacks never says no satellite passed', () => {
+    hooks.timeline.index = index('visual', 'vh');
+    hooks.timeline.timeline = { season: 'winter-2025-26', stops: [] };
+    mount({ band: 'fc' });
+    expect(screen.getByText('This season has no false color pictures.')).toBeInTheDocument();
+    expect(screen.queryByText(/No satellite passes/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'False color' })).toBeInTheDocument();
+  });
+
+  it('⚠ a lake whose passes lack the picture is never told no satellite passed', () => {
+    hooks.timeline.index = index('visual', 'falsecolor', 'vh');
+    hooks.timeline.timeline = { season: 'winter-2026-27', stops: [] };
+    mount({ band: 'fc' });
+    expect(screen.getByText('No false color pictures of this lake this season.')).toBeVisible();
+    expect(screen.queryByText(/No satellite passes/)).toBeNull();
+  });
+
+  it('⚠ with nothing usable in the new band, the old band’s picture comes down', () => {
+    const { rerender, onSearch } = mount();
+    expect(hooks.frames.at(-2)).toMatchObject({ frame: { key: 'k12' } });
+    hooks.timeline = { ...hooks.timeline, timeline: { season: 'winter-2026-27', stops: [] } };
+    rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} band="sw" />);
+    expect(hooks.frames.at(-2)).toMatchObject({ frame: null });
+  });
+
+  it('a season with nothing published yet says no passes, as before', () => {
+    hooks.timeline.index = index();
+    hooks.timeline.timeline = { season: 'winter-2027-28', stops: [] };
+    mount();
+    expect(screen.getByText(/No satellite passes recorded/)).toBeInTheDocument();
   });
 });
 
@@ -257,5 +321,87 @@ describe('the track’s geometry', () => {
       frame: { ...stop(1, true).frame, cloudCoverPct: null },
     } as TimelineStop;
     expect(captionOf(clear, TZ)).toEqual({ date: 'Nov 17, 2026', rest: 'Sentinel-2 true color' });
+  });
+});
+
+describe('the snow index, for staff only (D751)', () => {
+  const manifest = (
+    ndsiMean: number | null,
+    bands = ['visual', 'scl', 'falsecolor', 'shortwave'],
+  ) => ({
+    granuleId: 'g12',
+    bands,
+    bodies: [
+      {
+        waterBodyId: 'mascoma',
+        coveragePct: 1,
+        pixels: 200,
+        ndsiMean,
+        ndsiPixels: 200,
+        ndsiHist: Array.from({ length: 40 }, (_, i) => (i === 5 ? 150 : i === 35 ? 50 : 0)),
+      },
+    ],
+  });
+  const card = () => screen.queryByRole('region', { name: 'Snow index (NDSI)' });
+  const as = (role: string | null) =>
+    fakes.queries.set('profiles:current', role === null ? null : { _id: 'p1', role });
+
+  it.each(['moderator', 'admin'])('a %s sees the pass’s number, with what it can’t say', (role) => {
+    as(role);
+    hooks.manifests = { g12: manifest(-0.384) };
+    mount();
+    expect(card()).toHaveTextContent('−0.38');
+    expect(card()).toHaveTextContent('25% of the lake reads as snow');
+    expect(card()).toHaveTextContent('a low number says nothing about ice');
+  });
+
+  it.each(['member', null])('⚠ a skater (%s) never does', (role) => {
+    as(role);
+    hooks.manifests = { g12: manifest(0.6) };
+    mount();
+    expect(screen.getByRole('slider')).toBeInTheDocument();
+    expect(card()).toBeNull();
+  });
+
+  it('⚠ a pass cut before the fix shows no number', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(0.99, ['visual', 'scl']) };
+    mount();
+    expect(card()).toHaveTextContent('before a mistake in the index was fixed');
+    expect(card()).not.toHaveTextContent('0.99');
+  });
+
+  it('⚠ a pass over part of the lake never speaks for all of it', () => {
+    as('admin');
+    const part = manifest(0.6);
+    hooks.manifests = { g12: { ...part, bodies: [{ ...part.bodies[0], coveragePct: 0.559 }] } };
+    mount();
+    expect(card()).toHaveTextContent(
+      'This pass saw only 55% of the lake. 25% of that part reads as snow',
+    );
+    expect(card()).not.toHaveTextContent('25% of the lake');
+  });
+
+  it('a lake with no reading says so', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(null) };
+    mount();
+    expect(card()).toHaveTextContent('No reading of this lake from this pass.');
+  });
+
+  it('follows the pass chosen, waits for its file, and stays off radar', () => {
+    as('admin');
+    hooks.manifests = { g12: manifest(0.6), g4: manifest(-0.001) };
+    const { rerender, onSearch } = mount();
+    expect(card()).toHaveTextContent('0.60');
+    const at = (props: object) =>
+      rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} {...props} />);
+    at({ frame: '2026-11-20' });
+    expect(card()).toHaveTextContent(/NDSI\).*0\.00/);
+    expect(card()).not.toHaveTextContent('−0.00');
+    at({ frame: '2026-11-17' });
+    expect(card()).toBeNull();
+    at({ band: 'vh' });
+    expect(card()).toBeNull();
   });
 });

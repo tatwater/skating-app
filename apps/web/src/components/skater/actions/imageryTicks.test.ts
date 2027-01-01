@@ -198,7 +198,7 @@ describe('property: the tick rule holds for any archive shape', () => {
     }),
     { maxLength: 60 },
   );
-  const arbBand = fc.constantFrom<ImageryUrlBand>('tc', 'vh');
+  const arbBand = fc.constantFrom<ImageryUrlBand>(...T.IMAGERY_URL_BANDS);
 
   it('radar never renders a short tick', () => {
     fc.assert(
@@ -225,14 +225,34 @@ describe('property: the tick rule holds for any archive shape', () => {
           expect(tick.tall).toBe(onDay.some((s) => s.landable));
           expect(stops[tick.stopIndex]?.landable).toBe(tick.tall);
         }
-        // True color shows every day with a pass; radar drops only the hidden ones.
+        // The optical pictures show every day with a pass; radar drops only the hidden ones.
         const passDays = new Set(stops.map((s) => dayOf(s.frame.capturedAt)));
         const usableDays = new Set(
           stops.filter((s) => s.landable).map((s) => dayOf(s.frame.capturedAt)),
         );
-        expect(axis.ticks.length).toBe(band === 'tc' ? passDays.size : usableDays.size);
+        expect(axis.ticks.length).toBe(band !== 'vh' ? passDays.size : usableDays.size);
       }),
     );
+  });
+});
+
+describe('offeredBands', () => {
+  it('is every band until the season’s index lands', () => {
+    expect(T.offeredBands(null, 'tc')).toEqual(['tc', 'fc', 'sw', 'vh']);
+  });
+
+  it('is what the season published, in the buttons’ own order', () => {
+    expect(T.offeredBands(['visual', 'falsecolor', 'scl', 'shortwave', 'vh'], 'vh')).toEqual([
+      'tc',
+      'fc',
+      'sw',
+      'vh',
+    ]);
+    expect(T.offeredBands(['visual', 'scl', 'vh'], 'tc')).toEqual(['tc', 'vh']);
+  });
+
+  it('keeps the band being looked at, so the chosen button never vanishes', () => {
+    expect(T.offeredBands(['visual', 'vh'], 'sw')).toEqual(['tc', 'sw', 'vh']);
   });
 });
 

@@ -26,7 +26,7 @@ import {
 /**
  * Board 6.0 — Machinery › Health in the console's frame at 1440 × 1560, on the cron pieces' clock
  * (14:12 on Wed 14 Oct 2026, New York): the sidebar with *Health* under *Machinery*, the head and its
- * two callouts, *Needs a look* beside the seven days of bars, the twelve heartbeats, the quotas (dollars only
+ * two callouts, *Needs a look* beside the seven days of bars, the thirteen heartbeats, the quotas (dollars only
  * once a ledger's totals are handed in: the *Quotas* stories), and every job by family. Every state the brief lists, each dark and light: the board's
  * busy day, all on time, nothing recorded yet, a failed read, a capped count, the runs drawer with
  * *Run now* pressable and refused, and a moderator without `machinery.crons`. The busy day is the
@@ -57,7 +57,7 @@ export const BusyDay: Story = {
     await faceLoaded(slot(canvasElement, 'page-word'));
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Health');
     await expect(slot(canvasElement, 'health-kicker')).toHaveTextContent(
-      '60 crons on Convex · 5 by hand · live',
+      '62 crons on Convex · 5 by hand · live',
     );
     // The zone, once in the head; the bars say their days are UTC days themselves.
     await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
@@ -81,20 +81,20 @@ export const BusyDay: Story = {
     ]);
     const flush = must(rows.find((r) => r.dataset.key === 'flush notification queue'));
     await expect(within(flush).getByRole('button', { name: 'Run now' })).toBeEnabled();
-    // Seven bars, the oldest no record; twelve heartbeats; three quotas, no dollars.
+    // Seven bars, the oldest no record; thirteen heartbeats; three quotas, no dollars.
     const bars = slots(canvasElement, 'health-bar');
     await expect(bars).toHaveLength(7);
     await expect(must(bars[0]).dataset.recorded).toBeUndefined();
-    await expect(slots(canvasElement, 'health-cell')).toHaveLength(12);
+    await expect(slots(canvasElement, 'health-cell')).toHaveLength(13);
     await expect(slot(canvasElement, 'health-quota-fly')).toHaveTextContent('38');
     await expect(canvasElement).not.toHaveTextContent('$');
     // The Cost ledger's lane is in the sidebar; no dollar is drawn while no ledger totals are handed in.
     await expect(
       within(canvasElement).getByRole('navigation', { name: 'Machinery' }),
     ).toHaveTextContent('Cost ledger');
-    // Every job: 60 crons, the two laptop runs and the three passes owed; every family links its
+    // Every job: 62 crons, the two laptop runs and the three passes owed; every family links its
     // page (the four last since B01-8i).
-    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(65);
+    await expect(slots(canvasElement, 'health-job-row')).toHaveLength(67);
     // The passes a campaign owes: quiet, waiting on you, each opening the campaign's page.
     const machine = must(
       canvasElement.querySelector<HTMLElement>(
@@ -410,7 +410,7 @@ export const NothingRecorded: Story = {
   },
   play: async ({ canvasElement }) => {
     const words = slots(canvasElement, 'health-job-word');
-    await expect(words).toHaveLength(60);
+    await expect(words).toHaveLength(62);
     for (const w of words) await expect(w).toHaveTextContent('not recorded yet');
     await expect(
       slots(canvasElement, 'health-bar').filter((b) => b.dataset.recorded === undefined),

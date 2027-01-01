@@ -7,6 +7,7 @@ import { BountyPane } from './BountyPane';
 import { HazardSheetHost } from './HazardSheetHost';
 import { ImageryPane } from './ImageryPane';
 import { ImagerySheet } from './ImagerySheet';
+import type { ImageryUrlBand } from './imageryTicks';
 
 /**
  * The lake's `?act=` actions (row 3): the imagery plate floated over the map (`MapFloat`; Esc
@@ -29,7 +30,7 @@ export function LakeAction({
   waterBodyId: string;
   lakeName: string;
   subAreaId?: string;
-  band?: 'tc' | 'vh';
+  band?: ImageryUrlBand;
   frame?: string;
   backTo: string;
   nav: PageNav;
@@ -64,7 +65,7 @@ export function LakeAction({
         ...sub,
         ...(band !== undefined ? { band } : {}),
         ...(frame !== undefined ? { frame } : {}),
-        onSearch: (edit: { band?: 'tc' | 'vh' | null; frame?: string | null }) =>
+        onSearch: (edit: { band?: ImageryUrlBand | null; frame?: string | null }) =>
           nav.replace(
             nav.with(Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== undefined))),
           ),

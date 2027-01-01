@@ -282,6 +282,8 @@ for granule in "${GRANULES[@]}"; do
       --rm \
       --restart no \
       ${MASK_SEASON:+--env "MASK_SEASON=$MASK_SEASON"} \
+      ${EMIT_SCL_FRAME:+--env "EMIT_SCL_FRAME=$EMIT_SCL_FRAME"} \
+      ${EMIT_INFRARED_FRAMES:+--env "EMIT_INFRARED_FRAMES=$EMIT_INFRARED_FRAMES"} \
       --env "FLY_VM_SIZE_LABEL=$VM_SIZE/${VM_MEMORY}MB" \
       --name "granule-$(echo "$granule" | tr '[:upper:]_' '[:lower:]-')" \
       -- "$granule" $SMOKE_FLAG \

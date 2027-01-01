@@ -29,6 +29,7 @@ export const HEALTH_FAMILIES = [
   'lists',
   'people',
   'geometry',
+  'lakeCams',
   'machinery',
 ] as const;
 export type HealthFamily = (typeof HEALTH_FAMILIES)[number];
@@ -52,6 +53,8 @@ export const HEALTH_FAMILY_PAGE: Readonly<Record<HealthFamily, HealthFamilyPage>
   lists: 'built',
   people: 'built',
   geometry: 'built',
+  // B10's console pull request builds it, and says so here.
+  lakeCams: 'mocked',
   machinery: 'health',
 };
 
@@ -67,19 +70,19 @@ export const HEALTH_FAMILY_TITLE: Readonly<Record<HealthFamily, string>> = {
   lists: 'Lists',
   people: 'People',
   geometry: 'Geometry',
+  lakeCams: 'Lake cams',
   machinery: 'Machinery',
 };
 
 /**
- * Health's heartbeat cells (the founder's ruling 9): twelve, two rows of six — the laptop's runs
+ * Health's heartbeat cells (the founder's ruling 9), on two rows: the laptop's runs
  * (Corpus and Enrichment, *On your machine*) and each cron family, in this order.
  */
 export const HEALTH_HEARTBEAT_CELLS = ['onYourMachine', ...HEALTH_FAMILIES] as const;
 export type HealthHeartbeatCell = (typeof HEALTH_HEARTBEAT_CELLS)[number];
 
 /**
- * **Every registered cron's family**, by its registry name. 7 + 3 + 3 + 2 + 5 + 13 + 5 + 5 + 4 + 4 +
- * 2 = 53. The Convex package's test holds the keys to `CRON_JOBS`.
+ * **Every registered cron's family**, by its registry name. The Convex package's test holds the keys to `CRON_JOBS`.
  */
 export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   // Weather (built): Machinery › Weather's seven, the season watch and hazard weather included.
@@ -150,6 +153,9 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'retry parked body geometry': 'geometry',
   'repair body geometry drift': 'geometry',
   'find bodies missing geometry': 'geometry',
+  // Lake cams (B10 §6; drawn, not built).
+  'check lake cams': 'lakeCams',
+  'erase old youtube data': 'lakeCams',
   // Machinery: the backbone's own upkeep, on Health.
   'retry parked recurring work': 'machinery',
   'prune cron records': 'machinery',
@@ -218,6 +224,8 @@ export const HEALTH_TITLE_OF: Readonly<Record<string, string>> = {
   'retry parked body geometry': 'Retry parked body geometry',
   'repair body geometry drift': 'Repair body geometry drift',
   'find bodies missing geometry': 'Find bodies missing geometry',
+  'check lake cams': 'Check lake cams',
+  'erase old youtube data': 'Erase old YouTube data',
   'retry parked recurring work': 'Retry parked recurring work',
   'prune cron records': 'Prune cron records',
 };

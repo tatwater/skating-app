@@ -18043,6 +18043,63 @@ is all of it. One marked on the lake by itself was "part of the lake".
 
 ---
 
+## D724 — A second place left empty says nothing (B03; extends D193, D721, D722)
+
+**Decided (2027-01-01, from the try of §8.57; the founder can change it).** *+ Another place*, left empty, was posted: "Smooth, north
+end" and then "Smooth", which is all of the lake (D193). From shore "Frozen over" went out the same way.
+
+- **An answer with no place, beside another of the same thing with one, is left off.** Of several with none, one stays. That's so of
+  ice, surface and what they saw, wherever they saw it from.
+- ***Done* takes the empty card away**, as *Skip* does, and it was never one of "1 of 2".
+- **The server drops it and doesn't refuse it.** An older app still sends one, and its author would be told to fix a card they can't
+  tell from the others. It goes as the report is checked (`validateReportInput`), before an edit's answers are compared with the
+  old ones, so open water at a spot never reads as the whole lake and its hazard stays up.
+- **How much of it is an answer.** "Smooth, in patches" with no part of the lake stays beside another: somebody pressed it, and
+  leaving off "Open water, mostly" would hide a warning (D3).
+- **Nothing stored is rewritten.** A draft or a report that has one opens without it, and loses it when it's posted.
+
+**Related:** D3, D193, D210, D695, D721, D722, [`phase-B03`](./phases/B03-skater-web.md) §8.61.
+
+---
+
+## D728 — From off the ice, a thickness never says it held anyone (B03; extends D703, D539)
+
+**Decided (the founder's rule of 2026-12-31, taken to the thickness 2027-01-01):** nothing says somebody could go out without proof that
+somebody did. A report from shore was still asked *Did it hold you?*
+
+- **From shore, neither *Did it hold you?* nor *Everywhere I tested* is asked.** Told of it, *Did it hold them?* has one answer, *Didn't
+  hold them*.
+- **One picked before that answer comes off, and the sheet says so** in the line D703 has. Back to *On the ice* gives it back.
+- ***Didn't hold* is kept, sent and shown wherever it was said** (the builder's call). It can only keep somebody off, and it brings the
+  thin-ice warning with it, as *Poor* stays (D703).
+- **The number stays, and so do the warnings it brings.** A spot that only held is nothing to say from there, and goes.
+- **One rule, `shownThickness`,** for the sheet, the server, the cards, the report, the emails and the phone app. The server leaves it
+  off and doesn't refuse it. Nothing stored is rewritten; staff see what was stored.
+- **Told of it, the place is "Where was that?"**, with a number or without. They didn't measure it.
+
+**Related:** D3, D502, D539, D703, [`phase-B03`](./phases/B03-skater-web.md) §8.61.
+
+---
+
+## D729 — The where cards ask as a person would, and *Done* goes on to the next (B03; extends D720, D722)
+
+**Decided (2027-01-01, from the try of §8.57; the founder can change it).**
+
+- **Each word has its own question**: "Where was it smooth?", "Where was the black ice?", and "Where else was it smooth?" of one more
+  place. It was "Where is the smooth?". No ice or surface word is renamed.
+- **How it lay is said before where**: "in patches, south end". It was "patches south end".
+- ***Done* goes on to the next card still to answer**, and closes with none. From a card left unanswered it only goes on, so it ends.
+  The map's own *Done* still closes the question: that's leaving the map.
+- **What's asked, *Skip* and *Done* stay on the screen** while any of the card is, on the web. The phone app has the two again under
+  the answers.
+- **"Same place as the black ice" is offered from anywhere on the sheet**, a thickness among them: the answer before it, or else the
+  nearest one after. It's still a press, still the place alone, and for open water still asks for the water (D625).
+- **A measurement put in another place says it moved, and offers no second.** It was taken in one place (D722).
+
+**Related:** D625, D715, D720, D722, [`phase-B03`](./phases/B03-skater-web.md) §8.61.
+
+---
+
 ## D730 — A hazard is by "a skater", and a thumbs-down across a block is kept and not counted (B03; amends D647, D719)
 
 **Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open, and two that followed from them.
@@ -18264,3 +18321,53 @@ source gives it.
 - **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
 
 **Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.
+
+---
+
+## D750 — Two infrared pictures beside true color: false color and shortwave (A06e; extends D146, D147, D150)
+
+**Decided 2027-01-01 (founder).** Each Sentinel-2 pass is published as three pictures a skater can switch between,
+with radar the fourth: **True color, False color, Shortwave, Radar**. Skaters already read false color in the
+Copernicus Browser and send each other links to it.
+
+- **False color** is near-infrared, red and green, stretched as the Copernicus Browser stretches its own "False color"
+  layer, so the two look the same. Plants are red and water is black, so the shoreline stands out.
+- **Shortwave** is shortwave infrared, near-infrared and red. Snow and ice are turquoise and most cloud is white, which
+  neither of the others can show.
+- **Neither finds black ice.** Clear ice and open water are both near black in every band Sentinel-2 has. The line
+  under each picture starts with that.
+- **This season's passes are cut again** to have them: every one in the bucket once the new
+  cutter is pinned (2,086 on 2027-01-01, more each day). Earlier winters keep true color and radar, and
+  are offered only those.
+
+**The rest is the builder's calls, which the founder can change:**
+- **The buttons say only the picture's name**, so four fit on one row; the caption under the timeline names the satellite.
+- **A season without a picture doesn't offer it**, and a link to one says the season has none. It never says no satellite
+  passed over.
+- **The phone app shows both as soon as they're published**, since its buttons come from the archive. A build from before
+  this names them `falsecolor` and `shortwave`.
+
+**Found on the way:** the snow index (NDSI) stored with each pass took ESA's brightness offset off twice, so every one
+stored before today is wrong. No skater sees them (staff do, D751). This season's are made right by the new cut; winter 2025–26's stay wrong
+until it's cut again.
+
+**Related:** D3, D146, D147, D150, D242, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
+
+---
+
+## D751 — Staff see the snow index of the pass on the map; skaters don't (A06e, B03; extends D750)
+
+**Decided 2027-01-01 (founder).** A staff-only card in the lake's imagery panel gives the snow index (NDSI) of the
+pass being looked at. Moderators and admins alike.
+
+**The rest is the builder's calls, which the founder can change:**
+- **Two numbers:** the lake's average, and how much of it reads as snow (0.4 and up). When the pass saw only part of
+  the lake, the card says how much, and that both are of that part.
+- **It says what it can't tell.** Open water and clear ice can land anywhere on the scale, so a low number says
+  nothing about ice.
+- **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.
+- **It's under the picture, not on About,** because the number belongs to one pass. Radar has none, so no card.
+- **Web only for now.** The phone app can get it if staff want it there.
+- **Hidden, not secret.** The number is in the archive's public file for the pass, as it always was.
+
+**Related:** D3, D147, D750, [`phase-A06e`](./phases/A06e-satellite-imagery.md).

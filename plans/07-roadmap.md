@@ -521,6 +521,7 @@ its freeze-up scrubbed, on both clients.*
 #### Data runs
 - **2026-08-21 — Workstream 0:** 262 hike-in legs re-routed, 254 lines recovered; 30 approaches that were never walks (up to 99 km) demoted
 - **2026-08-26 — winter 2025-26 season cut:** 14,149 objects in R2, index published; the only season archived
+- **2027-01-01 — two infrared pictures and a corrected snow index (D750):** built; the re-cut of winter 2026-27's optical passes (2,086 at scoping, more daily) follows the merge
 
 #### Deferred
 - ⚪ **PR 4 — phenology (derived, dark)** and **PR 5 — the charts and the freeze-up notification** — both want the nine-season backfill, a deliberate separate spend
@@ -1181,7 +1182,8 @@ picture carries its age, turns amber at six hours and red at a day, and comes of
 never reads a picture for ice. Staff add cameras by hand, and one is marked on the map only once its place
 is checked. A checker watches each one, and a camera that goes dark stays listed, marked off. Skaters can
 suggest one. At launch 37 show in full, 6 are links and 13 are marked off. The phase closes when the
-website has it. Built so far: the foundation, which shows skaters nothing.
+website has it. Built so far: the foundation, the checker, staff's functions, and what skaters see and
+ask, which shows nothing until cameras are loaded.
 
 #### Deferred
 - ⚪ **Lake cams on the phone** — waits on the mobile build, which comes much later (founder, 2027-01-01); the boards and notes are kept → [plan §9](./phases/B10-lake-cams.md)
@@ -1191,10 +1193,10 @@ website has it. Built so far: the foundation, which shows skaters nothing.
 
 #### Owed
 - The founder: checking our first guess at each camera's pin and direction, once the console can → [plan §4](./phases/B10-lake-cams.md)
-- The founder: a YouTube key for dev and one for production → [plan §10.1](./phases/B10-lake-cams.md)
+- Production's YouTube key seen by name before the checker reaches it; the founder says both are set, and dev's was seen → [plan §10.1](./phases/B10-lake-cams.md)
 - The founder: the letters to Point Bay Marina and Hero's Welcome → [plan §14.3](./phases/B10-lake-cams.md)
 - The lawyer's answer to L21's question, asked in one batch with the others; not a gate → [`08`](./08-legal-feasibility-checklist.md)
-- YouTube's lines in the terms and the privacy notice, before the first YouTube camera shows → [plan §14.1](./phases/B10-lake-cams.md)
+- YouTube's lines in the terms and the privacy notice, approved as written by the founder (2027-01-01), merged with the first YouTube camera; everyone accepts the terms once more → [plan §14.1](./phases/B10-lake-cams.md)
 
 ## Deferred register
 
@@ -1284,6 +1286,7 @@ here and defers to this table. The long-form register this table replaced is arc
 | **A06h loose ends** — the bay wind lane reads the bay's own `fetchProfileM` (A09 writes it; `getWeatherDaysForBody`'s bay branch still draws flat) · the mobile tab-switch jolt · the four fossil fields on `weatherForecastCache` · the season checker's Open-Meteo fetch is unmetered | ⚪ | nothing | A06h, A09 |
 | **The app opens without signal, and the lake you're on is all there** — from the code, a cold start offline draws nothing (`profiles.current` never answers); and the lake a skater is on should show everything cached about it with no network calls, rescue numbers included (founder, 2026-12-22) | ⚪ | the mobile redesign, then the founder's two-minute check on a current build | [`features/mobile-opens-offline.md`](./features/mobile-opens-offline.md) |
 | **Emergency screen** — 911 first for anyone who can't get off the ice alone, your position to read out, and five state numbers below it (founder, 2026-12-22) | ⚪ | the row above; a person opening the five agency pages; a dispatcher reading the words | [`features/emergency-contacts.md`](./features/emergency-contacts.md) |
+| **Shore access from land records** — public land on a shore as a suggested put-in, lakes that may have no way in sent to the moderators, and a line beside the shore that says which is which (founder, 2027-01-01: written down for later) | ⚪ | the founder's word; PAD-US's terms read first | [`features/shore-access-from-land-records.md`](./features/shore-access-from-land-records.md) |
 | **Pre-skate check** — a short list to read before leaving home, never ticked off (founder, 2026-12-22: wait for now) | ⚪ | the founder's word | [`features/pre-skate-check.md`](./features/pre-skate-check.md) |
 | **Bigger touch targets on the report form** — its chips are 26 and 32 dp tall, Android suggests 48; small for cold hands (founder, 2026-12-22: in the redesign) | ⚪ | the mobile redesign | `apps/mobile/src/components/sheet/SheetChip.tsx` |
 | **Black outlines in dark mode on the phone** — outlined buttons and some dividers draw black, because the Tamagui config lacks the hyphenated color names; seen in a browser render only | ⚪ | the mobile redesign, or a look on a device | `apps/mobile/tamagui.config.ts` |
@@ -1291,6 +1294,8 @@ here and defers to this table. The long-form register this table replaced is arc
 | **A07a approved, unbuilt** — D103 known outlets from 3DHP `landscape` (no `bodyFeatures.source`, no outlet type; inlets need the `network` layer measured first) · D105 GNIS variant names (`nameClaims` / `searchText` now exist, so it is an ETL change) · retire `externalId` in the tile stamp and `bathymetryCoverage` for `waterBodyKey` · the regression corpus fixture | ⚪ | outlets: a founder choice on who owns a seeded row; variants: nothing; `externalId`: the next re-tile; the fixture: "when it is wanted" | A07a D103 D105, A06b |
 | **A07a moderator queues** — `/admin/water/review` (2,010 rows: duplicate-candidate incl. the 283 IoU 0.30–0.49 pairs, same-source-duplicate, bay-without-parent, class-dissent, class-conflict, name-conflict) · `way/522157160` · the 8 previous-campaign sub-areas · the `GEOMETRY_OVERRIDES` pool (one entry; 140 two-metric disagreements unworked) · the A10 seed's 9 same-name-within-25 km pairs (Moore Reservoir ×2, Melvin Bay body + sub-area, …) — and a decided row only leaves the queue at the next campaign (`mergeFields` is the sole writer of `reviewReason`) | ⚪ | a moderator with hours; the decision writes are built in B01-7a and B01-7b (a settled reason the next campaign honors), and `/admin/water/review` retired in B01-7b — its reasons are the Corpus lanes' (Name conflicts, Class conflicts, Duplicates, Orphan bays; the two contested bodies on their Names tab, Co22) | A07a, B01 *The Corpus tasks (B01-7, the design)* |
 | **The re-cut season's unanalyzed questions** — A06g Lane 1's close-or-keep test (the SAR wind join) · a single-season Lane 3 pilot (Deduction 2 on Mascoma's log) · Q4, can SAR date freeze-up · pool both radar orbit directions (Q7 — re-measure the S1A−S1C offset on the denoised 2025-26 manifests) | ⚪ | nothing — an afternoon over the re-cut season and `weatherCache` | A06g, A06e Q4 Q7 |
+| **Winter 2025-26 cut again** — its snow index (NDSI) is wrong in every cut, and it has no false color or shortwave (D750) | ⚪ | nothing; a few dollars, before phenology (A06e PR 4) or A06g reads NDSI | `scripts/imagery`, D750 |
+| **NISAR on one lake** — NASA's free L-band radar against a lake with known freeze dates, to see if it shows anything Sentinel-1 doesn't | ⚪ | nothing; an afternoon | `research/imagery-and-weather-vendors.md` § 17, A06g |
 | **App-wide season-turnover audit** — what hard-cuts at July 1 that a skater would notice | ⚪ | nothing; a small task with no owner | A06e (Resolved 2026-08-21) |
 | **Link out to the Nordic Skater guides** — `nordicskaters.squarespace.com`, `lakeice.squarespace.com`; the stated substitute for in-app guides, in neither app | ⚪ | nothing; where it lives is a design call (About, the drawer's reference links, the report form) | `00` § What this app is not |
 | **Account-lifecycle gaps A05a's walkthrough logged** — a GDPR path for suspended (`requireSelfService`) and banned (operator export + `finalizeNow` from `/admin/users`, a contact address) accounts · email-confirmed deletion with Clerk step-up (48 h single-use token; reverification-only when Resend is absent) | ⚪ | build time; Resend is live on dev since 2026-09-11 | A05a § Deferred 1–2 |
@@ -1430,6 +1435,7 @@ here and defers to this table. The long-form register this table replaced is arc
 | A block tells nobody — "Blocked" on somebody's reports is for whoever blocked them, and a confirmer across a block is counted on a hazard's page without a name; staff still see who. Web and server, with the phone app following. Not yet tried on a real phone | 🟢 | built 2027-01-01 | D719, [`phase-B03`](./phases/B03-skater-web.md) §8.55 |
 | Saying where — the report sheet asks for the place first on every lake and how much of it last, and a thickness for its spot and no amount; *Skip* takes back what was just pressed, so open water nobody meant stays off the map; one place pressed after another says so, with both a press away; a card can have the last one's place in a press; a marked spot is said to be one; a bay that's picked comes into view. Web, core and the phone app, nothing stored changed. Not yet tried in a signed-in app or on a phone | 🟢 | built 2027-01-01 | D720, D721, D722, D723, [`phase-B03`](./phases/B03-skater-web.md) §8.57 |
 | "By a skater", and a thumbs-down that isn't counted — a hazard whose reporter isn't named says it's by a skater, across a block, after a deletion and signed out alike; *Not helpful* across a block is the person's own and in nobody's count; staff read whose hazard it is on a report whoever they've blocked; the phone shows no number beside *Not helpful*; and the words on deleting an account say how reports, comments and hazards read after it. Web, phone app and server, one optional field and nothing to run. Not yet tried on a real phone | 🟢 | built 2027-01-01 | D730, [`phase-B03`](./phases/B03-skater-web.md) §8.59 |
+| Saying where, again — one more place left empty isn't sent, counted or stored, so "Smooth, north end" is never followed by all of the lake; from off the ice a thickness never says it held anyone; *Done* goes on to the next card, whose question, *Skip* and *Done* stay on the screen; the questions read as a person would ask them; and a place said anywhere on the sheet can be had again in a press. Web, core, server and the phone app, nothing stored changes shape. Not yet tried in a signed-in app or on a phone | 🟢 | built 2027-01-01 | D724, D728, D729, [`phase-B03`](./phases/B03-skater-web.md) §8.61 |
 
 **Ruled out, project-wide** (the per-phase reasons are in the entries above): pulling GPS from
 Strava (L7) · k-anonymity contributor gating (D58) · Fitbit as a provider (reopened 2026-12-20,

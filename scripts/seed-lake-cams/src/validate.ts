@@ -79,8 +79,12 @@ function sourceProblems(camera: Camera): string[] {
     problems.push(`a ${kind} camera can't come from ${source.type}`);
   if (source.type === 'youtube') {
     if (!/^UC[\w-]{22}$/.test(source.channelId)) problems.push('needs a YouTube channel id');
-    if (source.matchWords.length === 0 && standing !== 'off')
-      problems.push('needs the words that pick out its stream');
+    if (source.matchWords.length === 0) {
+      if (standing !== 'off') problems.push('needs the words that pick out its stream');
+      // The checker skips a stream without words, and its notes are all that tells staff why.
+      else if (!filled(camera.notes))
+        problems.push('has no match words, so it is never checked: its notes must say why');
+    }
     if (source.matchWords.some((words) => !filled(words) || words !== words.toLowerCase()))
       problems.push('needs its match words in lowercase');
   }

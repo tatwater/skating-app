@@ -265,8 +265,9 @@ uses.
 
 A nine-season backfill spans January 2022, so a hardcoded offset puts a **step change at the baseline
 switch that is indistinguishable from a climate signal**, in a series whose whole purpose is comparing
-seasons. Both values are read per granule from STAC's `raster:bands`, and `measure_ndsi` skips NDSI
-entirely rather than assuming them — `null` is recoverable, a plausible wrong number is not.
+seasons. Both values are read per granule from its STAC item, the offset only through `reflectance.sh`
+(the listed one is usually already off the pixels; see *The infrared pictures*), and `measure_ndsi` skips
+NDSI entirely rather than assuming them — `null` is recoverable, a plausible wrong number is not.
 
 ### Scale
 
@@ -534,6 +535,22 @@ Before exiting, it writes **`cuts/<season>/<granuleId>.empty.json`** — the buc
 granule was looked at and held nothing. The live job needs it (A06i, D214): a Machine auto-destroys on
 exit and its exit code goes with it, so without the record a cut gone without a frame cannot be told
 from a failure, and the job files it as failed. Outside `frames/`, so no index listing sees it.
+
+### The infrared pictures: false color and shortwave (D750)
+
+Each optical cut also publishes `<granule>-falsecolor.pmtiles` (near-infrared, red, green) and
+`<granule>-shortwave.pmtiles` (shortwave infrared, near-infrared, red), with the photograph's own mask and
+zooms. `reflectance-rgb.py` composes them; `EMIT_INFRARED_FRAMES=0` leaves them out.
+
+Two rules, and breaking either gives a picture that looks almost right:
+
+- **A pixel the satellite saw is never 0**, because the tiler draws 0 as a hole, and water is nearly 0 in
+  the infrared. A plain `gdal_translate -scale` punches holes in the darkest lakes.
+- **A pixel it never saw is always 0**, or the far side of the swath comes out as black lakes.
+
+**The offset is read by `reflectance.sh` and nowhere else.** Earth Search's pixels already have ESA's −0.1
+taken off, and its items still list it. Until 2027-01-01 the NDSI step took it off again, and pinned most
+snowy lakes at the top of the scale: 701 of 885 on `S2C_18TXP_20260215_0_L2A`. An NDSI cut before then is wrong.
 
 ### Two failure directions, and which one this takes
 

@@ -62,7 +62,7 @@ import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { closeFlagsOnTakedown } from './lib/inboxFlags';
-import { flagSource, itemToDecide } from './lib/inboxItems';
+import { flagLane, flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { enqueueModeratorDecision, owesComments } from './lib/notificationQueue';
 import { readOpenFlags } from './lib/openFlags';
@@ -1846,6 +1846,11 @@ const FLAG_TARGET_READERS = {
     author: null,
     summary: doc.name ? `Lake: ${doc.name}` : 'Unnamed water body',
   })),
+  lakeCam: flagTargetFrom('lakeCams', (doc) => ({
+    // Somebody else's camera, so no skater is behind it.
+    author: null,
+    summary: `Camera: ${doc.name}`,
+  })),
   user: flagTargetFrom('profiles', (doc) => ({
     // The accused is the target. Reuse the profile we already loaded.
     author: { userId: doc._id, username: doc.username, displayName: doc.displayName },
@@ -2047,8 +2052,8 @@ export const listFlags = query({
     const views = await Promise.all(flat.map((f) => toFlagView(ctx, f)));
 
     return {
-      priority: views.filter((v) => v.reason === 'unsafe_false_report'),
-      standard: views.filter((v) => v.reason !== 'unsafe_false_report'),
+      priority: views.filter((v) => flagLane(v) === 'safety'),
+      standard: views.filter((v) => flagLane(v) !== 'safety'),
       accessReports: await groupAccessReports(ctx, accessRows),
     };
   },
@@ -2126,6 +2131,7 @@ const ON_BODY_TARGETS: ReadonlySet<ModerationTargetType> = new Set([
   'putIn',
   'parkingArea',
   'accessAlert',
+  'lakeCam',
 ]);
 
 /**

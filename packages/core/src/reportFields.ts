@@ -79,6 +79,36 @@ export function toLocatedChip<T extends string>(chip: ChipInput<T>): LocatedChip
 }
 
 /**
+ * **The places a report says, less the ones nobody gave** (D724). A chip with no `where` is the whole lake
+ * (D193), so one left empty beside another of its kind that has a place says more of the lake than its author
+ * did: "Smooth, north end" and then "Smooth". It goes, and of several with none there's one. How much of it
+ * they said (`extent`) is an answer, so one with only that stays.
+ *
+ * The sheet says what it holds through this (`selectedValues`), and the server takes a report through it
+ * (`validateReportInput`), before anything compares its answers or puts one on the map.
+ */
+export function withoutEmptyPlaces<C extends LocatedChip<string>>(chips: readonly C[]): C[] {
+  const empty = emptyPlacesIn(chips);
+  return chips.filter((_, i) => !empty.has(i));
+}
+
+/** Which of these nobody gave a place, by where they stand in the list: what {@link withoutEmptyPlaces} leaves out. */
+export function emptyPlacesIn(chips: readonly LocatedChip<string>[]): ReadonlySet<number> {
+  const said = new Set(chips.flatMap((chip) => (chip.where === undefined ? [] : [chip.type])));
+  const empty = new Set<number>();
+  // No app writes a note on a chip, but of two with no place the one with somebody's words is the one to keep.
+  const noted = new Set(
+    chips.flatMap((c) => (c.where === undefined && c.note?.trim() ? [c.type] : [])),
+  );
+  chips.forEach((chip, i) => {
+    if (chip.where !== undefined) return;
+    if (said.has(chip.type) || (noted.has(chip.type) && !chip.note?.trim())) empty.add(i);
+    else said.add(chip.type);
+  });
+  return empty;
+}
+
+/**
  * Snow as three facets and a depth (D194). Every field optional: a skater who says "lanes of black
  * ice through it" has said `coverage: 'lanes'` and nothing else, and that is a complete answer.
  *

@@ -153,7 +153,12 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
     'style-src': ["'self'", "'unsafe-inline'"],
     'font-src': ["'self'", 'data:'],
     'worker-src': ["'self'", 'blob:'],
-    'frame-src': ['https://challenges.cloudflare.com', 'https://*.protect.clerk.com'],
+    'frame-src': [
+      'https://challenges.cloudflare.com',
+      'https://*.protect.clerk.com',
+      // A lake cam's live video, once somebody presses play (`CamPlayer`): the no-cookie player only.
+      'https://www.youtube-nocookie.com',
+    ],
     'frame-ancestors': ["'none'"],
     'object-src': ["'none'"],
     'base-uri': ["'self'"],

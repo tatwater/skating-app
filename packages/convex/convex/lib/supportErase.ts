@@ -42,9 +42,10 @@ import { type ErasePassResult, erasePass, ticketErase } from './supportThread';
  *   ledger rows and its Inbox item, whatever its door.
  * - **With the address, when asked for** (`includeAddress`) and only on an **emailed** ticket whose
  *   sender check passed (`emailAuth: 'pass'`, {@link offersAddress}): every conversation emailed
- *   from its sender's address, those whose own check failed or was unknown included, since the
- *   person asking is the address's owner; then that address's ledger rows that never became a
- *   ticket (the address door the account erase uses). Anyone can write a `From` line, so an email we
+ *   from its sender's address, those whose own check failed or was unknown included, and every one
+ *   filed in the app that asked to be answered there (B10), since the person asking is the address's
+ *   owner; then that address's ledger rows that never became a ticket (the address door the account
+ *   erase uses). Anyone can write a `From` line, so an email we
  *   couldn't confirm never reaches the rest of that address's mail: asking for the address on one is
  *   refused, never quietly narrowed (`supportErase.erase`).
  *

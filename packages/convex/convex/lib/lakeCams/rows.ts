@@ -17,17 +17,33 @@ import {
   type Season,
   searchWaitMs,
   seasonStartMs,
+  serverFreeAt,
   sharedVisitKey,
+  visitHost,
   YOUTUBE_SEARCHES_A_DAY,
   YOUTUBE_SEARCHES_WITH_STAFF,
   youTubeDataIsDue,
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../../_generated/server';
+import { closeFlagsUnder, openFlagsOn } from '../inboxFlags';
 import { deleteStoredBlob } from '../storageBlobs';
 
 /** What `cameraStanding` and `cameraMark` ask of a row. */
-export function rightsOf(camera: Doc<'lakeCams'>): CameraRights & { onSince?: number } {
+export function rightsOf(
+  camera: Pick<
+    Doc<'lakeCams'>,
+    | 'source'
+    | 'waterBodyId'
+    | 'pageUrl'
+    | 'noLink'
+    | 'permission'
+    | 'ownerNo'
+    | 'hidden'
+    | 'saidOff'
+    | 'onSince'
+  >,
+): CameraRights & { onSince?: number } {
   const { source, waterBodyId, pageUrl, noLink, permission, ownerNo, hidden, saidOff, onSince } =
     camera;
   return {
@@ -63,8 +79,17 @@ export async function factsOf(
   camera: Doc<'lakeCams'>,
   now: number,
 ): Promise<CameraRights & CameraFound> {
+  return factsFrom(ctx, camera, await stateOf(ctx, camera._id), now);
+}
+
+/** {@link factsOf} for a caller that has read the camera's state. */
+export async function factsFrom(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  state: Doc<'lakeCamStates'> | null,
+  now: number,
+): Promise<CameraRights & CameraFound> {
   const rights = rightsOf(camera);
-  const state = await stateOf(ctx, camera._id);
   if (state === null) return rights;
   const { video, confirmedAt, changedAt, lastSeenAt, pictureFileId } = state;
   const mayShow = cameraStanding(rights) === 'play' && pictureAge(changedAt, now) !== 'gone';
@@ -170,18 +195,59 @@ export function checksOf(
 /**
  * **Leave to visit a camera's owner, taken before the visit**, so the schedule and a staff press can't
  * both go: one visit an interval, whoever asks. `cameraIds` are the cameras the one visit answers for,
- * which is a road feed's whole network and otherwise just this one. Refused for a camera we may not show
- * or may not fetch, whose address is never asked for; `nextAt` is when it may be, or `null` for never.
+ * which is a road feed's whole network and otherwise just this one. `at` is when to go: later than now
+ * when its server was asked moments ago, or is promised to another camera first; more than `patience` from
+ * now, it's refused and stays due. Refused for a camera we may not show or may not fetch, whose address is
+ * never asked for; `nextAt` is when it may be, or `null` for never.
  */
 export async function claimVisit(
   ctx: MutationCtx,
   cameraId: Id<'lakeCams'>,
   now: number,
-): Promise<{ go: true; cameraIds: Id<'lakeCams'>[] } | { go: false; nextAt: number | null }> {
-  const mayVisit = (c: Doc<'lakeCams'>) =>
-    cameraStanding(rightsOf(c)) === 'play' && isChecked(c.source);
+  patience = Number.POSITIVE_INFINITY,
+): Promise<
+  { go: true; cameraIds: Id<'lakeCams'>[]; at: number } | { go: false; nextAt: number | null }
+> {
   const camera = await ctx.db.get(cameraId);
   if (camera === null || !mayVisit(camera)) return { go: false, nextAt: null };
+  const { rows, nextAt } = await visitTogether(ctx, camera, now);
+  if (nextAt !== null) return { go: false, nextAt };
+  const at = await serverTurn(ctx, camera, now);
+  if (at - now > patience) return { go: false, nextAt: at };
+  const visited = rows.filter(({ c }) => mayVisit(c));
+  for (const { c, checks } of visited) {
+    if (checks !== null) await ctx.db.patch(checks._id, { visitedAt: at });
+    else {
+      await ctx.db.insert('lakeCamChecks', {
+        cameraId: c._id,
+        visitedAt: at,
+        failuresInARow: 0,
+        recent: [],
+        changes: [],
+      });
+    }
+  }
+  return { go: true, cameraIds: visited.map(({ c }) => c._id), at };
+}
+
+/** When this camera's server may be asked: whoever asks, two visits to one server are kept apart. */
+async function serverTurn(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number): Promise<number> {
+  const host = visitHost(camera.source);
+  if (host === null) return now;
+  const there = (await allCams(ctx)).filter((c) => visitHost(c.source) === host);
+  const checks = await Promise.all(there.map((c) => checksOf(ctx, c._id)));
+  return serverFreeAt(
+    checks.flatMap((c) => c?.visitedAt ?? []),
+    now,
+  );
+}
+
+/** Whether the checker ever asks after this camera: one we may show, from a source we may fetch. */
+export const mayVisit = (camera: Doc<'lakeCams'>): boolean =>
+  cameraStanding(rightsOf(camera)) === 'play' && isChecked(camera.source);
+
+/** The cameras one visit answers for, and when it may next be made: `null` for now. */
+export async function visitTogether(ctx: QueryCtx, camera: Doc<'lakeCams'>, now: number) {
   const shared = sharedVisitKey(camera.source);
   const together =
     shared === null
@@ -193,22 +259,10 @@ export async function claimVisit(
   // The last visit to any of them was a visit to them all, even one that has come down since.
   const visits = rows.flatMap(({ checks }) => checks?.visitedAt ?? []);
   const last = visits.length > 0 ? Math.max(...visits) : undefined;
-  const nextAt = nextVisitAt(last, camera, now);
-  if (nextAt !== null) return { go: false, nextAt };
-  const visited = rows.filter(({ c }) => mayVisit(c));
-  for (const { c, checks } of visited) {
-    if (checks !== null) await ctx.db.patch(checks._id, { visitedAt: now });
-    else {
-      await ctx.db.insert('lakeCamChecks', {
-        cameraId: c._id,
-        visitedAt: now,
-        failuresInARow: 0,
-        recent: [],
-        changes: [],
-      });
-    }
-  }
-  return { go: true, cameraIds: visited.map(({ c }) => c._id) };
+  // Due when any of them is: one that staff look at daily mustn't hold back the rest.
+  const nexts = rows.flatMap(({ c }) => (mayVisit(c) ? [nextVisitAt(last, c, now) ?? 0] : []));
+  const nextAt = Math.min(...nexts);
+  return { rows, nextAt: nextAt > now && nexts.length > 0 ? nextAt : null };
 }
 
 const DAY_MS = 86_400_000;
@@ -246,11 +300,24 @@ export async function claimSearch(
   const next = {
     searches: [...ownSearches, now],
     unsettled,
-    nextSearchAt: steps ? now + searchWaitMs(unsettled) : row?.nextSearchAt,
+    nextSearchAt:
+      steps || row.nextSearchAt === undefined ? now + searchWaitMs(unsettled) : row.nextSearchAt,
   };
   if (row !== undefined) await ctx.db.patch(row._id, next);
   else await ctx.db.insert('lakeCamChannels', { channelId, ...next });
   return { go: true };
+}
+
+/**
+ * A stream there just ended, and its camera is owed a search as soon as the hour allows, whether or not
+ * the look that saw it gets one.
+ */
+export async function searchSoon(ctx: MutationCtx, channelId: string): Promise<void> {
+  const row = await ctx.db
+    .query('lakeCamChannels')
+    .withIndex('by_channel', (q) => q.eq('channelId', channelId))
+    .unique();
+  if (row?.nextSearchAt !== undefined) await ctx.db.patch(row._id, { nextSearchAt: undefined });
 }
 
 /** A search found every camera it was for: the channel's wait starts over. */
@@ -263,7 +330,7 @@ export async function settleSearch(ctx: MutationCtx, channelId: string): Promise
 }
 
 /** Deletes files, and returns the ones storage wouldn't. */
-async function deleteFiles(
+export async function deleteFiles(
   ctx: MutationCtx,
   files: readonly Id<'_storage'>[],
 ): Promise<Id<'_storage'>[]> {
@@ -300,6 +367,7 @@ export async function keepPicture(
   const next = {
     pictureFileId: picture.fileId,
     changedAt: picture.changedAt,
+    usualIntervalMs: (await checksOf(ctx, cameraId))?.usualIntervalMs,
     filesOwed: owed.length > 0 ? owed : undefined,
   };
   if (state === null) await ctx.db.insert('lakeCamStates', { cameraId, ...next });
@@ -338,6 +406,10 @@ export async function dropPicture(ctx: MutationCtx, cameraId: Id<'lakeCams'>): P
  * **Delete a camera for good**, and remember that it was (`lakeCamsGone`), so a later load
  * can't bring it back. Its picture goes first: one that storage won't delete stops the whole thing.
  * For a row that should never have been here; an owner's "no" or a hidden camera keeps its row.
+ *
+ * **Every open flag on it closes as handled**, so nobody is left with one that points at nothing: the
+ * remover's own too, since that's the camera going and no ruling of theirs on it. An owner's support
+ * ticket stays open: somebody is waiting for an answer.
  */
 export async function deleteCamera(
   ctx: MutationCtx,
@@ -347,11 +419,15 @@ export async function deleteCamera(
 ): Promise<void> {
   const camera = await ctx.db.get(cameraId);
   if (camera === null) return;
+  const checks = await checksOf(ctx, cameraId);
+  // Its row is what finds a file left behind by a run that was cut off.
+  if ((checks?.storing ?? []).length > 0) {
+    throw new Error('Its picture is being fetched right now, so the camera was kept');
+  }
   if (!(await dropPicture(ctx, cameraId))) {
     throw new Error('Its picture could not be deleted, so the camera was kept');
   }
   const state = await stateOf(ctx, cameraId);
-  const checks = await checksOf(ctx, cameraId);
   // The day counts and old spells past these bounds are left: they name nobody, and no read finds them.
   const troubles = await ctx.db
     .query('lakeCamTroubles')
@@ -365,6 +441,17 @@ export async function deleteCamera(
     if (row !== null) await ctx.db.delete(row._id);
   }
   const { key, sourceKey, name: cameraName } = camera;
+  const actor = await ctx.db.get(byUserId);
+  const flags = await openFlagsOn(ctx, 'lakeCam', cameraId);
+  if (actor !== null && flags.length > 0) {
+    await closeFlagsUnder(ctx, actor, flags, {
+      resolution: 'actioned',
+      decision: 'removed',
+      reason: 'The camera was removed',
+      defaulted: false,
+      now,
+    });
+  }
   await ctx.db.insert('lakeCamsGone', {
     key,
     sourceKey,

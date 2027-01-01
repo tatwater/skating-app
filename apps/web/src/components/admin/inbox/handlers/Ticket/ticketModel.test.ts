@@ -430,8 +430,8 @@ describe('the levers, from can alone', () => {
 
   it('says how many conversations an erase takes, and a count that stopped as a floor', () => {
     expect(W.eraseTitle(1, false)).toBe('Erase this conversation for good?');
-    expect(W.eraseTitle(3, false)).toBe('Erase all 3 conversations from this address for good?');
-    expect(W.eraseTitle(50, true)).toBe('Erase all 50+ conversations from this address for good?');
+    expect(W.eraseTitle(3, false)).toBe('Erase all 3 conversations with this address for good?');
+    expect(W.eraseTitle(50, true)).toBe('Erase all 50+ conversations with this address for good?');
     expect(W.erased(1, false)).toBe('Conversation erased.');
     expect(W.erased(3, false)).toBe('3 conversations erased.');
     expect(W.erased(50, true)).toBe('50+ conversations erased.');

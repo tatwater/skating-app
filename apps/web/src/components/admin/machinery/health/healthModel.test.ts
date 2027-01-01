@@ -516,11 +516,11 @@ describe('the family grouping', () => {
     );
   });
 
-  it('all 60 crons in eleven families; every family but Health’s own upkeep links a page', () => {
+  it('all 62 crons in twelve families; every family but Health’s own upkeep and Lake cams links a page', () => {
     const families = familiesOf(inputs(), laptopRunsOf(inputs()));
-    expect(families).toHaveLength(12);
-    // 60 crons, the two laptop runs, and the three by-hand passes the campaign owes.
-    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(60 + 2 + 3);
+    expect(families).toHaveLength(13);
+    // 62 crons, the two laptop runs, and the three by-hand passes the campaign owes.
+    expect(families.reduce((n, f) => n + f.rows.length, 0)).toBe(62 + 2 + 3);
     expect(families.filter((f) => f.to !== null).map((f) => [f.family, f.to])).toEqual([
       ['weather', '/admin/machinery/weather'],
       ['imagery', '/admin/machinery/imagery'],
@@ -849,7 +849,7 @@ describe('the bars', () => {
 });
 
 describe('the heartbeats', () => {
-  it('twelve cells, On your machine first, each by its family’s worst', () => {
+  it('thirteen cells, On your machine first, each by its family’s worst', () => {
     const cells = healthPageOf(inputs()).heartbeats;
     expect(cells.map((c) => c.cell)).toEqual([...HEALTH_HEARTBEAT_CELLS]);
     const by = (c: string) => cells.find((x) => x.cell === c);
@@ -1068,9 +1068,9 @@ describe('the table’s words', () => {
     expect(lastRunWords(at(9, 0, 0, 65), HEALTH_NOW, ZONE)).toBe('10 Aug');
   });
 
-  it('the head: 60 crons; by hand, the two runs and the three passes owed', () => {
+  it('the head: 62 crons; by hand, the two runs and the three passes owed', () => {
     const page = healthPageOf(inputs());
-    expect(page.cronCount).toBe(60);
+    expect(page.cronCount).toBe(62);
     expect(page.byHand).toBe(5);
     expect(healthPageOf(inputs({ summary: { ...BUSY_SUMMARY, owed: null } })).byHand).toBe(2);
   });

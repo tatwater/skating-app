@@ -38,8 +38,12 @@ change in the result. A nine-season backfill spans January 2022, so hardcoding e
 a **step change at the baseline switch that is indistinguishable from a climate signal**, in a series
 whose entire purpose is comparing seasons to each other.
 
-So both values are passed in per granule, read from STAC's `raster:bands`, and `cut-granule.sh` skips
+So both values are passed in per granule, read from the STAC item, and `cut-granule.sh` skips
 NDSI entirely rather than assuming them. `null` is recoverable; a plausible wrong number is not.
+
+⚠ The offset passed in is the one still *to be* applied, which is usually 0: Earth Search has already
+taken ESA's −0.1 off the pixels (`reflectance.sh`). Until 2027-01-01 we passed the listed −0.1 and took
+it off twice, so an NDSI stored before then is wrong.
 
 ## Why there is no NDSI raster
 

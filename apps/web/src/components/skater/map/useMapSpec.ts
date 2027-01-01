@@ -31,6 +31,11 @@ export interface MapSpecHandlers {
   onOpenPhoto?: (photoId: string, pin: HTMLElement) => void;
   /** The dock's "Latest imagery". Without it the button doesn't show. */
   onOpenImagery?: () => void;
+  /**
+   * The dock's "Lake cams", or a mark on the map: with `ids`, the cameras that mark stands for.
+   * Without it the button doesn't show, and a mark opens its lake's page on them.
+   */
+  onOpenCams?: (ids?: readonly string[]) => void;
 }
 
 /**

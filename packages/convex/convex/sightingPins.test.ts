@@ -1,4 +1,9 @@
-import { describeSightings, WHOLE_LAKE_ALONE_MESSAGE } from '@skating/core';
+import {
+  describeSightings,
+  SIGHTINGS,
+  type Sighting,
+  WHOLE_LAKE_ALONE_MESSAGE,
+} from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -430,5 +435,116 @@ describe('a place said only in words', () => {
     ]);
     expect(cleared.iceThickness?.readings[0]).toMatchObject({ valueCm: 12, where: { words: '' } });
     expect(reportRedaction(cleared)).toBeNull();
+  });
+});
+
+/**
+ * **A second place of the same thing with no place on it is dropped before anything reads it** (D724): an app
+ * from before the sheet took it off still sends one, and read as it is it would be all of the lake.
+ */
+describe('one more place of the same thing, sent with no place', () => {
+  const ASHORE = { ...PLAIN, observedFrom: 'shore' as const };
+  const TOLD = { ...PLAIN, observedFrom: 'secondhand' as const };
+  const bare = { type: 'open' as const };
+
+  test('beside open water at a spot in an edit, the spot’s hazard stays and the report has the one', async () => {
+    for (const over of [PLAIN, ASHORE, TOLD]) {
+      const { t, lake, author, reader } = await world();
+      const { reportId, id } = await answered(t, author, lake, over);
+      for (const sightings of [
+        [openAt(0), bare],
+        [bare, openAt(0)],
+      ]) {
+        await edit(author, reportId, { ...over, sightings });
+        expect(await onMap(reader, lake)).toEqual([id]);
+        const report = await reportOf(t, reportId);
+        expect(report.sightings).toEqual([openAt(0)]);
+        expect(report.hazardIdsCreated).toEqual([id]);
+      }
+      // And the spot moved in the same edit: its own hazard goes, and the new place has one.
+      await edit(author, reportId, { ...over, sightings: [openAt(500), bare] });
+      const up = await onMap(reader, lake);
+      expect(up).toHaveLength(1);
+      expect(up).not.toContain(id);
+    }
+  });
+
+  test('is posted once, whatever was seen and from wherever', async () => {
+    const { t, lake, author } = await world();
+    const where = openAt(0).where;
+    for (const over of [PLAIN, ASHORE, TOLD])
+      for (const type of SIGHTINGS as readonly Sighting[]) {
+        const reportId = await post(author, lake, {
+          ...over,
+          sightings: [{ type, where }, { type }],
+          iceTypes: [{ type: 'black_ice' }, { type: 'black_ice', where }],
+          surfaceTags: [{ type: 'smooth', where }, { type: 'smooth' }, { type: 'rough' }],
+        });
+        const report = await reportOf(t, reportId);
+        expect(report.sightings).toEqual([{ type, where }]);
+        expect(report.iceTypes).toEqual([{ type: 'black_ice', where }]);
+        expect(report.surfaceTags).toEqual([{ type: 'smooth', where }, { type: 'rough' }]);
+      }
+  });
+
+  test('doesn’t make open water on the whole lake one of two, in a post or an edit', async () => {
+    const whole = { type: 'open' as const, where: { extent: 'whole' as const } };
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake, ASHORE);
+    await edit(author, reportId, { ...ASHORE, sightings: [whole, bare] });
+    expect((await reportOf(t, reportId)).sightings).toEqual([whole]);
+    expect(await onMap(reader, lake)).toEqual([id]);
+    const posted = await post(author, lake, { ...ASHORE, sightings: [bare, whole] });
+    expect((await reportOf(t, posted)).sightings).toEqual([whole]);
+  });
+
+  test('files no pin and isn’t refused when the pins are sent on their own', async () => {
+    const { lake, author, reader } = await world();
+    const file = (sightings: { type: 'open' }[]) =>
+      author.as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'k1',
+        observedFrom: 'on_ice',
+        sightings,
+      });
+    const settled = await file([openAt(0), bare]);
+    expect(settled).toHaveLength(1);
+    expect(await onMap(reader, lake)).toEqual([settled[0]?.id]);
+    // The same pin a later app's send, without the empty one, asks for.
+    expect(await file([openAt(0)])).toEqual(settled);
+  });
+
+  test('alone from the ice it’s still refused: that one is all of the lake (D210)', async () => {
+    const { lake, author } = await world();
+    await expect(post(author, lake, { ...PLAIN, sightings: [bare, bare] })).rejects.toThrow();
+  });
+});
+
+describe('a thickness from off the ice (D728)', () => {
+  const iceThickness = {
+    readings: [
+      { method: 'measured' as const, valueCm: 12, supportable: true },
+      { method: 'told' as const, supportable: false },
+      { method: 'estimated' as const, supportable: true },
+    ],
+    scope: 'everywhere_tested' as const,
+  };
+
+  test('is kept without that it held anyone, by a report and by an edit, and is never refused', async () => {
+    const { t, lake, author } = await world();
+    const kept = {
+      readings: [
+        { method: 'measured', valueCm: 12 },
+        { method: 'told', supportable: false },
+      ],
+    };
+    const reportId = await post(author, lake, { ...PLAIN, iceThickness });
+    expect((await reportOf(t, reportId)).iceThickness).toEqual(iceThickness);
+    for (const observedFrom of ['shore', 'secondhand'] as const) {
+      const posted = await post(author, lake, { ...PLAIN, observedFrom, iceThickness });
+      expect((await reportOf(t, posted)).iceThickness).toEqual(kept);
+      await edit(author, reportId, { ...PLAIN, observedFrom, iceThickness });
+      expect((await reportOf(t, reportId)).iceThickness).toEqual(kept);
+    }
   });
 });

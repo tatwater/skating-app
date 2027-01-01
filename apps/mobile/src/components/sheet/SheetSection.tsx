@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Text, XStack, YStack } from 'tamagui';
+import type { ReactNode, Ref } from 'react';
+import { type TamaguiElement, Text, XStack, YStack } from 'tamagui';
 
 /**
  * One section of the sheet (A10 / D187, re-skinned A10-6 / D206): a header row that is a status
@@ -182,16 +182,48 @@ export function QuestionBlock({
   title,
   onDone,
   extra,
+  foot = false,
   children,
+  ref,
 }: {
   title: string;
   onDone: () => void;
-  /** Between the title and *Done* — a count, a skip. */
+  /** Between the title and *Done*: a skip. */
   extra?: ReactNode;
+  /** Its answers are longer than the screen, so the ways on from it are under them as well. */
+  foot?: boolean;
   children: ReactNode;
+  ref?: Ref<TamaguiElement>;
 }) {
+  const waysOn = (
+    <>
+      {extra}
+      <XStack
+        minHeight={24}
+        paddingHorizontal={9}
+        alignItems="center"
+        borderRadius="xs"
+        backgroundColor="foreground"
+        opacity="press:0.7"
+        onPress={onDone}
+        accessibilityRole="button"
+        accessibilityLabel="Done"
+      >
+        <Text
+          color="background"
+          fontSize={11}
+          fontWeight="700"
+          letterSpacing={0.8}
+          textTransform="uppercase"
+        >
+          Done
+        </Text>
+      </XStack>
+    </>
+  );
   return (
     <YStack
+      ref={ref}
       gap="2"
       borderWidth={1}
       borderColor="primary"
@@ -200,32 +232,17 @@ export function QuestionBlock({
       padding={10}
     >
       <XStack alignItems="center" gap={10}>
-        <Eyebrow color="primary">{title}</Eyebrow>
-        <XStack flex={1} />
-        {extra}
-        <XStack
-          minHeight={24}
-          paddingHorizontal={9}
-          alignItems="center"
-          borderRadius="xs"
-          backgroundColor="foreground"
-          opacity="press:0.7"
-          onPress={onDone}
-          accessibilityRole="button"
-          accessibilityLabel="Done"
-        >
-          <Text
-            color="background"
-            fontSize={11}
-            fontWeight="700"
-            letterSpacing={0.8}
-            textTransform="uppercase"
-          >
-            Done
-          </Text>
-        </XStack>
+        <YStack flex={1}>
+          <Eyebrow color="primary">{title}</Eyebrow>
+        </YStack>
+        {waysOn}
       </XStack>
       {children}
+      {foot ? (
+        <XStack alignItems="center" justifyContent="flex-end" gap={10} minHeight={44}>
+          {waysOn}
+        </XStack>
+      ) : null}
     </YStack>
   );
 }
