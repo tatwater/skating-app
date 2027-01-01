@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -348,6 +348,19 @@ describe('Comments', () => {
       render(thread());
       await waitFor(() => expect(box()).toHaveValue(''));
     });
+  });
+
+  it('moves its times on while the report stays open', () => {
+    vi.useFakeTimers({ now });
+    try {
+      fakes.queries.set('comments:listByReport', NODES);
+      render(<Comments reportId="r1" now={now} />);
+      expect(screen.getByText('50 min · edited')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(3 * 60_000));
+      expect(screen.getByText('53 min · edited')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a minor read-only (D41)', () => {
