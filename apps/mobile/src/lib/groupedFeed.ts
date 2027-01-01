@@ -28,6 +28,8 @@ export type GroupedItem =
       spoken: string;
       loading: boolean;
       disabled: boolean;
+      /** There's no more: the row stays, as tall as it was, and only says so. */
+      end?: true;
     };
 
 export interface GroupPaging {
@@ -37,16 +39,29 @@ export interface GroupPaging {
   asked: FilterGroup | undefined;
 }
 
-/** The rows, or none at all when nothing loaded matches: the list's own empty line speaks then. */
-export function groupedItems(groups: readonly LatestGroup[], paging: GroupPaging): GroupedItem[] {
-  if (groups.every((g) => g.rows.length === 0 && g.held.length === 0)) return [];
+/** What's said over the first group of the later ones, or `null` with nothing to say. */
+export function topLine(groups: readonly LatestGroup[]): string | null {
   const later = groups.slice(1);
-  const warned = warningsBelow(
-    [...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn),
+  return (
+    warningsBelow([...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn))
+      ?.line ?? null
   );
+}
+
+/**
+ * The rows, or none at all when nothing loaded matches: the list's own empty line speaks then. `top` is the
+ * line over them as it was, for a reader further down: one that came or grew there would push what they're
+ * reading. Nothing else above them changes height either, so a foot with no more to load keeps its row.
+ */
+export function groupedItems(
+  groups: readonly LatestGroup[],
+  paging: GroupPaging,
+  top: string | null = topLine(groups),
+): GroupedItem[] {
+  if (groups.every((g) => g.rows.length === 0 && g.held.length === 0)) return [];
   const { canLoadMore, loadingMore, asked } = paging;
   return [
-    ...(warned ? [{ kind: 'warned' as const, key: 'warned', line: warned.line }] : []),
+    ...(top !== null ? [{ kind: 'warned' as const, key: 'warned', line: top }] : []),
     ...groups.flatMap(({ key, label, rows, held }): GroupedItem[] => {
       const loading = loadingMore && asked === key;
       const more = held.length > 0 ? `Show ${held.length} more` : 'Load more';
@@ -83,7 +98,20 @@ export function groupedItems(groups: readonly LatestGroup[], paging: GroupPaging
                 disabled: loading || (loadingMore && held.length === 0),
               },
             ]
-          : []),
+          : asked !== undefined
+            ? [
+                {
+                  kind: 'more' as const,
+                  key: `more:${key}`,
+                  group: key,
+                  label: rows.length > 0 ? 'That’s all of these' : '',
+                  spoken: rows.length > 0 ? `That’s all of these: ${label}` : '',
+                  loading: false,
+                  disabled: true,
+                  end: true as const,
+                },
+              ]
+            : []),
       ];
     }),
   ];

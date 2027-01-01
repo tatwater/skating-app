@@ -39,7 +39,7 @@ import { recommendedBesideStrip, stripCards } from '../../src/lib/accidentStrip'
 import { useHiddenAccidents } from '../../src/lib/accidentStripStore';
 import { useFeedFilters } from '../../src/lib/feedFiltersStore';
 import { feedHeads } from '../../src/lib/feedHeads';
-import { type GroupedItem, groupedItems, moreOfGroup } from '../../src/lib/groupedFeed';
+import { type GroupedItem, groupedItems, moreOfGroup, topLine } from '../../src/lib/groupedFeed';
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
 import { useUnits } from '../../src/lib/unitsStore';
@@ -255,11 +255,23 @@ export default function NewsfeedScreen() {
     setAsked({ list: filtersKey, last: group, stops: next.stops });
     if (next.loadPage) loadMore(PAGE_SIZE);
   };
-  const groupItems = groupedItems(groups, {
-    canLoadMore: status === 'CanLoadMore',
-    loadingMore: status === 'LoadingMore',
-    asked: asked?.list === filtersKey ? asked.last : undefined,
-  });
+  // The line over the groups, as it was when the top of the list was last in view: see `groupedItems`.
+  const headHeight = useRef(Number.POSITIVE_INFINITY);
+  const [keptTop, setKeptTop] = useState<{ list: string; line: string | null }>();
+  const scrolledPast = (past: boolean) => {
+    if (past && keptTop?.list !== filtersKey)
+      setKeptTop({ list: filtersKey, line: topLine(groups) });
+    else if (!past && keptTop !== undefined) setKeptTop(undefined);
+  };
+  const groupItems = groupedItems(
+    groups,
+    {
+      canLoadMore: status === 'CanLoadMore',
+      loadingMore: status === 'LoadingMore',
+      asked: asked?.list === filtersKey ? asked.last : undefined,
+    },
+    keptTop?.list === filtersKey ? keptTop.line : undefined,
+  );
   // The filters this list has been scrolled under. Until it has, nothing of it was read past, so the
   // pages that fill a short one go straight into their groups.
   const scrolledUnder = useRef<string | null>(null);
@@ -316,6 +328,10 @@ export default function NewsfeedScreen() {
         onScrollBeginDrag={() => {
           scrolledUnder.current = filtersKey;
         }}
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent }) =>
+          scrolledPast(nativeEvent.contentOffset.y > headHeight.current)
+        }
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           // Only under the live list, once it draws: a held or cached list would read pages unseen.
@@ -327,7 +343,13 @@ export default function NewsfeedScreen() {
           else loadMore(PAGE_SIZE);
         }}
         ListHeaderComponent={
-          <YStack gap="4" paddingBottom="2">
+          <YStack
+            gap="4"
+            paddingBottom="2"
+            onLayout={({ nativeEvent }) => {
+              headHeight.current = nativeEvent.layout.height;
+            }}
+          >
             <H1 color="foreground">Latest</H1>
             {isOfflineFallback ? (
               <Text color="foregroundMuted" fontSize={13}>
@@ -389,6 +411,8 @@ export default function NewsfeedScreen() {
                 size="md"
                 disabled={item.disabled}
                 opacity={item.disabled ? 0.6 : 1}
+                accessible={item.spoken !== ''}
+                accessibilityRole={item.end ? 'text' : 'button'}
                 accessibilityLabel={item.spoken}
                 accessibilityState={{ busy: item.loading, disabled: item.disabled }}
                 onPress={() => moreInGroup(item.group)}

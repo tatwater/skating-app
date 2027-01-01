@@ -1,6 +1,12 @@
 import { type LatestGroup, latestFeedGroups, type PostCardData } from '@skating/core';
 import { describe, expect, it } from 'vitest';
-import { type GroupPaging, groupedItems, moreOfGroup } from './groupedFeed';
+import {
+  type GroupedItem,
+  type GroupPaging,
+  groupedItems,
+  moreOfGroup,
+  topLine,
+} from './groupedFeed';
 
 const FILTERS = { thicknessFloorCm: 3 * 2.54 };
 /** One report, `hours` old, as the server tags it. */
@@ -42,6 +48,32 @@ describe('groupedItems (D675)', () => {
     const items = groupedItems(grouped(posts, {}, true), DONE);
     expect(items.some((i) => i.kind === 'more')).toBe(false);
     expect(items.find((i) => i.kind === 'none')).toMatchObject({ line: 'None.' });
+  });
+
+  it('keeps each foot’s row once the last page is in, so nothing over what was read gets shorter', () => {
+    const before = groupedItems(grouped(posts), { ...OPEN, asked: 'leavesOut' });
+    const after = groupedItems(grouped(posts, {}, true), { ...DONE, asked: 'leavesOut' });
+    const keys = (items: GroupedItem[]) => items.map((i) => ('key' in i ? i.key : i.kind));
+    expect(keys(after)).toEqual(keys(before));
+    expect(after.flatMap((i) => (i.kind === 'more' ? [[i.label, i.end, i.disabled]] : []))).toEqual(
+      [
+        ['That’s all of these', true, true],
+        // *None.* has said it.
+        ['', true, true],
+        ['That’s all of these', true, true],
+      ],
+    );
+  });
+
+  it('keeps the line over the list as it was while the reader is further down', () => {
+    const warned = [...posts, post('warned', 2, ['leavesOut'], { suitability: 'dont_go' })];
+    const first = (kept?: string | null) => groupedItems(grouped(warned), OPEN, kept)[0]?.kind;
+    expect(first()).toBe('warned');
+    expect(first(null)).toBe('header');
+    expect(groupedItems(grouped(posts), OPEN, 'As it was.')[0]).toMatchObject({
+      line: 'As it was.',
+    });
+    expect(topLine(grouped(posts))).toBeNull();
   });
 
   it('says nothing when nothing matched, and leaves that to the list', () => {

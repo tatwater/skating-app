@@ -293,7 +293,7 @@ const staysUnderThePointer =
   async ({ canvasElement }) => {
     for (const size of [
       [1440, 600],
-      [1280, 700],
+      [1280, 660],
     ] as const) {
       await laptopScreen(...size);
       const page = scroller(canvasElement);
@@ -528,6 +528,35 @@ const inGroups = (screen: () => Promise<void>): Story => ({
 /** In groups, under "at least 3 in": a page that comes puts nothing over what was read, in any of them. */
 export const Groups: Story = inGroups(() => laptopScreen(1280, 800));
 export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(390, 700));
+
+/**
+ * The last page is all for the last group. The other groups have nothing more to load, and the line at the
+ * top has a warning to give: both are over what's being read, and neither moves it.
+ */
+const lastPage = (screen: () => Promise<void>): Story => ({
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness lastOnly />),
+  play: async ({ canvasElement }) => {
+    await screen();
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    // As in Safari, which has no hold of its own on a page's place.
+    page.style.setProperty('overflow-anchor', 'none');
+    const more = q.getByRole('button', { name: /: No thickness given$/ });
+    more.scrollIntoView({ block: 'center' });
+    await still(page);
+    const read = must(page.querySelector('[data-panel-trigger="report:grouped-11"]'));
+    const at = read.getBoundingClientRect().top;
+    await realPointer().press(more);
+    await waitFor(() => expect(page.querySelectorAll('[data-slot="feed-card"]')).toHaveLength(24));
+    await still(page);
+    await expect(Math.abs(read.getBoundingClientRect().top - at)).toBeLessThan(1);
+    page.scrollTop = 0;
+    await expect(await q.findByText(/further down has a warning/)).toBeVisible();
+  },
+});
+export const LastPage: Story = lastPage(() => laptopScreen(1280, 800));
+export const LastPageOnAPhone: Story = lastPage(() => phoneScreen(390, 700));
 
 /** The keys that scroll a page scroll this one once it's been pressed, and never while you type. */
 export const Keys: Story = {

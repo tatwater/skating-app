@@ -13,7 +13,7 @@ import {
   thresholdLabel,
   warningsBelow,
 } from '@skating/core';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { Button } from '../../kit/button';
@@ -180,9 +180,11 @@ function Groups({
   const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup } = props;
   const list = useRef<HTMLDivElement>(null);
   const later = groups.slice(1);
+  const top = useRef<HTMLSpanElement>(null);
   // The ones in view first, then the ones waiting behind a group's own *Show more*.
-  const warned = warningsBelow(
-    [...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn),
+  const warned = useFromTheTop(
+    top,
+    warningsBelow([...later.map((g) => g.rows), ...later.map((g) => g.held)].flatMap(reportsIn)),
   );
   const showFirst = (reportId: string) => {
     const waiting = later.find((g) => reportsIn(g.held).some((r) => r.reportId === reportId));
@@ -195,7 +197,8 @@ function Groups({
     target?.focus({ preventScroll: true });
   };
   return (
-    <div ref={list} data-slot="latest-groups" className="flex flex-col gap-(--space-10)">
+    <div ref={list} data-slot="latest-groups" className="relative flex flex-col gap-(--space-10)">
+      <span ref={top} aria-hidden="true" className="absolute top-0 size-px" />
       {warned && (
         <div
           data-slot="latest-warnings-below"
@@ -226,7 +229,7 @@ function Groups({
                   : 'None.'}
               </p>
             )}
-            {(held.length > 0 || canLoadMore || loadingMore) && (
+            {held.length > 0 || canLoadMore || loadingMore ? (
               <Button
                 className="min-w-[13.75rem] self-center"
                 data-attr="latest-load-more"
@@ -239,12 +242,51 @@ function Groups({
                 {held.length > 0 ? `Show ${held.length} more` : 'Load more'}
                 <span className="sr-only">: {label}</span>
               </Button>
+            ) : (
+              // As tall as the button it was: another group's last page takes them all away at once,
+              // over whoever is reading further down.
+              loadingGroup !== undefined && (
+                <p
+                  data-slot="latest-group-end"
+                  className="m-0 flex h-btn items-center self-center text-assist text-fg3"
+                >
+                  {rows.length > 0 && 'That’s all of these'}
+                </p>
+              )
             )}
           </Section>
         );
       })}
     </div>
   );
+}
+
+/**
+ * What's said at the top of the list, as it was when the top was last in view. A line that came or grew
+ * while somebody was reading further down would push what they're on, where the browser doesn't hold the
+ * page's place itself (Safari, and Chrome beside columns that stay put).
+ */
+function useFromTheTop<T>(top: RefObject<HTMLElement | null>, live: T): T {
+  const [kept, setKept] = useState<{ said: T } | null>(null);
+  const now = useRef(live);
+  useEffect(() => {
+    now.current = live;
+  });
+  useEffect(() => {
+    if (top.current === null || typeof IntersectionObserver === 'undefined') return;
+    const seen = new IntersectionObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      // Gone off the top, and not still to come from under the view.
+      const past =
+        entry !== undefined &&
+        !entry.isIntersecting &&
+        entry.boundingClientRect.top < window.innerHeight / 2;
+      setKept(past ? { said: now.current } : null);
+    });
+    seen.observe(top.current);
+    return () => seen.disconnect();
+  }, [top]);
+  return kept === null ? live : kept.said;
 }
 
 /** A drive time is picked, and there's nowhere to measure it from: nothing is left out until there is. */

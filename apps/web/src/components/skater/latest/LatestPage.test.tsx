@@ -552,6 +552,15 @@ describe('LatestPage · in groups (D675)', () => {
     expect(buttons[2]).toBeDisabled();
   });
 
+  it('keeps the room each foot had once everything is in, and says so', () => {
+    const view = page();
+    press(/^Load more: No thickness given/);
+    fakes.paginated = { results: FIRST, status: 'Exhausted', loadMore };
+    view.rerender(<LatestPage search={{}} />);
+    expect(screen.queryByRole('button', { name: /^Load more/ })).toBeNull();
+    expect(screen.getAllByText('That’s all of these')).toHaveLength(3);
+  });
+
   it('forgets where a group stopped once the filters change', () => {
     const view = page();
     press(/^Load more: No thickness given/);

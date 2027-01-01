@@ -254,18 +254,36 @@ const IN_GROUPS: PostCardData[] = Array.from({ length: 24 }, (_, i) => {
   } as PostCardData;
 });
 
-/** Latest in its groups (D675), whose pages really come, half a second after they're asked for. */
-export function GroupsHarness(page: Omit<PageProps, 'feed' | 'initial'>) {
+/** The same first page with nothing to warn of, then a last one that's all for the last group, and warns. */
+const FOR_THE_LAST: PostCardData[] = IN_GROUPS.map((post, i) => ({
+  ...post,
+  reports: post.reports.map((report) => ({
+    ...report,
+    suitability: i === 14 ? 'dont_go' : CARD_PAT.suitability,
+    ...(i >= 12 ? { filterFit: { group: 'leavesOut' as const } } : {}),
+  })),
+}));
+
+/**
+ * Latest in its groups (D675), whose pages really come, half a second after they're asked for.
+ * `lastOnly`: everything the last page brings is for the last group.
+ */
+export function GroupsHarness({
+  lastOnly = false,
+  ...page
+}: Omit<PageProps, 'feed' | 'initial'> & { lastOnly?: boolean }) {
+  const all = lastOnly ? FOR_THE_LAST : IN_GROUPS;
   const [filters, setFilters] = useState<FeedFilters>({
     thicknessFloorCm: 7.62,
     radiusMinutes: 60,
   });
   const [size, setSize] = useState(12);
-  const [loading, setLoading] = useState<FilterGroup>();
+  const [loading, setLoading] = useState(false);
+  const [asked, setAsked] = useState<FilterGroup>();
   const [stops, setStops] = useState<GroupStops>({});
   const exhausted = size >= IN_GROUPS.length;
   const loaded = {
-    posts: IN_GROUPS.slice(0, size),
+    posts: all.slice(0, size),
     bodies: [],
     exhausted,
     recommendedIds: new Set<string>(),
@@ -279,17 +297,18 @@ export function GroupsHarness(page: Omit<PageProps, 'feed' | 'initial'>) {
       feed={{
         sections: [],
         groups,
-        canLoadMore: !exhausted && loading === undefined,
-        loadingMore: loading !== undefined,
-        loadingGroup: loading,
+        canLoadMore: !exhausted && !loading,
+        loadingMore: loading,
+        loadingGroup: asked,
         exhausted,
         onMoreInGroup: (key) => {
           setStops(openGroup(stops, key, loaded));
+          setAsked(key);
           if (groups.some((g) => g.key === key && g.held.length > 0)) return;
-          setLoading(key);
+          setLoading(true);
           setTimeout(() => {
             setSize(IN_GROUPS.length);
-            setLoading(undefined);
+            setLoading(false);
           }, 500);
         },
       }}
