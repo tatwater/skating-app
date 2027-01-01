@@ -14,6 +14,7 @@ import {
 
 import { isTextEntry, KeyBindingError, modKey } from '@/lib/keys';
 import { useReducedMotion } from '@/lib/useReducedMotion';
+import { useShortWindow } from '@/lib/useShortWindow';
 import { cn } from '@/lib/utils';
 
 import { Button } from './button';
@@ -37,8 +38,10 @@ import { Kbd } from './kbd';
  *   of an older one (the older stays in History; a refusal waits behind it, drawn again once it
  *   goes). A taller limit stacks them, each peeking above the one in front, and a hover fans them
  *   out. The kit's popups sit one above the dock, so a menu just opened is never under a refusal.
+ * - **On skater it sits at the top of a short window** (`useShortWindow`): a phone with its keyboard up,
+ *   where the foot is the button someone is about to press, or is under the keyboard.
  * - **Motion** rides the motion tokens: a toast slides up and fades in, and leaves the way it came
- *   (or the way it was swiped — left or down). Under reduced motion every move collapses to a fade,
+ *   (or the way it was swiped — left, or toward the edge it is docked at). Under reduced motion every move collapses to a fade,
  *   and the time bar ticks once a second instead of gliding.
  * - **The action's key works** while its toast is shown: the cap it wears (`kbd`, "⌘Z") is bound
  *   for as long as the toast is on screen — not while it waits behind the limit or is leaving —
@@ -215,7 +218,8 @@ type ToasterProps = {
   timeout?: number;
   /**
    * Where the dock sits. `rail` (the console): past the rail, over the status bar. `edge` (skater,
-   * which has neither): the gutter in from the bottom-left corner, or over a phone's tab bar.
+   * which has neither): the gutter in from the bottom-left corner, or over a phone's tab bar; along
+   * the top while the window is as short as a phone's with its keyboard up.
    */
   placement?: 'rail' | 'edge';
   /** Draws the dock inside its positioned container instead of the window (a story's frame). */
@@ -269,6 +273,8 @@ function Toaster({
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
+  const seenFrom = useShortWindow();
+  const atTop = placement === 'edge' && !contained && seenFrom !== null;
   return (
     <ToastPrimitive.Provider toastManager={manager} limit={limit} timeout={timeout}>
       <ClaimKeyContext.Provider value={claimKey}>
@@ -279,6 +285,8 @@ function Toaster({
             // Laid over the page, and never a reason it can't be scrolled (`SkaterFrame`).
             data-scrolls-page=""
             data-placement={placement}
+            data-dock={atTop ? 'top' : 'foot'}
+            style={atTop ? { top: `calc(${seenFrom}px + var(--space-3))` } : undefined}
             className={cn(
               'z-(--z-toast) outline-none',
               contained ? 'absolute inset-x-0 bottom-0' : 'fixed',
@@ -289,14 +297,15 @@ function Toaster({
                 ],
               !contained &&
                 placement === 'edge' && [
-                  'bottom-gutter left-gutter w-[min(var(--size-sheet-sm),calc(100vw-2*var(--gap-gutter)))]',
+                  'left-gutter w-[min(var(--size-sheet-sm),calc(100vw-2*var(--gap-gutter)))]',
+                  'max-md:left-(--space-4) max-md:w-[calc(100vw-2*var(--space-4))]',
                   // On a phone, a gap over the tab bar (`h-16`) and nearly the screen's width: over
                   // the bar it would take the taps meant for New report.
-                  'max-md:bottom-[calc(4rem+var(--space-3))] max-md:left-(--space-4) max-md:w-[calc(100vw-2*var(--space-4))]',
+                  !atTop && 'bottom-gutter max-md:bottom-[calc(4rem+var(--space-3))]',
                 ],
             )}
           >
-            <ToastList timeout={timeout} stack={stack} draws={draws} />
+            <ToastList timeout={timeout} stack={stack} draws={draws} atTop={atTop} />
           </ToastPrimitive.Viewport>
         </ToastPrimitive.Portal>
       </ClaimKeyContext.Provider>
@@ -308,8 +317,10 @@ function ToastList({
   timeout,
   stack,
   draws,
+  atTop,
 }: {
   timeout: number;
+  atTop: boolean;
   /** Where the Toaster's key listener reads the toasts' order: their ids, front (newest) first. */
   stack: RefObject<readonly string[]>;
   draws?: ((tone: ToastTone) => boolean) | undefined;
@@ -328,7 +339,9 @@ function ToastList({
   useLayoutEffect(() => {
     stack.current = toasts.map((t) => t.id);
   }, [toasts, stack]);
-  return toasts.map((t) => <KitToast key={t.id} toast={t} defaultTimeout={timeout} />);
+  return toasts.map((t) => (
+    <KitToast key={t.id} toast={t} defaultTimeout={timeout} atTop={atTop} />
+  ));
 }
 
 /** Whether the dock is expanded (hovered or focused) — Base UI's own state, read in the toast. */
@@ -337,7 +350,7 @@ const ExpandedContext = createContext(false);
 /** The plate, the stripe's ink per tone (the toast's `data-type`), the stack and the motion. */
 const ROOT = [
   // The plate — in the kit's face by name, as every kit popup is, since it portals to `body`.
-  'absolute bottom-0 left-0 w-full overflow-hidden select-none',
+  'absolute left-0 w-full overflow-hidden select-none',
   'rounded-container border border-solid border-line2 bg-plate-solid shadow-actbar',
   'font-(family-name:--family-sans)',
   'outline-none focus-visible:shadow-focus',
@@ -346,23 +359,50 @@ const ROOT = [
   // The stack: each toast behind the front one peeks above it; a hover fans them out.
   '[--gap:var(--space-2)] [--peek:var(--space-1_5)] z-[calc(1000-var(--toast-index))]',
   'translate-x-(--toast-swipe-movement-x)',
-  'translate-y-[calc(var(--toast-swipe-movement-y)-var(--toast-index)*var(--peek))]',
-  'data-expanded:translate-y-[calc(var(--toast-swipe-movement-y)-var(--toast-offset-y)-var(--toast-index)*var(--gap))]',
   'data-limited:opacity-0',
-  // Arriving: up from below, fading in. Leaving: the way it came, or the way it was swiped.
+  // Arriving and leaving fade, and slide to and from the dock's edge, or go the way they were swiped.
   'transition-[translate,opacity] duration-(--duration-base) ease-enter data-ending-style:ease-exit',
-  'data-starting-style:translate-y-full data-starting-style:opacity-0',
-  'data-ending-style:opacity-0 [&[data-ending-style]:not([data-swipe-direction])]:translate-y-full',
+  'data-starting-style:opacity-0 data-ending-style:opacity-0',
   'data-ending-style:data-[swipe-direction=left]:translate-x-[calc(var(--toast-swipe-movement-x)-100%)]',
-  'data-ending-style:data-[swipe-direction=down]:translate-y-[calc(var(--toast-swipe-movement-y)+100%)]',
-  // Reduced motion: arriving and leaving are fades only.
+];
+
+/** Reduced motion: arriving and leaving are fades only. */
+const STILL = [
   'motion-reduce:data-starting-style:translate-y-0',
   'motion-reduce:[&[data-ending-style]:not([data-swipe-direction])]:translate-y-0',
 ];
 
+/** Docked at the foot: up from below, the stack rising behind the front one. */
+const AT_FOOT = [
+  'bottom-0',
+  'translate-y-[calc(var(--toast-swipe-movement-y)-var(--toast-index)*var(--peek))]',
+  'data-expanded:translate-y-[calc(var(--toast-swipe-movement-y)-var(--toast-offset-y)-var(--toast-index)*var(--gap))]',
+  'data-starting-style:translate-y-full',
+  '[&[data-ending-style]:not([data-swipe-direction])]:translate-y-full',
+  'data-ending-style:data-[swipe-direction=down]:translate-y-[calc(var(--toast-swipe-movement-y)+100%)]',
+];
+
+/** Docked at the top: the same, the other way up. */
+const AT_TOP = [
+  'top-0',
+  'translate-y-[calc(var(--toast-swipe-movement-y)+var(--toast-index)*var(--peek))]',
+  'data-expanded:translate-y-[calc(var(--toast-swipe-movement-y)+var(--toast-offset-y)+var(--toast-index)*var(--gap))]',
+  'data-starting-style:-translate-y-full',
+  '[&[data-ending-style]:not([data-swipe-direction])]:-translate-y-full',
+  'data-ending-style:data-[swipe-direction=up]:translate-y-[calc(var(--toast-swipe-movement-y)-100%)]',
+];
+
 type ToastObject = ToastPrimitive.Root.ToastObject<ToastData>;
 
-function KitToast({ toast: t, defaultTimeout }: { toast: ToastObject; defaultTimeout: number }) {
+function KitToast({
+  toast: t,
+  defaultTimeout,
+  atTop,
+}: {
+  toast: ToastObject;
+  defaultTimeout: number;
+  atTop: boolean;
+}) {
   const manager = ToastPrimitive.useToastManager();
   const action = t.data?.action;
   const timeout = t.timeout ?? defaultTimeout;
@@ -412,8 +452,9 @@ function KitToast({ toast: t, defaultTimeout }: { toast: ToastObject; defaultTim
     <ToastPrimitive.Root
       toast={t}
       data-slot="toast"
-      swipeDirection={['left', 'down']}
-      className={cn(ROOT)}
+      swipeDirection={atTop ? ['left', 'up'] : ['left', 'down']}
+      // The reduced-motion rules come last, over either dock's own.
+      className={cn(ROOT, atTop ? AT_TOP : AT_FOOT, STILL)}
       ref={root}
       render={(props, state) => (
         <ExpandedContext.Provider value={state.expanded}>

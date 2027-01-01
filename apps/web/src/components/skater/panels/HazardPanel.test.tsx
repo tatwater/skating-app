@@ -115,6 +115,36 @@ describe('the verdict taxonomy', () => {
   });
 });
 
+describe('a photo on it', () => {
+  it.each([
+    ['somebody else’s hazard', { _id: 'u9', status: 'active' }, true],
+    ['their own', { _id: 'u1', status: 'active' }, false],
+    ['nobody signed in', null, false],
+  ])('can be flagged by itself: %s', async (_, me, can) => {
+    seed();
+    fakes.queries.set('profiles:current', me);
+    fakes.queries.set('photos:getHazardUrls', [
+      { photoId: 'p1', url: 'https://img/1.jpg', thumbUrl: 'https://img/1-t.jpg' },
+    ]);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Open photo' }));
+    await screen.findByRole('button', { name: 'Close photo' });
+    expect(screen.queryByRole('button', { name: 'Flag this photo' }) !== null).toBe(can);
+  });
+});
+
+describe('flagging it', () => {
+  it('has the form though what was sent before can’t be read', async () => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u9', status: 'active' });
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Flag' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
 describe('the reader’s own answer', () => {
   const answered = () => document.querySelector('[data-slot="hazard-own-answer"]')?.textContent;
   const votes = (over: object) =>
@@ -909,9 +939,17 @@ describe('HazardPanelView', () => {
   });
 
   it('says where the pin is by its landmark when the server names one', async () => {
-    seed({ placeLine: 'Mascoma North, by Shaker Bridge' });
+    seed({ placeLine: 'In Mascoma North, by Shaker Bridge' });
     renderPanel();
-    expect(await screen.findByText(/Mascoma North, by Shaker Bridge/)).toBeInTheDocument();
+    expect(await screen.findByText(/In Mascoma North, by Shaker Bridge/)).toBeInTheDocument();
+  });
+
+  it('says how far off the nearest landmark is when it’s too far to be by it', async () => {
+    seed({ fromLandmark: { name: 'Glen Falls Brook', meters: 499, way: 'east' } });
+    renderPanel();
+    expect(
+      await screen.findByText(/^In .+, about 1,650 ft east of Glen Falls Brook/),
+    ).toBeVisible();
   });
 
   it('draws without a lake name or reporter', async () => {

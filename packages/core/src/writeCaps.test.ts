@@ -4,6 +4,7 @@ import {
   ACCESS_LINE_MAX_CHARS,
   addToFlagNote,
   FLAG_NOTE_MAX_CHARS,
+  flagNoteRoom,
   IDEMPOTENCY_KEY_MAX_CHARS,
   PHOTO_CAPTION_MAX_CHARS,
   roomLeft,
@@ -85,7 +86,21 @@ describe('addToFlagNote — flagging the same thing for the same reason again (D
       message: expect.stringContaining('there’s room for 1 more character.'),
     });
     expect(addToFlagNote('n'.repeat(FLAG_NOTE_MAX_CHARS), 'x')).toMatchObject({
-      message: expect.stringContaining('there’s no room for more.'),
+      message: expect.stringContaining(
+        'there’s no room for more. You can say the rest under another reason.',
+      ),
     });
+  });
+
+  it('counts the room that’s left as the write does', () => {
+    expect(flagNoteRoom(undefined)).toBe(FLAG_NOTE_MAX_CHARS);
+    expect(flagNoteRoom('  ')).toBe(FLAG_NOTE_MAX_CHARS);
+    expect(flagNoteRoom('n'.repeat(FLAG_NOTE_MAX_CHARS - 1))).toBe(0);
+    for (const length of [1, 500, FLAG_NOTE_MAX_CHARS - 3]) {
+      const held = 'n'.repeat(length);
+      const room = flagNoteRoom(held);
+      expect(addToFlagNote(held, 'x'.repeat(room)).kind).toBe('added');
+      expect(addToFlagNote(held, 'x'.repeat(room + 1)).kind).toBe('full');
+    }
   });
 });

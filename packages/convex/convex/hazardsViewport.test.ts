@@ -319,7 +319,7 @@ describe('hazards.get — the place line (B03 §11)', () => {
     );
   }
 
-  test("the bay and the nearest live landmark within the radius: 'The Narrows, by Shaker Bridge'", async () => {
+  test("the bay and the nearest live landmark within the radius: 'In the Narrows, by Shaker Bridge'", async () => {
     const t = convexTest(schema, modules);
     const author = await seedAuthor(t);
     const a = await seedBody(t, 44.0, -72.0);
@@ -336,15 +336,29 @@ describe('hazards.get — the place line (B03 §11)', () => {
       },
     );
     expect((await t.query(api.hazards.get, { hazardId: id }))?.placeLine).toBe(
-      'The Narrows, by Shaker Bridge',
+      'In the Narrows, by Shaker Bridge',
     );
+  });
+
+  test('past the radius, how far off and which way, for the page to say in the reader’s units', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedAuthor(t);
+    const a = await seedBody(t, 44.0, -72.0);
+    await seedLandmark(t, a, 'Glen Falls Brook', { lat: 43.996, lng: -72.0 }); // ~445 m
+    const id = await seedHazard(t, a, author, { lat: 44.0, lng: -72.0 });
+    const page = await t.query(api.hazards.get, { hazardId: id });
+    expect(page).not.toHaveProperty('placeLine');
+    expect(page?.fromLandmark).toMatchObject({ name: 'Glen Falls Brook', way: 'north' });
+    // From its edge: the spot has a size of its own.
+    const radius = page?.radiusMeters ?? 0;
+    expect(page?.fromLandmark?.meters).toBeCloseTo(444.8 - radius, 0);
   });
 
   test('nothing derivable, nothing said; a landmark past the radius is not "by"', async () => {
     const t = convexTest(schema, modules);
     const author = await seedAuthor(t);
     const a = await seedBody(t, 44.0, -72.0);
-    await seedLandmark(t, a, 'Far Bridge', { lat: 44.02, lng: -72.0 }); // ~2.2 km
+    await seedLandmark(t, a, 'Far Bridge', { lat: 44.1, lng: -72.0 }); // ~11 km
     const id = await seedHazard(t, a, author, { lat: 44.0, lng: -72.0 });
     expect((await t.query(api.hazards.get, { hazardId: id }))?.placeLine).toBeUndefined();
     const withBay = await seedHazard(

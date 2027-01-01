@@ -1,13 +1,18 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { LatLng } from './geometry';
+import { haversineMeters, type LatLng } from './geometry';
 import {
   drawnWords,
+  FROM_LANDMARK_MAX_M,
   type HazardToTell,
+  hazardPlace,
+  placeWords,
   tellHazardsApart,
   wayFrom,
   whichOfAlike,
 } from './hazardApart';
+import { type HazardShape, lineShape, pointRadiusShape } from './hazardGeometry';
+import { HAZARD_LANDMARK_RADIUS_M } from './landmarks';
 import { sectorFrame } from './sectorGeometry';
 
 const at = (east: number, north: number): LatLng => ({
@@ -24,16 +29,163 @@ const BRIDGE = { name: 'Shaker Bridge', point: at(0, 0) };
 const whereOf = (hazards: HazardToTell[], ...rest: [Parameters<typeof tellHazardsApart>[1]?]) =>
   [...tellHazardsApart(hazards, ...rest).values()].map((t) => t.where);
 
+describe('hazardPlace', () => {
+  const place = (coord: LatLng, shape?: HazardShape, landmarks = [BRIDGE]) =>
+    placeWords(hazardPlace({ coord, shape }, landmarks));
+
+  it('is by a place only as far as somebody standing there would say so', () => {
+    expect(place(at(0, 140))).toBe('By Shaker Bridge');
+    // The one a tester met: “By Glen Falls Brook”, 1,640 ft away.
+    expect(place(at(0, 499))).toBe('About 1,650 ft north of Shaker Bridge');
+    expect(placeWords(hazardPlace({ coord: at(0, 499) }, [BRIDGE]), 'metric')).toBe(
+      'About 500 m north of Shaker Bridge',
+    );
+    expect(place(at(0, FROM_LANDMARK_MAX_M + 100))).toBeUndefined();
+  });
+
+  it('keeps the bay’s name, and never says one name twice', () => {
+    const inBay = (subAreaName: string, north: number) =>
+      placeWords(hazardPlace({ subAreaName, coord: at(0, north) }, [BRIDGE]));
+    expect(inBay('The Narrows', 100)).toBe('In the Narrows, by Shaker Bridge');
+    expect(inBay('The Narrows', 300)).toBe('In the Narrows, about 985 ft north of Shaker Bridge');
+    // Else the distance would read as how far off the bay is.
+    expect(inBay('Mascoma North', 300)).toBe(
+      'In Mascoma North, about 985 ft north of Shaker Bridge',
+    );
+    expect(inBay('Theo’s Cove', 100)).toBe('In Theo’s Cove, by Shaker Bridge');
+    expect(inBay('Shaker bridge', 300)).toBe('Shaker bridge');
+    expect(inBay('The Narrows', 9_000)).toBe('The Narrows');
+  });
+
+  it('measures from the nearest edge of what was drawn, and says which way that edge lies', () => {
+    // A crack that starts at the bridge, and has its middle a mile off.
+    expect(place(at(1_600, 0), lineShape([at(50, 0), at(3_150, 0)], 10))).toBe('By Shaker Bridge');
+    // One that runs past it 400 m to the north: along its length, not at a corner.
+    expect(place(at(900, 400), lineShape([at(-200, 400), at(2_000, 400)], 10))).toBe(
+      'About 1,300 ft north of Shaker Bridge',
+    );
+    // As wide as the map draws it: 180 m to its middle line, 120 m to its edge.
+    const broad = (width: number) => lineShape([at(-500, 180), at(500, 180)], width);
+    expect(place(at(0, 180), broad(60))).toBe('By Shaker Bridge');
+    expect(place(at(0, 180), broad(5))).toBe('About 575 ft north of Shaker Bridge');
+    const wide = pointRadiusShape(at(0, 300), 200);
+    expect(place(at(0, 300), wide)).toBe('By Shaker Bridge');
+    expect(place(at(0, 300))).toBe('About 985 ft north of Shaker Bridge');
+  });
+
+  it('counts a place’s own size, but never for more than “by” itself reaches', () => {
+    const island = (radius: number) => [{ ...BRIDGE, areaSqM: Math.PI * radius ** 2 }];
+    expect(place(at(0, 240), undefined, island(100))).toBe('By Shaker Bridge');
+    // Off its shore, not its middle.
+    expect(place(at(0, 400), undefined, island(100))).toBe('About 985 ft north of Shaker Bridge');
+    expect(place(at(0, 1_000), undefined, island(160))).toBe(
+      'About 0.5 miles north of Shaker Bridge',
+    );
+  });
+
+  it('measures a big place from its middle, and says so', () => {
+    const island = [{ ...BRIDGE, name: 'Long Island', areaSqM: Math.PI * 600 ** 2 }];
+    // 50 m off its north shore, which “about 1,650 ft north of Long Island” would have sent somebody far past.
+    expect(place(at(0, 650), undefined, island)).toBe(
+      'About 2,150 ft north of the middle of Long Island',
+    );
+    expect(placeWords(hazardPlace({ subAreaName: 'The Broads', coord: at(0, 650) }, island))).toBe(
+      'In the Broads, about 2,150 ft north of the middle of Long Island',
+    );
+    // Far enough off, its size hardly matters.
+    expect(place(at(0, 3_000), undefined, island)).toBe('About 1.8 miles north of Long Island');
+  });
+
+  it('never says a distance more than about a quarter out, however big the place', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 5_000 }),
+        fc.integer({ min: 1, max: 7_000 }),
+        (radius, offShore) => {
+          const island = [{ ...BRIDGE, areaSqM: Math.PI * radius ** 2 }];
+          const { placeLine, fromLandmark } = hazardPlace(
+            { coord: at(0, radius + offShore) },
+            island,
+          );
+          const said = fromLandmark?.meters;
+          const from = fromLandmark?.fromMiddle ? radius + offShore : offShore;
+          // “By” is never said of one that’s farther from its shore than that.
+          if (placeLine !== undefined) expect(offShore).toBeLessThan(HAZARD_LANDMARK_RADIUS_M + 10);
+          if (said !== undefined) expect(Math.abs(said - from)).toBeLessThan(said * 0.25 + 30);
+        },
+      ),
+    );
+  });
+
+  it.each(['bay', 'narrows'])(
+    'is by a %s over more of the lake, since its label is out in its middle',
+    (kind) => {
+      const bay = [{ ...BRIDGE, name: 'Fox Bay', kind }];
+      expect(place(at(0, 400), undefined, bay)).toBe('By Fox Bay');
+      expect(place(at(0, 900), undefined, bay)).toBe(
+        'About 0.6 miles north of the middle of Fox Bay',
+      );
+      expect(place(at(0, 2_400), undefined, bay)).toBe('About 1.5 miles north of Fox Bay');
+      // Something nearer with an edge of its own still comes first.
+      const both = [...bay, { ...BRIDGE, point: at(0, 300) }];
+      expect(place(at(0, 400), undefined, both)).toBe('By Shaker Bridge');
+    },
+  );
+
+  it('picks the nearest edge to edge, the same one whatever order they come in', () => {
+    const spot = fc.record({
+      east: fc.integer({ min: -2_000, max: 2_000 }),
+      north: fc.integer({ min: -2_000, max: 2_000 }),
+      // None so big that its distance is left out.
+      areaSqM: fc.option(fc.integer({ min: 0, max: 100_000 }), { nil: undefined }),
+    });
+    const corners = fc.array(spot, { minLength: 2, maxLength: 6 });
+    fc.assert(
+      fc.property(fc.array(spot, { minLength: 1, maxLength: 12 }), corners, (spots, line) => {
+        const landmarks = spots.map((s, i) => ({
+          ...s,
+          name: `L${i}`,
+          point: at(s.east, s.north),
+        }));
+        const points = line.map((s) => at(s.east, s.north));
+        const coord = points[0] as LatLng;
+        const shape = lineShape(points, 10);
+        const said = hazardPlace({ coord, shape }, landmarks);
+        const reversed = hazardPlace({ coord, shape }, [...landmarks].reverse());
+        // Two places on one spot are the only ones their order settles.
+        if (
+          new Set(spots.map((s) => haversineMeters(coord, at(s.east, s.north)))).size ===
+          spots.length
+        )
+          expect(reversed).toEqual(said);
+        // Each by itself is never nearer than the one that was picked.
+        const alone = landmarks.map((l) => hazardPlace({ coord, shape }, [l]).fromLandmark?.meters);
+        if (said.fromLandmark === undefined) expect(alone).toContain(undefined);
+        else
+          for (const m of alone)
+            expect(Number(m ?? 0)).toBeGreaterThanOrEqual(said.fromLandmark.meters);
+        expect(said.fromLandmark?.meters ?? Number.POSITIVE_INFINITY).toBeGreaterThan(
+          HAZARD_LANDMARK_RADIUS_M,
+        );
+      }),
+    );
+  });
+});
+
 describe('tellHazardsApart', () => {
   it('says the bay and the landmark it’s by, as its own page does', () => {
     const place = { landmarks: [BRIDGE] };
     expect(whereOf([ridge('a', at(100, 0), { subAreaName: 'The Narrows' })], place)).toEqual([
-      'The Narrows, by Shaker Bridge',
+      'In the Narrows, by Shaker Bridge',
     ]);
     expect(whereOf([ridge('a', at(100, 0))], place)).toEqual(['By Shaker Bridge']);
     // The server's own line stands.
     expect(whereOf([ridge('a', at(100, 0), { placeLine: 'By Shakoma Beach' })], place)).toEqual([
       'By Shakoma Beach',
+    ]);
+    const fromLandmark = { name: 'Shakoma Beach', meters: 300, way: 'east' as const };
+    expect(whereOf([ridge('a', at(100, 0), { fromLandmark })], place)).toEqual([
+      'About 985 ft east of Shakoma Beach',
     ]);
   });
 

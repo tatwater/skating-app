@@ -22,6 +22,7 @@ import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { PostPhotoHost } from '../cards/PostPhotos';
 import { markWaterBodyOpenSource } from '../lake/openSource';
+import { flagPhoto } from '../panels/FlagDialog';
 import { CLOSING_MS, panelLinkState, panelSourceOf } from '../panels/panelNavigation';
 import { ReportPanel } from '../panels/ReportPanel';
 import { AccidentStrip } from './AccidentStrip';
@@ -346,7 +347,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     ) : undefined;
 
   return (
-    <PostPhotoHost>
+    <PostPhotoHost flag={flagPhoto}>
       <LatestFrame
         filterCount={activeFilterCount(value)}
         listing={[query && `q=${query}`, skater && `skater=${skater}`].filter(Boolean).join('&')}

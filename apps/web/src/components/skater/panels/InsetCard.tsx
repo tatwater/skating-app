@@ -453,7 +453,7 @@ export function CardHead({
   );
 }
 
-/** The pin before a place line ("The Narrows, by Shaker Bridge · Mascoma North"). */
+/** The pin before a place line ("In the Narrows, by Shaker Bridge · Mascoma North"). */
 export function PlaceGlyph() {
   return (
     <FontAwesomeIcon icon={faLocationDot} aria-hidden="true" className="h-[0.6875rem] text-fg3" />

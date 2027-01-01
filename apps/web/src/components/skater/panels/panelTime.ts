@@ -7,7 +7,11 @@
 import {
   evidenceClause,
   type HazardEvidence,
+  type HazardSightings,
+  lastSeenClause,
+  nobodyElseClause,
   runtimeTimeZone,
+  saysLastSeen,
   skateTimeRange,
   yearIfOld,
   zonedParts,
@@ -86,44 +90,18 @@ export function lastSeenDay(
   return daysBetween(firstReportedAt, lastSeenAt) > 0 ? dayInSentence(lastSeenAt, now) : null;
 }
 
-/**
- * A hazard's two dates, as its page and the lake's list both say them: *Seen Monday, posted today* and
- * *last seen yesterday*. By the day, on the reader's own calendar. `again` is `null` when the first day
- * is the whole story.
- */
-export function hazardSeenParts(
-  h: {
-    firstReportedAt: number;
-    createdAt: number;
-    lastConfirmedAt: number;
-    clusterLastConfirmedAt?: number;
-  },
-  now: number,
-): { when: string; again: string | null } {
-  const last = lastSeenDay(
-    {
-      firstReportedAt: h.firstReportedAt,
-      lastSeenAt: h.clusterLastConfirmedAt ?? h.lastConfirmedAt,
-    },
-    now,
-  );
-  return { when: hazardWhen(h, now), again: last === null ? null : `last seen ${last}` };
-}
-
 /** What a hazard's sentence is said from: its page's view and the lake's list both carry it. */
-export interface HazardStory extends HazardEvidence {
+export interface HazardStory extends HazardEvidence, HazardSightings {
   firstReportedAt: number;
   createdAt: number;
   lastConfirmedAt: number;
   clusterLastConfirmedAt?: number;
-  /** Every later sighting of it is its own reporter's (`hazards.ts`). */
-  seenAgainByReporter?: boolean;
 }
 
 /**
  * **When a hazard was seen and by how many, in the one sentence everybody says it in**: its page, the
- * lake's list and the map's *which one?*. A later sighting by the skater who posted it says so, or it
- * would read as somebody else having looked.
+ * lake's list and the map's *which one?*. With nobody standing behind it, a later sighting says whose it was:
+ * even on the day it was posted, once somebody else has seen it.
  *
  * `who` is what only the page has: the reporter's name, and the confirmers' where they may be shown.
  */
@@ -132,14 +110,16 @@ export function hazardSentence(
   now: number,
   who: { reporter?: string | undefined; evidence?: string | null } = {},
 ): string {
-  const { when, again } = hazardSeenParts(h, now);
+  const when = hazardWhen(h, now);
+  const lastSeenAt = h.clusterLastConfirmedAt ?? h.lastConfirmedAt;
+  const last = saysLastSeen(h, h.firstReportedAt, lastSeenAt)
+    ? dayInSentence(lastSeenAt, now)
+    : lastSeenDay({ firstReportedAt: h.firstReportedAt, lastSeenAt }, now);
   const evidence = who.evidence === undefined ? evidenceClause([], h) : who.evidence;
   return [
     who.reporter === undefined ? when : `${when} by ${who.reporter}`,
-    again !== null && evidence === null && h.seenAgainByReporter
-      ? `${again} by the same skater`
-      : again,
-    evidence ?? 'nobody else has confirmed it yet',
+    last === null ? null : lastSeenClause(last, evidence === null ? h : {}),
+    evidence ?? nobodyElseClause(h),
   ]
     .filter((part) => part !== null)
     .join(' · ');

@@ -7,9 +7,11 @@ import {
   faXmark,
 } from '@fortawesome/sharp-regular-svg-icons';
 import {
+  Fragment,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
   type SyntheticEvent,
   useEffect,
@@ -75,6 +77,8 @@ export interface ViewerPhoto {
   place?: string | undefined;
   /** Its number on the map beside it: on its thumbnail as it is on its pin, and said in the viewer. */
   pin?: number | undefined;
+  /** The caller's own control for this photo (a flag), beside the ×. It wears `PHOTO_CONTROL`. */
+  action?: ReactNode;
 }
 
 /** A photo's name where it can't be seen: its caption, or its number. */
@@ -189,6 +193,8 @@ export function PhotoViewer({
     if (next !== at) onIndexChange(next);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    // React sends keys up from a dialog opened in here too, and an arrow in its words or its choices is its.
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: photos.length - 1 }[
       event.key
     ];
@@ -198,7 +204,7 @@ export function PhotoViewer({
   };
   return (
     <BackLayerScope layer={layer}>
-      <OverlayRoot kind="dialog">
+      <OverlayRoot kind="viewer">
         <DialogPrimitive.Root {...root} onOpenChange={(next) => !next && onClose()}>
           <DialogPrimitive.Portal>
             <DialogPrimitive.Popup
@@ -223,7 +229,7 @@ export function PhotoViewer({
 }
 
 /** The one look of the viewer's own buttons: the bare icon, in the viewer's ink, a finger's size. */
-const CONTROL =
+export const PHOTO_CONTROL =
   'size-11 text-(--ink) lit:bg-(--ink)/15 lit:text-(--ink) pressed:bg-(--ink)/25 data-disabled:text-(--ink)/35';
 
 /**
@@ -286,16 +292,20 @@ function Viewer({
         <span className={cn(many && 'sr-only')}>Photo</span>
         {many && ` ${at + 1} of ${photos.length}`}
       </DialogPrimitive.Title>
-      <Button
-        variant="bare"
-        size="icon"
-        aria-label="Close photo"
-        data-attr="photo-close"
-        onClick={onClose}
-        className={cn(CONTROL, 'm-(--space-1) justify-self-end [grid-area:close]')}
-      >
-        <FontAwesomeIcon icon={faXmark} aria-hidden="true" className="h-5" />
-      </Button>
+      {/* The × is first for the keyboard, and in the corner: whatever else there is sits beside it. */}
+      <div className="m-(--space-1) flex flex-row-reverse gap-(--space-1) self-start justify-self-end [grid-area:close] [@media(max-height:30rem)]:flex-col">
+        <Button
+          variant="bare"
+          size="icon"
+          aria-label="Close photo"
+          data-attr="photo-close"
+          onClick={onClose}
+          className={PHOTO_CONTROL}
+        >
+          <FontAwesomeIcon icon={faXmark} aria-hidden="true" className="h-5" />
+        </Button>
+        {photo.action !== undefined && <Fragment key={photo.id}>{photo.action}</Fragment>}
+      </div>
       {many && (
         <Button
           variant="bare"
@@ -305,7 +315,7 @@ function Viewer({
           disabled={at === 0}
           focusableWhenDisabled
           onClick={() => go(at - 1)}
-          className={cn(CONTROL, 'm-(--space-1) [grid-area:prev]')}
+          className={cn(PHOTO_CONTROL, 'm-(--space-1) [grid-area:prev]')}
         >
           <FontAwesomeIcon icon={faChevronLeft} aria-hidden="true" className="h-5" />
         </Button>
@@ -345,7 +355,7 @@ function Viewer({
           disabled={at === photos.length - 1}
           focusableWhenDisabled
           onClick={() => go(at + 1)}
-          className={cn(CONTROL, 'm-(--space-1) [grid-area:next]')}
+          className={cn(PHOTO_CONTROL, 'm-(--space-1) [grid-area:next]')}
         >
           <FontAwesomeIcon icon={faChevronRight} aria-hidden="true" className="h-5" />
         </Button>

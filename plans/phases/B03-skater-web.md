@@ -2910,9 +2910,31 @@ over puts the page at its top with the column's head still over it; scrolling up
 
 **Not tried:** a real phone, Safari or Firefox. Checked signed in on dev, at a desk's size and a phone's.
 
-### 8.43 Where a hazard is, in words (2027-01-01)
+### 8.43 Where a hazard is, and who saw it last (2027-01-01)
 
-*Built, and in review (PR #405).*
+Two sentences on a hazard that weren't true. Web, with the words in core and two more fields on what a hazard reads as
+(`fromLandmark`, `seenByAnother`). The phone app has the second; it names no landmarks. Nothing stored changed. Decisions: D680, D681.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard 1,640 ft from a brook** | "By Glen Falls Brook" | "About 1,650 ft north of Glen Falls Brook" |
+| **A long crack that starts at a bridge** | placed by its middle | "By Shaker Bridge" |
+| **One off the shore of a big island** | so far from the island's middle | "About 0.6 miles north of the middle of Long Island" |
+| **One in a bay, far from anything named** | the bay | "In Mascoma North, about 2,500 ft east of Mascoma Lake Campground" |
+| **One somebody else saw and later answered otherwise** | "last seen yesterday · nobody else has confirmed it yet" | "last seen yesterday by another skater" |
+
+Every list that names a place says it the same way: the lake's hazards, the map's *which one?*, a report's page and its
+accident, the report sheet, and the hazard's own page. No email names a landmark, and no wording is stored, so nothing
+already sent or saved changes.
+
+**What it costs.** Most places are ruled out by their distance before the drawing is looked at. On the lake with the most
+named places (564), or with the most a lake can have (1,500), a drawing of 500 corners 5 km across takes about 2 ms, and 10 the first time.
+
+**What it left.** An island that no source gives a size is measured from its label. A place's size is taken as round, so "by"
+can be said from farther off a bent or narrow one. Somebody's "It's healing" from before the time a hazard is dated isn't
+looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it.
+
+**Not tried:** either in a signed-in app or on a phone.
 
 ### 8.44 An opened report and its lake (2027-01-01)
 
@@ -2924,7 +2946,39 @@ over puts the page at its top with the column's head still over it; scrolling up
 
 ### 8.46 Photo flags, and taking a flag back (2027-01-01)
 
-*Built, and in review.*
+From the same look at reading reports as §8.38. Built for the web and the server; one new flag reason, nothing to run.
+Decisions: D670, D671 and D672 are the founder's yes, and in D674 that somebody blocked is never told is his; the rest are
+the builder's calls.
+
+| | Before | Now |
+| --- | --- | --- |
+| **One photo that's wrong** | only the whole report could be flagged | *Flag* is in the photo viewer, beside the × |
+| **A picture that's somebody else's** | no reason fit | "Not their photo", for photos only (D670) |
+| **Pressing *Flag* on what you've flagged** | the empty form, as if you hadn't | what you sent and when, each with *Take it back* until a moderator decides (D671) |
+| **Adding to a flag's note** | counted down from 1,000, then was refused | counts what's really left, and says what to do once it's full (D673) |
+| **Why a flag was refused, with a phone's keyboard up** | a toast over *Send* | along the top, clear of it (D673) |
+| **A report's link, signed out** | "see this report" | "see this report about Joe's Pond", and nothing else of it (D672) |
+| **Flagging a person** | a form of its own, with other words and another promise | the one everything else has (D674) |
+| **Blocking somebody** | didn't say whether they'd know, or can still comment | says both (D674) |
+| **The page of somebody you blocked** | "doesn't exist or isn't visible to you" | "You blocked …", with *Unblock* (D674) |
+
+**What the build found.** Taking back a flag on a lake left the lake's row in the console counting it; that row is worked out
+again now. A live flag inside a feed's card brought the sign-in library into every story with a card in it, which then
+couldn't load, so the page hands the flag to the viewer.
+
+**What the review before the pull request found.** The flag box waited for the list of what had been sent before. With no
+signal it waited for good, and where the server couldn't give that list it took the page down with it. The form doesn't
+depend on it now, and nor does the page of somebody who isn't available on the list of blocks. A flag was offered on
+somebody's own photo. Taking one back said nobody would look into it, which isn't so with another reason or somebody else's
+flag still standing. And the toast was only clear of the keyboard on short phones.
+
+**What it left.** The phone app can't flag one photo or take a flag back, which is on
+[the running list](./B04-skater-contributions.md#the-running-list). A link's preview and its tab's title say nothing of the
+report, as before. A hazard's link and a bounty's say only what they are. In the Inbox, a flag on a hazard's photo or a
+launch's doesn't name its lake: that is on the running list too.
+
+**Not tried:** a flag sent or taken back in a signed-in app, which needs the server first; a real phone; a screen reader.
+The rest was checked in a browser before it merged.
 
 ### 8.47 What a moderator and a writer are told (2027-01-01)
 

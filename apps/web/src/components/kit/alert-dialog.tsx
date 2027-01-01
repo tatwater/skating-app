@@ -150,7 +150,15 @@ function AlertDialogContent({
       />
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
-        className={cn(position, POPUP_FACE, LAYERS[layer].popup, CENTERED, FADE, className)}
+        className={cn(
+          position,
+          POPUP_FACE,
+          LAYERS[layer].popup,
+          layer !== 'top' && nested.popup,
+          CENTERED,
+          FADE,
+          className,
+        )}
         onKeyDown={(event) => {
           onKeyDown?.(event);
           if (!isConfirmChord(event)) return;

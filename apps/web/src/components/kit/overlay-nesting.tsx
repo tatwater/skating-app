@@ -21,9 +21,10 @@ import {
  * up for it did so its own way: a top bar stayed lit, and a press on the sheet reached nothing.
  *
  * Each root provides itself, so this follows the same nesting Base UI's own context does, portals
- * included. A `card` is a dialog as wide as a column of the page (the lake's `InsetCard`).
+ * included. A `card` is a dialog as wide as a column of the page (the lake's `InsetCard`), and a `viewer` a
+ * photo over the whole of it.
  */
-type OverlayKind = 'dialog' | 'sheet' | 'drawer' | 'card';
+type OverlayKind = 'dialog' | 'sheet' | 'drawer' | 'card' | 'viewer';
 
 interface Layer {
   self: OverlayKind | null;
@@ -94,6 +95,9 @@ const renderCovering = (props: ComponentProps<'div'>, { open }: { open: boolean 
  * - **`scoped`**: it covers its container and no more, so what's beneath keeps its own scrim.
  * - **`viewer`**: on its own layer, over every sheet. From another dialog it draws none, as a viewer
  *   stacked on one (a hazard over the report) is as large as what it covers.
+ *
+ * A photo over the whole page is above every sheet's layer, so a question asked from one takes the two
+ * over it: the scrim's, and the popup's own (`popup`).
  */
 export function useNestedScrim({
   scoped = false,
@@ -101,12 +105,24 @@ export function useNestedScrim({
 }: {
   scoped?: boolean;
   viewer?: boolean;
-}): { forced: boolean; className?: string; render?: DialogPrimitive.Backdrop.Props['render'] } {
+}): {
+  forced: boolean;
+  className?: string;
+  render?: DialogPrimitive.Backdrop.Props['render'];
+  /** The popup's own layer, where it isn't the usual one. */
+  popup?: string;
+} {
   const { under } = useContext(OverlayContext);
-  if (under === null || (viewer && under === 'dialog')) return { forced: false };
+  if (under === null || (viewer && (under === 'dialog' || under === 'viewer'))) {
+    return { forced: false };
+  }
+  const layers =
+    under === 'viewer'
+      ? { className: 'z-[calc(var(--z-viewer)+1)]', popup: 'z-[calc(var(--z-viewer)+2)]' }
+      : { className: 'z-(--z-sheet)' };
   return {
     forced: true,
-    ...(viewer ? {} : { className: 'z-(--z-sheet)' }),
+    ...(viewer ? {} : layers),
     ...(scoped ? {} : { render: renderCovering }),
   };
 }

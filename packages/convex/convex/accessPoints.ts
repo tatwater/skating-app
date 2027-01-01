@@ -1154,7 +1154,8 @@ async function loadAccessPhotoRows(
  * has no private referent to protect. The same reasoning that put these under redact-don't-erase.
  *
  * `canRemove` says whether *this viewer's* `detachPhoto` would go through, by the same rule
- * (`detachRefusal`). Only the answer is sent: whose photo it is stays here.
+ * (`detachRefusal`). `canFlag`, whether it's one to flag: not their own, held or not, and not one they
+ * can take down. Only the answers are sent: whose photo it is stays here.
  */
 export const listPhotos = query({
   args: {
@@ -1177,7 +1178,9 @@ export const listPhotos = query({
         const row = rowOf.get(photo.photoId);
         const canRemove =
           viewer !== null && row !== undefined && (await detachRefusal(ctx, viewer, row)) === null;
-        return { ...photo, accessPhotoId: row?._id, canRemove };
+        const canFlag =
+          viewer !== null && row !== undefined && !canRemove && row.uploaderId !== viewer._id;
+        return { ...photo, accessPhotoId: row?._id, canRemove, canFlag };
       }),
     );
   },

@@ -510,8 +510,11 @@ describe('Comments', () => {
       commentId: 'c2',
       body: 'Same as Thursday from what I could see.!',
     });
-    // Anyone else's comment can be flagged.
-    expect(screen.getAllByRole('button', { name: 'Flag' }).length).toBeGreaterThan(0);
+    // Anyone else's comment can be flagged, whether or not what was sent before can be read.
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Flag' })[0] as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Flag this comment' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
   });
 
   describe('typed and not posted', () => {
