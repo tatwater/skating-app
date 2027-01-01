@@ -68,6 +68,7 @@ function edit(photo: Partial<DraftPhoto>): PostSheet {
             coord: pin,
             placeOnMap: true,
             placement: 'hand',
+            spotPicked: true,
             fullStorageId: 'full-old',
             thumbStorageId: 'thumb-old',
             photoId: 'photo-old',

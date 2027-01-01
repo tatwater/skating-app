@@ -126,12 +126,18 @@ export function unplacedByTheApp(p: DraftPhoto): DraftPhoto {
   return p.placeOnMap ? { ...p, placeOnMap: false, unplacedByApp: true } : p;
 }
 
-/** The author places a photo by hand: at `coord`, else where it already is, theirs from now on. */
+/**
+ * The author places a photo by hand: at `coord`, a spot chosen on the lake's map, else where it already
+ * is, theirs from now on. Only a chosen spot is marked as one (`spotPicked`): the photo's own location
+ * put on the map with a tap isn't, nor is the map closed on the spot it opened with, untouched.
+ */
 export function placedByHandAt(p: DraftPhoto, coord?: LatLng): DraftPhoto {
   const { unplacedByApp: _unplacedByApp, ...rest } = p;
+  const chosen = coord !== undefined && (coord.lat !== p.coord?.lat || coord.lng !== p.coord?.lng);
   return {
     ...rest,
     ...(coord !== undefined ? { coord } : {}),
+    ...(chosen ? { spotPicked: true as const } : {}),
     placeOnMap: true,
     placement: 'hand',
   };
@@ -160,10 +166,11 @@ export function withoutTrackPlacement(p: DraftPhoto): DraftPhoto {
 /**
  * The author takes a photo off the map (`off`): kept on its Report, its coordinate no longer sent.
  * A coordinate the track gave goes with it — it was never the photo's — so placing it again is a tap
- * the author makes on the lake, never the track's point come back as a hand placement.
+ * the author makes on the lake, never the track's point come back as a hand placement. That a spot was
+ * picked goes too: put back without picking one, it's only where the photo was last (D746).
  */
 export function takenOffTheMap(p: DraftPhoto): DraftPhoto {
-  const { unplacedByApp: _unplacedByApp, ...kept } = p;
+  const { unplacedByApp: _unplacedByApp, spotPicked: _spotPicked, ...kept } = p;
   if (p.placement !== 'track') return { ...kept, placeOnMap: false, placement: 'off' };
   const { coord: _coord, ...rest } = kept;
   return { ...rest, placeOnMap: false, placement: 'off' };
@@ -234,7 +241,7 @@ export function sendablePlacement(
   const kept: RowPlacement = {
     placeOnMap: p.placeOnMap,
     ...(p.coord !== undefined ? { coord: p.coord } : {}),
-    ...(p.placement === 'hand' ? { placedByHand: true as const } : {}),
+    ...(p.placement === 'hand' && p.spotPicked ? { placedByHand: true as const } : {}),
   };
   if (!hidesPutIn || p.placement !== 'track') return kept;
   // Exactly as the sheet shows it: a track placement it shows unplaced (a lake changed under it,
@@ -255,7 +262,7 @@ export function sendablePlacement(
 export interface RowPlacement {
   placeOnMap: boolean;
   coord?: LatLng;
-  /** The author put it there themselves, so a hidden launch never takes its spot off the map (D746). */
+  /** The author picked the spot on the map, so a hidden launch never takes it from readers (D746). */
   placedByHand?: true;
 }
 
@@ -271,10 +278,9 @@ export function rowPlacementOf(sent: RowPlacement): RowPlacement {
 
 /**
  * Whether the photo's row, made by an attempt that didn't post, still says what an upload built now
- * would (D478): the same placement, the same coordinate to the bit, and the same word on who put it
- * there. A row whose placement isn't
- * recorded (`rowPlacement`, written beside the id since A10-10) is taken not to, so it is never
- * reused on trust.
+ * would (D478): the same placement, the same coordinate to the bit, and the same word on who picked it.
+ * A row whose placement isn't recorded (`rowPlacement`, written beside the id since A10-10) is taken
+ * not to, so it is never reused on trust.
  */
 export function rowStillSays(p: DraftPhoto, now: RowPlacement): boolean {
   const row = p.rowPlacement;

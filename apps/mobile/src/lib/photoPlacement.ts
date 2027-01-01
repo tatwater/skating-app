@@ -7,7 +7,10 @@
 
 import { type DraftPhoto, type LatLng, placedByHandAt, takenOffTheMap } from '@skating/core';
 
-/** Place a photo by hand: at `coord` (a tap on the lake), or where it already is (the chip). */
+/**
+ * Place a photo by hand: at `coord` (a tap on the lake), or where it already is (the chip). Only the tap
+ * is a spot the author picked, which a hidden launch never takes from other readers (D746).
+ */
 export function placedByHand(
   photos: readonly DraftPhoto[],
   photoId: string,

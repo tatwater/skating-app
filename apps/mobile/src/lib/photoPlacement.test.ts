@@ -21,7 +21,7 @@ describe('the author’s calls on a photo’s place (D478)', () => {
     );
     // A tap on the lake: the tap is its place.
     expect(placedByHand(photos, 'g', tap)[0]).toEqual(
-      photo('g', { coord: tap, placeOnMap: true, placement: 'hand' }),
+      photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
     );
     expect(placedByHand(photos, 'g', tap)[1]).toBe(photos[1]);
   });
@@ -41,7 +41,20 @@ describe('the author’s calls on a photo’s place (D478)', () => {
     // The chip has no coordinate to keep, so it opens the lake map; the tap is the placement.
     expect(off[0]?.coord).toBeUndefined();
     expect(placedByHand(off, 'g', tap)[0]).toEqual(
-      photo('g', { coord: tap, placeOnMap: true, placement: 'hand' }),
+      photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
     );
+  });
+
+  it('Placed, then Place, is nobody picking a spot, so a hidden launch still covers it (D746)', () => {
+    for (const start of [
+      photo('g', { coord: tap, placeOnMap: true }),
+      photo('g', { coord: tap, placeOnMap: true, placement: 'hand', spotPicked: true }),
+    ]) {
+      const [back] = placedByHand(takenOffMap([start], 'g'), 'g');
+      expect(back).toMatchObject({ coord: tap, placeOnMap: true });
+      expect(back).not.toHaveProperty('spotPicked');
+    }
+    // One added in an edit, off the map until its chip is tapped.
+    expect(placedByHand([photo('g', { coord: tap })], 'g')[0]).not.toHaveProperty('spotPicked');
   });
 });

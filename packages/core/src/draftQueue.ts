@@ -126,6 +126,12 @@ export interface DraftPhoto {
    */
   placement?: 'track' | 'hand' | 'off';
   /**
+   * The author chose this `hand` photo's spot on the lake's map (D746), so a hidden launch never takes
+   * it from other readers. Absent on one put on the map where the file says it was taken, which nobody
+   * chose, and on any from a draft saved before this existed: both count as the app's.
+   */
+  spotPicked?: true;
+  /**
    * The app, not the author, left this photo off the map (D478): its rule found no place for it on
    * the lake it landed on, a lake change took its pin away, or the hidden put-in's rule took back a
    * track placement. Only a photo carrying it is placed again by anything automatic (a track or an
@@ -903,7 +909,7 @@ export interface PostFlushEffects {
     thumbStorageId: string;
     placeOnMap: boolean;
     coord?: LatLng;
-    /** The author put it there themselves (D746); absent, the app did. */
+    /** The author picked the spot on the map (D746); absent, nobody did. */
     placedByHand?: true;
   }): Promise<string>;
   /**

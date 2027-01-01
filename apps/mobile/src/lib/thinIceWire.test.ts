@@ -194,7 +194,13 @@ describe('a photo’s spot and who put it there (D746)', () => {
       updateReport(post, post.reports[0]?.id ?? '', (r) => ({
         ...r,
         photos: [
-          { ...photo('mine'), coord, placeOnMap: true, placement: 'hand' as const },
+          {
+            ...photo('mine'),
+            coord,
+            placeOnMap: true,
+            placement: 'hand' as const,
+            spotPicked: true as const,
+          },
           { ...photo('app'), coord, placeOnMap: true },
         ],
       })),

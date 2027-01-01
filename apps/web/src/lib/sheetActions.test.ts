@@ -317,6 +317,7 @@ describe('postSheetOnWeb', () => {
       coord: { lat: 43.64, lng: -72.13 },
       placeOnMap: true,
       placement: 'hand' as const,
+      spotPicked: true as const,
     };
     const other = { id: 'p2', fullUri: 'p2:full', thumbUri: 'p2:thumb', placeOnMap: false };
     const sheetWith = (p1: DraftPhoto): PostSheet => ({
@@ -896,14 +897,15 @@ describe('saveSheetEditOnWeb', () => {
     };
     // Still placed where its row says: reused.
     const same = recorder();
-    await saveSheetEditOnWeb(same.client, edit({ ...row, placeOnMap: true, placement: 'hand' }));
+    const picked = { placeOnMap: true, placement: 'hand', spotPicked: true } as const;
+    await saveSheetEditOnWeb(same.client, edit({ ...row, ...picked }));
     expect(same.find('photos:create')).toHaveLength(0);
     expect(same.find('reports:update')[0]?.args.photoIds).toEqual(['photo-old']);
     // The app's row, and the person has put it there themselves since: a fresh one that says so, so a
     // hidden launch never takes it off the map (D746).
     const mine = recorder();
     const apps = { ...row, rowPlacement: { placeOnMap: true, coord: pin } };
-    await saveSheetEditOnWeb(mine.client, edit({ ...apps, placeOnMap: true, placement: 'hand' }));
+    await saveSheetEditOnWeb(mine.client, edit({ ...apps, ...picked }));
     expect(mine.find('photos:create')[0]?.args).toMatchObject({ coord: pin, placedByHand: true });
     // The app's own placing says nothing of the kind.
     const own = recorder();

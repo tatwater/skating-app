@@ -197,7 +197,7 @@ describe('sendablePlacement — what an upload may carry', () => {
   it('leaves everything else as the author left it', () => {
     const e = placed('e', T + 40_000);
     expect(sendablePlacement(e, false, undefined)).toEqual({ placeOnMap: true, coord: e.coord });
-    const hand = { ...e, placement: 'hand' as const };
+    const hand = { ...e, placement: 'hand' as const, spotPicked: true as const };
     expect(sendablePlacement(hand, true, undefined)).toEqual({
       placeOnMap: true,
       coord: e.coord,
@@ -719,7 +719,10 @@ describe('who left a photo off the map (D478, review 13)', () => {
       placeOnMap: true,
       placement: 'hand',
     });
-    expect(placedByHandAt(marked, trackAt(T + 10_000)).coord).toEqual(trackAt(T + 10_000));
+    expect(placedByHandAt(marked, trackAt(T + 10_000))).toMatchObject({
+      coord: trackAt(T + 10_000),
+      spotPicked: true,
+    });
     expect(takenOffTheMap(marked)).not.toHaveProperty('unplacedByApp');
     expect(takenOffTheMap({ ...marked, placement: 'track' })).not.toHaveProperty('unplacedByApp');
   });
@@ -750,22 +753,30 @@ describe('what a photo row says, and what is kept of one across attempts (D478)'
     expect(rowStillSays(photo('none'), { placeOnMap: false })).toBe(false);
   });
 
-  it('carries who placed it, only beside a spot, and a row without that word is made again (D746)', () => {
+  it('says a spot was picked only when it was, and a row without that word is made again (D746)', () => {
     const byHand = { placeOnMap: true, coord: pin, placedByHand: true as const };
     const sent = (p: DraftPhoto, hides: boolean) =>
       rowPlacementOf(sendablePlacement(p, hides, undefined));
     for (const hides of [true, false]) {
-      expect(sent(placedByHandAt(photo('p'), pin), hides)).toEqual(byHand);
-      // Put back on the map where it was taken: their call, as a tap on the lake is.
-      expect(sent(placedByHandAt(photo('p', { coord: pin })), hides)).toEqual(byHand);
-      // Its own location, placed by the app; and one taken off again.
-      expect(sent(photo('p', { coord: pin, placeOnMap: true }), hides)).toEqual({
-        placeOnMap: true,
-        coord: pin,
-      });
-      expect(sent(takenOffTheMap(placedByHandAt(photo('p'), pin)), hides)).toEqual({
-        placeOnMap: false,
-      });
+      const picked = placedByHandAt(photo('p'), pin);
+      expect(sent(picked, hides)).toEqual(byHand);
+      // Placed again by the app on the picked spot (its lake's outline came back): still theirs.
+      expect(sent(placedByHandAt(unplacedByTheApp(picked)), hides)).toEqual(byHand);
+      expect(sent(takenOffTheMap(picked), hides)).toEqual({ placeOnMap: false });
+      // On the map, and nobody picked where: its own location; that with a tap on *Place*; the map
+      // closed on the spot it opened with; a picked one taken off and put back; and one from a draft
+      // saved before a picked spot was marked.
+      const own = photo('p', { coord: pin, placeOnMap: true });
+      for (const p of [
+        own,
+        placedByHandAt(takenOffTheMap(own)),
+        placedByHandAt(photo('p', { coord: pin })),
+        placedByHandAt(own, { ...pin }),
+        placedByHandAt(takenOffTheMap(picked)),
+        photo('p', { coord: pin, placeOnMap: true, placement: 'hand' }),
+      ]) {
+        expect(sent(p, hides)).toEqual({ placeOnMap: true, coord: pin });
+      }
     }
     // On the map by the app first, then put at that very spot by hand: the old row doesn't say so.
     expect(rowStillSays(row, byHand)).toBe(false);
