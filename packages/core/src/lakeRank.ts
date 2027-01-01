@@ -108,16 +108,20 @@ const wordsOf = (text: string): string[] =>
  * The words names are written with short and in full. Most of ours have them in full ("Saint Regis",
  * "Mount Hope") and most towns' don't ("St. Johnsbury"), and people type either for both.
  */
-const IN_FULL: Readonly<Record<string, string>> = { st: 'saint', mt: 'mount', ft: 'fort' };
-const inFull = (word: string): string => IN_FULL[word] ?? word;
+const IN_FULL: ReadonlyMap<string, string> = new Map([
+  ['st', 'saint'],
+  ['mt', 'mount'],
+  ['ft', 'fort'],
+]);
+const inFull = (word: string): string => IN_FULL.get(word) ?? word;
 /** A text's words, every short one in full: how two whole names are compared. */
 const fullText = (words: readonly string[]): string => words.map(inFull).join(' ');
 
 /** A name as it's compared with another, whichever way each was written: "St. Regis" is "saint regis". */
 export const nameInFull = (name: string): string => fullText(wordsOf(name));
 
-const SHORT: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(IN_FULL).map(([short, full]) => [full, short]),
+const SHORT: ReadonlyMap<string, string> = new Map(
+  [...IN_FULL].map(([short, full]) => [full, short]),
 );
 /** Convex reads this many words of a search, and drops the rest. */
 const MAX_SEARCH_WORDS = 16;
@@ -140,7 +144,7 @@ export function inBothSpellings(text: string): string {
   const typing = /[\p{L}\p{N}]$/u.test(text) ? words.length - 1 : -1;
   const others = new Set<string>();
   words.forEach((word, i) => {
-    const other = IN_FULL[word] ?? SHORT[word];
+    const other = IN_FULL.get(word) ?? SHORT.get(word);
     if (other === undefined || words.includes(other) || (word === 'st' && i === typing)) return;
     if (words.length + others.size < MAX_SEARCH_WORDS) others.add(other);
   });

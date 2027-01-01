@@ -640,6 +640,8 @@ describe('inBothSpellings', () => {
     ['Saint Pond St. Johnsbury', 'Saint Pond St. Johnsbury'],
     ['Mountain Pond', 'Mountain Pond'],
     ['First Pond', 'First Pond'],
+    // A word every object in the language has, which a plain lookup would find.
+    ['constructor', 'constructor'],
     ['', ''],
     ['—', '—'],
   ])('%s', (typed, asked) => {
@@ -715,6 +717,10 @@ describe('a word written short is the word in full', () => {
   const upper = lake('Upper Saint Regis Lake', ['NY'], ['Santa Clara'], { inactive: true });
   const lower = lake('Lower Saint Regis Lake', ['NY'], ['Santa Clara'], { areaSqM: 9_000 });
   const inTown = lake('Stiles Pond', ['VT'], ['St. Johnsbury']);
+
+  it('takes any word at all, "constructor" too', () => {
+    expect(rank('constructor pond', [upper, inTown])).toContain('Stiles Pond');
+  });
 
   it('makes the name typed the whole name, whichever way each is written', () => {
     for (const term of ['Upper St. Regis Lake', 'upper st regis lake', 'Upper Saint Regis Lake']) {
