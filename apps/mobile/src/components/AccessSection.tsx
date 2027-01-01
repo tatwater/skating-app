@@ -11,6 +11,7 @@ import {
   accessReasonNeedsNote,
   chooseAccessTarget,
   describeApproach,
+  groupFindings,
   isHikeIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -115,6 +116,76 @@ export function AccessSection({
     } finally {
       setBusy(null);
     }
+  };
+
+  const box = (alert: (typeof alerts)[number], noteBelow: boolean) => {
+    // A pin takes no votes — except its author's own "it's open" (D248).
+    const votes = accessAlertVoteControls({
+      official: alert.official,
+      isOwn: (mine ?? []).includes(alert.id),
+    });
+    const answers = accessAlertAnswers(alert.reason);
+    return (
+      <YStack
+        key={alert.id}
+        gap="1"
+        padding="2"
+        borderWidth={1}
+        borderColor="border"
+        borderRadius="2"
+      >
+        <Text fontWeight="600">
+          {ACCESS_REASON_LABELS[alert.reason as AccessReason] ?? 'Access problem'} —{' '}
+          {nameFor(alert)}
+          {alert.official ? ' (confirmed by a moderator)' : ''}
+        </Text>
+        {alert.note && !noteBelow ? (
+          <Paragraph color="foregroundMuted">{alert.note}</Paragraph>
+        ) : null}
+        {votes.stillBlocked || votes.open ? (
+          <XStack gap="2">
+            {votes.stillBlocked ? (
+              <Button
+                size="sm"
+                borderWidth={1}
+                borderColor="border"
+                variant="quiet"
+                disabled={busy === alert.id}
+                onPress={async () => {
+                  setBusy(alert.id);
+                  try {
+                    await vote({ accessAlertId: alert.id, verdict: 'still_blocked' });
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                <Text>{answers.holds}</Text>
+              </Button>
+            ) : null}
+            {votes.open ? (
+              <Button
+                size="sm"
+                borderWidth={1}
+                borderColor="border"
+                variant="quiet"
+                disabled={busy === alert.id}
+                onPress={async () => {
+                  setBusy(alert.id);
+                  try {
+                    await vote({ accessAlertId: alert.id, verdict: 'open' });
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                <Text>{answers.over}</Text>
+              </Button>
+            ) : null}
+          </XStack>
+        ) : null}
+      </YStack>
+    );
   };
 
   return (
@@ -228,73 +299,20 @@ export function AccessSection({
         </Button>
       ) : null}
 
-      {alerts.map((alert) => {
-        // A pin takes no votes — except its author's own "it's open" (D248).
-        const votes = accessAlertVoteControls({
-          official: alert.official,
-          isOwn: (mine ?? []).includes(alert.id),
-        });
-        const answers = accessAlertAnswers(alert.reason);
-        return (
-          <YStack
-            key={alert.id}
-            gap="1"
-            padding="2"
-            borderWidth={1}
-            borderColor="border"
-            borderRadius="2"
-          >
-            <Text fontWeight="600">
-              {ACCESS_REASON_LABELS[alert.reason as AccessReason] ?? 'Access problem'} —{' '}
-              {nameFor(alert)}
-              {alert.official ? ' (confirmed by a moderator)' : ''}
-            </Text>
-            {alert.note ? <Paragraph color="foregroundMuted">{alert.note}</Paragraph> : null}
-            {votes.stillBlocked || votes.open ? (
-              <XStack gap="2">
-                {votes.stillBlocked ? (
-                  <Button
-                    size="sm"
-                    borderWidth={1}
-                    borderColor="border"
-                    variant="quiet"
-                    disabled={busy === alert.id}
-                    onPress={async () => {
-                      setBusy(alert.id);
-                      try {
-                        await vote({ accessAlertId: alert.id, verdict: 'still_blocked' });
-                      } finally {
-                        setBusy(null);
-                      }
-                    }}
-                  >
-                    <Text>{answers.holds}</Text>
-                  </Button>
-                ) : null}
-                {votes.open ? (
-                  <Button
-                    size="sm"
-                    borderWidth={1}
-                    borderColor="border"
-                    variant="quiet"
-                    disabled={busy === alert.id}
-                    onPress={async () => {
-                      setBusy(alert.id);
-                      try {
-                        await vote({ accessAlertId: alert.id, verdict: 'open' });
-                      } finally {
-                        setBusy(null);
-                      }
-                    }}
-                  >
-                    <Text>{answers.over}</Text>
-                  </Button>
-                ) : null}
-              </XStack>
-            ) : null}
+      {/* What one report found stands together, each with its own answers, and its line is said once, under
+          the last of them (D742). */}
+      {groupFindings(alerts).map(({ note, findings }) =>
+        findings.length === 1 ? (
+          findings.map((alert) => box(alert, false))
+        ) : (
+          <YStack key={findings[0]?.id} gap="1">
+            {findings.map((alert) => box(alert, true))}
+            <Paragraph color="foregroundMuted" paddingHorizontal="2" paddingBottom="1">
+              {note}
+            </Paragraph>
           </YStack>
-        );
-      })}
+        ),
+      )}
     </Section>
   );
 }

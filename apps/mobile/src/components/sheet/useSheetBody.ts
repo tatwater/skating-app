@@ -13,6 +13,7 @@ import {
   sectorFrame,
   silhouetteRings,
   sunTimes,
+  unlistedPutIns,
   type WhereBay,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -52,6 +53,11 @@ export interface SheetBody {
    */
   landmarks: SheetLandmark[];
   putIns: SheetAccessPoint[];
+  /**
+   * Where else people get on: what the lake's map marks from skaters' reports, and a lot at the shore
+   * (`unlistedPutIns`). Apart from the launches because none is one: an id here never goes on a report.
+   */
+  spots: SheetAccessPoint[];
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
   /** The body's recent cards — the peer lines' input (§4.4). The offline cache when the query is not back. */
@@ -103,6 +109,10 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   );
   const access = useQuery(
     api.accessPoints.accessForBody,
+    skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+  );
+  const markers = useQuery(
+    api.putIns.listForBody,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
   const landmarkRows = useQuery(
@@ -191,6 +201,17 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         name: p.name ?? 'Launch',
         kind: 'putIn' as const,
       })),
+      spots:
+        access === undefined || markers === undefined || landmarkRows === undefined
+          ? []
+          : unlistedPutIns({
+              markers,
+              putIns: access.putIns,
+              parking: access.parking,
+              outline: polygon ?? null,
+              interiorPoint: interior,
+              landmarks: landmarkRows,
+            }).map((spot) => ({ ...spot, kind: 'putIn' as const })),
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -210,6 +231,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     bays,
     landmarkRows,
     access,
+    markers,
     hazardRows,
     recent,
     timeZone,

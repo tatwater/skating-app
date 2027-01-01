@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCESS_KEPT_BACK,
   ACCIDENT_COMMENT_NOTE,
   CONFLICTING_LABEL,
   CONFLICTING_WHY,
@@ -448,6 +449,18 @@ export function ReportDetail({
           <WeatherStrip reportId={report._id} label="Weather since this report" />
         ) : null;
       })()}
+
+      {/* Their line about a spot they placed by hand (D742). The server sends a hidden one to its author alone. */}
+      {report.gettingOnNote ? (
+        <Section label="Getting there">
+          <Paragraph color="foreground">{report.gettingOnNote}</Paragraph>
+          {isOwn && report.showPutIn === false ? (
+            <Text color="foregroundMuted" fontSize={12}>
+              {ACCESS_KEPT_BACK}
+            </Text>
+          ) : null}
+        </Section>
+      ) : null}
 
       {report.notes ? (
         <Section label="Notes">

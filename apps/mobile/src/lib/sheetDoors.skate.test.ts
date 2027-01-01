@@ -107,3 +107,38 @@ describe('the skate door', () => {
     await failed;
   });
 });
+
+describe('the edit door', () => {
+  const stored = {
+    _id: 'rep-1',
+    waterBodyId: 'lake1',
+    skateEndTime: NOW,
+    iceTypes: [],
+    surfaceTags: [],
+    photoIds: [],
+    hazardIdsCreated: [],
+    point: { lat: 43.6, lng: -72.1 },
+  };
+  const scalarsOf = async (over: object) => {
+    wire.answers = {
+      'reports:get': async () => ({ ...stored, ...over }),
+      'posts:getForReport': async () => null,
+      'waterBodies:get': async () => null,
+    };
+    const sheet = await openDoor({ edit: 'rep-1' }, undefined, NOW);
+    return (sheet as { reports: { sheet: { scalars: Record<string, unknown> } }[] }).reports[0]
+      ?.sheet.scalars;
+  };
+
+  it('opens with the spot they placed and the line about it (D742)', async () => {
+    const line = 'I parked at the bend.';
+    expect(await scalarsOf({ pointPlaced: true, gettingOnNote: line })).toMatchObject({
+      point: stored.point,
+      accessNote: line,
+    });
+  });
+
+  it('never takes the lake’s middle, kept where nobody placed a spot, for one they did', async () => {
+    expect(await scalarsOf({})).not.toHaveProperty('point');
+  });
+});
