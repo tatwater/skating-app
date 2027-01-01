@@ -163,17 +163,15 @@ export function describeSightings(
 const FROM_AN_ANSWER = 'Seen, not skated: ';
 export const answerPinWords = (answer: string): string => `${FROM_AN_ANSWER}${answer}`;
 
-/**
- * What a person wrote on a hazard, if they did. One made from an answer before pins were told apart
- * (`fromSighting`) is known by its words.
- */
+/** One made from an answer. From before those were told apart (`fromSighting`), it's known by its words. */
+export const isAnswerPin = (pin: { description?: string; fromSighting?: string }): boolean =>
+  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER) === true;
+
+/** What a person wrote on a hazard, if they did. */
 export const wroteOnHazard = (pin: {
   description?: string;
   fromSighting?: string;
-}): string | undefined =>
-  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER)
-    ? undefined
-    : pin.description || undefined;
+}): string | undefined => (isAnswerPin(pin) ? undefined : pin.description || undefined);
 
 /**
  * What a report tells its author of a hazard they moved, and then took back: about the marker, never the ice

@@ -33,6 +33,7 @@ import {
   type HazardVerdict,
   type HoldingAnswer,
   holdingAnswers,
+  isAnswerPin,
   type StaysUp,
   sightingKey,
   sightingsOf,
@@ -211,7 +212,9 @@ function movedThenGone(hazard: Doc<'hazards'>, report: Doc<'reports'>): string |
   const key = hazard.fromSighting;
   if (hazard.movedAt === undefined) return undefined;
   if (key === undefined)
-    return hazard.crossesHazardId === undefined && report.hazardIdsCreated.includes(hazard._id)
+    return !isAnswerPin(hazard) &&
+      hazard.crossesHazardId === undefined &&
+      report.hazardIdsCreated.includes(hazard._id)
       ? drawnHazardKey(hazard.type)
       : undefined;
   // Two can have come of one answer, taken off and given again: this is the one that moved, or it isn't.

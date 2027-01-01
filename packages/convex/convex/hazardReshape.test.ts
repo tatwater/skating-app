@@ -1,4 +1,5 @@
 import {
+  answerPinWords,
   type ClosedFor,
   CROSSING_NO_ANSWER_WORDS,
   CROSSING_RIDGE_GONE_WORDS,
@@ -536,8 +537,17 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
       ],
     });
     const [moved, left] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId, HazardId];
+    // One an answer put up, from before those said which.
+    const old = await w.draw(
+      w.author,
+      pinArgs({ description: answerPinWords('Open water') }, 1200),
+    );
+    await w.t.run(async (ctx) => {
+      await ctx.db.patch(old, { originReportId: reportId, movedAt: Date.now() });
+      await ctx.db.patch(reportId, { hazardIdsCreated: [moved, left, old] });
+    });
     await w.reshape(moved, spot(300));
-    for (const hazardId of [moved, moved, left])
+    for (const hazardId of [moved, moved, left, old])
       await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
     const read = (reader: typeof w.author) => reader.as.query(api.reports.get, { reportId });
     const key = drawnHazardKey('pressure_ridge');
