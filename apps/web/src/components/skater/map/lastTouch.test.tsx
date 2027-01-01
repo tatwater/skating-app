@@ -17,7 +17,7 @@ describe('lastTouch', () => {
     vi.useRealTimers();
   });
 
-  it('is a key’s doing after a key, and not after a press', () => {
+  it('is Tab’s doing after Tab, and not after a press', () => {
     fireEvent.keyDown(document.body, { key: 'Tab' });
     expect(focusedByKey()).toBe(true);
     expect(wentThere()).toBe(true);
@@ -26,10 +26,19 @@ describe('lastTouch', () => {
     expect(wentThere()).toBe(false);
   });
 
-  it('takes no account of a key that moves no focus', () => {
-    for (const key of ['Shift', 'Unidentified', 'Process'])
+  it('takes a key that closes or presses something for a press, and no account of any other', () => {
+    for (const key of ['Escape', 'Enter', ' ']) {
+      fireEvent.keyDown(document.body, { key: 'Tab' });
       fireEvent.keyDown(document.body, { key });
-    expect(focusedByKey()).toBe(false);
+      expect(focusedByKey()).toBe(false);
+      expect(wentThere()).toBe(false);
+    }
+    vi.advanceTimersByTime(LONG);
+    for (const key of ['Shift', 'ArrowDown', 'a']) fireEvent.keyDown(document.body, { key });
+    expect(wentThere()).toBe(true);
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    expect(focusedByKey()).toBe(true);
   });
 
   it('takes a focus with nothing behind it for a screen reader’s, but not right after a press or a page', () => {

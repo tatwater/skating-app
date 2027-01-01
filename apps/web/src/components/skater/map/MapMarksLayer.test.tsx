@@ -200,7 +200,7 @@ describe('MapMarksLayer', () => {
     const mark = screen.getByRole('button', {
       name: 'Hazard: Ridge crossing, Reported dicey, not yet confirmed',
     });
-    fireEvent.focus(mark);
+    fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
     expect(screen.getByText('Ridge crossing · Reported dicey · Not yet confirmed')).toBeVisible();
   });
 
@@ -535,10 +535,51 @@ describe('MapMarksLayer', () => {
       />,
     );
     const mark = screen.getByRole('button', { name: /^Hazard: / });
+    fireEvent.keyDown(document.body, { key: 'Tab' });
     fireEvent.focus(mark);
     expect(document.querySelector('[data-slot="map-hover-plate"]')).not.toBeNull();
     fireEvent.blur(mark);
     expect(document.querySelector('[data-slot="map-hover-plate"]')).toBeNull();
+  });
+
+  it('a plate goes with the page it was on, and doesn’t come back with the focus a closing card hands over', () => {
+    const { map } = fakeMap();
+    const on = (page: string) => (
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        // Two on one spot: one mark, that says there are two hazards here.
+        hazards={[hazard({ id: 'a' }), hazard({ id: 'b' })]}
+        onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
+        page={page}
+      />
+    );
+    const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+    const { rerender } = render(on('/report/r1'));
+    const mark = screen.getByRole('button', { name: /^2 hazards/ });
+    fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+    expect(plate()).toHaveTextContent('2 hazards');
+    rerender(on('/hazard/a'));
+    expect(plate()).toBeNull();
+    // Waiting for the map to stop, it doesn't outlive its page either.
+    fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+    act(() => map.pan(40));
+    rerender(on('/report/r1'));
+    act(() => map.rest());
+    expect(plate()).toBeNull();
+    // The card's Escape, or the press of its way back, and then the focus.
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    for (const closes of [
+      () => fireEvent.keyDown(document.body, { key: 'Escape' }),
+      () => fireEvent.pointerDown(document.body),
+    ]) {
+      closes();
+      act(() => mark.focus());
+      expect(plate()).toBeNull();
+      act(() => mark.blur());
+    }
   });
 
   describe('going to a mark that can’t be seen', () => {
@@ -864,9 +905,8 @@ describe('MapMarksLayer', () => {
         const { onOpenHazard } = crowded();
         tap(far(), { clientX: 506, clientY: 500 });
         expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('mine');
-        // …and it's the nearest that's named and focused, never the neighbor.
+        // …and it's the nearest that's focused, never the neighbor.
         expect(mine()).toHaveFocus();
-        expect(plate()).toHaveTextContent('Pressure ridge');
         // Later than a double tap's second would be.
         const later = vi
           .spyOn(Event.prototype, 'timeStamp', 'get')
@@ -874,7 +914,8 @@ describe('MapMarksLayer', () => {
         onTestFinished(() => later.mockRestore());
         tap(far(), { clientX: 524, clientY: 500 });
         expect(onOpenHazard).toHaveBeenLastCalledWith('far');
-        expect(plate()).toHaveTextContent('Open water / lead');
+        // Its page says what it is: nothing would put a name away over it.
+        expect(plate()).toBeNull();
       });
 
       it('names the nearest while the finger is still down', () => {
@@ -973,6 +1014,7 @@ describe('MapMarksLayer', () => {
     it('keeps the plate of the one it opened, whatever slid under the second press', () => {
       const { a, b } = twice();
       const finger = (x: number) => ({ pointerType: 'touch', clientX: x, clientY: 500 });
+      fireEvent.keyDown(document.body, { key: 'Tab' });
       act(() => a.focus());
       fireEvent.click(a, at(500));
       const plate = () => document.querySelector('[data-slot="map-hover-plate"]');

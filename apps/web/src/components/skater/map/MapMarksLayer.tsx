@@ -24,7 +24,7 @@ import {
   worstTone,
 } from './hazardCrowds';
 import { LakeLabel } from './LakeLabel';
-import { watchTouch, wentThere } from './lastTouch';
+import { focusedByKey, pageArrived, watchTouch, wentThere } from './lastTouch';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
 import { forgetPress, isSecondPress, pressOpened } from './openedPress';
 import { onceStill, showOnMap } from './showOnMap';
@@ -101,6 +101,8 @@ export interface MapMarksLayerProps {
   reserved?: () => readonly Rect[];
   /** Everything that lies over the map, in map px: what a mark somebody goes to is shown clear of. */
   covers?: () => readonly Rect[];
+  /** The page this map is under. What a mark says goes with the page it was said on. */
+  page?: string | undefined;
   /** Where every mark is now, in map px, each time they're placed: what must not lie over one. */
   onMarksPlaced?: (marks: readonly Rect[]) => void;
   /** A satellite picture is up: the hazard mark under the mouse fades to show the ice beneath. */
@@ -183,6 +185,7 @@ export function MapMarksLayer({
   onOpenPutIn,
   reserved,
   covers = reserved ?? NOTHING_OVER,
+  page,
   onMarksPlaced,
   imagery = false,
   placedLabels,
@@ -308,6 +311,12 @@ export function MapMarksLayer({
       map.off('moveend', putBack);
     };
   }, [map]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page's change is the cue.
+  useLayoutEffect(() => {
+    pageArrived();
+    lifted.current = null;
+    setHover(null);
+  }, [page]);
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -629,12 +638,12 @@ export function MapMarksLayer({
               setPeekId((current) => (current === h.id ? null : current));
               hidePlate();
             }}
-            // A number's own list says all its plate does, and hands the focus back as it's put away: by then
-            // the finger is somewhere else, and nothing would put the plate away.
-            onFocus={({ currentTarget }) => {
+            // Only where Tab brought it. A card, or a number's list, hands the focus back as it closes: nobody
+            // is pointing at the mark by then, and nothing would put its plate away.
+            onFocus={() => {
               // First, since a map asked for less motion is there at once, and the plate is put where the mark is.
               showFocused(key);
-              if (crowd === undefined || currentTarget.matches(':focus-visible')) showHazard(key);
+              if (focusedByKey()) showHazard(key);
             }}
             onBlur={hidePlate}
             className={cn(

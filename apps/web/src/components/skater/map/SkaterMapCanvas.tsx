@@ -1,5 +1,5 @@
 import { isRegionOffscreen } from '@skating/core';
-import { useNavigate, useRouter } from '@tanstack/react-router';
+import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import type * as maplibregl from 'maplibre-gl';
 import { useUnits } from '@/lib/units';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -157,6 +157,7 @@ export default function SkaterMapCanvas() {
   const units = useUnits();
   const navigate = useNavigate();
   const router = useRouter();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const specs = useSkaterMapStore((s) => s.specs);
   const toggles = useSkaterMapStore((s) => s.layers);
   const hoveredBodyId = useSkaterMapStore((s) => s.hoveredBodyId);
@@ -225,6 +226,9 @@ export default function SkaterMapCanvas() {
     at: { x: number; y: number };
     spread: boolean;
   } | null>(null);
+  // Asked on a page that has gone, it's nothing to do with the next.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the page's change is the cue.
+  useEffect(() => setChoice(null), [pathname]);
   const marksRef = useLatest(data.hazardMarks);
   // The list that was open as this press began: it puts the list away itself, before anything hears of a click.
   const choiceRef = useLatest(choice);
@@ -868,6 +872,7 @@ export default function SkaterMapCanvas() {
               : {})}
             reserved={reserved}
             covers={covers}
+            page={pathname}
             onMarksPlaced={onMarksPlaced}
             imagery={imageryOn}
             placedLabels={placedLabels}

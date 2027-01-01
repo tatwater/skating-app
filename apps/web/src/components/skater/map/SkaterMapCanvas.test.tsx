@@ -228,6 +228,8 @@ const router = vi.hoisted(() => ({
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
   useRouter: () => router,
+  useRouterState: ({ select }: { select: (s: { location: unknown }) => unknown }) =>
+    select({ location: router.latestLocation }),
 }));
 
 const toast = vi.fn();
@@ -1584,8 +1586,9 @@ describe('clicks', () => {
         hazard('h1', -72.14, 43.61),
         hazard('h2', -72.1399, 43.61, { geometryKind: 'polygon' }),
       ]);
-      await mount();
+      const view = await mount();
       navigate.mockClear();
+      return view;
     };
 
     it('asks which, where their areas lie over each other, and opens the one chosen', async () => {
@@ -1614,6 +1617,23 @@ describe('clicks', () => {
       fireEvent.click(mark, { detail: 0 });
       expect(rows()).toHaveLength(2);
       act(() => map().fire('movestart', {}));
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('the question, and a name the mouse put up, go with the page they were asked on', async () => {
+      const { rerender } = await twoLeads();
+      const mark = screen.getByRole('button', { name: /^2 hazards here/ });
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      fireEvent.pointerEnter(mark, { pointerType: 'mouse' });
+      fireEvent.click(mark, { detail: 0 });
+      expect(plate()).not.toBeNull();
+      expect(rows()).toHaveLength(2);
+      router.latestLocation = { pathname: '/report/r1', state: {} };
+      onTestFinished(() => {
+        router.latestLocation = { pathname: '/', state: {} };
+      });
+      rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+      expect(plate()).toBeNull();
       expect(rows()).toHaveLength(0);
     });
 
