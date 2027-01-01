@@ -52,7 +52,7 @@ export interface ReportPanelData {
   /** The hazards it filed or answered about, and the ones its author marked apart from it (`also`). None says
    *  nothing about the ice, so nothing is said (D3). */
   hazards: readonly ReportHazardLine[];
-  /** Over the ones marked apart from it: "Also marked by Noreen". */
+  /** Over the ones marked apart from it: "Also marked by Noreen", or "Marked by Noreen" with none above. */
   alsoMarked?: string;
   /** What the lake has now, which is ours to say and not the author's. `null` while it isn't known. */
   lake?: ReportLakeData | null;

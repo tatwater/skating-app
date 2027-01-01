@@ -66,8 +66,12 @@ export function markedTooLine(who: {
   return `${line.charAt(0).toUpperCase()}${line.slice(1)} marked it too`;
 }
 
-/** Over the hazards the author marked on this lake that day, and not in the report. */
-export const alsoMarkedLabel = (by: MarkedBy): string => `Also marked ${byWhom(by, 'that day')}`;
+/**
+ * Over the hazards the author marked on this lake that day, and not in the report: `Also marked by Pat`.
+ * With none of the report's listed above them, "also" would follow nothing: `Marked by Pat`.
+ */
+export const alsoMarkedLabel = (by: MarkedBy, { first }: { first: boolean }): string =>
+  `${first ? 'Marked' : 'Also marked'} ${byWhom(by, 'that day')}`;
 
 /**
  * What brings the thin-ice warning to a report (D655): its readings, or the author's own mark on the map,

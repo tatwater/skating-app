@@ -1,12 +1,20 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MAX_WHERE_WORDS_CHARS } from './textCaps';
-import { BAY_SECTORS, COMPASS_SECTORS, SECTORS, type Sector, WHERE_EXTENTS } from './types';
+import {
+  BAY_SECTORS,
+  COMPASS_SECTORS,
+  SECTORS,
+  type Sector,
+  SIGHTINGS,
+  WHERE_EXTENTS,
+} from './types';
 import {
   describeLocatedChip,
   describeSighting,
   describeWhere,
   isCompassSector,
+  saysExtent,
   sectorLabel,
   validateWhere,
   WHERE_KINDS,
@@ -279,7 +287,33 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
       }),
     ).toBe('Skim ice, part of the lake');
     expect(describeSighting({ type: 'open' })).toBe('Open water');
-    expect(describeSighting({ type: 'open', where: { extent: 'whole' } })).toBe('Open water');
+  });
+  it('all of a bay, or of somewhere in words, isn’t all of the lake', () => {
+    expect(saysExtent({ extent: 'whole' }, 'whole')).toBe(true);
+    expect(saysExtent({ extent: 'whole', subAreaId: 'bay1' }, 'whole')).toBe(false);
+    expect(saysExtent({ extent: 'whole', words: 'the cove' }, 'whole')).toBe(false);
+    expect(saysExtent({ extent: 'mostly', subAreaId: 'bay1' }, 'mostly')).toBe(true);
+    expect(saysExtent(undefined, 'whole')).toBe(false);
+  });
+  it('says the whole lake is open only where the author said the whole lake (D695)', () => {
+    expect(describeSighting({ type: 'open', where: { extent: 'whole' } })).toBe(
+      'Open water, the whole lake',
+    );
+    // Beside a place, or words of theirs, it's all of that.
+    const inBay: Where = { extent: 'whole', subAreaId: 'bay1' };
+    expect(describeSighting({ type: 'open', where: inBay }, bays)).toBe('Open water, Malletts Bay');
+    expect(describeSighting({ type: 'open', where: inBay })).toBe('Open water, part of the lake');
+    expect(describeSighting({ type: 'open', where: { extent: 'whole', words: 'the cove' } })).toBe(
+      'Open water, part of the lake: “the cove”',
+    );
+    expect(describeSighting({ type: 'open', where: { extent: 'mostly' } })).toBe(
+      'Open water, mostly',
+    );
+    // No other state says it: nobody is asked, and “Frozen over, the whole lake” would be a claim of ice.
+    for (const type of SIGHTINGS.filter((s) => s !== 'open'))
+      expect(describeSighting({ type, where: { extent: 'whole' } })).toBe(
+        describeSighting({ type }),
+      );
   });
   it('a chip reads as its type, then where — the type alone when the where says nothing', () => {
     expect(describeLocatedChip({ type: 'black_ice', where: { sector: 'N' } })).toBe(

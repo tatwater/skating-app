@@ -87,6 +87,46 @@ describe('inReport', () => {
     expect(seen.some((h) => h.id === untouched)).toBe(false);
   });
 
+  test('says whose sighting each one was, to nobody it can’t be said to, and not on its author’s own', async () => {
+    const { t, lake, owner, author, reader, draw } = await world();
+    const theirs = await draw(0);
+    const mine = (await author.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...pinArgs({ seenAt: NOW - 6 * DAY }, 900),
+    } as never)) as Id<'hazards'>;
+    const reportId = await post(author, lake, PLAIN);
+    await say(author, theirs, 'still_there', reportId);
+    // Nobody answers about their own through the app; one there by another way is still theirs.
+    await t.run(async (ctx) => {
+      const [row] = await ctx.db.query('hazardConfirmations').collect();
+      if (row === undefined) throw new Error('no answer');
+      const { _id, _creationTime, ...answer } = row;
+      await ctx.db.insert('hazardConfirmations', { ...answer, hazardId: mine });
+    });
+    const by = async (who: Person) => {
+      const seen = await who.as.query(api.hazardAnswers.inReport, { reportId });
+      return [theirs, mine].map((id) => {
+        const one = seen.find((h) => h.id === id);
+        expect(one).toBeDefined();
+        return one?.seenBy;
+      });
+    };
+    expect(await by(reader)).toEqual([{ name: 'owner' }, undefined]);
+    expect(await by(author)).toEqual([{ name: 'owner' }, undefined]);
+    expect(await by(owner)).toEqual([{ own: true }, undefined]);
+    // Across a block either way, as the hazard's own page has it: the hazard stays, and the name doesn't.
+    const other = await seedPerson(t, 'other');
+    await t.run(async (ctx) => {
+      await ctx.db.insert('blocks', { blockerId: reader.id, blockedId: owner.id, createdAt: NOW });
+      await ctx.db.insert('blocks', { blockerId: owner.id, blockedId: other.id, createdAt: NOW });
+    });
+    expect(await by(reader)).toEqual([{ name: null }, undefined]);
+    expect(await by(other)).toEqual([{ name: null }, undefined]);
+    expect(await by(author)).toEqual([{ name: 'owner' }, undefined]);
+    await t.run((ctx) => ctx.db.patch(owner.id, { deletionRequestedAt: NOW }));
+    expect(await by(author)).toEqual([{ name: null }, undefined]);
+  });
+
   test('one that says it’s gone is told to its author and to nobody else', async () => {
     const { lake, author, reader, draw } = await world();
     const [healed, never] = [await draw(0), await draw(900)];

@@ -17,7 +17,7 @@ import {
 import type { FunctionReturnType } from 'convex/server';
 
 import type { AccidentStorySpot } from '../accident/AccidentStory';
-import { agoInSentence, dayInSentence, hazardWhen } from './panelTime';
+import { agoInSentence, dayInSentence, hazardWhenBy } from './panelTime';
 
 /** One of a report's hazards, as the server lists it. */
 export type ReportHazard = FunctionReturnType<typeof api.hazards.listForReport>[number];
@@ -36,7 +36,10 @@ export interface ReportHazardLine {
   id: string;
   /** "Pressure ridge". */
   label: string;
-  /** "In the Narrows, by Shaker Bridge · Seen yesterday, posted today · A line about 1,200 ft long". */
+  /**
+   * "In the Narrows, by Shaker Bridge · Seen yesterday, posted today · A line about 1,200 ft long". One the
+   * report only answered about says whose sighting that was: "Seen Monday by Noreen".
+   */
   detail: string;
   /** The kind and the place, for a button or a question about this one of them. */
   called: string;
@@ -89,7 +92,7 @@ export function accidentSpotOf(
 }
 
 /**
- * Each hazard on a report's list: what it is, where, when this report's author saw it, and how it was drawn,
+ * Each hazard on a report's list: what it is, where, when this report's author saw it, or who did, and how it was drawn,
  * in words that are its own among them. One that's off the map says so in the words its own page has, which
  * are about the marker and never the ice (D3).
  */
@@ -130,7 +133,7 @@ export function reportHazardLines(
     return {
       id: hazard.id,
       label,
-      detail: hazardDetailLine(one, hazardWhen(hazard, now), offMap),
+      detail: hazardDetailLine(one, hazardWhenBy(hazard, now, hazard.seenBy), offMap),
       called: one?.called ?? label,
       ...(words !== undefined ? { words } : {}),
       ...(moved !== null ? { moved } : {}),
