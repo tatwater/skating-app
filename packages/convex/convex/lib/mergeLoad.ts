@@ -57,6 +57,7 @@ export const MERGE_MOVE_KINDS = [
   'bounties',
   'bodyFeatures',
   'putIns',
+  'lakeCams',
   'favorites',
   'requests',
   'placeNames',
@@ -253,6 +254,13 @@ export const PER_ROW: Record<MergeMoveKind | 'survivorSubAreas' | 'survivorLandm
     databaseQueries: 1,
   }),
   putIns: () => ({
+    reads: 3,
+    writes: 1,
+    documentsRead: 0,
+    documentsWritten: 1,
+    databaseQueries: 1,
+  }),
+  lakeCams: () => ({
     reads: 3,
     writes: 1,
     documentsRead: 0,
@@ -558,6 +566,10 @@ export async function mergeLoadOf(
   await tally(
     'putIns',
     asRows(db.query('putIns').withIndex('by_water_body', (q) => q.eq('waterBodyId', loserId))),
+  );
+  await tally(
+    'lakeCams',
+    asRows(db.query('lakeCams').withIndex('by_water_body', (q) => q.eq('waterBodyId', loserId))),
   );
   await tally(
     'favorites',

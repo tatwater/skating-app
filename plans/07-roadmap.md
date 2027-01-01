@@ -1170,6 +1170,32 @@ one directory behind an interface any watch maker can use.
 - B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit; #320) merged and switched off, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
 - B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §26](./phases/B09-garmin-connection.md)
 
+## Phase B10 — Lake cams: see the lake before you drive to it
+🟡 **In progress** 2027-01-01 · [plan](./phases/B10-lake-cams.md) · D731 D732 D733 D734 D735 D736 D737 D738 D739 D740 D741
+
+Public cameras that look at a lake, shown on the lake's page in our own viewer and marked on the map with
+the way each one points. Live video plays in YouTube's own player. Still pictures come from USGS, Vermont's
+road cameras and the owners' own sites, and we keep only the newest. Anything with no explicit "no" from
+its owner is shown, and comes down when its owner asks; one we may not show opens its owner's site. Every
+picture carries its age, turns amber at six hours and red at a day, and comes off at three days. The app
+never reads a picture for ice. Staff add cameras by hand, and one is marked on the map only once its place
+is checked. A checker watches each one, and a camera that goes dark stays listed, marked off. Skaters can
+suggest one. At launch 37 show in full, 6 are links and 13 are marked off. The phase closes when the
+website has it. Built so far: the foundation, which shows skaters nothing.
+
+#### Deferred
+- ⚪ **Lake cams on the phone** — waits on the mobile build, which comes much later (founder, 2027-01-01); the boards and notes are kept → [plan §9](./phases/B10-lake-cams.md)
+- ⚪ **Browsing by camera** — waits on the Explore that filters the map → [plan §8.2](./phases/B10-lake-cams.md)
+- ⚪ **Windy's webcams** — waits on a free key, to count how many listed lakes it covers → [plan §14.2](./phases/B10-lake-cams.md)
+- ⚪ **New York and Massachusetts road cameras** — separate state systems; waits on reading their terms → [plan §14.2](./phases/B10-lake-cams.md)
+
+#### Owed
+- The founder: checking our first guess at each camera's pin and direction, once the console can → [plan §4](./phases/B10-lake-cams.md)
+- The founder: a YouTube key for dev and one for production → [plan §10.1](./phases/B10-lake-cams.md)
+- The founder: the letters to Point Bay Marina and Hero's Welcome → [plan §14.3](./phases/B10-lake-cams.md)
+- The lawyer's answer to L21's question, asked in one batch with the others; not a gate → [`08`](./08-legal-feasibility-checklist.md)
+- YouTube's lines in the terms and the privacy notice, before the first YouTube camera shows → [plan §14.1](./phases/B10-lake-cams.md)
+
 ## Deferred register
 
 Everything deliberately not done, in one place, with what it waits on — grouped by the blocker, since
@@ -1201,7 +1227,7 @@ here and defers to this table. The long-form register this table replaced is arc
 
 | Item | Status | Blocked on | Where |
 | --- | --- | --- | --- |
-| **Legal engagement** — ToS, privacy, risk-ack enforceability, the minor-data posture (whether minors ever post waits on this too), deletion wording, the AGPL store exception, takedown wording, email compliance (L19: CAN-SPAM class, a postal address), L16's "ask" if the lawyer wants it (Q10 / L1–L4, L11, L16, L19). Every mechanism is built; only copy waits. The interim `PRIVACY.md` / `TERMS.md` were refreshed to what's built on 2026-09-20. The notice's *We never read activities or data from Strava* (left as it is, 2026-12-21) joins the lines that want this read, and so does a record it doesn't mention (left out, 2026-12-22): the time a person last used *Sign out everywhere else*, kept so their other devices can check at once, in the export and erased with the account | ⚪ | a lawyer; one engagement clears most of it | [`08`](./08-legal-feasibility-checklist.md), `PRIVACY.md`, `TERMS.md` |
+| **Legal engagement** — ToS, privacy, risk-ack enforceability, the minor-data posture (whether minors ever post waits on this too), deletion wording, the AGPL store exception, takedown wording, email compliance (L19: CAN-SPAM class, a postal address), L16's "ask" if the lawyer wants it and the one question on lake cameras (L21) (Q10 / L1–L4, L11, L16, L19, L21). Every mechanism is built; only copy waits. The interim `PRIVACY.md` / `TERMS.md` were refreshed to what's built on 2026-09-20. The notice's *We never read activities or data from Strava* (left as it is, 2026-12-21) joins the lines that want this read, and so does a record it doesn't mention (left out, 2026-12-22): the time a person last used *Sign out everywhere else*, kept so their other devices can check at once, in the export and erased with the account | ⚪ | a lawyer; one engagement clears most of it | [`08`](./08-legal-feasibility-checklist.md), `PRIVACY.md`, `TERMS.md` |
 | **The privacy policy and the delete confirmations, for D248 — must land before the store launch (Phase B02).** Once the next B01 PR lands, the policy and the in-app delete confirmation have to say: content a person deletes is kept 30 days and then erased; content under a moderator's verdict is kept as evidence until the verdict is reversed; the verdict record outlives the content; and what a data export contains in each case (deleted-but-not-yet-erased content, content held under a verdict, erased content) | ⚪ | the next B01 PR (D248 Parts B–D); a lawyer for the wording | [`08`](./08-legal-feasibility-checklist.md) L1 · L3, D248, `PRIVACY.md` |
 | **Forum / Facebook / Google-Group ingestion** (Q8 / L5 — feasibility, then consent, then ToS; D21's classifier rides it) · **AI summarization beyond weather facts** (Q9 / L6; A10's author-side extraction is a recorded carve-out) · **PostHog session replay** (L12 — the rest of PostHog landed in D235; replay is disabled at init) · **ODbL share-alike** (L10 — only if the extract is ever published) | ⚪ | legal, per item | `08`, [`backlog/posthog.md`](./backlog/posthog.md) |
 

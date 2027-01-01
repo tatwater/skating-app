@@ -92,6 +92,9 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'reports.ts#recentCountsForBodies': {
     open: 'The map labels’ counts ("3 reports · today"): numbers, never a report’s content.',
   },
+  'lakeCams.ts#listForBody': {
+    open: 'A public webcam’s newest picture (B10): nobody’s report, and no person is named.',
+  },
   'putIns.ts#listForBody': {
     open: 'The map’s put-in markers (D384): a report only dates a put-in’s last use.',
   },

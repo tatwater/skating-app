@@ -397,6 +397,17 @@ async function world(
           createdAt: now(),
         }),
       );
+      add(
+        'lakeCams',
+        await ctx.db.insert('lakeCams', {
+          waterBodyId: loser,
+          name: 'The marina',
+          source: { kind: 'link' },
+          pageUrl: 'https://marina.example/cam',
+          createdAt: now(),
+          updatedAt: now(),
+        }),
+      );
     }
     if (has('favorites')) {
       add(
@@ -561,9 +572,22 @@ async function world(
 async function settle(t: T): Promise<void> {
   for (let round = 0; round < 50; round++) {
     await t.finishAllScheduledFunctions(() => {});
-    const queued = await t.run((ctx) => ctx.db.query('bodyLibraryQueue').first());
-    if (queued === null) return;
-    await t.mutation(internal.bodyLibrary.drainQueue, {});
+    const { queued, due } = await t.run(async (ctx) => ({
+      queued: await ctx.db.query('bodyLibraryQueue').first(),
+      // `finishAllScheduledFunctions` gives up after 20 quick functions in a row, and an unmerge at
+      // one row a page is longer than that: go again while anything due hasn't run.
+      due: await ctx.db.system
+        .query('_scheduled_functions')
+        .filter((q) =>
+          q.and(
+            q.eq(q.field('state.kind'), 'pending'),
+            q.lte(q.field('scheduledTime'), Date.now()),
+          ),
+        )
+        .first(),
+    }));
+    if (queued === null && due === null) return;
+    if (queued !== null) await t.mutation(internal.bodyLibrary.drainQueue, {});
   }
   throw new Error('the library queue never drained');
 }
@@ -930,6 +954,7 @@ suite('a merge and its unmerge: the state equals the state before', () => {
       'bounties',
       'bodyFeatures',
       'putIns',
+      'lakeCams',
       'waterBodyFavorites',
       'waterBodyRequests',
       'corpusPlaceNames',
@@ -1855,7 +1880,7 @@ suite('a heavy unmerge pages', () => {
     ).toEqual({
       code: 'undone',
       resumable: false,
-      notReached: { phase: 'moved', from: 1, remaining: { moved: 4 } },
+      notReached: { phase: 'moved', from: 1, remaining: { moved: 5 } },
     });
   });
 });
@@ -2068,7 +2093,7 @@ suite('an unmerge marks both bodies while it runs, and a stalled one is seen and
       expect((await receiptOf(w, mergeId))?.stalled).toEqual({
         code,
         resumable: true,
-        notReached: { phase: 'moved', from: 1, remaining: { moved: 4 } },
+        notReached: { phase: 'moved', from: 1, remaining: { moved: 5 } },
       });
       await w.actor.as.mutation(api.unmerge.resume, { mergeActionId: mergeId });
       await settle(w.t);
@@ -2155,7 +2180,7 @@ suite('an unmerge marks both bodies while it runs, and a stalled one is seen and
         code,
         resumable: false,
         notReached:
-          code === 'recordUnreadable' ? null : { phase: 'moved', from: 1, remaining: { moved: 4 } },
+          code === 'recordUnreadable' ? null : { phase: 'moved', from: 1, remaining: { moved: 5 } },
       });
       await expect(
         w.actor.as.mutation(api.unmerge.resume, { mergeActionId: mergeId }),
@@ -2439,7 +2464,7 @@ suite('each restored row costs no more than the page reserves for it, kind by ki
       );
       within(spent, plus(S.movedCost(m.table), RECONCILE_COST), m.table);
     }
-    expect(seen.size).toBe(9);
+    expect(seen.size).toBe(10);
     const skate = cs.movedActivities?.[0];
     if (!skate) throw new Error('no skate');
     within(

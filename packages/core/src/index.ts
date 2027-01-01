@@ -129,6 +129,7 @@ export * from './ingestGate';
 export * from './jpegExif';
 export * from './knowBeforeYouGo';
 export * from './knowBeforeYouGoSeason';
+export * from './lakeCams';
 export * from './lakeCaption';
 export * from './lakeDepth';
 export * from './lakeForecast';

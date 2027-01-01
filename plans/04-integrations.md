@@ -18,7 +18,7 @@ why the drawer can say "state survey" or "estimated" next to a number instead of
 
 Attribution is a build-time acceptance criterion, the same class of obligation as a test. Each row
 is rendered where the data appears; the legal side is `08-legal-feasibility-checklist.md` (L7, L10,
-L13).
+L13, L21).
 
 | Source | Obligation | Rendered |
 | --- | --- | --- |
@@ -31,6 +31,10 @@ L13).
 | US federal (NHD, 3DHP, GNIS, 3DEP, NAIP, NWS, TIGER), Natural Earth, GLOBathy (CC0) | public domain — credit as courtesy | NAIP and NWS rendered; GLOBathy as the depth label; NHD / 3DHP / GNIS / TIGER / Natural Earth / 3DEP not yet (courtesy; register) |
 | HydroLAKES, LAGOS-US | CC-BY 4.0 | the depth line names the dataset; the CC BY credit (`requiredDepthCredits`) is not rendered yet (register) |
 | NREL WIND Toolkit | open data, API key; credit as courtesy | not yet — the wind rose names the grid cell, not NREL (register) |
+| YouTube (lake cameras, Phase B10) | its own player, uncovered, with YouTube's marks as it draws them; the channel's name and a link; our terms and privacy notice name YouTube (L21) | not yet — building, B10: beside the player, never over it |
+| New England road cameras (lake cameras, B10) | credit to the Maine, New Hampshire and Vermont transportation departments as the provider; none of their logos; revocable (L21) | not yet — building, B10: "Picture from the Vermont Agency of Transportation, through New England Compass" under the picture |
+| USGS river and lake cameras (B10) | federal, published for public use — credit as courtesy | not yet — building, B10: "Picture from the U.S. Geological Survey" |
+| Owners' own cameras (B10) | no license: shown until the owner says no (D731, L21) | not yet — building, B10: "Picture from <owner>", linked to their site |
 
 ---
 
@@ -185,6 +189,25 @@ demonstrably missed. Full entry: [`research/imagery-and-weather-vendors.md`](./r
 integrations for a marginal gain over 0.3 m), **tasked commercial imagery** (~$200–400 per body per
 capture). The physics is the real limit (D147): NAIP is never evidence about ice, and 10 m Sentinel can't show
 a 1–3 m ridge.
+
+### Lake cameras (Phase B10, building)
+
+Public cameras that look at a lake. Staff add each one by hand (D741); no source is imported. The plan and the
+launch list are [`phases/B10-lake-cams.md`](./phases/B10-lake-cams.md).
+
+| Source | Role | Terms and limits |
+| --- | --- | --- |
+| **YouTube** — the embedded player and the Data API v3 (`YOUTUBE_API_KEY`). Never a channel's public feed, which its `robots.txt` rules out | live video, and whether a stream is live and may be embedded. We keep the channel, since a stream's address changes when it restarts | free: 10,000 units a day, one unit for 50 streams; search apart, 100 calls a day. The player and data rules are in L21 |
+| **New England Compass** road cameras ([portal](http://nec-por.ne-compass.com/DeveloperPortal)) | still pictures, a hand-picked few in Vermont | no key; use and redistribution allowed with credit, revocable (L21). A whole state comes at once, 15.6 MB for Vermont |
+| **USGS** river and lake cameras ([NIMS API](https://api.waterdata.usgs.gov/docs/nims)) | still pictures, every 15 minutes to an hour: Lake Champlain at Port Henry and Rouses Point | federal, public. A free api.data.gov key raises the hourly limit; we don't plan on one |
+| **Owners' own sites** — marinas, a resort, community webcam pages | still pictures | no terms found either way; shown until the owner says no (D731) |
+
+Still pictures are fetched and cleaned by a Convex action, and only the newest is kept (D738).
+
+*Considered:* **Windy webcams** — the largest catalog, but free pictures are small and may carry its ads;
+useful for finding cameras, and waits on a key. **New York and Massachusetts road cameras** — not read yet.
+**Skyline, EarthCam, maine-webcams.com** — directories of other people's cameras; used to find the owner.
+**Lists of unsecured cameras** — never: being listed isn't permission.
 
 ### Drive time (Phase 04)
 

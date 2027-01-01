@@ -3848,6 +3848,28 @@ describe('pruneNotInCampaign — campaign step 6', () => {
     expect(res).toMatchObject({ deleted: 0, kept: expect.objectContaining({ attached: 1 }) });
   });
 
+  test('never deletes a body with a lake cam, staff-only ones too', async () => {
+    const t = convexTestWithGeo();
+    await t.mutation(internal.waterBodies.importCanonical, {
+      bodies: [{ ...CANONICAL_ITEM, osmId: 'way/1' }],
+    });
+    const waterBodyId = await t.run((ctx) => onlyBodyIdIn(ctx));
+    await t.run((ctx) =>
+      ctx.db.insert('lakeCams', {
+        waterBodyId,
+        name: 'The marina',
+        source: { kind: 'link' },
+        createdAt: 0,
+        updatedAt: 0,
+      }),
+    );
+    const res = await t.mutation(internal.waterBodies.pruneNotInCampaign, {
+      campaignId: CAMPAIGN,
+      apply: true,
+    });
+    expect(res).toMatchObject({ deleted: 0, attachedBy: { lakeCams: 1 } });
+  });
+
   test('never deletes a body somebody asked for — A07b’s whole point', async () => {
     const t = convexTestWithGeo();
     await t.mutation(internal.waterBodies.importCanonical, {
@@ -3949,8 +3971,8 @@ describe('pruneNotInCampaign — campaign step 6', () => {
   });
 
   test('caps the page at the READ budget, not at the caller’s number', async () => {
-    // `bodyAttachmentKind` costs 10 index reads per un-reaffirmed body against Convex's 4,096-read
-    // limit, so a 500-row page of candidates asks for 5,500 and dies mid-campaign. Found by running
+    // `bodyAttachmentKind` costs 11 index reads per un-reaffirmed body against Convex's 4,096-read
+    // limit, so a 500-row page of candidates asks for 6,000 and dies mid-campaign. Found by running
     // it: the first real page had 11 candidates and sailed through, which is how a data-dependent
     // limit teaches an operator the wrong lesson.
     const t = convexTestWithGeo();
