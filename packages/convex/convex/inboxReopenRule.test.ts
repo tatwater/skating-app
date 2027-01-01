@@ -18,6 +18,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { aMinuteLater } from './clock.testing';
 import { FLAG_REASONS } from './lib/enums';
 import {
   DECISION_FLAGS_MAX,
@@ -507,7 +508,9 @@ describe('the undo’s gathers: every row the decision closed, or refused', () =
       return out;
     });
     const [primary] = asks as [Id<'waterBodyRequests'>];
-    const decidedAt = Date.now() + 1;
+    // An ask filed at or after the decision isn't one it closes.
+    aMinuteLater();
+    const decidedAt = Date.now();
     await w.t.run((ctx) =>
       ctx.db.patch(primary, { status: 'declined', decidedAt, decidedByUserId: w.actor.id }),
     );

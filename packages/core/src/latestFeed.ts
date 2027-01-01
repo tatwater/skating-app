@@ -308,6 +308,35 @@ export function openGroup(
   return next;
 }
 
+/**
+ * What a *Load more* says, and what it says once the page it asked for had nothing for its list: a filter can
+ * leave out a whole page, and a button that only came back would look as if the press was lost. It's said in
+ * the button, so nothing below it moves.
+ */
+export const LOAD_MORE = 'Load more';
+export const LOAD_MORE_NONE = 'No more found. Look further back';
+
+/** A page asked for, and how many rows the list it was for had then: its group, or the whole `list`. */
+export interface SoughtPage {
+  /** The list as it was asked, filters and all: one page says nothing of another list. */
+  list: string;
+  for: FilterGroup | 'list';
+  rows: number;
+}
+
+/** What the last page asked for had nothing for, once it's in and there's more to ask. Else `undefined`. */
+export function cameUpEmpty(
+  sought: SoughtPage | undefined,
+  now: {
+    list: string;
+    canLoadMore: boolean;
+    rowsFor: (of: FilterGroup | 'list') => number | undefined;
+  },
+): FilterGroup | 'list' | undefined {
+  if (sought === undefined || sought.list !== now.list || !now.canLoadMore) return undefined;
+  return now.rowsFor(sought.for) === sought.rows ? sought.for : undefined;
+}
+
 /** The reports of some rows, for what is said of them together. */
 export const reportsIn = (rows: readonly LatestRow[]): FeedCardData[] =>
   rows.flatMap((row) => (row.kind === 'report' ? row.data.reports : []));

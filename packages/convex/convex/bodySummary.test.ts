@@ -4,6 +4,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import { recomputeBodySummary } from './lib/bodySummary';
 import schema from './schema';
 
@@ -144,6 +145,7 @@ function summaryOf(t: ReturnType<typeof convexTest>, id: Id<'waterBodies'>) {
 
 describe('recomputeBodySummary', () => {
   test('counts visible reports inside the window', async () => {
+    inMidwinter();
     const t = convexTest(schema, modules);
     const waterBodyId = await seedBody(t);
     const now = Date.now();
@@ -190,6 +192,7 @@ describe('recomputeBodySummary', () => {
 
   /** D86: below quorum there are no dots at all, which is a different state from "bad ice". */
   test('withholds the quality mark below quorum', async () => {
+    inMidwinter();
     const t = convexTest(schema, modules);
     const waterBodyId = await seedBody(t);
     const now = Date.now();
@@ -203,6 +206,7 @@ describe('recomputeBodySummary', () => {
   });
 
   test('renders the mark once three reports have rated it', async () => {
+    inMidwinter();
     const t = convexTest(schema, modules);
     const waterBodyId = await seedBody(t);
     const now = Date.now();

@@ -12,7 +12,7 @@
 import { requestNameKeyFor } from '@skating/core';
 import { makeFunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { fileMember, PAGE_SEAM, requestSource } from './lib/inboxItems';
@@ -43,6 +43,7 @@ beforeEach(() => {
   PAGE_SEAM.sources = 2;
 });
 afterEach(() => {
+  vi.useRealTimers();
   PAGE_SEAM.sources = Number.POSITIVE_INFINITY;
 });
 
@@ -53,6 +54,9 @@ const CONTINUATIONS = new Set([
   'inboxWrites:closeRequestsRest',
   'inboxWrites:reopenFlagsRest',
 ]);
+
+/** From here no page runs until `drain` runs it: on a real timer, one could be gone before `midway` looked. */
+const holdPages = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
 /** Every continuation still waiting, run to the end — each its own execution. */
 async function drain(t: T) {
@@ -155,6 +159,7 @@ async function flags(w: W) {
       }),
     );
   }
+  holdPages();
   return ids;
 }
 
@@ -178,7 +183,9 @@ async function asks(w: W) {
     }
     return out;
   });
+  vi.useRealTimers();
   await new Promise((resolve) => setTimeout(resolve, 25));
+  holdPages();
   return ids;
 }
 

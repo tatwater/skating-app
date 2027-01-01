@@ -735,6 +735,8 @@ describe('the July clear of support conversations (D434)', () => {
   test('a stray whose erase always throws never blocks the July work, is recorded failed, and is tried again the next day', async () => {
     vi.useFakeTimers();
     try {
+      // Before the rows: the harness never goes back, so once that July is past they'd all be dated after it.
+      vi.setSystemTime(JULY - DAY);
       const t = convexTest(schema, modules);
       const stray = await t.run((ctx) =>
         ctx.db.insert('supportTickets', {

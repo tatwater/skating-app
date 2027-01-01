@@ -5,6 +5,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { aMinuteLater } from './clock.testing';
 import { NO_PROFILE_TO_COUNT } from './lib/limits';
 import * as recurringWork from './lib/recurringWork';
 import { profileFor } from './limits.testing';
@@ -464,6 +465,8 @@ describe('weatherArchive: the registry walk under failure (D258)', () => {
 
     // Healed: the next walk is complete — it prunes, finishes, and forgets the failure.
     vi.restoreAllMocks();
+    // A failure at or after a walk's start is that walk's own.
+    aMinuteLater();
     const again = await t.action(internal.weatherArchive.backfillWeatherCells, { tier: 'filter' });
     expect(again).toMatchObject({ done: true, pruned: 1 });
     expect(await t.run((ctx) => ctx.db.query('jobFailures').collect())).toEqual([]);
