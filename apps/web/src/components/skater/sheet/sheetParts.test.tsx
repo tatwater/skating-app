@@ -1250,12 +1250,15 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     wentIn = false,
     lake = 'b1',
     photoEnd,
+    startsOn,
     editing = false,
   }: {
     sunset?: number;
     wentIn?: boolean;
     lake?: string | null;
     photoEnd?: number | null;
+    /** The day the lake before it was seen. */
+    startsOn?: number;
     editing?: boolean;
   }) {
     const [report, setReport] = useState<SheetReport>(() => ({
@@ -1265,7 +1268,9 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
         ...emptySheet(Date.now(), lake ?? undefined),
         collapsed: { ...emptySheet(0).collapsed },
         ...(wentIn ? { scalars: { ...emptySheet(0, 'b1').scalars, accident: { who: [] } } } : {}),
+        ...(startsOn !== undefined ? { endDayMs: startsOn } : {}),
       },
+      ...(startsOn !== undefined ? { startedWith: { endDayMs: startsOn } } : {}),
       photos: [],
       keptPhotoIds: [],
       bundleCandidateIds: [],
@@ -1328,6 +1333,15 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     coarsePointer();
     render(<Panel lake={null} />);
     expect(ends()).toEqual([]);
+  });
+
+  it('under a finger, a photo’s day wins over the last lake’s, and the sheet’s own guess doesn’t', () => {
+    coarsePointer();
+    const yesterday = NOW - 27 * 3_600_000;
+    const { rerender } = render(<Panel startsOn={NOW - 3 * 24 * 3_600_000} />);
+    expect(ends()).toEqual([]);
+    rerender(<Panel startsOn={NOW - 3 * 24 * 3_600_000} photoEnd={yesterday} />);
+    expect(ends()).toEqual([yesterday]);
   });
 
   it('under a finger, a photo’s own time wins over the guess, and never over the author', () => {

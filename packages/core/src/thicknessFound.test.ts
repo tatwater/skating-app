@@ -44,6 +44,11 @@ describe('the thickness on a card', () => {
       ]),
     ).toEqual(['3–6 pokes · 2 poke tests']);
     expect(says([inches(5, 'poke')])).toEqual(['about 5″ · one poke test']);
+    // One with no count isn't counted among those that have one, nor is its figure lost.
+    expect(says([{ method: 'poke', pokeCount: 5 }, inches(4, 'poke')])).toEqual([
+      '5 pokes · one poke test',
+      'about 4″ · one poke test',
+    ]);
   });
 
   it('gives no top to what was only ever *at least*', () => {
@@ -98,15 +103,21 @@ describe('the thickness on a card', () => {
           const labels = thicknessLabels(thicknessFound, units);
           for (const label of labels)
             expect(label).not.toMatch(/safe|solid|good|enough|ok\b|fine|thick\b|strong|held/i);
-          expect(new Set(thicknessFound.map((f) => f.method)).size).toBe(thicknessFound.length);
-          for (const { method, count, figure } of thicknessFound) {
+          // A way has one chip, and a pole's counted tests have their own.
+          const ways = thicknessFound.map((f) => `${f.method} ${f.pokes !== undefined}`);
+          expect(new Set(ways).size).toBe(ways.length);
+          for (const { method, count, figure, pokes } of thicknessFound) {
+            const counted = (r: (typeof readings)[number]) =>
+              method === 'poke' && r.pokeCount !== undefined;
             const mine = readings.filter(
-              (r) => r.method === method && (r.valueCm ?? r.pokeCount) !== undefined,
+              (r) =>
+                r.method === method &&
+                (pokes !== undefined ? counted(r) : !counted(r) && r.valueCm !== undefined),
             );
             expect(count).toBe(mine.length);
             // The thinnest found that way leads, and nothing thicker than was found is said.
             const values = mine.flatMap((r) => r.valueCm ?? []);
-            if (values.length > 0) {
+            if (pokes === undefined) {
               expect(figure?.valueCm ?? figure?.minCm).toBe(Math.min(...values));
               expect(figure?.valueCm ?? figure?.maxCm).toBe(Math.max(...values));
             }

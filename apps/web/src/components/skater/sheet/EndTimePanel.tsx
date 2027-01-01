@@ -126,11 +126,14 @@ export function EndTimePanel({
   const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
   // Nothing before there's a lake: photos may name it, and their day with it.
   const known = sheet.waterBodyId !== undefined || report.coord !== undefined;
-  // A guess of another day than the one they've said it was is no guess at all.
+  // A guess of another day than the one they've said it was is no guess at all. The day it was started with,
+  // from the lake before, is no answer about this one: when its photos were taken says more.
+  const startsOn = photoEnd === undefined ? undefined : report.startedWith?.endDayMs;
   const wanted =
     known &&
     guess !== undefined &&
     (sheet.endDayMs === undefined ||
+      sheet.endDayMs === startsOn ||
       dayStartOf(guess, timeZone) === dayStartOf(sheet.endDayMs, timeZone))
       ? guess
       : undefined;

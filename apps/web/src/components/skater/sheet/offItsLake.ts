@@ -156,9 +156,13 @@ export function answersGiven(report: SheetReport): string[] {
   const { scalars } = sheet;
   const readings = selectedValues(sheet, 'thickness');
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
-  const [from] = selectedValues(sheet, 'observedFrom');
+  // How it was seen is still what the rest of it is told by.
+  const [from] = selectedValues(report.sheet, 'observedFrom');
   return only([
-    ['how it was', has('quality') || (has('suitability') && sheetAudience(sheet) !== undefined)],
+    [
+      'how it was',
+      has('quality') || (has('suitability') && sheetAudience(report.sheet) !== undefined),
+    ],
     ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
     [from === 'on_ice' ? 'what you saw but didn’t skate' : 'what you saw', has('sightings')],
     [

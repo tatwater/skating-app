@@ -73,21 +73,27 @@ export function thicknessFoundOf(
 ): ThicknessFound[] {
   const readings = iceThickness?.readings ?? [];
   return THICKNESS_METHODS.flatMap((method): ThicknessFound[] => {
-    const said = readings.filter(
-      (r) => r.method === method && (given(r.valueCm ?? r.minCm) || given(r.pokeCount)),
+    const mine = readings.filter((r) => r.method === method);
+    // A poke test that was counted is its count, and any figure with it a guess at what that means. One with
+    // only a figure is told apart from those, or a count would seem to rest on it.
+    const counted = mine.flatMap((r) =>
+      method === 'poke' && given(r.pokeCount) ? [r.pokeCount] : [],
     );
-    if (said.length === 0) return [];
-    const figure = span(said);
-    const pokes = said.flatMap((r) => (given(r.pokeCount) ? [r.pokeCount] : []));
+    const figured = mine.filter(
+      (r) => given(r.valueCm ?? r.minCm) && !(method === 'poke' && given(r.pokeCount)),
+    );
+    const figure = span(figured);
     return [
-      {
-        method,
-        count: said.length,
-        ...(figure !== undefined ? { figure } : {}),
-        ...(pokes.length > 0
-          ? { pokes: [Math.min(...pokes), Math.max(...pokes)] as [number, number] }
-          : {}),
-      },
+      ...(counted.length > 0
+        ? [
+            {
+              method,
+              count: counted.length,
+              pokes: [Math.min(...counted), Math.max(...counted)] as [number, number],
+            },
+          ]
+        : []),
+      ...(figure !== undefined ? [{ method, count: figured.length, figure }] : []),
     ];
   });
 }
@@ -103,8 +109,7 @@ const HOW: Record<ThicknessMethod, (count: number) => string> = {
 /** One way's figure and how it was found, or `null` where there's nothing to say of it. */
 function label({ method, count, figure, pokes }: ThicknessFound, units: Units): string | null {
   const how = HOW[method](count);
-  // The count of pokes is the reading, and a figure beside it a guess at what it means.
-  if (pokes !== undefined && method === 'poke') {
+  if (pokes !== undefined) {
     const [few, many] = pokes;
     return `${few === many ? few : `${few}–${many}`} ${many === 1 ? 'poke' : 'pokes'} · ${how}`;
   }

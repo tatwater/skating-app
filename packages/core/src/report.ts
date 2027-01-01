@@ -982,7 +982,7 @@ export interface MinimumSetReport {
   suitability?: Suitability;
   iceTypes?: readonly ChipInput<IceType>[];
   surfaceTags?: readonly ChipInput<SurfaceTag>[];
-  iceThickness?: { readings: readonly unknown[] };
+  iceThickness?: Parameters<typeof thinIceOf>[0];
   sightings?: readonly ChipInput<Sighting>[];
   /** @deprecated pre-D210; `sightingsOf` reads either. */
   sighting?: Sighting;
@@ -1060,9 +1060,11 @@ export function minimumSetGaps(report: MinimumSetReport, hazardCount: number): M
     if (report.accident.who.length === 0) gaps.push('accidentWho');
     return gaps;
   }
-  // Nobody skated what was seen from shore, so nobody is asked how it was (D629).
+  // Nobody skated what was seen from shore, so nobody is asked how it was (D629). Nor of ice that was thin
+  // all over: the warning is the report, and nothing holds it back (D3).
   if (
     !seenOffIce(report.observedFrom) &&
+    thinIceOf(report.iceThickness)?.throughout !== true &&
     report.skateQuality === undefined &&
     report.suitability === undefined
   )

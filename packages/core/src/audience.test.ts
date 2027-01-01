@@ -169,6 +169,15 @@ describe('a report that wasn’t made on the ice', () => {
     expect(minimumSetGaps({ ...report(), observedFrom: 'on_ice' }, 0)).toEqual(['howWasIt']);
     expect(minimumSetGaps(report(), 0)).toEqual(['howWasIt']);
   });
+
+  it('nothing holds back a report that it was thin all over, whoever says so and however it was seen', () => {
+    const thin = { readings: [{ method: 'measured' as const, valueCm: 3 }] };
+    for (const observedFrom of [undefined, 'on_ice', 'shore', 'secondhand'] as const)
+      expect(minimumSetGaps({ ...report(), observedFrom, iceThickness: thin }, 0)).toEqual([]);
+    // Thin in one place and thick in another says nothing of the whole.
+    const both = { readings: [...thin.readings, { method: 'measured' as const, valueCm: 15 }] };
+    expect(minimumSetGaps({ ...report(), iceThickness: both }, 0)).toEqual(['howWasIt']);
+  });
 });
 
 describe('a report from the ice, or that doesn’t say', () => {

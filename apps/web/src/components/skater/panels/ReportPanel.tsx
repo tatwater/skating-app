@@ -386,7 +386,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             access.parkedAt?.name !== null
               ? parkedLine(access)
               : // Said once it's known where that is, so the words don't change as they're read.
-                lots === undefined || landmarks === undefined
+                lots === undefined || landmarks === undefined || body === undefined
                 ? null
                 : parkedLine(
                     access,

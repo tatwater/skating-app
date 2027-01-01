@@ -43,7 +43,9 @@ export function addAnotherVisit(
     now,
     mint,
   );
-  const reports = [...post.reports.slice(0, at + 1), report, ...post.reports.slice(at + 1)];
+  // The same lake, so its map opens where the first one's did.
+  const visit = source.bayId === undefined ? report : { ...report, bayId: source.bayId };
+  const reports = [...post.reports.slice(0, at + 1), visit, ...post.reports.slice(at + 1)];
   return { post: { ...post, reports, dirty: true }, reportId: report.id };
 }
 

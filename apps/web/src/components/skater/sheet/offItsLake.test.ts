@@ -185,6 +185,27 @@ describe('what the lake’s question names', () => {
     expect(answersGiven(report(from('shore'), saw))).toEqual(['how you saw it', 'what you saw']);
   });
 
+  it('tells what was said by how the lake before was seen, when that’s what it started with', () => {
+    const r: SheetReport = {
+      ...report(
+        { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+        { type: 'pickEndDay', ms: NOW },
+      ),
+      startedWith: { observedFrom: 'shore' },
+    };
+    const untouched = {
+      ...r,
+      sheet: {
+        ...r.sheet,
+        fields: {
+          ...r.sheet.fields,
+          observedFrom: { ...r.sheet.fields.observedFrom, touched: false },
+        },
+      },
+    };
+    expect(answersGiven(untouched)).toEqual(['when you looked']);
+  });
+
   it.each([
     ['on_ice', 'when you were out'],
     ['shore', 'when you looked'],

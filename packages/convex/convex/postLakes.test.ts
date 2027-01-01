@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { POST_SEARCH_TEXT_MAX_CHARS } from './lib/postSync';
+import { PostLakes } from './lib/reportWrite';
 import { profileFor } from './limits.testing';
 import schema from './schema';
 
@@ -181,6 +182,37 @@ describe('a Post reads each of its lakes once', () => {
         [other, theirs.reportIds[0]],
       ]),
     );
+  });
+
+  test('a visit too old to post widens what’s read for the ones that can by nothing', async () => {
+    const read: number[] = [];
+    const bound = (at: number) => {
+      read.push(at);
+      return range;
+    };
+    const range = {
+      eq: () => range,
+      gte: (_: string, at: number) => bound(at),
+      lte: (_: string, at: number) => bound(at),
+    };
+    const rows = { order: () => ({ collect: async () => [] }) };
+    const query = () => ({
+      withIndex: (_: string, f: (q: typeof range) => unknown) => {
+        f(range);
+        return rows;
+      },
+    });
+    const waterBodyId = 'lake' as Id<'waterBodies'>;
+    const visit = (at: number) => ({ waterBodyId, skateEndTime: at });
+    const day = 24 * HOUR;
+    const lakes = new PostLakes(
+      { db: { query } } as never,
+      [visit(T0 - HOUR), visit(T0 - 2 * day), visit(T0 - 90 * day)],
+      T0,
+    );
+    const mine = { ...visit(T0 - HOUR), authorId: 'me' } as unknown as Doc<'reports'>;
+    await lakes.othersNear(mine, T0 - HOUR - day, T0 - HOUR + day);
+    expect(read).toEqual([T0 - 3 * day, T0 - HOUR + day]);
   });
 
   test('each lake’s card counts every member, recomputed once they are all in', async () => {

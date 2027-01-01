@@ -545,6 +545,14 @@ describe('ReportPanel', () => {
       putIns: [],
       parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
     });
+    // Nor before the lake's outline is in, which is what it's told by where no place is near.
+    const lake = fakes.queries.get('waterBodies:get');
+    fakes.queries.delete('waterBodies:get');
+    const outline = renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/Parked/)).toBeNull();
+    outline.unmount();
+    fakes.queries.set('waterBodies:get', lake);
     const unnamed = renderPanel();
     await screen.findByText('Parked at the lot near Shakoma Beach');
     unnamed.unmount();

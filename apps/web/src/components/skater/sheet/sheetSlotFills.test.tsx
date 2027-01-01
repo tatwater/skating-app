@@ -531,6 +531,10 @@ describe('Another report', () => {
     expect(same?.post.reports.map((r) => r.bodyName)).toEqual(['Mascoma Lake', 'Mascoma Lake']);
     expect(same?.post.reports[1]?.id).toBe(same?.reportId);
     expect(same?.post.dirty).toBe(true);
+    // Another visit's map opens on the bay the first one's did, and another lake's doesn't.
+    const bayed = updateReport(post, first, (r) => ({ ...r, bayId: 'north' }));
+    expect(addAnotherVisit(bayed, first, NOW, mint)?.post.reports[1]?.bayId).toBe('north');
+    expect(addDifferentLake(bayed, NOW, mint).post.reports[1]?.bayId).toBeUndefined();
     expect(addAnotherVisit(post, 'nope', NOW, mint)).toBeNull();
     const blank = openPostSheet('page', {}, NOW, mint);
     expect(addAnotherVisit(blank, blank.reports[0]?.id as string, NOW, mint)).toBeNull();

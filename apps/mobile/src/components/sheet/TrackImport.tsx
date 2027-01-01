@@ -1,7 +1,7 @@
 import { useNetInfo } from '@react-native-community/netinfo';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { gpxSizeRefusal, planGpxImport, updateReport } from '@skating/core';
+import { gpxSizeRefusal, planGpxImport, updateReport, withoutStart } from '@skating/core';
 import { useMutation } from 'convex/react';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
@@ -77,7 +77,11 @@ export function TrackImport({
         // The import stands without it.
       }
       updateSheet((p) =>
-        updateReport(p, report.id, (r) => ({ ...r, activityId: activityId as string })),
+        // The track says how it was seen and when, over what the report was started with.
+        updateReport(p, report.id, (r) => ({
+          ...withoutStart(r),
+          activityId: activityId as string,
+        })),
       );
       dispatch({
         type: 'select',

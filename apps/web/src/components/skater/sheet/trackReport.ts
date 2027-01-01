@@ -126,8 +126,12 @@ export function reportForTrack(
   if (given === undefined) return 'gone';
   if (post.reports.some((r) => r.activityId === track.activityId) || onPost(post)) return 'already';
   const misfit = trackMisfit(given, track, timeZone);
-  // The track says how it was seen and when, over what the Report was started with.
-  const clear = (id: string) => updateReport(post, id, withoutStart);
+  // The track says how it was seen and when, over what the Report was started with, which *Remove track*
+  // puts back (`reportWithoutTrack`).
+  const clear = (id: string) =>
+    updateReport(post, id, (r) =>
+      r.startedWith === undefined ? r : { ...withoutStart(r), startedWith: r.startedWith },
+    );
   if (misfit === null) return { post: clear(givenTo), reportId: givenTo, misfit, before: given };
   const blank = post.reports.find(
     (r) => isOpenToAny(r) && !expected(r.id) && trackMisfit(r, track, timeZone) === null,

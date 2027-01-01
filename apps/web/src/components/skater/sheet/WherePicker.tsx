@@ -276,6 +276,21 @@ export function WherePicker({
 
 type Places = ReturnType<typeof usePlacesByBay>;
 
+/** The landmarks to press, kept between renders: how far each is from a bay's shore is too much for every key. */
+const useLandmarkChips = (
+  landmarks: readonly SheetLandmark[],
+  bay: Places['near'],
+  subAreaId: string | undefined,
+) =>
+  useMemo(
+    () =>
+      landmarksForSheet(landmarks, {
+        ...(bay !== undefined ? { bay } : {}),
+        ...(subAreaId !== undefined ? { subAreaId } : {}),
+      }),
+    [landmarks, bay, subAreaId],
+  );
+
 const ChipWrap = ({ children }: { children: ReactNode }) => (
   <div className="flex flex-wrap gap-(--space-1_5)">{children}</div>
 );
@@ -308,10 +323,7 @@ function FindPlace({
   const searching = typed.trim() !== '';
   const found = searchPlaces(body, typed);
   const count = found.bays.length + found.landmarks.length;
-  const { chips } = landmarksForSheet(landmarks, {
-    ...(near !== undefined ? { bay: near } : {}),
-    ...(where?.subAreaId !== undefined ? { subAreaId: where.subAreaId } : {}),
-  });
+  const { chips } = useLandmarkChips(landmarks, near, where?.subAreaId);
   const chosen = landmarks.filter(
     (l) => l._id === where?.point?.landmarkId && !chips.some((c) => c._id === l._id),
   );
@@ -383,10 +395,7 @@ function Landmarks({
 }) {
   /** The search over the landmarks past the chips — open once asked for. */
   const [finding, setFinding] = useState<string | null>(null);
-  const { chips, more } = landmarksForSheet(landmarks, {
-    ...(near !== undefined ? { bay: near } : {}),
-    ...(where?.subAreaId !== undefined ? { subAreaId: where.subAreaId } : {}),
-  });
+  const { chips, more } = useLandmarkChips(landmarks, near, where?.subAreaId);
   // The water off a landmark comes straight after its name.
   const chosen = where?.point?.landmarkId !== undefined;
   const found = finding ? searchLandmarks(landmarks, finding) : [];

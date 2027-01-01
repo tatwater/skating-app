@@ -346,8 +346,11 @@ export class PostLakes {
   constructor(
     private readonly ctx: MutationCtx,
     reports: readonly Pick<InlineReportArgs, 'waterBodyId' | 'skateEndTime'>[],
+    now = Date.now(),
   ) {
     for (const { waterBodyId, skateEndTime } of reports) {
+      // One too old to post is refused when its turn comes, and no other reads back to it meanwhile.
+      if (freshnessRefusal(skateEndTime, now) !== null) continue;
       const at = this.times.get(waterBodyId) ?? [];
       this.times.set(waterBodyId, [...at, skateEndTime]);
     }
