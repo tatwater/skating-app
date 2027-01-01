@@ -8,6 +8,8 @@ import {
   type ReportSheetState,
   type SheetFieldKey,
   type SheetReport,
+  seenMoment,
+  seenOffIce,
   selectedChips,
   selectedValues,
   thicknessAnswerTyped,
@@ -152,17 +154,14 @@ export function answersGiven(report: SheetReport): string[] {
   const { scalars } = sheet;
   const readings = selectedValues(sheet, 'thickness');
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
+  const [from] = selectedValues(sheet, 'observedFrom');
   return only([
     ['how it was', has('quality', 'suitability')],
     ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
+    [from === 'on_ice' ? 'what you saw but didn’t skate' : 'what you saw', has('sightings')],
     [
-      selectedValues(sheet, 'observedFrom')[0] === 'on_ice'
-        ? 'what you saw but didn’t skate'
-        : 'what you saw',
-      has('sightings'),
-    ],
-    [
-      'when you were out',
+      // Somebody who looked from shore wasn't out (`seenMoment`).
+      seenOffIce(from) ? `when ${seenMoment(from)}` : 'when you were out',
       authoredEndMs(report) !== undefined ||
         scalars.skateStartTime !== undefined ||
         sheet.endDayMs !== undefined,

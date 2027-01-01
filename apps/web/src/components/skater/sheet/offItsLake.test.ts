@@ -185,6 +185,20 @@ describe('what the lake’s question names', () => {
     expect(answersGiven(report(from('shore'), saw))).toEqual(['how you saw it', 'what you saw']);
   });
 
+  it.each([
+    ['on_ice', 'when you were out'],
+    ['shore', 'when you looked'],
+    ['secondhand', 'when it was seen'],
+  ])('says of %s, %s', (key, said) => {
+    const r = report({ type: 'select', field: 'observedFrom', key, value: key } as SheetAction, {
+      type: 'pickEndDay',
+      ms: NOW,
+    });
+    expect(answersGiven(r)).toEqual(['how you saw it', said]);
+    expect(reportRemovalWords(post(r), r)).toContain(said);
+    expect(lakeChangeWords(post(r), r)).toContain(said);
+  });
+
   it('names each thing given, on its own side, and nothing else, whatever was given', () => {
     fc.assert(
       fc.property(
@@ -205,11 +219,13 @@ describe('what the lake’s question names', () => {
             ? ['', said]
             : said.split(/(?= What was about | Nothing )/);
           const removed = reportRemovalWords(p, r);
+          const fromShore = given.some((g) => g.said === 'how you saw it');
           for (const g of GIVEN) {
             const there = given.includes(g);
-            expect(named(comes, g.said)).toBe(there && g.about === 'day');
-            expect(named(goes, g.said)).toBe(there && g.about === 'place');
-            expect(named(removed, g.said)).toBe(there);
+            const thing = fromShore && g.said === 'when you were out' ? 'when you looked' : g.said;
+            expect(named(comes, thing)).toBe(there && g.about === 'day');
+            expect(named(goes, thing)).toBe(there && g.about === 'place');
+            expect(named(removed, thing)).toBe(there);
           }
           expect(named(comes, 'your words')).toBe(words);
           expect(named(comes, 'your photos')).toBe(photos);
