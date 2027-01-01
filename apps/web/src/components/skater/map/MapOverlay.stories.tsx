@@ -236,6 +236,12 @@ async function ready(root: HTMLElement) {
   return { map, pin, slot, reset };
 }
 
+/** The depth key as a phone has it, unfolded. */
+async function unfoldDepth(root: HTMLElement) {
+  await userEvent.click(await within(root).findByRole('button', { name: 'Depth' }));
+  return must(root.querySelector<HTMLElement>('[data-slot="depth-legend"]'));
+}
+
 /** A press that MapLibre and the page both hear, at `el`'s middle and then `by` px along. */
 async function mouseDrag(el: Element, by: number) {
   const { x, y } = middle(el);
@@ -332,7 +338,8 @@ export const FingerDrag: Story = {
     await waitFor(() => expect(pin('p').localName).toBe('button'));
     await reset();
 
-    for (const el of [pin('a'), pin('p'), slot('depth-legend'), slot('map-key')]) {
+    const depth = await unfoldDepth(canvasElement);
+    for (const el of [pin('a'), pin('p'), depth, slot('map-key')]) {
       const name = el.getAttribute('aria-label') ?? '';
       const { x, y } = middle(el);
       await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y - 40 }));
@@ -352,11 +359,12 @@ export const Pinch: Story = {
     await waitFor(() => expect(pin('p').localName).toBe('button'));
     await reset();
     const layers = within(canvasElement).getByRole('button', { name: 'Map layers' });
+    const depth = await unfoldDepth(canvasElement);
     for (const [one, two] of [
       [pin('a'), map.getCanvas()],
       [pin('a'), pin('b')],
       [pin('p'), pin('p')],
-      [slot('depth-legend'), slot('map-key')],
+      [depth, slot('map-key')],
       [layers, pin('b')],
     ] as const) {
       await pinch(one, two);
@@ -1496,8 +1504,11 @@ export const HiddenKeyLetsGo: Story = {
   play: async ({ canvasElement }) => {
     await phoneScreen(390, 844);
     const { map, slot } = await ready(canvasElement);
-    const key = slot('depth-legend');
-    const { x, y } = middle(key);
+    // Folded, it's a button and no more, and one a finger can't miss.
+    const key = slot('depth-key');
+    await expect(key.querySelector('[data-slot="depth-legend"]')).toBeNull();
+    await expect(key.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    const { x, y } = middle(await unfoldDepth(canvasElement));
     await expect(key).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
     key.toggleAttribute('data-over-mark', true);
     await waitFor(() => expect(getComputedStyle(key).opacity).toBe('0'));

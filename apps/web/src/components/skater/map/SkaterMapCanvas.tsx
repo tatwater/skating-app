@@ -105,9 +105,9 @@ import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 export const CAMERA_WRITE_DELAY_MS = 300;
 /** The least height of map, px, that still has room for the zoom pair beside a lake. */
 const CRAMPED_MAP = 220;
-/** The depth key, alone or in its card under a track's. */
+/** The depth key: folded on a phone, and elsewhere alone or in its card under a track's. */
 const DEPTH_KEY =
-  '[data-slot="map-foot-controls"] > :is([data-slot="depth-legend"], [data-slot="map-legend"])';
+  '[data-slot="map-foot-controls"] > :is([data-slot="depth-key"], [data-slot="depth-legend"], [data-slot="map-legend"])';
 /** What lies over the map besides the dock and the foot's plates: its key, its credits, a mode's bar, the imagery timeline. */
 const MAPS_OWN =
   '[data-slot="map-key"], .maplibregl-ctrl-attrib, [data-slot="map-mode-bar"], [data-slot="map-float-slot"] > *';

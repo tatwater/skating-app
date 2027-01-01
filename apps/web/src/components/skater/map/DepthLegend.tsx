@@ -50,9 +50,14 @@ function lakeSwatches(bands: readonly LegendBand[], units: Units): Swatch[] {
 
 function DepthLegend({
   bands = [],
+  heading = true,
   className,
   ...props
-}: Omit<ComponentProps<'div'>, 'children'> & { bands?: readonly LegendBand[] }) {
+}: Omit<ComponentProps<'div'>, 'children'> & {
+  bands?: readonly LegendBand[];
+  /** Off where something beside it says *Depth* already. */
+  heading?: boolean;
+}) {
   const units = useUnits();
   const swatches = bands.length > 0 ? lakeSwatches(bands, units) : ramp(units);
   const last = swatches.length - 1;
@@ -71,9 +76,11 @@ function DepthLegend({
       )}
       {...props}
     >
-      <span className="text-[0.625rem] leading-none font-medium tracking-kick text-fg3 uppercase">
-        Depth
-      </span>
+      {heading && (
+        <span className="text-[0.625rem] leading-none font-medium tracking-kick text-fg3 uppercase">
+          Depth
+        </span>
+      )}
       <div aria-hidden="true" className="flex gap-0.5">
         {swatches.map((s) => (
           <b

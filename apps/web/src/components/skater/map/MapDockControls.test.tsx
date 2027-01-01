@@ -9,6 +9,12 @@ vi.mock('@/lib/analytics', async (importOriginal) => ({
   useAnalytics: () => ({ capture }),
 }));
 
+const phone = vi.hoisted(() => ({ is: false }));
+vi.mock('@/lib/usePhoneLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/usePhoneLayout')>()),
+  useIsPhone: () => phone.is,
+}));
+
 const { MapDockControls } = await import('./MapDockControls');
 const { personNameClass } = await import('@/components/PersonName');
 type Props = React.ComponentProps<typeof MapDockControls>;
@@ -35,6 +41,7 @@ function dock(over: Partial<Props> = {}) {
 
 beforeEach(() => {
   capture.mockReset();
+  phone.is = false;
   localStorage.clear();
   useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS }, awayFromRegion: false });
 });
@@ -95,14 +102,19 @@ describe('MapDockControls', () => {
       expect(credit.className).not.toMatch(/uppercase|capitalize|lowercase/);
       // The title names a person: kept out of analytics, like every name.
       expect(screen.getByText('Kate’s track')).toHaveClass(personNameClass);
-      // On a phone the report's card covers the map: the depth alone, as before.
-      expect(key()).toHaveClass('max-md:hidden');
-      expect(card()).not.toHaveClass('max-md:hidden');
+    });
+
+    it('isn’t on a phone, where the report’s card covers the map', () => {
+      phone.is = true;
+      dock({ trackKey: TRACK });
+      expect(key()).toBeNull();
+      expect(card()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Depth' })).toBeInTheDocument();
     });
 
     it('is a card of its own on a lake with no depth, with no rule under it', () => {
       dock({ trackKey: TRACK, depthShown: false, onOpenImagery: undefined });
-      expect(card()).toHaveClass('border', 'border-line', 'bg-plate', 'max-md:hidden');
+      expect(card()).toHaveClass('border', 'border-line', 'bg-plate');
       expect(card()?.children).toHaveLength(1);
       expect(key()).not.toHaveClass('border-b');
       expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
@@ -119,6 +131,28 @@ describe('MapDockControls', () => {
       expect(card()).toBeNull();
       expect(screen.getByRole('img', { name: /Depth bands/ })).toHaveClass('border', 'bg-plate');
     });
+  });
+
+  it('on a phone keeps the depth key folded until it’s asked for, and folds it again', async () => {
+    phone.is = true;
+    const user = userEvent.setup();
+    dock();
+    const depth = () => screen.queryByRole('img', { name: /Depth bands/ });
+    const button = screen.getByRole('button', { name: 'Depth' });
+    expect(depth()).toBeNull();
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await user.click(button);
+    // The button says *Depth*; the key over it doesn't say it again.
+    expect(depth()).not.toHaveTextContent('Depth');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await user.click(button);
+    expect(depth()).toBeNull();
+  });
+
+  it('has no depth key on a phone where there’s no depth', () => {
+    phone.is = true;
+    dock({ depthShown: false });
+    expect(screen.queryByRole('button', { name: 'Depth' })).toBeNull();
   });
 
   it('marks the locate button busy while it looks', () => {
