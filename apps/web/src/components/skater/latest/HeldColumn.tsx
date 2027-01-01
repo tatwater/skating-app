@@ -1,6 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
-import { blockingModalOpen } from '../chrome';
+import { pageCovered } from '../chrome';
 import { PAGE_MOVED, usePageArea, wheelUnit } from '../pageArea';
 import { holdAt, movedOffset } from './columnHold';
 
@@ -118,7 +118,7 @@ function onPastTop(page: HTMLElement, move: (by: number) => void): () => void {
     page.scrollTop <= 0 &&
     target instanceof Element &&
     (target === document.body || page.contains(target) || target.closest('[data-scrolls-page]')) &&
-    !blockingModalOpen();
+    !pageCovered();
   const onWheel = (event: WheelEvent) => {
     if (event.ctrlKey || event.shiftKey || event.deltaY >= 0 || !hears(event.target)) return;
     move(-event.deltaY * wheelUnit(event, page));

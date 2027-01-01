@@ -4,7 +4,7 @@ import { onMac } from '@/lib/keys';
 import { pageScrollName } from '@/lib/pageScroll';
 import { cn } from '@/lib/utils';
 
-import { blockingModalOpen } from './chrome';
+import { pageCovered } from './chrome';
 import { PageAreaProvider, usePageAreaState, wheelUnit } from './pageArea';
 
 /**
@@ -116,7 +116,7 @@ function useWheelBeside(scroller: RefObject<HTMLElement | null>): void {
       if (page === null || event.ctrlKey || event.shiftKey || event.deltaY === 0) return;
       if (!(event.target instanceof Element) || !event.target.closest('[data-scrolls-page]'))
         return;
-      if (blockingModalOpen()) return;
+      if (pageCovered()) return;
       page.scrollTop += event.deltaY * wheelUnit(event, page);
     };
     window.addEventListener('wheel', onWheel, { passive: true });

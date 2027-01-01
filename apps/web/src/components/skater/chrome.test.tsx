@@ -9,6 +9,7 @@ import {
   blockingModalOpen,
   isPlainLeftClick,
   navLinkProps,
+  pageCovered,
   useChromeKeys,
   useChromeOverlay,
   withNewReport,
@@ -120,6 +121,24 @@ describe('blockingModalOpen', () => {
     expect(blockingModalOpen(root)).toBe(true);
     root.innerHTML = '<div data-slot="sheet-content"></div>';
     expect(blockingModalOpen(root)).toBe(true);
+  });
+});
+
+describe('pageCovered', () => {
+  it('counts what’s open, and not what’s been closed and is still on its way out', () => {
+    const root = document.createElement('div');
+    for (const what of ['data-slot="sheet-content"', 'role="dialog"', 'role="alertdialog"']) {
+      root.innerHTML = `<div ${what} data-open=""></div>`;
+      expect(pageCovered(root)).toBe(true);
+      root.innerHTML = `<div ${what} data-closed=""></div>`;
+      expect(pageCovered(root)).toBe(false);
+      // The Esc that closed it is still its own.
+      expect(blockingModalOpen(root)).toBe(true);
+      root.innerHTML += '<div role="dialog" data-open=""></div>';
+      expect(pageCovered(root)).toBe(true);
+    }
+    root.innerHTML = '<div role="dialog" data-slot="toast" data-open=""></div>';
+    expect(pageCovered(root)).toBe(false);
   });
 });
 

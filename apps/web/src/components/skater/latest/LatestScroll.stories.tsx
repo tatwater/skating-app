@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { Sheet, SheetContent, SheetTitle } from '../../kit/sheet';
 import {
   expectNoSidewaysScroll,
   fingerPath,
@@ -179,6 +180,37 @@ export const OneScroller: Story = {
       await realPointer().wheel({ x, y }, 200);
       await waitFor(() => expect(page.scrollTop, where).toBe(200), DRAWN);
     }
+  },
+};
+
+/** A sheet over the whole window holds the page still while it's open, and lets go as it's closed. */
+export const MovesAsASheetLeaves: Story = {
+  args: {} as never,
+  render: function MovesAsASheetLeaves() {
+    const [open, setOpen] = useState(true);
+    return inWindow(
+      <>
+        <Page wanted feed={LONG_FEED} />
+        <Sheet open={open} onOpenChange={setOpen}>
+          <SheetContent style={{ '--duration-base': '8s' } as React.CSSProperties}>
+            <SheetTitle>A sheet</SheetTitle>
+          </SheetContent>
+        </Sheet>
+      </>,
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await laptopScreen(1440, 900);
+    const page = must(canvasElement.querySelector<HTMLElement>('[data-slot="skater-page"]'));
+    const body = within(document.body);
+    const title = await body.findByText('A sheet');
+    await realPointer().wheel({ x: 700, y: 20 }, 200);
+    await new Promise((done) => setTimeout(done, 300));
+    await expect(page.scrollTop).toBe(0);
+    await realKeyboard().press('{Escape}');
+    await realPointer().wheel({ x: 700, y: 20 }, 200);
+    await waitFor(() => expect(page.scrollTop).toBe(200));
+    await expect(title).toBeInTheDocument();
   },
 };
 

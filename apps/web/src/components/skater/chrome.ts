@@ -50,6 +50,15 @@ export function blockingModalOpen(root: ParentNode = document): boolean {
 }
 
 /**
+ * Whether something modal covers the page now: what stops a wheel or `/` from reaching it. One that's been
+ * closed and is still on its way out doesn't. `blockingModalOpen` counts that one too, for the Esc that
+ * closed it: nothing else may hear the same press and close as well.
+ */
+export function pageCovered(root: ParentNode = document): boolean {
+  return [...root.querySelectorAll(BLOCKS)].some((el) => !el.hasAttribute('data-closed'));
+}
+
+/**
  * The shell's two keys, on `window` in the capture phase so they run before anything on the page:
  *
  * - **Esc** closes the open overlay and stops there — an inset card or sheet under the overlay
@@ -71,7 +80,7 @@ export function useChromeKeys(onOpenSearch: () => void): void {
       }
       if (event.key !== '/' || event.defaultPrevented) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (focusOwnsPrintableKeys() || blockingModalOpen()) return;
+      if (focusOwnsPrintableKeys() || pageCovered()) return;
       event.preventDefault();
       onOpenSearch();
     };
