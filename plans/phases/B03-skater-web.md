@@ -2651,7 +2651,7 @@ of the lake. A phone app from before this shows the answer without them: "Still 
 - On the phone, Android's Back leaves the map with the question still up there.
 - **Not tried:** a signed-in app, a real phone, or the website's map with its own tiles.
 
-### 8.37 A flag is never lost, and a refusal says why (2026-12-31)
+### 8.38 A flag is never lost, and a refusal says why (2026-12-31)
 
 From a look at reading reports in a browser, as somebody who flags, comments and rates. Built for the web and the server;
 two optional fields, nothing to run. Decisions: D645, D646, D647.
