@@ -485,6 +485,8 @@ export function retryTicks(): CronTickView[] {
 
 export const RETRY_WORK: CronWorkView = {
   job: RETRY,
+  parked: 1,
+  failing: 2,
   capped: false,
   groups: [
     {

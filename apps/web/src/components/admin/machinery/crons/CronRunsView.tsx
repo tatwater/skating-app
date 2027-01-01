@@ -232,7 +232,7 @@ function CronRunsBody({
     <>
       <CronTabs tabs={tabs} job={job} onJobChange={onJobChange} now={now} timeZone={timeZone} />
       <SheetBody className="gap-(--space-6) bg-panel pt-(--space-5_5)" onScroll={onScroll}>
-        {stuck !== undefined && stuck.groups.length > 0 && (
+        {stuck !== undefined && stuck.parked + stuck.failing > 0 && (
           <CronWorkList work={stuck} now={now} {...(timeZone !== undefined && { timeZone })} />
         )}
         <CronTickStrip

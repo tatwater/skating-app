@@ -163,6 +163,8 @@ export const WORK_WORDS = {
   },
   parked: 'Parked',
   failing: 'Still trying',
+  /** For work the failure record doesn't hold (an erasure's, the library's). */
+  elsewhere: 'This cron’s own page in Machinery lists what’s parked.',
   /** "Failed 3 times · first 20:52 · last 22:06"; "Failed once each · …" for several. */
   history: (attempts: number, count: number, since: string, last: string) => {
     if (attempts <= 1 && count === 1) return `Failed once · ${last}`;

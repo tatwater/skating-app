@@ -255,10 +255,25 @@ describe('work that’s stuck', () => {
 
   it('draws nothing for a cron with nothing stuck', () => {
     RETRY_ANSWERS();
-    h.answers['machineryCrons:work'] = () => [{ job: RETRY, groups: [], capped: false }];
+    h.answers['machineryCrons:work'] = () => [
+      { job: RETRY, parked: 0, failing: 0, capped: false, groups: [] },
+    ];
     render(<CronRunsDrawer job={RETRY} open onClose={() => {}} />);
     expect(document.querySelector('[data-slot="cron-work"]')).toBeNull();
     expect(document.querySelector<HTMLElement>('[data-slot="cron-tab"]')?.dataset.state).toBe('ok');
+  });
+
+  it('work counted with no reason kept still marks the tab parked, and says where it’s listed', () => {
+    RETRY_ANSWERS();
+    h.answers['machineryCrons:work'] = () => [
+      { job: RETRY, parked: 2, failing: 0, capped: false, groups: [] },
+    ];
+    render(<CronRunsDrawer job={RETRY} open onClose={() => {}} />);
+    expect(document.querySelector<HTMLElement>('[data-slot="cron-tab"]')?.dataset.state).toBe(
+      'parked',
+    );
+    expect(document.querySelector('[data-slot="cron-work-elsewhere"]')).not.toBeNull();
+    expect(document.querySelector('[data-slot="cron-work-row"]')).toBeNull();
   });
 
   it('a read that fails is a toast, never an all clear drawn as an answer', () => {

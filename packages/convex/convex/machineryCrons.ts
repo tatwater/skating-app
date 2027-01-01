@@ -9,8 +9,8 @@
  * `jobs` at most one heartbeat point read per registry entry; `strip` one `by_job_bucket` range,
  * `take(200)`; `runsPage` one `.paginate()` of 25 over `by_job_started` (or, for *Failed*, four
  * bounded `take()` ranges over `by_job_outcome_started`, two per outcome, merged: Ma29); `runLog` one
- * `.paginate()` of 200 over `by_cron_run_seq`, newest first; `work` two small `jobFailures` ranges for
- * each job a named cron owns.
+ * `.paginate()` of 200 over `by_cron_run_seq`, newest first; `work` what Health
+ * counts for the named crons (`cronWorkOf`), and the same `jobFailures` ranges again for the why.
  *
  * Every view carries the entry's `record` mode: a `sparse` cron's strip holds one quiet tick an hour
  * (what was recorded), and its verdict's *E* is floored at an hour (`cronQuietFloorMs`).
@@ -47,7 +47,7 @@ import {
   scheduleSinceOf,
 } from './cronJobs';
 import { requireCapability } from './lib/auth';
-import { type CronWorkGroup, workGroupsOf } from './lib/cronJobState';
+import { type CronWorkGroup, cronWorkOf, workGroupsOf, workOf } from './lib/cronJobState';
 import { EVENTS_PAGE_SIZE } from './lib/runEventPage';
 import { literals } from './lib/validators';
 import type { PersonView, RunEventView } from './machineryRuns';
@@ -390,11 +390,21 @@ export const jobs = query({
   },
 });
 
-/** One cron's failing and parked work, as the runs drawer explains it. */
-export type CronWorkView = { job: string; groups: CronWorkGroup[]; capped: boolean };
+/**
+ * One cron's failing and parked work, as the runs drawer explains it: Health's own count, and the
+ * groups that say why. Work kept outside `jobFailures` is counted and has no group.
+ */
+export type CronWorkView = {
+  job: string;
+  parked: number;
+  failing: number;
+  capped: boolean;
+  groups: CronWorkGroup[];
+};
 
 /**
- * **What the named crons have failing or parked, and why** (`workGroupsOf`): what each piece is, the
+ * **What the named crons have failing or parked, and why**: how many, as Health counts them
+ * (`cronWorkOf`, so the two never disagree), and for each kind (`workGroupsOf`) what it is, the
  * class of its last failure, how many times and since when. Counts and classes only, never whose. A
  * name not in the registry is left out.
  */
@@ -402,9 +412,12 @@ export const work = query({
   args: { names: v.array(v.string()) },
   handler: async (ctx, { names }): Promise<CronWorkView[]> => {
     await requireCapability(ctx, 'machinery.read');
+    const known = [...new Set(names)].filter((job) => cronJob(job) !== null);
+    const counts = await cronWorkOf(ctx, known);
     const views: CronWorkView[] = [];
-    for (const job of new Set(names)) {
-      if (cronJob(job) !== null) views.push({ job, ...(await workGroupsOf(ctx, job)) });
+    for (const job of known) {
+      const { parked, failing, capped } = workOf(counts, job);
+      views.push({ job, parked, failing, capped, groups: await workGroupsOf(ctx, job) });
     }
     return views;
   },

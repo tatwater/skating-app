@@ -310,20 +310,16 @@ async function workRowsOf(ctx: QueryCtx, job: FailingJob, range: 'parked' | 'fai
  * **What a cron's failing and parked work is, and why** — the rows {@link healthWorkOf} counts, by the
  * same rules (the Clerk reconcile's one row; a job its own walk retries is never parked), grouped by
  * job, class and standing: parked first, then the longest failing. Only the work kept in `jobFailures`:
- * the erasure's and the library's are listed on their own pages. Same bounds as {@link cronWorkOf}.
+ * the erasure's and the library's are listed on their own pages. Same bounds as {@link cronWorkOf},
+ * whose count is the one to show for the cron: each group here is held to the cap on its own.
  */
-export async function workGroupsOf(
-  ctx: QueryCtx,
-  cron: string,
-): Promise<{ groups: CronWorkGroup[]; capped: boolean }> {
+export async function workGroupsOf(ctx: QueryCtx, cron: string): Promise<CronWorkGroup[]> {
   const groups = new Map<string, CronWorkGroup>();
-  let capped = false;
   for (const [job, owner] of Object.entries(HEALTH_WORK_OF) as [FailingJob, string][]) {
     if (owner !== cron) continue;
     for (const range of ['parked', 'failing'] as const) {
       const rows = await workRowsOf(ctx, job, range);
       const over = rows.length > HEALTH_WORK_CAP;
-      if (over) capped = true;
       for (const row of rows.slice(0, HEALTH_WORK_CAP)) {
         const parked = range === 'parked' && !RETRIED_BY_ITS_WALK.has(job);
         const key = `${job}:${parked}:${row.errorClass}`;
@@ -341,12 +337,9 @@ export async function workGroupsOf(
       }
     }
   }
-  return {
-    groups: [...groups.values()].sort(
-      (a, b) => Number(b.parked) - Number(a.parked) || a.since - b.since,
-    ),
-    capped,
-  };
+  return [...groups.values()].sort(
+    (a, b) => Number(b.parked) - Number(a.parked) || a.since - b.since,
+  );
 }
 
 /** A cron's work from the map ({@link NO_WORK} when it owns none). */

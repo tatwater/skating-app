@@ -18,7 +18,6 @@ import {
   CronRunsView,
 } from './CronRunsView';
 import { isOpenChain, runChain } from './cronChain';
-import { workCountOf } from './cronModel';
 import {
   CRON_LOG_PAGE,
   CRON_RUNS_PAGE,
@@ -187,7 +186,7 @@ export function CronRunsDrawer({
           job: j,
           label: labelOf?.(j.job) ?? j.title,
           ...(jobHeadlineOf !== undefined && { headline: jobHeadlineOf(j) }),
-          ...(held !== undefined && { work: workCountOf(held) }),
+          ...(held !== undefined && { work: held }),
         };
       })}
       stuck={workList?.find((w) => w.job === job)}

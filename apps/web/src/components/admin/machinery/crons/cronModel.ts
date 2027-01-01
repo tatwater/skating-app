@@ -21,7 +21,7 @@ import {
   unrecordedFailure,
 } from '@skating/core';
 
-import type { CronRunView, CronTickView, CronWorkView } from './cronViews';
+import type { CronRunView, CronTickView } from './cronViews';
 
 /**
  * **The cron pieces' one reading of a cron** — pure. The verdict is core's state rule
@@ -68,13 +68,6 @@ export type CronWork = { parked: number; failing: number; capped?: boolean };
 
 /** No work counted: what a cron that owns no failing job, or a read that doesn't count it, has. */
 export const NO_WORK: CronWork = { parked: 0, failing: 0 };
-
-/** A cron's work, counted from the groups that explain it. */
-export function workCountOf({ groups, capped }: Pick<CronWorkView, 'groups' | 'capped'>): CronWork {
-  const sum = (parked: boolean) =>
-    groups.reduce((n, g) => (g.parked === parked ? n + g.count : n), 0);
-  return { parked: sum(true), failing: sum(false), capped };
-}
 
 /**
  * The heartbeat's half of the facts as a read carries them (`facts`, B01-8e-1), or — on a read that
