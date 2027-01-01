@@ -441,6 +441,41 @@ export const TheOpenLakeIsBroughtBack: Story = {
   },
 };
 
+/** The list opens with the open lake in sight, however far down it is, by a press or by a key. */
+const openLakeInTheList = (phone: boolean, size: [number, number], open: number): Story => ({
+  render: () => <Frame lakes={20} phone={phone} open={`r${open}`} />,
+  play: async () => {
+    await phoneScreen(...size);
+    for (const press of [
+      () => userEvent.click(attr('sheet-all-lakes')),
+      () => userEvent.keyboard('{Enter}'),
+    ]) {
+      await press();
+      const menu = await waitFor(() => slot('dropdown-menu-content'));
+      await settled(menu);
+      const row = within(menu).getByRole('menuitem', { current: true });
+      await expect(row).toHaveTextContent(LAKES[open] as string);
+      const inView = () => {
+        const [box, at] = [menu.getBoundingClientRect(), row.getBoundingClientRect()];
+        expect(at.top).toBeGreaterThanOrEqual(box.top - 1);
+        expect(at.bottom).toBeLessThanOrEqual(box.bottom + 1);
+      };
+      await waitFor(inView);
+      // It stays so, whatever the key that opened it puts the focus on, and it's theirs from there.
+      const still = () => new Promise((done) => setTimeout(done, 200));
+      await still();
+      inView();
+      menu.scrollTop = 0;
+      await still();
+      await expect(menu.scrollTop).toBe(0);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(attr('sheet-all-lakes')).toHaveFocus());
+    }
+  },
+});
+export const TheListOpensAtTheOpenLake = openLakeInTheList(false, [1024, 600], 19);
+export const TheListOpensAtTheOpenLakeOnAPhone = openLakeInTheList(true, [390, 664], 11);
+
 /**
  * The keys: an arrow opens the lake before or after and stops at the ends, Home and End go to them,
  * and the row is one stop for Tab.

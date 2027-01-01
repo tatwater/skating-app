@@ -419,6 +419,24 @@ export const LimitNote = ({ note }: { note: NonNullable<ReturnType<typeof limitN
   <TwoLines slot="limit-note" lines={note} />
 );
 
+/**
+ * The list opens with the open lake in view, in its middle where there's more above and below. The menu has
+ * its height once it's been placed, so this waits for it to have more than it shows, and does it the once:
+ * after that the list is theirs to scroll.
+ */
+function opensInView(row: HTMLElement | null) {
+  const list = row?.closest<HTMLElement>('[data-slot="dropdown-menu-content"]');
+  if (row == null || list == null) return;
+  const placed = new ResizeObserver(() => {
+    if (list.scrollHeight <= list.clientHeight) return;
+    placed.disconnect();
+    const [box, at] = [list.getBoundingClientRect(), row.getBoundingClientRect()];
+    list.scrollTop += at.top + at.height / 2 - (box.top + box.height / 2);
+  });
+  placed.observe(list);
+  return () => placed.disconnect();
+}
+
 /** What *All lakes* says where there's no time yet: the day all the same, when they've given one. */
 const noTimeYet = ({ sheet: { endDayMs } }: SheetReport, now: number): string =>
   endDayMs === undefined ? 'No time yet' : `${cornerDay(endDayMs, now)} · no time yet`;
@@ -494,6 +512,7 @@ export function AllLakes({
               data-attr="sheet-all-lakes-one"
               label={name}
               aria-current={report.id === activeId ? 'true' : undefined}
+              ref={report.id === activeId ? opensInView : undefined}
               icon={<LakeNumber n={i + 1} />}
               className="h-auto min-h-td py-(--space-2) in-data-phone:min-h-11 pointer-coarse:min-h-11"
               onClick={() => onSelect(report.id)}
