@@ -13,6 +13,7 @@ import {
   CAPPED_VOTES_ITEM,
   COMMENT_ITEM,
   DECIDED_ITEM,
+  DOWN_CLOSING_ITEM,
   DOWN_ITEM,
   DOWN_NO_NOTES_ITEM,
   DOWN_REFUSED_ITEM,
@@ -678,6 +679,17 @@ export const AlreadyDown: Story = {
     await userEvent.keyboard('r');
     await waitFor(() => expect(args.onWrite).toHaveBeenCalledWith({ kind: 'restore' }));
     await expect(dialog()).toBeNull();
+  },
+};
+
+/** Its flags still closing behind the hide: said where Dismiss would be, and Restore still there. */
+export const DownAndClosing: Story = {
+  args: { item: DOWN_CLOSING_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(barButtons(canvasElement)).toEqual(['Restore']);
+    await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent(
+      'The flags on this are closing now',
+    );
   },
 };
 

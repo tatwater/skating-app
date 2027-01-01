@@ -3160,6 +3160,7 @@ was refused.
 
 **What it left.**
 - **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
+  (It hides at once since, §8.56.)
 - While a report is down, nothing is said of a comment on it that is hidden or brought back. (It waits for the report since, §8.53.)
 - On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
 - A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
@@ -3477,6 +3478,47 @@ A profile across a block reads like one that isn't there, and so do search and L
 reads like one a moderator hid. A comment is never refused over a block. The export lists only the people its owner blocked.
 
 **Not tried:** a real phone.
+
+### 8.56 Hide at once (2027-01-01)
+
+Hiding something with hundreds of flags could fail on a busy server and hide nothing (§8.47). The hide goes first now, and the
+flags follow. Server and web, nothing stored that needs a backfill, nothing to run. Decision: D717, the founder's.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Hiding a report with 500 flags, on a busy server** | mostly failed | hidden at once; the flags close over the next ten seconds or so |
+| **The receipt** | how many flags closed | the same up to 50, and past that "the flags on it are closing now" |
+| **Past 500 flags** | the rest stayed open | all of them close |
+| **The flag's page meanwhile** | | says they're closing; *Restore* and *Undo* work, and *Dismiss* says why it has to wait |
+| **Undoing a hide that closed more than 1,000** | the first 1,000 opened again | all of them |
+| **Undoing that undo** | hidden again, its flags left open | hidden again, and its flags close again |
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with up to twelve times the work it has cores
+for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time. Each flag
+had the longest note it can hold, and its own sender to tell:
+
+| | read | documents read | written | reads | own time |
+| --- | --- | --- | --- | --- | --- |
+| hiding a report with 1,000 flags | 0.1 MB | 78 | 27 | 266 | under 0.01 s |
+| hiding a post of 20 reports with 1,000 | 1.0 MB | 351 | 103 | 337 | 0.01 s |
+| closing 50 of them, the most one goes at | 0.9 MB | 1,015 | 205 | | 0.2 s, and 0.55 s at the slowest |
+| undoing it part-way, or after | 1.1 MB | 825 | 156 | | 0.1 s |
+| restoring it from the Inbox part-way | 1.4 MB | 860 | 72 | | 0.1 s |
+| its writer deleting it | 0.1 MB | 51 | 26 | | 0.04 s |
+
+All 1,000 had closed after 22 s, and each sender was told once, by then or after the minute. Undone part-way, all 1,000 were open
+again and nobody was told.
+
+**What the measuring found.** With nothing between one go and the next, an undo pressed while the flags were closing lost to them
+five times running and failed. They leave each other a second now, and the undo leaves the flags to the background as the hide does.
+
+**What it left.**
+- Restoring and dismissing from the Inbox still takes the 500 flags its page shows at a time. More than that stay, and are shown.
+- A hide undone and pressed again inside a minute can tell the senders sooner than a minute after the second.
+- *Dismiss* undone while it was still closing flags, and then that undo undone, leaves open the flags it hadn't got to.
+- If the closing ever stopped part-way, a flag page that was already open keeps saying they're closing until it's reloaded.
+
+**Not tried:** a real deployment.
 
 ### 8.57 Saying where (2027-01-01)
 

@@ -15,13 +15,14 @@
 
 import { makeFunctionReference } from 'convex/server';
 import { convexTest } from 'convex-test';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { aMinuteLater } from './clock.testing';
 import { FLAG_REASONS } from './lib/enums';
 import {
   DECISION_FLAGS_MAX,
+  FLAGS_PER_PAGE,
   FLAGS_READ,
   REOPEN_FACT_READS,
   REOPEN_FACT_ROWS,
@@ -440,6 +441,43 @@ describe('the undo’s gathers: every row the decision closed, or refused', () =
     });
     await expect(undo(w, out.actionId)).rejects.toThrow(UNDO_TOO_LARGE);
     expect(await statusOf(w, closed)).toBe('dismissed');
+  });
+
+  test('a takedown that closed more than that: its undo runs, a page at a time', async () => {
+    const w = await world();
+    const closed = await KINDS[0].closed(w);
+    const target = await w.t.run((ctx) => ctx.db.get(closed));
+    const on = {
+      targetType: target?.targetType as 'report',
+      targetId: target?.targetId as string,
+    };
+    const { actionId } = await w.actor.as.mutation(api.moderation.setModerationStatus, {
+      ...on,
+      status: 'hidden',
+      reason: 'Checked',
+    });
+    const item = await itemOf(w, closed);
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < DECISION_FLAGS_MAX; i++) {
+        await ctx.db.insert('inboxItemMembers', {
+          itemId: item,
+          sourceTable: 'contentFlags',
+          sourceId: `stamped-${i}`,
+          status: 'closed',
+          closedByActionId: actionId,
+          filedAt: NOW,
+        });
+      }
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await undo(w, actionId);
+      // The walk goes on to the last of them: the real one is in its first page.
+      expect(await drainReopens(w.t)).toBe(Math.ceil((1 + DECISION_FLAGS_MAX) / FLAGS_PER_PAGE));
+      expect(await statusOf(w, closed)).toBe('open');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a request decision stamping more than its cap: its undo refused whole', async () => {

@@ -44,9 +44,11 @@ import type { Infer } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { canReceiveNotifications } from './auth';
+import { standingOn, type VerdictTargetType } from './contentVerdicts';
 import { DOC_MAX } from './readBudget';
 import { loadBlockedAuthorIds } from './reportVisibility';
 import { isSeedProfile, seedSideOf } from './seedPeople';
+import { isUndone } from './undoRows';
 import type { notificationTrigger } from './validators';
 
 export type NotificationTrigger = Infer<typeof notificationTrigger>;
@@ -239,10 +241,12 @@ export function settleReadCost(trigger: NotificationTrigger): number {
   // A reminder written also reads back through its person's newest bell rows for the invitation's
   // (`dropInvitationBellRows`).
   const bell = trigger.kind === 'activity' && trigger.reminder === true ? INVITE_BELL_READ : 0;
-  const otherFlags = trigger.kind === 'flag_resolved' ? (trigger.others?.length ?? 0) : 0;
+  // Each flag, the stamp of the decision that closed it, and whether that was undone: the undo, whether that
+  // was undone in turn, and whether what it's about is down.
+  const flags = trigger.kind === 'flag_resolved' ? 5 + 6 * (trigger.others?.length ?? 0) : 0;
   // Each report or comment also reads back through its own decisions, for what its author was told.
   const told = trigger.kind === 'content_moderated' ? triggerCount(trigger) * TOLD_ROWS_READ : 0;
-  return 1 + triggerCount(trigger) + otherFlags + bell + told;
+  return 1 + triggerCount(trigger) + flags + bell + told;
 }
 
 /**
@@ -658,7 +662,9 @@ export async function settleTrigger(
       const standing: FlagDecision[] = [];
       for (const decided of flagDecisions(trigger)) {
         const flag = await ctx.db.get(decided.flagId);
-        if (flag?.status === decided.resolution) standing.push(decided);
+        if (flag?.status === decided.resolution && !(await decisionUndone(ctx, flag))) {
+          standing.push(decided);
+        }
       }
       if (standing.length === 0) return null;
       const { flagId, resolution } = flagsResolved(standing);
@@ -751,6 +757,24 @@ export async function settleTrigger(
     case 'content_moderated':
       return settleContentModerated(ctx, trigger);
   }
+}
+
+/**
+ * Whether the decision that closed a flag was undone. Its undo reopens a much-flagged thing's flags a page
+ * at a time (D717), so for some seconds a flag can still be closed by a decision nobody stands by: its
+ * sender hears nothing of that one. By the stamp on its Inbox member; a flag without one is as its status
+ * says. An undo undone again is no undo, and a flag acted on is answered for as long as what it's about is
+ * down, whichever takedown that is by now.
+ */
+async function decisionUndone(ctx: MutationCtx, flag: Doc<'contentFlags'>): Promise<boolean> {
+  const member = await ctx.db
+    .query('inboxItemMembers')
+    .withIndex('by_source', (q) => q.eq('sourceTable', 'contentFlags').eq('sourceId', flag._id))
+    .first();
+  const actionId = member?.closedByActionId;
+  if (actionId === undefined || !(await isUndone(ctx, actionId))) return false;
+  if (flag.status !== 'actioned') return true;
+  return (await standingOn(ctx, flag.targetType as VerdictTargetType, flag.targetId)) === null;
 }
 
 /**

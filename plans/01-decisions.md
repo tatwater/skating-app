@@ -17931,6 +17931,31 @@ the lake's shape opened a report. People press the title.
 
 ---
 
+## D717 — Hiding is at once, and its flags close behind it (B03; extends D685)
+
+**Decided (2027-01-01, the founder):** hiding something closed its flags in the same step (D685), so a report with some hundreds
+of them could fail to hide at all. That is the report that most needs to come down.
+
+- **The hide is first and never waits.** Up to 50 flags close with it, as before. With more, all of them close in the background,
+  50 at a time, a second apart: about 22 seconds for 1,000. The receipt says "the flags on it are closing now".
+- **Every flag there was at the hide is closed**, where it stopped at 500. One that comes in afterward stays open, and so does the
+  moderator's own (D289).
+- **In between, the flag's page says the flags are closing.** *Restore* works. *Dismiss* alone is refused, with the reason, so two
+  decisions never race for the same flags. If the closing ever stopped part-way, that lifts after ten minutes and what's left can be
+  dismissed.
+- **Undo works at any point**: what had closed opens again, and the closing stops. So does it for another moderator's undo.
+- **The latest decision has the flags.** Hiding it again, undoing an undo, or ruling again on a lake, while an earlier decision is
+  still closing or opening its flags, takes over whatever is left.
+- **Each sender is told once**, a minute after their flag closes, and not at all if the hide was undone by then.
+- **The same from the report's own page and from the Inbox.** A writer deleting their own report never closed its flags, and
+  doesn't now: staff still see them.
+
+**Not chosen:** closing as many as fit and leaving the rest open. The moderator would have to come back to each.
+
+**Related:** D226, D289, D645, D685, D688, D689, [`phase-B03`](./phases/B03-skater-web.md) §8.56.
+
+---
+
 ## D719 — A block tells nobody (B03; amends D32, D674)
 
 **Decided (the founder, 2027-01-01):** whoever was blocked isn't shown that they were (*"A for sure!"*), and a hazard's page counts

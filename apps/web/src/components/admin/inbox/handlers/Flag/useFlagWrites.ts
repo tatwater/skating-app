@@ -213,14 +213,16 @@ export function useFlagWrites({
       const answered = sent.value;
       const first = (item.flags.find((f) => f.status === 'open') ?? item.flags[0])?.flagId ?? null;
       const description = [
-        answered.flagsClosed > 0
-          ? closedWords(
-              item,
-              answered.flagsClosed,
-              dismisses(write),
-              write.kind === 'takeDown' || write.kind === 'alert',
-            )
-          : null,
+        answered.flagsClosing === true
+          ? W.flagsClosing
+          : answered.flagsClosed > 0
+            ? closedWords(
+                item,
+                answered.flagsClosed,
+                dismisses(write),
+                write.kind === 'takeDown' || write.kind === 'alert',
+              )
+            : null,
         photoReceiptLine(item, write),
       ]
         .filter((x): x is string => x !== null)

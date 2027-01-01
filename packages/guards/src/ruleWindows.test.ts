@@ -84,6 +84,7 @@ function windowsIn(file: string, text: string, only?: ReadonlySet<string>): stri
 const RULE_MODULES = [
   'lib/inboxRules.ts',
   'lib/inboxFlags.ts',
+  'lib/undoRows.ts',
   'lib/requestDecisions.ts',
   'lib/recordRules.ts',
   'lib/undo.ts',
@@ -102,8 +103,10 @@ const RULE_FUNCTIONS: Record<string, ReadonlySet<string>> = {
 /** The capped reads that pass by another argument — the rule-window table's (a)/(b)/(c) rows. */
 const WINDOW_EXCEPTIONS: Record<string, string> = {
   'lib/inboxFlags.ts#openFlagsOn':
-    '(c) the closers’ cap: a takedown or alert verdict closes ≤ FLAGS_READ a status; the rest stay open, shown in the item; the undo’s gather holds every one (DECISION_FLAGS_MAX — inboxReopenRule.test.ts)',
-  'lib/inboxFlags.ts#leadRowOf':
+    '(c) the closers’ cap: an alert verdict closes ≤ FLAGS_READ a status, and the rest stay open, shown in the item, and its undo’s gather holds every one (DECISION_FLAGS_MAX — inboxReopenRule.test.ts); a takedown only asks whether there are more than close with it, and pages them all when there are — inboxPages.test.ts',
+  'lib/inboxFlags.ts#closeTakedownFlagsPage':
+    '(c) a takedown’s own flags, a page at a time on a cursor to the end, each page finishing its last sender’s (≤ PERSON_OPEN_FLAGS_MAX): none is left by a cap, and it decides nothing a staffer may do — inboxPages.test.ts',
+  'lib/undoRows.ts#leadRowOf':
     '(c) an undo writes its own row on the target before any flag’s (a Post’s ≤10 members first), so the lead is in the first LEAD_ROW_READ — inboxReopenRule.test.ts’ later-page cases, inboxPages.test.ts',
   'lib/inboxFlags.ts#reopenFactsOf':
     '(c) one person’s own open flags on one thing: the filing, a merge and the reopen itself keep one a reason, so PERSON_OPEN_FLAGS_MAX (every reason there is) holds them all — flagReasons.test.ts, inboxReopenRule.test.ts',

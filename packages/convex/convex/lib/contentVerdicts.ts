@@ -117,13 +117,37 @@ export async function heldKindOn(
   targetType: VerdictTargetType,
   targetId: string,
 ): Promise<Doc<'contentVerdicts'>['kind'] | null> {
-  const standing = await ctx.db
+  return (await standingOn(ctx, targetType, targetId))?.kind ?? null;
+}
+
+/** The decision standing on one item, or `null`: one row, as {@link heldKindOn} reads it. */
+export function standingOn(
+  ctx: QueryCtx,
+  targetType: VerdictTargetType,
+  targetId: string,
+): Promise<Doc<'contentVerdicts'> | null> {
+  return ctx.db
     .query('contentVerdicts')
     .withIndex('by_target_standing', (q) =>
       q.eq('targetType', targetType).eq('targetId', targetId).eq('standing', true),
     )
     .first();
-  return standing?.kind ?? null;
+}
+
+/** How long a takedown is said to be closing its flags: past it, the job that closes them has died. */
+export const FLAGS_CLOSING_MS = 10 * 60 * 1000;
+
+/**
+ * Whether the takedown that wrote `row` is still closing the flags on what it took down (D717): it marks
+ * its own row (`flagsClosing`) and the last page takes the mark off. A row whose job died stops counting
+ * after {@link FLAGS_CLOSING_MS}, so what's left can be decided by hand.
+ */
+export function flagsStillClosing(
+  row: Pick<Doc<'moderationActions'>, 'metadata' | 'createdAt'> | null,
+  now: number,
+): boolean {
+  const meta = row?.metadata as { flagsClosing?: unknown } | undefined;
+  return meta?.flagsClosing === true && now - (row?.createdAt ?? 0) < FLAGS_CLOSING_MS;
 }
 
 /**

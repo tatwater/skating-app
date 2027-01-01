@@ -337,6 +337,7 @@ import type * as lib_undoHandlersMachinery from "../lib/undoHandlersMachinery.js
 import type * as lib_undoHandlersSupport from "../lib/undoHandlersSupport.js";
 import type * as lib_undoPolicy from "../lib/undoPolicy.js";
 import type * as lib_undoReads from "../lib/undoReads.js";
+import type * as lib_undoRows from "../lib/undoRows.js";
 import type * as lib_undoTypes from "../lib/undoTypes.js";
 import type * as lib_unmergeState from "../lib/unmergeState.js";
 import type * as lib_validators from "../lib/validators.js";
@@ -763,6 +764,7 @@ declare const fullApi: ApiFromModules<{
   "lib/undoHandlersSupport": typeof lib_undoHandlersSupport;
   "lib/undoPolicy": typeof lib_undoPolicy;
   "lib/undoReads": typeof lib_undoReads;
+  "lib/undoRows": typeof lib_undoRows;
   "lib/undoTypes": typeof lib_undoTypes;
   "lib/unmergeState": typeof lib_unmergeState;
   "lib/validators": typeof lib_validators;

@@ -707,6 +707,17 @@ export const DOWN_ITEM: FlagItem = {
   },
 };
 
+/** Hidden a moment ago with hundreds of flags on it, which are still closing. */
+export const DOWN_CLOSING_ITEM: FlagItem = {
+  ...DOWN_ITEM,
+  itemId: id<'inboxItems'>('i_closing'),
+  can: {
+    dismiss:
+      'The flags on this are closing now, which can take a minute. Any left after that can be dismissed.',
+    restore: null,
+  },
+};
+
 /** The same, to the staffer who sent the flag (D289): nothing here is theirs to decide. */
 export const DOWN_REFUSED_ITEM: FlagItem = {
   ...DOWN_ITEM,

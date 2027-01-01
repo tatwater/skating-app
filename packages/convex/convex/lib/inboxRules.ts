@@ -248,11 +248,17 @@ export function capabilityRefusal(
 /** *Same place* asked of an ask no landmark looks like (`approve` with `sameAs` answers it too). */
 export const SAME_AS_REFUSAL = 'Nothing here looks like the same place.';
 
+/** *Dismiss* while a takedown is still closing the same flags, each as acted on (D717). */
+export const FLAGS_CLOSING_REFUSAL =
+  'The flags on this are closing now, which can take a minute. Any left after that can be dismissed.';
+
 /** The facts the preconditions read, as the item's read (or the write) holds them. */
 export type InboxRuleFacts = {
   /** A flag's target type, and its content's moderation status (`null`: gone or no such axis). */
   targetType?: Doc<'contentFlags'>['targetType'];
   targetStatus?: 'visible' | 'hidden' | 'removed' | null;
+  /** The takedown standing on the content is still closing the flags on it (D717). */
+  flagsClosing?: boolean;
   /** An alert target's status and whether staff pinned it. */
   alert?: { status: Doc<'accessAlerts'>['status']; pinned: boolean } | null;
   /** The access ruling standing on the body. */
@@ -576,6 +582,8 @@ export function whoRefusal(
 /** Rule 5: the verb's own precondition, from the item's facts. */
 export function preconditionRefusal(verb: InboxVerb, facts: InboxRuleFacts): string | null {
   switch (verb) {
+    case 'dismiss':
+      return facts.flagsClosing === true ? FLAGS_CLOSING_REFUSAL : null;
     case 'hide':
     case 'remove':
     case 'restore':

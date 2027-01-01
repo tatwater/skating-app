@@ -709,7 +709,9 @@ export const setModerationStatus = mutation({
   handler: async (
     ctx,
     { reason: given, ...args },
-  ): Promise<RecordWriteResult & { flagsClosed: number; reportsMoved?: number }> => {
+  ): Promise<
+    RecordWriteResult & { flagsClosed: number; flagsClosing?: true; reportsMoved?: number }
+  > => {
     const actor = await requireCapability(ctx, 'content.moderate');
     const { reason, defaulted } = reasonFor(
       given,
@@ -723,9 +725,9 @@ export const setModerationStatus = mutation({
       ...(defaulted ? { reasonDefaulted: true } : {}),
     });
     const { targetType, status } = args;
-    const flagsClosed =
+    const closed =
       status === 'visible'
-        ? 0
+        ? { flagsClosed: 0 }
         : await closeFlagsOnTakedown(ctx, actor, {
             targetType,
             targetId,
@@ -735,7 +737,7 @@ export const setModerationStatus = mutation({
           });
     return {
       ...(await recordWriteResult(ctx, actor, targetId, actionId)),
-      flagsClosed,
+      ...closed,
       ...(reportsMoved !== undefined ? { reportsMoved } : {}),
     };
   },

@@ -71,7 +71,12 @@ import type {
 import { planPostRestore } from '../moderation';
 import { photoOf } from './authorView';
 import { NEIGHBOR_RING_POINTS, simplifiedRing } from './bodyGeo';
-import { heldKindOn, type VerdictTargetType } from './contentVerdicts';
+import {
+  flagsStillClosing,
+  heldKindOn,
+  standingOn,
+  type VerdictTargetType,
+} from './contentVerdicts';
 import { type ImageFacts, imageFactsOf, imageListsOf } from './emailImages';
 import { inboxPending, MAX_MEMBERS, readCount, SUPPORT_WAITING_KEY } from './inboxItems';
 import { MAP_OUTLINE_BYTES, MAP_RING_POINTS } from './inboxMapBounds';
@@ -763,6 +768,17 @@ async function recordOf(
   return recordFactsOf('post', post, held, { plan, up });
 }
 
+/** Whether the takedown standing on a content row is still closing its flags, as the writes ask it. */
+async function flagsClosingOn(
+  r: InboxReader,
+  targetType: RecordTarget,
+  targetId: string,
+): Promise<boolean> {
+  r.budget.reserve('verdict', 1);
+  const standing = await standingOn(r.ctx, targetType, targetId);
+  return flagsStillClosing(await r.get('moderationAction', standing?.actionId), r.now);
+}
+
 async function flagTargetView(
   r: InboxReader,
   flag: Doc<'contentFlags'>,
@@ -792,6 +808,9 @@ async function flagTargetView(
   const facts: InboxRuleFacts = {
     targetType,
     targetStatus: label.moderationStatus,
+    ...(content && label.moderationStatus !== 'visible'
+      ? { flagsClosing: await flagsClosingOn(r, targetType as RecordTarget, targetId) }
+      : {}),
     ...(content ? { record: await recordOf(r, targetType as RecordTarget, doc as RecordDoc) } : {}),
   };
   switch (targetType) {
