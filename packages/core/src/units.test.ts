@@ -32,8 +32,8 @@ import {
   metersToMiles,
   mmToInches,
   mphToKph,
+  NEAR_IT_M,
   numberTyped,
-  RIGHT_BY_M,
   roundTo,
   shownSnow,
   sqMetersToAcres,
@@ -213,18 +213,16 @@ describe('the rounding table (D560)', () => {
   });
 
   it('never says a track went by something at no distance', () => {
-    expect([0, 0.4, 1, 4.9].map((m) => howFarOff(m))).toEqual(
-      Array(4).fill('you were right by it'),
-    );
+    expect([0, 0.4, 1, 4.9].map((m) => howFarOff(m))).toEqual(Array(4).fill('you were near it'));
     expect([0, 1, 4.9].map((m) => howFarOff(m, 'metric'))).toEqual(
-      Array(3).fill('you were right by it'),
+      Array(3).fill('you were near it'),
     );
-    expect([RIGHT_BY_M, 18, 40].map((m) => howFarOff(m))).toEqual([
+    expect([NEAR_IT_M, 18, 40].map((m) => howFarOff(m))).toEqual([
       '16 ft off',
       '60 ft off',
       '130 ft off',
     ]);
-    expect([RIGHT_BY_M, 18, 40].map((m) => howFarOff(m, 'metric'))).toEqual([
+    expect([NEAR_IT_M, 18, 40].map((m) => howFarOff(m, 'metric'))).toEqual([
       '5 m off',
       '20 m off',
       '40 m off',

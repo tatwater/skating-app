@@ -155,9 +155,11 @@ export const wroteOnHazard = (pin: {
     ? undefined
     : pin.description || undefined;
 
-/** What a report says of a hazard its author moved, and then took back: about the marker, never the ice (D3). */
-export const movedThenTakenBackWords = ({ own }: { own: boolean }): string =>
-  `${own ? 'You' : 'They'} moved this one, and then took it off the map`;
+/**
+ * What a report tells its author of a hazard they moved, and then took back: about the marker, never the ice
+ * (D3). Nobody else is told of the move (D624): all that matters to them is where a hazard is now.
+ */
+export const MOVED_THEN_TAKEN_BACK = 'You moved this one, and then took it off the map';
 
 /** The ones of those a report has, each once, by what its hazard was. */
 export function sightingsTakenBack(

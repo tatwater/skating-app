@@ -641,9 +641,13 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   each still has 504 to 588 corners, and a hazard may have 500. Going to 320 m where 160 m isn't enough fits all seven.
   Leaving out the smallest islands, which only makes the hazard bigger, fits all but Champlain's east. *Waits on which.*
 - **2026-12-31 · left by** the build of B03 §8.36 — **the phone app's report page** shows neither what its author wrote on
-  a hazard nor that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
+  a hazard nor, to its author, that one was moved and then taken off (D624); **its report sheet** still says "0 m off" of a hazard right
   by the track (`howFarOff`, in core); and **its *Edit*** keeps something to save after a change is put back (`editUndone`,
   in core). *Not yet planned.*
+- **2026-12-31 · asked for by** the founder, on the same build — **staff should know that a hazard was moved before its
+  author took it off the map** (D624), and nothing tells them: its *Edit history* is on its page, which goes with it, and
+  the lake's *Taken down* list says only "Withdrawn by …, its author". The moves are kept until it's erased
+  (`contentRevisions`, `hazards.movedAt`), so a line on that list could say so and open them. *Not yet planned.*
 
 ---
 

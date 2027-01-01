@@ -1,4 +1,4 @@
-import type { ThinIce } from '@skating/core';
+import { MOVED_THEN_TAKEN_BACK, type ThinIce } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
@@ -48,8 +48,8 @@ export interface ReportPanelData {
   postBody?: string;
   /** The hazards it filed. None says nothing about the ice, so nothing is said (D3). */
   hazards: readonly ReportHazardLine[];
-  /** The ones an answer of its put up, which its author moved and then took off the map. */
-  takenBack: readonly { key: string; label: string; words: string }[];
+  /** The ones an answer of its put up, which its author moved and then took off the map: theirs alone to read. */
+  takenBack: readonly { key: string; label: string }[];
   iceTypes: readonly string[];
   surfaceTags: readonly string[];
   /** "5″ (measured), north end", one line per reading. */
@@ -196,7 +196,9 @@ export function ReportPanelView({
                   className="flex flex-col gap-(--space-0_5)"
                 >
                   <span className="text-row text-fg1">{one.label}</span>
-                  <span className="text-assist text-fg2 [text-wrap:pretty]">{one.words}</span>
+                  <span className="text-assist text-fg2 [text-wrap:pretty]">
+                    {MOVED_THEN_TAKEN_BACK}
+                  </span>
                 </li>
               ))}
             </ul>

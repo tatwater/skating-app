@@ -16,7 +16,6 @@ import {
   fitToVertexCap,
   landmarkPointsOf,
   mayBeSameHazard,
-  movedThenTakenBackWords,
   sightingHazardShape,
   sightingKey,
   sightingPinKey,
@@ -545,12 +544,6 @@ describe('describeSightings', () => {
       { key: sightingKey(open), label: 'Open water / lead' },
     ]);
     expect(sightingsTakenBack({ sightings: seen })).toEqual([]);
-    expect(movedThenTakenBackWords({ own: true })).toBe(
-      'You moved this one, and then took it off the map',
-    );
-    expect(movedThenTakenBackWords({ own: false })).toBe(
-      'They moved this one, and then took it off the map',
-    );
   });
 
   it('says no place for one whose hazard was moved since, and still never the whole lake', () => {

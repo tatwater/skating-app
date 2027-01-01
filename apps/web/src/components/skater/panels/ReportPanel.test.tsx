@@ -185,11 +185,13 @@ describe('ReportPanel', () => {
   });
 
   it.each([
-    ['u1', 'You moved this one, and then took it off the map'],
-    ['u2', 'They moved this one, and then took it off the map'],
+    ['u1', 'member'],
+    ['u2', 'member'],
+    // What staff are served carries the move. This page is the same one everybody reads.
+    ['u3', 'moderator'],
   ])(
-    'says one was moved and then taken off the map, and never where it was first (%s)',
-    async (viewer, words) => {
+    'says one was moved and then taken off the map to its author alone, and never where it was (%s)',
+    async (viewer, role) => {
       const open = { type: 'open' as const, where: { sector: 'N' as const } };
       const key = sightingKey(open);
       seed({
@@ -203,16 +205,21 @@ describe('ReportPanel', () => {
         _id: viewer,
         status: 'active',
         displayName: 'Sam',
-        role: 'member',
+        role,
       });
       renderPanel();
-      const said = await screen.findByText(words);
-      const row = said.closest('li') as HTMLElement;
+      expect(await screen.findByText('Still open, part of the lake')).toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent(/north end/i);
+      if (viewer !== 'u1') {
+        expect(document.querySelector('[data-slot="report-hazards"]')).toBeNull();
+        expect(document.body).not.toHaveTextContent(/moved|off the map/i);
+        return;
+      }
+      const words = 'You moved this one, and then took it off the map';
+      const row = screen.getByText(words).closest('li') as HTMLElement;
       expect(row).toHaveTextContent(`Open water / lead${words}`);
       // There's no page of it to open.
       expect(within(row).queryByRole('link')).toBeNull();
-      expect(screen.getByText('Still open, part of the lake')).toBeInTheDocument();
-      expect(document.body).not.toHaveTextContent(/north end/i);
     },
   );
 

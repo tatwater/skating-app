@@ -1,4 +1,3 @@
-import { movedThenTakenBackWords } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
@@ -439,7 +438,7 @@ export const Report: Story = {
   },
 };
 
-/** A hazard an answer of its put up, which its author moved and then took off the map: said, and no page to open. */
+/** To its author, a hazard an answer of theirs put up, moved and then taken off the map: no page to open. */
 export const ReportOfOneTakenOff: Story = {
   args: {} as never,
   render: () => (
@@ -449,13 +448,7 @@ export const ReportOfOneTakenOff: Story = {
           <ReportPanelView
             data={{
               ...REPORT_PAT,
-              takenBack: [
-                {
-                  key: 'open',
-                  label: 'Open water',
-                  words: movedThenTakenBackWords({ own: false }),
-                },
-              ],
+              takenBack: [{ key: 'open', label: 'Open water' }],
             }}
           />
         </Frame>
@@ -471,7 +464,7 @@ export const ReportOfOneTakenOff: Story = {
       await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth + 1);
       const row = must(card.querySelector<HTMLElement>('[data-slot="hazard-taken-back"]'));
       await expect(row).toHaveTextContent(
-        /^Open water\s*They moved this one, and then took it off the map$/,
+        /^Open water\s*You moved this one, and then took it off the map$/,
       );
       await expect(row.querySelector('a, button')).toBeNull();
       await expect(row.getBoundingClientRect().top).toBeGreaterThan(

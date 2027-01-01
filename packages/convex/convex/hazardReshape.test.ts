@@ -483,18 +483,19 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
     return { ...w, reportId, id, takeBack, says };
   }
 
-  test('is said by its report, to whoever reads it, till the answer is changed', async () => {
+  test('is said by its report, to its author alone, till the answer is changed', async () => {
     const w = await reported();
     await w.reshape(w.id, spot(300));
     expect((await reportOf(w.t, w.reportId)).movedThenTakenBack).toBeUndefined();
     await w.takeBack();
     await w.takeBack();
-    for (const reader of [w.author, w.other]) {
-      const read = await reader.as.query(api.reports.get, { reportId: w.reportId });
-      expect(read?.movedThenTakenBack).toEqual([key]);
-      // Where it was put first is still told by nobody: only that it's part of the lake.
-      expect(read?.movedSightings).toEqual([key]);
-    }
+    const read = (reader: typeof w.author) =>
+      reader.as.query(api.reports.get, { reportId: w.reportId });
+    expect((await read(w.author))?.movedThenTakenBack).toEqual([key]);
+    // Nobody else is told. Where it was put first is still said to nobody: only that it's part of the lake.
+    const others = await read(w.other);
+    expect(others).not.toHaveProperty('movedThenTakenBack');
+    for (const one of [await read(w.author), others]) expect(one?.movedSightings).toEqual([key]);
     expect((await reportOf(w.t, w.reportId)).hazardIdsCreated).toEqual([]);
 
     await w.says([north]);

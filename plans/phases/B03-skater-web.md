@@ -2530,12 +2530,12 @@ server. Nothing to run, and nothing to fill in.
 | **The hazards a report asks about, when a track comes in or goes** | the last rows moved by 20 to 60 px, and a new one could put its answers where another’s were | they stay where they are on the screen (D623) |
 | **What the track says of each** | after its name, and a long one took a second line | on a line of its own under *See on map*, there from the start |
 | **The same rows, when a hazard is begun and left** | 76 px down and back on a phone, 13 px at a desk | they stay |
-| **Something right by your track** | "1 ft off", "0 m off" | "you were right by it", nearer than 5 m (16 ft) |
+| **Something right by your track** | "1 ft off", "0 m off" | "you were near it", nearer than 5 m (16 ft) |
 | **Deleting your own report or hazard on a phone** | went back two pages | goes back one |
 | **A number on the map, closed by pressing it again** | its bubble stayed up | its bubble goes with its list |
 | **In *Edit*, an answer pressed and taken back** | *Save changes* stayed on, and leaving asked "Leave without saving?" | nothing to save, and nothing asked |
-| **A hazard on a report's page** | its name and place | what its author wrote on it too (D624) |
-| **One its author moved, then took off the map** | only "part of the lake" | "You moved this one, and then took it off the map", or "They moved this one…" to anybody else (D624) |
+| **A hazard on a report's page** | its name and place | what its author wrote on it too, in full (D624) |
+| **One its author moved, then took off the map** | only "part of the lake" | "You moved this one, and then took it off the map", to its author. Nobody else is told of the move (D624) |
 | **The same one, in *Edit*** | "Your report says where it is now" | "You moved a hazard this put on the map, and then took it off. Your report doesn’t say where it was." |
 
 **What the build found.**
@@ -2553,7 +2553,10 @@ answer on the report, so there was nothing to prove on a backend at its limits.
 
 **What it left:**
 - **One moved and taken off before this** still says only "part of the lake": nothing recorded it.
-- The phone app has none of it: [the running list](./B04-skater-contributions.md#the-running-list).
+- **Staff can't see it either, once the hazard is off the map.** While it's up, its page has *Edit history*, with each
+  move and how far. Taken back, it has no page. The lake's *Taken down* list, the author's record and History say that
+  its author withdrew it, and when, and not that it was moved first.
+- The phone app has none of it. Both are on [the running list](./B04-skater-contributions.md#the-running-list).
 
 **Not tried:** any of it in a signed-in app, on a phone, or in Safari.
 
