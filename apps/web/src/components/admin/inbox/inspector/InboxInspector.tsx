@@ -4,11 +4,13 @@ import { Button } from '@/components/kit/button';
 import { ListEnd } from '@/components/kit/list-end';
 import { RetryNote } from '@/components/kit/retry-note';
 import { SkeletonText } from '@/components/kit/skeleton';
+import { FLAG_ABOUT_YOU } from '../../bodies/askWords';
 import { InspectorFrame, InspectorHeadTitle } from '../../inspector/InspectorFrame';
 import { InspectorProvider } from '../../inspector/inspectorContext';
 import { isDecidedPhase, type LockPhase } from '../../inspector/lockModel';
 import type { InboxItemView } from '../list/inboxTypes';
 import {
+  ABOUT_YOU_HEAD,
   HISTORY,
   ITEM_FAILED,
   ITEM_PENDING,
@@ -40,6 +42,8 @@ export type InspectorState =
   | { kind: 'loading' }
   | { kind: 'failed'; retry: () => void; retrying: boolean }
   | { kind: 'missing' }
+  /** An open flag about the viewer, by its link: that it waits for somebody else, and nothing more. */
+  | { kind: 'aboutYou' }
   | { kind: 'pending' }
   /** The read refuses this viewer (a support ticket, without support's read): its own words. */
   | { kind: 'refused'; words: string }
@@ -153,6 +157,17 @@ function Contents({
             className="m-0 px-gutter pt-(--space-4) text-row leading-body text-fg2"
           >
             {NO_SUCH_ITEM_BODY}
+          </p>
+        </InspectorFrame>
+      );
+    case 'aboutYou':
+      return (
+        <InspectorFrame head={<InspectorHeadTitle>{ABOUT_YOU_HEAD}</InspectorHeadTitle>}>
+          <p
+            data-slot="inbox-item-about-you"
+            className="m-0 px-gutter pt-(--space-4) text-row leading-body text-fg2"
+          >
+            {FLAG_ABOUT_YOU}
           </p>
         </InspectorFrame>
       );

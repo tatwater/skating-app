@@ -414,16 +414,91 @@ describe('takeDown', () => {
   });
 });
 
+describe('the same Hide on the thing’s own page (moderation.setModerationStatus)', () => {
+  const hide = (
+    who: { as: ReturnType<T['withIdentity']> },
+    targetId: string,
+    status: 'hidden' | 'removed' = 'hidden',
+  ) =>
+    who.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'report',
+      targetId,
+      status,
+      reason: 'Abusive',
+    });
+
+  for (const status of ['hidden', 'removed'] as const) {
+    test(`${status}: closes every open flag on it, in every lane, and tells each flagger`, async () => {
+      const { t, mod, f1, f3, flag, reportId } = await world();
+      const a = await flag(f1);
+      const s = await flag(f3, 'unsafe_false_report');
+      const out = await hide(mod, reportId, status);
+      expect(out).toMatchObject({ flagsClosed: 2, undoable: true });
+      expect((await flagsOf(t, [a, s])).map((f) => f?.status)).toEqual(['actioned', 'actioned']);
+      expect((await itemOf(t, a)).decision).toBe(status);
+      const told = await flushAllDue(t);
+      expect(
+        told
+          .filter((n) => n.type === 'content_flag_resolved')
+          .map((n) => n.userId)
+          .sort(),
+      ).toEqual([f1.id, f3.id].sort());
+    });
+  }
+
+  test('a flag the moderator sent themselves stays open, for somebody else to decide', async () => {
+    const { t, mod, mod2, f1, flag, reportId } = await world();
+    const theirs = await flag(f1);
+    const own = await flag(mod);
+    expect(await hide(mod, reportId)).toMatchObject({ flagsClosed: 1 });
+    expect((await flagsOf(t, [theirs, own])).map((f) => f?.status)).toEqual(['actioned', 'open']);
+    const item = await itemOf(t, own);
+    expect(item.status).toBe('open');
+    await mod2.as.mutation(api.inboxWrites.dismissFlags, { itemId: item._id });
+    expect((await flagsOf(t, [own]))[0]?.status).toBe('dismissed');
+  });
+
+  test('its undo reopens what it closed and stops their notices, never one somebody else decided', async () => {
+    const { t, mod, mod2, f1, flag, reportId } = await world();
+    const theirs = await flag(f1);
+    const own = await flag(mod);
+    const out = await hide(mod, reportId);
+    await mod2.as.mutation(api.moderation.resolveFlag, {
+      flagId: own,
+      resolution: 'dismissed',
+      reason: 'Fine',
+    });
+    await mod.as.mutation(api.undo.run, { actionId: out.actionId });
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.moderationStatus).toBe('visible');
+    expect((await flagsOf(t, [theirs, own])).map((f) => f?.status)).toEqual(['open', 'dismissed']);
+    const told = await flushAllDue(t);
+    expect(told.map((n) => [n.userId, n.type])).toEqual([[mod.id, 'content_flag_resolved']]);
+  });
+
+  test('a restore decides no flag', async () => {
+    const { t, mod, f1, flag, reportId } = await world();
+    await hide(mod, reportId);
+    const a = await flag(f1);
+    await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'report',
+      targetId: reportId,
+      status: 'visible',
+    });
+    expect((await flagsOf(t, [a]))[0]?.status).toBe('open');
+  });
+});
+
 describe('restoreAndDismiss', () => {
   test('restores content already down and dismisses the item’s flags; its undo puts both back', async () => {
     const { t, mod, mod2, f1, flag, reportId } = await world();
-    const a = await flag(f1);
     await mod2.as.mutation(api.moderation.setModerationStatus, {
       targetType: 'report',
       targetId: reportId,
       status: 'hidden',
       reason: 'Hid it from the record sheet',
     });
+    // Sent after it went down (from a page still open): a hide closes the flags it finds.
+    const a = await flag(f1);
     const item = await itemOf(t, a);
     await expect(
       mod.as.mutation(api.inboxWrites.takeDown, {

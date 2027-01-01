@@ -9,8 +9,8 @@
  * - `takeDown` hides or removes the content, then closes **every** open flag on it, in every lane,
  *   each `actioned`, each user-origin flagger told (the founder's call, 2026-11-20);
  * - `alertVerdict` unpins or retracts an access alert, then closes its flags the same way;
- * - `restoreAndDismiss` is for an item whose content is already down (a flag filed before the
- *   takedown): the content restored, the item's flags dismissed;
+ * - `restoreAndDismiss` is for an item whose content is already down (a flag sent after the takedown,
+ *   or by the moderator who made it): the content restored, the item's flags dismissed;
  * - `ruleAccess` rules on an Access item's body (2.2): no public access, accessible, or the ruling
  *   cleared — through the body's own ruling (`setPublicAccessImpl`), after the Inbox's rule;
  * - `mergeDrawn` merges a skater's drawing into the known body it overlaps (2.5, B01-5d) — through
@@ -37,6 +37,7 @@ import { auditContextArgs, checkedReason, composed } from './lib/audit';
 import { requireCapability } from './lib/auth';
 import { PUBLIC_ACCESS_VERDICTS } from './lib/enums';
 import {
+  closeFlagsOnTakedown,
   closeFlagsRestPage,
   closeFlagsUnder,
   isOpenFlag,
@@ -251,23 +252,21 @@ export const takeDown = mutation({
     await assertInboxVerb(ctx, actor, it.item, status === 'hidden' ? 'hide' : 'remove', it.facts);
     const { reason } = reasonFor(given, true, '');
     const typed = checkedReason(reason);
-    const now = Date.now();
+    const { targetType, targetId } = it;
     const { actionId } = await setContentStatus(ctx, actor, {
-      targetType: it.targetType as ContentTargetType,
-      targetId: it.targetId,
+      targetType: targetType as ContentTargetType,
+      targetId,
       status,
       reason: typed,
     });
-    const flags = await openFlagsOn(ctx, it.targetType, it.targetId);
-    await closeFlagsUnder(ctx, actor, flags, {
-      resolution: 'actioned',
-      decision: status,
+    const closed = await closeFlagsOnTakedown(ctx, actor, {
+      targetType,
+      targetId,
+      status,
       reason: typed,
-      defaulted: false,
-      now,
       lead: actionId,
     });
-    return { ...(await resultOf(ctx, actor, itemId, actionId, flags.length)), status };
+    return { ...(await resultOf(ctx, actor, itemId, actionId, closed)), status };
   },
 });
 
@@ -318,8 +317,8 @@ export const alertVerdict = mutation({
 });
 
 /**
- * *Restore* (2.1, 2.7) for an item whose content is already down — flagged before a takedown made from
- * elsewhere: the content restored through its own writer (a Post that would come back empty is
+ * *Restore* (2.1, 2.7) for an item whose content is already down — flagged after the takedown, or by the
+ * moderator who made it, whose own flag stays open: the content restored through its own writer (a Post that would come back empty is
  * refused, D247 — its Restore is on the record sheet, where the choice lives), then the item's flags
  * closed `dismissed`, stamped with the restore's row. The restore's row is the toast's. A restore gives
  * something back, so a reason is optional (D226), defaulted as the record sheet's restore defaults it.

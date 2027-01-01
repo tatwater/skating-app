@@ -948,11 +948,15 @@ export const getAdmin = query({
       .withIndex('by_target', (q) => q.eq('targetType', 'user').eq('targetId', userId))
       .order('desc')
       .take(50);
-    const openFlags = await ctx.db
-      .query('contentFlags')
-      .withIndex('by_target', (q) => q.eq('targetType', 'user').eq('targetId', userId))
-      .filter((q) => q.eq(q.field('status'), 'open'))
-      .take(50);
+    // Not counted on the viewer's own page (`lib/ownFlags`).
+    const openFlags =
+      userId === viewer._id
+        ? null
+        : await ctx.db
+            .query('contentFlags')
+            .withIndex('by_target', (q) => q.eq('targetType', 'user').eq('targetId', userId))
+            .filter((q) => q.eq(q.field('status'), 'open'))
+            .take(50);
 
     return {
       userId: target._id,
@@ -991,7 +995,7 @@ export const getAdmin = query({
         reason: a.reason,
         createdAt: a.createdAt,
       })),
-      openFlagCount: openFlags.length,
+      openFlagCount: openFlags?.length ?? null,
       // Ledger editing (D227) — only an admin can hold it, so the row exists only on an admin, and
       // only for a viewer who can change it: an admin who holds it and is not on their way out
       // (`machinery.ledger`, the server's gate). Anyone else gets neither the row nor who holds it.

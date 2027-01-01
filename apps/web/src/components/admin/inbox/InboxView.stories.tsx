@@ -15,6 +15,7 @@ import {
   BOUNCED_ROW,
   decidedItem,
   decidedRow,
+  LANES,
   LEGAL_HOLD_ROW,
   MATT,
   PENDING_LANES,
@@ -382,6 +383,30 @@ export const Preparing: Story = {
       /some items may not be listed/,
     );
     await expect(canvasElement.querySelector('[data-slot="lane-count"]')).toBeNull();
+  },
+};
+
+/**
+ * A flag about the moderator reading: one line over the list, the same in every lane, with nothing to
+ * press; and the same words where a link to it would have opened it.
+ */
+export const FlagAboutYou: Story = {
+  args: {
+    lanes: { ...LANES, aboutYou: true },
+    initialQuery: queryOf({ lane: 'requests', item: 'flag:theirs' }, true),
+    inspector: { kind: 'aboutYou' },
+  },
+  play: async ({ canvasElement }) => {
+    const line = 'A flag about you is waiting for another moderator.';
+    const note = slot(canvasElement, 'inbox-about-you');
+    await expect(note).toHaveTextContent(line);
+    await expect(note.querySelector('a, button')).toBeNull();
+    await expect(slot(canvasElement, 'inbox-item-about-you')).toHaveTextContent(line);
+    await expect(inspector(canvasElement).textContent).not.toMatch(/No such item|flag:theirs/);
+    // Another lane says the same.
+    await userEvent.click(within(canvasElement).getByRole('button', { name: /^Safety/ }));
+    await waitFor(() => expect(slot(canvasElement, 'page-word')).toHaveTextContent('Safety'));
+    await expect(slot(canvasElement, 'inbox-about-you')).toHaveTextContent(line);
   },
 };
 

@@ -20,7 +20,7 @@ import { movePage } from '../pageArea';
 import { CARD_PAT, POST_ANA } from '../panels/panelFixtures';
 import { LatestFrame } from './LatestFrame';
 import { latestSections } from './latestModel';
-import { NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
+import { GroupsHarness, NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
 import { AT_REST_MS } from './useKeptPost';
 
 /**
@@ -293,7 +293,7 @@ const staysUnderThePointer =
   async ({ canvasElement }) => {
     for (const size of [
       [1440, 600],
-      [1280, 700],
+      [1280, 660],
     ] as const) {
       await laptopScreen(...size);
       const page = scroller(canvasElement);
@@ -430,7 +430,7 @@ export const HeadComesBackAtTheTop: Story = {
     await expect(head()).toBe(was + 50);
     // The page's own keys, and what the keyboard's focus reaches over the top.
     await startOver();
-    await realPointer().press(within(canvasElement).getByText(/^A report missing a detail/));
+    await realPointer().press(within(canvasElement).getByText(/^A report that leaves one/));
     await realKeyboard().press('{Home}');
     await waitFor(() => expect(head()).toBe(0), DRAWN);
     await startOver();
@@ -469,6 +469,100 @@ export const FilterStaysWithFewer: Story = filtered('fewer');
 export const FilterStaysWithNone: Story = filtered('none');
 export const FilterStaysWhileLoading: Story = filtered('loading');
 export const FilterStaysWithMore: Story = filtered('more');
+
+const inGroups = (screen: () => Promise<void>): Story => ({
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness homeUnset />),
+  play: async ({ canvasElement }) => {
+    await screen();
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    const view = page.getBoundingClientRect();
+    await expectNoSidewaysScroll(page, { except: ['post-thumbs'] });
+    const cards = () => [...page.querySelectorAll<HTMLElement>('[data-slot="feed-card"]')];
+    const more = (label: string) => q.getByRole('button', { name: new RegExp(`: ${label}$`) });
+    const [every, some, none] = [
+      'Every thickness given is 3 in or more',
+      'Some readings are, or may be, under 3 in',
+      'No thickness given',
+    ] as const;
+    // Each heading is there to its last word, which is the figure: on a narrow phone it takes two lines.
+    for (const name of [every, some, none]) {
+      const heading = q.getByRole('heading', { name });
+      await expect(heading.scrollWidth, name).toBeLessThanOrEqual(heading.clientWidth);
+    }
+
+    // The warning further down says so at the top, and its button lands on it, clear of the bars.
+    await realPointer().press(await q.findByRole('button', { name: 'Show it' }));
+    const warned = must(page.querySelector('[data-panel-trigger="report:grouped-7"]'));
+    await expect(warned).toHaveFocus();
+    await waitFor(() => {
+      expect(warned.getBoundingClientRect().top).toBeGreaterThan(view.top);
+      expect(warned.getBoundingClientRect().bottom).toBeLessThan(view.bottom);
+    }, DRAWN);
+
+    // More of the last group: everything read stays exactly where it was, those above it too.
+    more(none).scrollIntoView({ block: 'center' });
+    await frame();
+    const before = cards().map((card) => card.offsetTop);
+    const at = page.scrollTop;
+    await realPointer().press(more(none));
+    await expect(more(none)).toHaveAttribute('aria-busy', 'true');
+    await waitFor(() => expect(cards()).toHaveLength(18));
+    await frame();
+    await expect(page.scrollTop).toBe(at);
+    await expect(
+      cards()
+        .slice(0, before.length)
+        .map((card) => card.offsetTop),
+    ).toEqual(before);
+    await expect(q.queryByRole('button', { name: new RegExp(`: ${none}$`) })).toBeNull();
+
+    // What came for the others waits at their own feet, counted, and goes in under what's there.
+    await expect(more(some)).toHaveTextContent('Show 3 more');
+    more(every).scrollIntoView({ block: 'center' });
+    await frame();
+    const foot = more(every).getBoundingClientRect().top;
+    await realPointer().press(more(every));
+    await waitFor(() => expect(cards()).toHaveLength(21));
+    const fourth = must(page.querySelector('[data-panel-trigger="report:grouped-12"]'));
+    await expect(fourth.getBoundingClientRect().top).toBeGreaterThan(foot - 40);
+    await expectNoSidewaysScroll(page, { except: ['post-thumbs'] });
+  },
+});
+
+/** In groups, under "at least 3 in": a page that comes puts nothing over what was read, in any of them. */
+export const Groups: Story = inGroups(() => laptopScreen(1280, 800));
+export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(360, 700));
+
+/**
+ * The last page is all for the last group. The other groups have nothing more to load, and the line at the
+ * top has a warning to give: both are over what's being read, and neither moves it.
+ */
+const lastPage = (screen: () => Promise<void>): Story => ({
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness lastOnly />),
+  play: async ({ canvasElement }) => {
+    await screen();
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    // As in Safari, which has no hold of its own on a page's place.
+    page.style.setProperty('overflow-anchor', 'none');
+    const more = q.getByRole('button', { name: /: No thickness given$/ });
+    more.scrollIntoView({ block: 'center' });
+    await frame();
+    const read = must(page.querySelector('[data-panel-trigger="report:grouped-11"]'));
+    const at = read.getBoundingClientRect().top;
+    await realPointer().press(more);
+    await waitFor(() => expect(page.querySelectorAll('[data-slot="feed-card"]')).toHaveLength(24));
+    await frame();
+    await expect(Math.abs(read.getBoundingClientRect().top - at)).toBeLessThan(1);
+    page.scrollTop = 0;
+    await expect(await q.findByText(/further down has a warning/)).toBeVisible();
+  },
+});
+export const LastPage: Story = lastPage(() => laptopScreen(1280, 800));
+export const LastPageOnAPhone: Story = lastPage(() => phoneScreen(390, 700));
 
 /** The keys that scroll a page scroll this one once it's been pressed, and never while you type. */
 export const Keys: Story = {
@@ -738,6 +832,92 @@ export const DoubleClickOpens: Story = {
   args: {} as never,
   render: DoubleTapOpens.render,
   play: pressedTwice(() => laptopScreen(1280, 700), 'mouse'),
+};
+
+const pressedAsItSlides =
+  (screen: () => Promise<void>, by: 'finger' | 'mouse'): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    await screen();
+    const press = async (at: { x: number; y: number }) => {
+      if (by === 'finger') await realFinger()([at]);
+      else await realPair()(at, { by, apart: 60 });
+    };
+    const wayOut = () =>
+      within(must(sheet(canvasElement))).getByRole('button', { name: /^Back to/ });
+    const sliding = () =>
+      must(sheet(canvasElement))
+        .getAnimations()
+        .some((each) => (each as CSSTransition).transitionProperty === 'translate');
+    // What a press was made on while the report was on its way, and whether the page heard it click.
+    let on: 'scrim' | 'bar' | 'button' | null = null;
+    let clicked = false;
+    const made = (event: Event) => {
+      const target = event.target as Element;
+      if (sheet(canvasElement) === null || !sliding()) return;
+      if (target.closest('[data-slot="sheet-scrim"]')) on = 'scrim';
+      else if (target.closest('[data-slot="panel-drawer"] button')) on = 'button';
+      // Over the bars round the page there's no scrim, only what Base UI hears an outside press with.
+      else if (target.matches('[data-base-ui-inert]')) on = 'bar';
+    };
+    const heard = () => {
+      clicked = true;
+    };
+    const area = must(canvasElement.querySelector<HTMLElement>('.h-dvh'));
+    document.addEventListener('pointerdown', made, true);
+    area.addEventListener('click', heard, true);
+    try {
+      for (const aim of ['scrim', 'bar', 'button'] as const) {
+        let caught = 0;
+        // A slow machine can miss the slide, or the button on its way past.
+        for (let tries = 0; tries < 12 && caught < 2; tries += 1) {
+          const from = onCard(openCard(canvasElement));
+          await press(from);
+          await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
+          await waitFor(() => expect(sliding()).toBe(true));
+          await new Promise((done) => setTimeout(done, aim === 'button' ? 300 : 60));
+          const button = wayOut().getBoundingClientRect();
+          // It's moving left, so its left end is where the rest of it will be.
+          const at =
+            aim !== 'button'
+              ? { x: 8, y: aim === 'bar' ? 8 : window.innerHeight / 2 }
+              : { x: Math.min(button.left + 8, window.innerWidth - 4), y: middleOf(wayOut()).y };
+          await expect(Math.hypot(at.x - from.x, at.y - from.y)).toBeGreaterThan(30);
+          on = null;
+          clicked = false;
+          await press(at);
+          if (on === aim) {
+            caught += 1;
+            await expect(clicked, `on the ${aim}`).toBe(false);
+            await settled(must(sheet(canvasElement)));
+            await expect(sheet(canvasElement), `on the ${aim}`).not.toHaveAttribute('inert');
+          }
+          await realKeyboard().press('{Escape}');
+          await waitFor(() => expect(sheet(canvasElement)).toBeNull());
+        }
+        await expect(caught, `on the ${aim}`).toBeGreaterThan(0);
+      }
+    } finally {
+      document.removeEventListener('pointerdown', made, true);
+      area.removeEventListener('click', heard, true);
+    }
+    // Stopped, it's pressed like anything else.
+    await press(onCard(openCard(canvasElement)));
+    await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
+    await settled(must(sheet(canvasElement)));
+    await press(middleOf(wayOut()));
+    await waitFor(() => expect(sheet(canvasElement)).toBeNull());
+  };
+
+/** A quick press somewhere else while the report's still sliding in is nothing, beside it or on a button in it. */
+export const PressedAsItSlides: Story = {
+  args: {} as never,
+  render: ReportSlides.render,
+  play: pressedAsItSlides(() => phoneScreen(390, 844), 'finger'),
+};
+export const PressedAsItSlidesByAMouse: Story = {
+  args: {} as never,
+  render: ReportSlides.render,
+  play: pressedAsItSlides(() => laptopScreen(1280, 700), 'mouse'),
 };
 
 /** Opened again while it's still leaving: it turns round and comes back. */

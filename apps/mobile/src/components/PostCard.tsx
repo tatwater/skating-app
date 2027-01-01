@@ -130,10 +130,16 @@ export function PostCard({
         </YStack>
       </XStack>
 
-      {view.omittedLabel ? (
-        <Text color="foregroundMuted" fontSize={12} paddingHorizontal="3" paddingBottom="3">
-          {view.omittedLabel}
-        </Text>
+      {view.omittedLabel || view.elsewhereLabel ? (
+        <YStack gap="1" paddingHorizontal="3" paddingBottom="3">
+          {[view.omittedLabel, view.elsewhereLabel].map((line) =>
+            line ? (
+              <Text key={line} color="foregroundMuted" fontSize={12}>
+                {line}
+              </Text>
+            ) : null,
+          )}
+        </YStack>
       ) : (
         <View height={4} />
       )}

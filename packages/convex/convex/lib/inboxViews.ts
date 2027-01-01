@@ -27,9 +27,10 @@ import {
   type RequestKind,
   restrictionsOf,
 } from '@skating/core';
+import type { FilterBuilder, NamedTableInfo } from 'convex/server';
 import { getDocumentSize } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
-import type { Doc, Id, TableNames } from '../_generated/dataModel';
+import type { DataModel, Doc, Id, TableNames } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import type {
   AlertSubjectView,
@@ -65,6 +66,7 @@ import type {
   TicketHoldView,
   TicketRelatedFlagView,
   TicketView,
+  WordsHeld,
 } from '../inbox';
 import { planPostRestore } from '../moderation';
 import { photoOf } from './authorView';
@@ -83,6 +85,7 @@ import {
 } from './inboxRules';
 import { liveLandmarksForBody } from './landmarkRows';
 import { OPEN_FLAG_STATUSES } from './openFlags';
+import { itemAbout } from './ownFlags';
 import { photoVisible, photoWithdrawalRow } from './photoAccess';
 import { SAME_BYTES_MAX } from './photoFiles';
 import {
@@ -148,10 +151,21 @@ export class InboxReader {
     readonly canReadContent: boolean,
   ) {}
 
+  /** Whether a row's words are kept from this viewer: it is hidden or removed, and they may not read those. */
+  private withholds({ moderationStatus }: { moderationStatus?: string | null }): boolean {
+    return (
+      (moderationStatus === 'hidden' || moderationStatus === 'removed') && !this.canReadContent
+    );
+  }
+
   /** A hidden or removed row's text, only to a viewer who may read it; else `null`. */
   text(doc: { moderationStatus?: string }, value: string | undefined | null): string | null {
-    const down = doc.moderationStatus === 'hidden' || doc.moderationStatus === 'removed';
-    return down && !this.canReadContent ? null : (value ?? null);
+    return this.withholds(doc) ? null : (value ?? null);
+  }
+
+  /** What tells a text that was withheld from one nobody wrote. */
+  held(doc: { moderationStatus?: string | null }): WordsHeld {
+    return this.withholds(doc) ? { wordsHeld: true } : {};
   }
 
   get<T extends TableNames>(kind: RowKind, id: Id<T> | null | undefined): Promise<Doc<T> | null> {
@@ -287,23 +301,34 @@ export async function authorBlock(
           : suspended
             ? 'suspended'
             : 'active';
-  const flags = await r.take('contentFlag', AUTHOR_FLAGS_CAP + 1, (k) =>
-    r.ctx.db
-      .query('contentFlags')
-      .withIndex('by_subject_status', (q) => q.eq('subjectUserId', p._id).eq('status', 'open'))
-      .take(k),
-  );
-  const openFlags: Count = {
-    count: Math.min(flags.length, AUTHOR_FLAGS_CAP),
-    capped: flags.length > AUTHOR_FLAGS_CAP,
-  };
-  const actioned = await r.take('contentFlag', PRIOR_ACTIONED_CAP + 1, (k) =>
-    r.ctx.db
-      .query('contentFlags')
-      .withIndex('by_subject_status', (q) => q.eq('subjectUserId', p._id).eq('status', 'actioned'))
-      .order('desc')
-      .take(k),
-  );
+  // Their own ticket, read by the person themselves: the flags about them, open or decided, aren't
+  // theirs to read (`lib/ownFlags`), so none is counted and the block has no line for them.
+  const own = p._id === r.viewerId;
+  const flags = own
+    ? []
+    : await r.take('contentFlag', AUTHOR_FLAGS_CAP + 1, (k) =>
+        r.ctx.db
+          .query('contentFlags')
+          .withIndex('by_subject_status', (q) => q.eq('subjectUserId', p._id).eq('status', 'open'))
+          .take(k),
+      );
+  const openFlags: Count | null = own
+    ? null
+    : {
+        count: Math.min(flags.length, AUTHOR_FLAGS_CAP),
+        capped: flags.length > AUTHOR_FLAGS_CAP,
+      };
+  const actioned = own
+    ? []
+    : await r.take('contentFlag', PRIOR_ACTIONED_CAP + 1, (k) =>
+        r.ctx.db
+          .query('contentFlags')
+          .withIndex('by_subject_status', (q) =>
+            q.eq('subjectUserId', p._id).eq('status', 'actioned'),
+          )
+          .order('desc')
+          .take(k),
+      );
   const { reports, contradictedReports } = await authoredReports(r, p._id);
   return {
     person,
@@ -437,6 +462,7 @@ async function reportSubject(
     skateEndTime: report.skateEndTime,
     observedFrom: report.observedFrom ?? null,
     notes: r.text(report, report.notes),
+    ...r.held(report),
     claims: claimsOf(report),
     ...(await reportPhotoCount(r, report)),
     moderationStatus: report.moderationStatus,
@@ -566,11 +592,15 @@ function photoWithdrawnOf(r: InboxReader, photoId: Id<'photos'>): Promise<number
   });
 }
 
-/** An open flag on a photo, by a point read per open status (the Inbox ref `flag:<id>` opens its item). */
+/**
+ * An open flag on a photo, by a point read per open status (the Inbox ref `flag:<id>` opens its item).
+ * Never one on the viewer's own photo (`lib/ownFlags`).
+ */
 async function openFlagOnPhoto(
   r: InboxReader,
-  photoId: Id<'photos'>,
+  { _id: photoId, uploaderId }: Doc<'photos'>,
 ): Promise<Id<'contentFlags'> | null> {
+  if (uploaderId === r.viewerId) return null;
   for (const status of OPEN_FLAG_STATUSES) {
     const [open] = await r.take('contentFlag', 1, (k) =>
       r.ctx.db
@@ -628,7 +658,7 @@ async function sameBytesOf(
     out.push({
       photoId: twin._id,
       moderationStatus: twin.moderationStatus,
-      openFlagId: await openFlagOnPhoto(r, twin._id),
+      openFlagId: await openFlagOnPhoto(r, twin),
       reportId: twin.reportId ?? null,
     });
   }
@@ -658,7 +688,7 @@ export async function photoSiblings(
     if (!r.budget.affordsRead('photo')) break;
     const sib = await r.get<'photos'>('photo', id);
     if (!sib) continue;
-    const openFlagId = await openFlagOnPhoto(r, sib._id);
+    const openFlagId = await openFlagOnPhoto(r, sib);
     siblings.push({
       photoId: sib._id,
       openFlagId,
@@ -735,6 +765,7 @@ async function flagTargetView(
     targetId,
     exists: true as const,
     summary: label.summary,
+    ...r.held(label),
     moderationStatus: label.moderationStatus,
     withdrawnAt: label.withdrawnAt,
     withdrawal: label.withdrawal,
@@ -752,7 +783,12 @@ async function flagTargetView(
           view: { targetType, targetId, exists: false },
           facts: { targetType, targetStatus: null },
         };
-      return { view: { ...base, targetType, report }, facts };
+      const post = await r.get<'posts'>('post', (doc as Doc<'reports'>).postId);
+      const postTitle = post && r.text(post, post.title);
+      return {
+        view: { ...base, targetType, report, ...(postTitle ? { postTitle } : {}) },
+        facts,
+      };
     }
     case 'post': {
       const post = doc as Doc<'posts'>;
@@ -2069,7 +2105,8 @@ async function ticketRelated(
   r: InboxReader,
   userId: Id<'profiles'> | undefined,
 ): Promise<{ flags: TicketRelatedFlagView[]; capped: boolean }> {
-  if (!userId) return { flags: [], capped: false };
+  // A staffer's own ticket lists no flag about them (`lib/ownFlags`).
+  if (!userId || userId === r.viewerId) return { flags: [], capped: false };
   const flags: TicketRelatedFlagView[] = [];
   let capped = false;
   for (const status of ['open', 'actioned'] as const) {
@@ -2186,13 +2223,52 @@ export async function itemsUpTo(
   return { rows, short: n < cap && rows.length === n };
 }
 
+/** The viewer's own flags read at most, of each status: far past what one person on staff gathers. */
+const OWN_FLAG_ITEMS = 200;
+
+/**
+ * The Inbox items that are flags about the viewer or something they wrote (`lib/ownFlags`): what a
+ * list leaves out and a figure takes away. By kind in the index: a person's own asks and tickets name
+ * them as the subject too, and somebody years on staff has filed thousands.
+ */
+export async function ownFlagItems(
+  ctx: QueryCtx,
+  budget: ReadBudget,
+  viewerId: Id<'profiles'>,
+  status: 'open' | 'decided',
+): Promise<Doc<'inboxItems'>[]> {
+  const { rows } = await itemsUpTo(budget, OWN_FLAG_ITEMS, (n) =>
+    ctx.db
+      .query('inboxItems')
+      .withIndex('by_subject_kind_status', (q) =>
+        q.eq('subjectUserId', viewerId).eq('kind', 'flag').eq('status', status),
+      )
+      .take(n),
+  );
+  return rows;
+}
+
+/** `itemAbout`, negated, for a query to apply as it reads (`lib/ownFlags`). */
+export function notAbout(
+  q: FilterBuilder<NamedTableInfo<DataModel, 'inboxItems'>>,
+  viewerId: Id<'profiles'>,
+) {
+  return q.or(q.neq(q.field('kind'), 'flag'), q.neq(q.field('subjectUserId'), viewerId));
+}
+
 /**
  * The lanes' figures from the stored counts — what `inbox.lanes` serves and what `console.overview`'s
  * Inbox card reads, so the two agree by construction. Support is absent for a viewer without its read.
+ * A flag about the viewer is in none of them (`lib/ownFlags`): `aboutYou` says one waits.
  */
 export async function readInboxLanes(
   ctx: QueryCtx,
-  opts: { support: boolean; dayStart: number | null; ageFloorsAt?: number },
+  opts: {
+    viewerId: Id<'profiles'>;
+    support: boolean;
+    dayStart: number | null;
+    ageFloorsAt?: number;
+  },
 ): Promise<{
   lanes: {
     lane: (typeof INBOX_LANES)[number];
@@ -2206,16 +2282,23 @@ export async function readInboxLanes(
   decided: number;
   today: Count;
   medianFiledAt: number | null;
+  aboutYou?: true;
 }> {
   // The request's own budget (one per transaction: a caller's reads and these share it).
   const budget = requestBudget(ctx, CHARGED_QUERY_BUDGET);
+  const own = await ownFlagItems(ctx, budget, opts.viewerId, 'open');
+  const ownDecided = await ownFlagItems(ctx, budget, opts.viewerId, 'decided');
+  const shown = (rows: Doc<'inboxItems'>[]) => rows.filter((i) => !itemAbout(i, opts.viewerId));
   const lanes = [];
   for (const lane of INBOX_LANES) {
     if (lane === 'support' && !opts.support) continue;
-    const open = await readCount(ctx, `open:${lane}`);
+    const mine = own.filter((i) => i.lane === lane);
+    const open = Math.max(0, (await readCount(ctx, `open:${lane}`)) - mine.length);
     const facets: Record<string, number> = { all: open };
     for (const facet of INBOX_FACETS[lane]) {
-      if (facet !== 'all') facets[facet] = await readCount(ctx, `open:${lane}:${facet}`);
+      if (facet === 'all') continue;
+      const stored = await readCount(ctx, `open:${lane}:${facet}`);
+      facets[facet] = Math.max(0, stored - mine.filter((i) => i.facet === facet).length);
     }
     // Support's tickets that wait on staff: one more count row, moved with the items.
     const waiting = lane === 'support' ? await readCount(ctx, SUPPORT_WAITING_KEY) : null;
@@ -2225,15 +2308,16 @@ export async function readInboxLanes(
     const access = lane === 'accessReports';
     if (open > 0) {
       // Access ranks by corroboration, so its oldest is the least filedAt of its open items.
-      const { rows, short: oldestShort } = await itemsUpTo(
+      const { rows: read, short: oldestShort } = await itemsUpTo(
         budget,
-        access ? MEDIAN_CAP + 1 : 1,
+        access ? MEDIAN_CAP + 1 : 1 + mine.length,
         (n) =>
           ctx.db
             .query('inboxItems')
             .withIndex('by_status_lane_rank', (q) => q.eq('status', 'open').eq('laneOrder', order))
             .take(n),
       );
+      const rows = shown(read);
       oldestFiledAt =
         rows.length > 0 ? Math.min(...rows.slice(0, MEDIAN_CAP).map((r) => r.filedAt)) : null;
       const at = opts.ageFloorsAt;
@@ -2249,14 +2333,18 @@ export async function readInboxLanes(
             continue;
           }
           // Every other lane's rank is the filing: an exact range.
-          const { rows: aged, short } = await itemsUpTo(budget, COUNT_CAP + 1, (n) =>
-            ctx.db
-              .query('inboxItems')
-              .withIndex('by_status_lane_rank', (q) =>
-                q.eq('status', 'open').eq('laneOrder', order).lte('rankKey', floor),
-              )
-              .take(n),
+          const { rows: agedRead, short } = await itemsUpTo(
+            budget,
+            COUNT_CAP + 1 + mine.length,
+            (n) =>
+              ctx.db
+                .query('inboxItems')
+                .withIndex('by_status_lane_rank', (q) =>
+                  q.eq('status', 'open').eq('laneOrder', order).lte('rankKey', floor),
+                )
+                .take(n),
           );
+          const aged = shown(agedRead);
           olderThan.push({
             days,
             count: {
@@ -2273,7 +2361,7 @@ export async function readInboxLanes(
     }
     lanes.push({ lane, open, facets, waiting, oldestFiledAt, olderThan });
   }
-  const decidedAll = await readCount(ctx, 'decided');
+  const decidedAll = Math.max(0, (await readCount(ctx, 'decided')) - ownDecided.length);
   const decided = opts.support
     ? decidedAll
     : decidedAll - (await readCount(ctx, 'decided:support'));
@@ -2286,7 +2374,7 @@ export async function readInboxLanes(
         .withIndex('by_status_decided', (q) => q.eq('status', 'decided').gte('decidedAt', dayStart))
         .take(n),
     );
-    const seen = rows.filter((row) => opts.support || row.lane !== 'support');
+    const seen = shown(rows).filter((row) => opts.support || row.lane !== 'support');
     today = { count: Math.min(seen.length, TODAY_CAP), capped: rows.length > TODAY_CAP || short };
   }
   const { rows: openRows, short: openShort } = await itemsUpTo(budget, MEDIAN_CAP + 1, (n) =>
@@ -2302,8 +2390,15 @@ export async function readInboxLanes(
   const medianFiledAt =
     openRows.length > MEDIAN_CAP || openShort
       ? null
-      : medianOpenedAt(openRows.map((r) => r.filedAt));
-  return { lanes, allOpen: lanes.reduce((n, l) => n + l.open, 0), decided, today, medianFiledAt };
+      : medianOpenedAt(shown(openRows).map((r) => r.filedAt));
+  return {
+    lanes,
+    allOpen: lanes.reduce((n, l) => n + l.open, 0),
+    decided,
+    today,
+    medianFiledAt,
+    ...(own.length > 0 ? { aboutYou: true as const } : {}),
+  };
 }
 
 // ── An item's map (`inbox.itemMap`) ────────────────────────────────────────────────────────────

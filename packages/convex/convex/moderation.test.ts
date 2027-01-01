@@ -781,3 +781,119 @@ describe('moderation.resolveFlag', () => {
     expect(rows[0]?.meta).toEqual({ 'unsafe_false_report:actioned': 1 });
   });
 });
+
+describe('what a skater page tells staff about a takedown', () => {
+  const withPost = async (
+    t: ReturnType<typeof convexTest>,
+    authorId: Id<'profiles'>,
+    n: number,
+  ) => {
+    const reportIds: Id<'reports'>[] = [];
+    for (let i = 0; i < n; i++) reportIds.push(await seedReport(t, authorId));
+    const postId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const id = await ctx.db.insert('posts', {
+        authorId,
+        reportIds,
+        photoIds: [],
+        title: 'Three lakes',
+        latestSkateEndTime: now,
+        moderationStatus: 'visible',
+        createdAt: now,
+        updatedAt: now,
+      });
+      for (const r of reportIds) await ctx.db.patch(r, { postId: id });
+      return id;
+    });
+    return { postId, reportIds };
+  };
+
+  test('a hidden report says who hid it to staff alone, and nothing once it is back', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const other = await seedUser(t, 'other', 'moderator');
+    const author = await seedUser(t, 'author');
+    const reportId = await seedReport(t, author.id);
+    const told = (who: { as: typeof mod.as }) =>
+      who.as.query(api.moderation.reportTakedown, { reportId });
+    expect(await told(mod)).toBeNull();
+    const { actionId } = await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'report',
+      targetId: reportId,
+      status: 'hidden',
+      reason: 'Spam',
+    });
+    expect(await told(mod)).toEqual({
+      status: 'hidden',
+      by: { me: true, displayName: 'mod' },
+      authorId: author.id,
+    });
+    expect((await told(other))?.by).toEqual({ me: false, displayName: 'mod' });
+    expect(await told(author)).toBeNull();
+    expect(await t.query(api.moderation.reportTakedown, { reportId })).toBeNull();
+    // A moderator who can no longer act reads what everybody reads.
+    await t.run((ctx) => ctx.db.patch(other.id, { status: 'banned' }));
+    expect(await told(other)).toBeNull();
+    await mod.as.mutation(api.undo.run, { actionId });
+    expect(await told(mod)).toBeNull();
+  });
+
+  test('whoever undid a removal is not named as the one who hid it', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const other = await seedUser(t, 'other', 'moderator');
+    const reportId = await seedReport(t, (await seedUser(t, 'author')).id);
+    const move = (who: typeof mod, status: 'hidden' | 'removed') =>
+      who.as.mutation(api.moderation.setModerationStatus, {
+        targetType: 'report',
+        targetId: reportId,
+        status,
+        reason: 'Spam',
+      });
+    await move(mod, 'hidden');
+    const { actionId } = await move(other, 'removed');
+    await other.as.mutation(api.undo.run, { actionId });
+    expect(await other.as.query(api.moderation.reportTakedown, { reportId })).toMatchObject({
+      status: 'hidden',
+      by: { me: false, displayName: 'mod' },
+    });
+  });
+
+  test('not the staffer who wrote it, nor one its author deleted, nor an id that is none', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const author = await seedUser(t, 'author', 'moderator');
+    const reportId = await seedReport(t, author.id);
+    const ask = (who: { as: typeof mod.as }, id: string = reportId) =>
+      who.as.query(api.moderation.reportTakedown, { reportId: id });
+    // Down with no row behind it: that it is down is all there is to say.
+    await t.run((ctx) => ctx.db.patch(reportId, { moderationStatus: 'removed' }));
+    expect(await ask(mod)).toEqual({ status: 'removed', by: null, authorId: author.id });
+    expect(await ask(author)).toBeNull();
+    await t.run((ctx) => ctx.db.patch(reportId, { authorDeletedAt: Date.now() }));
+    expect(await ask(mod)).toBeNull();
+    expect(await ask(mod, 'nonsense')).toBeNull();
+  });
+
+  test('a post says how many reports go with it, and each then says it was taken down', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const author = await seedUser(t, 'author');
+    const { postId, reportIds } = await withPost(t, author.id, 3);
+    await t.run((ctx) =>
+      ctx.db.patch(reportIds[0] as Id<'reports'>, { moderationStatus: 'hidden' }),
+    );
+    expect(await mod.as.query(api.moderation.reportsUpInPost, { postId })).toBe(2);
+    expect(await author.as.query(api.moderation.reportsUpInPost, { postId })).toBeNull();
+    expect(await mod.as.query(api.moderation.reportsUpInPost, { postId: 'nonsense' })).toBeNull();
+    await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'post',
+      targetId: postId,
+      status: 'removed',
+      reason: 'Spam',
+    });
+    expect(
+      await mod.as.query(api.moderation.reportTakedown, { reportId: reportIds[1] as string }),
+    ).toMatchObject({ status: 'removed', by: { me: true } });
+  });
+});

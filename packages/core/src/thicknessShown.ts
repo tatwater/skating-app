@@ -46,9 +46,10 @@ export interface ShownFigure {
   n: number;
   /**
    * `over`: a little more than `n`, and rounding to `n` would put it on the 2″ line it is past. `under`:
-   * less than the smallest step, where `0` would say there was no ice.
+   * less than the smallest step, where `0` would say there was no ice. `short`: less than `n`, the figure
+   * a reader asked for, where the step it's on would say it got there ({@link besideAsked}).
    */
-  nudge?: 'over' | 'under';
+  nudge?: 'over' | 'under' | 'short';
 }
 
 /** The step a figure of `n` stands on, in the unit it's shown in. */
@@ -255,16 +256,37 @@ export function thicknessTypedUnit(figure: ThicknessFigure): ThicknessUnit {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-const figureText = ({ n, nudge }: ShownFigure) =>
-  `${nudge === 'over' ? 'just over ' : nudge === 'under' ? 'under ' : ''}${n}`;
+const NUDGES = { over: 'just over ', under: 'under ', short: 'just under ' } as const;
+const figureText = ({ n, nudge }: ShownFigure) => `${nudge ? NUDGES[nudge] : ''}${n}`;
+
+/**
+ * A converted figure beside the one a reader asked for, *at least 8 cm*: 3″ is 7.62, which falls short of
+ * it, and rounds to 8. So it is *just under 8* there, and one that reached it is never shown as less.
+ */
+function besideAsked(
+  shown: ShownFigure,
+  cm: number,
+  askedCm: number | undefined,
+  units: Units,
+): ShownFigure {
+  const asked = thicknessFloorShown(askedCm, units);
+  if (askedCm === undefined || asked === null || shown.nudge === 'under') return shown;
+  if (cm < askedCm) return shown.n >= asked ? { n: asked, nudge: 'short' } : shown;
+  return shown.n < asked ? { n: shown.n, nudge: 'over' } : shown;
+}
 
 const withUnit = (text: string, units: Units) => (units === 'metric' ? `${text} cm` : `${text}″`);
 
 /**
  * The thickness in the reader's unit: `4″`, `3–4″`, `4″+` for a floor, or `8 cm`, `8–10 cm`, `10+ cm`;
- * `null` when the reading has none. As typed where it was typed in that unit, and otherwise converted.
+ * `null` when the reading has none. As typed where it was typed in that unit, and otherwise converted, on
+ * the right side of `askedCm` where a filter's figure is beside it.
  */
-export function formatThickness(figure: ThicknessFigure, units: Units = 'us'): string | null {
+export function formatThickness(
+  figure: ThicknessFigure,
+  units: Units = 'us',
+  askedCm?: number,
+): string | null {
   const { valueCm, minCm, maxCm } = figure;
   const low = valueCm ?? minCm;
   if (low === undefined) return null;
@@ -280,14 +302,17 @@ export function formatThickness(figure: ThicknessFigure, units: Units = 'us'): s
     return withUnit(high === undefined ? from : `${from}–${typed?.high ?? stored(high)}`, units);
   }
   if (high === undefined) {
-    const shown = convertedThickness(low, units);
+    const shown = besideAsked(convertedThickness(low, units), low, askedCm, units);
     if (!floor) return withUnit(figureText(shown), units);
-    if (shown.nudge === 'over') return `${withUnit(figureText(shown), units)} or more`;
+    if (shown.nudge === 'over' || shown.nudge === 'short')
+      return `${withUnit(figureText(shown), units)} or more`;
     // At least a hair is at least nothing.
     const from = shown.nudge === 'under' ? 0 : shown.n;
     return units === 'metric' ? `${from}+ cm` : `${from}″+`;
   }
-  const [from, to] = convertedRange(low, high, units);
+  const ends = convertedRange(low, high, units);
+  const from = besideAsked(ends[0], low, askedCm, units);
+  const to = besideAsked(ends[1], high, askedCm, units);
   // From less than a step to less than a step, or from nothing to it, is under it.
   if (to.nudge === 'under') return withUnit(figureText(to), units);
   const between = from.nudge === undefined && to.nudge === undefined ? '–' : ' to ';

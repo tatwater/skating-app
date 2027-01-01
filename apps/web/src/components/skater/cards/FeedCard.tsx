@@ -168,6 +168,9 @@ export function FeedCard({
       {view.omittedLabel !== null && (
         <p className="m-0 text-[0.75rem] text-fg3">{view.omittedLabel}</p>
       )}
+      {view.elsewhereLabel !== null && (
+        <p className="m-0 text-[0.75rem] text-fg3">{view.elsewhereLabel}</p>
+      )}
       <PostThumbs post={post} />
       <Counts helpful={helpfulCount} comments={commentCount} />
     </article>

@@ -66,9 +66,12 @@ export function notificationMark(view: NotificationView): NotificationMark {
     case 'content_flag_resolved':
       return { kind: 'icon', icon: 'flag' };
     case 'moderator_decision':
-      // A moderator's word on something the skater posted (an access alert taken down) wears the
+      // A moderator's word on something the skater posted (an access alert, a report) wears the
       // flag ruling's mark; on something they filed (an ask, a drawing), the filed page's.
-      return { kind: 'icon', icon: view.about === 'accessAlert' ? 'flag' : 'report' };
+      return {
+        kind: 'icon',
+        icon: ['accessAlert', 'report', 'comment'].includes(view.about) ? 'flag' : 'report',
+      };
     case 'favorite_report':
     case 'great_report_nearby':
     case 'thin_ice_report':

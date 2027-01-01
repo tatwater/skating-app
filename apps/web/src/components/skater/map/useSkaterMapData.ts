@@ -16,6 +16,7 @@ import {
   viewerDriveTime,
   waterOutsideBay,
   weatherDimmedBodyIds,
+  withUsableRadius,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -122,7 +123,7 @@ export function useSkaterMapData({
     // The server's one rule (`viewerDriveTime`): the travel base while it's in force, else home,
     // and polygons only for the origin they were drawn from — so the map dims what the feed shows.
     const { bands, origin } = viewerDriveTime(viewer, Date.now());
-    return weatherDimmedBodyIds(dimmable, discovery, matchedCells, {
+    return weatherDimmedBodyIds(dimmable, withUsableRadius(discovery, origin), matchedCells, {
       bands,
       home: origin,
       favorites: favoriteIds,

@@ -232,6 +232,12 @@ describe('each other subject', () => {
     expect(p.summary).toBe('North end today');
     expect(p.post).toMatchObject({ title: 'North end today', body: 'Long write-up' });
     expect(p.post.reports.map((x) => x.reportId)).toEqual([r]);
+    // A report flagged on its own says the title it was posted under; one without a Post has none.
+    const alone = targetOf(await (await w.flagOn('report', r)).read());
+    expect('postTitle' in alone).toBe(false);
+    await w.t.run((ctx) => ctx.db.patch(r, { postId: post }));
+    const titled = targetOf(await (await w.flagOn('report', r, 'other')).read());
+    expect(titled).toMatchObject({ targetType: 'report', postTitle: 'North end today' });
 
     const comment = await w.t.run((ctx) =>
       ctx.db.insert('comments', {
@@ -540,10 +546,19 @@ describe('a hidden or removed text, kept from a viewer without content.read', ()
         return {
           summary: row.kind === 'flag' ? row.target.summary : null,
           notes: target?.exists && target.targetType === 'report' ? target.report.notes : 'n/a',
+          held:
+            target?.exists && target.targetType === 'report'
+              ? [target.wordsHeld === true, target.report.wordsHeld === true]
+              : 'n/a',
         };
       });
-    expect(await read(false)).toEqual({ summary: '', notes: null });
-    expect(await read(true)).toEqual({ summary: 'Something unkind', notes: 'Something unkind' });
+    // Only the first is told that words were kept back: an empty text is otherwise one nobody wrote.
+    expect(await read(false)).toEqual({ summary: '', notes: null, held: [true, true] });
+    expect(await read(true)).toEqual({
+      summary: 'Something unkind',
+      notes: 'Something unkind',
+      held: [false, false],
+    });
   });
 });
 

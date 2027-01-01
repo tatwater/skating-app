@@ -31,7 +31,7 @@ import { takeLimit } from './lib/limits';
 import { flagBodyId, openFlagLike, ownOpenFlags } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
 import { isSeedProfile } from './lib/seedPeople';
-import { type FlaggedReportFacts, safetyFlagAlert } from './lib/staffAlerts';
+import { type FlaggedReportFacts, flagAlertFor, safetyFlagAlert } from './lib/staffAlerts';
 import { recordTextLength } from './lib/textLengths';
 import { literals } from './lib/validators';
 
@@ -186,17 +186,20 @@ export const flag = mutation({
     // Safety-priority alert (D38/D3): a dangerously-false "ice is great" flag is a safety incident, not
     // FIFO spam — email the founder to the priority lane. Fire-and-forget; no-ops without Resend keys.
     if (emailsStaff(args.reason, profile)) {
-      const now = Date.now();
+      const subjectId = subjectOfTarget(args.targetType, args.targetId, target);
       await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-        hud: safetyFlagAlert({
+        ...flagAlertFor(
+          subjectId === null ? null : await ctx.db.get(subjectId),
           flagId,
-          target: await flaggedFacts(ctx, args.targetType, target),
-          flagger: profile.displayName,
-          flaggedAt: now,
-          ...(args.note !== undefined ? { note: args.note } : {}),
-        }),
+          safetyFlagAlert({
+            flagId,
+            target: await flaggedFacts(ctx, args.targetType, target),
+            flagger: profile.displayName,
+            flaggedAt: Date.now(),
+            ...(args.note !== undefined ? { note: args.note } : {}),
+          }),
+        ),
         kind: 'safetyFlag',
-        ref: `flag:${flagId}`,
       });
     }
     return flagId;

@@ -271,12 +271,12 @@ export const RemoveDialogLight: Story = {
   globals: { surface: 'admin', mode: 'light' },
 };
 
-/** Hidden before this flag was read: Restore, at once. */
+/** Hidden already: Restore, at once. */
 export const Hidden: Story = {
   args: { item: PHOTO_HIDDEN },
   play: async ({ canvasElement, args }) => {
     await expect(slot(canvasElement, 'subject-down')).toHaveTextContent(
-      'Hidden before this flag was read',
+      'Hidden: skaters don’t see it',
     );
     await expect(barButtons(canvasElement)).toEqual(['Restore', 'Dismiss']);
     pane(canvasElement).focus();

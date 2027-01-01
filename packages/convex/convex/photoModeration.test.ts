@@ -565,14 +565,14 @@ describe('the Inbox photo item', () => {
   });
 
   test('restoreAndDismiss for a photo already down; dismissFlags leaves it up', async () => {
-    const { t, uploader, skater, mod, photoId } = await world();
-    // Flagged while up (a down photo takes no flag), then hidden from elsewhere.
-    const flagId = await skater.as.mutation(api.contentFlags.flag, {
+    const { t, uploader, skater, mod, mod2, photoId } = await world();
+    // A down photo takes no flag, and a hide closes the flags it finds, but for the hider's own.
+    const flagId = await mod2.as.mutation(api.contentFlags.flag, {
       targetType: 'photo',
       targetId: photoId,
       reason: 'inappropriate',
     });
-    await mod.as.mutation(api.moderation.setModerationStatus, {
+    await mod2.as.mutation(api.moderation.setModerationStatus, {
       targetType: 'photo',
       targetId: photoId,
       status: 'hidden',
@@ -595,7 +595,7 @@ describe('the Inbox photo item', () => {
     expect((await photoRow(t, other))?.moderationStatus ?? 'visible').toBe('visible');
   });
 
-  test('D269: the moderator’s own photo — refused at the item’s can and at the write, one sentence', async () => {
+  test('D269: the moderator’s own photo — not theirs to read in the Inbox, and refused at the write', async () => {
     const { t, mod, skater, waterBodyId } = await world();
     const own = await photo(t, mod.id);
     await reportWith(t, mod.id, waterBodyId, [own]);
@@ -606,7 +606,7 @@ describe('the Inbox photo item', () => {
     });
     const itemId = await photoItem(t, flagId);
     const read = await mod.as.query(api.inbox.item, { ref: itemId });
-    expect(read.item?.can.remove).toBe(OWN_CONTENT_REFUSAL);
+    expect(read).toMatchObject({ item: null, aboutYou: true });
     await expect(
       mod.as.mutation(api.inboxWrites.takeDown, { itemId, status: 'removed', reason: 'x' }),
     ).rejects.toThrow(OWN_CONTENT_REFUSAL);

@@ -123,3 +123,9 @@ export function intakeFrom(item: PreviewFacts['intake'][number]): PreviewIntake 
     sub: parts.length === 0 ? null : parts.join(' · '),
   };
 }
+
+/**
+ * All a staff member is told of a flag about them or something they wrote: never who sent it, why, or
+ * what it's on. The same words wherever it's said, with no link and no figure beside them.
+ */
+export const FLAG_ABOUT_YOU = 'A flag about you is waiting for another moderator.';

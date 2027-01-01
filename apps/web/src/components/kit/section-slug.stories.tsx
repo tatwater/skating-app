@@ -198,6 +198,20 @@ export const LongTitle: Story = {
   },
 };
 
+/** One that says what it lists in a sentence wraps instead, and every word of it is there. */
+export const WrappedTitle: Story = {
+  args: { title: 'Some readings are, or may be, under 3 in', wraps: true },
+  decorators: [(Story) => <div className="w-[14rem]">{Story()}</div>],
+  play: async ({ canvasElement }) => {
+    const row = part(canvasElement, 'section-slug');
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    const chip = part(canvasElement, 'section-chip');
+    await expect(chip.scrollWidth).toBeLessThanOrEqual(chip.clientWidth);
+    const rule = part(canvasElement, 'section-rule').getBoundingClientRect();
+    await expect(rule.width).toBeGreaterThanOrEqual(resolvePx(row, '1.5rem') - 0.5);
+  },
+};
+
 // ── Junctions: the heading gap, chip to content ──────────────────────────────────────────────
 
 /** Three sections, three kinds of content; each sits the heading gap under its chip. */

@@ -72,6 +72,12 @@ import {
 } from './lib/grantHolders';
 import { flagBodyId, OPEN_FLAG_STATUSES } from './lib/openFlags';
 import {
+  countedWithoutOwnFlags,
+  OWN_FLAG_IDS,
+  sentMetadata,
+  withoutOwnFlagRows,
+} from './lib/ownFlags';
+import {
   no,
   type PersonWrite,
   refusalFor,
@@ -189,7 +195,7 @@ async function readUpstream(ctx: QueryCtx, viewer: Doc<'profiles'>, now: number)
   const stored = await readStoredCounts(ctx);
   budget.reserve('contentFlag', COUNT_CAP + 1);
   budget.reserve('contentFlag', COUNT_CAP + 1);
-  const queue = await readOpenFlagQueue(ctx);
+  const queue = await readOpenFlagQueue(ctx, viewer._id);
   const flagged = flaggedPeopleFrom(queue.flags, queue.capped);
   const support = hasCapability(viewer, 'inbox.support.read');
   // The appeals' tickets and the accounts behind them, charged as they weigh within the queue's own
@@ -381,6 +387,20 @@ const PRESENCE_ROWS = 500;
 const STAFF_WEEK_ROWS = 2_000;
 const STAFF_WEEK_BYTES = DOC_MAX;
 
+/** `rows` a figure may count for `viewer`: no colleague's decision on a flag about them (`lib/ownFlags`). */
+const countable = (
+  ctx: QueryCtx,
+  budget: ReadBudget,
+  viewer: Doc<'profiles'>,
+  rows: Doc<'moderationActions'>[],
+) =>
+  countedWithoutOwnFlags(
+    ctx,
+    viewer._id,
+    rows,
+    async (read) => (await takeCapped(budget, 'contentFlag', OWN_FLAG_IDS, read)).rows,
+  );
+
 /**
  * The Staff lane's own columns for a page of staff rows: two reads for the whole page (presence, and
  * the week's audit rows), never one a row.
@@ -428,7 +448,7 @@ async function withStaffColumns(
         )
       : { page: [] as Doc<'moderationActions'>[], isDone: false };
   const decided = new Map<string, number>();
-  for (const r of page.page) {
+  for (const r of await countable(ctx, budget, viewer, page.page)) {
     if (!isDecision(r, hiddenActions)) continue;
     decided.set(r.actorId as string, (decided.get(r.actorId as string) ?? 0) + 1);
   }
@@ -1187,7 +1207,10 @@ export const person = query({
       contentCapped ||= subjectRows.capped || content.length > PERSON_FLAG_CAP;
       onContent.push(...content.slice(0, PERSON_FLAG_CAP));
     }
-    const openFlags: OpenFlag[] = [...onUser, ...onContent]
+    // Somebody on staff reading their own page is told that one waits, and no more: no row, and no
+    // figure, which said on people or on content would be a part of it (`lib/ownFlags`).
+    const ownPage = target._id === viewer._id;
+    const openFlags: OpenFlag[] = (ownPage ? [] : [...onUser, ...onContent])
       .sort((a, b) => a.createdAt - b.createdAt || a._creationTime - b._creationTime)
       .map((f) => ({
         flagId: f._id,
@@ -1301,10 +1324,13 @@ export const person = query({
       strip: {
         /** Private, unexplained by weather; `null` when never counted (not zero). */
         contradictions: contradictions === undefined ? null : contradictions,
-        openFlags: {
-          onUser: { count: onUser.length, capped: userCapped },
-          onContent: { count: onContent.length, capped: contentCapped },
-        },
+        /** `null` on the viewer's own page: theirs is another moderator's to read. */
+        openFlags: ownPage
+          ? null
+          : {
+              onUser: { count: onUser.length, capped: userCapped },
+              onContent: { count: onContent.length, capped: contentCapped },
+            },
         /** Raw trust points: admins only (`people.trustScore`, D50); `null` for anyone else. */
         trustPoints: hasCapability(viewer, 'people.trustScore') ? target.reputationPoints : null,
       },
@@ -1347,9 +1373,11 @@ export const person = query({
         ...(stored.flagSubjectsReady ? [] : ['flagSubjects']),
         ...stored.pending.filter((b) => b === 'verdicts'),
       ] as PeopleBackfill[],
+      /** The viewer's own page, and a flag about them or something they wrote waits for somebody else. */
+      ...(ownPage && onUser.length + onContent.length > 0 ? { flagAboutYou: true as const } : {}),
       open: {
         flags: openFlags,
-        flagsCapped: userCapped || contentCapped,
+        flagsCapped: !ownPage && (userCapped || contentCapped),
         /** Some open flags carry no `targetLabel`: past the label cap or the budget, not unnamed. */
         flagLabelsCapped,
         appeals,
@@ -1542,7 +1570,7 @@ export async function shapeRows(
       reason: row.reason,
       reasonGiven:
         (row.metadata as { reasonDefaulted?: boolean } | undefined)?.reasonDefaulted !== true,
-      ...(row.metadata !== undefined ? { metadata: row.metadata } : {}),
+      ...sentMetadata(row.metadata),
       createdAt: row.createdAt,
       actor: named[i] ?? null,
       ...(row.undoesActionId !== undefined ? { undoesActionId: row.undoesActionId } : {}),
@@ -1834,7 +1862,9 @@ export const history = query({
     }
 
     // Decisions on flags about them or their content: each flag's deciding row.
-    for (const status of readsContent ? (['actioned', 'dismissed'] as const) : []) {
+    // Not on the reader's own page (`lib/ownFlags`).
+    const readsFlags = readsContent && userId !== viewer._id;
+    for (const status of readsFlags ? (['actioned', 'dismissed'] as const) : []) {
       const flags = await takeCapped(budget, 'contentFlag', take, (k) =>
         ctx.db
           .query('contentFlags')
@@ -1965,10 +1995,12 @@ export async function decisionsPage(
         maximumBytesRead: DECISIONS_BYTES,
       }),
   );
-  const shaped = await shapeRows(ctx, viewer, page.page, new Map());
+  // A colleague's decision on a flag about the viewer isn't theirs to read (`lib/ownFlags`).
+  const rows = await withoutOwnFlagRows(ctx, viewer._id, page.page);
+  const shaped = await shapeRows(ctx, viewer, rows, new Map());
   // Rows the request couldn't afford to shape (only when not even one row's calls and documents
   // were left): `capped`, and the page isn't the end.
-  const short = shaped.length < page.page.length;
+  const short = shaped.length < rows.length;
   return {
     rows: shaped,
     isDone: page.isDone && !short,
@@ -2076,7 +2108,9 @@ export async function staffStatsPage(
         maximumBytesRead: DECISION_BYTES,
       }),
   );
-  const decisions = page.page.filter((r) => isDecision(r, hiddenActions));
+  const decisions = (await countable(ctx, budget, viewer, page.page)).filter((r) =>
+    isDecision(r, hiddenActions),
+  );
   const oldestRead =
     page.page.length > 0 ? (page.page[page.page.length - 1] as Audit).createdAt : end;
   const readAllAfter = (t: number) => page.isDone || oldestRead < t;
@@ -2255,7 +2289,7 @@ export async function staffSeasonPage(
         maximumBytesRead: DECISION_BYTES,
       }),
   );
-  const inSeason = page.page.filter(
+  const inSeason = (await countable(ctx, budget, viewer, page.page)).filter(
     (r) => r.createdAt >= span.from && r.createdAt < span.to && isDecision(r, hiddenActions),
   );
   const checked = inSeason.slice(0, SEASON_CHECKED);

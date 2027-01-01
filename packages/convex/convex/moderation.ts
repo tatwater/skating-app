@@ -35,7 +35,7 @@ import {
   writePersonAudit,
 } from './lib/audit';
 import { auditRowsOn, auditTargetLabels, targetKey } from './lib/auditReads';
-import { requireCapability } from './lib/auth';
+import { getCurrentProfile, requireCapability } from './lib/auth';
 import {
   AUTHOR_DELETE_REASON,
   AUTHOR_DELETED_RESTORE,
@@ -60,9 +60,13 @@ import { refreshClockOf, refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
+import { closeFlagsOnTakedown } from './lib/inboxFlags';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
+import { enqueueModeratorDecision } from './lib/notificationQueue';
+import { readOpenFlags } from './lib/openFlags';
 import { ownContentRefusal } from './lib/ownContent';
+import { sentMetadata, withoutOwnFlagRows } from './lib/ownFlags';
 import {
   assertWrite,
   bountyLimitAlreadyIs,
@@ -97,6 +101,7 @@ import {
 import { clearFailure } from './lib/recurringWork';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
 import { isSeedProfile } from './lib/seedPeople';
+import { signedOut } from './lib/signedIn';
 import { type UndoState, undoState, undoStates } from './lib/undo';
 import { literals } from './lib/validators';
 import { syncWithdrawal } from './lib/withdrawals';
@@ -178,6 +183,33 @@ async function applyReportStatus(
     await refreshPostSearchText(ctx, report.postId);
     await derivePostVisibility(ctx, report.postId, report._id, status, audit);
   }
+}
+
+/** {@link applyReportStatus} by a moderator's hand, which its author is told of (D689); their own isn't. */
+async function moderateReport(
+  ctx: MutationCtx,
+  report: Doc<'reports'>,
+  status: ModerationStatus,
+  audit: CascadeAudit,
+  move?: PostMove,
+): Promise<void> {
+  await applyReportStatus(ctx, report, status, audit, move);
+  if (status === report.moderationStatus) return;
+  await enqueueModeratorDecision(ctx, {
+    recipientId: report.authorId,
+    deciderId: audit.actorId,
+    trigger: {
+      kind: 'content_moderated',
+      at: audit.now,
+      content: { type: 'report', ids: [report._id] },
+    },
+    // One message for what one press did to a Post's reports; a press that hid some and removed others
+    // (the undo of a restore) is two, since who can still see them isn't the same.
+    ...(report.postId !== undefined
+      ? { targetId: status === 'removed' ? `${report.postId}:removed` : report.postId }
+      : {}),
+    now: audit.now,
+  });
 }
 
 /**
@@ -651,7 +683,8 @@ async function recordWriteResult(
 /**
  * Hide, remove or restore a report, Post, comment, hazard or photo (D32/D37, D222), `content.moderate`. A takedown
  * asks a reason; a restore is a give-back and takes one only if given (D226), else a default marked
- * `reasonDefaulted` so History can leave it out. Refuses through `lib/recordRules` (the record sheet's
+ * `reasonDefaulted` so History can leave it out. A takedown closes the open flags on it too, as the
+ * Inbox's does ({@link closeFlagsOnTakedown}), whichever page it was pressed on. Refuses through `lib/recordRules` (the record sheet's
  * `can` answers by the same rule). Returns the audit row and whether this viewer can undo it now.
  */
 export const setModerationStatus = mutation({
@@ -664,32 +697,198 @@ export const setModerationStatus = mutation({
     /** A Post restore only: members to restore with it (founder call, 2026-11-13). */
     withReportIds: v.optional(v.array(v.id('reports'))),
   },
-  handler: async (ctx, { reason: given, ...args }): Promise<RecordWriteResult> => {
+  handler: async (
+    ctx,
+    { reason: given, ...args },
+  ): Promise<RecordWriteResult & { flagsClosed: number; reportsMoved?: number }> => {
     const actor = await requireCapability(ctx, 'content.moderate');
     const { reason, defaulted } = reasonFor(
       given,
       args.status !== 'visible',
       RESTORE_DEFAULT_REASON,
     );
-    const { targetId, actionId } = await setContentStatus(ctx, actor, {
+    const checked = checkedReason(reason);
+    const { targetId, actionId, reportsMoved } = await setContentStatus(ctx, actor, {
       ...args,
-      reason: checkedReason(reason),
+      reason: checked,
       ...(defaulted ? { reasonDefaulted: true } : {}),
     });
-    return recordWriteResult(ctx, actor, targetId, actionId);
+    const { targetType, status } = args;
+    const flagsClosed =
+      status === 'visible'
+        ? 0
+        : await closeFlagsOnTakedown(ctx, actor, {
+            targetType,
+            targetId,
+            status,
+            reason: checked,
+            lead: actionId,
+          });
+    return {
+      ...(await recordWriteResult(ctx, actor, targetId, actionId)),
+      flagsClosed,
+      ...(reportsMoved !== undefined ? { reportsMoved } : {}),
+    };
   },
 });
 
 export type ContentTargetType = keyof typeof MODERATION_TABLE;
 
 /** How many of a Post's Reports are up — a takedown of the Post takes those down too. */
-async function membersUpOf(ctx: MutationCtx, post: Doc<'posts'>): Promise<number> {
+async function membersUpOf(ctx: QueryCtx, post: Doc<'posts'>): Promise<number> {
   let up = 0;
   for (const id of post.reportIds) {
     if ((await ctx.db.get(id))?.moderationStatus === 'visible') up++;
   }
   return up;
 }
+
+/** A capability's gate that answers `null` in place of throwing: a skater page's read must not crash it. */
+const orNobody = (gate: Promise<Doc<'profiles'>>): Promise<Doc<'profiles'> | null> =>
+  gate.catch(() => null);
+
+/**
+ * How many Reports a takedown of a Post takes down with it, for the box that asks before one. `null`
+ * for anybody but staff, and for a Post that isn't there.
+ */
+export const reportsUpInPost = query({
+  args: { postId: v.string() },
+  handler: async (ctx, args): Promise<number | null> => {
+    if ((await orNobody(requireCapability(ctx, 'content.read'))) === null) return null;
+    const postId = ctx.db.normalizeId('posts', args.postId);
+    const post = postId === null ? null : await ctx.db.get(postId);
+    return post === null ? null : membersUpOf(ctx, post);
+  },
+});
+
+/** The newest decisions read for whose a takedown was. */
+const TAKEDOWN_ROWS_READ = 10;
+
+export type ReportTakedown = {
+  status: 'hidden' | 'removed';
+  /** Who did it, as their own account is named; `null` when the record doesn't say. */
+  by: { me: boolean; displayName: string } | null;
+  /** Whose report it is: their page in the console is where it can be restored. */
+  authorId: Id<'profiles'>;
+};
+
+/**
+ * **What the report's own page tells staff of a report a moderator took down** (D685). `reports.get`
+ * answers it with nothing, staff included, so the page can't tell it from one that never was.
+ * `null` — and so the same words as ever — for anybody without `content.read`, for a report that is up
+ * or gone, for one its author deleted, and for the staffer who wrote it: they are told what any writer
+ * is, without who did it ({@link ownReportTakedown}).
+ */
+export const reportTakedown = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<ReportTakedown | null> => {
+    const viewer = await orNobody(requireCapability(ctx, 'content.read'));
+    if (viewer === null) return null;
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    const report = reportId === null ? null : await ctx.db.get(reportId);
+    if (report === null || report.moderationStatus === 'visible') return null;
+    if (report.authorDeletedAt !== undefined || report.authorId === viewer._id) return null;
+    const status = report.moderationStatus;
+    const rows = await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', report._id))
+      .order('desc')
+      .take(TAKEDOWN_ROWS_READ);
+    // Never the row of an undo: undoing a removal puts a hidden report back to hidden, and whoever
+    // pressed it isn't who hid it.
+    const row = rows.find(
+      (r) => r.action === ACTION_FOR_STATUS[status] && r.undoesActionId === undefined,
+    );
+    const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
+    return {
+      status,
+      by: actor === null ? null : { me: actor._id === viewer._id, displayName: actor.displayName },
+      authorId: report.authorId,
+    };
+  },
+});
+
+/** A report a moderator took down, as its own author still has it (D689). */
+export type OwnTakedown = {
+  status: 'hidden' | 'removed';
+  /** What they wrote, while it is hidden; `null` once it is removed, or where they wrote nothing. */
+  title: string | null;
+  notes: string | null;
+  lake: string | null;
+  skateEndTime: number;
+};
+
+/**
+ * The writer's own copy of a report a moderator hid or removed: what happened to it, and, while it is only
+ * hidden, its words. Never who or why. `null` for anybody else, for one that is up, and for one they
+ * deleted themselves, so a stranger's page for it says what it always did.
+ */
+export const ownReportTakedown = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<OwnTakedown | null> => {
+    if (await signedOut(ctx)) return null;
+    const viewer = await getCurrentProfile(ctx);
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    const report = reportId === null ? null : await ctx.db.get(reportId);
+    if (viewer === null || report === null || report.authorId !== viewer._id) return null;
+    const status = report.moderationStatus;
+    if (status === 'visible' || report.authorDeletedAt !== undefined) return null;
+    const post = report.postId === undefined ? null : await ctx.db.get(report.postId);
+    const body = await ctx.db.get(report.waterBodyId);
+    const hidden = status === 'hidden';
+    return {
+      status,
+      title: (hidden && post?.moderationStatus !== 'removed' && post?.title) || null,
+      notes: (hidden && report.notes) || null,
+      lake: body?.name ?? null,
+      skateEndTime: report.skateEndTime,
+    };
+  },
+});
+
+/** The most of a person's own taken-down comments a report's page lists. */
+const OWN_COMMENTS_LISTED = 20;
+
+/**
+ * The viewer's own comments on a report that a moderator took down (D689), newest first: the thread serves
+ * them to nobody, their writer included. The words only while one is hidden. Nothing on a report that is
+ * down, whose thread isn't there either.
+ */
+export const ownCommentTakedowns = query({
+  args: { reportId: v.string() },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    { id: Id<'comments'>; status: 'hidden' | 'removed'; body: string | null; createdAt: number }[]
+  > => {
+    if (await signedOut(ctx)) return [];
+    const viewer = await getCurrentProfile(ctx);
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    if (viewer === null || reportId === null) return [];
+    if ((await ctx.db.get(reportId))?.moderationStatus !== 'visible') return [];
+    const comments = await ctx.db
+      .query('comments')
+      .withIndex('by_report', (q) => q.eq('reportId', reportId))
+      .order('desc')
+      .collect();
+    return comments
+      .filter((c) => c.authorId === viewer._id && c.authorDeletedAt === undefined)
+      .flatMap((c) =>
+        c.moderationStatus === 'visible'
+          ? []
+          : [
+              {
+                id: c._id,
+                status: c.moderationStatus,
+                body: c.moderationStatus === 'hidden' ? c.body : null,
+                createdAt: c.createdAt,
+              },
+            ],
+      )
+      .slice(0, OWN_COMMENTS_LISTED);
+  },
+});
 
 /**
  * The body of {@link setModerationStatus}, callable by an undo (D226) so the restore runs the same
@@ -728,6 +927,8 @@ export async function setContentStatus(
 ): Promise<{
   targetId: Id<'reports'> | Id<'posts'> | Id<'comments'> | Id<'hazards'> | Id<'photos'>;
   actionId: Id<'moderationActions'>;
+  /** A Post's only: how many of its Reports it moved. */
+  reportsMoved?: number;
 }> {
   {
     if (args.reason.trim().length === 0) throw new ConvexError('A reason is required');
@@ -847,7 +1048,7 @@ export async function setContentStatus(
       if (typeof derived === 'string') clearsDerivedFromReportId = derived;
     }
     if (args.targetType === 'report') {
-      await applyReportStatus(ctx, target as Doc<'reports'>, args.status, audit);
+      await moderateReport(ctx, target as Doc<'reports'>, args.status, audit);
     } else if (args.targetType === 'post') {
       // A Post's verdict reaches its members (A10 §2.4): hidden ⇒ every visible Report hidden, each
       // with its own audit row naming the cascade; restored ⇒ the Reports *this* hide took down come
@@ -906,6 +1107,18 @@ export async function setContentStatus(
           'commentCount',
           visibleDelta(priorStatus, args.status),
         );
+        if (priorStatus !== args.status) {
+          await enqueueModeratorDecision(ctx, {
+            recipientId: comment.authorId,
+            deciderId: actor._id,
+            trigger: {
+              kind: 'content_moderated',
+              at: now,
+              content: { type: 'comment', ids: [comment._id] },
+            },
+            now,
+          });
+        }
       }
       // A hidden hazard must leave the map card too (A06c §5).
       if (args.targetType === 'hazard') {
@@ -969,7 +1182,11 @@ export async function setContentStatus(
       if (args.undoes !== undefined) await recordUndoneVerdict(ctx, entry, args.undoes);
       else await recordVerdict(ctx, entry);
     }
-    return { targetId, actionId };
+    return {
+      targetId,
+      actionId,
+      ...(args.targetType === 'post' ? { reportsMoved: cascaded.length } : {}),
+    };
   }
 }
 
@@ -1063,7 +1280,7 @@ async function moveMember(
 ): Promise<PostCascade> {
   const from = report.moderationStatus;
   const mark = chosen ? ({ chosen: true } as const) : {};
-  await applyReportStatus(ctx, report, to, audit, move);
+  await moderateReport(ctx, report, to, audit, move);
   const actionId = await writeAudit(ctx, {
     actorId: audit.actorId,
     action: ACTION_FOR_STATUS[to],
@@ -1766,13 +1983,9 @@ export const listFlags = query({
     standard: FlagView[];
     accessReports: AccessReportGroup[];
   }> => {
-    await requireCapability(ctx, 'inbox.read');
-    const open = await ctx.db
-      .query('contentFlags')
-      .withIndex('by_status', (q) => q.eq('status', 'open'))
-      .take(QUEUE_LIMIT);
-    // Oldest first so the queue is a true work order.
-    const rows = [...open].sort((a, b) => a.createdAt - b.createdAt);
+    const viewer = await requireCapability(ctx, 'inbox.read');
+    // Oldest first so the queue is a true work order, and none about the viewer (`lib/ownFlags`).
+    const { flags: rows } = await readOpenFlags(ctx, QUEUE_LIMIT, viewer._id);
 
     const accessRows = rows.filter(
       (f) => f.targetType === 'waterbody' && f.reason === 'no_public_access',
@@ -1928,7 +2141,7 @@ async function toActionView(
     targetType: a.targetType,
     targetId: a.targetId,
     reason: a.reason,
-    ...(a.metadata !== undefined ? { metadata: a.metadata } : {}),
+    ...sentMetadata(a.metadata),
     createdAt: a.createdAt,
     actor: who,
   };
@@ -1994,7 +2207,8 @@ export async function listActionsPage(
   }
 
   // Who holds a grant is for its holders only (D227, D426), in History as on the People row.
-  const visible = withoutHiddenGrantRows(viewer, rows);
+  // Nor is a decision on a flag about the viewer theirs to read (`lib/ownFlags`).
+  const visible = await withoutOwnFlagRows(ctx, viewer._id, withoutHiddenGrantRows(viewer, rows));
   // At most one label read per distinct target and one profile read per distinct actor, plus each
   // row's undo state (a few indexed reads) — a full page of 100 stays well inside 4,096 calls.
   // The labels and the page's undo states at once — the undo states in one reading, their refusal

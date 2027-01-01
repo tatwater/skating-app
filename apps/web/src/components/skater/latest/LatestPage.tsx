@@ -1,11 +1,23 @@
 import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
 import {
+  askLeftOut,
+  driveOrigin,
   type FeedFilters,
+  type FilterGroup,
+  filtersGroup,
+  type GroupStops,
   hasWeatherFilter,
   LATEST_HEADS_WAIT_MS,
+  latestFeedGroups,
+  leftOutLine,
+  noHomeLine,
+  openGroup,
   type PostCardData,
+  saysGroups,
+  splitLeftOut,
   withoutWeatherFilter,
+  withUsableRadius,
 } from '@skating/core';
 import { useCanGoBack, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
@@ -17,6 +29,8 @@ import { isConfigured } from '@/lib/env';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { activeFilterCount } from '@/lib/feedFilters';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
+import { useUnits } from '@/lib/units';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
@@ -53,6 +67,9 @@ export const PAGE_SIZE = 20;
 const WANTED_PLACES = 3;
 const WANTED_READ = 24;
 
+/** A search leaves nothing out: no strip stands over it. */
+const NONE_ABOVE: ReadonlySet<string> = new Set();
+
 /** The first page only, for what `usePaginatedQuery` drops: `matched`, `truncated`, `skaterUnavailable`. */
 const META_PAGE = { numItems: 1, cursor: null };
 
@@ -78,18 +95,27 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const query = textSearch ? search.q : undefined;
   const skater = skaterFilter ? search.skater : undefined;
   const searching = query !== undefined;
-  const value = filters.value;
+  const chosen = filters.value;
+  // One clock for the page, which moves by itself: left open over midnight, *Today* is *Yesterday* (D678).
+  const now = useMinuteNow();
+  // A drive time with nowhere to start leaves nothing out, and the page says so (D677). It isn't asked for,
+  // either: a server from before that would answer with no reports.
+  const profile = useQuery(api.profiles.current, useSignedInArgs({}));
+  const homeless = profile != null && driveOrigin(profile, now) === undefined;
+  const value = homeless ? withUsableRadius(chosen, undefined) : chosen;
   const skaterArg = skater !== undefined ? { skater } : {};
 
   // ── The feed: the filtered list, or the search over it ───────────────────────────────────────
   const feed = usePaginatedQuery(
     api.posts.listFeed,
-    useSignedInArgs(searching ? 'skip' : { filters: value, ...skaterArg }),
+    useSignedInArgs(searching ? 'skip' : { filters: askLeftOut(value), ...skaterArg }),
     { initialNumItems: PAGE_SIZE },
   );
   const found = usePaginatedQuery(
     api.posts.searchFeed,
-    useSignedInArgs(query !== undefined ? { query, filters: value, ...skaterArg } : 'skip'),
+    useSignedInArgs(
+      query !== undefined ? { query, filters: askLeftOut(value), ...skaterArg } : 'skip',
+    ),
     { initialNumItems: PAGE_SIZE },
   );
   const page = searching ? found : feed;
@@ -114,9 +140,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     ((searching ? searchMeta : skaterMeta) as { skaterUnavailable?: true } | undefined)
       ?.skaterUnavailable === true;
 
+  // Under a filter a report can leave unanswered, the list is in groups (D675), each newest first.
+  const asksGroups = filtersGroup(value);
   // The viewer's favorite Posts, up front, so each section's favorites lead it from its first draw
-  // (D292). Not under a search or one skater's list: each line promises newest first.
-  const lift = !searching && skater === undefined;
+  // (D292). Not under a search or one skater's list, nor in groups: each promises newest first.
+  const everyone = !searching && skater === undefined;
+  const lift = everyone && !asksGroups;
   // Through `useQueries`, which hands a failure back instead of throwing: a failed read lifts
   // nothing, and Latest stays up, newest first. The object is keyed on the filters' content, since
   // `useQueries` re-subscribes on a new one.
@@ -181,10 +210,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     [wantedRows],
   );
 
-  // One clock per render: the feed re-renders as reports stream, and its labels move with it.
-  const now = Date.now();
   const status = page.status as PageStatus;
-  const posts = page.results as PostCardData[];
+  const { posts, leftOut: outOfReach } = splitLeftOut(page.results as PostCardData[]);
   const bodies = bodyResults?.results ?? [];
   // The sections wait for what decides their heads (D292): drawn before the favorites, the matched
   // lakes or the strips above answer, a favorite would move at the top of a section a moment
@@ -192,7 +219,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const headsReady =
     (!lift || favoritePosts !== undefined) &&
     (!wantBodies || bodyResults !== undefined) &&
-    (!lift || (recommended !== undefined && accidents !== undefined));
+    (!everyone || (recommended !== undefined && accidents !== undefined));
   // Never longer than `LATEST_HEADS_WAIT_MS` once the first page is in, per filter set. A list that
   // drew on the timeout lifts nothing for that filter set: a late answer would otherwise lift a
   // favorite above a section the reader already saw.
@@ -206,15 +233,35 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const waitedOut = waitedOutFor === filtersKey;
   const headsKnown = headsReady || (pageIn && waitedOut);
   const liftNow = lift && !waitedOut;
-  const sections = latestSections(
-    posts,
-    searching ? new Set<string>() : aboveIds,
-    bodies,
-    status === 'Exhausted',
-    now,
-    { lift: liftNow, favorites: favoritePosts ?? [] },
-  );
-  const rowCount = sections.reduce((n, s) => n + s.items.length, 0);
+  const exhausted = status === 'Exhausted';
+  const leftOut = searching ? NONE_ABOVE : aboveIds;
+  // Only on the server's word: one from before groups gives none, and its list is as it always was.
+  const grouped = asksGroups && saysGroups(posts);
+  // How far each group has been drawn, for this list and these filters only.
+  const units = useUnits();
+  const listKey = `${filtersKey}|${query ?? ''}|${skater ?? ''}`;
+  const [asked, setAsked] = useState<{ list: string; last: FilterGroup; stops: GroupStops }>();
+  // Gone with the list it was for: one come back to starts over at its first page, and so does this.
+  if (asked !== undefined && asked.list !== listKey) setAsked(undefined);
+  const stops = asked?.list === listKey ? asked.stops : {};
+  const loaded = { posts, bodies, exhausted, recommendedIds: leftOut };
+  const groups = grouped
+    ? latestFeedGroups({ ...loaded, filters: value, units, stops })
+    : undefined;
+  const moreInGroup = (key: FilterGroup) => {
+    setAsked({ list: listKey, last: key, stops: openGroup(stops, key, loaded) });
+    // What's already here is let in first; only a group with nothing waiting reads another page.
+    if (groups?.some((g) => g.key === key && g.held.length === 0)) page.loadMore(PAGE_SIZE);
+  };
+  const sections = grouped
+    ? []
+    : latestSections(posts, leftOut, bodies, exhausted, now, {
+        lift: liftNow,
+        favorites: favoritePosts ?? [],
+      });
+  const rowCount =
+    groups?.reduce((n, g) => n + g.rows.length + g.held.length, 0) ??
+    sections.reduce((n, s) => n + s.items.length, 0);
   const state = headsKnown
     ? latestFeedState({
         status,
@@ -238,12 +285,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const [refiltered, setRefiltered] = useState(0);
   const setFilters = useCallback(
     (next: FeedFilters) => {
-      const changed = changedFilters(value, next);
+      const changed = changedFilters(chosen, next);
       for (const filter of changed) analytics.capture('latest_filter_changed', { filter });
       filters.set(next);
       if (changed.length > 0) setRefiltered((times) => times + 1);
     },
-    [analytics, filters, value],
+    [analytics, filters, chosen],
   );
 
   const setSearch = useCallback(
@@ -318,7 +365,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
         filters={value}
         asOfDayMs={discovery?.asOfDayMs ?? null}
         onBack={() => setSearch({ view: undefined })}
-        onClearWeather={() => setFilters(withoutWeatherFilter(value))}
+        onClearWeather={() => setFilters(withoutWeatherFilter(chosen))}
       />
     );
   }
@@ -349,12 +396,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   return (
     <PostPhotoHost flag={flagPhoto}>
       <LatestFrame
-        filterCount={activeFilterCount(value)}
+        filterCount={activeFilterCount(chosen)}
         listing={[query && `q=${query}`, skater && `skater=${skater}`].filter(Boolean).join('&')}
         refiltered={refiltered}
         filters={
           <FilterColumn
-            filters={value}
+            filters={chosen}
             onChange={setFilters}
             weather={discovery}
             search={
@@ -366,13 +413,14 @@ export function LatestPage({ search }: { search: LatestSearch }) {
               ) : undefined
             }
             onShowOnMap={() => setSearch({ view: 'map' })}
+            homeUnset={homeless}
             homeLink={
               <Button
                 size="xs"
                 data-attr="latest-change-home"
                 onClick={() => goTo('/settings/home')}
               >
-                <ChangeHomeLabel />
+                {homeless ? 'Set home' : <ChangeHomeLabel />}
               </Button>
             }
           />
@@ -381,12 +429,28 @@ export function LatestPage({ search }: { search: LatestSearch }) {
           <FeedColumn
             state={state}
             sections={sections}
+            groups={groups}
+            onMoreInGroup={moreInGroup}
+            loadingGroup={asked?.list === listKey ? asked.last : undefined}
+            leftOut={leftOutLine(outOfReach, {
+              filters: value,
+              units,
+              exhausted,
+              listed: rowCount > 0,
+              above: leftOut,
+            })}
+            noHome={
+              homeless && chosen.radiusMinutes !== undefined
+                ? { line: noHomeLine(posts, bodies), onSet: () => goTo('/settings/home') }
+                : undefined
+            }
+            homeUnset={homeless}
             now={now}
             header={header}
             canLoadMore={status === 'CanLoadMore'}
             loadingMore={status === 'LoadingMore'}
             onLoadMore={() => page.loadMore(PAGE_SIZE)}
-            exhausted={status === 'Exhausted'}
+            exhausted={exhausted}
             bodiesShown={
               bodyResults !== undefined && !bodyResults.exhausted
                 ? bodyResults.results.length
@@ -399,7 +463,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             selectedReportId={search.report}
             onOpenLake={openLake}
             onClearFilters={() => setFilters({})}
-            onWeatherOff={() => setFilters(withoutWeatherFilter(value))}
+            onWeatherOff={() => setFilters(withoutWeatherFilter(chosen))}
             onOpenMap={() => goTo('/')}
             onClearSearch={() => setSearch({ q: undefined }, { replace: true })}
             onClearSkater={() => setSearch({ skater: undefined }, { replace: true })}

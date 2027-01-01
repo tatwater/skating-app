@@ -8490,6 +8490,8 @@ export default defineSchema({
     // `eq` on the optional field only, never a bare range (an index on an optional field is not sparse).
     .index('by_body_status', ['waterBodyId', 'status', 'filedAt'])
     .index('by_subject_status', ['subjectUserId', 'status', 'filedAt'])
+    // The flags about one person apart from what they filed themselves (D688).
+    .index('by_subject_kind_status', ['subjectUserId', 'kind', 'status'])
     .index('by_refreshed_at', ['status', 'refreshedAt']),
 
   /** The source rows an Inbox item holds, and which decision closed each (an undo reopens them). */

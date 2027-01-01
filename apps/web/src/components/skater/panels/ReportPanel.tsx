@@ -64,13 +64,14 @@ import type { OpenCardPhoto } from './CardPhotos';
 import { Comments } from './Comments';
 import { FlagDialog, flagPhoto } from './FlagDialog';
 import { GroupShare } from './GroupShare';
-import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
+import { InsetCard, PanelLoading } from './InsetCard';
 import { OwnActions } from './OwnActions';
 import { PanelDrawer } from './PanelDrawer';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
+import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
 import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
@@ -313,9 +314,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   if (report === null) {
     return (
       <Card {...common} backTo={host?.backTo ?? 'Explore'}>
-        <PanelUnavailable title="Report not available">
-          This report may have been removed, or it isn’t visible to you.
-        </PanelUnavailable>
+        <ReportGone reportId={reportId} />
       </Card>
     );
   }

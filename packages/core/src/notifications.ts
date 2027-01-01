@@ -416,8 +416,16 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
        * 2026-11-21: the reason is audit-facing). `merged` is enqueued from the drawn merge (PR 4).
        */
       type: 'moderator_decision';
-      about: RequestKind | 'drawn' | 'accessAlert';
-      outcome: 'approved' | 'declined' | 'merged' | 'rejected' | 'retracted';
+      about: RequestKind | 'drawn' | 'accessAlert' | 'report' | 'comment';
+      outcome:
+        | 'approved'
+        | 'declined'
+        | 'merged'
+        | 'rejected'
+        | 'retracted'
+        | 'hidden'
+        | 'removed'
+        | 'restored';
       body: NotificationBodyRef | null;
       note?: string;
       /**
@@ -426,6 +434,10 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
        * decision, and for a spot with no name of its own.
        */
       place?: string;
+      /** Their report a moderator hid, removed or brought back, or the one their comment is on (D689). */
+      reportId?: string;
+      /** How many of one post's reports that was. */
+      count?: number;
     }
   | {
       /**
@@ -842,6 +854,50 @@ const APPROVED: Record<RequestKind, (lake: string | null) => string> = {
 /** Said when a view pairs an `about` with an outcome no writer gives it — a sentence, never a throw. */
 const SOME_DECISION = 'A moderator made a decision on something you sent';
 
+/** Who can see a report or comment a moderator hid: on its author's page for it, and in the notice. */
+export const HIDDEN_BY_MODERATOR = 'Only you and the moderators can see it.';
+/** The same of one they removed, which its author can't see either. */
+export const REMOVED_BY_MODERATOR = 'Only the moderators can see it now.';
+
+/** A person's own report or comment, hidden, removed or brought back: what happened, and never why (D689). */
+function describeTakedown(
+  view: ModeratorDecisionView,
+  lake: string | null,
+): NotificationDescription | null {
+  const many = (view.count ?? 1) > 1;
+  const on = lake ? ` on ${lake}` : '';
+  const yours =
+    view.about === 'comment'
+      ? `your comment on a report${on}`
+      : many
+        ? `${view.count} of your reports${lake ? `, ${lake} among them` : ''}`
+        : `your report${on}`;
+  const target: NotificationTarget | null =
+    view.reportId !== undefined ? { kind: 'report', id: view.reportId } : null;
+  switch (view.outcome) {
+    case 'hidden':
+      return {
+        title: `A moderator hid ${yours}`,
+        detail: many ? 'Only you and the moderators can see them.' : HIDDEN_BY_MODERATOR,
+        target,
+      };
+    case 'removed':
+      return {
+        title: `A moderator removed ${yours}`,
+        detail: many ? 'Only the moderators can see them now.' : REMOVED_BY_MODERATOR,
+        target,
+      };
+    case 'restored':
+      return {
+        title: `A moderator brought back ${yours}`,
+        detail: many ? 'Other skaters can see them again.' : 'Other skaters can see it again.',
+        target,
+      };
+    default:
+      return null;
+  }
+}
+
 /**
  * The words for a moderator's decision (D285; invented, for the copy pass). Each says what was
  * decided — added, declined, taken down — and never a word about the ice (D3). A request's note is
@@ -868,6 +924,9 @@ function describeModeratorDecision(view: ModeratorDecisionView): NotificationDes
               : '';
       return { title: `A moderator took down your access alert${where}`, target: water };
     }
+    case 'report':
+    case 'comment':
+      return describeTakedown(view, lake) ?? fallback;
     case 'drawn':
       switch (view.outcome) {
         case 'approved':

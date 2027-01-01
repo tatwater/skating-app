@@ -140,7 +140,10 @@ export function AuthorBlock({
       ),
     });
   }
-  rows.push({ label: W.openFlags, value: openFlagsWords(author.openFlags, ownFlags) });
+  // None on the reader's own ticket: flags about them are another moderator's to read.
+  if (author.openFlags !== null) {
+    rows.push({ label: W.openFlags, value: openFlagsWords(author.openFlags, ownFlags) });
+  }
   if (!gone) rows.push({ label: W.canPost, value: canPostWords(author.restrictions) });
   const prior = priorActionedWords(author.priorActioned, timeZone);
   return (

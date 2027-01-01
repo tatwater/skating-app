@@ -31,6 +31,11 @@ describe('toCachedRow / fromCachedRow', () => {
     expect(fromCachedRow(row)).toEqual(CARD);
   });
 
+  it('forgets where the card went under the filters it was read with (D675)', () => {
+    const filtered: FeedCardData = { ...CARD, filterFit: { group: 'gives' } };
+    expect(fromCachedRow(toCachedRow(filtered, 1))).toEqual(CARD);
+  });
+
   it('marks thin ice on a card saved before cards carried it (D502)', () => {
     const older = {
       ...CARD,

@@ -579,11 +579,17 @@ describe('listBodyResults — the feed read (D165)', () => {
     });
     expect(clean.results.map((r) => r.waterBodyId)).toEqual([near]);
 
-    // A signed-out reader with a radius set has no band: nothing passes, nothing throws.
+    // With nowhere to measure from, the radius leaves nothing out (D677), signed out or with no home.
+    const all = [near, far].sort();
+    const homeless = await seedUser(t, 'homeless');
+    const unset = await homeless.as.query(api.weatherDiscovery.listBodyResults, {
+      filters: { weather: { thresholdF: 20, minNights: 3 }, radiusMinutes: 30 },
+    });
+    expect(unset.results.map((r) => r.waterBodyId).sort()).toEqual(all);
     const anon = await t.query(api.weatherDiscovery.listBodyResults, {
       filters: { weather: { thresholdF: 20, minNights: 3 }, radiusMinutes: 30 },
     });
-    expect(anon.results).toEqual([]);
+    expect(anon.results.map((r) => r.waterBodyId).sort()).toEqual(all);
   });
 
   test('leaves unnamed water out of the list, as the sidebar does', async () => {

@@ -873,8 +873,10 @@ export function seedSteps(): StepDef[] {
       'report',
       (r) => r.out('r-restore'),
       'inappropriate',
-      'a flag on a report hidden before anyone ruled on it (restored and dismissed)',
+      'a flag sent after its report was hidden (restored and dismissed)',
       'Is the plate on that truck readable?',
+      // A hide closes the flags it finds, so the one left open is one sent after it.
+      ['hide-restore'],
     ),
     flag(
       'f-harass-newfound',
@@ -1290,10 +1292,9 @@ export function seedSteps(): StepDef[] {
     },
     {
       key: 'hide-restore',
-      label: 'a flagged report hidden from the record sheet, its flag still open',
+      label: 'a report hidden from the record sheet, and flagged after',
       as: 'operator',
       fn: 'moderation:setModerationStatus',
-      after: ['f-restore'],
       args: (r) => ({
         targetType: 'report',
         targetId: r.out('r-restore'),
@@ -1307,7 +1308,7 @@ export function seedSteps(): StepDef[] {
       label: 'the hidden report restored and its flag dismissed, from the Inbox',
       as: 'operator',
       fn: 'inboxWrites:restoreAndDismiss',
-      after: ['hide-restore'],
+      after: ['f-restore'],
       args: async (r) => ({
         itemId: await r.item('f-restore'),
         reason: 'Nothing readable in the photo.',

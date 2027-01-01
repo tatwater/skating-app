@@ -275,7 +275,7 @@ export function contradictionsFact(value: number | null): Fact {
  * on the subject backfill: until it has run, that figure is *Still being prepared*.
  */
 export function openFlagsFact(
-  flags: PersonRead['strip']['openFlags'],
+  flags: NonNullable<PersonRead['strip']['openFlags']>,
   contentPending: boolean,
 ): Fact {
   const onUser = WORDS.onThePerson(countText(flags.onUser));

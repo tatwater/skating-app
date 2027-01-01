@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 import { Button } from './button';
 import { DialogFooter, type DialogFooterProps, OverlayBusy } from './dialog';
-import { useDoublePress } from './double-press';
+import { SLIDES_IN, useDoublePress } from './double-press';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
@@ -121,6 +121,7 @@ function SheetContent({
             className,
           )}
           {...props}
+          {...SLIDES_IN}
         >
           {children}
         </SheetPrimitive.Popup>

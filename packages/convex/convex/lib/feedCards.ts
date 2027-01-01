@@ -7,6 +7,7 @@
  */
 
 import {
+  asksLeftOut,
   bandForCoord,
   CARD_COUNT_CAP,
   canViewComment,
@@ -17,10 +18,19 @@ import {
   type FeedAuthor,
   type FeedCardData,
   type FeedFilters,
+  type FilterableReport,
+  type FilterFit,
+  filterFitOf,
+  filterGroupOf,
+  filtersGroup,
   iceTypeKeys,
   isFavoriteReport,
   type LatLng,
+  type LeftOutReport,
   type LngLat,
+  lakeAxis,
+  leftOutByThickness,
+  leftOutItem,
   matchesFilters,
   matchWeatherFilter,
   normalizeUsername,
@@ -36,15 +46,18 @@ import {
   sectorOrigin,
   shownAudience,
   shownQuality,
+  sightingsOf,
   silhouettePath,
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
   thicknessFoundOf,
   thicknessSummaryOf,
+  thinnestReading,
   viewerDriveTime,
   visiblePostReports,
   type WeatherDiscoveryFilter,
+  withUsableRadius,
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -227,6 +240,13 @@ async function weatherMatchedFor(
   return matched;
 }
 
+/** What a whole page may read of hazards, one allowance however its reports are used, with this lake in hand. */
+function marksFor(caches: FeedCardCaches, r: Doc<'reports'>, body: BodyInfo): MarksCache {
+  caches.marks ??= marksCache();
+  caches.marks.lakes.set(r.waterBodyId, body.doc ?? null);
+  return caches.marks;
+}
+
 /**
  * Shape one visible report into a `FeedCardData` — the single source of truth for the feed-card
  * payload, shared by the global `listFeed` and the offline-cache `recentCardsForBodies` so the two
@@ -240,9 +260,8 @@ export async function toFeedCard(
   sets: { blocked: Set<string>; favorites: ViewerFavorites },
   now: number,
 ): Promise<FeedCardData> {
-  if (!caches.marks) caches.marks = marksCache();
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
-  caches.marks.lakes.set(r.waterBodyId, body.doc ?? null);
+  const marks = marksFor(caches, r, body);
   const thickness = thicknessSummaryOf(r.iceThickness);
   const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
@@ -286,7 +305,7 @@ export async function toFeedCard(
     ...(thickness ? { thickness } : {}),
     ...(thicknessFound.length > 0 ? { thicknessFound } : {}),
     // From the readings as stored, so a report from before the warning carries it too (D502).
-    ...(await rowMarks(ctx, r, caches.marks)),
+    ...(await rowMarks(ctx, r, marks)),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),
     ...(await putInNameFor(ctx, r, body, caches)),
@@ -454,6 +473,10 @@ export interface FeedViewer {
   now: number;
   caches: FeedCardCaches;
   weatherCaches: { bayCells: Map<string, string | null>; digests: Map<string, boolean> };
+  /** Kept as the page is read, when it was asked for: the reports the thickness alone kept out (D676). */
+  leftOut?: LeftOutReport[];
+  /** What a reading's bay is called, for the card that says where it was; `null` caches one that is gone. */
+  bayNames: Map<string, string | null>;
   /** The bay's own drive-time coordinate (A09 kickoff call 2); `null` caches a bay that is gone. */
   bayCoords: Map<string, LatLng | null>;
 }
@@ -474,10 +497,12 @@ export async function loadFeedViewer(ctx: QueryCtx, rawFilters: unknown): Promis
     favorites,
     bands,
     home: origin,
-    filters: sanitizeFeedFilters(rawFilters),
+    filters: withUsableRadius(sanitizeFeedFilters(rawFilters), origin),
     now,
     caches: { bodyInfo: new Map(), authors: new Map(), bayRings: new Map(), viewer },
     weatherCaches: { bayCells: new Map(), digests: new Map() },
+    ...(asksLeftOut(rawFilters) ? { leftOut: [] } : {}),
+    bayNames: new Map(),
     bayCoords: new Map(),
   };
 }
@@ -510,23 +535,83 @@ export async function reportMatchesFeed(
     viewer.filters.weather === undefined
       ? undefined
       : await weatherMatchedFor(ctx, r, body, viewer.filters.weather, viewer.weatherCaches);
+  const report = filterable(r);
+  const context = {
+    band,
+    isFavorite,
+    now: viewer.now,
+    ...(weatherMatched !== undefined ? { weatherMatched } : {}),
+  };
+  if (matchesFilters(report, viewer.filters, context)) return true;
+  if (viewer.leftOut && leftOutByThickness(report, viewer.filters, context)) {
+    // Out of the same room as the page's cards: it has no card of its own (D655).
+    const marks = marksFor(viewer.caches, r, body);
+    const { thinIce, thinIceMarked, wentThrough } = await rowMarks(ctx, r, marks);
+    viewer.leftOut.push({
+      reportId: r._id,
+      ...(r.suitability !== undefined ? { suitability: r.suitability } : {}),
+      ...(thinIce ? { thinIce } : {}),
+      ...(thinIceMarked ? { thinIceMarked } : {}),
+      ...(wentThrough ? { wentThrough } : {}),
+    });
+  }
+  return false;
+}
+
+/** A page's posts, and at its end what the thickness kept out of it, when it was asked and there's any. */
+export const withLeftOut = (page: PostCardData[], { leftOut }: FeedViewer): PostCardData[] =>
+  leftOut && leftOut.length > 0 ? [...page, leftOutItem(leftOut)] : page;
+
+/** A Report as the filters read it. */
+function filterable(r: Doc<'reports'>): FilterableReport {
+  // A rating a card doesn't show (D703) is none to a filter, nor to the heading it goes under.
   const quality = shownQuality(r);
-  return matchesFilters(
-    {
-      skateEndTime: r.skateEndTime,
-      ...(quality !== undefined ? { skateQuality: quality } : {}),
-      iceTypes: iceTypeKeys(r.iceTypes),
-      surfaceTags: surfaceTagKeys(r.surfaceTags),
-      ...(r.iceThickness !== undefined ? { iceThickness: r.iceThickness } : {}),
-    },
-    viewer.filters,
-    {
-      band,
-      isFavorite,
-      now: viewer.now,
-      ...(weatherMatched !== undefined ? { weatherMatched } : {}),
-    },
-  );
+  return {
+    skateEndTime: r.skateEndTime,
+    ...(quality !== undefined ? { skateQuality: quality } : {}),
+    iceTypes: iceTypeKeys(r.iceTypes),
+    surfaceTags: surfaceTagKeys(r.surfaceTags),
+    ...(r.iceThickness !== undefined ? { iceThickness: r.iceThickness } : {}),
+    ...(r.snow !== undefined ? { snow: r.snow } : {}),
+    ...(sightingsOf(r).some((seen) => seen.type === 'snow_covered') ? { sawSnow: true } : {}),
+  };
+}
+
+/**
+ * Which of the list's headings a Report that passed the filters goes under (D675), and in the middle one
+ * the two readings its card gives. Nothing when the filters ask for no detail. The thinnest's place is
+ * sent in words alone: its bay's name is at most one read a report, and one per distinct bay on the page,
+ * and how the lake lies comes off the outline the card already has.
+ */
+async function filterFitFor(
+  ctx: QueryCtx,
+  r: Doc<'reports'>,
+  body: BodyInfo,
+  viewer: FeedViewer,
+): Promise<{ filterFit?: FilterFit }> {
+  const { filters } = viewer;
+  if (!filtersGroup(filters)) return {};
+  const report = filterable(r);
+  if (filterGroupOf(report, filters) !== 'someUnder')
+    return { filterFit: filterFitOf(report, filters) };
+  const bayNames: Record<string, string> = {};
+  const id = thinnestReading(r.iceThickness?.readings ?? [])?.where?.subAreaId;
+  if (id !== undefined) {
+    let name = viewer.bayNames.get(id);
+    if (name === undefined) {
+      const bayId = ctx.db.normalizeId('waterBodySubAreas', id);
+      const bay = bayId ? await ctx.db.get(bayId) : null;
+      name = bay && bay.removedAt === undefined ? bay.name : null;
+      viewer.bayNames.set(id, name);
+    }
+    if (name !== null) bayNames[id] = name;
+  }
+  return {
+    filterFit: filterFitOf(report, filters, {
+      bayNames,
+      axisDeg: lakeAxis(silhouetteBaseOf(body)),
+    }),
+  };
 }
 
 /**
@@ -621,15 +706,14 @@ export async function toPostCard(
       omittedCount++;
       continue;
     }
-    reports.push(
-      await toFeedCard(
-        ctx,
-        r,
-        viewer.caches,
-        { blocked: viewer.blocked, favorites: viewer.favorites },
-        viewer.now,
-      ),
+    const card = await toFeedCard(
+      ctx,
+      r,
+      viewer.caches,
+      { blocked: viewer.blocked, favorites: viewer.favorites },
+      viewer.now,
     );
+    reports.push({ ...card, ...(await filterFitFor(ctx, r, body, viewer)) });
   }
   const first = reports[0];
   if (!first) return null;

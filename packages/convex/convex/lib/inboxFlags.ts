@@ -117,6 +117,41 @@ export async function openFlagsOn(
   return rows.sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/**
+ * **A takedown answers the flags on what it took down**, wherever it's pressed: the Inbox
+ * (`inboxWrites.takeDown`) or the thing's own page (`moderation.setModerationStatus`). Every open flag
+ * on it, in every lane, closes `actioned` under the takedown's own row, so its one undo reopens them.
+ *
+ * All but the moderator's own (D289): nobody decides a flag they sent, so it stays open for another
+ * moderator. The Inbox refuses the takedown itself there, as it's drawn on the flag; on the page it's
+ * about the content, so it goes ahead. Returns how many closed.
+ */
+export async function closeFlagsOnTakedown(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  takedown: {
+    targetType: Doc<'contentFlags'>['targetType'];
+    targetId: string;
+    status: 'hidden' | 'removed';
+    reason: string;
+    lead: Id<'moderationActions'>;
+  },
+): Promise<number> {
+  const { targetType, targetId, status, reason, lead } = takedown;
+  const flags = (await openFlagsOn(ctx, targetType, targetId)).filter(
+    (f) => flagActorRefusal(actor, f) === null,
+  );
+  await closeFlagsUnder(ctx, actor, flags, {
+    resolution: 'actioned',
+    decision: status,
+    reason,
+    defaulted: false,
+    now: Date.now(),
+    lead,
+  });
+  return flags.length;
+}
+
 /** How a decision closes its flags (`closeFlagsUnder`), and what a later page needs to carry on. */
 export type FlagCloseOpts = {
   resolution: FlagResolution;

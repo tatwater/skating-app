@@ -2898,7 +2898,8 @@ over puts the page at its top with the column's head still over it; scrolling up
 - For a moment after a sheet closed, a wheel over the top bar moved nothing and `/` didn't open search: one on its way
   out still counted as open.
 - A quick press for something in a report still sliding in closed it, or hit a button on its way past. A sheet takes no
-  press until it has stopped.
+  press until it has stopped. The first try (#404) knew a sheet by its slot's name, which a report's has of its own, so
+  it missed the report. A sheet says that it slides now (`SLIDES_IN`), and the stories press on a real report.
 - An open photo with *Flag* beside its × stood 24 px left of the middle of a wide window.
 - **Left:** a double tap on the × of a report beside its lake also zooms the map, which hears a finger for itself.
 - The map opened from a hazard beside its lake had the page bright round its edge.
@@ -2996,7 +2997,57 @@ accident's line, a card's hazards, and posting with one unticked.
 
 ### 8.45 Latest's filter groups (2027-01-01)
 
-*Built, and in review.*
+Four faults from the reading sessions: two about a thickness filter, one about a drive time and one about the headings.
+Built 2027-01-01 for the web and the phone app. The server's answers gained one optional field, and an item for a page that asks. Nothing to run.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"Thickness at least 3 in"** | reports with no thickness mixed in with those that gave one | three headings, in order (D675) |
+| **A report of 3 in, and 1.75 in by the inlet** | listed as a match, with neither figure on its card | under "Some readings are, or may be, under 3 in", with both (D676) |
+| **Load more** | one, at the end | one for each group; nothing goes in above what was read |
+| **A *Don't go* that leaves the detail out** | at its own day | in the last group, with a line at the top that goes to it |
+| **A report with no reading that reaches the figure** | left out without a word | left out, and counted at the top with how many of them warn, and of what (D676) |
+| **Enter in the thickness box** | nothing | applies it |
+| **A drive time with no home set** | an empty page that said no reports matched | every report, why, and *Set home* (D677) |
+| **Thursday afternoon's report, at six on Friday morning** | under *Today*, and "Yesterday" once opened | under *Yesterday* (D678) |
+| **December 20's report, on January 1** | under *Earlier this month* | under *Last month* (D678) |
+
+**Who decides the group.** The server does, as it builds a card, since it holds every reading and a card doesn't. It sends
+the group and, for the middle one, two figures and a place in words (`filterFit`). Core's `latestFeedGroups` lays them out
+for both apps.
+
+**How nothing jumps.** When one group asks for more, every other one stops where it is (`openGroup`). What comes later for a
+stopped group is held and counted at its foot.
+
+**How a page says what it left out.** Convex's paging hook hands on a page's items and nothing else of it, so they are one
+more item at the page's end, each report's id and its warnings, taken out before anything is drawn. It's asked for inside
+the filters, which an older server reads past. An older page or phone app never asks, and is never sent one.
+
+**What a check of the build in a browser found**, all since fixed:
+- On the server from before this, every report was under "No thickness given", over cards that gave one.
+- The last page moved what was being read up by 136 px: the earlier groups' buttons went. At a desk Chrome holds the page's
+  place by the column of filters, which doesn't move.
+- "Reported with no snow" held reports that never mention snow, and a 3 in reading said 8 cm under "Some readings under
+  8 cm".
+- Enter did nothing in the thickness box.
+
+**What a read of the whole change found**, all since fixed:
+- A *Don't go* could wait behind the first group's own *Show more* with nothing on the page saying so.
+- A filter changed and changed back kept where its groups had stopped, over pages that had started again.
+- *Show more* in one group, pressed while another's page was coming, took that page from it.
+- On the phone, a page asked for before the first scroll went in above the reader.
+- A page of posts with readings in dozens of bays each read every one of them, past Convex's limit. It's one a report now, and
+  the largest page a feed can have (20 posts of 10 lakes, hazards marked on each) reads about 1,600 ranges of 4,096, as many as
+  with no filter.
+- The phone's map measured a drive time from home while they were traveling.
+
+**What it left:**
+- **A 3 in reading is 8 cm on the report itself**, and "just under 8 cm" only beside the filter's figure.
+- **The phone app's line about a warning further down doesn't go to it.** It says so and no more.
+- **A home just set, whose zones aren't worked out yet,** leaves a 30 or 60 minute list with favorites alone, and no word why.
+- **With several filters on, a *Load more* that finds nothing says nothing**: the button comes back and the list is as it was.
+
+**Not tried:** a real phone.
 
 ### 8.46 Photo flags, and taking a flag back (2027-01-01)
 
@@ -3036,7 +3087,50 @@ The rest was checked in a browser before it merged.
 
 ### 8.47 What a moderator and a writer are told (2027-01-01)
 
-*Built, and in review.*
+A moderator who hides something gets a receipt with Undo, and sees who hid it. Its writer is told, never why or by whom.
+Hiding closes its open flags, except the moderator's own. Staff learn only that a flag about them waits. Web, server and
+phone app; an index and one kind of notice, nothing to run.
+
+Decisions: D688, D689 and the closing of flags (D685) are the founder's; the rest of D685, D686 and D687 the builder's calls.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Hiding a report from its own page** | the page turned into "may have been removed", and nothing said it worked | the box says first what goes and what stays; then a receipt with Undo, and the page says who hid it (D685) |
+| **The flags on it, when it's hidden there** | stayed open in the inbox | close, and whoever sent them is told. The moderator's own stays open |
+| **A hidden report, to a moderator who flagged it** | no Restore, and no reason | the reason, where the buttons would be (D686) |
+| **A complaint about a report** | its notes | its title, its hazards and a way to open it (D687) |
+| **A flag about a moderator, to them** | who sent it, why, and their words | "A flag about you is waiting for another moderator." (D688) |
+| **A writer whose report or comment was hidden** | "isn't available", or nothing | a notice after a minute, and its own words on its own page (D689) |
+
+**What the review before the pull request found.** Two presses on one report shared a minute, so the second could be told
+seconds after it was pressed. A comment brought back on a report that was itself down was said to be back where others could
+see it. The inbox's list asked a different question once the first flag about its reader came in, and a real backend refuses
+the page after that. A flag about a staff member could still be made out from Machinery's record of the alert, from a
+colleague's totals, and from an undone hide. The page named whoever undid a removal as the one who hid the report. And on a
+phone the notice about a comment led to a page that said nothing of it. All are fixed.
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with six times the work it
+has cores for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time. Each
+flag had the longest note it can hold, and its own sender to tell:
+
+| | read | documents read | written | reads | |
+| --- | --- | --- | --- | --- | --- |
+| hiding a report with 300 flags | 4.3 MB | 3,108 | 1,228 | 1,788 | lands |
+| hiding a post of 20 reports with 300 | 5.3 MB | 3,552 | 1,277 | 1,822 | lands |
+| undoing that | 2.8 MB | 2,359 | 997 | 1,847 | lands |
+| hiding that post with 500 | 7.9 MB | 5,754 | 2,097 | 2,823 | around 1 s: of 10 tries at it or the report, 2 landed |
+
+500 is the most one takedown closes, in the inbox as on the page, and the cost is the same in both. The inbox's own list, on
+the same backend, kept its place when a flag about its reader came in between two pages, where the question as first built
+was refused.
+
+**What it left.**
+- **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
+- While a report is down, nothing is said of a comment on it that is hidden or brought back.
+- On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
+- A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
+
+**Not tried:** a real phone, and the notice itself on a phone or in an email.
 
 ### 8.48 A report's own map (2027-01-01)
 

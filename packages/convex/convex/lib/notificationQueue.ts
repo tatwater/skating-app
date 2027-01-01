@@ -70,6 +70,7 @@ export const TYPE_FOR_KIND: Record<ActorQueueKind, NotificationType> = {
   activity: 'activity_detected',
   request_decided: 'moderator_decision',
   alert_retracted: 'moderator_decision',
+  content_moderated: 'moderator_decision',
 };
 
 /**
@@ -159,6 +160,16 @@ export function mergeTriggers(
     case 'request_decided':
     case 'alert_retracted':
       return incoming;
+    case 'content_moderated': {
+      // A Post's reports move one at a time, in one press, and are one message. A comment's is its own.
+      const [was, is] = [
+        existing.kind === 'content_moderated' ? existing.content : null,
+        incoming.content,
+      ];
+      return was?.type === 'report' && is.type === 'report'
+        ? { ...incoming, content: { ...is, ids: union(was.ids, is.ids) } }
+        : incoming;
+    }
   }
 }
 
@@ -203,6 +214,8 @@ export function triggerCount(trigger: NotificationTrigger): number {
       return trigger.commentIds.length;
     case 'bounty_answered':
       return trigger.reportIds.length;
+    case 'content_moderated':
+      return trigger.content.ids.length;
     case 'hazard_lifecycle':
     case 'flag_resolved':
     case 'bounty_request':
@@ -227,7 +240,9 @@ export function settleReadCost(trigger: NotificationTrigger): number {
   // (`dropInvitationBellRows`).
   const bell = trigger.kind === 'activity' && trigger.reminder === true ? INVITE_BELL_READ : 0;
   const otherFlags = trigger.kind === 'flag_resolved' ? (trigger.others?.length ?? 0) : 0;
-  return 1 + triggerCount(trigger) + otherFlags + bell;
+  // Each report or comment also reads back through its own decisions, for what its author was told.
+  const told = trigger.kind === 'content_moderated' ? triggerCount(trigger) * TOLD_ROWS_READ : 0;
+  return 1 + triggerCount(trigger) + otherFlags + bell + told;
 }
 
 /**
@@ -243,6 +258,9 @@ export function settleByteCost(trigger: NotificationTrigger): number {
     case 'request_decided':
     case 'alert_retracted':
       return 2 * DOC_MAX;
+    case 'content_moderated':
+      // The reports of one Post and their newest decisions: small rows, but for one at the limit.
+      return 2 * DOC_MAX;
     case 'activity':
       // A reminder's bell rows read back (small rows, well under one document's limit in all).
       return trigger.reminder === true ? 2 * DOC_MAX : DOC_MAX;
@@ -250,6 +268,12 @@ export function settleByteCost(trigger: NotificationTrigger): number {
       return DOC_MAX;
   }
 }
+
+/**
+ * A report's or comment's newest decisions looked through for the last one its author was told of. Each
+ * hide and restore outside a minute leaves one told, so it is in the first few.
+ */
+export const TOLD_ROWS_READ = 10;
 
 /** How many of a person's newest bell rows a written reminder looks through for the invitation's. */
 export const INVITE_BELL_READ = 100;
@@ -331,7 +355,15 @@ export async function enqueueActorNotification(
 
   const coalesceKey = actorCoalesceKey(args.recipientId, args.targetId, kind);
   const flushAfter = args.flushAfter ?? now + SETTLE_MS;
-  const existing = await coalescingRow(ctx, coalesceKey, now, flushAfter);
+  const existing = await coalescingRow(
+    ctx,
+    coalesceKey,
+    now,
+    flushAfter,
+    // A moderator's press has a whole window of its own to be undone in, so it joins nothing but the
+    // rest of itself (a Post's reports, moved at one instant).
+    kind === 'content_moderated' ? flushAfter : now,
+  );
   if (existing) {
     const trigger = existing.trigger ? mergeTriggers(existing.trigger, args.trigger) : args.trigger;
     await ctx.db.patch(existing._id, {
@@ -360,10 +392,10 @@ export async function enqueueActorNotification(
   return true;
 }
 
-/** The two queue kinds a moderator's decision enqueues (D285). */
+/** The queue kinds a moderator's decision enqueues (D285). */
 export type ModeratorDecisionTrigger = Extract<
   NotificationTrigger,
-  { kind: 'request_decided' | 'alert_retracted' }
+  { kind: 'request_decided' | 'alert_retracted' | 'content_moderated' }
 >;
 
 /**
@@ -385,14 +417,19 @@ export function enqueueModeratorDecision(
     /** Who decided — never told their own decision. */
     deciderId: Id<'profiles'>;
     trigger: ModeratorDecisionTrigger;
+    /** What the message is keyed on, where it isn't the decided row itself: a Post's reports. */
+    targetId?: string;
     now?: number;
   },
 ): Promise<boolean> {
   const { trigger } = args;
   const targetId =
-    trigger.kind === 'alert_retracted'
+    args.targetId ??
+    (trigger.kind === 'alert_retracted'
       ? trigger.accessAlertId
-      : (trigger.requestId ?? trigger.waterBodyId);
+      : trigger.kind === 'content_moderated'
+        ? trigger.content.ids[0]
+        : (trigger.requestId ?? trigger.waterBodyId));
   if (targetId === undefined || args.recipientId === args.deciderId) {
     return Promise.resolve(false);
   }
@@ -488,7 +525,17 @@ export type ActorPayload =
       /** The moderator's note to the asker (D179) — an ask's only; a drawing's reason is audit-facing. */
       note?: string;
     }
-  | { kind: 'alert_retracted'; accessAlertId: Id<'accessAlerts'>; waterBodyId: Id<'waterBodies'> };
+  | { kind: 'alert_retracted'; accessAlertId: Id<'accessAlerts'>; waterBodyId: Id<'waterBodies'> }
+  | {
+      kind: 'content_moderated';
+      about: 'report' | 'comment';
+      outcome: 'hidden' | 'removed' | 'restored';
+      /** The report, or the one the comment is on. */
+      reportId: Id<'reports'>;
+      waterBodyId: Id<'waterBodies'>;
+      /** How many of a Post's reports it happened to. */
+      count: number;
+    };
 
 /**
  * Re-read a settled trigger and return the payload to deliver, or `null` to drop the row (A08 §5.2). The
@@ -508,6 +555,7 @@ export type ActorPayload =
  * | request_decided (a drawing) | its review is still the outcome, unmerged, and the decision row has not been undone |
  * | request_decided (a drawing merged) | it is still merged away, and the merge's row has not been undone |
  * | alert_retracted | the alert is still retracted by that row: by its actor, at its instant |
+ * | content_moderated | it stands somewhere its author hasn't been told of, and no later decision moved it again |
  *
  * `blocked` is the recipient's block set (either direction), loaded once per recipient per tick by
  * the flush; an actor in it drops out of the list exactly as a retracted thumb does. Every kind
@@ -700,7 +748,67 @@ export async function settleTrigger(
         waterBodyId: alert.waterBodyId,
       };
     }
+    case 'content_moderated':
+      return settleContentModerated(ctx, trigger);
   }
+}
+
+/**
+ * **Where a person's report or comment stands, if they haven't been told** (D689). What they were last told
+ * is kept on the decision it was told of (`metadata.authorTold`); before the first, they know it as up. So a
+ * hide undone before its notice goes tells nobody, and one put back later is told only if the hide was.
+ *
+ * Each press has its own row and its own window (`at` is its instant), so what somebody moved again since
+ * is left to that later press: a row never speaks for a decision that could still be undone in its minute.
+ *
+ * Its author's own deletion outlives a decision: nothing is said of what they took back themselves. Nor of a
+ * comment while the report it's on is down, whose page shows neither.
+ */
+async function settleContentModerated(
+  ctx: MutationCtx,
+  { content, at }: Extract<NotificationTrigger, { kind: 'content_moderated' }>,
+): Promise<ActorPayload | null> {
+  const news: {
+    decision: Doc<'moderationActions'>;
+    status: Doc<'reports'>['moderationStatus'];
+    reportId: Id<'reports'>;
+  }[] = [];
+  for (const id of content.ids) {
+    const doc = await ctx.db.get(id);
+    if (!doc || doc.authorDeletedAt !== undefined) continue;
+    const decisions = await ctx.db
+      .query('moderationActions')
+      .withIndex('by_target', (q) => q.eq('targetType', content.type).eq('targetId', id))
+      .order('desc')
+      .take(TOLD_ROWS_READ);
+    const decision = decisions.find(
+      ({ metadata: m }) => m?.newStatus !== undefined && m.newStatus !== m.priorStatus,
+    );
+    if (decision === undefined || decision.createdAt > at) continue;
+    const told = decisions.find((d) => d.metadata?.authorTold !== undefined)?.metadata?.authorTold;
+    if (doc.moderationStatus === (told ?? 'visible')) continue;
+    const reportId = 'reportId' in doc ? doc.reportId : doc._id;
+    news.push({ decision, status: doc.moderationStatus, reportId });
+  }
+  const first = news[0];
+  const report = first ? await ctx.db.get(first.reportId) : null;
+  if (!first || !report) return null;
+  if (content.type === 'comment' && report.moderationStatus !== 'visible') return null;
+  // One press leaves its reports in one place (`moderateReport`): what is said holds for every one counted.
+  const said = news.filter((n) => n.status === first.status);
+  for (const { decision, status } of said) {
+    await ctx.db.patch(decision._id, {
+      metadata: { ...decision.metadata, authorTold: status },
+    });
+  }
+  return {
+    kind: 'content_moderated',
+    about: content.type,
+    outcome: first.status === 'visible' ? 'restored' : first.status,
+    reportId: first.reportId,
+    waterBodyId: report.waterBodyId,
+    count: said.length,
+  };
 }
 
 /**
@@ -849,6 +957,8 @@ export function coalescingRow(
   coalesceKey: string,
   now: number,
   dueAt: number,
+  /** Joins only a row due at this instant or after; the event's own `dueAt` for one of the same press. */
+  dueFrom = now,
 ): Promise<Doc<'notificationQueue'> | null> {
   return ctx.db
     .query('notificationQueue')
@@ -865,6 +975,7 @@ export function coalescingRow(
         // stays where it first fell due.
         q.gt(q.field('firstDueAt'), now),
         q.gt(q.field('flushAfter'), now),
+        q.gte(q.field('flushAfter'), dueFrom),
         q.lte(q.field('flushAfter'), dueAt),
       ),
     )

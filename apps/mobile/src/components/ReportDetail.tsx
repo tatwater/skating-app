@@ -49,12 +49,14 @@ import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs, useSignedInQueries } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { useUnits } from '../lib/unitsStore';
+import { useSpareRead } from '../lib/useSpareRead';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
 import { AccidentLine, AccidentMark, AccidentStorySection, useLakeTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
 import { Badge, DetailLoading, ExplainedChips, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
+import { OwnTakedown } from './OwnTakedown';
 import { ReportHazards } from './ReportHazards';
 import { BlockedChip, FlagControl } from './SafetyControls';
 import { ThinIceBanner } from './ThinIce';
@@ -76,6 +78,12 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     api.reports.get,
     useSignedInArgs({ reportId: reportId as Id<'reports'> }),
   );
+  // A report a moderator took down is served to nobody: its writer is told so, and shown their words.
+  const ownRead = useSpareRead(
+    api.moderation.ownReportTakedown,
+    useSignedInArgs(report === null ? { reportId } : 'skip'),
+  );
+  const own = ownRead instanceof Error ? null : ownRead;
   // The Post's words and its other lakes (A10 / D186); `null` until it loads or when not visible.
   const post = useQuery(
     api.posts.getForReport,
@@ -162,6 +170,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
 
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
+    // Its writer's own copy (D689), and never the words for a missing one before it's known.
+    if (own === undefined) return <DetailLoading />;
+    if (own !== null) return <OwnTakedown told={own} />;
     return (
       <Unavailable
         title="Report not available"

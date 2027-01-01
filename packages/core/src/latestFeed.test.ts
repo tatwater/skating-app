@@ -1,11 +1,28 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { feedSectionForTime, feedSectionRank, type PostCardData } from './feed';
-import { type LatestRow, latestFeedSections } from './latestFeed';
+import { feedSectionForTime, feedSectionRank, type LeftOutReport, type PostCardData } from './feed';
+import { sanitizeFeedFilters } from './feedFilters';
+import type { FilterGroup } from './filterGroups';
+import {
+  askLeftOut,
+  type GroupStops,
+  type LatestRow,
+  latestFeedGroups,
+  latestFeedSections,
+  leftOutItem,
+  leftOutLine,
+  noHomeLine,
+  openGroup,
+  reportsIn,
+  saysGroups,
+  splitLeftOut,
+  warningsInGroups,
+} from './latestFeed';
 import type { BodyResultData } from './weatherDiscovery';
 
 const HOUR = 3_600_000;
-const NOW = Date.UTC(2026, 0, 20, 12);
+// Late in the day where the test runs, so an age of some hours is *Today* in any zone.
+const NOW = new Date(2026, 0, 20, 23, 30).getTime();
 
 function post(id: string, ageHours: number, favorite = false): PostCardData {
   return {
@@ -189,6 +206,275 @@ describe('latestFeedSections (D292)', () => {
           }
         },
       ),
+    );
+  });
+});
+
+it('lifts no more of a day than five, however the server’s windows fell across it (D292, D678)', () => {
+  // Six in the morning: the server's newest 24 hours hold this morning and most of yesterday.
+  const now = new Date(2027, 0, 16, 6).getTime();
+  const at = (hoursAgo: number, favorite: boolean) => ({
+    ...post(`${favorite ? 'f' : 'n'}${hoursAgo}`, 0, favorite),
+    latestSkateEndTime: now - hoursAgo * HOUR,
+  });
+  const favorites = [7, 8, 9, 10, 11, 25, 26, 27].map((h) => at(h, true));
+  const posts = [at(1, false), at(6.5, false), ...favorites];
+  const sections = latestFeedSections({
+    posts,
+    favorites,
+    bodies: [],
+    exhausted: true,
+    now,
+    recommendedIds: new Set(),
+    lift: true,
+  });
+  expect(sections.map((s) => [s.label, ...s.items.map(rowId)])).toEqual([
+    ['Today', 'n1'],
+    ['Yesterday', 'f7', 'f8', 'f9', 'f10', 'f11', 'n6.5', 'f25', 'f26', 'f27'],
+  ]);
+});
+
+describe('what a thickness left out', () => {
+  const at5 = { thicknessFloorCm: 12.7 };
+  it('is asked for only under one, in a way an older server never reads', () => {
+    expect(askLeftOut({ noSnow: true })).toEqual({ noSnow: true });
+    expect(sanitizeFeedFilters(askLeftOut(at5))).toEqual(at5);
+  });
+
+  it('is added up over the pages, and never drawn as a post', () => {
+    const [a, b] = [post('a', 1), post('b', 2)];
+    const [x, y] = [{ reportId: 'x' }, { reportId: 'y' }];
+    const pages = [a, leftOutItem([x]), b, leftOutItem([y])];
+    expect(splitLeftOut(pages)).toEqual({ posts: [a, b], leftOut: [x, y] });
+    const none = [a, b];
+    expect(splitLeftOut(none)).toEqual({ posts: none, leftOut: [] });
+    // The same list, so what waits on it isn't woken.
+    expect(splitLeftOut(none).posts).toBe(none);
+  });
+
+  const thinIce = { underTwo: true, throughout: true, found: '1″' };
+  const line = (
+    warned: Partial<LeftOutReport>[],
+    over: Partial<Parameters<typeof leftOutLine>[1]> = {},
+  ) =>
+    leftOutLine(
+      warned.map((over, i) => ({ reportId: `out-${i}`, ...over })),
+      {
+        filters: at5,
+        units: 'us',
+        exhausted: true,
+        listed: true,
+        above: new Set(),
+        ...over,
+      },
+    );
+
+  it('is said with how many of them warn, and of what', () => {
+    expect(line([{ thinIce }, { thinIce }, {}], { exhausted: false })).toBe(
+      '3 more reports are left out so far: no reading in them is known to reach 5 in. 2 of them have a warning: thin ice.',
+    );
+    // A *Don't go* and somebody through the ice are left out by the same figure.
+    expect(line([{ suitability: 'dont_go' }, { thinIce, wentThrough: true }, {}])).toMatch(
+      /2 of them have a warning: someone through the ice, Don’t go and thin ice\.$/,
+    );
+    expect(line([{ thinIce }, {}])).toMatch(/1 of them has a warning: thin ice\.$/);
+    expect(line([{ thinIce }, { thinIce }])).toMatch(/All of them have a warning: thin ice\.$/);
+    expect(line([{ thinIce }])).toBe(
+      '1 more report is left out: no reading in it is known to reach 5 in. It has a warning: thin ice.',
+    );
+    expect(line([{}, {}])).toMatch(/known to reach 5 in\.$/);
+    expect(line([])).toBeNull();
+    expect(line([{}], { filters: { thicknessFloorCm: 8 }, units: 'metric' })).toMatch(/8 cm\.$/);
+  });
+
+  it('is no *more* with nothing in the list, and never counts one a strip above shows', () => {
+    expect(line([{}, {}], { listed: false })).toMatch(/^2 reports are left out:/);
+    expect(line([{ wentThrough: true }, {}], { above: new Set(['out-0']) })).toBe(
+      '1 more report is left out: no reading in it is known to reach 5 in.',
+    );
+    expect(line([{}], { above: new Set(['out-0']) })).toBeNull();
+  });
+});
+
+describe('latestFeedGroups (D675)', () => {
+  const filters = { thicknessFloorCm: 7.62 };
+  const inGroup = (id: string, ageHours: number, group: FilterGroup, favorite = false) => {
+    const p = post(id, ageHours, favorite);
+    return { ...p, reports: p.reports.map((r) => ({ ...r, filterFit: { group } })) };
+  };
+  const loaded = (
+    posts: PostCardData[],
+    over: { bodies?: BodyResultData[]; exhausted?: boolean; recommendedIds?: Set<string> } = {},
+  ) => ({ posts, bodies: [], exhausted: false, recommendedIds: new Set<string>(), ...over });
+  const groups = (input: ReturnType<typeof loaded>, stops: GroupStops = {}) =>
+    latestFeedGroups({ ...input, filters, units: 'us', stops });
+  const drawn = (input: ReturnType<typeof loaded>, stops?: GroupStops) =>
+    groups(input, stops).map((g) => g.rows.map(rowId));
+  const held = (input: ReturnType<typeof loaded>, stops?: GroupStops) =>
+    groups(input, stops).map((g) => g.held.map(rowId));
+
+  const page1 = [
+    inGroup('u1', 1, 'leavesOut'),
+    inGroup('m1', 2, 'gives'),
+    inGroup('s1', 3, 'someUnder'),
+    inGroup('m2', 4, 'gives', true),
+  ];
+  const page2 = [inGroup('m3', 5, 'gives'), inGroup('u2', 6, 'leavesOut')];
+
+  it('is for a list whose every report says its group, and for no other', () => {
+    expect(saysGroups(page1)).toBe(true);
+    expect(saysGroups([])).toBe(true);
+    // The server from before groups, or one page of two that came from it.
+    expect(saysGroups([post('old', 1)])).toBe(false);
+    expect(saysGroups([...page1, post('old', 9)])).toBe(false);
+  });
+
+  it('says reports are from any distance only once one is there that a drive time would have left out', () => {
+    expect(noHomeLine(page1)).toMatch(/so these are from any distance\.$/);
+    // Favorites are let off the drive time by every server, so they say nothing of it.
+    for (const list of [[], [post('mine', 1, true)]])
+      expect(noHomeLine(list)).toBe('We can’t tell how far any lake is without one.');
+    // A lake the weather matched is from any distance too.
+    expect(noHomeLine([], [lake('far', 1)])).toMatch(/so these are from any distance\.$/);
+    const mine = { ...lake('mine', 1), isFavorite: true };
+    expect(noHomeLine([], [mine])).not.toMatch(/any distance/);
+  });
+
+  it('is one list for each heading, newest first, a favorite in its own time', () => {
+    expect(groups(loaded(page1)).map((g) => g.label)).toEqual([
+      'Every thickness given is 3 in or more',
+      'Some readings are, or may be, under 3 in',
+      'No thickness given',
+    ]);
+    expect(drawn(loaded(page1))).toEqual([['m1', 'm2'], ['s1'], ['u1']]);
+  });
+
+  it('keeps an empty group, so its heading never appears over what was read', () => {
+    expect(drawn(loaded([inGroup('u1', 1, 'leavesOut')]))).toEqual([[], [], ['u1']]);
+  });
+
+  it('asking the last group for more puts nothing in the ones above it', () => {
+    const stops = openGroup({}, 'leavesOut', loaded(page1));
+    const both = loaded([...page1, ...page2]);
+    expect(drawn(both, stops)).toEqual([['m1', 'm2'], ['s1'], ['u1', 'u2']]);
+    expect(held(both, stops)).toEqual([['m3'], [], []]);
+    // The first group's own foot lets them in, and the last stays where it is.
+    const next = openGroup(stops, 'gives', both);
+    expect(drawn(both, next)).toEqual([['m1', 'm2', 'm3'], ['s1'], ['u1', 'u2']]);
+    expect(held(both, next).flat()).toEqual([]);
+  });
+
+  it('warns of what waits behind a group’s own foot, the first’s too, after what’s in view', () => {
+    const warns = (p: PostCardData): PostCardData => ({
+      ...p,
+      reports: p.reports.map((r) => ({ ...r, suitability: 'dont_go' as const })),
+    });
+    const before = loaded([...page1, warns(inGroup('first', 4.5, 'gives'))]);
+    // In the first group's own rows it's there to be read.
+    expect(warningsInGroups(groups(before))).toBeNull();
+    const stops = openGroup({}, 'leavesOut', before);
+    const after = loaded([...before.posts, warns(inGroup('waits', 5, 'gives'))]);
+    expect(held(after, stops)[0]).toEqual(['waits']);
+    expect(warningsInGroups(groups(after, stops))).toMatchObject({
+      count: 1,
+      firstReportId: 'waits-r',
+    });
+    const both = loaded([...after.posts, warns(inGroup('shown', 6, 'leavesOut'))]);
+    expect(warningsInGroups(groups(both, stops))).toMatchObject({
+      count: 2,
+      firstReportId: 'shown-r',
+    });
+  });
+
+  it('lets in a report posted since, at the top, as the feed always has', () => {
+    const stops = openGroup({}, 'leavesOut', loaded(page1));
+    expect(drawn(loaded([inGroup('new', 0, 'gives'), ...page1]), stops)[0]).toEqual([
+      'new',
+      'm1',
+      'm2',
+    ]);
+  });
+
+  it('holds back a later page’s report of the very same time', () => {
+    const stops = openGroup({}, 'leavesOut', loaded(page1));
+    const both = loaded([...page1, inGroup('tie', 4, 'gives')]);
+    expect(drawn(both, stops)[0]).toEqual(['m1', 'm2']);
+    expect(held(both, stops)[0]).toEqual(['tie']);
+  });
+
+  it('puts a lake the weather matched with what gives no detail, and holds it the same way', () => {
+    const bodies = [lake('W', 2), lake('late', 9)];
+    expect(drawn(loaded(page1, { bodies }))).toEqual([['m1', 'm2'], ['s1'], ['u1', 'W']]);
+    const stops = openGroup({}, 'gives', loaded(page1, { bodies }));
+    const all = loaded([...page1, ...page2], { bodies, exhausted: true });
+    expect(held(all, stops)[2]).toEqual(['u2', 'late']);
+  });
+
+  it('with no post loaded yet, draws only what was there', () => {
+    const before = loaded([], { bodies: [lake('W', 2)] });
+    const stops = openGroup({}, 'gives', before);
+    expect(drawn(loaded([], { bodies: [lake('W', 2)] }), stops)[2]).toEqual(['W']);
+  });
+
+  it('leaves out what the strips above already show', () => {
+    expect(drawn(loaded(page1, { recommendedIds: new Set(['m1-r']) }))[0]).toEqual(['m2']);
+  });
+
+  it('splits a post whose lakes are in two groups', () => {
+    const two = {
+      ...post('two', 1),
+      reports: [
+        { reportId: 'a', filterFit: { group: 'gives' } },
+        { reportId: 'b', filterFit: { group: 'leavesOut' } },
+      ],
+    } as unknown as PostCardData;
+    const [first, , last] = groups(loaded([two]));
+    expect(reportsIn(first?.rows ?? []).map((r) => r.reportId)).toEqual(['a']);
+    expect(reportsIn(last?.rows ?? []).map((r) => r.reportId)).toEqual(['b']);
+  });
+
+  it('property: nothing is lost, and only the group that asked ever grows, at its foot', () => {
+    const arb = fc.array(
+      fc.record({
+        age: fc.integer({ min: 0, max: 12 }),
+        group: fc.constantFrom<FilterGroup>('gives', 'someUnder', 'leavesOut'),
+      }),
+      { minLength: 1, maxLength: 30 },
+    );
+    const presses = fc.array(fc.constantFrom<FilterGroup>('gives', 'someUnder', 'leavesOut'), {
+      maxLength: 6,
+    });
+    fc.assert(
+      fc.property(arb, presses, (all, asks) => {
+        const season = [...all]
+          .sort((a, b) => a.age - b.age)
+          .map((p, i) => inGroup(`p${i}`, p.age, p.group));
+        let count = 5;
+        let stops: GroupStops = {};
+        let before = drawn(loaded(season.slice(0, count)));
+        for (const key of asks) {
+          const now = loaded(season.slice(0, count));
+          const waiting = groups(now, stops).find((g) => g.key === key)?.held.length ?? 0;
+          stops = openGroup(stops, key, now);
+          if (waiting === 0) count += 5;
+          const input = loaded(season.slice(0, count));
+          const after = groups(input, stops);
+          for (const [i, group] of after.entries()) {
+            const was = before[i] ?? [];
+            const is = group.rows.map(rowId);
+            expect(is.slice(0, was.length)).toEqual(was);
+            if (group.key !== key) expect(is).toEqual(was);
+          }
+          const everything = after.flatMap((g) => [...g.rows, ...g.held]).map(rowId);
+          expect(everything.sort()).toEqual(
+            season
+              .slice(0, count)
+              .map((p) => p.postId)
+              .sort(),
+          );
+          before = after.map((g) => g.rows.map(rowId));
+        }
+      }),
     );
   });
 });

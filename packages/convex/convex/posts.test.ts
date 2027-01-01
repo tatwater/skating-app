@@ -1,10 +1,15 @@
-import { FAVORITE_LIFT_PER_SECTION } from '@skating/core';
+import {
+  askLeftOut,
+  FAVORITE_LIFT_PER_SECTION,
+  type PostCardData,
+  splitLeftOut,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { postSearchText } from './lib/postSync';
-import { FAVORITE_SOURCES_CAP, legacyPostFor } from './posts';
+import { FAVORITE_SOURCES_CAP, legacyPostFor, listFeed } from './posts';
 import { a10ShapePatch } from './reports';
 import schema from './schema';
 
@@ -108,6 +113,15 @@ async function seedBody(t: ReturnType<typeof convexTest>): Promise<Id<'waterBodi
     }),
   );
 }
+
+/** A small closed ring with its corner at `(at, at)`. */
+const square = (at: number): number[][] => [
+  [at, at],
+  [at + 0.1, at],
+  [at + 0.1, at + 0.1],
+  [at, at + 0.1],
+  [at, at],
+];
 
 /** A report row with no Post (the Post backfill's input); chips in the stored shape. */
 async function seedLegacyReport(
@@ -877,6 +891,223 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
       filters: { thicknessFloorCm: 1, qualityFloor: 'great', recencyHours: 1 },
     });
     expect(none.page).toEqual([]);
+  });
+
+  test('each card says which heading it goes under, and the middle one both figures and where (D675)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const body = await seedBody(t);
+    const bay = await t.run((ctx) =>
+      ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: body,
+        name: 'North Bay',
+        searchText: 'North Bay',
+        polygon: { type: 'Polygon', coordinates: [square(0.6)] },
+        bbox: { minLat: 0.6, minLng: 0.6, maxLat: 0.7, maxLng: 0.7 },
+        centroid: { lat: 0.65, lng: 0.65 },
+        surfaceAreaSqM: 1_000_000,
+        displayScore: 1,
+        minVisibleZoom: 10,
+        createdByUserId: author.id,
+        createdAt: T0,
+        updatedAt: T0,
+      }),
+    );
+    const report = (readings: object[] | null, ago: number) => ({
+      waterBodyId: body,
+      skateEndTime: T0 - ago * 60_000,
+      suitability: 'not_for_beginners' as const,
+      surfaceTags: ['glass' as const],
+      ...(readings ? { iceThickness: { readings } } : {}),
+    });
+    const drilled = (inches: number, where?: object) => ({
+      valueCm: inches * 2.54,
+      method: 'measured',
+      ...(where ? { where } : {}),
+    });
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        report([drilled(3), drilled(4)], 1),
+        report([drilled(3), drilled(1.75, { subAreaId: bay, sector: 'mouth' })], 2),
+        report([drilled(3), drilled(1, { sector: 'N' })], 3),
+        report(null, 4),
+        report([drilled(1)], 5),
+      ] as never,
+    });
+    const fits = async (filters?: object) =>
+      (
+        await t.withIdentity(READER).query(api.posts.listFeed, { ...ALL, filters })
+      ).page[0]?.reports.map((r) => r.filterFit);
+
+    expect(await fits({ thicknessFloorCm: 3 * 2.54 })).toMatchObject([
+      { group: 'gives' },
+      {
+        group: 'someUnder',
+        thickest: { valueCm: 3 * 2.54 },
+        thinnest: { valueCm: 1.75 * 2.54, place: 'at the mouth of North Bay' },
+      },
+      { group: 'someUnder', thinnest: { place: 'at the north end' } },
+      { group: 'leavesOut' },
+    ]);
+    // Nothing to sort by, and the card is what it always was.
+    expect(await fits({ recencyHours: 24 })).toEqual(Array(5).fill(undefined));
+    expect(await fits()).toEqual(Array(5).fill(undefined));
+
+    // A bay that was taken away isn't named.
+    await t.run((ctx) => ctx.db.patch(bay, { removedAt: T0 }));
+    const gone = await fits({ thicknessFloorCm: 3 * 2.54 });
+    expect(gone?.[1]?.thinnest?.place).toBe('at the mouth');
+  });
+
+  test('a good word for ice nobody was on is no rating to a filter, nor to its heading (D703)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const body = await seedBody(t);
+    const rated = (
+      skateQuality: 'great' | 'fair' | 'poor',
+      observedFrom: 'shore' | 'secondhand' | 'on_ice',
+      ago: number,
+    ) => ({ skateQuality, observedFrom, skateEndTime: T0 - ago * 60_000 });
+    // As an app from before the rule stored them.
+    for (const stored of [
+      rated('great', 'on_ice', 1),
+      rated('great', 'shore', 2),
+      rated('fair', 'secondhand', 3),
+      rated('fair', 'on_ice', 4),
+      rated('poor', 'shore', 5),
+    ])
+      await seedLegacyReport(t, author.id, body, stored);
+    await t.mutation(internal.posts.backfillFromReports, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const listed = async (filters: object) =>
+      (await t.withIdentity(READER).query(api.posts.listFeed, { ...ALL, filters })).page.flatMap(
+        (post) =>
+          post.reports.map((r) => [
+            (T0 - r.skateEndTime) / 60_000,
+            r.filterFit?.group,
+            r.skateQuality ?? null,
+          ]),
+      );
+    // *Good or better*: the two looks say nothing of it, so they're under *No quality given*, as any
+    // report that leaves it out is. The *Fair* skated and the *Poor* seen are ratings, and fall short.
+    expect(await listed({ qualityFloor: 'good' })).toEqual([
+      [1, 'gives', 'great'],
+      [2, 'leavesOut', null],
+      [3, 'leavesOut', null],
+    ]);
+    expect(await listed({ qualityFloor: 'poor' })).toEqual([
+      [1, 'gives', 'great'],
+      [2, 'leavesOut', null],
+      [3, 'leavesOut', null],
+      [4, 'gives', 'fair'],
+      [5, 'gives', 'poor'],
+    ]);
+  });
+
+  test('a report with readings in many bays costs one more read, for the thinnest’s (D676)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const body = await seedBody(t);
+    const bays = await t.run((ctx) =>
+      Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          ctx.db.insert('waterBodySubAreas', {
+            waterBodyId: body,
+            name: `Bay ${i}`,
+            searchText: `Bay ${i}`,
+            polygon: { type: 'Polygon', coordinates: [square(0.6)] },
+            bbox: { minLat: 0.6, minLng: 0.6, maxLat: 0.7, maxLng: 0.7 },
+            centroid: { lat: 0.65, lng: 0.65 },
+            surfaceAreaSqM: 1_000_000,
+            displayScore: 1,
+            minVisibleZoom: 10,
+            createdByUserId: author.id,
+            createdAt: T0,
+            updatedAt: T0,
+          }),
+        ),
+      ),
+    );
+    const readings = bays.map((subAreaId, i) => ({
+      valueCm: (i === 4 ? 1 : 3) * 2.54,
+      method: 'measured',
+      where: { subAreaId },
+    }));
+    await author.as.mutation(api.posts.create, {
+      reports: [
+        { ...FRESH, waterBodyId: body, skateEndTime: T0, iceThickness: { readings } },
+      ] as never,
+    });
+    const read = (filters?: object) =>
+      t.withIdentity(READER).run(async (ctx) => {
+        // The registered body, run here so what it spent can be read.
+        const { _handler: list } = listFeed as unknown as {
+          _handler: (ctx: unknown, args: object) => Promise<{ page: PostCardData[] }>;
+        };
+        const { page } = await list(ctx, { ...ALL, filters });
+        const { documentsRead } = await ctx.meta.getTransactionMetrics();
+        return { fit: page[0]?.reports[0]?.filterFit, documents: documentsRead.used };
+      });
+    const grouped = await read({ thicknessFloorCm: 3 * 2.54 });
+    expect(grouped.fit?.thinnest?.place).toBe('in Bay 4');
+    expect(grouped.documents - (await read()).documents).toBe(1);
+  });
+
+  test('a page that’s asked says how many reports their thickness kept out, and how many warn (D676)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const waterBodyId = await seedBody(t);
+    const drilled = (inches: number, ago: number, over: object = {}) => ({
+      ...FRESH,
+      waterBodyId,
+      skateEndTime: T0 - ago * 60_000,
+      iceThickness: { readings: [{ valueCm: inches * 2.54, method: 'measured' }] },
+      ...over,
+    });
+    // One post gone whole, and one short of a lake.
+    await author.as.mutation(api.posts.create, { reports: [drilled(1.5, 5)] as never });
+    await author.as.mutation(api.posts.create, {
+      reports: [drilled(6, 1), drilled(4, 2, { suitability: 'dont_go' })] as never,
+    });
+    const filters = { thicknessFloorCm: 5 * 2.54 };
+    const read = async (asked: object) =>
+      (await t.withIdentity(READER).query(api.posts.listFeed, { ...ALL, filters: asked })).page;
+
+    const { posts, leftOut } = splitLeftOut(await read(askLeftOut(filters)));
+    expect(posts.map((p) => p.reports.length)).toEqual([1]);
+    // Both from before the one they're beside, and each with what it warns of and nothing else.
+    expect(leftOut).toMatchObject([{ suitability: 'dont_go' }, { thinIce: { underTwo: true } }]);
+    expect(leftOut[0]).not.toHaveProperty('thinIce');
+    expect(Object.keys(leftOut[1] ?? {}).sort()).toEqual(['reportId', 'suitability', 'thinIce']);
+    // A page with nothing left on it still says so.
+    const bare = splitLeftOut(await read(askLeftOut({ thicknessFloorCm: 7 * 2.54 })));
+    expect([bare.posts, bare.leftOut.length]).toEqual([[], 3]);
+    // Nothing kept out, nothing added.
+    expect(await read(askLeftOut({ thicknessFloorCm: 2.54 }))).toHaveLength(2);
+    // An app from before this never asks, and gets posts alone, each with a report in it.
+    const older = await read(filters);
+    expect(older).toHaveLength(1);
+    expect(older.every((p) => p.reports.length > 0)).toBe(true);
+  });
+
+  test('with no home, a drive time leaves nothing out (D677)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    await author.as.mutation(api.posts.create, {
+      reports: [{ ...FRESH, waterBodyId: await seedBody(t), skateEndTime: T0 }],
+    });
+    const within = async () =>
+      (await author.as.query(api.posts.listFeed, { ...ALL, filters: { radiusMinutes: 30 } })).page
+        .length;
+    expect(await within()).toBe(1);
+    // A home, or a base while traveling, is somewhere to measure from, and the lake is far from it.
+    const far = { lat: 44, lng: -72 };
+    await t.run((ctx) =>
+      ctx.db.patch(author.id, { travelBase: { coord: far, until: T0 + 86_400_000 } }),
+    );
+    expect(await within()).toBe(0);
+    await t.run((ctx) => ctx.db.patch(author.id, { travelBase: undefined, homeCoord: far }));
+    expect(await within()).toBe(0);
   });
 
   test('a member a moderator hid is neither shown nor counted; the Post keeps its prose', async () => {
