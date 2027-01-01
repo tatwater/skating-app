@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowsUpDownLeftRight } from '@fortawesome/sharp-regular-svg-icons';
-import type { ComponentProps, CSSProperties } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -29,6 +29,8 @@ type MapHandleProps = Omit<ComponentProps<'button'>, 'children'> & {
   selected?: boolean;
   /** The drawing's color: a warning's by default, ice for a crossing. */
   tone?: 'danger' | 'passage';
+  /** A map mark to take hold of, in place of the kind's own face. */
+  face?: ReactNode;
 };
 
 const FACE: Readonly<Record<Exclude<MapHandleKind, 'move'>, string>> = {
@@ -45,6 +47,7 @@ function MapHandle({
   y,
   selected = false,
   tone = 'danger',
+  face,
   className,
   style,
   ...props
@@ -69,7 +72,11 @@ function MapHandle({
       }
       {...props}
     >
-      {kind === 'move' ? (
+      {face !== undefined ? (
+        <span className="grid place-items-center group-focus-visible/handle:shadow-focus">
+          {face}
+        </span>
+      ) : kind === 'move' ? (
         <span className="grid size-6 place-items-center rounded-control bg-map-plate text-fg1 inset-ring inset-ring-line2 group-hover/handle:text-fg group-focus-visible/handle:shadow-focus pointer-coarse:size-9">
           <FontAwesomeIcon icon={faArrowsUpDownLeftRight} aria-hidden="true" className="h-3" />
         </span>

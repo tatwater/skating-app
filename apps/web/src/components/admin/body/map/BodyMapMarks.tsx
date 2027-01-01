@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { MapKey, type MapKeyKind } from '@/components/kit/map-key';
 import {
+  CameraMark,
   HazardMark,
   LookalikeMark,
   LotMark,
@@ -32,6 +33,7 @@ const KIT: Partial<Record<MapPointMark, (s: MarkState) => ReactNode>> = {
   // A known feature draws like any hazard (Review 14 #8).
   feature: (s) => <HazardMark {...s} />,
   photo: (s) => <PhotoMark {...s} />,
+  camera: (s) => <CameraMark {...s} />,
   // The Inbox's pointing marks (kit candidates until promoted into `kit/map-marks`).
   reticle: (s) => <ReticleMark tone="bad" {...s} />,
   asked: (s) => <ReticleMark tone="fg" {...s} />,
