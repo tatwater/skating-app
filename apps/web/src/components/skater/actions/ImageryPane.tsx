@@ -62,7 +62,7 @@ export const BAND_LABELS: Readonly<Record<ImageryUrlBand, string>> = {
 export const BAND_HINTS: Readonly<Record<ImageryUrlBand, string>> = {
   tc: 'White may be snow, ice, or cloud — true color can’t tell them apart.',
   fc: 'Open water and clear ice are both near black, and white may be snow or cloud. Plants show red, so the shoreline stands out.',
-  sw: 'Open water and clear ice are both near black. Snow shows blue and most cloud white, though thin, high cloud can look blue too.',
+  sw: 'Open water and clear ice are both near black. Snow shows turquoise and most cloud white, though thin, high cloud can look turquoise too.',
   vh: 'Sees through cloud and darkness. Bright is rough or snow-covered ice; dark is smooth ice — or open water.',
 };
 

@@ -852,7 +852,7 @@ measure_ndsi() {
 #
 # **False color** is near-infrared, red, green: the Copernicus Browser's own "False color" layer, which
 # skaters already share links to. **Shortwave** is swir22, near-infrared, red: snow and ice come out
-# blue where most cloud comes out white, which neither true color nor false color can show.
+# turquoise where most cloud comes out white, which neither true color nor false color can show.
 #
 # ⚠ **Neither finds black ice.** Clear ice and open water are both near black in every one of these
 # bands, and the words beside the pictures say so (`freezeUpCaption.ts`).

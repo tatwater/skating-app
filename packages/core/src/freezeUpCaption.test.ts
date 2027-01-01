@@ -188,7 +188,7 @@ describe('frameSourceHint — how to read the band', () => {
       expect(frameSourceHint(band)).toMatch(/^Open water and clear ice are both near black/);
     }
     expect(frameSourceHint('falsecolor')).toMatch(/snow or cloud/);
-    expect(frameSourceHint('shortwave')).toMatch(/cloud can look blue too/);
+    expect(frameSourceHint('shortwave')).toMatch(/cloud can look turquoise too/);
   });
 
   it('says nothing at all about a band it has nothing short and true to say about', () => {

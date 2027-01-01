@@ -80,7 +80,7 @@ Every pass is kept as four pictures (D750):
 | --- | --- | --- |
 | **`visual`** | Red, green and blue combined into an ordinary-looking color picture | The one a skater sees first. |
 | **`falsecolor`** | Near-infrared, red and green, stretched as the Copernicus Browser's "False color" layer is | A skater can switch to it. Plants are bright in the near-infrared and water is black, so the shoreline stands out. Snow and cloud are both white in it. |
-| **`shortwave`** | Shortwave infrared, near-infrared and red | A skater can switch to it. Snow and ice come out blue and most cloud white. Thin, high cloud is made of ice, and can come out blue too. |
+| **`shortwave`** | Shortwave infrared, near-infrared and red | A skater can switch to it. Snow and ice come out turquoise and most cloud white. Thin, high cloud is made of ice, and can come out turquoise too. |
 | **`scl`** | ESA's per-pixel classification — see Chapter 3 | Two uses. The per-lake statistics are the valuable half and always run. The image itself is also published, so a curious skater can switch to it and see what a claim was derived *from* — the honest reason to offer a band selector at all. It costs roughly a quarter again in processing. |
 
 ⚠ **None of the three shows black ice.** Clear ice and open water are both near black in every band here.
@@ -404,8 +404,8 @@ The whole problem, in one table. **Nothing in the right-hand column is easy.**
 | --- | --- | --- | --- | --- | --- | --- |
 | **Open water** | dark | near black | near black | water | low | dark if calm, bright if windy |
 | **Black ice** | dark — *looks like water* | near black — *looks like water* | near black — *looks like water* | **water** ⚠ | low ⚠ | dark |
-| **Snow-covered ice** | white | white | blue ✅ | snow/ice | high | brighter |
-| **Cloud** | white — *looks like snow* | white — *looks like snow* | mostly white ✅, thin high cloud blue ⚠ | cloud | **low** ✅ | invisible — passes straight through ✅ |
+| **Snow-covered ice** | white | white | turquoise ✅ | snow/ice | high | brighter |
+| **Cloud** | white — *looks like snow* | white — *looks like snow* | mostly white ✅, thin high cloud turquoise ⚠ | cloud | **low** ✅ | invisible — passes straight through ✅ |
 | **Shadow** | dark | dark | dark | cast/cloud shadow | — | unaffected ✅ |
 
 Read the columns and the division of labor falls out:

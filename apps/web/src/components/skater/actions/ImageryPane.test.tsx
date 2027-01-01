@@ -200,7 +200,7 @@ describe('the infrared pictures', () => {
 
   it.each([
     ['False color', 'fc', /Plants show red/],
-    ['Shortwave', 'sw', /Snow shows blue/],
+    ['Shortwave', 'sw', /Snow shows turquoise/],
   ] as const)('%s is a button, keeps the day, and says what it can’t show', (name, band, hint) => {
     const { onSearch, rerender } = mount({ frame: '2026-11-20' });
     fireEvent.click(screen.getByRole('button', { name }));

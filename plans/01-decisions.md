@@ -18275,7 +18275,7 @@ Copernicus Browser and send each other links to it.
 
 - **False color** is near-infrared, red and green, stretched as the Copernicus Browser stretches its own "False color"
   layer, so the two look the same. Plants are red and water is black, so the shoreline stands out.
-- **Shortwave** is shortwave infrared, near-infrared and red. Snow and ice are blue and most cloud is white, which
+- **Shortwave** is shortwave infrared, near-infrared and red. Snow and ice are turquoise and most cloud is white, which
   neither of the others can show.
 - **Neither finds black ice.** Clear ice and open water are both near black in every band Sentinel-2 has. The line
   under each picture starts with that.

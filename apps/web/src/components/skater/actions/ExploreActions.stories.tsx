@@ -750,7 +750,7 @@ export const ImageryFalseColor: Story = {
   },
 };
 
-/** Shortwave infrared: snow blue, most cloud white. */
+/** Shortwave infrared: snow turquoise, most cloud white. */
 export const ImageryShortwave: Story = {
   render: () => pair(() => <ImageryStory band="sw" />),
   play: async ({ canvasElement }) => {

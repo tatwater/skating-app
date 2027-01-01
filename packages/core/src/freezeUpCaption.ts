@@ -61,7 +61,7 @@ const SOURCE_HINTS: Record<string, string> = {
   falsecolor:
     'Open water and clear ice are both near black, and white may be snow or cloud. Plants show red, so the shoreline stands out.',
   shortwave:
-    'Open water and clear ice are both near black. Snow shows blue and most cloud white, though thin, high cloud can look blue too.',
+    'Open water and clear ice are both near black. Snow shows turquoise and most cloud white, though thin, high cloud can look turquoise too.',
   vh: 'Sees through cloud and darkness. Bright is rough or snow-covered ice; dark is smooth ice — or open water.',
   scl: "ESA's own guess at what each pixel is, made from bands the eye cannot see.",
 };
