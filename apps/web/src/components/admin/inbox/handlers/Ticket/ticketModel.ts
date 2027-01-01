@@ -9,7 +9,7 @@ import { ageInWords } from '@/lib/ages';
 import { formatBytes } from '../../../shell/byteWords';
 import { shownName } from '../../blocks/shownName';
 import type { InboxItemView } from '../../list/inboxTypes';
-import { CAMERA_OWNER_CHIP, TICKET_CHIP } from '../../words/inboxWords';
+import { ticketChips } from '../../words/inboxWords';
 import { dayTime } from '../Flag/flagFormat';
 import { TICKET_WORDS as W } from './ticketWords';
 
@@ -93,7 +93,7 @@ export function attachmentSlotsOf(
 
 /** "Support · account", or "Support · camera owner" for one about a lake cam. */
 export const headTitle = (item: Pick<TicketItem, 'ticket'>): string =>
-  W.title(item.ticket.camera ? CAMERA_OWNER_CHIP : TICKET_CHIP[item.ticket.category]);
+  W.title(ticketChips(item.ticket.category, item.ticket.camera != null).join(' · '));
 
 /** The head's age, written out ("4 days ago"). */
 export const headAge = (item: Pick<TicketItem, 'ticket'>, now: number): string =>

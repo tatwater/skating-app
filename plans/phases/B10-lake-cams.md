@@ -68,6 +68,8 @@ requests (§12), the tests (§13), and what is still open (§14).
     the forms, the switch and the console pages.
 18. **YouTube's line goes in our terms with this launch,** knowing that everyone is asked to accept them
     once more. The founder read the exact wording and approved it as written (§14.1).
+19. **A flag that a camera shows somebody's home emails nobody.** It goes to the Inbox only, at the top, in the
+    Safety lane (§5).
 
 ## What the scoping checked (2027-01-01, late morning)
 

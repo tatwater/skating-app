@@ -5,6 +5,7 @@ import { useMutation } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { Button } from '@/components/kit/button';
 import { SkeletonBlock } from '@/components/kit/skeleton';
 import { useTheme } from '@/components/theme-provider';
 import { routerTarget } from '@/lib/routerTarget';
@@ -137,7 +138,16 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
         ) : item === null && rows !== undefined && first === null ? (
           <Said>Every guess is checked</Said>
         ) : shown === null ? (
-          <Said>That camera isn’t here any more</Said>
+          <>
+            <Said>That camera isn’t here any more</Said>
+            {from === null && next !== null && (
+              <div className="px-gutter pt-(--space-4)">
+                <Button size="sm" onClick={() => go(next)}>
+                  Next camera
+                </Button>
+              </div>
+            )}
+          </>
         ) : shown === undefined ||
           cam.lake === undefined ||
           (from === null && rows === undefined) ? (

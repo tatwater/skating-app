@@ -312,6 +312,19 @@ describe('the placing queue', () => {
     expect(await screen.findByText('This camera couldn’t be read.')).toBeInTheDocument();
   });
 
+  it('goes on from a camera somebody deleted to the next one waiting', async () => {
+    cams.delete(A._id);
+    waiting = [B, C];
+    open({ item: A._id });
+    fireEvent.click(await screen.findByRole('button', { name: 'Next camera' }));
+    expect(await title('Camera 2')).toBeInTheDocument();
+    page.unmount();
+    waiting = [];
+    open({ item: A._id });
+    expect(await screen.findByText('That camera isn’t here any more')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Next camera' })).toBeNull();
+  });
+
   it('shows a lake that couldn’t be read as a failure, and one we don’t hold without a map', async () => {
     open();
     h.answers['waterBodies:get'] = () => FAILED_READ;

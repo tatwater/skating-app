@@ -179,7 +179,7 @@ export function historyLinkOf(target: FlagTarget, author: FlagItem['author']): H
 
 /**
  * The Safety lane's head says whose claim it is and what it claims, per subject — never a finding of
- * the console's: every flag in this lane is an `unsafe_false_report`, which over a report means "it
+ * the console's: every flag in this lane is a camera's `shows_a_home` or an `unsafe_false_report`, which over a report means "it
  * says the ice is better than it is" and over a hazard means the warning is false; the hazard vote's
  * own flag (every member the app's) says the warning was never there.
  */

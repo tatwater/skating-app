@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +55,7 @@ import { FAILED_READ } from '../../../reads/readFailureFixtures';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { CAMS_TAB, CamsTab } from './CamsTab';
 import { BEACH, DOWN, HIDDEN, LINK, LIVE, MASCOMA_CAMS } from './camsFixtures';
-import { camLit } from './camsModel';
+import { camLit, troubleDetail } from './camsModel';
 
 beforeAll(stubJsdomAnimations);
 
@@ -290,6 +290,21 @@ describe('editing one', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull());
   });
 
+  it('clears why we don’t link to a page, and asks it of no other camera', async () => {
+    const warned = { ...BEACH, camera: { ...BEACH.camera, noLink: 'A bad certificate' } };
+    cams = [warned];
+    open(warned);
+    fireEvent.click(button(/^Edit/));
+    type('Why we don’t link to their page', ' ');
+    fireEvent.click(button(/^Save/));
+    await waitFor(() => expect(sent('edit')).toEqual([{ cameraId: BEACH._id, noLink: null }]));
+    cleanup();
+    cams = [BEACH];
+    open(BEACH);
+    fireEvent.click(button(/^Edit/));
+    expect(screen.queryByLabelText('Why we don’t link to their page')).toBeNull();
+  });
+
   it('sends nothing when nothing changed', () => {
     open(BEACH);
     fireEvent.click(button(/^Edit/));
@@ -520,7 +535,10 @@ describe('the card', () => {
     ];
     open(cams[0]);
     expect(screen.getByText('https://new.example.com/cam.jpg').closest('a')).toBeNull();
-    expect(screen.getByText('Good until 1 Jan 2027')).toBeInTheDocument();
+    expect(screen.getByText('Ran out on 1 Jan 2027')).toBeInTheDocument();
+    expect(
+      troubleDetail({ ...BEACH, certificateEndsAt: CAM_NOW }, 'certificate', CAM_NOW - 1),
+    ).toBe('Good until 1 Jan 2027');
   });
 
   it('waits for its camera, and says when it couldn’t be read', () => {

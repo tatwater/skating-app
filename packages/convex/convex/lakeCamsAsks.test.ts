@@ -27,8 +27,11 @@ import { NOT_A_CHOICE_REFUSAL } from './lib/inboxRules';
 import { deleteCamera } from './lib/lakeCams/rows';
 import { syncMapRowOfBody } from './lib/mapRows';
 import { SETTLE_MS } from './lib/notificationQueue';
+import { ROW_MAX, type RowKind } from './lib/readBudget';
 import { NOT_AN_ADDRESS, OUR_OWN_ADDRESS } from './lib/supportFiling';
 import { eraseTicketsOf, exportTicketsOf, replyAddressOf } from './lib/supportThread';
+import { undoHandlers } from './lib/undoHandlers';
+import type { UndoRead } from './lib/undoTypes';
 import schema from './schema';
 import { OWNER_NAMED_CAMERA } from './support';
 import { mergeBodyInto } from './waterBodies';
@@ -317,6 +320,39 @@ describe('a flag on a camera', () => {
     expect(rows.map((r) => r.reason)).toEqual(Array(3).fill('The camera was removed'));
     const undone = admin.as.mutation(api.undo.run, { actionId: rows[0]?._id as never });
     await expect(undone).rejects.toThrow('The camera has been removed');
+  });
+
+  test('an undo’s offer counts the camera as a camera, within what it reserved', async () => {
+    const { t, ana, admin, cameraId } = await world();
+    const flagId = await ana.as.mutation(api.lakeCamsAsks.flag, {
+      cameraId,
+      reason: 'wrong_place',
+    });
+    const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
+    const { itemId } = item as { itemId: Id<'inboxItems'> };
+    const { actionId } = await admin.as.mutation(api.inboxWrites.fixedFlags, { itemId });
+    const { said, counted, bytes } = await t.run(async (ctx) => {
+      const row = (await ctx.db.get(actionId)) as Doc<'moderationActions'>;
+      const viewer = (await ctx.db.get(admin.id)) as Doc<'profiles'>;
+      const handler = undoHandlers()[row.action];
+      const counted: RowKind[] = [];
+      const read = {
+        row: async (kind: RowKind, id: Id<'contentFlags'>) => {
+          counted.push(kind);
+          return ctx.db.get(id);
+        },
+        take: async (kind: RowKind, n: number, get: () => Promise<unknown[]>) => {
+          counted.push(...Array<RowKind>(n).fill(kind));
+          return get();
+        },
+      } as unknown as UndoRead;
+      const said = await handler?.refusal?.(ctx, row, read, viewer);
+      return { said, counted, bytes: handler?.refusalCost?.('one', row)?.bytes ?? 0 };
+    });
+    expect(said).toBeNull();
+    expect(counted.filter((kind) => kind === 'lakeCam')).toHaveLength(1);
+    const read = counted.reduce((sum, kind) => sum + ROW_MAX[kind], 0);
+    expect(read).toBeLessThanOrEqual(bytes);
   });
 
   test('the same reason again is the one they have, and it can be taken back', async () => {

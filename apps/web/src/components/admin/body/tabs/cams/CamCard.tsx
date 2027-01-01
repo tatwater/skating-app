@@ -107,7 +107,7 @@ export function CamCard({
   const wrong = [
     ...cam.troubles
       .filter((t) => t.endedAt === undefined)
-      .map((t) => ({ says: troubleWords(t), detail: troubleDetail(cam, t.trouble) })),
+      .map((t) => ({ says: troubleWords(t), detail: troubleDetail(cam, t.trouble, at) })),
     ...(cam.openFlags > 0 ? [{ says: flagWords(cam.openFlags), detail: null }] : []),
   ];
   const button = (label: string, key: string, press: () => void) => (

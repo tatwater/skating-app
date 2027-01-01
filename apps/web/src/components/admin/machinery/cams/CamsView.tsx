@@ -164,7 +164,8 @@ export function CamsView({
                     </Button>
                   </div>
                 )}
-                {selected !== null && detail(narrow)}
+                {/* Hidden, it would still play its video. */}
+                {selected !== null && shown !== 'list' && detail(narrow)}
               </section>
             </div>
           </>

@@ -334,7 +334,12 @@ export type ReopenFacts = {
 };
 
 /** A read of at most `rows`, charged as the caller charges (an undo's offer through its reservation). */
-export type FactRead = <T>(rows: number, read: () => Promise<T[]>) => Promise<T[]>;
+export type FactRead = <T>(
+  rows: number,
+  read: () => Promise<T[]>,
+  /** What the rows are; a flag's own where it isn't said. */
+  kind?: 'contentFlag' | 'lakeCam',
+) => Promise<T[]>;
 const plainRead: FactRead = (_rows, read) => read();
 
 /**
@@ -364,7 +369,7 @@ export async function reopenFactsOf(
   const cameraId = t.type === 'lakeCam' ? ctx.db.normalizeId('lakeCams', t.id) : null;
   const cameraGone =
     t.type === 'lakeCam' &&
-    (await take(1, async () => [cameraId && (await ctx.db.get(cameraId))]))[0] === null;
+    (await take(1, async () => [cameraId && (await ctx.db.get(cameraId))], 'lakeCam'))[0] === null;
   let reporterOpen = false;
   let autoOpen = false;
   for (const status of OPEN_FLAG_STATUSES) {

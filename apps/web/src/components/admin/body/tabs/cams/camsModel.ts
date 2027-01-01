@@ -44,7 +44,7 @@ const TROUBLE_WORDS: Readonly<Record<CameraTrouble, string>> = {
   tiny_file: 'The file is too small to be a picture',
   size_changed: 'The picture changed size',
   address_moved: 'Its address has moved',
-  certificate: 'Their site’s certificate is running out',
+  certificate: 'Their site’s certificate needs renewing',
   embedding_off: 'Its owner turned off playing it on other sites',
   unclear_match: 'More than one stream has its words in the title',
 };
@@ -56,10 +56,11 @@ export const troubleWords = (spell: { trouble: CameraTrouble; startedAt: number 
 export function troubleDetail(
   cam: Pick<StaffCam, 'movedTo' | 'certificateEndsAt'>,
   trouble: CameraTrouble,
+  at: number,
 ): string | null {
   if (trouble === 'address_moved') return cam.movedTo;
   return trouble === 'certificate' && cam.certificateEndsAt !== null
-    ? `Good until ${dayMonthYear(cam.certificateEndsAt)}`
+    ? `${cam.certificateEndsAt <= at ? 'Ran out on' : 'Good until'} ${dayMonthYear(cam.certificateEndsAt)}`
     : null;
 }
 

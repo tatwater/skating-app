@@ -1,7 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SkeletonBlock } from '@/components/kit/skeleton';
 import { routerTarget } from '@/lib/routerTarget';
@@ -16,6 +16,7 @@ import { InspectorProvider } from '../../inspector/inspectorContext';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { ReadNote } from '../../reads/ReadNote';
 import { useHeldRead } from '../../shell/presence';
+import { onUndoLanded } from '../../shell/undo';
 import {
   CAMS_PATH,
   type CamsSearch,
@@ -58,6 +59,8 @@ export function CamsRoute() {
   const asked = reads.list as Loadable<CamsList>;
   const paced = usePacedRead(loaded(asked) ?? undefined, LIST_PACE_MS, sameList);
   if (paced.ask !== ask) setAsk(paced.ask);
+  // An undo may be of a takedown made here.
+  useEffect(() => onUndoLanded(paced.wake), [paced.wake]);
   const list = useHeldRead<CamsList>(paced.value, !canRead || isFailed(asked));
   const at = useCameraClock(now, list?.servedAt ?? now);
   const page: CamsPageState = isFailed(asked)
@@ -182,7 +185,8 @@ function LoadedCam({
   return (
     <InspectorProvider value={inspector}>
       <CamDetail
-        cam={cam}
+        // A look that was cut off is over, though the camera's own row never says so.
+        cam={{ ...cam, checking: check.checking }}
         cams={cams}
         at={at}
         narrow={narrow}

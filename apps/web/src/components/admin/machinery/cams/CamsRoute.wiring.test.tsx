@@ -10,7 +10,18 @@ import { stubJsdomAnimations } from '../../body/tabs/jsdomStubs';
 import type { StaffCam } from '../../cams/camTypes';
 import { failedRead } from '../../reads/readFailureFixtures';
 import { UndoProvider } from '../../shell/undo';
-import { CAMS, FLAGGED, LATE, LINK, listOf, NEW, NOW, OFF, SHOWING } from './camsPageFixtures';
+import {
+  CAMS,
+  DOWN,
+  FLAGGED,
+  LATE,
+  LINK,
+  listOf,
+  NEW,
+  NOW,
+  OFF,
+  SHOWING,
+} from './camsPageFixtures';
 
 /**
  * **Machinery › Lake cams, its route and view together**, with the router, the role, the read layer and
@@ -230,6 +241,30 @@ describe('what’s read', () => {
 });
 
 describe('what’s pressed', () => {
+  it('asks for the list again at once when a takedown is undone', async () => {
+    const { rerender } = mount();
+    h.search = { cam: SHOWING._id };
+    rerender(ui());
+    fireEvent.click(within(pane()).getByRole('button', { name: /Take it down/ }));
+    const dialog = await screen.findByRole('alertdialog');
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: /Take it down/ })),
+    );
+    answerWith([DOWN, ...CAMS.slice(1)]);
+    rerender(ui());
+    await waitFor(() => expect(h.asks.list).toBe(false));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Undo/ })));
+    await waitFor(() => expect(h.asks.list).toBe(true));
+  });
+
+  it('stops saying it’s checking once a look was cut off', async () => {
+    const cut = { ...SHOWING, checking: true, visitedAt: NOW - 86_400_000, servedAt: NOW };
+    answerWith([cut]);
+    mount();
+    await waitFor(() => expect(pane()).not.toHaveTextContent('Checking now'));
+    expect(pane()).toHaveTextContent(/Checked 31 Dec/);
+  });
+
   const checkNow = () => within(pane()).getByRole('button', { name: /Check now/ });
 
   it('asks for a look at this camera', async () => {

@@ -80,7 +80,7 @@ export function CamForm({
   const bind = (
     key: 'address' | 'channel' | 'name' | 'place' | 'ownerName' | 'page' | 'credit' | 'evidence',
   ) => ({ value: draft[key], onText: (text: string) => set({ [key]: text }) });
-  const notes = (key: 'toConfirm' | 'notes', label: string) => (
+  const notes = (key: 'noLink' | 'toConfirm' | 'notes', label: string) => (
     <Field>
       <FieldLabel>{label}</FieldLabel>
       <Textarea
@@ -265,6 +265,8 @@ export function CamForm({
               checked={draft.privateHome}
               onCheckedChange={(privateHome) => set({ privateHome })}
             />
+            {/* Only where there's one to clear: a page that has gone bad may be put right, or changed. */}
+            {opensOn.noLink !== '' && notes('noLink', 'Why we don’t link to their page')}
             {notes('toConfirm', 'Still to settle')}
             {notes('notes', 'Notes')}
           </div>

@@ -247,7 +247,7 @@ export interface StaffCamList {
 }
 
 /** What `contentFlags` calls a flag on a camera. */
-const CAMERA_FLAG_TARGET = 'lakeCam' as string as Doc<'contentFlags'>['targetType'];
+const CAMERA_FLAG_TARGET = 'lakeCam' as const;
 /** The most open flags counted on one camera. */
 const FLAGS_COUNTED = 50;
 

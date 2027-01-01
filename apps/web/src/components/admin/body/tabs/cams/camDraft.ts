@@ -41,6 +41,8 @@ export interface CamDraft {
   lookedOn: string;
   privateHome: boolean;
   weakView: boolean;
+  /** Why we don't link to its page. Cleared, skaters get the link. */
+  noLink: string;
   toConfirm: string;
   notes: string;
 }
@@ -62,6 +64,7 @@ export const emptyDraft = (now: number): CamDraft => ({
   lookedOn: isoDay(now),
   privateHome: false,
   weakView: false,
+  noLink: '',
   toConfirm: '',
   notes: '',
 });
@@ -99,6 +102,7 @@ export function draftOf(camera: Camera, now: number): CamDraft {
     lookedOn: isoDay(permission?.lookedAt ?? now),
     privateHome: camera.privateHome === true,
     weakView: camera.weakView === true,
+    noLink: camera.noLink ?? '',
     toConfirm: camera.toConfirm ?? '',
     notes: camera.notes ?? '',
   };
@@ -203,7 +207,7 @@ function sourceOf(draft: CamDraft): AddArgs['source'] | undefined {
 
 /** The fields a draft makes; one left empty isn't there. */
 export function fieldsOf(draft: CamDraft, now: number): CamFields {
-  const text = (key: 'place' | 'ownerName' | 'credit' | 'toConfirm' | 'notes') => {
+  const text = (key: 'place' | 'ownerName' | 'credit' | 'noLink' | 'toConfirm' | 'notes') => {
     const typed = draft[key].trim();
     return typed === '' ? {} : { [key]: typed };
   };
@@ -218,6 +222,7 @@ export function fieldsOf(draft: CamDraft, now: number): CamFields {
     ...text('place'),
     ...text('ownerName'),
     ...text('credit'),
+    ...text('noLink'),
     ...text('toConfirm'),
     ...text('notes'),
     ...(draft.basis !== null && {

@@ -60,6 +60,8 @@ export const AtPhone: Story = {
   play: async ({ canvasElement }) => {
     const list = within(canvasElement).getByRole('listbox', { name: 'Cameras' });
     await expect(detail(canvasElement)).not.toBeVisible();
+    // Nor is there one behind it: its video would be playing.
+    await expect(detail(canvasElement)).toBeEmptyDOMElement();
     // Every camera has its room: the page scrolls around the list, which never shrinks to nothing.
     await expect(list.clientHeight).toBeGreaterThanOrEqual(9 * 40);
     await userEvent.click(within(list).getByText('Milton sandbar, US-2'));
