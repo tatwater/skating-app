@@ -13,7 +13,7 @@ import { INK_PRIMARY } from '../styles';
 import { BountyPanelView } from './BountyPanelView';
 import { CommentThreadView, DeleteComment } from './CommentThread';
 import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
-import { FlagDialogView } from './FlagDialog';
+import { FlagDialogView } from './FlagDialogView';
 import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import {

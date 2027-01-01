@@ -20,6 +20,7 @@ import {
 } from './panelTestMocks';
 
 vi.mock('convex/react', () => convexWithActions);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@tanstack/react-router', () => panelRouter);
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('../../kit/toast', async (load) => ({

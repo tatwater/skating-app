@@ -1227,8 +1227,8 @@ before it ranked the active lakes (now read apart, from the library's rows, `act
 with no title or story said no day; and no date said its year, so last winter's *Dec 24* read as
 yesterday's (`yearIfOld`, past 183 days, on the phone app and in accident emails too).
 
-**Words typed and not sent** (a comment, a support message, feedback, a lake request's note) are kept in memory for the tab, for
-the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
+**Words typed and not sent** (a comment, a reply, an edit, a flag's note, a support message, feedback, a lake
+request's note) are kept in memory for the tab, for the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
 
 **Pins stay on their lake (D508).** A tester put a hazard beside a highway, and the founder ruled the same day:
 a hazard is on the water, a put-in is on the shore, and parking is where the cars are. The web, the phone

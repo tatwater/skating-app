@@ -6,14 +6,7 @@ import {
   REDACTED_COMMENT_NOTICE,
 } from '@skating/core';
 import { Link } from '@tanstack/react-router';
-import {
-  type FocusEvent,
-  type ReactNode,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
 import {
@@ -38,6 +31,7 @@ import { useCardEscape } from './InsetCard';
 import { ageLabel } from './panelTime';
 import { writeError } from './RatingsRow';
 import { type CommentPlace, editOf, type UnsentComments, useOwnComments } from './unsentComments';
+import { useCaretAtEnd } from './useCaretAtEnd';
 
 /** A comment's author as the server sends it (`publicAuthor`). */
 export interface CommentAuthor {
@@ -512,27 +506,6 @@ function Compose({
       )}
     </div>
   );
-}
-
-/**
- * The first focus of a box that already holds words (an edit's, or some left half written) goes after
- * them, where the writing goes on: the browser puts it before the first. A press in the words is the
- * person's own choice of place.
- */
-function useCaretAtEnd() {
-  const placed = useRef(false);
-  return {
-    onPointerDown: () => {
-      placed.current = true;
-    },
-    onFocus: (event: FocusEvent<HTMLElement>) => {
-      const box = event.currentTarget as HTMLTextAreaElement;
-      if (placed.current) return;
-      placed.current = true;
-      box.setSelectionRange(box.value.length, box.value.length);
-      box.scrollTop = box.scrollHeight;
-    },
-  };
 }
 
 /** The thread's own compose box (not a reply's), where a deleted comment's focus lands. */

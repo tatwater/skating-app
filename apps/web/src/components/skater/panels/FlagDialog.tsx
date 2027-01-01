@@ -1,157 +1,8 @@
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFlag } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
-import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
 import { useMutation } from 'convex/react';
-import { useState } from 'react';
-import { toastServerRefusal } from '../../../lib/limitToast';
-import { Button } from '../../kit/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '../../kit/dialog';
-import { RadioGroup, RadioRow } from '../../kit/radio';
-import { Textarea } from '../../kit/textarea';
-import { CharactersLeft } from '../feedback/CharactersLeft';
 
-/** Flag targets and reasons mirror the server's enums (`FLAG_TARGET_TYPES`, `FLAG_REASONS`). */
-export type FlagTarget = 'report' | 'comment' | 'hazard';
-export type FlagReason = 'unsafe_false_report' | 'spam' | 'harassment' | 'inappropriate' | 'other';
-
-/** A dangerously false report leads: it's a safety issue (D3), the rest are manners. */
-export const FLAG_REASONS: ReadonlyArray<{ value: FlagReason; label: string }> = [
-  { value: 'unsafe_false_report', label: 'Dangerously false ice report' },
-  { value: 'spam', label: 'Spam' },
-  { value: 'harassment', label: 'Harassment' },
-  { value: 'inappropriate', label: 'Inappropriate' },
-  { value: 'other', label: 'Other' },
-];
-
-export interface FlagDialogViewProps {
-  target: FlagTarget;
-  /** The trigger's words: "Flag" in a foot. */
-  label?: string;
-  onSubmit: (reason: FlagReason, note: string | undefined) => Promise<void>;
-  /** Story quads keep the dialog inside themselves. */
-  container?: HTMLElement | null;
-  /** The trigger's size: `sm` in a foot, `xs` under a comment. */
-  size?: 'sm' | 'xs';
-}
-
-/**
- * Flag something for a moderator (D32): a reason, an optional note, then "Thanks". The server keeps
- * one a person for each reason (D645): another reason is another flag, and new words on the same one are
- * added to it.
- */
-export function FlagDialogView({
-  target,
-  label = 'Flag',
-  onSubmit,
-  container,
-  size = 'sm',
-}: FlagDialogViewProps) {
-  const [reason, setReason] = useState<FlagReason | null>(null);
-  const [note, setNote] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
-
-  const send = async () => {
-    if (reason === null) return;
-    setState('sending');
-    try {
-      await onSubmit(reason, note.trim() === '' ? undefined : note.trim());
-      setState('sent');
-    } catch (error) {
-      // What the server said no with is a toast (D268), with what was typed still here. The line below
-      // is for a flag that never got an answer.
-      setState(toastServerRefusal(error) ? 'idle' : 'failed');
-    }
-  };
-
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (open) return;
-        setReason(null);
-        setNote('');
-        setState('idle');
-      }}
-    >
-      <DialogTrigger
-        data-attr={`flag-${target}`}
-        render={<Button size={size} className="text-fg2" />}
-      >
-        <FontAwesomeIcon icon={faFlag} aria-hidden="true" className="h-[0.8125rem]" />
-        {/* A narrow card's foot (`CARD_FOOT`) keeps the flag and drops the word. */}
-        <span className="@max-[24rem]/card-foot:sr-only">{label}</span>
-      </DialogTrigger>
-      <DialogContent {...(container !== undefined ? { container } : {})}>
-        <DialogHeader>
-          <DialogTitle>Flag this {target}</DialogTitle>
-          <DialogDescription>
-            A moderator reads every flag. A dangerously false ice report is treated as a safety
-            issue.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          {state === 'sent' ? (
-            <p className="m-0">Thanks. A moderator will review it.</p>
-          ) : (
-            <>
-              <RadioGroup
-                aria-label="Reason"
-                value={reason}
-                onValueChange={(value) => setReason(value as FlagReason)}
-              >
-                {FLAG_REASONS.map((r) => (
-                  <RadioRow key={r.value} value={r.value} label={r.label} />
-                ))}
-              </RadioGroup>
-              <Textarea
-                aria-label="Note (optional)"
-                placeholder="Anything that helps a moderator (optional)"
-                grows
-                value={note}
-                maxLength={FLAG_NOTE_MAX_CHARS}
-                onValueChange={(value) => setNote(value)}
-              />
-              <CharactersLeft length={note.length} max={FLAG_NOTE_MAX_CHARS} className="self-end" />
-              {state === 'failed' && (
-                <p role="alert" className="m-0 text-assist text-bad">
-                  Not sent. Check your connection and try again.
-                </p>
-              )}
-            </>
-          )}
-        </DialogBody>
-        <DialogFooter>
-          {state === 'sent' ? (
-            <DialogClose render={<Button />}>Close</DialogClose>
-          ) : (
-            <>
-              <DialogClose render={<Button />}>Cancel</DialogClose>
-              <Button
-                variant="primary"
-                data-attr="flag-send"
-                disabled={reason === null}
-                loading={state === 'sending'}
-                onClick={() => void send()}
-              >
-                Send
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
+import { useUnsentFlag } from '../unsentWords';
+import { FlagDialogView, type FlagTarget } from './FlagDialogView';
 
 /** The live flag: `contentFlags.flag`. */
 export function FlagDialog({
@@ -166,9 +17,11 @@ export function FlagDialog({
   size?: 'sm' | 'xs';
 }) {
   const flag = useMutation(api.contentFlags.flag);
+  const unsent = useUnsentFlag(target, targetId);
   return (
     <FlagDialogView
       target={target}
+      unsent={unsent}
       {...(label !== undefined ? { label } : {})}
       {...(size !== undefined ? { size } : {})}
       onSubmit={async (reason, note) => {

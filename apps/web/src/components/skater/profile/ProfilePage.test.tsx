@@ -8,12 +8,14 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
   toast: toasts.toast,
 }));
 
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import { BOARD_NOON } from '@/test/boardNow';
 import { loadPhotosAtOnce, photosIn } from '@/test/loadedPhotos';
 import { pinBoardClock } from '@/test/pinBoardClock';
@@ -108,6 +110,7 @@ const mutation = (name: string) => {
 
 beforeEach(() => {
   resetFakes();
+  forgetAccountScoped();
   navigate.mockClear();
   fakes.queries.set('profiles:current', {
     _id: 'p1',
@@ -249,6 +252,22 @@ describe('someone else’s profile', () => {
     expect(screen.getByText(/a moderator will look at it/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    // Sent, it's done with: the next one starts empty.
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('');
+  });
+
+  it('keeps a flag’s note when its box closes, and the page too', async () => {
+    const first = page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    fireEvent.change(screen.getByPlaceholderText(/Add any context/), {
+      target: { value: 'They keep' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    first.unmount();
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('They keep');
   });
 
   it('says so when the flag fails, and sends no note when there is none', async () => {

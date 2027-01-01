@@ -16862,3 +16862,15 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
 - **Esc while writing is out of the words, not out of the report.** The words stay and the focus rests beside the box; the
   next Esc closes the card. In a reply's or an edit's box with nothing new in it, Esc closes that box. From the empty box
   under a thread it closes the report, as before.
+
+---
+
+## D668 — A flag's note is kept until it's sent (B03)
+
+**Decided (2027-01-01, the founder's yes):**
+
+- **A flag's note outlives its box**, with the reason picked for it, one for each thing flagged: a report, a comment, a
+  hazard, a person. Closing the box, by *Cancel* too, and leaving the page both keep it, because the usual reason to close
+  it is to look again at what's being flagged. A reason picked with no note is not kept.
+- It goes when it's sent, and at sign-out. Words changed while it was going out stay.
+- In memory only, and the writer's alone (`unsentWords.ts`): it may say things about a person.
