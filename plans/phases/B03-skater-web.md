@@ -3283,6 +3283,7 @@ is one again, though something sent during the gap is slow to be answered.
 | **That edit's form, opened again while it waits** (the browser's Forward) | started from the words before it; saved, it put them back | waits, and opens on what was saved |
 | **An edit opened with no signal** | "Opening the report", for ever | says it opens once they're back online |
 | **The page crashed with something waiting** | it went out as nobody, and was refused | it goes out as the person who sent it |
+| **The address changed from one report's edit to another's** | the first one's form stayed up until the other was fetched, and went with what was typed in it | the other's, once it's there |
 | **The page crashed with an edit being saved** | its form came back ready to save again | its form comes back still saving |
 | **"You're still signed in"** | stayed up after the sign-out had landed after all, or the signal was back | goes |
 | **The page after a sign-out cut short** | their own home, or a visitor's, until Clerk answered | a plain hold, and after ten seconds "Checking whether you're signed out", with *Reload the page* |
@@ -3293,8 +3294,15 @@ is one again, though something sent during the gap is slow to be answered.
 **A crash's *Try again* gets a connection of its own.** Going on with the one before was built first. But once Convex's server has
 turned a sign-in down, Convex's client stops until it's given another, and a new start of the sign-in doesn't count as one: a page that
 crashed in that gap never connected again, 60 times in 60. So the one before goes on by itself, with the sign-in it had, and sends
-what's in it; the new one is the page's. It stays until the page goes, as an edit's save can have more to send.
-`waitingWrites.test.tsx` runs forty seeded orders of crashes, lost lines and Clerk out of reach.
+what's in it; the new one is the page's. It stays until the page goes: a report, a hazard or a photo of oneself goes in several sends
+with an upload between them, and nothing says from outside that the last has gone. Each one left asks Clerk for a sign-in about
+once a minute. `waitingWrites.test.tsx` runs forty seeded orders of crashes, lost lines and Clerk out of reach, for somebody who was signed in as
+the page loaded and for somebody who signed in on it.
+
+**And Clerk starts over with it.** Until clerk-js answers, its provider goes by what the server said as the page loaded. For somebody who
+had signed in since, that was "nobody": the page took them for gone, closed every connection and loaded again, and what was waiting went with it.
+After a crash the provider is now given nothing to go by, so the page holds until Clerk's own word. `AppProviders.clerk.test.tsx`
+holds that with Clerk's real provider.
 
 On the page after a sign-out the server's word comes first, read off the request, and can be a moment old. So what's said of the
 sign-out waits for Clerk's own.
@@ -3305,7 +3313,10 @@ sign-out waits for Clerk's own.
 - An edit with new photos sends them one at a time: a signal that goes again in the middle fails it, and a toast says it wasn't
   saved. With its form closed by then, the changes are gone.
 - *Reload* on the crash screen loses what's waiting without asking.
-- The same report edited in two places, or again after a crash: the last edit to arrive is the one that stands.
+- The same report edited in two places: the last edit to arrive is the one that stands.
+- A setting chosen with no signal, then a crash, then *Try again* and another choice as the signal returns: each goes by its own
+  connection, and the first can arrive last and stand. Whatever's drawn is what was stored. What a report, a hazard or a rating
+  waits for keeps its buttons off instead.
 - A photo's upload has no time limit of its own, so an edit can wait on one for as long as the line hangs.
 - *Sign out* in the old shell's header gives no warning of what's waiting.
 - "You're still signed in" comes up over the page's own line about what's waiting, until it goes.
