@@ -127,6 +127,7 @@ const PRIMARY = [
   'bounties',
   'bodyFeatures',
   'putIns',
+  'lakeCams',
   'waterBodyFavorites',
   'waterBodyRequests',
   'corpusPlaceNames',

@@ -79,7 +79,7 @@ describe('StandingTab', () => {
     expect(screen.getByText(/Not on the map/)).toBeVisible();
   });
 
-  it('reads what keeps it active: the boost, favorites, saved put-ins and the newest use', () => {
+  it('reads what keeps it active: the boost, favorites, saved put-ins, lake cams and the newest use', () => {
     const at = Date.now() - 86_400_000;
     convex.results.set('waterBodies:get', body({ curatedBoost: 0.3 }));
     convex.results.set('standing:retentionForBody', {
@@ -89,10 +89,15 @@ describe('StandingTab', () => {
       favoritesCapped: false,
       savedPutIns: 2,
       putInKeeps: true,
+      lakeCams: 2,
+      lakeCamsCapped: false,
+      lakeCamKeeps: true,
     });
     render(<StandingTab bodyId={BODY} />);
     expect(screen.getByRole('radio', { name: /^Active/ })).toBeChecked();
     expect(screen.getByText('2 put-ins')).toBeVisible();
+    expect(screen.getByText('Lake cams')).toBeVisible();
+    expect(screen.getByText('2 cameras')).toBeVisible();
     expect(screen.getByText('4 skaters')).toBeVisible();
     expect(screen.getByText('Map boost')).toBeVisible();
     expect(screen.getByText(/· a track$/)).toBeVisible();
@@ -106,6 +111,9 @@ describe('StandingTab', () => {
       favoritesCapped: false,
       savedPutIns: 2,
       putInKeeps: false,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
     });
     render(<StandingTab bodyId={BODY} />);
     expect(screen.queryByText('2 put-ins')).toBeNull();
@@ -123,6 +131,9 @@ describe('StandingTab', () => {
       favoritesCapped: false,
       savedPutIns: 1_000,
       putInKeeps: true,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
       savedPutInsCapped: true,
     });
     render(<StandingTab bodyId={BODY} />);
@@ -137,6 +148,9 @@ describe('StandingTab', () => {
       favoritesCapped: true,
       savedPutIns: 0,
       putInKeeps: false,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
     });
     const { unmount } = render(<StandingTab bodyId={BODY} />);
     expect(screen.getByText('1,000+ skaters')).toBeVisible();
@@ -146,6 +160,9 @@ describe('StandingTab', () => {
       favoritesCapped: false,
       savedPutIns: 0,
       putInKeeps: false,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
     });
     render(<StandingTab bodyId={BODY} />);
     expect(
@@ -161,7 +178,7 @@ describe('StandingTab', () => {
     render(<StandingTab bodyId={BODY} />);
     expect(
       screen.getByText(
-        'Not recorded yet: the map boost, favorites, saved put-ins and the last report.',
+        'Not recorded yet: the map boost, favorites, saved put-ins, lake cams and the last report.',
       ),
     ).toBeVisible();
     expect(screen.queryByText(/None of these keeps it/)).toBeNull();
@@ -182,6 +199,9 @@ describe('StandingTab', () => {
       favoritesCapped: false,
       savedPutIns: 0,
       putInKeeps: false,
+      lakeCams: 0,
+      lakeCamsCapped: false,
+      lakeCamKeeps: false,
     });
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('2 skaters')).toBeVisible();

@@ -2490,7 +2490,8 @@ export const backfillRepresentativePoint = internalMutation({
  * Is anything at all attached to this body — and if so, what?
  *
  * Every table here holds a **human** act against a specific lake: a report, a hazard, a bounty, a
- * put-in, a favorite, a recorded track, a moderator's body feature. A body with any of them is not
+ * put-in, a favorite, a recorded track, a moderator's body feature, a lake
+ * cam. A body with any of them is not
  * a puddle no matter what it measures, and deleting it would orphan the row rather than tidy the
  * corpus. Returns the first table that claims it, for the run summary; `null` means unattached.
  *
@@ -2547,6 +2548,11 @@ export async function bodyAttachmentKind(
     .withIndex('by_parent', (q) => q.eq('waterBodyId', waterBodyId))
     .first();
   if (subArea) return 'waterBodySubAreas';
+  const camera = await ctx.db
+    .query('lakeCams')
+    .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .first();
+  if (camera) return 'lakeCams';
   const gateEvent = await ctx.db
     .query('bountyGateEvents')
     .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
@@ -2602,7 +2608,7 @@ export const pruneBelowAreaFloor = internalMutation({
     // before its document count, and the ceiling has to hold for the worst page rather than the
     // average one: most bodies are a few KB, but a page that happens to contain Lake Champlain
     // carries ~0.3 MiB in one row. 500 measured comfortably inside the limits on the five-state
-    // corpus (a candidate also costs ≤ 10 index probes for attachments and ≤ 5 writes to delete),
+    // corpus (a candidate also costs ≤ 11 index probes for attachments and ≤ 5 writes to delete),
     // and the cap is what keeps a caller from turning a slow pass into a failed transaction.
     const numItems = Math.min(500, Math.max(1, batchSize ?? 100));
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
@@ -2772,10 +2778,10 @@ export const pruneNotInCampaign = internalMutation({
     //
     // `pruneBelowAreaFloor`'s page limit is about polygon bytes, and this mutation inherited the
     // number without inheriting the arithmetic. The binding constraint here is different:
-    // `bodyAttachmentKind` runs on every body the campaign did **not** re-affirm and costs **10
+    // `bodyAttachmentKind` runs on every body the campaign did **not** re-affirm and costs **11
     // index reads** (reports, hazards, recurrence, bounties, tracks, favorites, put-ins, features,
-    // sub-areas, gate events). Convex allows 4,096 reads per execution, so a page of 500 whose rows
-    // are mostly deletion candidates asks for 5,000+ and dies:
+    // sub-areas, lake cams, gate events). Convex allows 4,096 reads per execution, so a page of 500
+    // whose rows are mostly deletion candidates asks for 5,500+ and dies:
     //
     // ```
     // Uncaught Error: Too many reads in a single function execution (limit: 4096)
@@ -2787,7 +2793,7 @@ export const pruneNotInCampaign = internalMutation({
     // operator learns that 500 works and then hits the wall somewhere in the middle of a campaign,
     // where the un-reaffirmed rows happen to cluster.
     //
-    // 250 leaves the worst case — every row on the page a candidate — at 2,750 reads.
+    // 250 leaves the worst case — every row on the page a candidate — at 3,000 reads.
     const numItems = Math.min(PRUNE_MAX_PAGE, Math.max(1, batchSize ?? 100));
     const page = await ctx.db.query('waterBodies').paginate({ cursor: cursor ?? null, numItems });
 
@@ -2914,9 +2920,9 @@ export const pruneNotInCampaign = internalMutation({
 /**
  * The largest page `pruneNotInCampaign` will take — **derived from the read budget, not chosen**.
  *
- * `bodyAttachmentKind` costs 10 index reads per un-reaffirmed body and Convex allows 4,096 per
- * execution, so the worst case (every row a candidate) is `10 × n + n`. At 250 that is 2,750; at the
- * 500 this used to allow, it is 5,500 and the mutation dies mid-campaign. See the handler.
+ * `bodyAttachmentKind` costs 11 index reads per un-reaffirmed body and Convex allows 4,096 per
+ * execution, so the worst case (every row a candidate) is `11 × n + n`. At 250 that is 3,000; at the
+ * 500 this used to allow, it is 6,000 and the mutation dies mid-campaign. See the handler.
  */
 const PRUNE_MAX_PAGE = 250;
 
@@ -4428,7 +4434,8 @@ export const reject = mutation({
 /**
  * Moderator: merge a duplicate water body into a survivor (D36) — the missing dedup mutation. Re-points
  * **every** body-keyed child (`reports`/`hazards`/`bounties`/`bodyFeatures`/`putIns`/
- * `waterBodyFavorites`/`waterBodySubAreas`/`bodyLandmarks`) from the loser to the survivor, then soft-tombstones the loser
+ * `waterBodyFavorites`/`waterBodySubAreas`/`bodyLandmarks`/`lakeCams`)
+ * from the loser to the survivor, then soft-tombstones the loser
  * (`dedupStatus: merged` + `mergedIntoId`) so read paths follow the chain to the survivor and
  * `isListed` drops it off the map. Never a hard delete (reversible in spirit with the D15/D33 ethos);
  * audits `merge_waterbody` with the re-pointed counts.
@@ -4612,6 +4619,7 @@ export interface MergeChangeSet {
       | 'bounties'
       | 'bodyFeatures'
       | 'putIns'
+      | 'lakeCams'
       | 'waterBodyFavorites'
       | 'waterBodyRequests'
       | 'corpusPlaceNames'
@@ -5054,7 +5062,13 @@ export async function mergeBodyInto(
       .query('putIns')
       .withIndex('by_water_body', (q) => q.eq('waterBodyId', loserId))
       .collect();
-    for (const child of [...reports, ...hazards, ...bounties, ...features, ...putIns]) {
+    // Cameras move whole, staff-only ones too, and past the per-lake cap if it comes to that: the cap
+    // is on adding one. No two rows are one camera, so nothing folds.
+    const cams = await ctx.db
+      .query('lakeCams')
+      .withIndex('by_water_body', (q) => q.eq('waterBodyId', loserId))
+      .collect();
+    for (const child of [...reports, ...hazards, ...bounties, ...features, ...putIns, ...cams]) {
       await ctx.db.patch(child._id, { waterBodyId: survivorId });
     }
     // What was asked of the loser moves with it (B01-3b): every request (the founder's ruling), and
@@ -5181,6 +5195,7 @@ export async function mergeBodyInto(
       bounties: bounties.length,
       bodyFeatures: features.length,
       putIns: putIns.length,
+      lakeCams: cams.length,
       favorites: favoritesRepointed,
       favoritesDeduped,
       subAreas: subAreas.repointed,
@@ -5376,6 +5391,7 @@ export async function mergeBodyInto(
         ...bounties.map((row) => ({ table: 'bounties' as const, id: row._id })),
         ...features.map((row) => ({ table: 'bodyFeatures' as const, id: row._id })),
         ...putIns.map((row) => ({ table: 'putIns' as const, id: row._id })),
+        ...cams.map((row) => ({ table: 'lakeCams' as const, id: row._id })),
         ...repointedFavoriteIds.map((id) => ({ table: 'waterBodyFavorites' as const, id })),
         ...asks.requests.map((id) => ({ table: 'waterBodyRequests' as const, id })),
         ...asks.placeNames.map((id) => ({ table: 'corpusPlaceNames' as const, id })),
@@ -9981,7 +9997,8 @@ function canonical(value: unknown): unknown {
 /**
  * **The dev proof's census** (B01-5d, *The dev proof*): each body's own row and every row that hangs
  * off it — the children a merge moves (reports, hazards, bounties, known features, launches,
- * favorites, asks, place names, flags, bays, landmarks, skates) and the stored facts it recomputes
+ * lake cams, favorites, asks, place names, flags, bays, landmarks, skates) and the stored
+ * facts it recomputes
  * (cells, the shape row, the bays' cells, the short name list, the library rows, the geometry facts,
  * the report–bay join, its Inbox items) — as one canonical JSON string: rows sorted by id, keys
  * sorted. Run before a merge and after its unmerge, the two are `diff`ed with the round-trip test's
@@ -10033,6 +10050,13 @@ export const mergeProofCensus = internalQuery({
         'putIns',
         await db
           .query('putIns')
+          .withIndex('by_water_body', (q) => q.eq('waterBodyId', id))
+          .take(n),
+      );
+      put(
+        'lakeCams',
+        await db
+          .query('lakeCams')
           .withIndex('by_water_body', (q) => q.eq('waterBodyId', id))
           .take(n),
       );

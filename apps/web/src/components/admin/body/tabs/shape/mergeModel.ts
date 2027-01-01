@@ -25,6 +25,7 @@ export const MOVE_KINDS = [
   'bounties',
   'bodyFeatures',
   'putIns',
+  'lakeCams',
   'favorites',
   'requests',
   'placeNames',

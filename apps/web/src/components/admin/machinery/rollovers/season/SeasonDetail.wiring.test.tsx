@@ -238,8 +238,12 @@ describe('the detail', () => {
       'curated',
       'favorited',
       'put_in',
+      'lake_cam',
       'dormant',
     ]);
+    expect(slot('standing-notes')).toHaveTextContent(
+      'A lake cam keeps a body active too, unless it was taken down or hidden, or hasn’t worked for a year. 4 stay for that alone.',
+    );
     expect(slot('season-gates')).toHaveTextContent(
       'Its daily check acts on 1–14 July; here that’s 23:05 EDT, the evening before each of those days.',
     );

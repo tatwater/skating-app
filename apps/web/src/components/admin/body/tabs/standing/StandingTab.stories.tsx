@@ -57,7 +57,7 @@ function Inspector({ children }: { children: ReactNode }) {
 
 const quad = (canvas: HTMLElement) => must(canvas.querySelector<HTMLElement>('[data-theme-scope]'));
 
-/** The board: Active is Now; four lanes, three holding, the report stopping at 1 Jul 2030. */
+/** The board: Active is Now; five lanes, four holding, the report stopping at 1 Jul 2030. */
 export const Default: Story = {
   play: async ({ canvasElement }) => {
     const q = quad(canvasElement);
@@ -67,12 +67,12 @@ export const Default: Story = {
     await faceLoaded(lane, 'Map boost');
     await expect(now).toHaveTextContent('Now');
     const lanes = [...q.querySelectorAll<HTMLElement>('[data-slot="lane"]')];
-    await expect(lanes).toHaveLength(4);
-    await expect(lanes.filter((l) => l.hasAttribute('data-open'))).toHaveLength(3);
+    await expect(lanes).toHaveLength(5);
+    await expect(lanes.filter((l) => l.hasAttribute('data-open'))).toHaveLength(4);
     // The report's bar stops on the 2030 gridline: its right edge meets that line.
     const labels = [...q.querySelectorAll<HTMLElement>('[data-slot="lane-axis-label"]')];
     await expect(labels.map((l) => l.textContent)).toEqual(['2027', '2028', '2029', '2030']);
-    const bar = must(lanes[3]?.querySelector<HTMLElement>('[data-slot="lane-bar"]'));
+    const bar = must(lanes[4]?.querySelector<HTMLElement>('[data-slot="lane-bar"]'));
     const line2030 = must(labels[3]);
     const barEnd = bar.getBoundingClientRect().right;
     const labelMid =
@@ -109,7 +109,7 @@ export const NotRecordedYet: Story = {
   args: { retention: RETENTION_PART_UNREAD },
   play: async ({ canvasElement }) => {
     const q = quad(canvasElement);
-    await expect(q.querySelectorAll('[data-slot="lane"]')).toHaveLength(2);
+    await expect(q.querySelectorAll('[data-slot="lane"]')).toHaveLength(3);
     await expect(must(q.querySelector('[data-slot="standing-not-recorded"]'))).toHaveTextContent(
       'Not recorded yet: favorites and the last report.',
     );
