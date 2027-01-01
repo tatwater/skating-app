@@ -48,7 +48,7 @@ import { type QueryCtx, query } from './_generated/server';
 import { hasCapability, requireCapability } from './lib/auth';
 import { contributorsBetween, firstContributionAt } from './lib/contributions';
 import { SUPPORT_CATEGORIES, type SupportCategory } from './lib/enums';
-import { inboxPending } from './lib/inboxItems';
+import { flagLane, inboxPending } from './lib/inboxItems';
 import { accountsTotal, latestMetric, latestMetricIn, metricOverDays } from './lib/metricReads';
 import { flagBodyId, readOpenFlags } from './lib/openFlags';
 import { waitingTicketCount, waitingTicketItems } from './lib/supportItems';
@@ -156,7 +156,7 @@ export const keepingUp = query({
       ? null
       : {
           total: open.flags.length,
-          safety: open.flags.filter((f) => f.reason === 'unsafe_false_report').length,
+          safety: open.flags.filter((f) => flagLane(f) === 'safety').length,
         };
     const oldestOpenFlag =
       open.capped || oldest === undefined

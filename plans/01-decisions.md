@@ -18327,3 +18327,53 @@ track. A photo the app had put on the map from the photo's own location still sh
   photos are inside it. A launch's or a lot's photos are the same.
 
 **Related:** D42, D58, D478, D485, [`phase-B03`](./phases/B03-skater-web.md) §8.60.
+
+---
+
+## D750 — Two infrared pictures beside true color: false color and shortwave (A06e; extends D146, D147, D150)
+
+**Decided 2027-01-01 (founder).** Each Sentinel-2 pass is published as three pictures a skater can switch between,
+with radar the fourth: **True color, False color, Shortwave, Radar**. Skaters already read false color in the
+Copernicus Browser and send each other links to it.
+
+- **False color** is near-infrared, red and green, stretched as the Copernicus Browser stretches its own "False color"
+  layer, so the two look the same. Plants are red and water is black, so the shoreline stands out.
+- **Shortwave** is shortwave infrared, near-infrared and red. Snow and ice are turquoise and most cloud is white, which
+  neither of the others can show.
+- **Neither finds black ice.** Clear ice and open water are both near black in every band Sentinel-2 has. The line
+  under each picture starts with that.
+- **This season's passes are cut again** to have them: every one in the bucket once the new
+  cutter is pinned (2,086 on 2027-01-01, more each day). Earlier winters keep true color and radar, and
+  are offered only those.
+
+**The rest is the builder's calls, which the founder can change:**
+- **The buttons say only the picture's name**, so four fit on one row; the caption under the timeline names the satellite.
+- **A season without a picture doesn't offer it**, and a link to one says the season has none. It never says no satellite
+  passed over.
+- **The phone app shows both as soon as they're published**, since its buttons come from the archive. A build from before
+  this names them `falsecolor` and `shortwave`.
+
+**Found on the way:** the snow index (NDSI) stored with each pass took ESA's brightness offset off twice, so every one
+stored before today is wrong. No skater sees them (staff do, D751). This season's are made right by the new cut; winter 2025–26's stay wrong
+until it's cut again.
+
+**Related:** D3, D146, D147, D150, D242, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
+
+---
+
+## D751 — Staff see the snow index of the pass on the map; skaters don't (A06e, B03; extends D750)
+
+**Decided 2027-01-01 (founder).** A staff-only card in the lake's imagery panel gives the snow index (NDSI) of the
+pass being looked at. Moderators and admins alike.
+
+**The rest is the builder's calls, which the founder can change:**
+- **Two numbers:** the lake's average, and how much of it reads as snow (0.4 and up). When the pass saw only part of
+  the lake, the card says how much, and that both are of that part.
+- **It says what it can't tell.** Open water and clear ice can land anywhere on the scale, so a low number says
+  nothing about ice.
+- **A pass measured before D750's fix shows no number,** only that it's waiting to be processed again.
+- **It's under the picture, not on About,** because the number belongs to one pass. Radar has none, so no card.
+- **Web only for now.** The phone app can get it if staff want it there.
+- **Hidden, not secret.** The number is in the archive's public file for the pass, as it always was.
+
+**Related:** D3, D147, D750, [`phase-A06e`](./phases/A06e-satellite-imagery.md).

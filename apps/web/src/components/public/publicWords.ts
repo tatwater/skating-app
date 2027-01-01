@@ -82,6 +82,12 @@ export const SUPPORT = {
     'Open Settings and choose Contact support. Replies go straight to your email, and you won’t have to verify your account first.',
   signedOutHeading: 'If you can’t sign in',
   signedOut: `Email ${SUPPORT_EMAIL} and let us know what’s going on. If it’s about your account, write from the email address on file. We may ask you to confirm it’s you before making any changes.`,
+  cameraHeading: 'Camera owners',
+  camera: [
+    `If one of the lake cameras on Gli is yours and you’d rather it weren’t here, email ${SUPPORT_EMAIL} and say which one. You don’t need an account.`,
+    'We’ll take its picture or video down first, then write back to check it’s yours. Writing from an address at the camera’s own site is quickest. You don’t have to prove anything for us to take it down.',
+    'Skaters can still see that there’s a camera, with a link to your site. If you’d rather we didn’t link to it either, say so and we’ll take that down too.',
+  ],
   dataHeading: 'Your data',
   data: {
     before: 'To export your data or delete your account, ',

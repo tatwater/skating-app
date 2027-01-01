@@ -27,6 +27,9 @@ describe('the Explore search params (D242)', () => {
         frame: '2027-01-12',
       }),
     ).toEqual({ tab: 'weather', sub: 'bay1', act: 'imagery', band: 'vh', frame: '2027-01-12' });
+    for (const band of ['tc', 'fc', 'sw', 'vh']) {
+      expect(lakeSearchSchema.parse({ band }).band).toBe(band);
+    }
     expect(
       lakeSearchSchema.parse({ tab: 'x', sub: '', act: 'x', band: 'x', frame: 'tomorrow' }),
     ).toEqual({ tab: 'reports' });

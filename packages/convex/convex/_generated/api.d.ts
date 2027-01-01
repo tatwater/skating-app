@@ -333,6 +333,7 @@ import type * as lib_supportAppeal from "../lib/supportAppeal.js";
 import type * as lib_supportDigest from "../lib/supportDigest.js";
 import type * as lib_supportEmailImages from "../lib/supportEmailImages.js";
 import type * as lib_supportErase from "../lib/supportErase.js";
+import type * as lib_supportFiling from "../lib/supportFiling.js";
 import type * as lib_supportHold from "../lib/supportHold.js";
 import type * as lib_supportInbound from "../lib/supportInbound.js";
 import type * as lib_supportInboundRoute from "../lib/supportInboundRoute.js";
@@ -776,6 +777,7 @@ declare const fullApi: ApiFromModules<{
   "lib/supportDigest": typeof lib_supportDigest;
   "lib/supportEmailImages": typeof lib_supportEmailImages;
   "lib/supportErase": typeof lib_supportErase;
+  "lib/supportFiling": typeof lib_supportFiling;
   "lib/supportHold": typeof lib_supportHold;
   "lib/supportInbound": typeof lib_supportInbound;
   "lib/supportInboundRoute": typeof lib_supportInboundRoute;

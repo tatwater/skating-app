@@ -57,7 +57,7 @@ function Shared(args: ImageryTabViewProps) {
           rows={rows}
           selected={selectedPass(rows, lit)}
           onSelect={(i) => setLit(rows[i]?.id ?? null)}
-          bands={['visual', 'scl', 'vh']}
+          bands={['visual', 'falsecolor', 'scl', 'shortwave', 'vh']}
           band="visual"
           onBandChange={() => {}}
         />
@@ -103,6 +103,18 @@ export const SkippedPass: Story = {
     await expect(q.getByText('Hidden from skaters')).toBeVisible();
     await expect(q.getByRole('button', { name: /Show to skaters anyway/ })).toBeVisible();
     await expect(q.getByRole('slider', { name: 'Pass' })).toHaveAttribute('aria-valuenow', '5');
+    // Five bands is a whole season's worth: the longest caption still keeps clear of them.
+    const dock = must(quad(canvasElement).querySelector<HTMLElement>('[data-slot="imagery-dock"]'));
+    const switcher = must(dock.querySelector<HTMLElement>('[data-slot="toggle-group"]'));
+    const box = switcher.getBoundingClientRect();
+    await expect(box.right).toBeLessThanOrEqual(dock.getBoundingClientRect().right);
+    for (const line of dock.querySelectorAll<HTMLElement>('[data-slot="dock-caption"] > span')) {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const text = range.getBoundingClientRect();
+      const apart = text.right <= box.left || text.bottom <= box.top || text.top >= box.bottom;
+      await expect(apart).toBe(true);
+    }
   },
 };
 

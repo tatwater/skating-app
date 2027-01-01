@@ -115,6 +115,11 @@ anyone under 18, and an account cannot be created for one.
   can ask you for them. Where your data export includes an email (see below), it lists its images
   by name, size and that time, but not the files. Gli's moderators and admins can read these
   messages. The services that carry them are listed under Sharing. Nobody else can.
+- **If you own a lake camera** and ask us to take it down, we keep your message and your contact
+  address so we can answer, the same as any other message to support. The camera's own record keeps
+  a note that its owner said no, so it doesn't go back up by mistake.
+- **Lake camera counts** — we count how many times each lake camera is opened each day. The count
+  never says who opened it.
 - **Device & diagnostic data** — for crash, error, and performance monitoring (Sentry)
   we collect technical data like app version, device model, OS, and error details, plus
   timing information about how the app performs: how long screens and pages take to
@@ -318,6 +323,14 @@ it sends us your activities, and what we do with them is under
 one sends us, is also governed by that provider's own terms and privacy policy. Resend keeps its own copy of email sent to
 support@skate.report for up to 30 days.
 
+**Lake cameras on YouTube.** Gli uses YouTube API Services to show live video from lake cameras.
+YouTube's player loads only when you tap to watch. YouTube then sees your IP address, what kind of
+browser or device you're using, that you're watching from Gli, and what you watch. It may show ads,
+and it may keep cookies or similar storage in your browser. We don't send YouTube your name or
+anything about your Gli account, though if you're signed in to Google in the same browser, YouTube may
+know it's you. What YouTube does with all that is covered by
+[Google's privacy policy](https://www.google.com/policies/privacy).
+
 ## Why we're allowed to use it
 Where data protection law asks for a legal basis (as it does in the UK and the EU), these are ours:
 - **To provide what you signed up for** (performing our agreement with you): your account, your
@@ -340,7 +353,8 @@ where the law protecting it is different from yours. Each of those services sets
 terms how it protects data it receives from outside the US.
 
 ## Cookies and storage in your browser
-The website keeps only what it needs in your browser, and nothing for advertising:
+The website keeps only what it needs in your browser, and nothing for advertising. The one exception
+is YouTube's player, last on this list, which follows YouTube's rules and not ours:
 - **Signing in** — our sign-in provider, Clerk, sets the cookies that keep you signed in.
 - **Your choices** — a `gli-theme` cookie remembers light or dark mode for a year if you pick one,
   and a `gli-boot` cookie tells the website which screen to draw first while it loads.
@@ -356,6 +370,9 @@ The website keeps only what it needs in your browser, and nothing for advertisin
 - **Usage analytics, only if you say yes** — PostHog's cookie and storage (their names start with
   `ph_` or `__ph_`), holding a random ID and your account's ID. Saying no, or signing out, clears
   them.
+- **YouTube, only if you play a lake camera** — its player may keep cookies or similar storage of its
+  own, which can include some for ads. We can't read or clear those, but your browser's settings can
+  clear them.
 
 ## Your rights, and complaints
 You can ask us for a copy of your data (or download it yourself, below), to correct it, to delete

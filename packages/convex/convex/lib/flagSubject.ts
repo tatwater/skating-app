@@ -8,7 +8,8 @@
  * - A flag on a person is theirs; on a report, post or comment its author's; on a hazard or access
  *   alert its creator's; on a photo its uploader's.
  * - A body has no author (the person who drew an outline did not claim the lake was private), so a
- *   flag on one is nobody's: `null`. So is a flag whose content is gone.
+ *   flag on one is nobody's: `null`. So is one on a lake cam (B10), which is somebody else's camera and
+ *   no skater's content, and a flag whose content is gone.
  */
 
 import type { Doc, Id } from '../_generated/dataModel';
@@ -37,6 +38,7 @@ export function subjectOfTarget(
     case 'photo':
       return (doc.uploaderId as Id<'profiles'> | undefined) ?? null;
     case 'waterbody':
+    case 'lakeCam':
       return null;
   }
 }
@@ -51,13 +53,13 @@ const TABLE = {
   user: 'profiles',
 } as const;
 
-/** The person behind a flagged item, read by id: one `get`, none for a body. */
+/** The person behind a flagged item, read by id: one `get`, none for a body or a camera. */
 export async function flagSubjectOf(
   ctx: QueryCtx,
   targetType: FlagTargetType,
   targetId: string,
 ): Promise<Id<'profiles'> | null> {
-  if (targetType === 'waterbody') return null;
+  if (targetType === 'waterbody' || targetType === 'lakeCam') return null;
   const id = ctx.db.normalizeId(TABLE[targetType], targetId);
   if (!id) return null;
   return subjectOfTarget(targetType, targetId, await ctx.db.get(id));
@@ -72,6 +74,6 @@ export function flagSubject(
   flag: Pick<Doc<'contentFlags'>, 'targetType' | 'targetId' | 'subjectUserId'>,
 ): Id<'profiles'> | null | undefined {
   if (flag.targetType === 'user') return flag.targetId as Id<'profiles'>;
-  if (flag.targetType === 'waterbody') return null;
+  if (flag.targetType === 'waterbody' || flag.targetType === 'lakeCam') return null;
   return flag.subjectUserId;
 }

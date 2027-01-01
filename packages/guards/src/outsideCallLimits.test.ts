@@ -40,6 +40,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   'posts.ts#create': { limit: 'report' },
   'photos.ts#generateUploadUrl': { limit: 'photoUpload' },
   'contentFlags.ts#flag': { limit: 'flag' },
+  'lakeCamsAsks.ts#flag': { limit: 'flag' },
   'dataExport.ts#requestExport': { limit: 'dataExport' },
   'profiles.ts#setHome': { limit: 'baseChange' },
   'profiles.ts#setTravelBase': { limit: 'baseChange' },
@@ -58,6 +59,10 @@ const RULES: Readonly<Record<string, Rule>> = {
 
   // ── Bounds older than the limiter, kept ──────────────────────────────────────────────────────
   'support.ts#create': {
+    bounded: 'Five new tickets an hour per person; the safety mail goes to staff, not out.',
+    by: 'MAX_TICKETS_PER_WINDOW',
+  },
+  'lakeCamsAsks.ts#itsMyCamera': {
     bounded: 'Five new tickets an hour per person; the safety mail goes to staff, not out.',
     by: 'MAX_TICKETS_PER_WINDOW',
   },
@@ -195,6 +200,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   'inboxWrites.ts#dismissFlags': staff,
   'inboxWrites.ts#mergeDrawn': staff,
   'inboxWrites.ts#ruleAccess': staff,
+  'lakeCamsStaff.ts#remove': staff,
   'lakeCamsStaff.ts#undoTakeDown': staff,
   'landmarks.ts#create': staff,
   'moderation.ts#resolveFlag': staff,

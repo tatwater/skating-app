@@ -168,7 +168,7 @@ export const TICKET_WORDS = {
   eraseTitle: (conversations: number, capped: boolean) =>
     conversations <= 1 && !capped
       ? 'Erase this conversation for good?'
-      : `Erase all ${countOf(conversations, capped)} conversations from this address for good?`,
+      : `Erase all ${countOf(conversations, capped)} conversations with this address for good?`,
   /** The confirm's body, singular or plural as its title is. */
   eraseBody: (conversations: number, capped: boolean) =>
     `Every message on ${conversations <= 1 && !capped ? 'it' : 'them'} goes, our replies and any kept images too. This can’t be undone. Do this when the person asks.`,
@@ -177,10 +177,10 @@ export const TICKET_WORDS = {
    * sent others: why they aren't offered.
    */
   eraseUnconfirmed:
-    'We couldn’t confirm who sent this, so only this conversation can go, not the others from this address.',
+    'We couldn’t confirm who sent this, so only this conversation can go, not the others with this address.',
   /** The box that adds the address's other conversations: unticked until the admin ticks it. */
   eraseAlsoAddress: (others: number, capped: boolean) =>
-    `Also erase the ${countOf(others, capped)} other ${others === 1 && !capped ? 'conversation' : 'conversations'} from this address`,
+    `Also erase the ${countOf(others, capped)} other ${others === 1 && !capped ? 'conversation' : 'conversations'} with this address`,
   /** Its sub-line, when some of those are open or appeals being kept (of those read). */
   eraseOthersHold: (open: number, held: number, capped: boolean) =>
     [

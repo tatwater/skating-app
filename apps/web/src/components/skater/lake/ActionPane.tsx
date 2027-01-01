@@ -13,6 +13,7 @@ export const LAKE_ACT_TITLES: Readonly<Record<LakeAct | 'request', string>> = {
   hazard: 'Report a hazard',
   bounty: 'Post a bounty',
   imagery: 'Latest imagery',
+  cams: 'Lake cams',
   'access-problem': 'Report an access problem',
   request: 'Request a lake',
 };

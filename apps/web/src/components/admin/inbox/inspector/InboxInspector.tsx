@@ -222,6 +222,8 @@ export function historyOf(item: InboxItemView): HistoryPlace | null {
           return { kind: 'person', id: t.person.person.userId };
         case 'waterbody':
           return { kind: 'body', id: t.body.waterBodyId };
+        case 'lakeCam':
+          return t.camera.body === null ? null : { kind: 'body', id: t.camera.body.waterBodyId };
         case 'hazard':
           return t.hazard.body === null
             ? null

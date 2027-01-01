@@ -48,6 +48,10 @@ export const FLAG_WORDS: Record<Doc<'contentFlags'>['reason'], string> = {
   no_public_access: 'No public access',
   not_their_photo: 'Not their photo',
   other: 'Other',
+  wrong_place: 'In the wrong place',
+  points_another_way: 'Points another way',
+  not_this_lake: 'Doesn’t show this lake',
+  shows_a_home: 'Shows somebody’s home',
 };
 
 /** One of `bodies.preview`'s open asks (facts), worded for the preview. */

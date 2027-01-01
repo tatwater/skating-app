@@ -367,6 +367,42 @@ describe('an admin’s Erase of a support conversation', () => {
     });
   });
 
+  test('the address takes what was filed in the app and answered there, whoever filed it; never one kept for a legal reason', async () => {
+    const w = await world();
+    const a = await w.emailed();
+    const camera = await w.ticket({ replyToEmail: PAT });
+    const kept = await w.ticket({ replyToEmail: PAT, legalHold: 'held' });
+    const elsewhere = await w.ticket({ replyToEmail: OTHER });
+    const plain = await w.ticket();
+    const scope = await w.admin.as.query(api.supportErase.scope, { ticketId: a });
+    expect(scope).toMatchObject({
+      others: { count: 1, open: 1 },
+      othersKept: { count: 1, capped: false },
+    });
+    // One pressed in the app is that one alone: nothing proves whose the address on it is.
+    expect(await w.admin.as.query(api.supportErase.scope, { ticketId: camera })).toMatchObject({
+      others: null,
+      othersNotOffered: false,
+    });
+    const answered = await w.admin.as.mutation(api.supportErase.erase, { ticketId: a, ...ADDRESS });
+    expect(answered).toMatchObject({ conversations: 2, capped: false });
+    await w.drain();
+    expect((await w.left()).tickets.sort()).toEqual([kept, elsewhere, plain].sort());
+  });
+
+  test('an account’s erase takes what was filed from another account and answered at its address', async () => {
+    const w = await world();
+    const camera = await w.ticket({ replyToEmail: PAT });
+    const held = await w.ticket({ replyToEmail: PAT, legalHold: 'held' });
+    const plain = await w.ticket();
+    const erased = await w.t.run((ctx) => eraseTicketsOf(ctx, 'somebody else', 100, [PAT]));
+    expect(erased).toMatchObject({ deleted: 1, more: false, kept: 1 });
+    const left = await w.t.run((ctx) => ctx.db.query('supportTickets').collect());
+    expect(left.map((t) => t._id).sort()).toEqual([held, plain].sort());
+    expect(left.find((t) => t._id === held)?.legalHold).toBe('accountGone');
+    expect(camera).toBeDefined();
+  });
+
   test('an address erase leaves the ledger rows of a conversation outside it, and takes those with no ticket, a gone one, or one being erased', async () => {
     const w = await world();
     const pressed = await w.emailed();

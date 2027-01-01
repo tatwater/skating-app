@@ -157,6 +157,8 @@ describe('resolveEntryRoute, row by row', () => {
   it('6: sends missing or stale terms to the terms', () => {
     expect(route({ displayName: 'Kate' })).toBe('terms');
     expect(route({ ...done, termsVersion: '2026-01-01' })).toBe('terms');
+    // An older build, after its skater accepted newer terms somewhere else.
+    expect(route({ ...done, termsVersion: '2999-01-01' })).toBe('terms');
   });
 
   it('7: sends never-answered or last-season answers to the questions', () => {

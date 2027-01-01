@@ -3,6 +3,7 @@ import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  bandsIn,
   copernicusCredit,
   formatSeasonLabel,
   holdFrames,
@@ -32,16 +33,20 @@ import {
   ARCHIVE_BAND,
   buildImageryAxis,
   dayOf,
+  IMAGERY_URL_BANDS,
   type ImageryAxis,
   type ImageryUrlBand,
+  offeredBands,
   selectedStopFor,
 } from './imageryTicks';
+import { SnowIndexCard } from './SnowIndexCard';
 
 /**
- * Latest imagery (boards 3.14/3.15): the lake's freeze-up timeline — Sentinel-2 true color or
- * Sentinel-1 radar — with the chosen pass painted over the lake (D146: imagery is body-scoped
- * content, the base map never changes). `?band=` and `?frame=` carry the view (D242); the frames
- * come from the archive (`env.imageryArchiveUrl`), never from the admin-only live lane.
+ * Latest imagery (boards 3.14/3.15): the lake's freeze-up timeline — Sentinel-2 in true color, false
+ * color or shortwave infrared, or Sentinel-1 radar — with the chosen pass painted over the lake
+ * (D146: imagery is body-scoped content, the base map never changes). `?band=` and `?frame=` carry
+ * the view (D242); the frames come from the archive (`env.imageryArchiveUrl`), never from the
+ * admin-only live lane.
  *
  * **Pictures, never verdicts** (D3, D147): the words say what each band can and can't tell apart,
  * and nothing reads a picture as "frozen" or "safe". Contours stand down while a picture is up (D81)
@@ -49,12 +54,16 @@ import {
  */
 
 export const BAND_LABELS: Readonly<Record<ImageryUrlBand, string>> = {
-  tc: 'Sentinel-2 true color',
-  vh: 'Sentinel-1 radar (VH)',
+  tc: 'True color',
+  fc: 'False color',
+  sw: 'Shortwave',
+  vh: 'Radar',
 };
 
 export const BAND_HINTS: Readonly<Record<ImageryUrlBand, string>> = {
   tc: 'White may be snow, ice, or cloud — true color can’t tell them apart.',
+  fc: 'Open water and clear ice are both near black, and white may be snow or cloud. Plants show red, so the shoreline stands out.',
+  sw: 'Open water and clear ice are both near black. Snow shows turquoise and most cloud white, though thin, high cloud can look turquoise too.',
   vh: 'Sees through cloud and darkness. Bright is rough or snow-covered ice; dark is smooth ice — or open water.',
 };
 
@@ -66,10 +75,14 @@ export type ImageryState =
   | { kind: 'error' }
   | { kind: 'loading' }
   | { kind: 'empty' }
+  /** The season has passes, but none was cut with this picture (an older season, an old link). */
+  | { kind: 'unpublished' }
   | { kind: 'ready'; axis: ImageryAxis; stops: readonly TimelineStop[]; selected: number | null };
 
 export interface ImageryViewProps {
   band: ImageryUrlBand;
+  /** The buttons to draw (`offeredBands`); every band when omitted. */
+  bands?: readonly ImageryUrlBand[];
   season: string | null;
   state: ImageryState;
   onBand: (band: ImageryUrlBand) => void;
@@ -78,16 +91,20 @@ export interface ImageryViewProps {
   onClose?: () => void;
   /** The zone a pass is dated in: the viewer's own when omitted (a test or story pins one). */
   timeZone?: string;
+  /** What staff also see of the pass on the map, above the credit. */
+  staff?: ReactNode;
 }
 
 export function ImageryView({
   band,
+  bands = IMAGERY_URL_BANDS,
   season,
   state,
   onBand,
   onSelect,
   onClose,
   timeZone,
+  staff,
 }: ImageryViewProps) {
   let body: ReactNode;
   switch (state.kind) {
@@ -107,7 +124,18 @@ export function ImageryView({
       );
       break;
     case 'empty':
-      body = <Note>No satellite passes recorded over this lake this season.</Note>;
+      // Only true color stands for every pass: a pass can be there without this picture of it (a
+      // season partly cut again, D750), and then saying none went over would be false.
+      body = (
+        <Note>
+          {band === 'tc'
+            ? 'No satellite passes recorded over this lake this season.'
+            : `No ${BAND_LABELS[band].toLowerCase()} pictures of this lake this season.`}
+        </Note>
+      );
+      break;
+    case 'unpublished':
+      body = <Note>This season has no {BAND_LABELS[band].toLowerCase()} pictures.</Note>;
       break;
     case 'ready':
       body = (
@@ -152,13 +180,13 @@ export function ImageryView({
         onValueChange={(next) => onBand(next as ImageryUrlBand)}
         className="w-full"
       >
-        {(['tc', 'vh'] as const).map((b) => (
+        {bands.map((b) => (
           <ToggleGroupItem
             key={b}
             value={b}
             data-attr={`imagery-band-${b}`}
-            // The board's sentence-case band names: they're instrument names, not commands.
-            className="min-w-0 flex-1 px-(--space-2) text-assist font-regular tracking-normal normal-case"
+            // Sentence case: they name a picture, not a command. The caption names the satellite.
+            className="min-w-0 flex-1 px-(--space-1) text-assist font-regular tracking-normal normal-case"
           >
             {BAND_LABELS[b]}
           </ToggleGroupItem>
@@ -178,6 +206,7 @@ export function ImageryView({
           </span>
         </div>
       )}
+      {staff}
       {season !== null && (
         <span className="border-0 border-t border-solid border-line pt-(--space-2_5) text-assist text-fg3">
           {copernicusCredit(season)}
@@ -232,6 +261,10 @@ export function ImageryPane({
   const body = result?.available ? result.body : null;
   const timeline = useFreezeUpTimeline({ body, band: ARCHIVE_BAND[band], enabled: true });
   const stops = timeline.timeline?.stops;
+  const published = useMemo(
+    () => (timeline.index ? bandsIn(timeline.index) : null),
+    [timeline.index],
+  );
   const selected = useMemo(
     () => (stops ? selectedStopFor(stops, frame, timeZone) : null),
     [stops, frame, timeZone],
@@ -250,10 +283,13 @@ export function ImageryPane({
     return () => on(false);
   }, []);
 
-  // The picture never goes away mid-scrub: a pass that isn't ready holds the last good frame.
+  // The picture never goes away mid-scrub: a pass that isn't ready holds the last good frame. With no
+  // usable pass at all in this band there's nothing to hold for: what's up is another band's picture,
+  // and the words here would read its colors wrong.
   const [rendered, fold] = useReducer(holdFrames, NO_HELD_FRAMES);
   useLayoutEffect(() => {
-    fold({ bodyId: waterBodyId, stops, selected, revealing: true });
+    const nothingUsable = stops !== undefined && selected === null;
+    fold({ bodyId: waterBodyId, stops, selected, revealing: !nothingUsable });
   }, [waterBodyId, stops, selected]);
 
   const { map, loaded } = useMapInstance();
@@ -294,17 +330,32 @@ export function ImageryPane({
       ? { kind: 'error' }
       : !stops
         ? { kind: 'loading' }
-        : stops.length === 0
-          ? timeline.loading
-            ? { kind: 'loading' }
-            : { kind: 'empty' }
-          : { kind: 'ready', axis: buildImageryAxis(stops, band, timeZone), stops, selected };
+        : published !== null && published.length > 0 && !published.includes(ARCHIVE_BAND[band])
+          ? { kind: 'unpublished' }
+          : stops.length === 0
+            ? timeline.loading
+              ? { kind: 'loading' }
+              : { kind: 'empty' }
+            : { kind: 'ready', axis: buildImageryAxis(stops, band, timeZone), stops, selected };
+
+  const shown = selected === null ? undefined : stops?.[selected]?.frame;
 
   return (
     <ImageryView
       band={band}
+      bands={offeredBands(published, band)}
       season={timeline.season}
       state={state}
+      staff={
+        // Radar has no snow index, so its card would only ever say so.
+        band !== 'vh' && shown && timeline.season !== null ? (
+          <SnowIndexCard
+            waterBodyId={waterBodyId}
+            season={timeline.season}
+            granuleId={shown.granuleId}
+          />
+        ) : null
+      }
       onBand={(next) => {
         if (next === band) return;
         capture('imagery_opened', { band: next });
