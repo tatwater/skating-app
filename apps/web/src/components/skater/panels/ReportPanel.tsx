@@ -269,13 +269,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     () => new Set<string>([...(hazards ?? []), ...(around?.also ?? [])].map(({ id }) => id)),
     [hazards, around],
   );
-  // All at once, so it's drawn once: in the frame it will keep, and with its track's credit under it.
+  // All at once, so it's drawn once: in the frame it will keep, and with its track's credit under it. What's
+  // around the report only widens that frame, and the lake's own read has every hazard, so a refusal is enough.
   const pictureKnown =
     hosted &&
     track !== undefined &&
     (photos !== undefined || !hasPhotos) &&
     hazards !== undefined &&
-    around !== undefined &&
+    aroundRead !== undefined &&
     (track === null || keyTitle !== null);
   const pictured = useMemo<PictureDrawn | undefined>(
     () =>

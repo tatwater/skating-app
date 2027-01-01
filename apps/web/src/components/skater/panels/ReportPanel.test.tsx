@@ -1590,6 +1590,21 @@ describe('its map as a picture, over Latest', () => {
     expect(link).toHaveAccessibleName(/^Map of .*\. Open the full map$/);
   });
 
+  it.each([
+    ['isn’t on the server yet, or fails', 'hazards:aroundReport'],
+    ['can’t say what places are near', 'landmarks:listForBody'],
+  ])('is drawn in full when a read %s, with all the report says', async (_, query) => {
+    withLake();
+    fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
+    fakes.queries.set(query, new Error(`Could not find public function for '${query}'`));
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(drawn(link)).toBe(true));
+    expect(link).toHaveAccessibleName(/^Map of Mascoma Lake: 4 known hazards/);
+    expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
+    expect(screen.getByText('Wind came up around 11.')).toBeInTheDocument();
+  });
+
   it('is only the link when the lake can’t be drawn or its hazards can’t be read', async () => {
     withLake();
     fakes.queries.set('waterBodies:get', { available: false });
