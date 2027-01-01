@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  answersElsewhere,
   deselectEveryPlace,
   formatSnow,
   humanizeEnum,
@@ -21,7 +22,6 @@ import {
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_LABELS,
   SIGHTING_NEEDS_VANTAGE_WORDS,
-  SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
   SKATE_QUALITY_LABELS,
@@ -204,18 +204,18 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
   // question at once, the one place a chip tap does; from shore the where is optional, as on ice.
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
+  const units = useUnits();
   const seen = selectedChips(sheet, 'sightings');
   const cards: WhereCard[] = whereCardsFor(
     sheet,
     'sightings',
     dispatch,
-    {
-      label: (t) => SIGHTING_LABELS[t as Sighting],
-      question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
-    },
+    { label: (t) => SIGHTING_LABELS[t as Sighting] },
     body,
   );
-  const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
+  const refused = selectedValues(sheet, 'sightings').some(
+    (c) => !sightingAllowedFrom(from, c.where),
+  );
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
   const takenOff = sheetTakenOffByVantage(sheet);
@@ -305,6 +305,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
             onClose={() => setAsking(false)}
             activeId={asking ? (activeCard ?? cards[0]?.id ?? null) : null}
             onActivate={setActiveCard}
+            elsewhere={asking ? answersElsewhere(sheet, ['sightings'], body, units) : []}
           />
         </>
       ) : null}
@@ -360,6 +361,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   // the first chip still unanswered (founder call 2026-09-23).
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
+  const units = useUnits();
   // By the minute, and by the reader's clock: a sheet open past midnight says yesterday.
   const now = useMinuteTick();
   const peers = usePeers(body, now);
@@ -446,6 +448,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
         onClose={() => setAsking(false)}
         activeId={asking ? (activeCard ?? cards[0]?.id ?? null) : null}
         onActivate={setActiveCard}
+        elsewhere={asking ? answersElsewhere(sheet, ['iceTypes', 'surfaceTags'], body, units) : []}
       />
     </SheetSection>
   );

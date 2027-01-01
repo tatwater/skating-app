@@ -987,6 +987,8 @@ describe('open water on the whole lake, and anything else seen there (D695)', ()
   it('is refused, in words that say what to do, whoever it’s from', () => {
     for (const other of ['skim', 'frozen', 'snow_covered', 'open'] as const)
       for (const where of [undefined, { sector: 'N' as const }]) {
+        // Another place of the same water that nobody gave says nothing beside it (D724).
+        if (other === 'open' && where === undefined) continue;
         const beside = { type: other, ...(where ? { where } : {}) };
         expect(words({ sightings: [WHOLE, beside] })).toBe(WHOLE_LAKE_ALONE_MESSAGE);
         expect(words({ sightings: [beside, WHOLE], observedFrom: 'secondhand' })).toBe(

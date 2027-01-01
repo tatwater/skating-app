@@ -2,6 +2,7 @@ import {
   type LetGo,
   type LocatedFieldKey,
   landmarkLetGo,
+  nextToAnswer,
   placeBefore,
   samePlaceAs,
   type Where,
@@ -9,7 +10,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
-import { QuestionBlock, SheetHint } from './SheetPanel';
+import { QuestionBlock } from './SheetPanel';
 import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody } from './useSheetBody';
 import { WherePicker } from './WherePicker';
@@ -19,11 +20,13 @@ export interface WhereCard {
   /** `field:key`, stable across renders. */
   id: string;
   label: string;
-  /** The card's question when "Where is the {label}?" does not read — a sighting is a state (D210). */
-  question?: string;
+  /** What it asks (core `whereQuestion`). */
+  question: string;
   where: Where | undefined;
   /** Still to answer, where that's more than having no `where` (core `whereCardsFor`). */
   unanswered?: boolean;
+  /** Here only because *+ Another place* was pressed: not counted, and gone with *Done* (core `whereCardsFor`). */
+  spare?: boolean;
   /** Open water or skim ice, so what's marked is a hazard. */
   marksWater?: boolean;
   /** Is *The whole lake* one of the answers (core `whereCardsFor`)? */
@@ -40,6 +43,9 @@ export interface WhereCard {
   onAnotherPlace?: (took?: Where) => string;
 }
 
+/** The answers in the sheet's other questions, one of whose places may be this card's (core `answersElsewhere`). */
+export type AnswersElsewhere = Parameters<typeof samePlaceAs>[3];
+
 /** Is this card's place still to say? */
 export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.where === undefined;
 
@@ -48,8 +54,9 @@ export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.wh
  * as a **carousel with its peers visible** — a row of card tabs above the open card, a dot on any
  * card that has no answer yet, *Skip* and *Done*. Any order (D187 is not a wizard); the row shows
  * what is still unanswered. *Skip* leaves the card as its question found it, and the tabs and *Done* keep what
- * was pressed (D721). While the block is open the console is in where-mode: the instrument
- * draws the ring and takes the click for the open card, and everything else dims.
+ * was pressed (D721). *Done* goes on to the next one still to answer, and closes when there's none
+ * (`nextToAnswer`); one more place left empty goes with it (D724). While the block is open the console is in
+ * where-mode: the instrument draws the ring and takes the click for the open card, and everything else dims.
  *
  * The stack the founder also offered (answer the top card to reach the next) is a layout change
  * on this same component; the carousel keeps "answer in any order".
@@ -61,9 +68,11 @@ export function WhereCards({
   onClose,
   activeId,
   onActivate,
+  elsewhere,
 }: {
   cards: readonly WhereCard[];
   body: SheetBody | null;
+  elsewhere?: AnswersElsewhere;
   open: boolean;
   onClose: () => void;
   activeId: string | null;
@@ -109,19 +118,33 @@ export function WhereCards({
     setTook(placeBefore(active.where, next, took));
     active.onChange(next);
   };
-  const handlers = useRef({ onChange: change, onClose });
-  handlers.current = { onChange: change, onClose };
+  const dropSpare = () => {
+    if (active?.spare) active.putBack?.();
+  };
+  const done = () => {
+    dropSpare();
+    const after = active === null ? null : nextToAnswer(cards, active.id);
+    if (after === null) onClose();
+    else onActivate(after.id);
+  };
+  /** Left from the map, which closes the question with it (`ConsoleMode`). */
+  const leave = () => {
+    dropSpare();
+    onClose();
+  };
+  const handlers = useRef({ onChange: change, leave });
+  handlers.current = { onChange: change, leave };
   useEffect(() => {
     // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
     if (!instrument) return;
-    if (!open || activeCardId === undefined || activeLabel === undefined) {
+    if (!open || activeCardId === undefined || !activeLabel || !activeQuestion) {
       disarm('where');
       return;
     }
     setMode({
       kind: 'where',
       label: activeLabel,
-      ...(activeQuestion !== undefined ? { question: activeQuestion } : {}),
+      question: activeQuestion,
       where: activeWhere,
       ...(activeMarks ? { marksWater: true } : {}),
       ...(letGo !== null ? { letGo } : {}),
@@ -129,7 +152,7 @@ export function WhereCards({
         handlers.current.onChange(next);
         setPlacing(false);
       },
-      onExit: () => handlers.current.onClose(),
+      onExit: () => handlers.current.leave(),
     });
     return () => disarm('where');
   }, [
@@ -145,16 +168,18 @@ export function WhereCards({
     disarm,
   ]);
 
-  // Open below what can be seen, all that showed of it was its name. Whichever card is up, it's one box.
+  // Open below what can be seen, all that showed of it was its name. The next card starts at its start: it took
+  // the place of one they had gone down to the end of.
   const box = useRef<HTMLDivElement>(null);
-  const notYet = useComesIntoView(box, open && active !== null ? 'open' : null);
+  const top = useRef<HTMLSpanElement>(null);
+  const notYet = useComesIntoView(box, asked?.id ?? null, { stays: true, top });
 
   if (!open || !active) return null;
   const openMap = () =>
     setMode({
       kind: 'where',
       label: active.label,
-      ...(active.question !== undefined ? { question: active.question } : {}),
+      question: active.question,
       where: active.where,
       ...(activeMarks ? { marksWater: true } : {}),
       ...(letGo !== null ? { letGo } : {}),
@@ -175,64 +200,68 @@ export function WhereCards({
     const id = onAnotherPlace?.(kept);
     if (id) onActivate(id);
   };
+  // One more place isn't one of them until it has one.
+  const counted = cards.filter((c) => c.spare !== true);
+  const nth = counted.findIndex((c) => c.id === active.id);
 
   return (
     <QuestionBlock
       ref={box}
       onClickCapture={notYet}
-      title={active.question ?? `Where is the ${active.label.toLowerCase()}?`}
-      onDone={onClose}
+      top={top}
+      title={active.question}
+      onDone={done}
       extra={
-        <>
-          {cards.length > 1 ? (
-            <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
-              {index + 1} of {cards.length}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            data-attr="where-skip"
-            onClick={skip}
-            className="h-btn-xs cursor-pointer rounded-control border border-solid border-line2 bg-transparent px-(--space-2_5) text-kick font-semibold tracking-head text-fg1 uppercase outline-none hover:text-fg focus-visible:shadow-focus"
-          >
-            Skip
-          </button>
-        </>
+        <button
+          type="button"
+          data-attr="where-skip"
+          onClick={skip}
+          className="h-btn-xs cursor-pointer rounded-control border border-solid border-line2 bg-transparent px-(--space-2_5) text-kick font-semibold tracking-head text-fg1 uppercase outline-none hover:text-fg focus-visible:shadow-focus"
+        >
+          Skip
+        </button>
       }
     >
       {cards.length > 1 ? (
-        <div
-          role="tablist"
-          aria-label="The chips with a where to answer"
-          className="flex flex-wrap gap-(--space-1) border-0 border-b border-solid border-line"
-        >
-          {cards.map((card) => {
-            const on = card.id === active.id;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                data-attr="where-card-tab"
-                onClick={() => onActivate(card.id)}
-                className={cn(
-                  '-mb-px cursor-pointer border-0 border-b-2 border-solid bg-transparent px-(--space-2_5) pt-(--space-1) pb-(--space-1_5) text-assist outline-none focus-visible:shadow-focus',
-                  on
-                    ? 'border-fg font-semibold text-fg'
-                    : 'border-transparent text-fg2 hover:text-fg',
-                )}
-              >
-                {card.label}
-                {toAnswer(card) ? (
-                  <span className="ml-(--space-1) text-warn">
-                    <span aria-hidden>·</span>
-                    <span className="sr-only">no answer yet</span>
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+        <div className="flex items-end gap-(--space-2) border-0 border-b border-solid border-line">
+          <div
+            role="tablist"
+            aria-label="The chips with a where to answer"
+            className="flex min-w-0 flex-1 flex-wrap gap-(--space-1)"
+          >
+            {cards.map((card) => {
+              const on = card.id === active.id;
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  data-attr="where-card-tab"
+                  onClick={() => onActivate(card.id)}
+                  className={cn(
+                    '-mb-px cursor-pointer border-0 border-b-2 border-solid bg-transparent px-(--space-2_5) pt-(--space-1) pb-(--space-1_5) text-assist outline-none focus-visible:shadow-focus',
+                    on
+                      ? 'border-fg font-semibold text-fg'
+                      : 'border-transparent text-fg2 hover:text-fg',
+                  )}
+                >
+                  {card.label}
+                  {toAnswer(card) ? (
+                    <span className="ml-(--space-1) text-warn">
+                      <span aria-hidden>·</span>
+                      <span className="sr-only">no answer yet</span>
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          {counted.length > 1 && nth >= 0 ? (
+            <span className="shrink-0 pb-(--space-1_5) font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2">
+              {nth + 1} of {counted.length}
+            </span>
+          ) : null}
         </div>
       ) : null}
       <WherePicker
@@ -244,12 +273,17 @@ export function WhereCards({
         offersWholeLake={active.offersWholeLake === true}
         measures={active.measures === true}
         letGo={letGo?.name ?? null}
-        same={samePlaceAs(cards, active.id, body)}
+        same={samePlaceAs(cards, active.id, body, elsewhere)}
         {...(onAnotherPlace ? { onAnotherPlace: () => another() } : {})}
-        took={onAnotherPlace && took ? { where: took, onKeepBoth: () => another(took) } : null}
+        took={
+          took && {
+            where: took,
+            // Of a measurement, which was taken in one place, there's no both.
+            ...(onAnotherPlace ? { onKeepBoth: () => another(took) } : {}),
+          }
+        }
         {...(instrument ? { placing, onPlacing: setPlacing } : { onOpenMap: openMap })}
       />
-      {instrument && placing ? <SheetHint>Click the water where you mean.</SheetHint> : null}
     </QuestionBlock>
   );
 }

@@ -187,7 +187,13 @@ it('opens on what was picked before, when that isn’t in the bay', () => {
   expect(framed(putIn('far'))).toBeUndefined();
   expect(framed(putIn('gone'))).toEqual(bbox);
   const where = (w: object) =>
-    ({ kind: 'where', label: 'Black ice', where: w, onChange: vi.fn() }) as never;
+    ({
+      kind: 'where',
+      label: 'Black ice',
+      question: 'Where was the black ice?',
+      where: w,
+      onChange: vi.fn(),
+    }) as never;
   // A part of the lake is the lake's to show, and one of the bay the bay's.
   expect(framed(where({ sector: 'N' }))).toBeUndefined();
   expect(framed(where({ sector: 'N', subAreaId: 'bay1' }))).toEqual(bbox);
@@ -213,6 +219,7 @@ it('draws the hazards that are up whatever is being placed, open water among it'
   const where = {
     kind: 'where',
     label: 'Open water',
+    question: 'Where was the open water?',
     where: undefined,
     onChange: vi.fn(),
   } as const;
@@ -243,7 +250,13 @@ it('shows where they’ve said something was already while they place the next, 
     return shown.map((spot) => [spot.said, spot.point.coord.lat]);
   };
   const where = (at?: Where) =>
-    ({ kind: 'where', label: 'Open water', where: at, onChange: vi.fn() }) as ConsoleMode;
+    ({
+      kind: 'where',
+      label: 'Open water',
+      question: 'Where was the open water?',
+      where: at,
+      onChange: vi.fn(),
+    }) as ConsoleMode;
   expect(spots(where())).toEqual([
     ['Open water', 43.65],
     ['Open water', 43.64],
@@ -391,10 +404,11 @@ describe('PlacingFrame', () => {
     open({
       kind: 'where',
       label: 'Black ice',
+      question: 'Where was the black ice?',
       where: { sector: 'N', extent: 'patches' } as Where,
       onChange,
     });
-    expect(screen.getByRole('dialog', { name: 'Where is the black ice?' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Where was the black ice?' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('North end');
     press('Clear');
     tap(SPOT);
@@ -408,7 +422,13 @@ describe('PlacingFrame', () => {
 
   it('a whole part of the lake is asked for by name, takes the spot’s place, and is taken back', () => {
     const onChange = vi.fn();
-    open({ kind: 'where', label: 'Black ice', where: undefined, onChange });
+    open({
+      kind: 'where',
+      label: 'Black ice',
+      question: 'Where was the black ice?',
+      where: undefined,
+      onChange,
+    });
     expect(screen.queryByRole('group', { name: 'Which part of the lake' })).toBeNull();
     tap(SPOT);
     expect(screen.getByRole('status')).toHaveTextContent('Spot picked');
@@ -424,6 +444,24 @@ describe('PlacingFrame', () => {
     press('West side');
     press('Done');
     expect(onChange).toHaveBeenCalledWith({ sector: 'W' });
+  });
+
+  it('a bay chosen before the map was opened is what’s picked so far, and a part of it is of it', () => {
+    open(
+      {
+        kind: 'where',
+        label: 'Black ice',
+        question: 'Where was the black ice?',
+        where: { subAreaId: 'south' },
+        onChange: vi.fn(),
+      },
+      { body: { ...body, bays: [{ id: 'south', name: 'Mascoma South' }] } as SheetBody },
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Mascoma South');
+    expect(screen.queryByText('Nothing picked yet')).toBeNull();
+    press('A part of the lake');
+    press('North end');
+    expect(screen.getByRole('status')).toHaveTextContent('North end of Mascoma South');
   });
 
   it('looking at a hazard asks nothing: no foot, only Close', () => {

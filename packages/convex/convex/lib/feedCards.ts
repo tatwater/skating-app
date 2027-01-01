@@ -45,6 +45,7 @@ import {
   sectorOrigin,
   shownAudience,
   shownQuality,
+  shownThickness,
   sightingsOf,
   silhouettePath,
   silhouetteRings,
@@ -264,8 +265,9 @@ export async function toFeedCard(
 ): Promise<FeedCardData> {
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
   const marks = marksFor(caches, r, body);
-  const thickness = thicknessSummaryOf(r.iceThickness);
-  const thicknessFound = thicknessForCard(r.iceThickness);
+  const found = shownThickness(r);
+  const thickness = thicknessSummaryOf(found);
+  const thicknessFound = thicknessForCard(found);
   const excerpt = notesExcerpt(r.notes);
   const audience = shownAudience(r);
   const quality = shownQuality(r);
@@ -568,14 +570,16 @@ export const withLeftOut = (page: PostCardData[], { leftOut }: FeedViewer): Post
 
 /** A Report as the filters read it. */
 function filterable(r: Doc<'reports'>): FilterableReport {
-  // A rating a card doesn't show (D703) is none to a filter, nor to the heading it goes under.
+  // A rating a card doesn't show (D703), or that it held them (D728), is none to a filter, nor to the heading it
+  // goes under.
   const quality = shownQuality(r);
+  const thickness = shownThickness(r);
   return {
     skateEndTime: r.skateEndTime,
     ...(quality !== undefined ? { skateQuality: quality } : {}),
     iceTypes: iceTypeKeys(r.iceTypes),
     surfaceTags: surfaceTagKeys(r.surfaceTags),
-    ...(r.iceThickness !== undefined ? { iceThickness: r.iceThickness } : {}),
+    ...(thickness !== undefined ? { iceThickness: thickness } : {}),
     ...(r.snow !== undefined ? { snow: r.snow } : {}),
     ...(sightingsOf(r).some((seen) => seen.type === 'snow_covered') ? { sawSnow: true } : {}),
   };
@@ -599,7 +603,7 @@ async function filterFitFor(
   if (filterGroupOf(report, filters) !== 'someUnder')
     return { filterFit: filterFitOf(report, filters) };
   const bayNames: Record<string, string> = {};
-  const id = thinnestReading(r.iceThickness?.readings ?? [])?.where?.subAreaId;
+  const id = thinnestReading(shownThickness(r)?.readings ?? [])?.where?.subAreaId;
   if (id !== undefined) {
     let name = viewer.bayNames.get(id);
     if (name === undefined) {

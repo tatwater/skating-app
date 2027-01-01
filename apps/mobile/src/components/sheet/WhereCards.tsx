@@ -6,6 +6,7 @@ import {
   type LetGo,
   type LocatedFieldKey,
   landmarkLetGo,
+  nextToAnswer,
   partsToOffer,
   patchPart,
   placeBefore,
@@ -14,12 +15,13 @@ import {
   samePlaceAs,
   type Where,
 } from '@skating/core';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
-import { Text, XStack, YStack } from 'tamagui';
+import { type TamaguiElement, Text, XStack, YStack } from 'tamagui';
 import { useToast } from '../Toast';
 import { LakeMap } from './LakeMap';
 import { QuestionBlock, SheetHint } from './SheetSection';
+import { useStartsAtItsStart } from './sheetScroll';
 import type { SheetBody } from './useSheetBody';
 import { useWhereMap } from './useWhereMap';
 import { WherePicker } from './WherePicker';
@@ -29,8 +31,8 @@ export interface WhereCard {
   /** `field:key`, stable across renders. */
   id: string;
   label: string;
-  /** The card's question when "Where is the {label}?" does not read — a sighting is a state (D210). */
-  question?: string;
+  /** What it asks (core `whereQuestion`). */
+  question: string;
   /** Which of the sheet's chips it's about, and what was seen there. */
   field: LocatedFieldKey;
   key: string;
@@ -38,6 +40,8 @@ export interface WhereCard {
   where: Where | undefined;
   /** Still to answer, where that's more than having no `where` (core `whereCardsFor`). */
   unanswered?: boolean;
+  /** Here only because *+ Another place* was pressed: not counted, and gone with *Done* (core `whereCardsFor`). */
+  spare?: boolean;
   /** Open water or skim ice, so what's marked is a hazard of this type. */
   hazardType?: HazardType;
   /** Is *The whole lake* one of the answers (core `whereCardsFor`)? */
@@ -55,7 +59,8 @@ export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.wh
 /**
  * The where cards on the phone (A10-6, founder call 2026-09-23): one card per selected ice or
  * surface chip, as a carousel with its peers visible — a row of card tabs, a dot on any card with
- * no answer yet, *Skip* and *Done* (*Skip* leaves the card as its question found it, D721) — and the lake with its compass ring **inside the block**, since
+ * no answer yet, *Skip* and *Done* (*Skip* leaves the card as its question found it, D721; *Done* goes on to the
+ * next one still to answer, and takes one more place left empty with it, D724) — and the lake with its compass ring **inside the block**, since
  * a phone has no second column for the ring to live in. A tap on an arc lights the sector; a tap
  * on the water, when *a point* is armed, places one. A lake too long for its ends and sides to be a place
  * has no ring, and its points are put on the real map (`whereDraw`). Any order; D187 is not a wizard.
@@ -68,6 +73,7 @@ export function WhereCards({
   onClose,
   activeId,
   onActivate,
+  elsewhere,
 }: {
   report: SheetReport;
   cards: readonly WhereCard[];
@@ -76,6 +82,8 @@ export function WhereCards({
   onClose: () => void;
   activeId: string | null;
   onActivate: (id: string) => void;
+  /** The answers in the sheet's other questions, one of whose places may be this card's (core `answersElsewhere`). */
+  elsewhere?: Parameters<typeof samePlaceAs>[3];
 }) {
   const toast = useToast();
   const toMap = useWhereMap(report, body);
@@ -97,16 +105,27 @@ export function WhereCards({
     setPlacing(false);
   }
   const index = active ? cards.findIndex((c) => c.id === active.id) : -1;
+  const box = useRef<TamaguiElement>(null);
+  useStartsAtItsStart(box, asked?.id ?? null);
   if (!open || !active) return null;
   const next = () => {
     const after = cards[(index + 1) % cards.length];
     if (after && cards.length > 1) onActivate(after.id);
     else onClose();
   };
+  const done = () => {
+    if (active.spare) active.putBack();
+    const after = nextToAnswer(cards, active.id);
+    if (after === null) onClose();
+    else onActivate(after.id);
+  };
+  // One more place isn't one of them until it has one.
+  const counted = cards.filter((c) => c.spare !== true);
+  const nth = counted.findIndex((c) => c.id === active.id);
   const where = active.where;
   const marksWater = active.hazardType !== undefined;
   const long = asksForPlace(body);
-  const question = active.question ?? `Where is the ${active.label.toLowerCase()}?`;
+  const { question } = active;
   const letGo = lost?.card === active.id ? lost.letGo : null;
   const change = (to: Where | undefined) => {
     const gone = landmarkLetGo(where, to, letGo);
@@ -137,67 +156,69 @@ export function WhereCards({
 
   return (
     <QuestionBlock
+      ref={box}
+      foot
       title={question}
-      onDone={onClose}
+      onDone={done}
       extra={
-        <>
-          {cards.length > 1 ? (
-            <Text color="foregroundMuted" fontFamily="mono" fontSize={10}>
-              {index + 1} OF {cards.length}
-            </Text>
-          ) : null}
-          <Text
-            color="foregroundMuted"
-            fontSize={11}
-            fontWeight="700"
-            letterSpacing={0.8}
-            textTransform="uppercase"
-            paddingHorizontal={6}
-            onPress={skip}
-            accessibilityRole="button"
-          >
-            Skip
-          </Text>
-        </>
+        <Text
+          color="foregroundMuted"
+          fontSize={11}
+          fontWeight="700"
+          letterSpacing={0.8}
+          textTransform="uppercase"
+          paddingHorizontal={6}
+          onPress={skip}
+          accessibilityRole="button"
+        >
+          Skip
+        </Text>
       }
     >
       {cards.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <XStack gap={4} borderBottomWidth={1} borderBottomColor="border">
-            {cards.map((card) => {
-              const on = card.id === active.id;
-              return (
-                <XStack
-                  key={card.id}
-                  paddingHorizontal={10}
-                  paddingTop={4}
-                  paddingBottom={6}
-                  marginBottom={-1}
-                  borderBottomWidth={2}
-                  borderBottomColor={`${on ? 'primary' : 'transparent'}`}
-                  onPress={() => onActivate(card.id)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${card.label}${toAnswer(card) ? ', no answer yet' : ''}`}
-                >
-                  <Text
-                    color={on ? 'foreground' : 'foregroundMuted'}
-                    fontSize={12.5}
-                    fontWeight={on ? '600' : '400'}
+        <XStack alignItems="center" gap="2">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <XStack gap={4} borderBottomWidth={1} borderBottomColor="border">
+              {cards.map((card) => {
+                const on = card.id === active.id;
+                return (
+                  <XStack
+                    key={card.id}
+                    paddingHorizontal={10}
+                    paddingTop={4}
+                    paddingBottom={6}
+                    marginBottom={-1}
+                    borderBottomWidth={2}
+                    borderBottomColor={`${on ? 'primary' : 'transparent'}`}
+                    onPress={() => onActivate(card.id)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`${card.label}${toAnswer(card) ? ', no answer yet' : ''}`}
                   >
-                    {card.label}
-                    {toAnswer(card) ? (
-                      <Text color="warning" accessibilityElementsHidden>
-                        {' '}
-                        ·
-                      </Text>
-                    ) : null}
-                  </Text>
-                </XStack>
-              );
-            })}
-          </XStack>
-        </ScrollView>
+                    <Text
+                      color={on ? 'foreground' : 'foregroundMuted'}
+                      fontSize={12.5}
+                      fontWeight={on ? '600' : '400'}
+                    >
+                      {card.label}
+                      {toAnswer(card) ? (
+                        <Text color="warning" accessibilityElementsHidden>
+                          {' '}
+                          ·
+                        </Text>
+                      ) : null}
+                    </Text>
+                  </XStack>
+                );
+              })}
+            </XStack>
+          </ScrollView>
+          {counted.length > 1 && nth >= 0 ? (
+            <Text color="foregroundMuted" fontFamily="mono" fontSize={10}>
+              {nth + 1} OF {counted.length}
+            </Text>
+          ) : null}
+        </XStack>
       ) : null}
       {body?.silhouette ? (
         <LakeMap
@@ -239,9 +260,14 @@ export function WhereCards({
           marksWater={marksWater}
           offersWholeLake={active.offersWholeLake === true}
           letGo={letGo?.name ?? null}
-          same={samePlaceAs(cards, active.id, body)}
+          same={samePlaceAs(cards, active.id, body, elsewhere)}
           {...(onAnotherPlace ? { onAnotherPlace: () => another() } : {})}
-          took={onAnotherPlace && took ? { where: took, onKeepBoth: () => another(took) } : null}
+          took={
+            took && {
+              where: took,
+              ...(onAnotherPlace ? { onKeepBoth: () => another(took) } : {}),
+            }
+          }
           instrument
           placing={placing}
           onPlacing={setPlacing}
@@ -250,9 +276,7 @@ export function WhereCards({
       <SheetHint>
         {long
           ? 'Find it by name, or tap the lake to mark the spot on the big map.'
-          : placing
-            ? 'Tap the water where you mean.'
-            : 'Tap a part on the ring, a bay, or a point on the water.'}
+          : 'Tap a part on the ring, a bay, or a point on the water.'}
       </SheetHint>
     </QuestionBlock>
   );

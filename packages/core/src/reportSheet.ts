@@ -60,6 +60,7 @@ import {
 } from './report';
 import {
   type ChipInput,
+  emptyPlacesIn,
   type LocatedChip,
   type LocatedIceType,
   type LocatedSighting,
@@ -67,6 +68,7 @@ import {
   type Snow,
   sightingsOf,
   toLocatedChip,
+  withoutEmptyPlaces,
 } from './reportFields';
 import {
   describeSnow,
@@ -77,6 +79,15 @@ import {
 import { sightingKey } from './sightingHazards';
 import { MAX_WHERE_WORDS_CHARS } from './textCaps';
 import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
+import {
+  HELD_ANSWERS,
+  HELD_QUESTIONS,
+  heldTheirs,
+  saidFrom,
+  scopeChoices,
+  shownThickness,
+  THICKNESS_SCOPE_LABELS,
+} from './thicknessOffIce';
 import {
   audienceChoices,
   audienceFor,
@@ -385,8 +396,8 @@ export function withoutPinnedEnd(sheet: ReportSheetState): ReportSheetState {
  * empty; each missing field starts empty here. D210 renamed the single-select `sighting` to the
  * located `sightings` list: its chip is lifted into the list, so the author's choice survives the
  * update rather than vanishing (or failing the flush). An *On ice* the sheet once filled in for
- * them goes, since nobody said it (`withoutFilledInVantage`). The same object back when nothing
- * needed doing.
+ * them goes, since nobody said it (`withoutFilledInVantage`), and so does a second place they never gave
+ * (`withoutSparePlaces`). The same object back when nothing needed doing.
  */
 export function reviveSheetState(state: ReportSheetState): ReportSheetState {
   const stored = state.fields as unknown as Record<string, ChipField<unknown> | undefined>;
@@ -394,7 +405,7 @@ export function reviveSheetState(state: ReportSheetState): ReportSheetState {
   const missing = (Object.keys(FIELD_SECTION) as SheetFieldKey[]).filter(
     (key) => stored[key] === undefined,
   );
-  if (legacy === undefined && missing.length === 0) return withoutFilledInVantage(state);
+  if (legacy === undefined && missing.length === 0) return revived(state);
   const { sighting: _lifted, ...rest } = stored;
   const fields: Record<string, ChipField<unknown> | undefined> = { ...rest };
   for (const key of missing) fields[key] = emptyField(MULTI_FIELDS.has(key));
@@ -405,7 +416,25 @@ export function reviveSheetState(state: ReportSheetState): ReportSheetState {
       chips: legacy.chips.map((chip) => ({ ...chip, value: { type: chip.value } })),
     };
   }
-  return withoutFilledInVantage({ ...state, fields: fields as unknown as SheetFields });
+  return revived({ ...state, fields: fields as unknown as SheetFields });
+}
+
+const revived = (state: ReportSheetState): ReportSheetState =>
+  withoutSparePlaces(withoutFilledInVantage(state));
+
+/** *+ Another place* left empty is a card for nothing once the sheet is opened again (D724). */
+function withoutSparePlaces(state: ReportSheetState): ReportSheetState {
+  return LOCATED_FIELDS.reduce((next, key) => {
+    const spare = spareChips(next, key);
+    return spare.size === 0
+      ? next
+      : withField(
+          next,
+          key,
+          (field) =>
+            ({ ...field, chips: field.chips.filter((c) => !spare.has(c.key)) }) as typeof field,
+        );
+  }, state);
 }
 
 /**
@@ -1224,11 +1253,10 @@ function solid<V>(key: string, value: V): SheetChip<V> {
  * the round trip (`reports.update` is last-write-wins over the block).
  */
 function locatedChips<T extends string>(
-  stored: readonly ChipInput<T>[],
+  stored: readonly LocatedChip<T>[],
 ): SheetChip<LocatedChip<T>>[] {
   const seen = new Map<string, number>();
-  return stored.map((chip) => {
-    const located = toLocatedChip(chip);
+  return stored.map((located) => {
     const n = (seen.get(located.type) ?? 0) + 1;
     seen.set(located.type, n);
     return solid(n === 1 ? located.type : `${located.type}#${n}`, located);
@@ -1251,12 +1279,14 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     f.suitability.chips = [solid(seed.suitability, seed.suitability)];
   if (seed.observedFrom !== undefined)
     f.observedFrom.chips = [solid(seed.observedFrom, seed.observedFrom)];
-  f.sightings.chips = locatedChips(sightingsOf(seed));
+  f.sightings.chips = locatedChips(withoutEmptyPlaces(sightingsOf(seed)));
   f.endTime.chips = [
     solid('stored', { ms: seed.skateEndTime, precision: seed.skateEndPrecision ?? 'half_hour' }),
   ];
-  f.iceTypes.chips = locatedChips(seed.iceTypes ?? []);
-  f.surfaceTags.chips = locatedChips(seed.surfaceTags ?? []);
+  f.iceTypes.chips = locatedChips(withoutEmptyPlaces((seed.iceTypes ?? []).map(toLocatedChip)));
+  f.surfaceTags.chips = locatedChips(
+    withoutEmptyPlaces((seed.surfaceTags ?? []).map(toLocatedChip)),
+  );
   const snow = seed.snow;
   if (snow?.coverage !== undefined) f.snowCoverage.chips = [solid(snow.coverage, snow.coverage)];
   if (snow?.impediment !== undefined)
@@ -1307,17 +1337,21 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
 
 // ── Selectors ───────────────────────────────────────────────────────────────────────────────────
 
-/** The selected (solid + extracted) values of a field, in chip order. Ghosts never appear. */
+/**
+ * The selected (solid + extracted) values of a field, in chip order: what the sheet says. Ghosts never appear,
+ * nor does a second place nobody has given yet (D724): left empty it would say the whole lake.
+ */
 export function selectedValues<K extends SheetFieldKey>(
   state: ReportSheetState,
   key: K,
 ): FieldValue<K>[] {
-  return (state.fields[key].chips as SheetChip<FieldValue<K>>[])
-    .filter(isSelected)
+  const spare = isLocatedField(key) ? spareChips(state, key) : undefined;
+  return selectedChips(state, key)
+    .filter((c) => !spare?.has(c.key))
     .map((c) => c.value);
 }
 
-/** The selected chips of a field — for the *Confirm & Post* list, which needs the tier and evidence. */
+/** The selected chips of a field, for a screen that draws each: a second place still to give is among them. */
 export function selectedChips<K extends SheetFieldKey>(
   state: ReportSheetState,
   key: K,
@@ -1327,6 +1361,18 @@ export function selectedChips<K extends SheetFieldKey>(
 
 /** The located fields — a chip there may be said of more than one place. */
 export type LocatedFieldKey = 'sightings' | 'iceTypes' | 'surfaceTags';
+
+const LOCATED_FIELDS: readonly LocatedFieldKey[] = ['sightings', 'iceTypes', 'surfaceTags'];
+
+const isLocatedField = (key: SheetFieldKey): key is LocatedFieldKey =>
+  (LOCATED_FIELDS as readonly SheetFieldKey[]).includes(key);
+
+/** The keys of the selected chips that are only there because *+ Another place* was pressed (D724). */
+export function spareChips(state: ReportSheetState, field: LocatedFieldKey): ReadonlySet<string> {
+  const chips = selectedChips(state, field);
+  const empty = emptyPlacesIn(chips.map((c) => c.value));
+  return new Set(chips.filter((_, i) => empty.has(i)).map((c) => c.key));
+}
 
 /**
  * The keys of every selected chip of one type in a located field — "still open" at the south end
@@ -1369,9 +1415,25 @@ export function nextPlaceKey(
   return `${type}#${n}`;
 }
 
+/**
+ * How thick they say it was, as it will be posted. What they picked stays in the state as they left it, so *From
+ * shore* back to *On the ice* gives a *Held me* back, as it does how it was (D728).
+ */
+export const sheetThickness = (state: ReportSheetState): ReportInput['iceThickness'] =>
+  shownThickness({
+    iceThickness: {
+      readings: selectedValues(state, 'thickness'),
+      ...(state.scalars.thicknessScope ? { scope: state.scalars.thicknessScope } : {}),
+    },
+    observedFrom: selectedValues(state, 'observedFrom')[0],
+  });
+
+const sheetReadings = (state: ReportSheetState): ThicknessReadingInput[] =>
+  sheetThickness(state)?.readings ?? [];
+
 /** The thin-ice warning this sheet's readings carry so far, or `null` (D502). */
 export function sheetThinIce(state: ReportSheetState): ThinIce | null {
-  return thinIceOf({ readings: selectedValues(state, 'thickness') });
+  return thinIceOf({ readings: sheetReadings(state) });
 }
 
 /** What this sheet says of whether its author was on the ice. */
@@ -1383,7 +1445,7 @@ const sheetOutThere = (state: ReportSheetState): OutThere => ({
 
 /** The audiences the author may pick with these answers (`audienceChoices`). */
 export function sheetAudienceChoices(state: ReportSheetState): readonly Suitability[] {
-  return audienceChoices({ readings: selectedValues(state, 'thickness') }, sheetOutThere(state));
+  return audienceChoices({ readings: sheetReadings(state) }, sheetOutThere(state));
 }
 
 /**
@@ -1392,16 +1454,12 @@ export function sheetAudienceChoices(state: ReportSheetState): readonly Suitabil
  */
 export function sheetAudience(state: ReportSheetState): Suitability | undefined {
   const [chosen] = selectedValues(state, 'suitability');
-  return audienceFor(
-    chosen,
-    { readings: selectedValues(state, 'thickness') },
-    sheetOutThere(state),
-  );
+  return audienceFor(chosen, { readings: sheetReadings(state) }, sheetOutThere(state));
 }
 
 /** What it posts with nobody picked: the answer there's nothing to take off under. */
 export const sheetAudienceUnpicked = (state: ReportSheetState): Suitability | undefined =>
-  audienceFor(undefined, { readings: selectedValues(state, 'thickness') }, sheetOutThere(state));
+  audienceFor(undefined, { readings: sheetReadings(state) }, sheetOutThere(state));
 
 /** Is the audience it will be posted with one we set, over the author's own answer or none? */
 export function sheetAudienceSet(state: ReportSheetState): boolean {
@@ -1450,6 +1508,14 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
     selectedValues(state, 'observedFrom')[0],
   )?.moved;
   const reach = state.scalars.thinIceContext?.reach;
+  const [from] = selectedValues(state, 'observedFrom');
+  const readings = selectedValues(state, 'thickness');
+  const held = seenOffIce(from) ? readings.find((r) => r.supportable === true) : undefined;
+  const whose = heldTheirs(from, held?.method) ? 'theirs' : 'mine';
+  const tested =
+    readings.length > 0 &&
+    state.scalars.thicknessScope !== undefined &&
+    !scopeChoices(from).includes(state.scalars.thicknessScope);
   const gone = [
     ...(quality !== undefined && sheetQuality(state) === undefined
       ? [`How was it? no longer says ${SKATE_QUALITY_LABELS[quality]}`]
@@ -1459,6 +1525,12 @@ export function sheetTakenOffByVantage(state: ReportSheetState): string | null {
     sheetThinIce(state) !== null &&
     !sheetReachChoices(state).includes(reach)
       ? [`How far did you go? no longer says ${THIN_ICE_REACH_LABELS[reach]}`]
+      : []),
+    ...(held !== undefined
+      ? [`${HELD_QUESTIONS[whose]} no longer says ${HELD_ANSWERS[whose].held}`]
+      : []),
+    ...(tested
+      ? [`your thickness no longer says ${THICKNESS_SCOPE_LABELS.everywhere_tested}`]
       : []),
   ];
   const last = gone.pop();
@@ -1476,12 +1548,7 @@ export function sheetAudienceReason(state: ReportSheetState, units: Units = 'us'
   const out = sheetOutThere(state);
   const offIce = offIceAudienceReason(chosen, out.observedFrom);
   if (offIce !== null) return offIce.row;
-  const thin = thinAudienceReason(
-    { readings: selectedValues(state, 'thickness') },
-    chosen,
-    units,
-    out,
-  );
+  const thin = thinAudienceReason({ readings: sheetReadings(state) }, chosen, units, out);
   if (thin !== null) return thin;
   if (state.scalars.accident === undefined) return null;
   return sheetAudienceSet(state)
@@ -1617,7 +1684,8 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const sightings = selectedValues(state, 'sightings');
   const [endTime] = selectedValues(state, 'endTime');
   const skateStart = sheetSkateStart(state);
-  const readings = selectedValues(state, 'thickness');
+  const thickness = sheetThickness(state);
+  const readings = thickness?.readings ?? [];
   const snow = sheetSnow(state);
   const notes = s.notes.trim();
   const sameAs = saidSame(state);
@@ -1639,9 +1707,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     surfaceTags: selectedValues(state, 'surfaceTags'),
     ...(quality !== undefined ? { skateQuality: quality } : {}),
     ...(suitability !== undefined ? { suitability } : {}),
-    ...(readings.length > 0
-      ? { iceThickness: { readings, ...(s.thicknessScope ? { scope: s.thicknessScope } : {}) } }
-      : {}),
+    ...(thickness !== undefined ? { iceThickness: thickness } : {}),
     ...(thinIceContext !== undefined ? { thinIceContext } : {}),
     // Taken out on purpose is said out loud: an edit without the field leaves the stored one alone.
     ...(s.accident !== undefined
@@ -1716,12 +1782,15 @@ const SAFETY_FIELDS: ReadonlySet<SheetFieldKey> = new Set<SheetFieldKey>([
 /** The *Confirm & Post* list: every extracted chip, safety-flavored first, in section order. */
 export function confirmList(state: ReportSheetState): ConfirmItem[] {
   const items: ConfirmItem[] = [];
+  const [from] = selectedValues(state, 'observedFrom');
   for (const key of Object.keys(FIELD_SECTION) as SheetFieldKey[]) {
+    const spare = isLocatedField(key) ? spareChips(state, key) : undefined;
     for (const chip of state.fields[key].chips) {
-      if (chip.tier !== 'extracted') continue;
+      if (chip.tier !== 'extracted' || spare?.has(chip.key)) continue;
       // What a look from shore doesn't post isn't there to confirm.
       if (key === 'suitability' && sheetAudience(state) === undefined) continue;
       if (key === 'quality' && sheetQuality(state) === undefined) continue;
+      if (key === 'thickness' && !saidFrom(from, chip.value as ThicknessReadingInput)) continue;
       items.push({ field: key, chip: chip as SheetChip<unknown>, safety: SAFETY_FIELDS.has(key) });
     }
   }
@@ -1740,6 +1809,8 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     case 'howWasIt':
       // As it posts: a thin reading fills the audience in (D502), and a look from shore takes answers off.
       return sheetQuality(state) !== undefined || sheetAudience(state) !== undefined;
+    case 'thickness':
+      return sheetThickness(state) !== undefined;
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(hazardAnswers(state)).length > 0;
     case 'access':
@@ -1832,7 +1903,7 @@ export function sectionSummary(
     case 'snow':
       return describeSnow(sheetSnow(state), units) ?? '';
     case 'thickness':
-      return selectedValues(state, 'thickness')
+      return sheetReadings(state)
         .map((r) => thicknessReadingLine(r, undefined, units, axisDeg))
         .filter((x): x is string => x !== null)
         .join(' · ');

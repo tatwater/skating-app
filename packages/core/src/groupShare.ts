@@ -40,6 +40,7 @@ import {
 import { sightingKey } from './sightingHazards';
 import { cleanHeaderText } from './supportEmail/headers';
 import { thicknessCountLine } from './thicknessFound';
+import { shownThickness } from './thicknessOffIce';
 import {
   shownAudience,
   type ThinIceContext,
@@ -383,13 +384,14 @@ export function groupShareFacts(
   );
   push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));
   push(chipFact('Surface', words.surfaceTags, humanizeEnum, bayNames));
-  const thin = thinIceOf(words.iceThickness) !== null;
+  const thickness = shownThickness(words);
+  const thin = thinIceOf(thickness) !== null;
   // Each reading says where it was, as the report does: 3 to 4 at the south end isn't the whole lake's.
-  const readings = (words.iceThickness?.readings ?? [])
+  const readings = (thickness?.readings ?? [])
     .map((r) => thicknessReadingLine(r, bayNames, 'us', undefined, words.held))
     .filter((r): r is string => r !== null);
   if (readings.length > 0) {
-    const count = thicknessCountLine(words.iceThickness, bayNames);
+    const count = thicknessCountLine(thickness, bayNames);
     push({
       label: 'Thickness',
       value: readings.join('\n'),

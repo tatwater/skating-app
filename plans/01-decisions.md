@@ -18051,6 +18051,63 @@ is all of it. One marked on the lake by itself was "part of the lake".
 
 ---
 
+## D724 — A second place left empty says nothing (B03; extends D193, D721, D722)
+
+**Decided (2027-01-01, from the try of §8.57; the founder can change it).** *+ Another place*, left empty, was posted: "Smooth, north
+end" and then "Smooth", which is all of the lake (D193). From shore "Frozen over" went out the same way.
+
+- **An answer with no place, beside another of the same thing with one, is left off.** Of several with none, one stays. That's so of
+  ice, surface and what they saw, wherever they saw it from.
+- ***Done* takes the empty card away**, as *Skip* does, and it was never one of "1 of 2".
+- **The server drops it and doesn't refuse it.** An older app still sends one, and its author would be told to fix a card they can't
+  tell from the others. It goes as the report is checked (`validateReportInput`), before an edit's answers are compared with the
+  old ones, so open water at a spot never reads as the whole lake and its hazard stays up.
+- **How much of it is an answer.** "Smooth, in patches" with no part of the lake stays beside another: somebody pressed it, and
+  leaving off "Open water, mostly" would hide a warning (D3).
+- **Nothing stored is rewritten.** A draft or a report that has one opens without it, and loses it when it's posted.
+
+**Related:** D3, D193, D210, D695, D721, D722, [`phase-B03`](./phases/B03-skater-web.md) §8.61.
+
+---
+
+## D728 — From off the ice, a thickness never says it held anyone (B03; extends D703, D539)
+
+**Decided (the founder's rule of 2026-12-31, taken to the thickness 2027-01-01):** nothing says somebody could go out without proof that
+somebody did. A report from shore was still asked *Did it hold you?*
+
+- **From shore, neither *Did it hold you?* nor *Everywhere I tested* is asked.** Told of it, *Did it hold them?* has one answer, *Didn't
+  hold them*.
+- **One picked before that answer comes off, and the sheet says so** in the line D703 has. Back to *On the ice* gives it back.
+- ***Didn't hold* is kept, sent and shown wherever it was said** (the builder's call). It can only keep somebody off, and it brings the
+  thin-ice warning with it, as *Poor* stays (D703).
+- **The number stays, and so do the warnings it brings.** A spot that only held is nothing to say from there, and goes.
+- **One rule, `shownThickness`,** for the sheet, the server, the cards, the report, the emails and the phone app. The server leaves it
+  off and doesn't refuse it. Nothing stored is rewritten; staff see what was stored.
+- **Told of it, the place is "Where was that?"**, with a number or without. They didn't measure it.
+
+**Related:** D3, D502, D539, D703, [`phase-B03`](./phases/B03-skater-web.md) §8.61.
+
+---
+
+## D729 — The where cards ask as a person would, and *Done* goes on to the next (B03; extends D720, D722)
+
+**Decided (2027-01-01, from the try of §8.57; the founder can change it).**
+
+- **Each word has its own question**: "Where was it smooth?", "Where was the black ice?", and "Where else was it smooth?" of one more
+  place. It was "Where is the smooth?". No ice or surface word is renamed.
+- **How it lay is said before where**: "in patches, south end". It was "patches south end".
+- ***Done* goes on to the next card still to answer**, and closes with none. From a card left unanswered it only goes on, so it ends.
+  The map's own *Done* still closes the question: that's leaving the map.
+- **What's asked, *Skip* and *Done* stay on the screen** while any of the card is, on the web. The phone app has the two again under
+  the answers.
+- **"Same place as the black ice" is offered from anywhere on the sheet**, a thickness among them: the answer before it, or else the
+  nearest one after. It's still a press, still the place alone, and for open water still asks for the water (D625).
+- **A measurement put in another place says it moved, and offers no second.** It was taken in one place (D722).
+
+**Related:** D625, D715, D720, D722, [`phase-B03`](./phases/B03-skater-web.md) §8.61.
+
+---
+
 ## D730 — A hazard is by "a skater", and a thumbs-down across a block is kept and not counted (B03; amends D647, D719)
 
 **Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open, and two that followed from them.

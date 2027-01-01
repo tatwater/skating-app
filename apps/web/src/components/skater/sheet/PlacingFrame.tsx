@@ -1,4 +1,5 @@
 import {
+  answerSoFar,
   asksForPlace,
   type BBox,
   describeWhere,
@@ -117,19 +118,26 @@ const lookingBy = (mode: ConsoleMode) =>
 const partAxis = (where: Where | undefined, body: SheetBody | null) =>
   where?.subAreaId === undefined ? lakeAxis(body?.silhouette) : undefined;
 
-const NO_PICK = 'Nothing picked yet';
 const SPOT_PICKED = 'Spot picked';
+
+const bayNamesOf = (body: SheetBody | null) =>
+  Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
 
 /** What was picked, said back: a launch by its name, a part of the lake in its words, else the spot. */
 function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null): string {
-  if (!picked(mode, pending, body)) return NO_PICK;
+  if (!picked(mode, pending, body)) {
+    // A bay they chose beside the map is an answer, if not one the map gave.
+    const bay = mode.kind === 'where' ? pending.where?.subAreaId : undefined;
+    return answerSoFar(bay === undefined ? undefined : { subAreaId: bay }, bayNamesOf(body));
+  }
   if (mode.kind === 'where') {
     const words = describeWhere(
       {
+        ...(pending.where?.subAreaId !== undefined ? { subAreaId: pending.where.subAreaId } : {}),
         ...(pending.where?.sector !== undefined ? { sector: pending.where.sector } : {}),
         ...(pending.where?.point !== undefined ? { point: pending.where.point } : {}),
       },
-      undefined,
+      bayNamesOf(body),
       partAxis(pending.where, body),
     );
     return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : SPOT_PICKED;
@@ -332,7 +340,7 @@ export function PlacingFrameView({
     words ??
     (mode.kind === 'where'
       ? {
-          question: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
+          question: mode.question,
           hint: whereHint(mode, body),
         }
       : mode.kind === 'look'
@@ -421,7 +429,7 @@ export function PlacingFrameView({
           >
             <div className="flex min-h-btn-sm min-w-0 flex-1 basis-60 items-center gap-(--space-3)">
               <p role="status" className="m-0 min-w-0 flex-1 text-row leading-snug text-fg1">
-                {has ? (words?.picked ?? pickedWords(mode, pending, body)) : NO_PICK}
+                {has && words ? words.picked : pickedWords(mode, pending, body)}
               </p>
               {has && (canClear || !had) ? (
                 <Button
