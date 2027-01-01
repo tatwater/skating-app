@@ -32,7 +32,11 @@ const mocks = vi.hoisted(() => {
     toasts: [] as { title: string; description?: string; tone?: string; timeout?: number }[],
   };
 });
-vi.mock('convex/react', () => ({ useMutation: () => mocks.mutate, useQuery: () => undefined }));
+vi.mock('convex/react', () => ({
+  useConvex: () => ({}),
+  useMutation: () => mocks.mutate,
+  useQuery: () => undefined,
+}));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
   toast: (t: (typeof mocks.toasts)[number]) => mocks.toasts.push(t),

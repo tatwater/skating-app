@@ -42,7 +42,6 @@ vi.mock('@/components/kit/toast', async (load) => ({
 }));
 
 import { UnitsProvider } from '@/lib/units';
-import { UndoProvider } from '../../admin/shell/undo';
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
@@ -134,12 +133,9 @@ function seed(over: Record<string, unknown> = {}) {
 const renderPanel = ({ units = 'us' }: { units?: Units } = {}) =>
   render(
     <UnitsProvider units={units}>
-      {/* As `SkaterLayout` mounts it, for a moderator's levers. */}
-      <UndoProvider server={{ latestOwn: async () => null, run: async () => {} }}>
-        <PanelColumn>
-          <ReportPanel reportId="r1" />
-        </PanelColumn>
-      </UndoProvider>
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>
     </UnitsProvider>,
   );
 
@@ -314,6 +310,7 @@ describe('ReportPanel', () => {
   });
 
   it('says so inside the card when the report isn’t there, and goes back to Explore', async () => {
+    fakes.queries.set('profiles:current', null);
     fakes.queries.set('reports:get', null);
     renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Report not available' })).toBeInTheDocument();

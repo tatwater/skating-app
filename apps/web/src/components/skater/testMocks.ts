@@ -102,6 +102,8 @@ export const convexReact = {
       ? { results: [], status: 'LoadingFirstPage', loadMore: fakes.paginated.loadMore }
       : fakes.paginated;
   },
+  /** What the console's Undo calls, behind a moderator's receipt; nothing here presses it. */
+  useConvex: () => ({ query: async () => null, mutation: async () => null }),
   useConvexAuth: () => ({ isAuthenticated: fakes.isAuthenticated, isLoading: false }),
 };
 

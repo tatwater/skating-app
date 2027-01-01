@@ -2,10 +2,10 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faShieldHalved } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import { useQuery } from 'convex/react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useRole } from '@/lib/useRole';
 import { useSaidMutation } from './admin/said';
-import { useUndo } from './admin/shell/undo';
+import { UndoProvider, useUndo, useUndoServer } from './admin/shell/undo';
 import { Button } from './ui/button';
 import {
   Dialog,
@@ -62,13 +62,11 @@ function takes(target: Target, reports: number | null | undefined): string {
 const FLAGS =
   'Any flags open on it are closed, and whoever sent them is told. One you sent yourself stays open for another moderator.';
 
-/** Its author is told of a report, a post or a comment. Nothing tells them of a hazard. */
-const TOLD: Record<Target, string> = {
-  report: 'Its author is told too, but not who did it or why.',
-  post: 'Its author is told too, but not who did it or why.',
-  comment: 'Its author is told too, but not who did it or why.',
-  hazard: '',
-};
+/** Its author is told of a report or a comment, and of a post by the reports it takes. Not of a hazard. */
+const told = (target: Target, reports: number | null | undefined): string =>
+  target === 'hazard' || (target === 'post' && reports === 0)
+    ? ''
+    : 'Its author is told too, but not who did it or why.';
 
 const UNDOABLE =
   'You can undo either one. Within a minute, nobody hears about it. Later, use Restore on its author’s page in the console. It counts on their record as hidden or as removed, whichever you press.';
@@ -85,17 +83,19 @@ const receiptLine = (
       : reports === 1
         ? 'Its 1 report went with it'
         : `Its ${reports} reports went with it`;
+  // Counted, never "the flag": one the moderator sent themselves may still be open.
   if (flagsClosed === 0) return gone;
   return flagsClosed === 1
-    ? `${gone}, and the flag on it is closed`
+    ? `${gone}, and 1 flag on it is closed`
     : `${gone}, and ${flagsClosed} flags on it are closed`;
 };
 
 /**
  * Role-gated inline moderator takedown (D32/D37) — hide or remove a **visible** report/comment, each
  * requiring a reason (written to the `moderationActions` audit log). The box says first what goes and
- * what stays; once it has landed, the console's own receipt says so with its Undo (D226, D685), from
- * the provider `SkaterLayout` mounts, since what was hidden takes this control with it. Renders nothing
+ * what stays; once it has landed, the console's own receipt says so with its Undo (D226, D685). It brings
+ * that Undo itself, so only a moderator loads it. What was hidden takes this control with it, and the
+ * receipt's Undo still runs: undoing a takedown asks no reason, so it needs no dialog. Renders nothing
  * for non-moderators, so callers can drop it in unconditionally.
  */
 export function ModeratorActions(props: {
@@ -107,7 +107,15 @@ export function ModeratorActions(props: {
   const { canModerate } = useRole();
   // `canModerate`, not `isModerator`: a departing operator's takedown mutations are refused by
   // `requireContributorRole`, so showing the control would offer a button that throws.
-  return canModerate ? <Takedown {...props} /> : null;
+  return canModerate ? (
+    <WithUndo>
+      <Takedown {...props} />
+    </WithUndo>
+  ) : null;
+}
+
+function WithUndo({ children }: { children: ReactNode }) {
+  return <UndoProvider server={useUndoServer()}>{children}</UndoProvider>;
 }
 
 function Takedown({
@@ -179,7 +187,7 @@ function Takedown({
           <DialogDescription>
             <span className="block">{takes(targetType, reports)}</span>
             <span className="mt-2 block">
-              {[FLAGS, TOLD[targetType]].filter(Boolean).join(' ')}
+              {[FLAGS, told(targetType, reports)].filter(Boolean).join(' ')}
             </span>
             <span className="mt-2 block">{UNDOABLE}</span>
           </DialogDescription>

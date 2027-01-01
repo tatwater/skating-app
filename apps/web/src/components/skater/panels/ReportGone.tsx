@@ -16,7 +16,7 @@ import { OwnReportTakedown } from './OwnTakedowns';
  * restored once the receipt's Undo has gone.
  */
 export function ReportGone({ reportId }: { reportId: string }) {
-  const { can } = useRole();
+  const { can, isLoading } = useRole();
   const staff = can('content.read');
   const told = useQuery(
     api.moderation.reportTakedown,
@@ -25,7 +25,7 @@ export function ReportGone({ reportId }: { reportId: string }) {
   const { isAuthenticated } = useConvexAuth();
   const own = useQuery(api.moderation.ownReportTakedown, useSignedInArgs({ reportId }));
   // Never the words for a missing report first, and the true ones after.
-  if ((staff && told === undefined) || (isAuthenticated && own === undefined)) {
+  if (isLoading || (staff && told === undefined) || (isAuthenticated && own === undefined)) {
     return <PanelLoading />;
   }
   if (own) {

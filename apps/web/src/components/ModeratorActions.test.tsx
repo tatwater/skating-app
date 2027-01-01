@@ -1,4 +1,4 @@
-import { act, render as draw, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,10 +10,13 @@ const mocks = vi.hoisted(() => ({
   answer: { targetId: 'c1', actionId: 'a1', undoable: true, undoNeedsReason: false } as object,
   reports: undefined as number | undefined,
   undone: [] as unknown[],
+  convex: { mutation: async (_ref: unknown, args: unknown) => void mocks.undone.push(args) },
   canModerate: true,
   toasts: [] as { title: string; description?: string; action?: { onAction: () => void } }[],
 }));
 vi.mock('convex/react', () => ({
+  // What the console's Undo calls, which the control brings with it.
+  useConvex: () => mocks.convex,
   useQuery: (_ref: unknown, args: unknown) => (args === 'skip' ? undefined : mocks.reports),
   useMutation: () => () =>
     new Promise((resolve, reject) => {
@@ -29,19 +32,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
 
 import { ConvexError } from 'convex/values';
 import { HazardModeratorControls } from './admin/HazardModeratorControls';
-import { UndoProvider } from './admin/shell/undo';
 import { ModeratorActions } from './ModeratorActions';
-
-/** Under the console's Undo, as `SkaterLayout` mounts it: above whatever a takedown takes away. */
-const undoServer = {
-  latestOwn: async () => null,
-  run: async (args: unknown) => void mocks.undone.push(args),
-};
-const render = (ui: ReactNode) => {
-  const at = (node: ReactNode) => <UndoProvider server={undoServer}>{node}</UndoProvider>;
-  const view = draw(at(ui));
-  return { ...view, rerender: (next: ReactNode) => view.rerender(at(next)) };
-};
 
 beforeEach(() => {
   mocks.reports = undefined;
@@ -155,6 +146,8 @@ describe('what a takedown says', () => {
     );
     expect(words).toContain(before);
     expect(words).toContain('You can undo either one');
+    // With none of its reports up, nothing of it moves for its author to hear of.
+    expect((words ?? '').includes('Its author is told')).toBe(reports !== 0);
     await act(async () => mocks.land());
     expect(mocks.toasts[0]).toMatchObject({ title: 'Post hidden', description: after });
   });
@@ -179,7 +172,7 @@ describe('what a takedown says', () => {
 
   it.each([
     [0, 'Skaters no longer see it'],
-    [1, 'Skaters no longer see it, and the flag on it is closed'],
+    [1, 'Skaters no longer see it, and 1 flag on it is closed'],
     [3, 'Skaters no longer see it, and 3 flags on it are closed'],
   ])('says how many flags it closed: %i', async (flagsClosed, after) => {
     mocks.answer = { ...mocks.answer, flagsClosed };

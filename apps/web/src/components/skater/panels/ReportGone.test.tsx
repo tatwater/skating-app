@@ -48,8 +48,11 @@ describe('a report that isn’t there', () => {
     expect(await screen.findByText(TODAY)).toBeInTheDocument();
   });
 
-  it('never says it may have been removed while staff are still being told', async () => {
-    as('moderator');
+  it.each([
+    ['staff are still being told', () => as('moderator')],
+    ['it isn’t known who is staff', () => fakes.queries.delete('profiles:current')],
+  ])('never says it may have been removed while %s', async (_when, set) => {
+    set();
     draw();
     await screen.findByRole('dialog');
     expect(document.querySelector('[data-slot="panel-loading"]')).not.toBeNull();
