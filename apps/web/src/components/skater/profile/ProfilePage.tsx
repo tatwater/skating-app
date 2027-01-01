@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBan, faPen, faRotateLeft } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { DELETION_GRACE_MS, isLeaving } from '@skating/core';
+import { DELETION_GRACE_MS, isLeaving, normalizeUsername } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
 import { useMutation, useQueries, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
@@ -69,16 +69,47 @@ export function ProfilePage({
   const details = useQueries(useSignedInQueries(detailQueries));
   const cancelBounty = useMutation(api.bounties.cancel);
   const block = useMutation(api.blocks.block);
+  const unblock = useMutation(api.blocks.unblock);
+  // The reader's own blocks and nobody else's: somebody who was blocked by this person finds them not
+  // available, as they'd find a page that isn't there.
+  const myBlocks = useQuery(
+    api.blocks.myBlocks,
+    useSignedInArgs(profile === null && me ? {} : 'skip'),
+  );
 
   const [blocking, setBlocking] = useState(false);
   const [blockState, setBlockState] = useState<DialogState>('idle');
+  const [unblocking, setUnblocking] = useState(false);
   const [canceling, setCanceling] = useState<string | null>(null);
   const now = Date.now();
 
   let model: ProfileModel;
   if (profile === undefined) model = { kind: 'loading' };
-  else if (profile === null) model = { kind: 'unavailable' };
-  else if (leaving) {
+  else if (profile === null) {
+    const handle = normalizeUsername(username);
+    const theirs = myBlocks?.find((b) => b.username === handle);
+    if (me !== null && myBlocks === undefined) model = { kind: 'loading' };
+    else if (theirs === undefined) model = { kind: 'unavailable' };
+    else {
+      model = {
+        kind: 'blocked',
+        name: theirs.displayName,
+        unblocking,
+        onUnblock: () => {
+          setUnblocking(true);
+          unblock({ targetUserId: theirs.userId as Id<'profiles'> })
+            .catch((error: unknown) => {
+              if (toastServerRefusal(error)) return;
+              toast({
+                title: 'They’re still blocked. Check your connection and try again.',
+                tone: 'bad',
+              });
+            })
+            .finally(() => setUnblocking(false));
+        },
+      };
+    }
+  } else if (leaving) {
     model = {
       kind: 'leaving',
       deletesOn: me?.deletionRequestedAt

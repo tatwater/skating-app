@@ -44,9 +44,22 @@ export function BlockDialog({
           <DialogTitle className="ph-no-capture">Block {name}?</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <DialogDescription className="text-fg1 text-row">
-            You won’t see each other’s profiles or comments. Their ice reports stay on the map — a
-            block never removes safety information. You can undo this in Settings.
+          <DialogDescription
+            render={<div />}
+            className="flex flex-col gap-(--space-3) text-fg1 text-row [&>p]:m-0"
+          >
+            <p>
+              You won’t see each other’s profiles or comments, and you won’t be notified of theirs.
+              They aren’t told.
+            </p>
+            <p>
+              They can still see your reports and comment on them. Other people will see those
+              comments.
+            </p>
+            <p>
+              Their ice reports stay on the map: a block never removes safety information. You can
+              undo this from their page, or in Settings.
+            </p>
           </DialogDescription>
           {state === 'failed' && (
             <FormLine>The block didn’t go through. Check your connection and try again.</FormLine>

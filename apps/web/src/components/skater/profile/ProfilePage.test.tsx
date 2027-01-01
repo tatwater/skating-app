@@ -160,7 +160,10 @@ describe('someone else’s profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Block' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Block Pat Lacasse?')).toBeInTheDocument();
-    expect(within(dialog).getByText(/reports stay on the map/)).toBeInTheDocument();
+    // What they'd want to know first: who's told, and what the other one can still do.
+    expect(dialog).toHaveAccessibleDescription(/They aren’t told/);
+    expect(dialog).toHaveAccessibleDescription(/can still see your reports and comment on them/);
+    expect(dialog).toHaveAccessibleDescription(/reports stay on the map/);
     const confirm = within(dialog).getByRole('button', { name: 'Block' });
     expect(confirm).toHaveAttribute('data-armed');
     await act(async () => fireEvent.click(confirm));
@@ -241,10 +244,62 @@ describe('someone else’s profile', () => {
 
   it('is unavailable when it doesn’t exist or a block stands between', () => {
     fakes.queries.set('profiles:getPublicProfile', null);
+    fakes.queries.set('blocks:myBlocks', []);
     page('nobody');
     expect(screen.getByText('Profile not available')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
     expect(navigate).toHaveBeenCalledWith('/latest');
+  });
+
+  describe('once you’ve blocked them', () => {
+    const THEM = { userId: 'p2', username: 'placasse', displayName: 'Pat Lacasse', blockedAt: 1 };
+    beforeEach(() => {
+      fakes.queries.set('profiles:getPublicProfile', null);
+      fakes.queries.set('blocks:myBlocks', [THEM]);
+    });
+
+    it('says so on their page, with the way to undo it', async () => {
+      const unblock = mutation('blocks:unblock');
+      page('PLacasse');
+      const title = screen.getByRole('heading', { level: 1 });
+      expect(title).toHaveTextContent('You blocked Pat Lacasse');
+      expect(title).toHaveFocus();
+      expect(screen.getByText(/ice reports are still on the map/)).toBeInTheDocument();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unblock' })));
+      expect(unblock).toHaveBeenCalledWith({ targetUserId: 'p2' });
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
+      expect(navigate).toHaveBeenCalledWith('/latest');
+    });
+
+    it('says why it couldn’t be undone', async () => {
+      const unblock = mutation('blocks:unblock');
+      unblock.mockRejectedValueOnce(new Error('offline'));
+      page();
+      const press = () =>
+        act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unblock' })));
+      await press();
+      expect(toasts.toast).toHaveBeenLastCalledWith({
+        title: 'They’re still blocked. Check your connection and try again.',
+        tone: 'bad',
+      });
+      unblock.mockRejectedValueOnce(new ConvexError('Not now'));
+      await press();
+      expect(toasts.toast).toHaveBeenLastCalledWith({ title: 'Not now', tone: 'bad' });
+    });
+
+    it('never says it to the one who was blocked: their page is as good as not there', () => {
+      // What they'd get: the same empty answer, and no block of theirs.
+      fakes.queries.set('blocks:myBlocks', []);
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+      expect(screen.queryByText(/block/i)).toBeNull();
+    });
+
+    it('waits for the answer rather than saying the wrong one first', () => {
+      fakes.queries.set('blocks:myBlocks', undefined);
+      page();
+      expect(screen.getByRole('status', { name: 'Loading profile' })).toBeInTheDocument();
+    });
   });
 
   it('loads behind a skeleton', () => {

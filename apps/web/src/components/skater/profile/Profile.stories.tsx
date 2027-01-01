@@ -283,6 +283,30 @@ export const Block: Story = {
   },
 };
 
+/** The page of somebody you blocked, for you: what that does, and the way back. */
+export const YouBlockedThem: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="30rem">
+      {() => (
+        <ProfileView
+          model={{ kind: 'blocked', name: 'Pat Lacasse', unblocking: false, onUnblock: () => {} }}
+          now={NOW}
+          onNavigate={() => {}}
+        />
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expect(within(q).getByRole('heading', { level: 1 })).toHaveTextContent(
+        'You blocked Pat Lacasse',
+      );
+      await expect(within(q).getByRole('button', { name: 'Unblock' })).toBeVisible();
+    }
+  },
+};
+
 /** 6.6: someone's private profile — the header, the lock line, nothing more. */
 export const Private: Story = {
   args: {} as never,
