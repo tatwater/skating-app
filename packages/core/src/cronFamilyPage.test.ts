@@ -8,6 +8,7 @@ import {
   familyTotalsOf,
   HEALTH_FAMILY_PATH,
   healthFamilyPathOf,
+  RECURRING_RETRY_COUNTS,
 } from './cronFamilyPage';
 import { HEALTH_FAMILIES, HEALTH_FAMILY_PAGE } from './healthFamilies';
 
@@ -96,5 +97,15 @@ describe('the last 30 days', () => {
     // A recorded day with no work for this cron is a real zero.
     const quiet: FamilyDay = { day: today - 29 * DAY, work: [], recorded: true };
     expect(familyTotalsOf('j', [...full.slice(0, -1), quiet], day(0, 5), today).floor).toBe(false);
+  });
+});
+
+describe('what the daily retry of recurring work reports', () => {
+  test('is a run when it tried or asked for anything, even if nothing went through', () => {
+    const worked = (counts: Record<string, number>) =>
+      cronReportOf(RECURRING_RETRY_COUNTS, counts).worked;
+    expect(worked({ tried: 1, freed: 0, failed: 1 })).toBe(true);
+    expect(worked({ tried: 0, askedAgain: 1 })).toBe(true);
+    expect(worked({ tried: 0, freed: 0, failed: 0, askedAgain: 0 })).toBe(false);
   });
 });

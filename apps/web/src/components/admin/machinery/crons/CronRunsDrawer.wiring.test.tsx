@@ -17,6 +17,10 @@ import {
   PUMP,
   pumpRuns,
   pumpTicks,
+  RETRY,
+  RETRY_JOB,
+  RETRY_WORK,
+  retryTicks,
   runLines,
 } from './cronFixtures';
 import type { CronRunView } from './cronViews';
@@ -226,6 +230,44 @@ describe('open', () => {
     render(<CronRunsDrawer job={POLL} open onClose={() => {}} />);
     const strip = last('machineryCrons:strip') as { from: number; to: number };
     expect(strip.to - strip.from).toBe(30 * 24 * 3_600_000);
+  });
+});
+
+describe('work that’s stuck', () => {
+  const RETRY_ANSWERS = () => {
+    h.answers['machineryCrons:jobs'] = () => [RETRY_JOB];
+    h.answers['machineryCrons:strip'] = () => ({ ticks: retryTicks(), truncated: false });
+    h.answers['machineryCrons:runsPage'] = () => page([]);
+  };
+
+  it('is asked for by every tab’s name, marks the tab parked, and says why over the runs', () => {
+    RETRY_ANSWERS();
+    h.answers['machineryCrons:work'] = () => [RETRY_WORK];
+    render(<CronRunsDrawer job={RETRY} open onClose={() => {}} />);
+    expect(last('machineryCrons:work')).toEqual({ names: [RETRY] });
+    const tab = document.querySelector<HTMLElement>('[data-slot="cron-tab"]');
+    expect(tab?.dataset.state).toBe('parked');
+    const rows = document.querySelectorAll('[data-slot="cron-work-row"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain('ArrayTooLong');
+    expect(rows[0]?.textContent).toContain('it’ll fail the same way until the code is fixed');
+  });
+
+  it('draws nothing for a cron with nothing stuck', () => {
+    RETRY_ANSWERS();
+    h.answers['machineryCrons:work'] = () => [{ job: RETRY, groups: [], capped: false }];
+    render(<CronRunsDrawer job={RETRY} open onClose={() => {}} />);
+    expect(document.querySelector('[data-slot="cron-work"]')).toBeNull();
+    expect(document.querySelector<HTMLElement>('[data-slot="cron-tab"]')?.dataset.state).toBe('ok');
+  });
+
+  it('a read that fails is a toast, never an all clear drawn as an answer', () => {
+    RETRY_ANSWERS();
+    h.answers['machineryCrons:work'] = () => failedRead();
+    render(<CronRunsDrawer job={RETRY} open onClose={() => {}} />);
+    expect(toasts.mock.calls.map((c) => (c[0] as { title: string }).title)).toEqual([
+      'What’s failing didn’t load.',
+    ]);
   });
 });
 

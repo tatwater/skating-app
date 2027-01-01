@@ -160,7 +160,7 @@ describe('a closed run: the retry lists what it makes dormant (Ma252)', () => {
     expect(run.status).toBe('succeeded');
 
     vi.setSystemTime(T0 + DAY);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await isDormant(t, poison)).toBe(true);
     expect(await failures(t)).toEqual([]);
 
@@ -203,7 +203,7 @@ describe('a closed run: the retry lists what it makes dormant (Ma252)', () => {
 
     // A later day has nothing left to retry: the lake is listed once.
     vi.setSystemTime(T0 + 2 * DAY);
-    expect(await retry(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 0, failed: 0, more: false });
     expect(await listed(t, run._id)).toEqual([a, b, poison].map(String).sort());
   });
 
@@ -219,7 +219,7 @@ describe('a closed run: the retry lists what it makes dormant (Ma252)', () => {
       } as unknown as Doc<'waterBodyFavorites'>),
     );
     vi.setSystemTime(T0 + DAY);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await isDormant(t, poison)).toBe(false);
     expect(await failures(t)).toEqual([]);
     expect((await pagesOf(t, run._id)).map((p) => p.page)).toEqual([0]);
@@ -238,7 +238,7 @@ describe('a closed run: the retry lists what it makes dormant (Ma252)', () => {
     const { poison, run } = await walkWithPoison(t);
     vi.spyOn(libStanding, 'demoteBody').mockRejectedValue(new Error('still poison'));
     vi.setSystemTime(T0 + DAY);
-    expect(await retry(t)).toEqual({ freed: 0, failed: 1, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 0, failed: 1, more: false });
     expect(await isDormant(t, poison)).toBe(false);
     expect(await failures(t)).toMatchObject([{ key: poison, attempts: 2 }]);
     const after = await t.run((ctx) => ctx.db.get(run._id));
@@ -257,7 +257,7 @@ describe('while the run still walks (Ma252)', () => {
     );
     const before = await failures(t);
     vi.setSystemTime(T0 + DAY + 1);
-    expect(await retry(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 0, failed: 0, more: false });
     expect(await isDormant(t, poison)).toBe(false);
     // The failure row exactly as it was: not re-stamped, not cleared, not parked.
     expect(await failures(t)).toEqual(before);
@@ -267,7 +267,7 @@ describe('while the run still walks (Ma252)', () => {
     // Closed (here, finished): the next day's retry decides it and lists it.
     await t.run((ctx) => ctx.db.patch(run._id, { status: 'succeeded', finishedAt: T0 + DAY }));
     vi.setSystemTime(T0 + 2 * DAY);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await isDormant(t, poison)).toBe(true);
     const pages = await pagesOf(t, run._id);
     expect(pages.map((p) => p.page)).toEqual([0, 1]);
@@ -282,7 +282,7 @@ describe('a restart (D418) after the retry listed it', () => {
     // The first try failed: inside the window, the next daily check starts the pass again.
     await t.run((ctx) => ctx.db.patch(first._id, { status: 'failed', error: 'boom' }));
     vi.setSystemTime(T0 + DAY);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await listed(t, first._id)).toEqual([a, b, poison].map(String).sort());
 
     vi.setSystemTime(T0 + DAY + 60_000);
@@ -343,11 +343,11 @@ describe('runs the walk did not leave whole', () => {
     });
     // Inside the bound it may still write: the lake waits.
     vi.setSystemTime(T0 + 10 + STANDING_STALE_MS - 1);
-    expect(await retry(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 0, failed: 0, more: false });
     expect(await isDormant(t, body)).toBe(false);
     // Past it, nothing can: decided and listed, its keep counted from now (no finish yet).
     vi.setSystemTime(T0 + 10 + STANDING_STALE_MS);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     const pages = await pagesOf(t, runId);
     expect(pages.map((p) => p.page)).toEqual([1]);
     expect(pages[0]?.keepUntil).toBe(dormantKeepUntil(true, T0 + 10 + STANDING_STALE_MS));
@@ -375,7 +375,7 @@ describe('runs the walk did not leave whole', () => {
       progressAt: T0 + 10,
     });
     vi.setSystemTime(at);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await t.run((ctx) => ctx.db.get(runId))).toMatchObject({
       status: 'failed',
       error: DEAD_WALK_ERRORS.afterWindow,
@@ -402,13 +402,13 @@ describe('runs the walk did not leave whole', () => {
       markedFailed: { byUserId: admin.id, at: T0 + 30, reason: 'stuck', actionId },
     });
     vi.setSystemTime(T0 + 60_000);
-    expect(await retry(t)).toEqual({ freed: 0, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 0, failed: 0, more: false });
     expect(await isDormant(t, body)).toBe(false);
     // The loader's own close came in: the walk writes no more.
     await t.run((ctx) =>
       ctx.db.patch(runId, { loaderFinish: { status: 'failed', at: T0 + 40_000 } }),
     );
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect((await pagesOf(t, runId)).map((p) => p.page)).toEqual([1]);
   });
 
@@ -418,7 +418,7 @@ describe('runs the walk did not leave whole', () => {
     await failing(t, body, T0 + 10);
     const runId = await closedRun(t, { active: 9, demoted: 6, retained: 2, failed: 1 });
     vi.setSystemTime(T0 + DAY);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await isDormant(t, body)).toBe(true);
     expect(await pagesOf(t, runId)).toEqual([]);
     const counts = countsOf(await t.run((ctx) => ctx.db.get(runId)));
@@ -532,7 +532,7 @@ describe('runs the walk did not leave whole', () => {
     const t = harness();
     const body = await seedBody(t, 'Alone', 4);
     await failing(t, body, T0 - DAY);
-    expect(await retry(t)).toEqual({ freed: 1, failed: 0, more: false });
+    expect(await retry(t)).toMatchObject({ freed: 1, failed: 0, more: false });
     expect(await isDormant(t, body)).toBe(true);
     expect(await failures(t)).toEqual([]);
     expect(await runsOf(t)).toEqual([]);

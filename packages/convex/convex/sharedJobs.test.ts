@@ -354,7 +354,7 @@ describe('the rollover’s bodies are retried only where the rollover runs', () 
     stub(NOT_WRITING);
     const t = harness();
     await seedFailing(t);
-    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toMatchObject({
       freed: 0,
       failed: 0,
       more: false,
@@ -365,7 +365,7 @@ describe('the rollover’s bodies are retried only where the rollover runs', () 
   test('where the deployment writes shared data, the same row is tried', async () => {
     const t = harness();
     await seedFailing(t);
-    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toMatchObject({
       freed: 1,
       failed: 0,
       more: false,

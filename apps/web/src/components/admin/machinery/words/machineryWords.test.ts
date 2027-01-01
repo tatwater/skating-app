@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import * as words from './machineryWords';
 import {
   countName,
+  errorClassLine,
   HEALTH_WORD_TAIL,
   healthWordCounted,
   laneTailWords,
   passesWords,
+  retryHelps,
   scopeWords,
   zeroLine,
 } from './machineryWords';
@@ -123,5 +125,33 @@ describe('a count of readings in one state (Health’s callouts and cells)', () 
     ]) {
       expect(d3Banned(w), w).toBeNull();
     }
+  });
+});
+
+describe('a recorded error class', () => {
+  it('says what happened, a service’s status among it, and an unknown class as itself', () => {
+    expect(errorClassLine('ArrayTooLong')).toBe(
+      'A list or an outline has more points than we can save',
+    );
+    expect(errorClassLine('Http503')).toBe('The service answered with an error (503)');
+    expect(errorClassLine('HttpTeapot')).toBe('HttpTeapot');
+  });
+
+  it.each([
+    ['ArrayTooLong', 'no'],
+    ['ValueTooLarge', 'no'],
+    ['NoKey', 'setup'],
+    ['TimedOut', 'maybe'],
+    ['Unreachable', 'maybe'],
+    ['Http403', 'limit'],
+    ['QuotaSpent', 'limit'],
+    ['DayLine', 'limit'],
+    ['Http429', 'maybe'],
+    ['Http503', 'maybe'],
+    ['Http410', 'unsure'],
+    ['Error', 'unsure'],
+    ['TypeError', 'unsure'],
+  ] as const)('%s: whether another try can help is %s', (cls, helps) => {
+    expect(retryHelps(cls)).toBe(helps);
   });
 });

@@ -9,9 +9,9 @@
 
 import { utcWeekdayDayMonth } from '../../shell/timeWords';
 import { humanize } from '../runs/runFormat';
-import { HEALTH_WORD_TITLE } from '../words/machineryWords';
+import { HEALTH_WORD_TITLE, type RetryHelps } from '../words/machineryWords';
 import { tookWords } from './cronFormat';
-import type { CronCauseName } from './cronViews';
+import type { CronCauseName, CronWorkGroup } from './cronViews';
 
 /**
  * A cron's state, as the card and the drawer's tabs set it (in caps where it stands alone): the one
@@ -135,8 +135,49 @@ export const CRON_WORDS = {
     runs: 'The runs didn’t load.',
     log: 'That log didn’t load.',
     jobs: 'The crons didn’t load.',
+    work: 'What’s failing didn’t load.',
   },
   tryAgain: 'Try again',
+} as const;
+
+/** What a piece of failing work is, one and several; any other job's name is humanized. */
+const WORK_NAMES: Readonly<Partial<Record<CronWorkGroup['what'], readonly [string, string]>>> = {
+  driveTimeZones: ['person’s drive-time zones', 'people’s drive-time zones'],
+  featureMembers: ['known feature’s hazards', 'known features’ hazards'],
+  notifications: ['notification', 'notifications'],
+  prompts: ['skater’s “add a report?” nudge', 'skaters’ “add a report?” nudges'],
+  standingRollover: ['water body’s yearly check', 'water bodies’ yearly checks'],
+  recurrencePass: ['water body’s hazard history', 'water bodies’ hazard histories'],
+};
+
+/** **What's failing or parked, and why** (the drawer's section over the runs). */
+export const WORK_WORDS = {
+  title: 'What’s stuck',
+  /** "1 person’s drive-time zones"; "20+ people’s drive-time zones" once the read stopped counting. */
+  what: (what: CronWorkGroup['what'], n: number, capped = false) => {
+    const names = WORK_NAMES[what];
+    const count = workCount(n, capped);
+    return names === undefined
+      ? `${humanize(what)} · ${count}`
+      : `${count} ${n === 1 && !capped ? names[0] : names[1]}`;
+  },
+  parked: 'Parked',
+  failing: 'Still trying',
+  /** "Failed 3 times · first 20:52 · last 22:06"; "Failed once each · …" for several. */
+  history: (attempts: number, count: number, since: string, last: string) => {
+    if (attempts <= 1 && count === 1) return `Failed once · ${last}`;
+    const often = attempts <= 1 ? 'once each' : `${count > 1 ? 'up to ' : ''}${times(attempts)}`;
+    return `Failed ${often} · first ${since} · last ${last}`;
+  },
+  /** Whether *Run now*, or waiting for the next try, can help. */
+  helps: {
+    no: () => 'Another try won’t help: it’ll fail the same way until the code is fixed.',
+    setup: () => 'Another try won’t help until that’s set up.',
+    limit: () => 'Another try can go through once the day’s limit resets.',
+    maybe: () => 'Another try may well go through.',
+    unsure: (last: string) =>
+      `That’s all we kept of the error. Convex’s logs around ${last} have the rest.`,
+  } satisfies Record<RetryHelps, (last: string) => string>,
 } as const;
 
 /** A count under its name, lower case: "6 queued", "1 refused" ("6 new" when a page names it). */
@@ -146,12 +187,13 @@ export function countWords(name: string, n: number): string {
 
 /**
  * A run's counts as one line, its first few in the order the job reported them: "6 queued · 10
- * found". Zero counts are left out; `null` when nothing is left.
+ * found". Zero counts are left out, and `passes` (how a run was carried on, not what it did); `null`
+ * when nothing is left.
  */
 export function countsLine(counts: Record<string, number> | null, max = 3): string | null {
   if (counts === null) return null;
   const parts = Object.entries(counts)
-    .filter(([, n]) => Number.isFinite(n) && n !== 0)
+    .filter(([k, n]) => k !== 'passes' && Number.isFinite(n) && n !== 0)
     .slice(0, max)
     .map(([k, n]) => countWords(k, n));
   return parts.length === 0 ? null : parts.join(' · ');

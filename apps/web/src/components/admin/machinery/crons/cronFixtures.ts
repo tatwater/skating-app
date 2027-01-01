@@ -2,7 +2,13 @@ import type { Id } from '@skating/convex/dataModel';
 import { CRON_TICK_CODES, failStreakOf } from '@skating/core';
 
 import type { CronWork } from './cronModel';
-import type { CronJobView, CronLogLineView, CronRunView, CronTickView } from './cronViews';
+import type {
+  CronJobView,
+  CronLogLineView,
+  CronRunView,
+  CronTickView,
+  CronWorkView,
+} from './cronViews';
 
 /**
  * **The cron pieces' fixtures** (stories and tests only): boards 6.4 *Runs* and *Runs · Pump* on a
@@ -461,3 +467,45 @@ export function runLines(run: CronRunView): CronLogLineView[] {
     line(4, t + 4_000, 'line', 'live machines · 2 of 25'),
   ];
 }
+
+// ── A daily retry with work stuck ───────────────────────────────────────────────────────────────
+
+/** *Retry parked recurring work*: daily, eleven quiet mornings, and someone's zones parked since. */
+export const RETRY = 'retry parked recurring work';
+export const RETRY_JOB = cronJob(RETRY, {
+  schedule: { daily: { hourUTC: 9, minuteUTC: 50 } },
+  inputs: { lastTickAt: at(5, 50), lastOutcome: 'ok' },
+});
+
+export function retryTicks(): CronTickView[] {
+  return Array.from({ length: 11 }, (_, i) =>
+    tick(at(5, 50) - (10 - i) * 24 * HOUR, CRON_TICK_CODES.ok, null),
+  );
+}
+
+export const RETRY_WORK: CronWorkView = {
+  job: RETRY,
+  capped: false,
+  groups: [
+    {
+      what: 'driveTimeZones',
+      errorClass: 'ArrayTooLong',
+      parked: true,
+      count: 1,
+      capped: false,
+      attempts: 3,
+      since: at(12, 52),
+      lastAt: at(14, 6),
+    },
+    {
+      what: 'driveTimeZones',
+      errorClass: 'Http503',
+      parked: false,
+      count: 2,
+      capped: false,
+      attempts: 2,
+      since: at(13, 1),
+      lastAt: at(14, 2),
+    },
+  ],
+};

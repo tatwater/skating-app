@@ -354,6 +354,36 @@ export const ERROR_CLASS_LINE: Readonly<Record<string, string>> = {
   ConvexError: 'The server turned it down',
   Error: 'An error',
   BytesMissing: 'A stored file is missing',
+  ArrayTooLong: 'A list or an outline has more points than we can save',
+  ValueTooLarge: 'Too big to save',
+  TimedOut: 'The service didn’t answer in time',
+  QuotaSpent: 'The service’s limit for the day was used up',
+  DayLine: 'Our own limit for the day was used up',
+  NoKey: 'The service’s key isn’t set up here',
+  BandsMissing: 'The service’s answer left something out',
+  Unreachable: 'Couldn’t connect to the service',
+  Lost: 'It started and never finished',
+  unknown: 'An error that didn’t say what it was',
 };
-export const errorClassLine = (cls: string): string =>
-  Object.hasOwn(ERROR_CLASS_LINE, cls) ? (ERROR_CLASS_LINE[cls] as string) : cls;
+/** An outside service's refusal, kept as `Http` and its status (`Http503`). */
+const HTTP_CLASS = /^Http(\d{3})$/;
+export const errorClassLine = (cls: string): string => {
+  if (Object.hasOwn(ERROR_CLASS_LINE, cls)) return ERROR_CLASS_LINE[cls] as string;
+  const status = HTTP_CLASS.exec(cls)?.[1];
+  return status === undefined ? cls : `The service answered with an error (${status})`;
+};
+
+/**
+ * **Whether another try can help**, by what failed: `no` when the same thing would fail the same way
+ * until the code changes, `setup` when something here needs setting first, `limit` when the day's
+ * requests are spent (a 403 is how the routing service says so), `maybe` when the service was only
+ * failing or busy, and `unsure` for every class that doesn't say.
+ */
+export type RetryHelps = 'no' | 'setup' | 'limit' | 'maybe' | 'unsure';
+export function retryHelps(cls: string): RetryHelps {
+  if (cls === 'ArrayTooLong' || cls === 'ValueTooLarge') return 'no';
+  if (cls === 'NoKey') return 'setup';
+  if (['Http403', 'QuotaSpent', 'DayLine'].includes(cls)) return 'limit';
+  if (['TimedOut', 'Unreachable', 'Lost'].includes(cls)) return 'maybe';
+  return /^Http(408|429|5\d\d)$/.test(cls) ? 'maybe' : 'unsure';
+}

@@ -9,7 +9,8 @@
  * `jobs` at most one heartbeat point read per registry entry; `strip` one `by_job_bucket` range,
  * `take(200)`; `runsPage` one `.paginate()` of 25 over `by_job_started` (or, for *Failed*, four
  * bounded `take()` ranges over `by_job_outcome_started`, two per outcome, merged: Ma29); `runLog` one
- * `.paginate()` of 200 over `by_cron_run_seq`, newest first.
+ * `.paginate()` of 200 over `by_cron_run_seq`, newest first; `work` two small `jobFailures` ranges for
+ * each job a named cron owns.
  *
  * Every view carries the entry's `record` mode: a `sparse` cron's strip holds one quiet tick an hour
  * (what was recorded), and its verdict's *E* is floored at an hour (`cronQuietFloorMs`).
@@ -46,6 +47,7 @@ import {
   scheduleSinceOf,
 } from './cronJobs';
 import { requireCapability } from './lib/auth';
+import { type CronWorkGroup, workGroupsOf } from './lib/cronJobState';
 import { EVENTS_PAGE_SIZE } from './lib/runEventPage';
 import { literals } from './lib/validators';
 import type { PersonView, RunEventView } from './machineryRuns';
@@ -385,6 +387,26 @@ export const jobs = query({
     await requireCapability(ctx, 'machinery.read');
     const now = callerNow(args.now, Date.now(), CLOCK_SLACK_MS, MACHINERY_READ_AHEAD_MS);
     return await cronJobViews(ctx, args.names, now);
+  },
+});
+
+/** One cron's failing and parked work, as the runs drawer explains it. */
+export type CronWorkView = { job: string; groups: CronWorkGroup[]; capped: boolean };
+
+/**
+ * **What the named crons have failing or parked, and why** (`workGroupsOf`): what each piece is, the
+ * class of its last failure, how many times and since when. Counts and classes only, never whose. A
+ * name not in the registry is left out.
+ */
+export const work = query({
+  args: { names: v.array(v.string()) },
+  handler: async (ctx, { names }): Promise<CronWorkView[]> => {
+    await requireCapability(ctx, 'machinery.read');
+    const views: CronWorkView[] = [];
+    for (const job of new Set(names)) {
+      if (cronJob(job) !== null) views.push({ job, ...(await workGroupsOf(ctx, job)) });
+    }
+    return views;
   },
 });
 
