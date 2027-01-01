@@ -3573,6 +3573,9 @@ wrong in dev's data. The caption was on every put-in, whether or not it had a ca
 **How "Lot plowed" meets "Not plowed" and "Snowed in"** is in D743: in one report it lets go of "Not plowed" alone, and on the lake's
 page it answers neither.
 
+**An app from before this** has no chip for a locked gate, so its edit would have read as taking one off. An edit now says which
+chips it had (`offers`), and one that doesn't say only changes the ones there were before.
+
 **Deploying.** Convex refuses a schema that lacks a value a row has. So once "Lot plowed" has been posted, going back keeps
 `lot_plowed` in the reasons, and keeps the field.
 

@@ -986,6 +986,11 @@ describe('the condition alerts file after the Post (D197 / §7.2)', () => {
         observedAt: NOW - 60_000,
       },
     ]);
+    // A report about an accident may have no time but that one: then it's when this was seen as well.
+    const at = NOW - 5_400_000;
+    const noEnd = chips(observedSheet({ putInId: 'pi-1', accident: { who: ['me'], at } }));
+    noEnd.fields.endTime.chips = [];
+    expect(accessConditionFilings(noEnd).map((f) => f.observedAt)).toEqual([at, at]);
     // Observed when the skater got off, not when the flush happens to run.
     expect(
       accessConditionFilings(chips(observedSheet({ putInId: 'pi-1', parkingAreaId: 'lot-1' }))),

@@ -1576,13 +1576,36 @@ export const gotOnByHand = (state: ReportSheetState): boolean =>
   state.scalars.parkingAreaId === undefined;
 
 /**
- * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there. With a
- * launch or a lot chosen the line is theirs, and this says nothing of it.
+ * The line about a spot placed by hand, as the report keeps it. `null` takes off one that was there: it was
+ * emptied, or the spot it was about was taken back with nothing in its place. With a launch or a lot chosen
+ * the line is theirs, and this says nothing of it.
  */
 function gettingOnNoteOf(state: ReportSheetState): string | null | undefined {
-  const line = state.scalars.accessNote?.trim();
+  const { accessNote, point, putInId, parkingAreaId } = state.scalars;
+  const line = accessNote?.trim();
   if (!line) return state.touchedScalars.accessNote ? null : undefined;
-  return gotOnByHand(state) ? line : undefined;
+  if (gotOnByHand(state)) return line;
+  const nowhere = point === undefined && putInId === undefined && parkingAreaId === undefined;
+  return nowhere && state.touchedScalars.point ? null : undefined;
+}
+
+/**
+ * What saving does with their line in an edit that can't file it at the launch or lot they've chosen, or
+ * that they've left nowhere. `kept` is the one the report had. `null` while there's nothing to say: no line,
+ * or one going up with the spot they placed.
+ */
+export function gettingOnNoteLeft(
+  state: ReportSheetState,
+  kept: string | undefined,
+): string | null {
+  const line = state.scalars.accessNote?.trim();
+  if (!line || gotOnByHand(state)) return null;
+  if (gettingOnNoteOf(state) === null)
+    return 'Nothing says where you got on, so saving leaves your line off this report. Mark the spot to keep it.';
+  if (line === kept) return 'Your line about the spot you placed stays on the report.';
+  return kept === undefined
+    ? 'Your line goes up only with a spot you place yourself, so saving leaves it off.'
+    : 'Your line goes up only with a spot you place yourself. The report keeps the one it had.';
 }
 
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */

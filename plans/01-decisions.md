@@ -18276,6 +18276,9 @@ somebody found at a pull-off nobody has mapped went unsaid.
   for a launch or lot.
 - **It's hidden with the put-in.** "The pull-off north of the bridge" says where as plainly as a pin.
 - **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well.
+- **Clearing the spot in an edit, with nothing in its place, takes the line off**, and the form says so first.
+- **What was filed at a launch stays there when an edit moves the spot and can't change it** (the phone's edits, and the web's after
+  one): it's shown beside the line, and nothing says it's coming off.
 - **It goes wherever the report's other typed words go**, and leaves when they do. Not the group email, which has no access words.
 
 **Related:** D58, D62, D197, D620, [`phase-B03`](./phases/B03-skater-web.md) §8.62.
@@ -18311,9 +18314,9 @@ somebody found at a pull-off nobody has mapped went unsaid.
 sixteen-point compass.
 
 - **A landmark within 150 m names it**: "Cummings Beach launch". That's as near as a press on the map takes a landmark's name. One
-  named as a launch already ("Town Ramp") is the whole name.
+  named as a launch already ("Town Ramp") is the whole name. An island never does: one that near is usually across the water.
 - **Else its side of the lake, in the eight words people say**: "South side launch".
-- **Two of one name in a list say which is which**, as they did.
+- **Two of one name in a list say which is which**, on the phone now as on the web (`pinNames`).
 - **It's the same wherever it's said**: the lake's page, the map, the report and its form, the cards and the group email. The server
   reads one lake's landmarks, once a query, and only for a launch with no name. A page of cards stops at 3,000 of them, and past
   that a launch goes by its side.
@@ -18330,7 +18333,7 @@ with two launches had four pins, two of them missing from the question, and "Tap
 
 - **Those spots can be chosen in the report**, in the list and on the map, by the name the map has for them.
 - **So can a lot right at the shore** (100 m) with no launch of its own: "By Fishing Access". People get on there whether or not
-  anyone has mapped it.
+  anyone has mapped it. Two lots side by side are one place. A lot beside a launch a moderator hid is never offered.
 - **Choosing one is the same as marking the spot by hand.** It's no launch, so the report holds a place and no launch's id, and the
   line is the report's own (D742).
 - **"Tap again for getting there" is only on a put-in that has a card there.** A spot from reports says "From skaters' reports".

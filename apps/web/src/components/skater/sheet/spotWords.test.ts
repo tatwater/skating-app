@@ -1,8 +1,7 @@
-import { sectorFrame } from '@skating/core';
+import { pinNames, pinSpot, pinWords, sectorFrame, spotWords } from '@skating/core';
 import { describe, expect, it } from 'vitest';
-import { pinNames } from './pinList';
 import { SMALL_PONDS } from './smallPondsFixtures';
-import { lotSpot, pinSpot, pinWords, spotWords } from './spotWords';
+import { lotSpot } from './spotWords';
 import type { SheetBody } from './useSheetBody';
 
 const SQUARE = {

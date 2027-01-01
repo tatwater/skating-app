@@ -13,10 +13,14 @@ import {
   describeApproach,
   groupFindings,
   isHikeIn,
+  type LatLng,
+  pinNames,
+  sectorFrame,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useState } from 'react';
+import type { MultiPolygon, Polygon } from 'geojson';
+import { useMemo, useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { useUnits } from '../lib/unitsStore';
 import { AccessPhotos } from './AccessPhotos';
@@ -45,9 +49,12 @@ const AMENITY_LABELS: Record<string, string> = {
  */
 export function AccessSection({
   waterBodyId,
+  outline,
   subAreaId,
 }: {
   waterBodyId: Id<'waterBodies'>;
+  /** The lake's shape, which says which of two launches or lots of one name is which. */
+  outline?: { polygon?: unknown; interiorPoint?: LatLng | undefined };
   /** The bay view (A09): the bay's own launches, the lots they serve, and lots within reach of its shore. */
   subAreaId?: Id<'waterBodySubAreas'>;
 }) {
@@ -75,6 +82,35 @@ export function AccessSection({
   const toast = useToast();
   const limitToast = useLimitToast();
 
+  // As web's Access tab names them (`useNames`). The places are asked for only where two are alike.
+  const [launches, lots] = useMemo(
+    () => [
+      (access?.putIns ?? []).map((p) => ({ id: p.id, coord: p.coord, name: p.name ?? 'a launch' })),
+      (access?.parking ?? []).map((p) => ({
+        id: p.id,
+        coord: p.coord,
+        name: p.name ?? 'the parking area',
+      })),
+    ],
+    [access],
+  );
+  const alike = [launches, lots].some(
+    (pins) => new Set(pins.map((p) => p.name)).size < pins.length,
+  );
+  const landmarks = useQuery(api.landmarks.listForBody, alike ? { waterBodyId } : 'skip');
+  const names = useMemo(() => {
+    const place =
+      landmarks === undefined
+        ? null
+        : {
+            landmarks,
+            frame: outline?.polygon
+              ? sectorFrame(outline.polygon as Polygon | MultiPolygon, outline.interiorPoint)
+              : null,
+          };
+    return new Map<string, string>([...pinNames(launches, place), ...pinNames(lots, place)]);
+  }, [launches, lots, landmarks, outline?.polygon, outline?.interiorPoint]);
+
   if (!access || (access.putIns.length === 0 && access.parking.length === 0)) return null;
 
   const target = chooseAccessTarget(access.putIns, access.parking, new Set(access.blockedIds));
@@ -86,8 +122,8 @@ export function AccessSection({
 
   const nameFor = (alert: (typeof alerts)[number]) =>
     alert.putInId
-      ? (access.putIns.find((p) => p.id === alert.putInId)?.name ?? 'a launch')
-      : (access.parking.find((p) => p.id === alert.parkingAreaId)?.name ?? 'the parking area');
+      ? (names.get(alert.putInId) ?? 'a launch')
+      : (names.get(alert.parkingAreaId ?? '') ?? 'the parking area');
 
   // Off this page, in another bay's launches say, it isn't one to report on from here.
   const reporting = access.putIns.find((p) => p.id === reportingAt);
@@ -194,8 +230,8 @@ export function AccessSection({
         <XStack gap="2" alignItems="center" flexWrap="wrap">
           <Paragraph flexShrink={1}>
             {target.via === 'parking'
-              ? `Park at ${target.parking?.name ?? 'the lot'}, then put in at ${target.putIn.name ?? 'the shore'}.`
-              : `Put in at ${target.putIn.name ?? 'the shore'}.`}
+              ? `Park at ${target.parking?.name ? names.get(target.parking.id) : 'the lot'}, then put in at ${target.putIn.name ? names.get(target.putIn.id) : 'the shore'}.`
+              : `Put in at ${target.putIn.name ? names.get(target.putIn.id) : 'the shore'}.`}
           </Paragraph>
           {/* Derived from `approachKind`, never entered — the chip exists so nobody discovers the walk
               at the trailhead. */}

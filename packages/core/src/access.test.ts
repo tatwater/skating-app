@@ -29,6 +29,7 @@ import {
   subAreaDriveCoord,
 } from './access';
 import { bearingDegrees, destinationPoint, haversineMeters } from './geometry';
+import type { LandmarkKind } from './landmarks';
 
 const CENTER = { lat: 44.5, lng: -72.5 };
 
@@ -158,8 +159,9 @@ describe('resolvePutInName', () => {
 
   test('the landmark it stands at names it before the side does, and only as near as a tap takes one', () => {
     const point = destinationPoint(CENTER, 180, 500);
-    const at = (name: string, metersOff: number) => ({
+    const at = (name: string, metersOff: number, kind: LandmarkKind = 'beach') => ({
       name,
+      kind,
       point: destinationPoint(point, 90, metersOff),
     });
     const beach = at('Cummings Beach', 60);
@@ -173,13 +175,21 @@ describe('resolvePutInName', () => {
     expect(resolvePutInName(undefined, point, CENTER, [at('The Narrows', 400)])).toBe(
       'South side launch',
     );
+    // An island that near is across the water from it: the next place there is, or the side.
+    const island = at('Goat Island', 40, 'island');
+    expect(resolvePutInName(undefined, point, CENTER, [island])).toBe('South side launch');
+    expect(resolvePutInName(undefined, point, CENTER, [island, beach])).toBe(
+      'Cummings Beach launch',
+    );
   });
 
   test.each(['Fairlee Boat Launch', 'Town Ramp', 'Ferry Landing', 'Beach Access', 'North Put-in'])(
     'a landmark named %s already says it is a launch',
     (name) => {
       const point = destinationPoint(CENTER, 180, 500);
-      expect(resolvePutInName(undefined, point, CENTER, [{ name, point }])).toBe(name);
+      expect(resolvePutInName(undefined, point, CENTER, [{ name, point, kind: 'other' }])).toBe(
+        name,
+      );
     },
   );
 });

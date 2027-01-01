@@ -348,6 +348,32 @@ describe('PlacingFrame', () => {
     expect(onPickShore).toHaveBeenCalledTimes(1);
   });
 
+  it('a spot marked from reports is where it was picked, though a new report moves it before Done', () => {
+    const onPickPin = vi.fn();
+    const onPickShore = vi.fn();
+    const mode: ConsoleMode = { kind: 'putIn', onPickPin, onPickShore };
+    const withSpot = (coord: LatLng) => ({
+      ...body,
+      spots: [
+        { id: `unlisted:${coord.lat},${coord.lng}`, coord, name: 'x', kind: 'putIn' as const },
+      ],
+    });
+    const { view } = open(mode, { body: withSpot(SPOT) });
+    tap(SPOT);
+    view.rerender(
+      <PlacingFrameView
+        mode={mode}
+        report={report}
+        body={withSpot(OTHER)}
+        container={null}
+        onClose={vi.fn()}
+      />,
+    );
+    press('Done');
+    expect(onPickPin).not.toHaveBeenCalled();
+    expect(onPickShore).toHaveBeenCalledWith(SPOT);
+  });
+
   it('a lot is chosen on the lots alone', () => {
     const onPickPin = vi.fn();
     open({ kind: 'lot', onPickPin });

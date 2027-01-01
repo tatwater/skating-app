@@ -1,11 +1,11 @@
-import type { OfferedOrder } from '@skating/core';
+import { type OfferedOrder, pinNames } from '@skating/core';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/kit/button';
 import { Input } from '@/components/kit/input';
 import { ListOrder } from './ListOrder';
 import { PinChip } from './PinChip';
-import { PINS_MORE, pinNames, pinsNamed, pinsShown, settlePins } from './pinList';
+import { PINS_MORE, pinsNamed, pinsShown, settlePins } from './pinList';
 import { SheetHint } from './SheetPanel';
 import { useSheetPhone } from './sheetLayout';
 import { useAimedElsewhere } from './useAimedElsewhere';

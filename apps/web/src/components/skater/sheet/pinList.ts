@@ -4,9 +4,7 @@ import {
   type LatLng,
   type NearPlace,
   nearestFirst,
-  whichOfAlike,
 } from '@skating/core';
-import { type LakePlaces, type NamedPin, pinSaid, pinSpot } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
 /** How many launches or lots are named before the rest are asked for. */
@@ -25,41 +23,6 @@ const NEAR_PLACE_M = 2000;
  */
 export const putInPins = (body: Pick<SheetBody, 'putIns' | 'spots'> | null): SheetAccessPoint[] =>
   body === null ? [] : [...body.putIns, ...(body.spots ?? [])];
-
-function by<T, K>(items: readonly T[], of: (item: T) => K): Map<K, T[]> {
-  const groups = new Map<K, T[]>();
-  for (const item of items) {
-    const key = of(item);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, [item]);
-    else group.push(item);
-  }
-  return groups;
-}
-
-/**
- * Every launch or lot on a lake by the name its chip has, and its card on the lake's page: its own, and where it is when another here is
- * named the same. Worked out for all of them at once, since each has to be read against the others.
- */
-export function pinNames(
-  pins: readonly (NamedPin & { id: string })[],
-  body: LakePlaces | null,
-): ReadonlyMap<string, string> {
-  const names = new Map<string, string>();
-  for (const [name, namesakes] of by(pins, (p) => p.name)) {
-    if (namesakes.length < 2) {
-      for (const pin of namesakes) names.set(pin.id, name);
-      continue;
-    }
-    for (const [spot, alike] of by(namesakes, (p) => pinSpot(p, body))) {
-      // Before its lake is in there's only the name: words that changed under a finger would mean another.
-      const told = body !== null && alike.length > 1;
-      for (const pin of alike)
-        names.set(pin.id, pinSaid(name, spot, told ? whichOfAlike(pin, alike) : undefined));
-    }
-  }
-  return names;
-}
 
 /**
  * The order to name them in, and how many: what's on the screen already where it is, then the rest, nearest

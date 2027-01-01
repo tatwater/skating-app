@@ -532,6 +532,26 @@ describe('a spot they placed by hand (D742)', () => {
     expect(line()).toBeInvalid();
   });
 
+  /** The phone moves where they got on and leaves what was filed: here that stays, and is said to. */
+  it('keeps what was filed at a launch in sight beside the line, in an edit that leaves it alone', () => {
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [{ name: 'State launch', reasons: ['plank_needed'] }],
+      notes: [],
+    });
+    const { get } = renderPanel({ editing: true, accessKept: true, point: SHORE });
+    expect(line()).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
+      'State launch: Plank needed',
+    );
+    expect(screen.getByText(/the rest stays as it is/)).toBeInTheDocument();
+    // A launch picked now has no chips here, and the line can't go up with it.
+    fireEvent.change(line(), { target: { value: 'I parked at the bend.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.queryByRole('button', { name: 'Icy lot' })).toBeNull();
+    expect(screen.getByText(/so saving leaves it off\.$/)).toBeInTheDocument();
+    expect(toReportInput(get().sheet).gettingOnNote).toBeUndefined();
+  });
+
   it('says it’s kept back with the put-in', () => {
     renderPanel({ point: SHORE });
     fireEvent.click(screen.getByRole('checkbox', { name: SHOW_PUT_IN_LABEL }));

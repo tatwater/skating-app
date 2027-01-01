@@ -145,6 +145,29 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     waterBodyId,
   );
 
+  // By itself, since it measures every lot against the whole outline: on a big lake the hazards, the cards and
+  // the clock arriving mustn't each ask for it again.
+  const spots = useMemo(() => {
+    if (
+      waterBodyId === undefined ||
+      access === undefined ||
+      markers === undefined ||
+      landmarkRows === undefined
+    )
+      return [];
+    const body = bodyResult?.available ? bodyResult.body : null;
+    return unlistedPutIns({
+      markers,
+      putIns: access.putIns,
+      parking: access.parking,
+      outline:
+        (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ??
+        cachedBodyPolygon(waterBodyId),
+      interiorPoint: (body?.interiorPoint ?? undefined) as LatLng | undefined,
+      landmarks: landmarkRows,
+    }).map((spot) => ({ ...spot, kind: 'putIn' as const }));
+  }, [waterBodyId, bodyResult, access, markers, landmarkRows]);
+
   return useMemo(() => {
     if (waterBodyId === undefined) return null;
     const body = bodyResult?.available ? bodyResult.body : null;
@@ -201,17 +224,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         name: p.name ?? 'Launch',
         kind: 'putIn' as const,
       })),
-      spots:
-        access === undefined || markers === undefined || landmarkRows === undefined
-          ? []
-          : unlistedPutIns({
-              markers,
-              putIns: access.putIns,
-              parking: access.parking,
-              outline: polygon ?? null,
-              interiorPoint: interior,
-              landmarks: landmarkRows,
-            }).map((spot) => ({ ...spot, kind: 'putIn' as const })),
+      spots,
       parking: (access?.parking ?? []).map((lot) => ({
         id: lot.id,
         coord: lot.coord,
@@ -231,7 +244,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     bays,
     landmarkRows,
     access,
-    markers,
+    spots,
     hazardRows,
     recent,
     timeZone,

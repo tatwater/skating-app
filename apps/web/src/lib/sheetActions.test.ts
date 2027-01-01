@@ -1,4 +1,5 @@
 import {
+  ACCESS_REPORT_REASONS,
   type DraftPhoto,
   filedAccess,
   limitRefusal,
@@ -868,7 +869,11 @@ describe('saveSheetEditOnWeb', () => {
     await saveSheetEditOnWeb(client, editing(filedAccess(first.sheet)));
     const [same, changed] = find('reports:update');
     expect(same?.args).not.toHaveProperty('access');
-    expect(changed?.args.access).toEqual({ conditions: ['walk_in'] });
+    // With every chip it had, so what it couldn't show is never taken for taken off.
+    expect(changed?.args.access).toEqual({
+      conditions: ['walk_in'],
+      offers: [...ACCESS_REPORT_REASONS],
+    });
   });
 
   it('reuses a photo row only while it says what the photo does now, else makes a fresh one (D478)', async () => {

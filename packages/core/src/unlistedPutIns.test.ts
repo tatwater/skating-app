@@ -36,7 +36,7 @@ describe('unlistedPutIns (D745)', () => {
     expect(spot).toMatchObject({ coord: SOUTH_SHORE, name: 'South side launch' });
     expect(spot && isUnlistedPutIn(spot.id)).toBe(true);
     expect(isUnlistedPutIn('k57abc')).toBe(false);
-    const landmarks = [{ name: 'Cummings Beach', point: off(20) }];
+    const landmarks = [{ name: 'Cummings Beach', kind: 'beach' as const, point: off(20) }];
     expect(offered({ markers, landmarks })[0]?.name).toBe('Cummings Beach launch');
     expect(offered({ markers, interiorPoint: undefined })[0]?.name).toBe('Put-in');
   });
@@ -59,6 +59,19 @@ describe('unlistedPutIns (D745)', () => {
     // And one where skaters already say they got on: that's one spot, not two.
     const markers = [{ cluster: true as const, coord: off(0, 50) }];
     expect(offered({ parking: [lot], markers })).toHaveLength(1);
+  });
+
+  it('offers two lots side by side once, by the one with a name', () => {
+    const unnamed = { id: 'lot-1', coord: off(40) };
+    const named = { id: 'lot-2', coord: off(40, 30), name: 'Fishing Access' };
+    expect(offered({ parking: [unnamed, named] }).map((p) => p.name)).toEqual([
+      'By Fishing Access',
+    ]);
+  });
+
+  it('never offers a lot the server holds back, whose launch a moderator hid', () => {
+    const lot = { id: 'lot-1', coord: off(40), name: 'Fishing Access' };
+    expect(offered({ parking: [{ ...lot, shoreOffered: false }] })).toEqual([]);
   });
 
   it('asks nothing of the lots until the lake has an outline to measure from', () => {

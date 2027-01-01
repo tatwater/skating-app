@@ -10,6 +10,7 @@ import {
   ACCESS_ALERT_STATUSES,
   ACCESS_ALERT_TTL_MS,
   ACCESS_NOTE_NEEDED,
+  ACCESS_REPORT_REASONS,
   partOfDay,
   seasonEndMs,
   seasonOf,
@@ -1989,7 +1990,13 @@ describe('what a report found at its lot (D197)', () => {
         conditions: ['gate_locked', 'lot_full'],
         note: 'Chain on it',
       });
+      // An app from before the sheet had a chip for a locked gate couldn't show it, so leaves it be.
+      await edit({ access: { conditions: ['icy_lot'] } });
+      expect((await seeded())?.conditions).toEqual(['gate_locked', 'lot_full', 'icy_lot']);
       await edit({ access: { conditions: [] } });
+      expect((await seeded())?.conditions).toEqual(['gate_locked', 'lot_full']);
+      await edit({ access: { conditions: [], offers: [...ACCESS_REPORT_REASONS] } });
+      expect((await seeded())?.conditions).toEqual([]);
       expect((await access()).blockedIds).toEqual([]);
     });
 

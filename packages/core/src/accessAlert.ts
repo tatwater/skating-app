@@ -170,6 +170,13 @@ export const GETTING_ON_NOTE_KEPT_BACK =
 export const ACCESS_KEPT_BACK =
   'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
 
+/** And staff, who still see it. */
+export const ACCESS_KEPT_BACK_STAFF = 'The skater keeps this off their report. Only staff see it.';
+
+/** Beside the line for a spot they placed, in an edit: what was filed elsewhere isn't touched by it. */
+export const ACCESS_FILED_STAYS =
+  'Anything you said about a launch or lot when you posted stays as it is, here and on the lake’s page.';
+
 /** And once they've tapped something before marking a spot by hand, since nothing holds it there. */
 export const ACCESS_FINDINGS_NEED_PLACE =
   'What you tapped needs a launch or lot from the list, so it won’t go up for a spot you placed.';

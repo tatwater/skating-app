@@ -6,6 +6,7 @@ import {
   sheetReducer,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
+import { getFunctionName } from 'convex/server';
 import { describe, expect, it, vi } from 'vitest';
 import { spotOf } from './accidentSpot';
 import { addAccident, openWebDoor, restoreMatchesDoor } from './sheetDoors';
@@ -21,12 +22,15 @@ function fakeConvex(answers: {
   body?: unknown;
 }): ConvexReactClient {
   return {
-    query: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
-      if ('reportId' in args)
-        return answers.post?.postId !== undefined ? answers.post : answers.report;
-      if ('waterBodyId' in args) return answers.body;
-      return null;
-    }),
+    query: vi.fn(
+      async (fn: Parameters<typeof getFunctionName>[0], args: Record<string, unknown>) => {
+        if (getFunctionName(fn) === 'accessAlerts:forReportEdit') return { conditions: [] };
+        if ('reportId' in args)
+          return answers.post?.postId !== undefined ? answers.post : answers.report;
+        if ('waterBodyId' in args) return answers.body;
+        return null;
+      },
+    ),
   } as unknown as ConvexReactClient;
 }
 
@@ -279,24 +283,27 @@ describe('an edit of a report that says someone went through the ice', () => {
   const bbox = { minLat: 43.6, maxLat: 43.8, minLng: -72.4, maxLng: -72.2 };
   const editing = (pins: Record<string, unknown>) =>
     ({
-      query: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
-        if (args.waterBodyId) return { available: true, body: { name: 'Example Pond' } };
-        if (args.hazardId) {
-          const pin = pins[args.hazardId as string];
-          if (pin instanceof Error) throw pin;
-          return pin ?? null;
-        }
-        return {
-          _id: 'rep-1',
-          waterBodyId: 'wb1',
-          skateEndTime: NOW,
-          iceTypes: [],
-          surfaceTags: [],
-          photoIds: [],
-          hazardIdsCreated: Object.keys(pins),
-          accident: ACCIDENT,
-        };
-      }),
+      query: vi.fn(
+        async (fn: Parameters<typeof getFunctionName>[0], args: Record<string, unknown>) => {
+          if (getFunctionName(fn) === 'accessAlerts:forReportEdit') return { conditions: [] };
+          if (args.waterBodyId) return { available: true, body: { name: 'Example Pond' } };
+          if (args.hazardId) {
+            const pin = pins[args.hazardId as string];
+            if (pin instanceof Error) throw pin;
+            return pin ?? null;
+          }
+          return {
+            _id: 'rep-1',
+            waterBodyId: 'wb1',
+            skateEndTime: NOW,
+            iceTypes: [],
+            surfaceTags: [],
+            photoIds: [],
+            hazardIdsCreated: Object.keys(pins),
+            accident: ACCIDENT,
+          };
+        },
+      ),
     }) as unknown as ConvexReactClient;
 
   it('carries what was told, and knows the spot already on the map', async () => {

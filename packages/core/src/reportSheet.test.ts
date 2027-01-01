@@ -8,6 +8,7 @@ import {
   DEFAULT_PRECISION_FLOOR,
   emptySheet,
   FIELD_SECTION,
+  gettingOnNoteLeft,
   hasExtracted,
   hazardAnswers,
   lengthGiven,
@@ -1422,6 +1423,21 @@ describe('the line about a spot placed by hand (D742)', () => {
     ).toBeUndefined();
     expect(sent(run([line('Park at the bend.')]))).toBeUndefined();
     expect(sent(run([at]))).toBeUndefined();
+    // Its spot taken back with nothing in its place takes the line with it, as the sheet says it will.
+    expect(sent(run([at, line('Park at the bend.'), { ...at, value: undefined }]))).toBeNull();
+  });
+
+  it('says what becomes of it in an edit that can’t file it at a launch', () => {
+    const typed = run([at, line('Park at the bend.')]);
+    expect(gettingOnNoteLeft(typed, undefined)).toBeNull();
+    expect(gettingOnNoteLeft(run([at, launch]), 'Park at the bend.')).toBeNull();
+    const moved = run([launch], typed);
+    expect(gettingOnNoteLeft(moved, 'Park at the bend.')).toMatch(/stays on the report\.$/);
+    expect(gettingOnNoteLeft(moved, 'Park by the sign.')).toMatch(/keeps the one it had\.$/);
+    expect(gettingOnNoteLeft(moved, undefined)).toMatch(/saving leaves it off\.$/);
+    expect(gettingOnNoteLeft(run([{ ...at, value: undefined }], typed), undefined)).toMatch(
+      /^Nothing says where you got on/,
+    );
   });
 
   it('opens with an edit, and emptied takes it off', () => {

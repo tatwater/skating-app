@@ -1,6 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Doc, Id } from '@skating/convex/dataModel';
-import { type AccessAlertReason, type LatLng, MAX_ACCESS_PHOTOS, sectorFrame } from '@skating/core';
+import {
+  type AccessAlertReason,
+  type LatLng,
+  MAX_ACCESS_PHOTOS,
+  pinNames,
+  sectorFrame,
+} from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -15,7 +21,6 @@ import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import { flagPhoto } from '../panels/FlagDialog';
-import { pinNames } from '../sheet/pinList';
 import {
   AccessAlertBox,
   AccessFindings,

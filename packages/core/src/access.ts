@@ -19,6 +19,7 @@
  */
 
 import { bearingDegrees, haversineMeters, type LatLng, simplifyPath } from './geometry';
+import type { LandmarkKind } from './landmarks';
 import { nearestLandmark, type SheetLandmark } from './landmarkWhere';
 import type { PostedAccess } from './postedAccess';
 import { compassSectorFor } from './sectorGeometry';
@@ -203,6 +204,15 @@ export function compassSideLabel(point: LatLng, interiorPoint: LatLng): string {
   return `${side.charAt(0).toUpperCase()}${side.slice(1)} side launch`;
 }
 
+/**
+ * What's out on the water or the far side of it, so never where a launch ashore stands: one across a
+ * channel from Goat Island isn't "Goat Island launch". One on the island itself is called by its side.
+ */
+const NEVER_A_LAUNCH_AT: ReadonlySet<LandmarkKind> = new Set(['island']);
+
+/** What a launch's name asks of a landmark. */
+export type LaunchLandmark = Pick<SheetLandmark, 'name' | 'point' | 'kind'>;
+
 /** A landmark that's named as the launch itself, so "launch" after it would say it twice. */
 const NAMED_AS_LAUNCH = /\b(?:launch|ramp|landing|access|put-?in)$/i;
 
@@ -212,9 +222,12 @@ const NAMED_AS_LAUNCH = /\b(?:launch|ramp|landing|access|put-?in)$/i;
  */
 export function landmarkLaunchLabel(
   point: LatLng,
-  landmarks: readonly Pick<SheetLandmark, 'name' | 'point'>[],
+  landmarks: readonly LaunchLandmark[],
 ): string | null {
-  const near = nearestLandmark(point, landmarks);
+  const near = nearestLandmark(
+    point,
+    landmarks.filter(({ kind }) => !NEVER_A_LAUNCH_AT.has(kind)),
+  );
   if (near === null) return null;
   return NAMED_AS_LAUNCH.test(near.name.trim()) ? near.name.trim() : `${near.name.trim()} launch`;
 }
@@ -237,7 +250,7 @@ export function resolvePutInName(
   storedName: string | undefined,
   point: LatLng,
   interiorPoint: LatLng | undefined,
-  landmarks: readonly Pick<SheetLandmark, 'name' | 'point'>[] = [],
+  landmarks: readonly LaunchLandmark[] = [],
 ): string | undefined {
   const trimmed = storedName?.trim();
   if (trimmed) return trimmed;

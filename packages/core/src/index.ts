@@ -194,6 +194,7 @@ export * from './photoAccess';
 export * from './photoAssignment';
 export * from './photoTime';
 export * from './photoWindow';
+export * from './pinNames';
 export * from './pinPlacement';
 export * from './post';
 export * from './postedAccess';

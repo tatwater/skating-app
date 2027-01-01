@@ -472,6 +472,7 @@ function SheetBody({
             (r) => r.reportId === active.id && r.gaps.includes('accidentWho'),
           )}
           editing={editing}
+          keptLine={post.mode.kind === 'edit' ? post.mode.gettingOnNote : undefined}
         />
 
         {notice ? (

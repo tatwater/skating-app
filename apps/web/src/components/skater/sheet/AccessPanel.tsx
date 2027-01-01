@@ -9,9 +9,11 @@ import {
   type AccessReportChoice,
   GETTING_ON_NOTE_HINT,
   GETTING_ON_NOTE_KEPT_BACK,
+  gettingOnNoteLeft,
   gotOnByHand,
   isUnlistedPutIn,
   type LatLng,
+  pinWords,
   roomLeft,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_OFF_NOTE,
@@ -38,7 +40,6 @@ import { SheetChip } from './SheetChip';
 import { QuestionBlock, SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
-import { pinWords } from './spotWords';
 import { nearestTo, useNearBay } from './useBayBehind';
 import { useComesIntoView } from './useComesIntoView';
 
@@ -82,6 +83,7 @@ export function AccessPanel({
   gaps,
   editing,
   accessKept = false,
+  keptLine,
   timeZone,
 }: SectionProps) {
   const sheet = report.sheet;
@@ -201,6 +203,7 @@ export function AccessPanel({
   const line = Boolean(sheet.scalars.accessNote?.trim());
   const target = putInId !== undefined || parkingAreaId !== undefined;
   const byHand = gotOnByHand(sheet);
+  const lineLeft = readOnly ? gettingOnNoteLeft(sheet, keptLine) : null;
   const chosenPin = putIns.find((p) => p.id === chosenPutIn);
   const chosenName =
     chosenPutIn !== undefined
@@ -326,20 +329,21 @@ export function AccessPanel({
 
       <div className="flex flex-col gap-1.5">
         <SubLabel>What did you find there?</SubLabel>
-        {byHand ? (
-          <ByHand sheet={sheet} editing={editing} dispatch={dispatch} />
-        ) : readOnly ? (
-          filed &&
-          filedFound.length > 0 && (
-            <>
-              <AccessFoundList found={filedFound} notes={filed.notes} />
-              <SheetHint>
-                These went up when you posted. They move with the report’s day, and the rest stays
-                as it is.
-              </SheetHint>
-            </>
-          )
-        ) : target ? (
+        {byHand ? <ByHand sheet={sheet} editing={editing} dispatch={dispatch} /> : null}
+        {readOnly ? (
+          <>
+            {filed && filedFound.length > 0 ? (
+              <>
+                <AccessFoundList found={filedFound} notes={filed.notes} />
+                <SheetHint>
+                  These went up when you posted. They move with the report’s day, and the rest stays
+                  as it is.
+                </SheetHint>
+              </>
+            ) : null}
+            {lineLeft !== null ? <SheetHint>{lineLeft}</SheetHint> : null}
+          </>
+        ) : byHand ? null : target ? (
           <>
             <div className="flex flex-wrap gap-1.5">
               {ACCESS_REPORT_CHOICES.map((reason) => {

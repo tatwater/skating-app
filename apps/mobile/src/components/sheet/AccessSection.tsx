@@ -1,4 +1,5 @@
 import {
+  ACCESS_FILED_STAYS,
   ACCESS_FINDINGS_NEED_PLACE,
   ACCESS_LINE_MAX_CHARS,
   ACCESS_LINE_NEEDS_PLACE,
@@ -6,10 +7,12 @@ import {
   ACCESS_REPORT_CHOICES,
   GETTING_ON_NOTE_HINT,
   GETTING_ON_NOTE_KEPT_BACK,
+  gettingOnNoteLeft,
   gotOnByHand,
   isUnlistedPutIn,
   type LatLng,
   PUT_IN_OFF_SHORE_WORDS,
+  pinNames,
   putInOnShore,
   putInsByDistance,
   roomLeft,
@@ -51,7 +54,15 @@ const NAMED_PUT_INS = 4;
  * kept on the report (D742). Some spots have a name already: what the lake's map marks from skaters' reports,
  * and a lot at the shore (D745). Choosing one places the spot, and no launch.
  */
-export function AccessSection({ report, body, dispatch, gaps, editing, timeZone }: SectionProps) {
+export function AccessSection({
+  report,
+  body,
+  dispatch,
+  gaps,
+  editing,
+  keptLine,
+  timeZone,
+}: SectionProps) {
   const sheet = report.sheet;
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
@@ -60,7 +71,16 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
   const [error, setError] = useState<string | null>(null);
 
   const from = point ?? body?.frame?.origin;
-  const putIns = useMemo(() => [...(body?.putIns ?? []), ...(body?.spots ?? [])], [body]);
+  // Two of one name say which is which, or a locked gate is filed at the wrong one of them.
+  const putIns = useMemo(() => {
+    const all = [...(body?.putIns ?? []), ...(body?.spots ?? [])];
+    const names = pinNames(all, body);
+    return all.map((p) => ({ ...p, name: names.get(p.id) ?? p.name }));
+  }, [body]);
+  const parking = useMemo(() => {
+    const names = pinNames(body?.parking ?? [], body);
+    return (body?.parking ?? []).map((p) => ({ ...p, name: names.get(p.id) ?? p.name }));
+  }, [body]);
   const nearest = useMemo(() => (from ? putInsByDistance(putIns, from) : putIns), [putIns, from]);
   /** The named spot they're at, when where they got on is one the lake has no launch at. */
   const spot = putInId === undefined ? unlistedAt(body?.spots ?? [], point) : undefined;
@@ -74,14 +94,14 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
         label: p.name,
         kind: 'putIn' as const,
       })),
-      ...(body?.parking ?? []).map((p) => ({
+      ...parking.map((p) => ({
         id: p.id,
         ...p.coord,
         label: p.name,
         kind: 'parking' as const,
       })),
     ],
-    [body, putIns],
+    [parking, putIns],
   );
   const choosePutIn = (id: string | undefined) => {
     if (id === undefined && putInId === undefined) {
@@ -148,6 +168,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
   const conditions = selectedValues(sheet, 'accessConditions');
   const target = putInId !== undefined || parkingAreaId !== undefined;
   const byHand = gotOnByHand(sheet);
+  const lineLeft = editing ? gettingOnNoteLeft(sheet, keptLine) : null;
   const chosenName =
     chosenPutIn !== undefined
       ? putIns.find((p) => p.id === chosenPutIn)?.name
@@ -234,11 +255,11 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
           {error}
         </Text>
       ) : null}
-      {body && body.parking.length > 0 ? (
+      {parking.length > 0 ? (
         <YStack gap="1-5">
           <SubLabel>Where did you park?</SubLabel>
           <XStack gap={6} flexWrap="wrap">
-            {body.parking.map((lot) => (
+            {parking.map((lot) => (
               <SheetChip
                 key={lot.id}
                 compact
@@ -264,19 +285,23 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
             <SheetHint>
               {sheet.scalars.showPutIn === false ? GETTING_ON_NOTE_KEPT_BACK : GETTING_ON_NOTE_HINT}
             </SheetHint>
-            {conditions.length > 0 ? <SheetHint>{ACCESS_FINDINGS_NEED_PLACE}</SheetHint> : null}
+            {editing ? (
+              <SheetHint>{ACCESS_FILED_STAYS}</SheetHint>
+            ) : conditions.length > 0 ? (
+              <SheetHint>{ACCESS_FINDINGS_NEED_PLACE}</SheetHint>
+            ) : null}
           </>
         ) : editing ? (
           // The chips file alerts when a Post creates (D197, the flush's step 7, with the new Report
           // as provenance); an edit has no such step, so offering them here would take a plank the
           // author tapped and quietly file nothing. The alerts already filed stand on their own.
-          <SheetHint>
-            Conditions at the launch are filed when a report posts. They move with the report’s day,
-            and the rest stays as it is.
-            {sheet.scalars.accessNote?.trim()
-              ? ' Your line about the spot you placed stays on the report.'
-              : ''}
-          </SheetHint>
+          <>
+            <SheetHint>
+              Conditions at the launch are filed when a report posts. They move with the report’s
+              day, and the rest stays as it is.
+            </SheetHint>
+            {lineLeft !== null ? <SheetHint>{lineLeft}</SheetHint> : null}
+          </>
         ) : target ? (
           <>
             <XStack gap={6} flexWrap="wrap">

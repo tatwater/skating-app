@@ -8,9 +8,8 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import { resolvePutInName } from './access';
+import { type LaunchLandmark, resolvePutInName } from './access';
 import { distanceToShorelineMeters, haversineMeters, type LatLng } from './geometry';
-import type { SheetLandmark } from './landmarkWhere';
 import { putInOnShore } from './pinPlacement';
 import { DEFAULT_PUTIN_MERGE_METERS } from './putIn';
 
@@ -56,10 +55,16 @@ export function unlistedPutIns({
   markers: readonly { cluster?: true | undefined; coord: LatLng }[];
   /** The launches the lake has. */
   putIns: readonly { coord: LatLng; parkingAreaId?: string | undefined }[];
-  parking: readonly { id: string; coord: LatLng; name?: string | undefined }[];
+  /** `shoreOffered: false` is the server's word that a launch there is off the list for a reason. */
+  parking: readonly {
+    id: string;
+    coord: LatLng;
+    name?: string | undefined;
+    shoreOffered?: false | undefined;
+  }[];
   outline: Polygon | MultiPolygon | null;
   interiorPoint: LatLng | undefined;
-  landmarks?: readonly Pick<SheetLandmark, 'name' | 'point'>[];
+  landmarks?: readonly LaunchLandmark[];
 }): UnlistedPutIn[] {
   const near = (coord: LatLng, others: readonly { coord: LatLng }[]) =>
     others.some((other) => haversineMeters(coord, other.coord) <= DEFAULT_PUTIN_MERGE_METERS);
@@ -77,15 +82,21 @@ export function unlistedPutIns({
   );
   if (outline === null) return fromReports;
   const served = new Set(putIns.map((p) => p.parkingAreaId));
-  const byLots = parking.flatMap((lot) => {
-    if (served.has(lot.id) || distanceToShorelineMeters(lot.coord, outline) > LOT_AT_SHORE_M)
-      return [];
+  const spots = [...fromReports];
+  // Two lots side by side are one place to get on, called by the one with a name.
+  const named = parking.filter((lot) => lot.name?.trim());
+  const unnamed = parking.filter((lot) => !lot.name?.trim());
+  for (const lot of [...named, ...unnamed]) {
+    if (lot.shoreOffered === false || served.has(lot.id)) continue;
+    if (distanceToShorelineMeters(lot.coord, outline) > LOT_AT_SHORE_M) continue;
     const coord = putInOnShore(lot.coord, outline);
-    if (coord === null || near(coord, putIns) || near(coord, fromReports)) return [];
+    if (coord === null || near(coord, putIns) || near(coord, spots)) continue;
     const name = lot.name?.trim();
-    return [
-      { id: `${UNLISTED}${lot.id}`, coord, name: name ? `By ${name}` : 'By the parking lot' },
-    ];
-  });
-  return [...fromReports, ...byLots];
+    spots.push({
+      id: `${UNLISTED}${lot.id}`,
+      coord,
+      name: name ? `By ${name}` : 'By the parking lot',
+    });
+  }
+  return spots;
 }

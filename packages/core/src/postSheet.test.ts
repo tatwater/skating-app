@@ -1966,6 +1966,32 @@ describe('what was found getting on, in an edit (D538)', () => {
     ).toEqual({ conditions: ['walk_in'], note: 'Park on the left.' });
   });
 
+  it('is left as it was filed once the report names no launch or lot: the phone moved it', () => {
+    const seed = {
+      reportId: 'rep-1',
+      waterBodyId: 'wb1',
+      skateEndTime: NOW,
+      skateQuality: 'good' as const,
+      point: { lat: 44, lng: -72 },
+      gettingOnNote: 'Park by the red house.',
+      photoIds: [],
+    };
+    const edit = (access: { conditions: string[]; note?: string }) =>
+      postSheetForEdit({ ...seed, access }, null, NOW, mint);
+    const post = edit({ conditions: ['icy_lot'], note: 'By the ramp' });
+    const [report] = post.reports;
+    expect(post.mode).not.toHaveProperty('access');
+    expect(post.mode).toMatchObject({ gettingOnNote: 'Park by the red house.' });
+    expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([]);
+    // The line about the spot it has now, never the older one about the launch.
+    expect(report && toReportInput(report.sheet).gettingOnNote).toBe('Park by the red house.');
+    expect(
+      editedAccess(change(post, { type: 'setScalar', key: 'notes', value: 'Glass.' })),
+    ).toBeUndefined();
+    // With nothing filed there's nothing to leave alone, so a launch picked now can be filed at.
+    expect(edit({ conditions: [] }).mode).toMatchObject({ access: '[]' });
+  });
+
   it('is never sent by an edit that couldn’t read it, or by a new report', () => {
     const plank = {
       type: 'select' as const,

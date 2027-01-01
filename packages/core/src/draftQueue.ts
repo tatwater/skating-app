@@ -564,7 +564,8 @@ export interface AccessConditionFiling {
 export function accessConditionFilings(sheet: ReportSheetState): AccessConditionFiling[] {
   const { putInId, parkingAreaId } = sheet.scalars;
   const note = sheet.scalars.accessNote?.trim() || undefined;
-  const [end] = selectedValues(sheet, 'endTime');
+  // As the report is dated (`toReportInput`): one about an accident may have no time but that one.
+  const seenAt = selectedValues(sheet, 'endTime')[0]?.ms ?? sheet.scalars.accident?.at;
   const picked = selectedValues(sheet, 'accessConditions').filter(isAccessReportChoice);
   const reasons: readonly AccessReportReason[] =
     picked.length === 0 && note !== undefined ? ['other_condition'] : picked;
@@ -579,7 +580,7 @@ export function accessConditionFilings(sheet: ReportSheetState): AccessCondition
         ...target,
         reason,
         ...(note !== undefined ? { note } : {}),
-        ...(end !== undefined ? { observedAt: end.ms } : {}),
+        ...(seenAt !== undefined ? { observedAt: seenAt } : {}),
       },
     ];
   });

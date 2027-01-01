@@ -153,6 +153,8 @@ export type SheetMode =
        * edit kept from before it was: then what was filed is left alone, and the sheet says so.
        */
       access?: string;
+      /** The line it held about a spot placed by hand (`gettingOnNoteLeft`). */
+      gettingOnNote?: string;
       /** What it said, in full, before the author's first change (`editUndone`): put back, there's none to save. */
       asItWas?: string;
     };
@@ -367,7 +369,15 @@ export function postSheetForEdit(
   openedAtMs: number,
   mint: Mint,
 ): PostSheet {
-  const sheet = sheetFromReport(report, openedAtMs);
+  // Found at a launch or lot the report no longer names: the phone moves the one and not the other. None of
+  // it is about where the report says now, so it's left as it was filed, like one that couldn't be read.
+  const apart =
+    report.putInId === undefined &&
+    !report.parkingAreaId &&
+    ((report.access?.conditions.length ?? 0) > 0 || report.access?.note !== undefined);
+  const { access, ...rest } = report;
+  const known = apart ? undefined : access;
+  const sheet = sheetFromReport({ ...rest, ...(known ? { access: known } : {}) }, openedAtMs);
   return {
     draftId: mint(),
     idempotencyKey: mint(),
@@ -390,7 +400,8 @@ export function postSheetForEdit(
       reportId: report.reportId,
       ...(post ? { postId: post.postId } : {}),
       held: capsHeldBy(report),
-      ...(report.access !== undefined ? { access: filedAccess(sheet) } : {}),
+      ...(known !== undefined ? { access: filedAccess(sheet) } : {}),
+      ...(report.gettingOnNote ? { gettingOnNote: report.gettingOnNote } : {}),
     },
     door: 'edit',
     openedAtMs,

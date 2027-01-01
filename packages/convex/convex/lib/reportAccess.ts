@@ -8,6 +8,7 @@
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
   ACCESS_NOTE_NEEDED,
+  ACCESS_REPORT_PROBLEMS,
   type AccessAlertVote,
   type AccessReportReason,
   accessAlertExpiryFor,
@@ -40,7 +41,18 @@ export const keepsPutInBack = (report: Pick<Doc<'reports'>, 'showPutIn'>): boole
 export const reportAccessArgs = v.object({
   conditions: v.array(literals(ACCESS_REPORT_REASONS)),
   note: v.optional(v.string()),
+  /**
+   * What the sheet had a chip for, so an app from before one never takes off what it couldn't show: a locked
+   * gate its author never saw there. Absent, it knew the ones there were before this was asked.
+   */
+  offers: v.optional(v.array(literals(ACCESS_REPORT_REASONS))),
 });
+
+/** What an edit knew of before `offers`: all but what came with the report's problems (D743). */
+const OFFERED_BEFORE: readonly AccessReportReason[] = ACCESS_REPORT_REASONS.filter(
+  (reason) =>
+    reason !== 'lot_plowed' && !(ACCESS_REPORT_PROBLEMS as readonly string[]).includes(reason),
+);
 
 /**
  * A report's own alerts still standing for something: everything but what was taken back. The index skips
@@ -173,7 +185,9 @@ export async function followReportAccess(
   profile: Doc<'profiles'>,
   report: Doc<'reports'>,
   was: Doc<'reports'>,
-  access: { conditions: AccessReportReason[]; note?: string } | undefined,
+  access:
+    | { conditions: AccessReportReason[]; note?: string; offers?: AccessReportReason[] }
+    | undefined,
   now: number,
 ): Promise<void> {
   const dayOnly = keepsPutInBack(report);
@@ -193,6 +207,7 @@ export async function followReportAccess(
   if (note === undefined && access.conditions.some(accessReasonNeedsNote))
     throw new ConvexError(ACCESS_NOTE_NEEDED);
 
+  const offered = new Set([...(access.offers ?? OFFERED_BEFORE), ...access.conditions]);
   const sameNote = note === accessNoteOf(standing);
   const wanted = new Map(
     access.conditions.flatMap((reason) => {
@@ -203,7 +218,8 @@ export async function followReportAccess(
   for (const alert of standing) {
     const key = targetOf(alert);
     // The sheet has no chip for it, so it's never the sheet's to take off.
-    if (!isAccessReportReason(alert.reason)) await followDay(ctx, alert, at, now);
+    if (!isAccessReportReason(alert.reason) || !offered.has(alert.reason))
+      await followDay(ctx, alert, at, now);
     else if (!wanted.has(key)) await takeOff(ctx, alert, dayOnly, now);
     else if (sameNote || alert.note === note) {
       wanted.delete(key);
