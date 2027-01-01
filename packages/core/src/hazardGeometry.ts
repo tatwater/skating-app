@@ -248,6 +248,47 @@ export function meetsBody(
   return footprintOnBody(footprint, body).meets;
 }
 
+/** The earth's mean radius as Turf has it, which grows a spot's circle ({@link hazardFootprint}). */
+const EARTH_RADIUS_M = 6_371_008.8;
+
+/**
+ * The box round a spot's circle, the one `hazardFootprint` draws, without drawing it: growing a circle is most
+ * of what filing a spot costs. `null` for a line, an area, or a spot with no size.
+ */
+export function spotBBox(shape: HazardShape): BBox | null {
+  const radius = footprintBufferMeters(shape);
+  if (shape.geometry.type !== 'Point' || !(radius >= MIN_FOOTPRINT_M)) return null;
+  const [lng = 0, lat = 0] = shape.geometry.coordinates;
+  const rad = Math.PI / 180;
+  const turn = radius / EARTH_RADIUS_M;
+  const dLat = turn / rad;
+  const dLng = Math.atan2(Math.sin(turn), Math.cos(turn) * Math.cos(lat * rad)) / rad;
+  return { minLat: lat - dLat, maxLat: lat + dLat, minLng: lng - dLng, maxLng: lng + dLng };
+}
+
+/** Is a box all water: on the lake, with no shore anywhere in it or beside it? A failure to tell is a no. */
+export function isOpenWater(box: BBox, body: Polygon | MultiPolygon): boolean {
+  const { minLng: w, maxLng: e, minLat: s, maxLat: n } = box;
+  const round: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [w, s],
+        [e, s],
+        [e, n],
+        [w, n],
+        [w, s],
+      ],
+    ],
+  };
+  try {
+    const near = shoreNear(body, paddedBoxOf(round));
+    return near.kind === 'cropped' && near.allWater === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Both answers from the one overlap: is any of this footprint on the water ({@link meetsBody}), and what
  * is left of it there when some isn't ({@link clipFootprintToBody}). Working the overlap out is nearly all
@@ -301,7 +342,8 @@ export function hazardBbox(
   shape: HazardShape,
   clippedFootprint?: Polygon | MultiPolygon | null,
 ): BBox {
-  return polygonBBox(clippedFootprint ?? hazardFootprint(shape));
+  if (clippedFootprint) return polygonBBox(clippedFootprint);
+  return spotBBox(shape) ?? polygonBBox(hazardFootprint(shape));
 }
 
 /**

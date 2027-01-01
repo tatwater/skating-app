@@ -701,7 +701,7 @@ export const setNotificationPrefs = mutation({
  * How much history a public profile **lists** (the card history), bounded twice by one number: at
  * most this many Posts off the sort-key index, and at most this many member Reports hydrated across
  * them. A Post is up to `POST_MAX_REPORTS` cards, each a body, an author and its photos' thumbnail
- * URLs, so the Post window alone would let a prolific profile hydrate ten times the cards the
+ * URLs, so the Post window alone would let a prolific profile hydrate twenty times the cards the
  * history held when it was Reports; the Report budget keeps the read where it was, cut at the Post
  * that would take it over. The displayed `reportCount`/`commentCount` are the true lifetime totals
  * from the denormalized profile counters, NOT this window — so a prolific reporter shows "212

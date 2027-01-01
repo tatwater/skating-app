@@ -515,8 +515,8 @@ describe('posts.create (A10-2 §2.4 / D186) — one transaction, every rule', ()
     );
     const one = { ...FRESH, waterBodyId: bodyId, skateEndTime: T0 };
     await expect(
-      author.as.mutation(api.posts.create, { reports: Array.from({ length: 11 }, () => one) }),
-    ).rejects.toThrow(/at most 10/);
+      author.as.mutation(api.posts.create, { reports: Array.from({ length: 21 }, () => one) }),
+    ).rejects.toThrow(/at most 20/);
     await expect(
       author.as.mutation(api.posts.create, { title: 'x'.repeat(121), reports: [one] }),
     ).rejects.toThrow(/invalid_post/);

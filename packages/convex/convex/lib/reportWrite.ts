@@ -91,7 +91,7 @@ import { isListed } from './listing';
 import { lotOfBody } from './lots';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
-import { refreshPostSearchText } from './postSync';
+import { postSearchText, refreshPostSearchText } from './postSync';
 import { claimFolded, followReport, PINS_READ } from './reportPins';
 import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
@@ -338,8 +338,51 @@ export class PostLakes {
   private readonly held = new Map<string, Doc<'waterBodies'>>();
   /** The survivors whose standing the Post has settled. */
   private readonly settled = new Set<string>();
+  /** Survivor id → other people's visible reports there, and the skate times they were read between. */
+  private readonly others = new Map<string, { from: number; to: number; rows: Doc<'reports'>[] }>();
+  /** The skate times of the Post's Reports, by the lake each names. */
+  private readonly times = new Map<string, number[]>();
 
-  constructor(private readonly ctx: MutationCtx) {}
+  constructor(
+    private readonly ctx: MutationCtx,
+    reports: readonly Pick<InlineReportArgs, 'waterBodyId' | 'skateEndTime'>[],
+  ) {
+    for (const { waterBodyId, skateEndTime } of reports) {
+      const at = this.times.get(waterBodyId) ?? [];
+      this.times.set(waterBodyId, [...at, skateEndTime]);
+    }
+  }
+
+  /**
+   * Other people's visible reports on this Report's lake, skated between two times, newest first. Read
+   * once for every Report the Post has there: on its own, each read all the ones before it, at their whole
+   * length, to find they were the author's too.
+   */
+  async othersNear(report: Doc<'reports'>, from: number, to: number): Promise<Doc<'reports'>[]> {
+    const { waterBodyId, authorId } = report;
+    let held = this.others.get(waterBodyId);
+    if (held === undefined || held.from > from || held.to < to) {
+      const mine = this.times.get(waterBodyId) ?? [];
+      const wide = {
+        from: Math.min(from, ...mine.map((at) => at - (report.skateEndTime - from))),
+        to: Math.max(to, ...mine.map((at) => at + (to - report.skateEndTime))),
+      };
+      const rows = await this.ctx.db
+        .query('reports')
+        .withIndex('by_water_body_moderation_and_skate_end_time', (q) =>
+          q
+            .eq('waterBodyId', waterBodyId)
+            .eq('moderationStatus', 'visible')
+            .gte('skateEndTime', wide.from)
+            .lte('skateEndTime', wide.to),
+        )
+        .order('desc') // newest first — the reports most likely to share the freeze cycle
+        .collect();
+      held = { ...wide, rows: rows.filter((row) => row.authorId !== authorId) };
+      this.others.set(waterBodyId, held);
+    }
+    return held.rows.filter((row) => row.skateEndTime >= from && row.skateEndTime <= to);
+  }
 
   /** The listed survivor of `waterBodyId` (D36), read the first time it is asked for. */
   async survivorOf(waterBodyId: Id<'waterBodies'>): Promise<Doc<'waterBodies'>> {
@@ -369,8 +412,8 @@ export class PostLakes {
   }
 
   /** Every lake a Report of this Post went to — each card recomputed once, after the members. */
-  lakes(): Id<'waterBodies'>[] {
-    return [...this.held.keys()] as Id<'waterBodies'>[];
+  lakes(): Doc<'waterBodies'>[] {
+    return [...this.held.values()];
   }
 }
 
@@ -708,8 +751,9 @@ export async function createReportRow(
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
+  // Nor for a Report none of whose sightings makes one, before its own hazards are read to compare.
   const derivedHazardIds =
-    profile.canPostHazards === false
+    profile.canPostHazards === false || !sightingsMakePins(n.sightings ?? [])
       ? []
       : await deriveSightingHazards(ctx, {
           body,
@@ -792,7 +836,7 @@ export async function createReportRow(
   const inserted = await ctx.db.get(reportId);
   if (!inserted) throw new Error('report vanished inside its own transaction');
   await awardReportCreationPoints(ctx, inserted);
-  const corroborated = await runCorroboration(ctx, inserted);
+  const corroborated = await runCorroboration(ctx, inserted, lakes);
 
   // Auto-attach to any open bounty on this body (Phase 06, decision 10) — the requester's helpful
   // thumb later flips it to fulfilled.
@@ -977,8 +1021,8 @@ export async function createPost(
   });
 
   const reportIds: Id<'reports'>[] = [];
-  const members: { photoIds: Id<'photos'>[]; skateEndTime: number }[] = [];
-  const lakes = new PostLakes(ctx);
+  const members: Doc<'reports'>[] = [];
+  const lakes = new PostLakes(ctx, args.reports);
   const badgesOf = new Set<Id<'profiles'>>([profile._id]);
   let filedHazard = false;
   for (const report of args.reports) {
@@ -992,7 +1036,7 @@ export async function createPost(
     );
     assertMayPost(inserted, hazardCount, now);
     reportIds.push(reportId);
-    members.push({ photoIds: inserted.photoIds, skateEndTime: inserted.skateEndTime });
+    members.push(inserted);
     for (const authorId of corroborated) badgesOf.add(authorId);
     if (hazardCount > 0) filedHazard = true;
   }
@@ -1017,7 +1061,7 @@ export async function createPost(
   // window- and season-scoped, and the D86 quality mean can't be kept incrementally), and on the
   // **survivor**: an offline draft can name a lake merged away before the queue flushed (D36), and
   // the loser's card is a row nothing renders.
-  for (const lake of lakes.lakes()) await recomputeBodySummary(ctx, lake, now);
+  for (const lake of lakes.lakes()) await recomputeBodySummary(ctx, lake._id, now, lake);
 
   // Badges (D50), once a person and not once a Report: each count reads every report and hazard of theirs,
   // the ones this Post just wrote among them, so a count per Report grew with the square of the Post.
@@ -1027,8 +1071,8 @@ export async function createPost(
     reportIds,
     photoIds: postPhotoIds(members),
     latestSkateEndTime: Math.max(...members.map((m) => m.skateEndTime)),
+    searchText: postSearchText(post.normalized, members),
   });
-  await refreshPostSearchText(ctx, postId);
   return { postId, reportIds };
 }
 
@@ -1076,23 +1120,15 @@ async function awardReportCreationPoints(ctx: MutationCtx, report: Doc<'reports'
 async function runCorroboration(
   ctx: MutationCtx,
   report: Doc<'reports'>,
+  lakes: PostLakes,
 ): Promise<Set<Id<'profiles'>>> {
   const lower = report.skateEndTime - CORROBORATION_WINDOW_MS;
   const upper = report.skateEndTime + CORROBORATION_WINDOW_MS;
   // Bound BOTH edges of the window in the index (`gte lower` … `lte upper`), not just the near edge.
   // A late-submitted report has an `upper` in the past, so a `gte`-only scan would drag in every later
   // report up to `now` only to reject them in JS; the `lte` keeps the scan to the actual ±window.
-  const candidates = await ctx.db
-    .query('reports')
-    .withIndex('by_water_body_moderation_and_skate_end_time', (q) =>
-      q
-        .eq('waterBodyId', report.waterBodyId)
-        .eq('moderationStatus', 'visible')
-        .gte('skateEndTime', lower)
-        .lte('skateEndTime', upper),
-    )
-    .order('desc') // newest-in-window first — the reports most likely to share the freeze cycle
-    .collect();
+  // Never the author's own: nobody corroborates themselves.
+  const candidates = await lakes.othersNear(report, lower, upper);
 
   const priorAuthorIds = new Set<Id<'profiles'>>();
   let counted = 0;
@@ -1102,8 +1138,6 @@ async function runCorroboration(
   const seedAuthor = await side.isSeed(report.authorId);
   for (const prior of candidates) {
     if (counted >= CORROBORATION_MAX_PER_REPORT) break;
-    if (prior._id === report._id) continue; // the just-inserted report itself (both edges now in-index)
-    if (prior.authorId === report.authorId) continue; // self-corroboration excluded
     if (!reportsAgree(report, prior)) continue;
     if ((await side.isSeed(prior.authorId)) !== seedAuthor) continue;
 

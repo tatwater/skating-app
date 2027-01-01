@@ -56,7 +56,7 @@ import {
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
 import { syncPassTasks } from './lib/corpusPass';
 import { MODERATION_ACTIONS, MODERATION_STATUSES, MODERATION_TARGET_TYPES } from './lib/enums';
-import { refreshEraseClock } from './lib/eraseClock';
+import { refreshClockOf, refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
@@ -78,7 +78,8 @@ import {
 import { refreshPersonRow } from './lib/peopleRows';
 import { PHOTO_PURGE_DELAY_MS, photoWithdrawnAt } from './lib/photoAccess';
 import { scheduleRotation } from './lib/photoRotation';
-import { refreshPostLatestSkateEnd, refreshPostSearchText } from './lib/postSync';
+import { refreshMovedPost, refreshPostLatestSkateEnd, refreshPostSearchText } from './lib/postSync';
+import { ReadBudget } from './lib/readBudget';
 import {
   ERASED_ALREADY,
   KEEP_ALREADY_HELD,
@@ -171,10 +172,10 @@ async function applyReportStatus(
   else move.lakes.add(report.waterBodyId);
   await mirrorReportSubAreas(ctx, { ...report, moderationStatus: status });
   if (report.postId !== undefined) {
-    if (move === undefined) {
-      await refreshPostLatestSkateEnd(ctx, report.postId);
-      await refreshPostSearchText(ctx, report.postId);
-    }
+    // In a whole Post's move its own row moved first, so no member's move derives anything of it.
+    if (move !== undefined) return;
+    await refreshPostLatestSkateEnd(ctx, report.postId);
+    await refreshPostSearchText(ctx, report.postId);
     await derivePostVisibility(ctx, report.postId, report._id, status, audit);
   }
 }
@@ -196,8 +197,7 @@ async function settlePostMove(ctx: MutationCtx, { postId, lakes }: PostMove): Pr
   // Nothing moved, so nothing follows.
   if (lakes.size === 0) return;
   for (const lake of lakes) await recomputeBodySummary(ctx, lake);
-  await refreshPostLatestSkateEnd(ctx, postId);
-  await refreshPostSearchText(ctx, postId);
+  await refreshMovedPost(ctx, postId);
 }
 
 /**
@@ -383,9 +383,18 @@ export async function authorRemovePost(
     const report = await ctx.db.get(reportId);
     if (!report || report.authorDeletedAt !== undefined) continue;
     const memberPrior = report.moderationStatus;
-    await ctx.db.patch(report._id, { authorDeletedAt: now });
-    await refreshEraseClock(ctx, 'report', report._id, now);
-    await syncWithdrawal(ctx, 'report', report._id, { ...report, authorDeletedAt: now });
+    // The withdrawal and the clock it starts, in one write.
+    const withdrawn = { ...report, authorDeletedAt: now };
+    await refreshClockOf(
+      ctx,
+      new ReadBudget(),
+      'report',
+      withdrawn,
+      now,
+      {},
+      { authorDeletedAt: now },
+    );
+    await syncWithdrawal(ctx, 'report', report._id, withdrawn);
     if (memberPrior !== 'removed') await applyReportStatus(ctx, report, 'removed', audit, move);
     await writeAudit(ctx, {
       actorId: author._id,

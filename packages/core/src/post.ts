@@ -21,9 +21,9 @@
 import type { ReportValidationError } from './report';
 
 /**
- * How many Reports one Post may carry. A multi-lake day is a handful; the Champlain
- * circumnavigation is one body with many bays (A09), not many Reports. Bounds the transactional
- * `posts.create` — each Report is dozens of writes — rather than describing a real ceiling.
+ * How many Reports one Post may carry (D626): a scout looks at fifteen ponds from shore in a morning.
+ * It bounds the transactional `posts.create`, each Report being dozens of writes, and twenty with every
+ * note, chip, reading and photo they may have is what one was proven to carry with room to spare.
  */
 export const POST_MAX_REPORTS = 20;
 

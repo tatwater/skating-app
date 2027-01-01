@@ -1,13 +1,14 @@
 /**
- * A Post's lakes, each read once (`PostLakes`, B07-2 follow-up): a ten-Report Post on one of the
+ * A Post's lakes, each read once (`PostLakes`, B07-2 follow-up): a full Post on one of the
  * largest outlines we carry fits Convex's read limit, each lake's card counts every member once
  * they are all in, and a dormant lake wakes once, after its first Report is written.
  */
-import { standingOf } from '@skating/core';
+import { POST_MAX_REPORTS, REPORT_NOTES_MAX_CHARS, standingOf } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { POST_SEARCH_TEXT_MAX_CHARS } from './lib/postSync';
 import { profileFor } from './limits.testing';
 import schema from './schema';
 
@@ -83,15 +84,103 @@ const at = (waterBodyId: Id<'waterBodies'>, n: number) => ({
 });
 
 describe('a Post reads each of its lakes once', () => {
-  test('ten Reports on one of the largest outlines fit the read limit', async () => {
+  test('a full Post on one of the largest outlines fit the read limit', async () => {
     const t = convexTest(schema, modules);
     await profileFor(t, 'skater');
     const lake = await seedLake(t, 5, 7_000);
     const { reportIds } = await t.withIdentity({ subject: 'skater' }).mutation(api.posts.create, {
       idempotencyKey: 'big',
-      reports: Array.from({ length: 10 }, (_, i) => at(lake, i + 1)),
+      reports: Array.from({ length: POST_MAX_REPORTS }, (_, i) => at(lake, i + 1)),
     });
-    expect(reportIds).toHaveLength(10);
+    expect(reportIds).toHaveLength(POST_MAX_REPORTS);
+  });
+
+  /** As long as a person can make one: every chip, reading and sighting, each with its note, and the notes full. */
+  const longest = (waterBodyId: Id<'waterBodies'>, n: number) => {
+    const noted = (k: number) => ({
+      where: { point: { coord: { lat: 0.5 + k / 1000, lng: 0.5 }, radiusMeters: 40 } },
+      note: `${k} ${'word '.repeat(54)}`.trim(),
+    });
+    const many = <V>(count: number, of: (k: number) => V) =>
+      Array.from({ length: count }, (_, k) => of(k));
+    return {
+      ...at(waterBodyId, n),
+      notes: 'n'.repeat(REPORT_NOTES_MAX_CHARS),
+      sightings: many(30, (k) => ({ type: 'frozen' as const, ...noted(k) })),
+      iceTypes: many(30, (k) => ({ type: 'black_ice' as const, ...noted(k) })),
+      surfaceTags: many(30, (k) => ({ type: 'glass' as const, ...noted(k) })),
+      iceThickness: {
+        readings: many(50, (k) => ({
+          valueCm: 12 + k / 10,
+          method: 'measured' as const,
+          ...noted(k),
+        })),
+      },
+    };
+  };
+
+  test('the longest post a person can write is made, reworded and deleted whole, with its lakes put right', async () => {
+    const t = convexTest(schema, modules);
+    await profileFor(t, 'skater');
+    const lakes = [await seedLake(t, 1, 1_000), await seedLake(t, 1, 1_000)];
+    const as = t.withIdentity({ subject: 'skater' });
+    const { postId, reportIds } = await as.mutation(api.posts.create, {
+      idempotencyKey: 'longest',
+      title: 'Every pond in town',
+      body: 'b'.repeat(20_000),
+      reports: Array.from({ length: POST_MAX_REPORTS }, (_, i) =>
+        longest(lakes[i % 2] as Id<'waterBodies'>, i + 1),
+      ),
+    });
+    const post = () => t.run((ctx) => ctx.db.get(postId));
+    const made = await post();
+    // Its words are searched as far as a row can hold them, the reports' own telling first.
+    expect(made?.searchText?.length).toBeLessThanOrEqual(POST_SEARCH_TEXT_MAX_CHARS);
+    expect(
+      made?.searchText?.split('\n').filter((w) => w === 'n'.repeat(REPORT_NOTES_MAX_CHARS)),
+    ).toHaveLength(POST_MAX_REPORTS);
+    await as.mutation(api.posts.update, { postId, title: 'Most of the ponds in town' });
+    expect((await post())?.searchText).toContain('Most of the ponds in town');
+
+    await as.mutation(api.posts.remove, { postId });
+    expect((await post())?.moderationStatus).toBe('removed');
+    for (const id of reportIds) {
+      const report = await t.run((ctx) => ctx.db.get(id));
+      expect(report?.moderationStatus).toBe('removed');
+      expect(report?.authorDeletedAt).toBeGreaterThanOrEqual(T0);
+      expect(report?.eraseAt).toBeGreaterThan(T0);
+    }
+    for (const id of lakes)
+      expect((await t.run((ctx) => ctx.db.get(id)))?.summary?.recentReportCount ?? 0).toBe(0);
+  });
+
+  test('each report is matched with other people’s in its own window, and never with its author’s', async () => {
+    const t = convexTest(schema, modules);
+    const me = await profileFor(t, 'skater');
+    const other = await profileFor(t, 'other');
+    const lake = await seedLake(t, 1, 200);
+    const agreed = (n: number) => ({ ...at(lake, n), skateQuality: 'good' as const });
+    const theirs = await t.withIdentity({ subject: 'other' }).mutation(api.posts.create, {
+      idempotencyKey: 'theirs',
+      reports: [agreed(1)],
+    });
+    // Nine days on: one from within a week of theirs, and today's, which nobody else was there for.
+    vi.setSystemTime(T0 + 9 * 24 * HOUR);
+    const { reportIds } = await t.withIdentity({ subject: 'skater' }).mutation(api.posts.create, {
+      idempotencyKey: 'mine',
+      reports: [agreed(-3 * 24), agreed(1 - 9 * 24)],
+    });
+    const events = await t.run((ctx) => ctx.db.query('pointEvents').collect());
+    const matched = events
+      .filter((event) => event.reason === 'report_corroborated')
+      .map((event) => [event.userId, event.refId]);
+    expect(matched).toHaveLength(2);
+    expect(matched).toEqual(
+      expect.arrayContaining([
+        [me, reportIds[0]],
+        [other, theirs.reportIds[0]],
+      ]),
+    );
   });
 
   test('each lake’s card counts every member, recomputed once they are all in', async () => {

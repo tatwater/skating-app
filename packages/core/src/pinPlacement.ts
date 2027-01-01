@@ -9,18 +9,22 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import { OPERATOR_PUT_IN_SNAP_MAX_M, PUTIN_SHORE_RADIUS_M } from './access';
 import {
+  type BBox,
   distanceToPolygonMeters,
   distanceToShorelineMeters,
   type LatLng,
   pointInPolygon,
+  polygonBBox,
   segmentsIntersect,
 } from './geometry';
 import {
   footprintOnBody,
   type HazardShape,
   hazardFootprint,
+  isOpenWater,
   meetsBody,
   pointRadiusShape,
+  spotBBox,
 } from './hazardGeometry';
 import { snapToEdge } from './putIn';
 
@@ -50,20 +54,29 @@ export function hazardOnWater(shape: HazardShape, outline: Outline): HazardShape
 
 /**
  * The hazard as its lake holds it, with what's left of its footprint there when some of it falls on land:
- * {@link hazardOnWater} and `clipFootprintToBody` at once, for whoever stores one. Its whole footprint comes
- * too, so nobody has to grow it twice. `null` when none of it reaches the water.
+ * {@link hazardOnWater} and `clipFootprintToBody` at once, for whoever stores one, and the box round what's
+ * shown of it (`hazardBbox`). `null` when none of it reaches the water.
  */
 export function heldByLake(
   shape: HazardShape,
   outline: Outline,
-): { shape: HazardShape; footprint: Outline; clippedFootprint: Outline | null } | null {
+): { shape: HazardShape; bbox: BBox; clippedFootprint: Outline | null } | null {
   const held = shape.geometry.type === 'Point' ? spotHeld(shape, outline) : shape;
   if (held === null) return null;
+  // Most spots are out on the water, whole, and the box round one is known without drawing its circle.
+  const box = spotBBox(held);
+  if (box !== null && isOpenWater(box, outline)) {
+    return { shape: held, bbox: box, clippedFootprint: null };
+  }
   const footprint = hazardFootprint(held);
   const { meets, clipped } = footprintOnBody(footprint, outline);
   // A spot is held to the water by its middle, and is never turned away for what's left of its edge.
   if (!meets && held.geometry.type !== 'Point') return null;
-  return { shape: held, footprint, clippedFootprint: clipped };
+  return {
+    shape: held,
+    bbox: clipped ? polygonBBox(clipped) : (box ?? polygonBBox(footprint)),
+    clippedFootprint: clipped,
+  };
 }
 
 /** A spot where it stands, or with its middle brought to the shore its edge reaches; `null` when it reaches none. */

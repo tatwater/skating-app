@@ -88,6 +88,16 @@ const LAKES = [
   'Lake Tarleton',
   'Eastman Pond',
   'Halfmoon Pond',
+  'Lake Morey',
+  'Lake Fairlee',
+  'Mink Brook Pond',
+  'Stinson Lake',
+  'Spectacle Pond',
+  'Lake Armington',
+  'Long Pond',
+  'Cummins Pond',
+  'Reservoir Pond',
+  'Clark Pond',
 ];
 function post(lakes: number): PostSheet {
   const first = openPostSheet('body', { waterBodyId: 'b0', bodyName: LAKES[0] }, NOW, () => 'r0');
@@ -362,12 +372,13 @@ const manyLakes = (lakes: number, phone: boolean, size: [number, number]): Story
 });
 export const ThreeLakesListed = manyLakes(3, false, [1440, 900]);
 export const SixLakesAtADesk = manyLakes(6, false, [1440, 900]);
-export const TenLakesAtADesk = manyLakes(10, false, [1440, 900]);
-export const TenLakesOnATablet = manyLakes(10, false, [768, 1024]);
+export const TwentyLakesAtADesk = manyLakes(20, false, [1440, 900]);
+export const TwentyLakesOnASmallLaptop = manyLakes(20, false, [1024, 768]);
+export const TwentyLakesOnATablet = manyLakes(20, false, [768, 1024]);
 export const ThreeLakesListedOnAPhone = manyLakes(3, true, [390, 844]);
 export const SixLakesOnAPhone = manyLakes(6, true, [390, 844]);
-export const TenLakesOnAPhone = manyLakes(10, true, [390, 844]);
-export const TenLakesOnASmallPhone = manyLakes(10, true, [320, 568]);
+export const TwentyLakesOnAPhone = manyLakes(20, true, [390, 844]);
+export const TwentyLakesOnASmallPhone = manyLakes(20, true, [320, 568]);
 
 /** The one that's open, chosen from the list after the row was scrolled away from it, is brought back. */
 export const TheOpenLakeIsBroughtBack: Story = {
@@ -453,8 +464,8 @@ const goThere = fn();
  * the open lake, its × and Close with it. At the limit it's where *Another report* was; on a phone it's
  * the count that opens the list.
  */
-const filling = (lakes: number, phone: boolean, size: [number, number]): Story => ({
-  render: () => <Frame lakes={lakes} phone={phone} open="r3" />,
+const filling = (lakes: number, phone: boolean, size: [number, number], open = 'r3'): Story => ({
+  render: () => <Frame lakes={lakes} phone={phone} open={open} />,
   play: async () => {
     await phoneScreen(...size);
     const another = document.querySelector<HTMLElement>('[data-attr="sheet-another-report"]');
@@ -479,6 +490,14 @@ export const AlmostFullAtADesk = filling(POST_MAX_REPORTS - 2, false, [1440, 900
 export const AlmostFullOnALaptop = filling(POST_MAX_REPORTS - 1, false, [1280, 800]);
 export const AlmostFullOnASmallLaptop = filling(POST_MAX_REPORTS - 1, false, [1024, 768]);
 export const AlmostFullOnATablet = filling(POST_MAX_REPORTS - 1, false, [768, 1024]);
+/** The longest name there, on the narrowest row two panes have. */
+export const AlmostFullOnATabletOnALongName = filling(
+  POST_MAX_REPORTS - 1,
+  false,
+  [768, 1024],
+  'r1',
+);
+export const FullPostOnASmallLaptop = filling(POST_MAX_REPORTS, false, [1024, 768], 'r19');
 export const AlmostFullOnAPhone = filling(POST_MAX_REPORTS - 1, true, [390, 844]);
 export const FullPostAtADesk = filling(POST_MAX_REPORTS, false, [1440, 900]);
 export const FullPostOnATablet = filling(POST_MAX_REPORTS, false, [768, 1024]);
