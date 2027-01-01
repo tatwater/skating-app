@@ -17392,7 +17392,8 @@ we'll make some amount of browsing public even without a signin. This is a good 
   the server from before this, the list is the one it was, with none of the headings.
 - **A warning is no harder to find.** When a later group holds a report that says *Don't go*, thin ice, or that someone
   went through, or one waits at any group's foot, a line over the first says how many and which, and on the web goes to the
-  first of them. The accident strip and Recommended stand where they did.
+  first of them. Thin ice its author only marked on the map counts (D655). The accident strip and Recommended stand where
+  they did.
 - **One page at a time.** While a group's page is on its way the other groups' buttons wait, so what comes goes to the group
   that asked.
 - **No favorite is lifted in groups.** It keeps its star and its time slot. The same goes for a search and one skater's list.
