@@ -52,17 +52,20 @@ export const WRITER_WORDS: Readonly<Record<MetricWriter, string>> = {
   photoOrphans: SIX_HOURLY,
   seasonReach: SIX_HOURLY,
   coverage: 'Weekly',
+  clerk: 'Daily',
   counter: 'As it happens',
   catalog: 'Each 3DHP release',
 };
 
 /** Who writes it, in the open row: the rollup's part by name, else the writer itself. */
 export const writtenByPart = (part: string) => `Every 6 hours, by the rollup’s part for ${part}`;
-export const WRITER_DETAIL: Readonly<Record<'coverage' | 'counter' | 'catalog', string>> = {
-  coverage: 'Weekly, by the water-body coverage sweep',
-  counter: 'As it happens: counted where the thing happens',
-  catalog: 'Each 3DHP release, measured on a laptop',
-};
+export const WRITER_DETAIL: Readonly<Record<'coverage' | 'clerk' | 'counter' | 'catalog', string>> =
+  {
+    coverage: 'Weekly, by the water-body coverage sweep',
+    clerk: 'Daily, when everyone’s ways to sign in are read from Clerk',
+    counter: 'As it happens: counted where the thing happens',
+    catalog: 'Each 3DHP release, measured on a laptop',
+  };
 /** A rollup part named in the open row (lowercased from the page's part words). */
 export const partName = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 

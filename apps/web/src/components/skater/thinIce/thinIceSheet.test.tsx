@@ -38,6 +38,13 @@ const suits = (value: 'beginner_friendly' | 'dont_go'): SheetAction => ({
   value,
 });
 
+const saw = (value: 'on_ice' | 'shore'): SheetAction => ({
+  type: 'select',
+  field: 'observedFrom',
+  key: value,
+  value,
+});
+
 function open(start: SheetAction[] = [], id = 'r1', units: Units = 'us') {
   let latest: SheetReport | undefined;
   const view = render(
@@ -74,7 +81,7 @@ const FIGURE = { valueCm: inchesToCm(1.5), asTyped: { unit: 'in', low: '1.5' } }
 
 describe('who it is for, with nothing over 2″', () => {
   it('rests on Experienced only, with the other two unavailable and the reason said', () => {
-    const s = open([reading(1.5)]);
+    const s = open([saw('on_ice'), reading(1.5)]);
     expect(button('Experienced only')).toHaveAttribute('aria-pressed', 'true');
     for (const name of ['Not for beginners', 'Beginner-friendly']) {
       const chip = button(name);
@@ -89,7 +96,7 @@ describe('who it is for, with nothing over 2″', () => {
   });
 
   it('looks and says that it was set for them, until they pick it', () => {
-    open([reading(1.5)]);
+    open([saw('on_ice'), reading(1.5)]);
     expect(button('Experienced only')).toHaveAttribute('data-assumed');
     expect(button('Experienced only')).toHaveAccessibleDescription(REASON);
     click('Experienced only');
@@ -103,7 +110,7 @@ describe('who it is for, with nothing over 2″', () => {
   });
 
   it('never says a range that goes over 2″ doesn’t', () => {
-    open([reading(1.5)]);
+    open([saw('on_ice'), reading(1.5)]);
     const box = screen.getByLabelText('Thickness in inches');
     for (const typed of ['1-3', '1 1/2 - 3', '0-4']) {
       fireEvent.change(box, { target: { value: typed } });
@@ -115,7 +122,7 @@ describe('who it is for, with nothing over 2″', () => {
   });
 
   it('leaves How was it? alone: a thin skate can be Great', () => {
-    const s = open([reading(1.5)]);
+    const s = open([saw('on_ice'), reading(1.5)]);
     click('Great');
     expect(button('Great')).toHaveAttribute('aria-pressed', 'true');
     expect(toReportInput(s.sheet())).toMatchObject({
@@ -125,7 +132,7 @@ describe('who it is for, with nothing over 2″', () => {
   });
 
   it('takes Don’t go, and rests on Experienced only when it is taken back', () => {
-    const s = open([reading(1.5)]);
+    const s = open([saw('on_ice'), reading(1.5)]);
     click("Don't go");
     expect(sheetAudience(s.sheet())).toBe('dont_go');
     click("Don't go");
@@ -134,6 +141,41 @@ describe('who it is for, with nothing over 2″', () => {
     click('Experienced only');
     click('Experienced only');
     expect(sheetAudience(s.sheet())).toBe('experienced_only');
+  });
+
+  it('adds nothing for somebody who hasn’t said they were out there, and names the two to pick from', () => {
+    const s = open([reading(1.5)]);
+    expect(sheetAudience(s.sheet())).toBeUndefined();
+    expect(button('Experienced only')).toHaveAttribute('aria-pressed', 'false');
+    expect(button('Not for beginners')).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      screen.getByText(
+        'The thinnest you found was under 2″, so the two to pick from are Experienced only and Don’t go.',
+      ),
+    ).toBeVisible();
+    click('Experienced only');
+    expect(sheetAudience(s.sheet())).toBe('experienced_only');
+    click('Experienced only');
+    expect(sheetAudience(s.sheet())).toBeUndefined();
+  });
+
+  it('offers somebody who looked from shore Don’t go alone, and says what it took off', () => {
+    const s = open([suits('beginner_friendly'), reading(1.5), saw('shore')]);
+    for (const name of ['Experienced only', 'Not for beginners', 'Beginner-friendly'])
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(
+      screen.getByText(
+        'You looked from shore, so we’ve taken off Beginner-friendly. You can pick Don’t go, or leave it blank.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(THIN_ICE_QUESTIONS.audienceMoved)).toBeNull();
+    // The thin-ice questions are still asked: the warning goes out with it.
+    expect(screen.getByText(THIN_ICE_QUESTIONS.title)).toBeVisible();
+    expect(toReportInput(s.sheet()).suitability).toBeUndefined();
+    click("Don't go");
+    expect(toReportInput(s.sheet()).suitability).toBe('dont_go');
+    click("Don't go");
+    expect(toReportInput(s.sheet()).suitability).toBeUndefined();
   });
 
   it('gives their own answer back when the reading is corrected', () => {

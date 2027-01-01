@@ -756,6 +756,13 @@ describe('ALSO_A_KNOWN_FEATURE (the D53 amendment’s one line)', () => {
 });
 
 describe('hazardDayRefusal', () => {
+  it('never tells somebody who looked from shore that they got off the ice', () => {
+    for (const words of [STALE_HAZARD_MESSAGE, FUTURE_HAZARD_MESSAGE, CROSSING_PAST_MESSAGE]) {
+      expect(words).toContain('Check the day and time on your report');
+      expect(words).not.toMatch(/off the ice/);
+    }
+  });
+
   it('knows its own three, with a lake’s name in front or not, and nothing else', () => {
     for (const words of [STALE_HAZARD_MESSAGE, FUTURE_HAZARD_MESSAGE, CROSSING_PAST_MESSAGE]) {
       expect(hazardDayRefusal(words)).toBe(words);

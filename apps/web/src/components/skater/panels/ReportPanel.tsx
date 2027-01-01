@@ -12,12 +12,15 @@ import {
   formatLocationLine,
   formatSeason,
   isLeaving,
+  type LatLng,
   OBSERVED_FROM_LABELS,
   reportStripState,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
   seasonOf,
+  sectorFrame,
   seenOffIce,
+  shownAudience,
   sightingsTakenBack,
   thicknessReadingLine,
   thicknessTestedLine,
@@ -28,6 +31,7 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
+import type { MultiPolygon, Polygon } from 'geojson';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
@@ -44,8 +48,10 @@ import { RevisionHistory } from '../../RevisionHistory';
 import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
-import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { useMapInstance, useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { lotSpot } from '../sheet/spotWords';
 import { useBayBehind } from './bayBehind';
+import type { OpenCardPhoto } from './CardPhotos';
 import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
@@ -59,7 +65,7 @@ import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
-import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
 
 /**
@@ -111,11 +117,18 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // What it said of hazards that were already on the map.
   const answers = useQuery(api.hazardAnswers.inReport, useSignedInArgs(found));
   // Only where one isn't by anything: then it's said by how far off the nearest named place is.
+  const lotUnnamed = report !== undefined && report !== null && access?.parkedAt?.name === null;
+  const lots = useQuery(
+    api.accessPoints.accessForBody,
+    lotUnnamed ? { waterBodyId: report.waterBodyId } : 'skip',
+  );
   const landmarks = useQuery(
     api.landmarks.listForBody,
-    report && [...(hazards ?? []), ...(answers ?? [])].some((h) => h.placeLine === undefined)
+    report && lotUnnamed
       ? { waterBodyId: report.waterBodyId }
-      : 'skip',
+      : report && [...(hazards ?? []), ...(answers ?? [])].some((h) => h.placeLine === undefined)
+        ? { waterBodyId: report.waterBodyId }
+        : 'skip',
   );
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
@@ -131,11 +144,33 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     useSignedInArgs(isOwn ? { reportId: rid } : 'skip'),
   );
 
+  // Which way a lot with no name lies, and only for one.
+  const lake$ = lotUnnamed && body?.available && body.body.polygon ? body.body : null;
+  const frame = useMemo(
+    () =>
+      lake$ === null
+        ? null
+        : sectorFrame(
+            lake$.polygon as unknown as Polygon | MultiPolygon,
+            (lake$.interiorPoint ?? undefined) as LatLng | undefined,
+          ),
+    [lake$],
+  );
+
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
+  // Numbered as their pins are, and only beside a map that has them: not on Latest, or where the map can't draw.
+  const mapUp = useMapInstance().map !== null && host === undefined;
+  const numbered = useMemo(() => {
+    const numbers = photoNumbers(mapUp ? photos : undefined);
+    return (photos ?? []).map((photo) => {
+      const pin = numbers.get(photo.photoId);
+      return pin === undefined ? photo : { ...photo, pin };
+    });
+  }, [mapUp, photos]);
   const author = report ? (authors?.[report.authorId] ?? null) : null;
   // The map's key for the line: only once it knows whose track it is, so the author's own never reads
   // as someone else's first.
@@ -205,7 +240,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       phoneFit,
     ],
   );
-  useMapSpec(spec);
+  // A photo's pin on the map opens it here, in the report's own viewer.
+  const photoOpener = useRef<OpenCardPhoto>(null);
+  useMapSpec(spec, { onOpenPhoto: (photoId, pin) => photoOpener.current?.(photoId, pin) });
 
   usePanelViewed('report_viewed', reportId);
   const loaded = report !== undefined;
@@ -272,6 +309,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
+  const audience = shownAudience(report);
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -306,8 +344,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     authorBlocked,
     claims: {
       accidentLabel: report.accident !== undefined ? ACCIDENT_MARK : null,
-      suitabilityLabel: report.suitability ? SUITABILITY_LABELS[report.suitability] : null,
-      isDontGo: report.suitability === 'dont_go',
+      suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
+      isDontGo: audience === 'dont_go',
       qualityLabel: report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
       vantageLabel:
         report.observedFrom && report.observedFrom !== 'on_ice'
@@ -355,7 +393,16 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           found: accessFound(access),
           notes: access.notes,
           gotOn: gotOnLine(access),
-          parked: parkedLine(access),
+          parked:
+            access.parkedAt?.name !== null
+              ? parkedLine(access)
+              : // Said once it's known where that is, so the words don't change as they're read.
+                lots === undefined || landmarks === undefined || body === undefined
+                ? null
+                : parkedLine(
+                    access,
+                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame }),
+                  ),
           hidden: hiddenAccessLine(access, isOwn),
         }
       : null,
@@ -365,7 +412,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       ...s,
       bodyName: waterBodyDisplayName(s.bodyName),
     })),
-    photos: photos ?? [],
+    photos: numbered,
     trackClipped: track?.clipped === true,
     ...(track?.credit !== undefined ? { credit: track.credit } : {}),
     bountiesAnswered: answered ?? 0,
@@ -437,6 +484,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     <Card {...common} backTo={backTo} foot={foot}>
       <ReportPanelView
         data={data}
+        photoOpener={photoOpener}
         weather={weather}
         share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}
         {...(canChange ? { onSaveRescue: saveRescue } : {})}

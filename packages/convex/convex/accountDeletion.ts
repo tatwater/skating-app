@@ -212,6 +212,9 @@ export const requestDeletion = mutation({
       // The name's two parts go with it (D476), or they would keep the real name beside the wipe.
       ...deletedNameFields(),
       profileImageUrl: undefined,
+      // Which ways in the account has (D648): staff's view of someone no longer here.
+      signInMethods: undefined,
+      signInMethodsAt: undefined,
       // The Clerk mirror (A08 PR 3) goes at the request, like the avatar, and its match key with it
       // (B06, D430) — the key kept once more for the account erase alone (`deletionEmailKey`).
       ...deletionRequestEmailFields(profile.email),
@@ -1241,6 +1244,8 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
     homeTownLabel: undefined,
     bio: undefined,
     profileImageUrl: undefined,
+    signInMethods: undefined,
+    signInMethodsAt: undefined,
     email: undefined,
     emailKey: undefined,
     deletionEmailKey: undefined,

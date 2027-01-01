@@ -1,3 +1,4 @@
+import type { Id } from '@skating/convex/dataModel';
 import { describe, expect, it } from 'vitest';
 import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from './accessFound';
 
@@ -36,8 +37,14 @@ describe('gotOnLine', () => {
 
 describe('parkedLine', () => {
   it('says only that they parked there', () => {
-    expect(parkedLine({ parkedAt: { name: 'Church lot' } })).toBe('Parked at Church lot');
-    expect(parkedLine({ parkedAt: { name: null } })).toBe('Parked at one of the lake’s lots');
+    const id = 'lot' as Id<'parkingAreas'>;
+    expect(parkedLine({ parkedAt: { id, name: 'Church lot' } })).toBe('Parked at Church lot');
+    // With no name, where it is; and neither known, no more than that there was one.
+    const unnamed = { parkedAt: { id, name: null } };
+    expect(parkedLine(unnamed, 'toward the east, the south one')).toBe(
+      'Parked at the lot toward the east, the south one',
+    );
+    expect(parkedLine(unnamed)).toBe('Parked at one of the lake’s lots');
     expect(parkedLine({})).toBeNull();
   });
 });

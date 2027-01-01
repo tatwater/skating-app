@@ -313,7 +313,10 @@ async function closeOne(
   return lead;
 }
 
-/** Rows tagged as one undo read to find its lead (a Post's undo writes at most ten members first). */
+/**
+ * Rows tagged as one undo read to find its lead (a Post's undo writes its members first, at most
+ * `POST_MAX_REPORTS`).
+ */
 const LEAD_ROW_READ = 32;
 
 /** What the reopen rule asks of a flag's target, each answered exactly. */

@@ -1,6 +1,7 @@
+import { nearestFirst } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { PIN_HANDFUL, pinNames, pinsFrom, pinsNamed, pinsShown, settlePins } from './pinList';
+import { PIN_HANDFUL, pinNames, pinsNamed, pinsShown, settlePins } from './pinList';
 import { pinWords } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
@@ -110,18 +111,6 @@ describe('pinsShown', () => {
   });
 });
 
-describe('pinsFrom', () => {
-  it('is nearest first, and the lake’s own order with nowhere to go by', () => {
-    expect(pinsFrom(PINS, at(43.43)).map((p) => p.id)).toEqual([
-      'alton',
-      'wolfe',
-      'doe-1',
-      'doe-2',
-    ]);
-    expect(pinsFrom(PINS, undefined)).toEqual(PINS);
-  });
-});
-
 describe('settlePins', () => {
   const place = fc.record({
     lat: fc.double({ min: 43, max: 44, noNaN: true }),
@@ -142,7 +131,8 @@ describe('settlePins', () => {
             const { ordered, count } = settlePins(pins, near, shown);
             const now = ordered.slice(0, count).map((p) => p.id);
             expect(now.slice(0, shown.length)).toEqual(shown);
-            for (const p of pinsFrom(pins, near).slice(0, PIN_HANDFUL)) expect(now).toContain(p.id);
+            for (const p of nearestFirst(pins, near, (q) => q.coord).slice(0, PIN_HANDFUL))
+              expect(now).toContain(p.id);
             expect(new Set(ordered.map((p) => p.id)).size).toBe(pins.length);
             shown = now;
           }

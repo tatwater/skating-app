@@ -81,6 +81,7 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 const h = vi.hoisted(() => ({
   capture: vi.fn(),
   queries: new Map<string, unknown>(),
+  bays: [] as unknown[],
   asked: [] as string[],
   lakes: new Map<string, unknown>(),
   status: 'online' as 'online' | 'offline' | 'connecting',
@@ -183,11 +184,18 @@ vi.mock('./InstrumentMap', () => ({
     onPick,
   }: {
     label: string;
-    input: { polygon: { coordinates: number[][][] } | null };
+    input: {
+      polygon: { coordinates: number[][][] } | null;
+      frame?: { minLat: number };
+    };
     aim?: boolean;
     onPick?: (at: { lat: number; lng: number }) => void;
   }) => (
-    <section aria-label={label} data-west={input.polygon?.coordinates[0]?.[0]?.[0]}>
+    <section
+      aria-label={label}
+      data-west={input.polygon?.coordinates[0]?.[0]?.[0]}
+      data-bay={input.frame?.minLat}
+    >
       {onPick && (aim || /went through|\?$/.test(label)) ? (
         <button type="button" onClick={() => onPick({ lat: 43.65, lng: -72.15 })}>
           Tap the map
@@ -217,7 +225,7 @@ vi.mock('./useSheetBody', () => ({
           },
           silhouette: null,
           frame: null,
-          bays: [],
+          bays: h.bays,
           landmarks: [],
           putIns: [],
           parking: [],
@@ -726,6 +734,37 @@ describe('Which lake? (5.2)', () => {
     expect(screen.getAllByText('Coming soon')).toHaveLength(1);
     // The words are live; the questions wait.
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeEnabled();
+  });
+
+  it('a bay picked from the search is where the lake’s map opens', () => {
+    const bbox = { minLat: 43.62, maxLat: 43.64, minLng: -72.18, maxLng: -72.16 };
+    h.bays = [{ id: 's1', name: 'Mascoma North', bbox }];
+    h.queries.set('waterBodies:searchByName', [
+      {
+        kind: 'subArea',
+        _id: 's1',
+        waterBodyId: 'b1',
+        name: 'Mascoma North',
+        parentName: 'Mascoma Lake',
+        type: 'bay',
+        states: ['NH'],
+      },
+    ]);
+    setSheet(blank());
+    vi.useFakeTimers();
+    try {
+      render(<Connected />);
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Find a lake by name' }), {
+        target: { value: 'masc' },
+      });
+      act(() => vi.advanceTimersByTime(NAME_SEARCH_DEBOUNCE_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Mascoma North/ }));
+    expect(screen.getByRole('tab', { name: /Mascoma Lake/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-bay]')).toHaveAttribute('data-bay', '43.62');
+    h.bays = [];
   });
 
   it('picks the lake from the search, and the instrument takes its place', async () => {
@@ -1716,6 +1755,37 @@ describe('taking one of several lakes off by its key', () => {
     fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['b', 'c']));
     await waitFor(() => expect(open()).toHaveFocus());
+  });
+
+  it.each([
+    ['one in the middle', 'Crystal Lake', 'Goose Pond'],
+    ['the last', 'Goose Pond', 'Crystal Lake'],
+    ['the first', 'Mascoma Lake', 'Crystal Lake'],
+  ])('opens the lake beside %s once it’s gone', async (_, lake, then) => {
+    setSheet(three());
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(lake) }));
+    await waitFor(() => expect(open()).toHaveTextContent(lake));
+    fireEvent.keyDown(open(), { key: 'Delete' });
+    const asked = await screen.findByRole('alertdialog', { name: `Remove ${lake}?` });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(getSheet()?.reports).toHaveLength(2));
+    expect(open()).toHaveTextContent(then);
+    await waitFor(() => expect(open()).toHaveFocus());
+  });
+
+  it('starts on the button that keeps it, so Delete and then Enter takes nothing away', async () => {
+    setSheet(three());
+    render(<Connected />);
+    act(() => open().focus());
+    await userEvent.keyboard('{Delete}');
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    await waitFor(() =>
+      expect(within(asked).getByRole('button', { name: 'Keep it' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(getSheet()?.reports.map((r) => r.id)).toEqual(['a', 'b', 'c']);
   });
 
   it('kept, is back on its own tab', async () => {

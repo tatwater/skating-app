@@ -11,12 +11,13 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import type { ReactNode } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { PANEL_LOADING_SPEC } from '../map/mapSpec';
+import { activeMapHandlers, publishMapInstance } from '../map/useMapSpec';
 import { fakes, resetFakes } from '../testMocks';
 import {
   convexWithActions,
@@ -530,6 +531,34 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
+    // One with no name is told by where it is, once that's known.
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: [],
+      parkedAt: { id: 'lot1', name: null },
+    });
+    const waiting = renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/Parked/)).toBeNull();
+    waiting.unmount();
+    fakes.queries.set('landmarks:listForBody', [
+      { id: 'l1', name: 'Shakoma Beach', point: { lat: 43.6, lng: -72.1 } },
+    ]);
+    fakes.queries.set('accessPoints:accessForBody', {
+      putIns: [],
+      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
+    });
+    // Nor before the lake's outline is in, which is what it's told by where no place is near.
+    const lake = fakes.queries.get('waterBodies:get');
+    fakes.queries.delete('waterBodies:get');
+    const outline = renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/Parked/)).toBeNull();
+    outline.unmount();
+    fakes.queries.set('waterBodies:get', lake);
+    const unnamed = renderPanel();
+    await screen.findByText('Parked at the lot near Shakoma Beach');
+    unnamed.unmount();
     // Where they got on comes first; kept to themselves, it says who that leaves.
     fakes.queries.set('accessAlerts:forReport', {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],
@@ -567,6 +596,7 @@ describe('ReportPanel', () => {
 
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {
     seed({
+      observedFrom: 'on_ice',
       suitability: 'beginner_friendly',
       iceThickness: {
         readings: [
@@ -580,6 +610,17 @@ describe('ReportPanel', () => {
     expect(screen.getByText('Beginner-friendly')).toBeInTheDocument();
     expect(screen.getByText('5″ (measured)')).toBeInTheDocument();
     expect(screen.getByText('1″ (measured), north end')).toBeInTheDocument();
+  });
+
+  it('shows no audience but Don’t go on one seen from shore, kept from before that was so', async () => {
+    seed({ observedFrom: 'shore', suitability: 'experienced_only' });
+    renderPanel();
+    expect(await screen.findByText('From shore')).toBeInTheDocument();
+    expect(screen.queryByText('Experienced only')).toBeNull();
+    cleanup();
+    seed({ observedFrom: 'shore', suitability: 'dont_go' });
+    renderPanel();
+    expect(await screen.findByText("Don't go")).toBeInTheDocument();
   });
 
   it('has no warning on a thicker reading, and says nothing in its place', async () => {
@@ -948,6 +989,71 @@ function InCard({ children }: { children: React.ReactNode }) {
     </PanelColumn>
   );
 }
+
+describe('a photo’s pin on the map', () => {
+  it('opens that photo in the report’s viewer, and comes back to the pin with the report as it was', async () => {
+    seed();
+    renderPanel();
+    await screen.findByRole('button', { name: /^Open photo 1/ });
+    const pin = document.createElement('button');
+    document.body.append(pin);
+    onTestFinished(() => pin.remove());
+    act(() => activeMapHandlers().onOpenPhoto?.('p2', pin));
+    const viewer = await screen.findByRole('dialog', { name: /Photo 2 of 2/ });
+    expect(within(viewer).getByText('The islands')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(pin).toHaveFocus());
+    expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
+    expect(panelFakes.navigate).not.toHaveBeenCalled();
+    // One that has been taken down since opens nothing.
+    act(() => activeMapHandlers().onOpenPhoto?.('gone', pin));
+    expect(screen.queryByRole('dialog', { name: /Photo \d/ })).toBeNull();
+  });
+});
+
+describe('the photos’ numbers', () => {
+  // Nothing here draws on it: the card only asks whether there is one.
+  const map = {} as Parameters<typeof publishMapInstance>[0];
+  afterEach(() => act(() => publishMapInstance(null, false)));
+  const coord = { lat: 43.64, lng: -72.32 };
+  const three = () => {
+    seed({ photoIds: ['p0', 'p1', 'p2'] });
+    fakes.queries.set('photos:getUrls', [
+      { photoId: 'p0', url: null, thumbUrl: 'https://img/0-t.jpg' },
+      { photoId: 'p1', url: null, thumbUrl: 'https://img/1-t.jpg', coord },
+      { photoId: 'p2', url: null, thumbUrl: 'https://img/2-t.jpg', coord },
+    ]);
+  };
+  const names = () =>
+    screen.getAllByRole('button', { name: /^Open photo/ }).map((b) => b.getAttribute('aria-label'));
+
+  it('are their pins’, skip one with no place, and go when the map does', async () => {
+    three();
+    act(() => publishMapInstance(map, true));
+    renderPanel();
+    await screen.findByRole('button', { name: /^Open photo 1/ });
+    expect(names()).toEqual([
+      'Open photo 1 of 3',
+      'Open photo 2 of 3, number 1 on the map',
+      'Open photo 3 of 3, number 2 on the map',
+    ]);
+    act(() => publishMapInstance(null, false));
+    expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
+  });
+
+  it('aren’t on a page with no map of its own', async () => {
+    three();
+    act(() => publishMapInstance(map, true));
+    const host = { onClose: vi.fn(), backTo: 'Latest' };
+    render(
+      <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={host} />}>
+        <p>Latest</p>
+      </PanelDrawerHost>,
+    );
+    await screen.findByRole('button', { name: /^Open photo 1/ });
+    expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
+  });
+});
 
 describe('ReportPanelView', () => {
   it('draws board 2.4 from the fixture: sections in order, photos opening in the viewer', async () => {

@@ -8,6 +8,7 @@ import {
   LotMark,
   MARK_BOX,
   PhotoMark,
+  PhotoPin,
   PutInMark,
   ReticleMark,
 } from './map-marks';
@@ -244,6 +245,37 @@ export const TargetMarksFourUp: Story = {
       );
       const red = must(target(q, 'reticle', 'rest').querySelector('circle'));
       await expect(getComputedStyle(red).stroke).toEqual(sameColor(computedColor(q, 'var(--bad)')));
+    }
+  },
+};
+
+/** A report's photos by number: one, one with more on its spot, and two figures, in all four maps. */
+export const PhotoPins: Story = {
+  render: () => (
+    <div
+      className="flex w-fit gap-2 bg-bg p-(--space-2)"
+      style={{ '--map-ground': 'var(--bg)' } as CSSProperties}
+    >
+      <PhotoPin n={3} />
+      <PhotoPin n={3} stacked />
+      <PhotoPin n={12} />
+    </div>
+  ),
+  parameters: { fourUp: true },
+  play: async ({ canvasElement }) => {
+    const pins = [...canvasElement.querySelectorAll('[data-slot="photo-pin-mark"]')];
+    await expect(pins).toHaveLength(12);
+    for (const pin of pins) {
+      // The number is in the middle of its circle, and inside it.
+      const face = must([...pin.querySelectorAll('circle')].at(-1)).getBoundingClientRect();
+      const text = must(pin.querySelector('text')).getBoundingClientRect();
+      await expect(Math.abs(text.left + text.width / 2 - face.left - face.width / 2)).toBeLessThan(
+        0.75,
+      );
+      await expect(text.width).toBeLessThan(face.width - 2);
+      await expect(getComputedStyle(must(pin.querySelector('text'))).fill).not.toBe(
+        getComputedStyle(must([...pin.querySelectorAll('circle')].at(-1))).fill,
+      );
     }
   },
 };

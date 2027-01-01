@@ -9,6 +9,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useRef,
   useState,
 } from 'react';
 
@@ -37,12 +38,13 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
  *   approving asks nothing — that is no dialog at all, so this component has no "optional reason".
  *   `AlertDialogReason` is the boxed field; the action `waits` (inert) until it holds something.
  * - **Never red at rest.** A `destructive` action rests like any outlined action. The first press
- *   *arms* it (red label and dots, "· again", and the foot says "Press again within 3 s"); only a
+ *   *arms* it (red label and dots, "· again", and the foot says "Press again within 10 s"); only a
  *   second press inside the window acts. The window lapses back to rest on its own, and the foot
  *   says that nothing was done.
  * - **What it's pressed at doesn't move between the two.** The room for those words and for the longer
  *   label is there from the start: on a phone the dialog is centered, and a line more in its foot moved
- *   the action up from under the finger and Cancel into its place.
+ *   the action up from under the finger and Cancel into its place. They have a line of their own, over the
+ *   buttons: beside them they were squeezed into four short ones, and ran out while being read.
  * - **⌘⏎ (or Ctrl+⏎) confirms** from anywhere in the dialog — it presses the action, so a
  *   destructive one still takes two, and a waiting one takes none. A held key counts once — the
  *   chord anywhere in the dialog, ⏎ on the focused action — so holding either arms a destructive
@@ -51,11 +53,14 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
  *   the reason, which is kept.
  */
 
-/** How long an armed destructive action waits for its second press. */
-const ARM_WINDOW_MS = 3000;
+/**
+ * How long an armed destructive action waits for its second press: time to read what it now says, or hear
+ * it read, and find the button again.
+ */
+const ARM_WINDOW_MS = 10_000;
 
 /** What the foot says while it waits, and once it has waited that long. */
-const ARMED_NOTE = 'Press again within 3 s';
+const ARMED_NOTE = 'Press again within 10 s';
 const LAPSED_NOTE = 'Nothing’s changed. Press twice to confirm.';
 
 type ArmState = {
@@ -234,11 +239,14 @@ function Room({ words, className }: { words: string; className?: string }) {
   );
 }
 
+/** The note over the buttons, at the foot's full width. On a phone the foot is stacked already. */
+const OWN_LINE = 'md:flex-wrap md:*:data-[slot=dialog-note]:w-full';
+
 /**
  * The foot. While the action is armed, its note says how to finish, in the action's own red; once that
  * runs out, that nothing was done. Both are read out: the button's own new words may not be.
  */
-function AlertDialogFooter({ note, ...props }: DialogFooterProps) {
+function AlertDialogFooter({ note, className, ...props }: DialogFooterProps) {
   const { armed, lapsed, twice } = useContext(Arm);
   const says = armed ? ARMED_NOTE : lapsed ? LAPSED_NOTE : null;
   const said =
@@ -272,6 +280,7 @@ function AlertDialogFooter({ note, ...props }: DialogFooterProps) {
             said
           )
         }
+        className={cn(twice && OWN_LINE, className)}
         {...props}
       />
     </>
@@ -297,6 +306,8 @@ type AlertDialogActionProps = Omit<ButtonProps, 'variant' | 'armed' | 'style'> &
   waiting?: boolean;
   /** The armed window, in ms. */
   armFor?: number;
+  /** The least time between two presses, in ms: a sooner one is the other half of a double tap. */
+  apart?: number;
   /**
    * What a press would do, as a key: when it changes (a box that widens what goes), an armed press
    * doesn't survive it — the second press confirms only what the first was shown.
@@ -319,6 +330,7 @@ function AlertDialogAction({
   destructive = false,
   waiting = false,
   armFor = ARM_WINDOW_MS,
+  apart = 0,
   armedFor,
   disabled,
   onClick,
@@ -331,6 +343,7 @@ function AlertDialogAction({
   /** Its width as it was pressed: the armed label can be the narrower, and Cancel sits beside it. */
   const [pressedWidth, setPressedWidth] = useState<number>();
   const inert = waiting || disabled === true;
+  const pressedAt = useRef(0);
 
   useLayoutEffect(() => {
     setTwice(destructive);
@@ -362,11 +375,14 @@ function AlertDialogAction({
       disabled={inert}
       aria-keyshortcuts="Meta+Enter Control+Enter"
       onClick={(event) => {
+        const since = performance.now() - pressedAt.current;
+        pressedAt.current = performance.now();
         if (destructive && !armed) {
           setPressedWidth(event.currentTarget.offsetWidth);
           setArmed(true);
           return;
         }
+        if (isArmed && since < apart) return;
         setArmed(false);
         onClick?.(event);
       }}

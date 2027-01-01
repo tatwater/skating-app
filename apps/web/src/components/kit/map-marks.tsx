@@ -169,6 +169,42 @@ function PhotoMark({ big = false, ...props }: SizedMarkProps) {
   );
 }
 
+/**
+ * One of a report's photos on its map: a round pin with the photo's number, so it can be told from the square
+ * marks and found in the report. `stacked`: others are on the same spot under it.
+ */
+function PhotoPin({
+  n,
+  stacked = false,
+  ...props
+}: MarkSvgProps & { n: number; stacked?: boolean }) {
+  return (
+    <Mark slot="photo-pin-mark" kind="photo-pin" face={8} halo={false} {...props}>
+      {stacked && (
+        <circle
+          data-slot="photo-pin-behind"
+          cx={3.5}
+          cy={-3.5}
+          r={8}
+          strokeWidth={2}
+          className="fill-acc stroke-(--map-ground)"
+        />
+      )}
+      <circle r={10} className="fill-(--map-ground)" />
+      <circle r={8} className="fill-acc" />
+      <text
+        y={n > 9 ? 3.4 : 3.8}
+        textAnchor="middle"
+        fontSize={n > 9 ? 9.5 : 11}
+        fontWeight={700}
+        className="fill-bg font-(family-name:--family-sans)"
+      >
+        {n}
+      </text>
+    </Mark>
+  );
+}
+
 const TONE_FILL: Record<HazardTone, string> = {
   danger: 'fill-bad',
   healing: 'fill-warn',
@@ -567,6 +603,7 @@ export {
   MARK_BOX,
   type MarkState,
   PhotoMark,
+  PhotoPin,
   PLACE_KEY_LABELS,
   PlaceMark,
   type PlaceMarkKind,

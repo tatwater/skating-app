@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-30**
+**Last updated: 2027-01-01**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -23,7 +23,9 @@ anyone under 18, and an account cannot be created for one.
 ## What we collect
 
 - **Account info** — handled by our auth provider (Clerk): your email and any social
-  login you choose, display name, and username.
+  login you choose, display name, and username. We also keep a note of which ways to sign in your
+  account has (Google, Apple, a phone number, and how many passkeys), but not the details, which
+  stay with Clerk. It is removed when you ask us to delete your account.
 - **Date of birth** — collected at signup to verify you meet the 18+ minimum. Treated as
   sensitive data: used only for age and eligibility, and kept in the record of your acceptance
   (below); it is removed from your profile when your account's deletion is final. We do not

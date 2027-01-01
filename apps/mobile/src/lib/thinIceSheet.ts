@@ -16,8 +16,11 @@ import {
   selectedValues,
   sheetAudience,
   sheetAudienceChoices,
+  sheetAudienceMovedByThinIce,
   sheetAudienceReason,
   sheetAudienceSet,
+  sheetAudienceUnpicked,
+  sheetSeenOffIce,
   type ThicknessBand,
   type ThicknessFigure,
   type ThicknessMethod,
@@ -66,8 +69,7 @@ export function audienceReason(sheet: ReportSheetState, units: Units): string | 
 
 /** Did the readings move the author off an audience they had picked? Said where the reading is. */
 export function audienceMoved(sheet: ReportSheetState): boolean {
-  const [picked] = selectedValues(sheet, 'suitability');
-  return audienceHeld(sheet) && picked !== undefined && picked !== sheetAudience(sheet);
+  return sheetAudienceMovedByThinIce(sheet);
 }
 
 /**
@@ -80,7 +82,9 @@ export function audienceOptions(sheet: ReportSheetState): AudienceOption[] {
   const choices = sheetAudienceChoices(sheet);
   const held = audienceHeld(sheet);
   const audience = sheetAudience(sheet);
-  return SUITABILITIES.map((value) => {
+  // From shore, or told of it, *Don't go* is the one that's offered (D629).
+  const offered = sheetSeenOffIce(sheet) ? choices : SUITABILITIES;
+  return offered.map((value) => {
     const own = sheet.fields.suitability.chips.find((c) => c.key === value)?.tier;
     const picked = own === 'solid' || own === 'extracted';
     const select: SheetAction = { type: 'select', field: 'suitability', key: value, value };
@@ -102,8 +106,8 @@ export function audienceOptions(sheet: ReportSheetState): AudienceOption[] {
       tier: lit ? (picked ? own : 'solid') : own,
       assumed,
       available: true,
-      // *Experienced only* is where it falls back to, so there is nothing to take off.
-      action: !picked ? select : value === 'experienced_only' ? null : deselect,
+      // Where *Experienced only* is what it falls back to, there is nothing to take off.
+      action: !picked ? select : value === sheetAudienceUnpicked(sheet) ? null : deselect,
     };
   });
 }

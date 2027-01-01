@@ -10,6 +10,7 @@ import {
   SHEET_SECTIONS,
   type SheetReport,
   sheetReducer,
+  toPostDraft,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
@@ -242,6 +243,25 @@ describe('lakes', () => {
     expect(next.reports[0]?.bodyName).toBe('Mascoma Lake');
     expect(next.reports[0]?.sheet.waterBodyId).toBe('b1');
     expect(next.dirty).toBe(true);
+  });
+
+  it('keeps the bay a lake was found by, until it’s picked another way or comes off', () => {
+    const post = openPostSheet('page', {}, NOW, mint);
+    const id = post.reports[0]?.id ?? '';
+    const lake = { waterBodyId: 'b1', name: 'Mascoma Lake' };
+    const found = setReportBody(post, id, { ...lake, bayId: 's1' });
+    const bay = (p: PostSheet) => p.reports[0]?.bayId;
+    expect(bay(found)).toBe('s1');
+    // It's where the map opens, and no answer: nothing on the report says it.
+    expect(JSON.stringify(found.reports[0]?.sheet)).not.toContain('s1');
+    expect(JSON.stringify(toPostDraft(found, 'draft', NOW))).not.toContain('s1');
+    for (const off of [
+      setReportBody(found, id, lake),
+      setReportBody(found, id, { waterBodyId: 'b2', name: 'Morey Pond' }),
+      removeLake(found, id, mint),
+      withoutNoLake(found, 'b1'),
+    ])
+      expect('bayId' in (off.reports[0] ?? {})).toBe(false);
   });
 
   it('removes one of several lakes; off the only one, the answers and photos stay for the next lake', () => {

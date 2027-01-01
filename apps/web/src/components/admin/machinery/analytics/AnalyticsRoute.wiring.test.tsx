@@ -238,7 +238,7 @@ describe('the reads', () => {
       }),
     );
     expect(slot('tile-edh')).toHaveAttribute('aria-busy', 'true');
-    expect(slot('tracking-sub')).toHaveTextContent(/^43 metrics$/);
+    expect(slot('tracking-sub')).toHaveTextContent(/^44 metrics$/);
     expect(slot('tracking-when')).toHaveTextContent(A.UNKNOWN);
     expect(h.tracking.at(-1)?.catalog).toBeUndefined();
     expect(document.body).not.toHaveTextContent(A.CATALOG_FAILED);

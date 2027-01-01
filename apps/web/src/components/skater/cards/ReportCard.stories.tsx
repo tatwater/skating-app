@@ -1,4 +1,4 @@
-import type { FeedCardData, PostCardData } from '@skating/core';
+import { type FeedCardData, type PostCardData, thicknessFoundOf, thinIceOf } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
@@ -400,3 +400,111 @@ export const FromAWatch: Story = {
     }
   },
 };
+
+/** A day's look at a few lakes, each with its thickness told its own way. */
+const found = (
+  reportId: string,
+  bodyName: string,
+  readings: NonNullable<Parameters<typeof thicknessFoundOf>[0]>['readings'],
+  over: Partial<FeedCardData> = {},
+): FeedCardData => {
+  const thinIce = thinIceOf({ readings });
+  return {
+    ...CARD_PAT,
+    reportId,
+    bodyName,
+    subAreaName: undefined,
+    thicknessFound: thicknessFoundOf({ readings }),
+    ...(thinIce ? { thinIce } : {}),
+    ...over,
+  } as FeedCardData;
+};
+const IN = 2.54;
+const THICKNESSES: readonly (readonly [FeedCardData, string | RegExp])[] = [
+  [found('t1', 'Goose Pond', [{ method: 'measured', valueCm: 3 * IN }]), '3″ · measured once'],
+  [
+    found('t2', 'Canaan Street Lake', [
+      { method: 'measured', valueCm: 3 * IN },
+      { method: 'measured', valueCm: 3.5 * IN },
+      { method: 'measured', valueCm: 4 * IN },
+    ]),
+    '3–4″ · 3 measurements',
+  ],
+  [
+    found('t3', 'Grafton Pond', [{ method: 'estimated', valueCm: 3 * IN }], {
+      observedFrom: 'shore',
+      suitability: undefined,
+      skateQuality: undefined,
+      skateStartTime: undefined,
+    } as Partial<FeedCardData>),
+    'about 3″ · estimated',
+  ],
+  [
+    found('t4', 'Post Pond', [
+      { method: 'measured', valueCm: 4 * IN },
+      { method: 'estimated', minCm: 5 * IN, maxCm: 6 * IN },
+    ]),
+    /^4″ · measured once$|^about 5–6″ · estimated$/,
+  ],
+  // The warning says it, and nothing gray stands beside it.
+  [
+    found('t5', 'Halfmoon Pond', [
+      { method: 'measured', valueCm: 1.5 * IN },
+      { method: 'measured', valueCm: 4 * IN },
+    ]),
+    'Thin ice: 1.5″',
+  ],
+];
+
+/**
+ * How thick its author found it, on the card (D628): their number, how it was found and how few times, in
+ * plain gray. On a lake's list and in a post on Latest, at a desk's width and a phone's.
+ */
+const thickness = (variant: 'row' | 'block', width: string): Story => ({
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="62rem" columns="one">
+      {() => (
+        <div data-shot className={`${width} flex flex-col p-(--space-5)`}>
+          {THICKNESSES.map(([report], i) => (
+            <ReportCard
+              key={report.reportId}
+              report={report}
+              now={BOARD_NOW}
+              href={`/report/${report.reportId}`}
+              onOpen={fn()}
+              variant={variant}
+              last={i === THICKNESSES.length - 1}
+            />
+          ))}
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const gray = new Set<string>();
+    for (const [report, says] of THICKNESSES) {
+      for (const link of canvasElement.querySelectorAll<HTMLElement>(
+        `a[href="/report/${report.reportId}"]`,
+      )) {
+        const card = within(link);
+        await expect(card.getAllByText(says).length).toBeGreaterThan(0);
+        const marks = [...link.querySelectorAll<HTMLElement>('[data-attr="thickness-mark"]')];
+        await expect(marks.length > 0).toBe(report.thinIce === undefined);
+        for (const mark of marks) {
+          gray.add(getComputedStyle(mark).backgroundColor);
+          await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(
+            link.getBoundingClientRect().right,
+          );
+          await expect(link).toHaveAccessibleName(new RegExp(must(mark.textContent)));
+        }
+      }
+    }
+    // No fill at all, whatever the figure: a color would say what to make of it.
+    await expect([...gray]).toEqual(['rgba(0, 0, 0, 0)']);
+  },
+});
+export const ThicknessOnALakesList = thickness('row', 'w-[27.5rem]');
+export const ThicknessOnALakesListOnAPhone = thickness('row', 'w-[20rem]');
+export const ThicknessOnLatest = thickness('block', 'w-[42rem]');
+export const ThicknessOnLatestOnAPhone = thickness('block', 'w-[22.5rem]');

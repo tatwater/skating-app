@@ -215,7 +215,7 @@ export interface NormalizedReport {
   iceTypes: LocatedIceType[];
   surfaceTags: LocatedSurfaceTag[];
   skateQuality?: SkateQuality;
-  /** Held to *Experienced only* or *Don't go* where the readings are under 2″ (D502, `audienceFor`). */
+  /** Held to *Experienced only* or *Don't go* where the readings are under 2″ (D502), and to *Don't go* or none off the ice (D629, `audienceFor`). */
   suitability?: Suitability;
   iceThickness?: { readings: NormalizedThicknessReading[]; scope?: ThicknessScope };
   /** Present only with something said, on a report that carries the thin-ice warning. */
@@ -920,7 +920,11 @@ export function validateReportInput(
   if (sightings.length > 0) normalized.sightings = sightings;
   if (input.skateQuality !== undefined) normalized.skateQuality = input.skateQuality;
   const readingsKept = { readings: normalizedReadings };
-  const audience = audienceFor(input.suitability, readingsKept, accident !== undefined);
+  const audience = audienceFor(input.suitability, readingsKept, {
+    observedFrom: input.observedFrom,
+    skateStartTime: input.skateStartTime,
+    accident,
+  });
   if (audience !== undefined) normalized.suitability = audience;
   // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them, all but
   // what they had with them when someone went through.
@@ -978,12 +982,12 @@ export interface MinimumSetReport {
   suitability?: Suitability;
   iceTypes?: readonly ChipInput<IceType>[];
   surfaceTags?: readonly ChipInput<SurfaceTag>[];
-  iceThickness?: { readings: readonly unknown[] };
+  iceThickness?: Parameters<typeof thinIceOf>[0];
   sightings?: readonly ChipInput<Sighting>[];
   /** @deprecated pre-D210; `sightingsOf` reads either. */
   sighting?: Sighting;
   accident?: { who: readonly unknown[] } | null;
-  /** Asks for nothing: it says what the time is called (`seenMoment`). */
+  /** Never asked for itself: off the ice nobody is asked how it was, and the time goes by `seenMoment`. */
   observedFrom?: ObservedFrom;
 }
 
@@ -1056,7 +1060,15 @@ export function minimumSetGaps(report: MinimumSetReport, hazardCount: number): M
     if (report.accident.who.length === 0) gaps.push('accidentWho');
     return gaps;
   }
-  if (report.skateQuality === undefined && report.suitability === undefined) gaps.push('howWasIt');
+  // Nobody skated what was seen from shore, so nobody is asked how it was (D629). Nor of ice that was thin
+  // all over: the warning is the report, and nothing holds it back (D3).
+  if (
+    !seenOffIce(report.observedFrom) &&
+    thinIceOf(report.iceThickness)?.throughout !== true &&
+    report.skateQuality === undefined &&
+    report.suitability === undefined
+  )
+    gaps.push('howWasIt');
   const observed =
     chipKeys(report.iceTypes).length > 0 ||
     chipKeys(report.surfaceTags).length > 0 ||

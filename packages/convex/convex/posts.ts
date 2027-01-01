@@ -726,14 +726,14 @@ export const backfillFromReports = internalMutation({
  * Give every existing Post its `searchText` (B03 §11). Paginated and self-scheduling; idempotent, since
  * a Post whose text is already right writes nothing, so a re-run finishes what a partial pass left.
  * Search works before it has run, and just can't find the older Posts. Each Post costs a read per
- * member, at most `POST_MAX_REPORTS`, so a batch of 100 stays well inside one transaction.
+ * member, at most `POST_MAX_REPORTS`, so a batch of 25 stays inside one transaction.
  *
  * `pnpm exec convex run posts:backfillSearchText`, after the schema that adds the field has deployed.
  */
 export const backfillSearchText = internalMutation({
   args: { cursor: v.optional(v.string()) },
   handler: async (ctx, { cursor }) => {
-    const page = await ctx.db.query('posts').paginate({ cursor: cursor ?? null, numItems: 100 });
+    const page = await ctx.db.query('posts').paginate({ cursor: cursor ?? null, numItems: 25 });
     for (const post of page.page) await refreshPostSearchText(ctx, post._id);
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.posts.backfillSearchText, {

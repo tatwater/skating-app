@@ -135,6 +135,7 @@ http.route({
           clerkUserId: event.clerkUserId,
           email: event.email,
           profileImageUrl: event.profileImageUrl,
+          signInMethods: event.signInMethods,
           ...(event.updatedAt !== null ? { updatedAt: event.updatedAt } : {}),
         });
         break;

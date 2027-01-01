@@ -9,6 +9,7 @@
 
 import { haversineMeters, type LatLng } from './geometry';
 import { type LandmarkKind, landmarkNameKey } from './landmarks';
+import { metersFromPlace, type NearPlace } from './nearPlace';
 import type { WherePoint } from './where';
 
 /** What the sheet knows of a landmark — `landmarks.listForBody`'s view, trimmed to what it reads. */
@@ -57,24 +58,25 @@ export const SHEET_LANDMARK_CHIPS = 8;
 
 /**
  * The landmarks the picker offers as chips, and how many more the search holds. Scoped to the bay
- * when one is chosen (the landmarks *in* Malletts Bay, not the lake's), ranked by prominence, then —
- * when a caller passes `near` — by nearness to it, then by name. Neither picker passes `near` yet:
- * the put-in lives in another section of the sheet, and threading it through every where question is
- * a change for when prominence alone proves the wrong order.
+ * when one is chosen (the landmarks *in* Malletts Bay, not the lake's), ranked by prominence, then by
+ * name. With `bay`, the one the lake was found by, its own come first and then the nearest to it.
  */
 export function landmarksForSheet(
   landmarks: readonly SheetLandmark[],
-  options: { subAreaId?: string; near?: LatLng; limit?: number } = {},
+  options: { subAreaId?: string; bay?: NearPlace; limit?: number } = {},
 ): { chips: SheetLandmark[]; more: number } {
   const scoped =
     options.subAreaId === undefined
       ? landmarks
       : landmarks.filter((l) => l.subAreaId === options.subAreaId);
-  const near = options.near;
+  const { bay } = options;
+  const off = new Map(
+    scoped.map((l) => [l._id, bay === undefined ? 0 : metersFromPlace(bay, l.point)]),
+  );
   const ranked = [...scoped].sort(
     (a, b) =>
+      (off.get(a._id) ?? 0) - (off.get(b._id) ?? 0) ||
       b.prominence - a.prominence ||
-      (near ? haversineMeters(a.point, near) - haversineMeters(b.point, near) : 0) ||
       a.name.localeCompare(b.name),
   );
   const limit = options.limit ?? SHEET_LANDMARK_CHIPS;

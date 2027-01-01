@@ -21,8 +21,10 @@ export const TITLE = 'Analytics';
 export const kicker = (crons: number) => `${plural(crons, 'cron', 'crons')} · on Convex`;
 
 export const TILE_METRICS = 'Metrics tracked';
-export const metricsSub = (rolled: number, swept: number, counted: number, catalog: number) =>
-  `${n(rolled)} rolled up · ${n(swept)} swept weekly · ${n(counted)} counted as they happen · ${n(catalog)} catalog`;
+export const metricsSub = (
+  k: Readonly<Record<'rolled' | 'swept' | 'daily' | 'counted' | 'catalog', number>>,
+) =>
+  `${n(k.rolled)} rolled up · ${n(k.swept)} swept weekly · ${n(k.daily)} read daily · ${n(k.counted)} counted as they happen · ${n(k.catalog)} catalog`;
 export const NO_PART_YET = 'No part of this run has reported back yet.';
 export const TILE_ROLLED = 'Rolled up';
 /** The rollup writes the two stored UTC days, today and yesterday, and says so. */

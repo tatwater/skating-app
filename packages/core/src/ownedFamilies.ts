@@ -147,12 +147,16 @@ export const PEOPLE_JOBS = [
   'retry parked suspension resets',
   'repair people rows drift',
   'reconcile clerk ban locks',
+  'refresh sign-in methods',
 ] as const;
 export type PeopleJob = (typeof PEOPLE_JOBS)[number];
 
 export const PEOPLE_GROUPS: readonly FamilyCronGroup<PeopleJob>[] = [
   { id: 'suspensions', jobs: ['reset lapsed suspensions', 'retry parked suspension resets'] },
-  { id: 'inStep', jobs: ['repair people rows drift', 'reconcile clerk ban locks'] },
+  {
+    id: 'inStep',
+    jobs: ['repair people rows drift', 'reconcile clerk ban locks', 'refresh sign-in methods'],
+  },
 ];
 
 /**
@@ -218,7 +222,9 @@ export const PEOPLE_CLERK_TALLY_KEYS = [
  * - the Clerk reconcile: the run's every step (`steps`, the tick's and each continuation's, added to
  *   the tick's run), `repaired` (locks and unlocks asked for) and its tally. A check that read Clerk is
  *   a run whether or not it repaired anything (the founder, 2026-12-12), so the page's head always has
- *   the last check's tally; one that never reached Clerk (no key) is quiet.
+ *   the last check's tally; one that never reached Clerk (no key) is quiet;
+ * - the sign-in methods' refresh (D648): accounts read (`checked`), profiles whose methods had moved
+ *   (`updated`, its only change), Clerk users with no profile, accounts being deleted, and requests.
  */
 export const PEOPLE_COUNTS: Readonly<Record<PeopleJob, CronCountSpec>> = {
   'reset lapsed suspensions': {
@@ -236,6 +242,10 @@ export const PEOPLE_COUNTS: Readonly<Record<PeopleJob, CronCountSpec>> = {
   'reconcile clerk ban locks': {
     keys: ['steps', 'repaired', ...PEOPLE_CLERK_TALLY_KEYS],
     changed: ['repaired', 'clerkReads'],
+  },
+  'refresh sign-in methods': {
+    keys: ['checked', 'updated', 'noProfile', 'beingDeleted', 'clerkReads'],
+    changed: ['updated'],
   },
 };
 

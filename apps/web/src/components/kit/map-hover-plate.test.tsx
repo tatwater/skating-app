@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MapHoverPlate, plateFlip, platePlace } from './map-controls';
+import { MapHoverPlate, plateAround, plateFlip, platePlace } from './map-controls';
 
 /**
  * The hover plate stays inside its pane: it flips to its point's left past the right edge (when the
@@ -45,6 +45,37 @@ describe('plateFlip', () => {
     expect(
       plateFlip({ x: 280, y: 0 }, { width: 160, height: 40 }, { width: 0, height: 0 }, 12),
     ).toEqual({ x: false, y: false });
+  });
+});
+
+describe('plateAround', () => {
+  const pane = { width: 400, height: 400 };
+  const plate = { width: 100, height: 50 };
+  const at = { x: 200, y: 200 };
+  const mark = (x: number, y: number) => ({
+    left: x - 10,
+    top: y - 10,
+    right: x + 10,
+    bottom: y + 10,
+  });
+  const upRight = mark(250, 160);
+  const upLeft = mark(150, 160);
+  const downRight = mark(250, 240);
+  const downLeft = mark(150, 240);
+  const flip = (marks: ReturnType<typeof mark>[], boxes: ReturnType<typeof mark>[] = []) =>
+    plateAround(at, plate, pane, 12, boxes, marks).flip;
+
+  it('stays up and to the right, and goes to the next corner free of a mark', () => {
+    expect(flip([])).toEqual({ x: false, y: false });
+    expect(flip([upRight])).toEqual({ x: true, y: false });
+    expect(flip([upRight, upLeft])).toEqual({ x: false, y: true });
+    expect(flip([upRight, upLeft], [downRight])).toEqual({ x: true, y: true });
+  });
+
+  it('stays where it was with no corner free, or none that holds it', () => {
+    expect(flip([upRight, upLeft, downRight, downLeft])).toEqual({ x: false, y: false });
+    const corner = plateAround({ x: 50, y: 390 }, plate, pane, 12, [], [mark(100, 350)]);
+    expect(corner).toEqual({ flip: { x: false, y: false }, dx: 0, dy: 0 });
   });
 });
 

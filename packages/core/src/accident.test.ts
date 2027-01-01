@@ -514,18 +514,19 @@ describe('on a report', () => {
   });
 
   it('can’t go out as Beginner friendly, and thin ice still holds it tighter', () => {
-    expect(audienceChoices(undefined, true)).toEqual([
+    const wentIn = { accident: { who: ['friend'] } };
+    expect(audienceChoices(undefined, wentIn)).toEqual([
       'dont_go',
       'experienced_only',
       'not_for_beginners',
     ]);
     expect(audienceChoices(undefined)).toEqual(SUITABILITIES);
-    expect(audienceFor('beginner_friendly', undefined, true)).toBe('not_for_beginners');
+    expect(audienceFor('beginner_friendly', undefined, wentIn)).toBe('not_for_beginners');
     expect(audienceFor('beginner_friendly', undefined)).toBe('beginner_friendly');
-    expect(audienceFor('dont_go', undefined, true)).toBe('dont_go');
-    expect(audienceFor(undefined, undefined, true)).toBeUndefined();
+    expect(audienceFor('dont_go', undefined, wentIn)).toBe('dont_go');
+    expect(audienceFor(undefined, undefined, wentIn)).toBeUndefined();
     const thin = { readings: [{ method: 'measured' as const, valueCm: 2.54 }] };
-    expect(audienceFor('beginner_friendly', thin, true)).toBe('experienced_only');
+    expect(audienceFor('beginner_friendly', thin, wentIn)).toBe('experienced_only');
     expect(
       validated(report({ suitability: 'beginner_friendly', accident: { who: ['me'] } })),
     ).toMatchObject({ normalized: { suitability: 'not_for_beginners' } });

@@ -1,4 +1,4 @@
-import type { LatLng } from '@skating/core';
+import type { NearPlace } from '@skating/core';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '@/components/kit/button';
@@ -43,7 +43,7 @@ export function PinChoices({
   pins: readonly SheetAccessPoint[];
   body: SheetBody | null;
   /** Nearest to here first; the lake's own order without it. */
-  near: LatLng | undefined;
+  near: NearPlace | undefined;
   resettle?: string;
   chosenId: string | undefined;
   onChoose: (id: string | undefined) => void;

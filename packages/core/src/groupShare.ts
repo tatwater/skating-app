@@ -38,6 +38,7 @@ import {
 import { sightingKey } from './sightingHazards';
 import { cleanHeaderText } from './supportEmail/headers';
 import {
+  shownAudience,
   type ThinIceContext,
   thicknessReadingLine,
   thicknessTestedLine,
@@ -415,9 +416,11 @@ export function groupShareFacts(
 export function groupShareCalls(report: {
   suitability?: Suitability;
   skateQuality?: SkateQuality;
+  observedFrom?: ObservedFrom;
 }): { who?: string; rating?: string } {
+  const who = shownAudience(report);
   return {
-    ...(report.suitability !== undefined ? { who: SUITABILITY_LABELS[report.suitability] } : {}),
+    ...(who !== undefined ? { who: SUITABILITY_LABELS[who] } : {}),
     ...(report.skateQuality !== undefined
       ? { rating: SKATE_QUALITY_LABELS[report.skateQuality] }
       : {}),

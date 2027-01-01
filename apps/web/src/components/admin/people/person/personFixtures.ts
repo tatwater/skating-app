@@ -91,6 +91,7 @@ export function personOf(over: Partial<PersonRead> = {}): PersonRead {
     status: 'active',
     trustClass: 'trusted',
     createdAt: at(1, 14, 12, 0),
+    signInMethods: { google: true, apple: false, passkeys: 2, phone: false },
     leavingUntil: null,
     deletedAt: null,
     statusNote: null,

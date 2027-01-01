@@ -229,6 +229,7 @@ export function LeverBlock({
               tone={row.tone}
               action={action}
               detail={detail}
+              statusDetail={row.statusSecond}
             />
           );
         })}

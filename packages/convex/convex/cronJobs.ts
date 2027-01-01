@@ -46,6 +46,7 @@ import type { Doc } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
 import * as bodyGeo from './bodyGeo';
 import * as clerkReconcile from './clerkReconcile';
+import * as clerkSignInMethods from './clerkSignInMethods';
 import * as hazardWeather from './hazardWeather';
 import * as imageryIngest from './imageryIngest';
 import * as imageryLive from './imageryLive';
@@ -1299,6 +1300,23 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     runsOn: 'both',
     retention: CRON_RETENTION,
     announces: false,
+    record: 'every',
+  },
+  /**
+   * Which ways to sign in each account has, read from Clerk's whole list (D648): fills what the
+   * webhook missed or couldn't carry, and saves the day's totals for the Overview. Reads only.
+   */
+  {
+    name: 'refresh sign-in methods',
+    schedule: { daily: { hourUTC: 10, minuteUTC: 25 } },
+    kind: 'action',
+    fn: internal.clerkSignInMethods.run,
+    handler: clerkSignInMethods.runHandler,
+    args: {},
+    pipeline: 'people',
+    runsOn: 'both',
+    retention: CRON_RETENTION,
+    announces: true,
     record: 'every',
   },
 

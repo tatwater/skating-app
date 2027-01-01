@@ -73,7 +73,7 @@ export const RECORD_LEAVING = 'Your account is being deleted, so you can no long
 export const RECORD_NOT_STAFF = 'Only a moderator can change this.';
 /**
  * A list row's answer for a lever its list can't afford to decide: a Post's members decide whether it
- * can come back and how, and a page of Posts can't read ten Reports each. The item's own read
+ * can come back and how, and a page of Posts can't read twenty Reports each. The item's own read
  * (`contentRecord.item`) answers it. Never an offer, so never a lever the write would refuse.
  */
 export const RECORD_CHECK_ON_ITEM = 'Open it to see what can be done with it.';

@@ -46,6 +46,7 @@ import {
   driftKindsOf,
   headStatsOf,
   ladderOf,
+  METHODS_JOB,
   type PeopleReads,
   parkedLockupOf,
   parkedNoteNameOf,
@@ -106,7 +107,7 @@ describe('the spec', () => {
 
   it('is People: its head, its two groups in the board’s words, every cron once', () => {
     expect(spec.title).toBe('People');
-    expect(spec.kicker(4)).toBe('4 crons · on Convex');
+    expect(spec.kicker(5)).toBe('5 crons · on Convex');
     expect(spec.listTitle).toBe('Jobs');
     expect(spec.barLabel).toBe('Work done');
     expect(spec.groups.map((g) => g.title)).toEqual(['Suspensions', 'Keeping in step']);
@@ -190,6 +191,11 @@ describe('a row’s sub-line', () => {
     expect(subLineOf(CLERK_JOB, week({}), { sweep })).toBe('in step');
   });
 
+  it('the sign-in methods the week’s updates', () => {
+    expect(subLineOf(METHODS_JOB, week({ updated: 2 }), { sweep })).toBe('2 updated this week');
+    expect(subLineOf(METHODS_JOB, week({}), { sweep })).toBe(P.NONE_UPDATED_THIS_WEEK);
+  });
+
   it('the fixtures’ week, through the scaffold: the board’s sub-lines', () => {
     const states = statesOf(PEOPLE_SUMMARY);
     const reads = readsOf(PEOPLE_SUMMARY);
@@ -238,6 +244,18 @@ describe('the bar', () => {
       reason:
         'It checks everyone against Clerk once a day, at 06:20. A status change syncs to Clerk on its own.',
     });
+  });
+
+  it('the sign-in methods run on schedule only, at their own time, with no stats of their own', () => {
+    expect(actionOf(METHODS_JOB, stateOf(PEOPLE_SUMMARY, METHODS_JOB), reads)).toEqual({
+      kind: 'scheduleOnly',
+      reason:
+        'It reads everyone’s ways to sign in from Clerk once a day, at 06:25. Most changes arrive from Clerk as they happen.',
+    });
+    const a = actionOf(METHODS_JOB, undefined, reads);
+    expect(a.kind === 'scheduleOnly' && a.reason).toContain('once a day. Most changes');
+    const at = { now: NOW, timeZone: ZONE, cron: stateOf(PEOPLE_SUMMARY, METHODS_JOB).cron };
+    expect(statsOf(METHODS_JOB, at, { facts: FACTS, parked: undefined })).toEqual([]);
   });
 
   it('without a cron’s context, no clock is made up', () => {

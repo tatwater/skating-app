@@ -57,6 +57,8 @@ export interface SheetBody {
   /** Its outline is, so nothing that hangs on its shape can be said (core `WhereLake`). */
   outlinePending?: true;
   name: string;
+  /** The bay they found it by (`SheetReport.bayId`), on the sheet of a report that has one. */
+  bayId?: string;
   /** Where it is (`lakePlace`), to tell it from another of its name; absent until known. */
   place?: LakePlace;
   polygon: Polygon | MultiPolygon | null;

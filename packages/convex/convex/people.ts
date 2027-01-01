@@ -1310,6 +1310,11 @@ export const person = query({
       status: target.status,
       trustClass: target.status === 'deleted' ? null : trustClassFor(target, now),
       createdAt: target.createdAt,
+      /**
+       * The ways in the account has besides its email (D648), mirrored from Clerk: connected, not used.
+       * `null` until Clerk has been read for them (a new account, at most a day), and for one leaving.
+       */
+      signInMethods: target.signInMethods ?? null,
       leavingUntil:
         target.deletionRequestedAt !== undefined && target.status !== 'deleted'
           ? target.deletionRequestedAt + DELETION_GRACE_MS

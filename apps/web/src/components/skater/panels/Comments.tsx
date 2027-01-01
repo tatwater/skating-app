@@ -4,6 +4,7 @@ import { isLeaving, isMinor } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 
 import { useAnalytics } from '@/lib/analytics';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { useRole } from '@/lib/useRole';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { ModeratorActions } from '../../ModeratorActions';
@@ -18,13 +19,15 @@ import { OwnCommentTakedowns } from './OwnTakedowns';
  */
 export function Comments({
   reportId,
-  now,
+  now: opened,
   note,
 }: {
   reportId: string;
+  /** When the report was opened. The thread's own clock goes on from there: a report is left open for hours. */
   now: number;
   note?: string;
 }) {
+  const now = Math.max(opened, useMinuteNow());
   const analytics = useAnalytics();
   const unsent = useUnsentComments(reportId);
   const rid = reportId as Id<'reports'>;

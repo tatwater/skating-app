@@ -230,14 +230,16 @@ export const DestructiveTwoPress: Story = {
     await expect(remove).toHaveAttribute('data-armed');
     await expect(remove).toHaveTextContent('Remove · again');
     await waitFor(() => expect(getComputedStyle(remove).color).toEqual(sameColor(bad)));
-    await expect(part(dialog, 'dialog-note')).toHaveTextContent('Press again within 3 s');
-    await expect(part(dialog, 'alert-dialog-said')).toHaveTextContent('Press again within 3 s');
+    await expect(part(dialog, 'dialog-note')).toHaveTextContent('Press again within 10 s');
+    await expect(part(dialog, 'alert-dialog-said')).toHaveTextContent('Press again within 10 s');
 
     await userEvent.click(remove);
     await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
     await waitFor(() => expect(popup()).toBeNull());
   },
 };
+
+const ARMED = 'Press again within 10 s';
 
 /**
  * What's pressed stays where it was: at rest, armed and lapsed, the action and Cancel are in one place, so
@@ -272,6 +274,14 @@ const holdsStill = (verb: string, screen?: [number, number]): Story => ({
     await userEvent.click(act);
     await expect(act).toHaveAttribute('data-armed');
     await same(rest);
+    // On one line, over nothing: beside the buttons it was four short ones.
+    const note = part(dialog, 'dialog-note');
+    const said = must(
+      [...note.querySelectorAll('span')].filter((s) => s.textContent === ARMED).at(-1),
+    );
+    const words = document.createRange();
+    words.selectNodeContents(said);
+    await expect(words.getClientRects()).toHaveLength(1);
     await expect(act.contains(document.elementFromPoint(middle, low))).toBe(true);
     await waitFor(() => expect(act).not.toHaveAttribute('data-armed'), { timeout: 2000 });
     await expect(part(dialog, 'dialog-note')).toHaveTextContent('Nothing’s changed.');

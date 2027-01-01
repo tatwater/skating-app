@@ -16741,6 +16741,95 @@ warned of a whole shore that nobody meant.
 
 ---
 
+## D626 — A post holds twenty reports (B03; amends D186)
+
+**Decided (the founder, 2026-12-31):** a scout looks at fifteen ponds in a morning, and ten to a post made that two posts.
+
+- **Twenty, `POST_MAX_REPORTS`**, and every word about the limit reads the number from there.
+- **No other limit came down for it.** Twenty reports with every answer, note and photo at its most fit, on a local
+  backend (B03 §8.39).
+- **Hazards drawn by hand are the exception.** Their outlines are read back with the post. With 25 to a report, twenty reports
+  fit at 20 corners each and not at 30; at the most corners an outline may have (500), five reports fit. Past it the
+  post is refused and the draft stays. No day we know of comes near it.
+- **A search of Latest looks through a post's first 150,000 characters of words**, people's telling of the day before the notes on
+  its chips. The rest is on the post and isn't found.
+- **A post of twenty uses a day's allowance of reports** (20), which is as it was.
+
+**Related:** D186, D473, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D627 — The next lake in a post starts with how the last one was seen, and its day (B03; amends D192)
+
+**Decided (the founder, 2026-12-31):** that, "and nothing else".
+
+- **Both are there to see and to change**, as if picked. Neither counts as something said on that report: a track, or a photo's
+  day, goes over them, and taking the lake off doesn't list them.
+- **Only what its author gave** is carried: not the sheet's own guess at a time, nor a word read out of their writing
+  that they haven't confirmed.
+- **Never anything about the ice** (D3): a thickness or an audience left over from another lake would be a wrong report with
+  somebody's name on it. Nor the time.
+- **The phone app carries how it was seen and not the day**, since its sheet has nowhere to show a day without a time.
+
+**Related:** D3, D191, D192, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D628 — A report's card says how thick it was found, how, and how few times (B03; extends D195, D502)
+
+**Decided (the founder, 2026-12-31):** a thickness is always on the card.
+
+- **The figure is never without how it was found**: "3″ · measured once", "3–4″ · 3 measurements", "about 3″ · estimated",
+  "4 pokes · one poke test", "3″ · told by someone else". Two ways of finding it are two chips, and never one range.
+- **In plain gray**, and it never says what the figure is good for (D3).
+- **A report with the thin-ice warning has that and nothing beside it** (the builder's call): a thicker figure next to the
+  warning would argue with it.
+- **Web only for now.**
+
+**Related:** D3, D22, D195, D502, D539, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D629 — Who a report is for is only said by somebody who was on the ice (B03; amends D189, D190, D502)
+
+**Decided (the founder, 2026-12-31):** a pond looked at from the road went out as *Experienced only*, which says that somebody
+experienced could go.
+
+- **Seen from shore, or told of, *Who is it for?* offers *Don't go* alone**, and it can be left blank. One picked before that
+  answer comes off, and the sheet says which.
+- **"How was it?" isn't needed of them**, in the sheet, in a tab's count or on the server.
+- **The app adds no audience of its own there.** On thin ice it adds *Experienced only* (D502) only where the author says they were
+  out: in so many words, by a start time, or by having gone through. With none of those the two are offered and neither is set.
+- **Ice that was thin all over posts without "How was it?"**, however it was seen. The warning is the report (D3).
+- **Everywhere a report is read goes by the same function** (`shownAudience`): cards, pages, the group email, what others said,
+  recommendations and "great ice nearby". None is invented where there's none, and a look is never recommended or called great.
+- **Nothing stored is rewritten.** An older report is shown by the rule. Staff see what was stored.
+
+**Related:** D3, D189, D190, D191, D502, D622, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+## D630 — A bay picked in the report's search is where its map opens, and what its lists begin with (B03; extends D612, D625)
+
+**Decided (the founder, 2026-12-31):** the search found a bay and then opened the whole lake.
+
+- **Every map the sheet opens shows the bay**, by the rule it had for a bay's page behind it: until something already on the map is
+  outside it.
+- **The bay's own come first, then the nearest to its water, then the rest**: launches, lots, bays, landmarks, and the hazards
+  it asks about. Nearest the bay, not its middle, since a long one's mouth is nearer the next bay's. Hazards go by where they got
+  on, once that's said.
+- **A row that has been seen stays where it is** (D612), whatever is picked after.
+- **It isn't an answer** (the builder's call). The report is the lake's. The bay is kept with the sheet on that device and never
+  sent, and *Where?* still asks: the bay chosen there is another thing, and is stored.
+
+**Related:** D612, D625, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
+
+---
+
+*D640 to D644 are held for §8.42 of [`phase-B03`](./phases/B03-skater-web.md), Latest scrolls as one page: built and in review.*
+
+---
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who
@@ -16801,6 +16890,211 @@ a possible grudge. The button was there all the same, and a press did nothing an
 
 **Related:** D32, D50.
 
+## D648 — Staff see which ways to sign in an account has, and how many people have each (B01; extends D475)
+
+**Decided (2027-01-01, the founder's ask: "a sense of how many people are using Google or Apple oauth, how many have set
+passkeys, how many just use email").** Clerk holds the ways in (D475). The console had no view of them.
+
+- **What is kept** on the profile, mirrored from Clerk: Google or not, Apple or not, how many passkeys, and whether a
+  phone number is confirmed. Nothing else: no Google or Apple address, no passkey's name, no phone number. Those
+  stay with Clerk.
+- **Connected, not used.** Clerk says what an account holds, not which way somebody last came in, and no line
+  drawn from this may say otherwise.
+- **A person's page** has *Signs in with* in its Account block (*Email · Google*, and *2 passkeys* under it), for admins and
+  moderators alike. **The Overview's Metrics** has *Ways to sign in*: each way against everyone. Somebody with two is
+  counted in both, so the numbers don't add up to everyone; *Email only* is the people with none of the others.
+  (*Email OTP* was tried: every account keeps an email, so its bar was always full.)
+- **Two writers.** Clerk's webhook, as an account changes, and a daily read of Clerk's whole list (the cron *refresh
+  sign-in methods*). The daily read fills accounts from before this, new accounts whose first event came before their
+  profile, lost deliveries, and passkeys, which Clerk's type for the webhook's user doesn't name. A list Clerk
+  left out is never read as empty.
+- **The totals are saved only by a read that reached the end of Clerk's list.** A read that stops short is a failed run on
+  Health, and the last whole day's numbers stay, with their date.
+- **Gone at the deletion request**, and a late webhook can't bring it back. In the person's data export. Suspended and
+  banned people's stay current.
+
+**Related:** D174, D277, D475.
+
+---
+
+## D650 — A mark is only ever drawn on its own spot, and going to one the map doesn't show moves the map (B03; extends D549)
+
+**Decided (2027-01-01, the builder's call):** tabbing to a hazard off the edge of the map made the browser slide the whole
+layer of marks to show it. Every hazard, put-in and lake name was then drawn off its place, some over other water, until
+the page was loaded again.
+
+- **Nothing but the map itself moves a mark.** The layers over every map, the forms' and the console's included, are
+  clipped and can't be scrolled.
+- **Going to a mark by key moves the map** to it, clear of what lies over the map, at the same zoom. At once for somebody
+  who asks for less motion. Somebody who takes hold of the map, or has moved it since the page was opened, is left to it.
+- **A hazard opened from a report, from the lake's own list, or by its link, is shown on the map only if it can't be seen
+  there already** (the list: founder, 2027-01-01, in place of board 2.1's map that never moved). Off the edge, or under the
+  key, the zoom buttons, Layers or the credits, it can't be. A map that already shows it never moves, and one pressed on
+  the map leaves it alone, as before.
+- **No move the app makes puts the hazard it's about under the map's controls.** On a phone a lake is framed with room
+  below and beside it for a mark on its very shore, and a hazard just opened stays in view as its page comes up. Somebody
+  can still pan one under the row along the foot: the half that shows opens it, and the row's presses are the row's.
+- **What a mark says goes with the page it was said on**, and is there again only by pointing at the mark or tabbing to it.
+  A finger's press on a hazard opens it and leaves no name over the page that comes up. A name goes to a side of its mark
+  where it lies over no hazard, if one is free.
+- **The depth key never lies over a mark.** On a wide screen it stays in its corner, and a mark there is drawn over it and
+  can be pressed. On a phone it isn't over the map at all (D652).
+
+**Why:** a hazard drawn on the wrong water is a wrong warning (D3).
+
+**Related:** D3, D549, [`phase-B03`](./phases/B03-skater-web.md) §8.40.
+
+---
+
+## D651 — A report's photos are pins to press, numbered the same in the report (B03)
+
+**Decided (2027-01-01, the builder's call):** a report's photos were numbered on its map and nowhere else, and pressing one
+pressed the lake under it, which put the report away.
+
+- **A pin opens its photo** in the report's own viewer, and closing the viewer comes back to the pin with the report as it
+  was.
+- **They lie under every hazard and put-in**, and a put-in under every hazard: a finger on any of a hazard's mark opens
+  the hazard, as a mouse there does. A press on any of what's drawn of a hazard, or near one and not on a photo,
+  is the hazard's (D3).
+- **Of two that touch, the one whose middle is nearest the press opens.** Photos within 5 m of each other are one place to
+  press: the lowest number opens, and the viewer's arrows reach the rest. A key reaches each.
+- **A press just beside a pin, or on the report's own track, does nothing.** A hazard there still opens, and so does
+  another lake.
+- **The number is the pin's**, on the photo's thumbnail and in the viewer, and only beside a map that shows the pins. They
+  run from 1 over the photos that have a place, so the map has no gaps. The viewer's "3 of 5" still counts all of them.
+- **A photo whose file is gone has no pin.**
+
+**Related:** D3, [`phase-B03`](./phases/B03-skater-web.md) §8.40.
+
+---
+
+## D652 — On a phone, every lake opens at half height, and the depth key is in the row along the map's foot (B03)
+
+**Decided (2027-01-01, the builder's call):** a lake picked from search took the height the last one was left at, so after
+reading one at full height the next came up with its map covered. And the depth key lay over a corner of the little map
+there is above the sheet.
+
+- **Another lake is somewhere new in the sheet**, and opens at half. The same lake's tabs and its bays keep the height.
+- **The depths are in the row along the map's foot**, after the marks' names, and lie over none of the map. A row longer
+  than the screen is slid along with a finger, as it always was.
+
+**Tried first:** a button that said "Depth", with the key opening over the map. On a real lake it covered hazards and took
+their presses, then vanished when the map moved. A map that small has no corner to spare.
+
+**Related:** [`phase-B03`](./phases/B03-skater-web.md) §1.7, §8.40.
+
+---
+
+*D655 to D664 are held for §8.44 of [`phase-B03`](./phases/B03-skater-web.md), an opened report and its lake: built and in review.*
+
+---
+
+## D665 — A rating can be taken back (B03; amends D50, D169)
+
+**Decided (the founder, 2027-01-01):** pressing a rating again takes it back: "the count, the points, and any notice not
+yet sent". Before, a second press did nothing and said nothing, and a rating could only be switched.
+
+- **What goes with it:** the public count, the author's points and any badge that rested on them, and the notice, if it
+  was still waiting its minute. Nothing can be taken back twice, by a second press or from another tab.
+- **A notice already sent stays.** Giving the same rating again doesn't send another.
+- **A bounty it fulfilled stays fulfilled**, as when the rating is switched: the author did what was asked.
+- **A flag that *Not helpful* set off stays for the moderator.** Nobody can press a question away. The number of people on
+  it goes down by one, and can't be run up by pressing on and off while it's open. Pressed again after a moderator has
+  answered, it can still ask anew, as switching from *Helpful* always could.
+- **A taken-back *Helpful* leaves nothing in the points ledger**, and neither does one switched. Each time around used to
+  add two rows, and what counts a report's corroborations stops reading at a cap, so one person pressing on and off could bury
+  them.
+- **It can be taken back after a block, or once the report is hidden or gone.** It's their own, and always was.
+- **On a bounty, *Helpful* still casts when it's already theirs**, since that's how one given earlier fulfills it.
+- **No limit is spent or given back:** ratings have none.
+- **A second press within half a second of the first one landing is the same press.** On a slow connection nothing shows
+  until then, and somebody pressing again means it.
+- **The phone app isn't changed yet.** A second press there still does nothing.
+
+**Related:** D32, D50, D169, D170, D647.
+
+---
+
+## D666 — Deleting a comment has its own words, and a deleted one says who deleted it (B03; amends D25, B07's Ma281)
+
+**Decided (the founder, 2027-01-01):** the question before deleting a comment says "It comes off the report now, and you
+can't bring it back. Replies to it stay." It had shared a report's words, which speak of the lake and the feed and not of the
+replies.
+
+- The 30 days until it's erased, and what holds it longer, are in the privacy notice and no longer in this question. A
+  report's question still says both.
+
+**Decided (the builder's call):** a comment that other people replied to keeps its place after its author deletes it, and
+read "This comment is hidden.", as if a moderator had done it. It reads "Deleted by the person who wrote it." now.
+
+- **Only that.** One a moderator hid, and one from somebody with a block between you, both still read "This comment is
+  hidden.", so neither can be told from the other.
+- **With a block between you, one they deleted reads as hidden too**, as it did before they deleted it.
+- **One a moderator hid that its author then deleted** reads as deleted. That is so, and a verdict is for staff (D248).
+
+**Related:** D25, D32, D248.
+
+---
+
+## D667 — Words being written are kept, and the second press has ten seconds (B03; amends the kit's reason dialog)
+
+**Decided (2027-01-01, the builder's call):**
+
+- **The second press of two has ten seconds, not three**, and "Press again within 10 s" has a line of its own over the
+  buttons. Three ran out while it was being read, and beside the buttons it was squeezed into four short lines. This is the
+  kit's, so the console's questions have it too.
+- **A box for words people write at length grows with them**, from two lines to 16 rem or four tenths of the window, and
+  scrolls past that (the kit's `Textarea`, `grows`): a comment, a reply, an edit, and a flag's note.
+- **A double tap on "Delete comment" is its first press only** (`apart`, half a second): it deleted at once.
+- **Posting leaves the cursor in the box**, for the next comment. Under a finger it rests beside it, or the keyboard would
+  come up over the one just posted.
+- **Edit puts the cursor after the last word**, and so does coming back by keyboard to a comment left half written. A
+  comment being edited has nothing else to press under it, and a box that closes hands the focus to the button that
+  opened it.
+- **An edit is kept like any words not sent yet** (`unsentWords.ts`): it is open again on the way back, and *Cancel* is
+  what drops it. *Reply* never closes a box with words in it. Saving an edit that changes nothing sends nothing, so the
+  comment doesn't say "edited". While one is on its way *Cancel* waits: it can't be called back, and a box opened afresh would
+  send it twice.
+- **Esc while writing is out of the words, not out of the report.** The words stay and the focus rests beside the box; the
+  next Esc closes the card. In a reply's or an edit's box with nothing new in it, Esc closes that box. From the empty box
+  under a thread it closes the report, as before.
+
+---
+
+## D668 — A flag's note is kept until it's sent (B03)
+
+**Decided (2027-01-01, the founder's yes):**
+
+- **A flag's note outlives its box**, with the reason picked for it, one for each thing flagged: a report, a comment, a
+  hazard, a person. Closing the box, by *Cancel* too, and leaving the page both keep it, because the usual reason to close
+  it is to look again at what's being flagged. A reason picked with no note is not kept.
+- It goes when it's sent, and at sign-out. Words changed while it was going out stay.
+- In memory only, and the writer's alone (`unsentWords.ts`): it may say things about a person.
+
+---
+
+## D669 — A paste that doesn't fit says so (B03)
+
+**Decided (2027-01-01, from the UX lab):**
+
+- **A comment, a reply, an edit and a flag's note count down their last 200 characters**, and when a paste is cut at the
+  limit they say by how much: "The last 500 characters didn't fit". The browser cuts it without a word. What was already
+  typed is untouched, and the line goes with the next thing typed.
+- **The count and the send button stay in view while someone writes**, in a window as short as a phone's with its keyboard
+  up (`useRoomToWrite`).
+
+---
+
+*D670 to D674 are held for §8.46 of [`phase-B03`](./phases/B03-skater-web.md), photo flags, and taking a flag back: built and in review.*
+
+---
+
+*D675 to D679 are held for §8.45 of [`phase-B03`](./phases/B03-skater-web.md), Latest's filter groups: built and in review.*
+
+---
+
+*D680 to D684 are held for §8.43 of [`phase-B03`](./phases/B03-skater-web.md), where a hazard is, in words: built and in review.*
+
 ---
 
 ## D685 — Hiding or removing something where it stands says so, with an Undo (B03; extends D226, D268)
@@ -16813,6 +17107,7 @@ a possible grudge. The button was there all the same, and a press did nothing an
 - **Once it lands, the console's own receipt says so, with its Undo**, over the skating app's pages as over the console's.
 - **The report's page then says who took it down**, "You hid this report" for your own, with the way to its author's page,
   where it can be restored after the receipt has gone.
+- **Whoever undid a removal is never named as the one who hid it.** Undoing one puts a hidden report back to hidden.
 - **Only staff who can read hidden content are told who.** Everybody else reads the words they always did. Its writer is
   told what D689 says, staff or not.
 - **It closes the flags on it, as Hide in the inbox does** (the founder's call): every open flag on the thing, in every
@@ -16863,7 +17158,9 @@ it, why, and what they said. Knowing that is a good reason not to complain about
   of those could say which post it is.
 - **The server leaves the rest out**, open or decided: the lists and their filters, the item, its map, the counts and ages,
   the day's chart, the Overview, Metrics, People, the record of what they wrote, every history, and a colleague's
-  decisions. Their figures leave it out too, so a lane's count is the rows under it.
+  decisions with their totals. Their figures leave it out too, so a lane's count is the rows under it.
+- **The alert's own record is left out as well**, under Machinery and in the box that finds an email by its code: "Safety
+  flag" beside a time says why and when.
 - **On the thing's own record nothing is said at all.** There, "one waits" would say on what.
 - **The safety emails go to one address, which may be theirs.** About somebody on staff they say only that one waits.
 - **Who may decide hasn't changed.** With one person on staff, a flag about them waits until there is another.
@@ -16882,9 +17179,19 @@ or nothing at all.
   removed, that only the moderators can see it now.
 - **They get a notice**, by the same road as an access alert a moderator took down: with their settings for it, by email and
   push. It doesn't say who or why.
-- **It waits a minute.** Undone by then, nobody hears of it. Brought back later, a second notice says so, and only if the
-  first was sent.
-- **Every report a post takes with it is one notice.** A hazard's sends none.
+- **Each press waits a minute of its own.** Undone by then, nobody hears of it. Brought back later, a second notice says so,
+  and only if the first was sent. Each says only what still holds when it goes, so the last one read is true.
+- **Every report a post takes with it is one notice**, unless one press leaves some hidden and some removed: who can still
+  see them isn't the same. A hazard's sends none.
+- **A comment's notice opens its report, where its writer finds it**, on the phone too. While that report is down itself,
+  nothing is said of the comment: it isn't back where others can see it, and the report's own notice says what happened.
 
 **Related:** D32, D37, D169, D248.
 
+---
+
+*D690 to D694 are held for §8.48 of [`phase-B03`](./phases/B03-skater-web.md), a report's own map: built and in review.*
+
+---
+
+*D695 to D699 are held for §8.49 of [`phase-B03`](./phases/B03-skater-web.md), open water on the whole lake: built and in review.*

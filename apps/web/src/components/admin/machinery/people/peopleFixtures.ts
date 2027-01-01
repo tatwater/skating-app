@@ -15,6 +15,7 @@ import type { HealthCronView, HealthSummaryView } from '../machineryTypes';
 import {
   CLERK_JOB,
   DRIFT_JOB,
+  METHODS_JOB,
   type PeopleFactsRead,
   type PeopleParkedRead,
   type PeopleResetsRead,
@@ -24,7 +25,7 @@ import {
 
 /**
  * **Machinery › People's fixtures** (stories and tests only) on the cron pieces' pinned clock (Wed 14
- * Oct 2026, 14:12:30 in New York): the four crons as the summary carries them, their 30 days, and the
+ * Oct 2026, 14:12:30 in New York): the five crons as the summary carries them, their 30 days, and the
  * page's three reads for each board — default, parked, the Clerk check after a repair, the Clerk check
  * retrying, the rows drift — and the States strips. People and counts are invented, as the mock's.
  */
@@ -42,14 +43,16 @@ export const PEOPLE_SCHEDULES: Readonly<Record<PeopleJob, CronSchedule>> = {
   [RETRY_JOB]: { daily: { hourUTC: 9, minuteUTC: 50 } },
   [DRIFT_JOB]: { every: 10 * MIN },
   [CLERK_JOB]: { daily: { hourUTC: 10, minuteUTC: 20 } },
+  [METHODS_JOB]: { daily: { hourUTC: 10, minuteUTC: 25 } },
 };
 
-/** Each cron's last tick: the sweep at 14:00, the retry at 05:50, the drift at 14:10, Clerk at 06:20. */
+/** Each cron's last tick: the sweep at 14:00, the retry at 05:50, the drift at 14:10, Clerk at 06:20 and 06:25. */
 const TICK: Readonly<Record<PeopleJob, number>> = {
   [RESET_JOB]: at(14, 0),
   [RETRY_JOB]: at(5, 50),
   [DRIFT_JOB]: at(14, 10),
   [CLERK_JOB]: at(6, 20),
+  [METHODS_JOB]: at(6, 25),
 };
 
 /** The sweep's last run (Tue 13 09:15), the drift's (Tue 13 11:20); the others kept none lately. */

@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { COMMENT_BODY_MAX_LENGTH } from '@skating/core';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,7 +23,7 @@ vi.mock('@/lib/analytics', async (load) => ({
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { Comments } from './Comments';
 import { type CommentNodeData, CommentThreadView, DeleteComment } from './CommentThread';
-import { DELETE_OWN_POST_WORDS } from './deleteWords';
+import { InsetCard, PanelColumn } from './InsetCard';
 
 // The armed action's dots ask jsdom for Web Animations.
 polyfillAnimate();
@@ -31,7 +32,10 @@ polyfillAnimate();
 async function confirmDelete() {
   const action = await screen.findByRole('button', { name: /Delete comment/ });
   await userEvent.click(action);
+  const later = performance.now() + 1000;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => later);
   await userEvent.click(screen.getByRole('button', { name: /Delete comment/ }));
+  clock.mockRestore();
 }
 
 const now = new Date(2027, 0, 16, 12, 0).getTime();
@@ -68,6 +72,7 @@ const NODES: CommentNodeData[] = [
     ],
   },
   { id: 'c3', hidden: true, comment: null, replies: [] },
+  { id: 'c5', hidden: true, deletedByAuthor: true, comment: null, replies: [] },
   {
     id: 'c4',
     hidden: false,
@@ -129,6 +134,7 @@ describe('CommentThreadView', () => {
     expect(reply).toHaveAttribute('data-reply');
     expect(within(reply as HTMLElement).getByText('50 min · edited')).toBeInTheDocument();
     expect(screen.getByText('This comment is hidden.')).toBeInTheDocument();
+    expect(screen.getByText('Deleted by the person who wrote it.')).toBeInTheDocument();
     // A departed author: the standing-in line, and a name that links nowhere.
     expect(screen.getByText('Deleted user').closest('a')).toBeNull();
     expect(screen.getByRole('link', { name: 'Sarah Berman' })).toHaveAttribute(
@@ -199,6 +205,252 @@ describe('CommentThreadView', () => {
     expect(box).toHaveValue('Going to look this afternoon.');
     await userEvent.click(post);
     await waitFor(() => expect(box).toHaveValue(''));
+  });
+
+  it('puts the cursor back in the box once it’s posted, and not where that raises a keyboard', async () => {
+    const coarse = vi.spyOn(window, 'matchMedia');
+    const finger = (on: boolean) =>
+      coarse.mockImplementation((query) => ({ matches: on, media: query }) as MediaQueryList);
+    finger(false);
+    view();
+    const box = screen.getByRole('textbox', { name: 'Add a comment' });
+    await userEvent.type(box, 'One.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(box).toHaveFocus());
+    finger(true);
+    await userEvent.keyboard('Two.');
+    expect(box).toHaveValue('Two.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Add a comment' })).toHaveFocus());
+    coarse.mockRestore();
+  });
+
+  describe('a comment being edited', () => {
+    const OWN = 'Same as Thursday from what I could see.';
+    /** Their own, at the top level: it has a Reply as well. */
+    const own = [NODES[0]?.replies[0] as CommentNodeData];
+    const box = () => screen.getByRole('textbox', { name: 'Edit your comment' });
+
+    it('takes the cursor after its last word, and a space is a space', async () => {
+      view();
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      expect(box()).toHaveFocus();
+      // What a keyboard sends now goes into the words: it used to press *Edit* again, and close it.
+      await userEvent.keyboard(' too');
+      expect(box()).toHaveValue(`${OWN} too`);
+    });
+
+    it('has nothing else to press under it, and hands the focus back to Edit', async () => {
+      view({ nodes: own });
+      const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+      await press('Edit');
+      for (const name of ['Reply', 'Edit', 'Delete']) {
+        expect(screen.queryByRole('button', { name })).toBeNull();
+      }
+      await press('Cancel');
+      expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+      for (const name of ['Reply', 'Delete']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      }
+    });
+
+    it('sends nothing when nothing changed', async () => {
+      const props = view();
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+      expect(props.onEdit).not.toHaveBeenCalled();
+    });
+
+    it('doesn’t take the focus back from someone who has moved on', async () => {
+      const landed = pending();
+      view({ onEdit: vi.fn(() => landed.promise) });
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.keyboard('!');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const other = screen.getByRole('textbox', { name: 'Add a comment' });
+      await userEvent.click(other);
+      await act(async () => landed.resolve());
+      expect(screen.queryByRole('textbox', { name: 'Edit your comment' })).toBeNull();
+      expect(other).toHaveFocus();
+    });
+  });
+
+  describe('the limit', () => {
+    const MAX = COMMENT_BODY_MAX_LENGTH;
+    const open = {
+      'a comment': async () => {},
+      'a reply': async () =>
+        userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement),
+      'an edit': async () => userEvent.click(screen.getByRole('button', { name: 'Edit' })),
+    };
+    const name = {
+      'a comment': 'Add a comment',
+      'a reply': 'Write a reply',
+      'an edit': 'Edit your comment',
+    };
+
+    it.each(['a comment', 'a reply', 'an edit'] as const)(
+      'counts down the last of %s, and says what a paste lost',
+      async (what) => {
+        view();
+        await open[what]();
+        const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: name[what] });
+        fireEvent.change(box, { target: { value: 'n'.repeat(MAX - 201) } });
+        expect(screen.queryByText(/characters left/)).toBeNull();
+        fireEvent.change(box, { target: { value: 'n'.repeat(MAX - 20) } });
+        expect(screen.getByText('20 characters left')).toBeInTheDocument();
+
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+        await userEvent.paste('y'.repeat(520));
+        // What was there is all there, with as much of the paste as fits after it.
+        expect(box).toHaveValue(`${'n'.repeat(MAX - 20)}${'y'.repeat(20)}`);
+        expect(screen.getByRole('alert')).toHaveTextContent('The last 500 characters didn’t fit');
+        // Full, it takes none of the next one, and says that too.
+        await userEvent.paste('z');
+        expect(screen.getByRole('alert')).toHaveTextContent('The last character didn’t fit');
+        // Anything typed since is about something else.
+        await userEvent.keyboard('{Backspace}');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByText('1 character left')).toBeInTheDocument();
+      },
+    );
+
+    it('counts only what a paste adds, where it replaces some of the words', async () => {
+      view();
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+      fireEvent.change(box, { target: { value: 'n'.repeat(MAX) } });
+      box.focus();
+      box.setSelectionRange(0, 30);
+      await userEvent.paste('y'.repeat(30));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // A line break is one character in the box, however it was copied.
+      box.setSelectionRange(0, 30);
+      const copied = `${'y'.repeat(28)}\r\nyy`;
+      fireEvent.paste(box, { clipboardData: { getData: () => copied } });
+      fireEvent.change(box, {
+        target: { value: `${'y'.repeat(28)}\ny${'n'.repeat(MAX - 30)}` },
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('The last character didn’t fit');
+    });
+
+    it('takes a letter taken out after a paste that added nothing for what it is', async () => {
+      view();
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+      await userEvent.type(box, 'Open at the bridge');
+      // A picture, which has no words; then the same words over themselves.
+      fireEvent.paste(box, { clipboardData: { getData: () => '' } });
+      await userEvent.keyboard('{Backspace}');
+      expect(screen.queryByRole('alert')).toBeNull();
+      box.setSelectionRange(0, box.value.length);
+      fireEvent.paste(box, { clipboardData: { getData: () => box.value } });
+      box.setSelectionRange(box.value.length, box.value.length);
+      await userEvent.keyboard('{Backspace}');
+      expect(box).toHaveValue('Open at the brid');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('says nothing over a box that’s been posted', async () => {
+      view();
+      const box = screen.getByRole('textbox', { name: 'Add a comment' });
+      await userEvent.click(box);
+      await userEvent.paste('y'.repeat(MAX + 1_200));
+      expect(screen.getByRole('alert')).toHaveTextContent('The last 1,200 characters didn’t fit');
+      await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+      await waitFor(() => expect(box).toHaveValue(''));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
+  it('Esc in a card is out of the words first, then out of an empty box, then out of the card', async () => {
+    const onClose = vi.fn();
+    render(
+      <PanelColumn>
+        <InsetCard backTo="Lac" onClose={onClose} returnKey="c" label="Report">
+          <CommentThreadView
+            nodes={NODES}
+            now={now}
+            viewer={{ displayName: 'Kate Donovan' }}
+            onCreate={vi.fn().mockResolvedValue(undefined)}
+            onEdit={vi.fn()}
+            onRemove={vi.fn()}
+          />
+        </InsetCard>
+      </PanelColumn>,
+    );
+    // The card takes the focus as it opens.
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    const reply = screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement;
+    await userEvent.click(reply);
+    await userEvent.keyboard('Still');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('textbox', { name: 'Write a reply' })).toHaveValue('Still');
+    expect(screen.getByRole('group', { name: 'Write a reply' })).toHaveFocus();
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Write a reply' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+    expect(reply).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Posting leaves the focus in the emptied box, not on the page.
+    await userEvent.type(screen.getByRole('textbox', { name: 'Add a comment' }), 'Nice.');
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('Esc still closes the card after a turn of the phone took the focus from the words', async () => {
+    const onClose = vi.fn();
+    render(
+      <PanelColumn>
+        <InsetCard backTo="Lac" onClose={onClose} returnKey="c" label="Report">
+          <CommentThreadView
+            nodes={[]}
+            now={now}
+            viewer={{ displayName: 'Kate Donovan' }}
+            onCreate={vi.fn()}
+            onEdit={vi.fn()}
+            onRemove={vi.fn()}
+          />
+        </InsetCard>
+      </PanelColumn>,
+    );
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    const box = screen.getByRole('textbox', { name: 'Add a comment' });
+    await userEvent.type(box, 'Still');
+    // Out of sight as the frame it's in goes, and never given the focus back.
+    box.checkVisibility = () => false;
+    act(() => screen.getByRole('dialog').focus());
+    await act(() => new Promise((done) => setTimeout(done)));
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(box).toHaveValue('Still');
+  });
+
+  it('a second press on Reply closes an empty box, and never one with words in it', async () => {
+    view();
+    const reply = screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement;
+    const box = () => screen.queryByRole('textbox', { name: 'Write a reply' });
+    await userEvent.click(reply);
+    await userEvent.click(reply);
+    expect(box()).toBeNull();
+    await userEvent.click(reply);
+    await userEvent.type(box() as HTMLElement, 'Still');
+    await userEvent.click(reply);
+    expect(box()).toHaveValue('Still');
+    expect(box()).toHaveFocus();
+    // Taking every word out again isn't closing it.
+    await userEvent.clear(box() as HTMLElement);
+    expect(box()).toHaveFocus();
+    await userEvent.click(submitOf(box() as HTMLElement, 'Cancel'));
+    expect(box()).toBeNull();
+    expect(reply).toHaveFocus();
   });
 
   it('cancels a reply', async () => {
@@ -295,6 +547,44 @@ describe('Comments', () => {
       expect(replyBox()).toHaveFocus();
     });
 
+    it('an edit is there too, and doesn’t pass for a reply to the same comment', async () => {
+      const edit = () => screen.getByRole('textbox', { name: 'Edit your comment' });
+      fakes.queries.set('comments:listByReport', [NODES[0]?.replies[0] as CommentNodeData]);
+      const { unmount } = render(thread());
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.type(edit(), ' Maybe wider.');
+      unmount();
+
+      const back = render(thread());
+      expect(edit()).toHaveValue('Same as Thursday from what I could see. Maybe wider.');
+      expect(edit()).not.toHaveFocus();
+      expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+      // Every word taken out is still an edit of theirs, and not the posted words again.
+      await userEvent.clear(edit());
+      back.unmount();
+      render(thread());
+      expect(edit()).toHaveValue('');
+      await userEvent.click(submitOf(edit(), 'Cancel'));
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      expect(edit()).toHaveValue('Same as Thursday from what I could see.');
+    });
+
+    it('goes on after its last word when they press Tab into it', async () => {
+      const { unmount } = render(thread());
+      await userEvent.type(box(), 'Was the lead');
+      unmount();
+      render(thread());
+      const field = box() as HTMLTextAreaElement;
+      field.setSelectionRange(0, 0); // where a browser starts a box it didn't type in
+      act(() => field.focus());
+      expect(field.selectionStart).toBe('Was the lead'.length);
+      // Coming back to it later goes where they left it.
+      act(() => field.blur());
+      field.setSelectionRange(3, 3);
+      act(() => field.focus());
+      expect(field.selectionStart).toBe(3);
+    });
+
     it('is never another person’s, and is gone at sign-out', async () => {
       const { unmount } = render(thread());
       await userEvent.type(box(), 'Was the lead');
@@ -327,6 +617,39 @@ describe('Comments', () => {
       await waitFor(() => expect(box()).toHaveValue(''));
     });
 
+    it('leaves someone writing the next one where they are when it lands', async () => {
+      const landed = pending();
+      fakes.mutations.set(
+        'comments:create',
+        vi.fn(() => landed.promise),
+      );
+      render(thread());
+      await userEvent.type(box(), 'Nice.');
+      await userEvent.click(submitOf(box(), 'Post'));
+      await userEvent.type(box(), ' And');
+      await act(async () => landed.resolve());
+      expect(box()).toHaveFocus();
+      await userEvent.keyboard(' one more');
+      expect(box()).toHaveValue('Nice. And one more');
+    });
+
+    it('a reply on its way can’t be canceled, and opened again to send twice', async () => {
+      const landed = pending();
+      const create = vi.fn(() => landed.promise);
+      fakes.mutations.set('comments:create', create);
+      fakes.queries.set('comments:listByReport', NODES);
+      render(thread());
+      await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
+      const field = () => screen.getByRole('textbox', { name: 'Write a reply' });
+      await userEvent.type(field(), 'Same here.');
+      await userEvent.click(submitOf(field(), 'Reply'));
+      await userEvent.click(submitOf(field(), 'Cancel'));
+      expect(field()).toHaveValue('Same here.');
+      await act(async () => landed.resolve());
+      expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+      expect(create).toHaveBeenCalledOnce();
+    });
+
     it('stays when it couldn’t be posted, and lands on nobody after a sign-out', async () => {
       const refused = pending();
       const late = pending();
@@ -349,6 +672,19 @@ describe('Comments', () => {
     });
   });
 
+  it('moves its times on while the report stays open', () => {
+    vi.useFakeTimers({ now });
+    try {
+      fakes.queries.set('comments:listByReport', NODES);
+      render(<Comments reportId="r1" now={now} />);
+      expect(screen.getByText('50 min · edited')).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(3 * 60_000));
+      expect(screen.getByText('53 min · edited')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a minor read-only (D41)', () => {
     fakes.queries.set('comments:listByReport', NODES);
     fakes.queries.set('profiles:current', { ...adult, dateOfBirth: '2012-06-01' });
@@ -366,15 +702,37 @@ describe('Comments', () => {
 describe('DeleteComment', () => {
   beforeEach(() => m.toast.mockReset());
 
-  it('asks first, in the words a report’s delete uses, and Cancel keeps the comment', async () => {
+  it('asks first, in the founder’s words, and Cancel keeps the comment', async () => {
     const onDelete = vi.fn(() => Promise.resolve());
     render(<DeleteComment onDelete={onDelete} />);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' });
-    expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    expect(dialog).toHaveTextContent(
+      'It comes off the report now, and you can’t bring it back. Replies to it stay.',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('takes a double tap on it for one press', async () => {
+    const onDelete = vi.fn(() => Promise.resolve());
+    render(<DeleteComment onDelete={onDelete} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const action = await screen.findByRole('button', { name: /Delete comment/ });
+    let at = 5000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => at);
+    await userEvent.click(action);
+    for (let i = 0; i < 4; i++) {
+      at += 200;
+      await userEvent.click(action);
+    }
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(action).toHaveTextContent('again');
+    at += 600;
+    await userEvent.click(action);
+    expect(onDelete).toHaveBeenCalledOnce();
+    clock.mockRestore();
   });
 
   it('closes once the delete lands', async () => {

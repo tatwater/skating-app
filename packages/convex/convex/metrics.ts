@@ -31,8 +31,10 @@ import {
   type ObservedFrom,
   resolveSeason,
   type Season,
+  type SignInCounts,
   seasonOf,
   seasonRecordWindow,
+  signInCountsFrom,
   sumRecorded,
   sumTallies,
   TEXT_LENGTH_CAPS,
@@ -384,6 +386,7 @@ export const showingUp = query({
         bounties,
         vantage,
         mostReported: days.length === 0 ? null : await mostReportedRows(ctx, season, days),
+        signInMethods: await signInMethodsNow(ctx),
       },
     };
   },
@@ -486,6 +489,18 @@ async function weekContributors(
     if (first !== null && first >= week.from) firstTime++;
   }
   return { people: people.size, firstTime };
+}
+
+/**
+ * How many people have each way to sign in (D648), from the daily read of Clerk, and when it was read:
+ * the newest there is, whichever season is shown. `null` before the first.
+ */
+async function signInMethodsNow(
+  ctx: QueryCtx,
+): Promise<{ counts: SignInCounts; readAt: number } | null> {
+  const row = await latestMetric(ctx, 'sign_in_methods');
+  const counts = signInCountsFrom(row?.meta);
+  return row === null || counts === null ? null : { counts, readAt: row.updatedAt };
 }
 
 /** The season's most-reported bodies, named; `null` until the walk has ranked them whole. */

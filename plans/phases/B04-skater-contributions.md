@@ -642,8 +642,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   Leaving out the smallest islands, which only makes the hazard bigger, fits all but Champlain's east. *Settled
   2026-12-31 (D625, B03 §8.37): those lakes are asked for a place instead. An old report that says such a side still
   makes none, and *Edit* says so.*
-- **2026-12-31 · left by** the build of B03 §8.35 — **the phone app** has none of the ten-report limit's words: *Another
-  report* offers an eleventh, and only *Post* refuses it. Core has the number (`POST_MAX_REPORTS`). *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.35 — **the phone app** has none of the report limit's words: *Another
+  report* offers one past it (twenty since D626), and only *Post* refuses it. Core has the number (`POST_MAX_REPORTS`). *Not yet planned.*
+- **2027-01-01 · left by** the build of B03 §8.39 — **Latest can't load a page where about nine of its twenty posts hold
+  twenty reports each.** Its card reads every report of its post with its hazards and photos, about 21 index ranges a
+  report of the 4,096 one read may use. The ways out are fewer posts a page, or a card that opens with its first few lakes and reads the rest when asked. *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app says "Off the ice"** of a report by someone who only looked,
   and its *When* asks them when they got off (D622). It no longer asks them for a start or a length. Core has the words (`seenOffIce`, `seenMoment`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app's map search** still lists an inactive lake of the exact name
@@ -651,12 +654,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-31 · left by** the same build — **the phone app says "No archived weather for these hours yet."** of hours
   that are looked up again when the report posts. *Not yet planned.*
 - **2026-12-31 · left by** the same build — **a hazard sheet's refusal** of a day not given yet speaks of getting off the
-  ice, to someone who looked from the shore too (`hazardCopy.ts`). *Not yet planned.*
+  ice, to someone who looked from the shore too (`hazardCopy.ts`). *Done 2026-12-31 (B03 §8.39).*
 - **2026-12-31 · left by** the same build — ***Weather since this report* starts an hour early**: an hour's sun, rain and
   snow are the hour before it, and the window starts at the report's own hour. The same window feeds how fast confidence
   fades, so moving it is its own change. *Not yet planned.*
 - **2026-12-31 · left by** the same build — **a report can't say which unnamed lot was picked** ("Parked at one of the
-  lake's lots"): the server would have to send where it is. *Not yet planned.*
+  lake's lots"): the server would have to send where it is. *Done 2026-12-31 on the web (B03 §8.39).*
 - **2026-12-31 · left by** the build of B03 §8.37 — **the phone's big map opens with Android's Back still meaning "leave
   the map"**: the question is waiting there when they come back to it, and nothing in the report is lost, but *Cancel* is
   the way to put it away. The accident's spot does the same. *Not yet planned.*
@@ -675,8 +678,24 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   note box has no limit, and **its *Not helpful*** is still there on somebody you blocked (D646, D647). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the Inbox's list** shows a flagged thing's first reason only, and a row that
   starts with an automatic flag doesn't name who flagged it later. Opening it shows both. *Not yet planned.*
+- **2027-01-01 · left by** the build of B03 §8.41 — **the phone app's comments and ratings**: a second press on a rating does
+  nothing (`ratings.takeBack`), a comment its author deleted still reads as hidden (`deletedByAuthor`), a comment's
+  *Delete* asks nothing first, and what's half written in a comment or a flag is lost with its screen (D665 to D668). *Not yet
+  planned.*
+- **2027-01-01 · left by** the same build — **a rating of somebody with a very long history fails** (about 700 reports and 700
+  hazards): their badges are counted afresh from all of it in the write that saves the rating (`computeBadgeStats`). A count
+  kept as it changes, or a write of its own, would end that. *Not yet planned.*
 
 ---
+- **2026-12-31 · left by** the build of B03 §8.39 — **the phone app's cards don't say how thick the ice was found** (D628). Core has the
+  words (`thicknessLabels`), and the server sends the figures. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **the phone app's next lake starts with how the last was seen and not its day** (D627): its
+  sheet has nowhere to show a day without a time. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **the phone app forgets a bay picked in the report's search** (D630). Core has the order
+  (`nearestFirst`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **an answer carried from the lake before would outrank what's read out of their writing**
+  ("looked at B from shore"), once a sheet reads writing at all (`applyExtraction`, D627). *Not yet planned.*
+
 
 ## §1 — What exists today
 

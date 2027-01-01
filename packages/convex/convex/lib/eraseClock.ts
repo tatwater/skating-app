@@ -425,7 +425,7 @@ export async function refreshEraseClock(
  * If that something is an item a person can withdraw, its clock follows. Targets nothing can
  * withdraw (a lake, a photo, a person) are left alone.
  *
- * A Post's hold is its members' too (`isHeld`), and up to ten members' checks don't fit beside the
+ * A Post's hold is its members' too (`isHeld`), and a whole Post of members' checks don't fit beside the
  * caller's own reads, so they follow in `erasure.refreshMemberClocks`, a few a transaction. Until it
  * runs nothing is unsafe: the sweep re-reads every hold, the Post's included, before it erases.
  */

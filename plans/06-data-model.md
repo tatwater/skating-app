@@ -144,7 +144,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | `photoFiles` | every stored photo file no photo row's slot names, one row a file (`by_storage`): a takedown's copy, recorded the moment it is stored and reserved until it is swapped in (`copy`); or a file owed a deletion — an unwanted copy, an old file the swap released, a delete or purge storage refused (`doomed`), retried at 1 min, 10 min, 1 h, then parked and daily, each a Machinery row; the one writer is `lib/photoFiles`, whose header states the seven invariants — D248 (B01-5e) |
 | `photoRotations` | one takedown copy attempt of a photo's files, written before it stores anything: when it began, the source files' sha256, and how far the search of its own window for a copy stored and never recorded has got (`scanFrom`); `running` → `ended` → `reconciled` — so a copy from an attempt killed between storing and recording is always found — D222, D248 (B01-5e) |
 | `comments` | threaded, arbitrary depth in data, capped in UI — D21, D25 |
-| `reportRatings` | helpful thumbs on reports and hazards → reputation — D17, D50 |
+| `reportRatings` | helpful thumbs on reports and hazards → reputation; taken back, the row goes (D665) — D17, D50 |
 | `waterBodyFavorites` | place-based curation, the D13 stand-in for a follow graph; bays favoritable since A09 — Phase 04 |
 | `bounties` | "someone please go look"; a gate decides whether one may open (freshness, weather since) — D10, D17, D44, D56 |
 | `bountyGateEvents` | one row per create *attempt*, verdict included, append-only — the analytics input the gate would otherwise throw away — 07-2 |
@@ -282,7 +282,7 @@ hazard additions of 2026-07-21.
 - **Skate quality**: `great` · `good` · `fair` · `poor` — the coarse rating alongside the tags
   (both kept, D25). **Suitability** (D190, the second axis of *How was it?*): `dont_go` ·
   `experienced_only` · `not_for_beginners` · `beginner_friendly` — "don't go" lives here, never at
-  the bottom of the quality scale. **Thickness method**: `measured` · `estimated` · `poke` ·
+  the bottom of the quality scale, and is the only one a report from shore or secondhand shows (D629). **Thickness method**: `measured` · `estimated` · `poke` ·
   `told`, and the estimate is lower-trust by construction; a `poke` keeps its count and the skater's
   own inch guess separately (D195); `told` is a figure somebody else gave them (D539). **Thickness scope**: `everywhere_tested` · `at_spot`.
 - **How it was seen** (D191, `OBSERVED_FROM`): `on_ice` · `shore` · `secondhand` — provenance the

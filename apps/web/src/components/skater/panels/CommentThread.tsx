@@ -6,9 +6,10 @@ import {
   REDACTED_COMMENT_NOTICE,
 } from '@skating/core';
 import { Link } from '@tanstack/react-router';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
+import { useCoarsePointer } from '../../../lib/useCoarsePointer';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,10 +27,14 @@ import { SectionSlug } from '../../kit/section-slug';
 import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { PersonName } from '../../PersonName';
-import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from './deleteWords';
+import { CharactersLeft } from '../feedback/CharactersLeft';
+import { useRoomToWrite } from '../feedback/useRoomToWrite';
+import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
+import { useCardEscape } from './InsetCard';
 import { ageLabel } from './panelTime';
-import { writeError } from './RatingsRow';
-import { type UnsentComments, useOwnComments } from './unsentComments';
+import { DOUBLE_TAP_MS, writeError } from './RatingsRow';
+import { type CommentPlace, editOf, type UnsentComments, useOwnComments } from './unsentComments';
+import { useCaretAtEnd } from './useCaretAtEnd';
 
 /** A comment's author as the server sends it (`publicAuthor`). */
 export interface CommentAuthor {
@@ -40,10 +45,12 @@ export interface CommentAuthor {
   deleted?: true;
 }
 
-/** One node of the two-level thread. `comment: null` is a hidden comment's placeholder. */
+/** One node of the two-level thread. `comment: null` is the placeholder of one that isn't shown. */
 export interface CommentNodeData {
   id: string;
   hidden: boolean;
+  /** Its author deleted it. Without this, the placeholder doesn't say why it's hidden. */
+  deletedByAuthor?: boolean;
   comment: {
     body: string;
     /** The author left; the standing-in line renders instead (D62). */
@@ -139,23 +146,30 @@ export function CommentThreadView({
   );
 }
 
-/** What a compose box holds, and what it says as it goes: `UnsentComments` for one place. */
+/** What a compose box holds, and what it tells as it goes: `UnsentComments` for one place. */
 interface ComposeBox {
   body: string;
+  /** Words in it that are nowhere else: not the posted ones an edit starts from. */
+  unsaved: boolean;
   sending: boolean;
   onType: (body: string) => void;
+  onDrop: () => void;
   onSending: () => void;
   onSent: (body: string) => void;
   onFailed: () => void;
 }
 
-function boxFor(words: UnsentComments, parentId?: string): ComposeBox {
+function boxFor(words: UnsentComments, place?: CommentPlace, posted = ''): ComposeBox {
+  const held = words.read(place);
   return {
-    ...words.read(parentId),
-    onType: (body) => words.type(body, parentId),
-    onSending: () => words.sending(parentId),
-    onSent: (body) => words.sent(body, parentId),
-    onFailed: () => words.failed(parentId),
+    body: held?.body ?? posted,
+    unsaved: held !== undefined && held.body !== posted,
+    sending: held?.sending ?? false,
+    onType: (body) => words.type(body, place),
+    onDrop: () => words.drop(place),
+    onSending: () => words.sending(place),
+    onSent: (body) => words.sent(body, place),
+    onFailed: () => words.failed(place),
   };
 }
 
@@ -187,13 +201,29 @@ function CommentRow({
   onRemove: (commentId: string) => Promise<void>;
   renderActions?: ((node: CommentNodeData) => ReactNode) | undefined;
 }) {
-  // A reply left half written is open again, or nobody would know it's there.
-  const [replying, setReplying] = useState<false | 'kept' | 'asked'>(() =>
-    words.read(node.id).body === '' ? false : 'kept',
-  );
-  const [editing, setEditing] = useState(false);
   const c = node.comment;
   const name = c?.author?.displayName ?? 'Unknown';
+  // Open because they asked, or because it holds words: one left half written is open again when they
+  // come back, or nobody would know it's there.
+  const [askedReply, setAskedReply] = useState(false);
+  const [askedEdit, setAskedEdit] = useState(false);
+  const reply = boxFor(words, node.id);
+  const edit = boxFor(words, editOf(node.id), c?.body);
+  const replying = askedReply || reply.body !== '' || reply.sending;
+  const editing = askedEdit || words.read(editOf(node.id)) !== undefined;
+
+  // A box that closes with the focus in it hands it to the button that opened it. *Edit* is only drawn
+  // again once its box has gone, so that waits for the render.
+  const replyButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const replyField = useRef<HTMLInputElement>(null);
+  const [closed, setClosed] = useState<'reply' | 'edit' | null>(null);
+  useEffect(() => {
+    if (closed === null) return;
+    setClosed(null);
+    const opener = closed === 'reply' ? !replying && replyButton : !editing && editButton;
+    if (opener) opener.current?.focus({ preventScroll: true });
+  }, [closed, replying, editing]);
 
   return (
     <li
@@ -202,7 +232,9 @@ function CommentRow({
       className="flex flex-col gap-(--space-3)"
     >
       {c === null ? (
-        <p className="m-0 text-assist text-fg3 italic">This comment is hidden.</p>
+        <p className="m-0 text-assist text-fg3 italic">
+          {node.deletedByAuthor ? 'Deleted by the person who wrote it.' : 'This comment is hidden.'}
+        </p>
       ) : (
         <div className="flex gap-(--space-3)">
           <Avatar
@@ -218,62 +250,88 @@ function CommentRow({
               </span>
             </div>
             {editing ? (
-              <EditComment
-                body={c.body}
-                onDone={() => setEditing(false)}
-                onSave={(body) => onEdit(node.id, body)}
+              // Nothing else to press under a comment while it's being changed.
+              <Compose
+                submitLabel="Save"
+                placeholder="Edit your comment…"
+                autoFocus={askedEdit}
+                box={edit}
+                onClose={(heldFocus) => {
+                  setAskedEdit(false);
+                  if (heldFocus) setClosed('edit');
+                }}
+                onSubmit={async (body) => {
+                  if (body !== c.body) await onEdit(node.id, body);
+                }}
               />
             ) : (
-              <p
-                className={
-                  c.redacted
-                    ? 'm-0 text-row text-fg3 italic'
-                    : 'm-0 text-row leading-body whitespace-pre-wrap text-fg1'
-                }
-              >
-                {c.redacted ? REDACTED_COMMENT_NOTICE : c.body}
-              </p>
-            )}
-            <div className="mt-(--space-1) flex flex-wrap items-center gap-(--space-1_5)">
-              {canComment && depth === 0 && (
-                <Button
-                  size="xs"
-                  data-attr="comment-reply"
-                  aria-expanded={replying !== false}
-                  onClick={() => setReplying((was) => (was === false ? 'asked' : false))}
+              <>
+                <p
+                  className={
+                    c.redacted
+                      ? 'm-0 text-row text-fg3 italic'
+                      : 'm-0 text-row leading-body whitespace-pre-wrap text-fg1'
+                  }
                 >
-                  <FontAwesomeIcon icon={faReply} aria-hidden="true" className="h-2.5" />
-                  Reply
-                </Button>
-              )}
-              {c.isOwn && !c.redacted && (
-                <>
-                  <Button size="xs" data-attr="comment-edit" onClick={() => setEditing((e) => !e)}>
-                    Edit
-                  </Button>
-                  <DeleteComment onDelete={() => onRemove(node.id)} />
-                </>
-              )}
-              {renderActions?.(node)}
-            </div>
+                  {c.redacted ? REDACTED_COMMENT_NOTICE : c.body}
+                </p>
+                <div className="mt-(--space-1) flex flex-wrap items-center gap-(--space-1_5)">
+                  {canComment && depth === 0 && (
+                    <Button
+                      ref={replyButton}
+                      size="xs"
+                      data-attr="comment-reply"
+                      aria-expanded={replying}
+                      onClick={() => {
+                        // A second press closes an empty box; words typed in it are never put out of sight.
+                        if (reply.body === '') setAskedReply((was) => !was);
+                        else replyField.current?.focus();
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faReply} aria-hidden="true" className="h-2.5" />
+                      Reply
+                    </Button>
+                  )}
+                  {c.isOwn && !c.redacted && (
+                    <>
+                      <Button
+                        ref={editButton}
+                        size="xs"
+                        data-attr="comment-edit"
+                        onClick={() => setAskedEdit(true)}
+                      >
+                        Edit
+                      </Button>
+                      <DeleteComment onDelete={() => onRemove(node.id)} />
+                    </>
+                  )}
+                  {renderActions?.(node)}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
-      {replying !== false && (
+      {replying && (
         <div className="pl-[2.375rem]">
           <Compose
             submitLabel="Reply"
             placeholder="Write a reply…"
-            autoFocus={replying === 'asked'}
-            box={boxFor(words, node.id)}
-            onCancel={() => {
-              words.type('', node.id);
-              setReplying(false);
+            autoFocus={askedReply}
+            field={replyField}
+            box={{
+              ...reply,
+              onType: (body) => {
+                // Taking every word out again isn't closing it.
+                setAskedReply(true);
+                reply.onType(body);
+              },
             }}
-            onSubmit={async (body) => {
-              await onCreate(body, node.id);
-              setReplying(false);
+            onClose={(heldFocus) => {
+              setAskedReply(false);
+              if (heldFocus) setClosed('reply');
             }}
+            onSubmit={(body) => onCreate(body, node.id)}
           />
         </div>
       )}
@@ -313,30 +371,10 @@ function AuthorName({ author, name }: { author: CommentAuthor | null; name: stri
   );
 }
 
-function EditComment({
-  body,
-  onDone,
-  onSave,
-}: {
-  body: string;
-  onDone: () => void;
-  onSave: (body: string) => Promise<void>;
-}) {
-  return (
-    <Compose
-      submitLabel="Save"
-      placeholder="Edit your comment…"
-      box={boxFor(useOwnComments(body))}
-      onCancel={onDone}
-      onSubmit={async (next) => {
-        await onSave(next);
-        onDone();
-      }}
-    />
-  );
-}
-
-/** The compose box: a face (top level), the boxed field, the action. */
+/**
+ * The compose box: a face (top level), the boxed field, the action. One with an `onClose` is a reply's
+ * or an edit's: *Cancel* beside the action, and it's done with once its words land.
+ */
 function Compose({
   viewer,
   note,
@@ -344,8 +382,9 @@ function Compose({
   submitLabel,
   placeholder,
   autoFocus = false,
+  field: outerField,
   onSubmit,
-  onCancel,
+  onClose,
 }: {
   viewer?: CommentViewer;
   note?: string;
@@ -353,11 +392,50 @@ function Compose({
   submitLabel: string;
   placeholder: string;
   autoFocus?: boolean;
+  field?: RefObject<HTMLInputElement | null>;
   onSubmit: (body: string) => Promise<void>;
-  onCancel?: () => void;
+  /** `heldFocus`: the focus was in here, or nowhere, and has to go somewhere. */
+  onClose?: (heldFocus: boolean) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  const room = useRoomToWrite(COMMENT_BODY_MAX_LENGTH);
+  const root = room.around;
+  const ownField = useRef<HTMLInputElement>(null);
+  const field = outerField ?? ownField;
+  const toEnd = useCaretAtEnd();
+  const finger = useCoarsePointer();
   const valid = isValidCommentBody(box.body.trim());
+  const label = placeholder.replace('…', '');
+
+  const close = () => {
+    const focus = document.activeElement;
+    const heldFocus = focus === document.body || root.current?.contains(focus) === true;
+    if (onClose) onClose(heldFocus);
+    // *Post* has nothing to press once the box is empty, and a button that goes dead drops the focus. Back
+    // in the box, what they type next is the next comment; under a finger that would raise the keyboard
+    // over the one just posted.
+    else if (heldFocus) (finger ? root : field).current?.focus({ preventScroll: true });
+  };
+  const cancel = () => {
+    box.onDrop();
+    close();
+  };
+
+  // Esc while writing is out of the words, not out of the report: they stay, and the next one closes
+  // the card. A reply's or an edit's box with nothing new in it closes instead.
+  const [typing, setTyping] = useState(false);
+  // Asked a moment later, and not of a box that's out of sight: a phone being turned hides the box on its
+  // way to the other frame (`Carried`), and a render in the middle of that lost it the focus.
+  const onBlur = () =>
+    setTimeout(() => {
+      const el = field.current;
+      if (el !== document.activeElement && (el?.checkVisibility?.() ?? true)) setTyping(false);
+    });
+  useCardEscape(typing && (box.unsaved || onClose !== undefined), () => {
+    setTyping(false);
+    if (box.unsaved || box.sending) root.current?.focus({ preventScroll: true });
+    else cancel();
+  });
 
   const submit = async () => {
     // This render's box, to the end: whoever pressed Post is whose words are done with.
@@ -366,6 +444,8 @@ function Compose({
     try {
       await onSubmit(box.body.trim());
       box.onSent(box.body);
+      // Back in the box already, they're writing the next one: it's theirs to stay in.
+      if (onClose !== undefined || document.activeElement !== field.current) close();
     } catch (error) {
       // The words stay either way. A refusal is a toast, in the server's own (D268); the line under the
       // box is for one that never got an answer.
@@ -375,7 +455,15 @@ function Compose({
   };
 
   return (
-    <div data-slot="comment-compose" className="flex flex-col gap-(--space-2)">
+    // biome-ignore lint/a11y/useSemanticElements: a place for the focus to rest beside the words; a fieldset would draw its own frame.
+    <div
+      ref={root}
+      role="group"
+      aria-label={label}
+      tabIndex={-1}
+      data-slot="comment-compose"
+      className="flex flex-col gap-(--space-2) outline-none focus-visible:shadow-focus"
+    >
       {note !== undefined && (
         <p data-slot="comment-note" className="m-0 text-assist leading-body text-fg1">
           {note}
@@ -389,14 +477,25 @@ function Compose({
           />
         )}
         <Textarea
-          aria-label={placeholder.replace('…', '')}
+          ref={field}
+          onPointerDown={toEnd.onPointerDown}
+          onFocus={(event) => {
+            setTyping(true);
+            toEnd.onFocus(event);
+          }}
+          onBlur={onBlur}
+          aria-label={label}
           placeholder={placeholder}
           maxLength={COMMENT_BODY_MAX_LENGTH}
           autoFocus={autoFocus}
-          rows={2}
-          className="min-h-10 flex-1"
+          grows
+          className="min-w-0 flex-1"
           value={box.body}
-          onValueChange={box.onType}
+          onPaste={room.onPaste}
+          onValueChange={(body) => {
+            room.changed(body);
+            box.onType(body);
+          }}
         />
         <Button
           size="sm"
@@ -407,12 +506,26 @@ function Compose({
         >
           {submitLabel}
         </Button>
-        {onCancel !== undefined && (
-          <Button size="sm" variant="bare" onClick={onCancel}>
+        {onClose !== undefined && (
+          // What's on its way can't be called back, and a box opened afresh would send it twice.
+          <Button
+            size="sm"
+            variant="bare"
+            // The height of what it's beside, and no bleed: that put its focus ring past the card's edge.
+            className="m-0 h-btn-sm"
+            disabled={box.sending}
+            onClick={cancel}
+          >
             Cancel
           </Button>
         )}
       </div>
+      <CharactersLeft
+        length={box.body.length}
+        max={COMMENT_BODY_MAX_LENGTH}
+        cut={room.cut}
+        className="self-end"
+      />
       {failed && (
         <p role="alert" className="m-0 text-assist text-bad">
           Not posted. Check your connection and try again.
@@ -466,12 +579,13 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
       <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{DELETE_COMMENT_TITLE}</AlertDialogTitle>
-          <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
+          <AlertDialogDescription>{DELETE_COMMENT_WORDS}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel />
           <AlertDialogAction
             destructive
+            apart={DOUBLE_TAP_MS}
             loading={busy}
             data-attr="comment-delete-confirm"
             onClick={async () => {
