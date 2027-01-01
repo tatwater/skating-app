@@ -13,6 +13,8 @@ import {
   answerPinWords,
   describeSightings,
   drawnCoversDerived,
+  drawnHazardKey,
+  drawnHazardOf,
   fitToVertexCap,
   landmarkPointsOf,
   mayBeSameHazard,
@@ -31,6 +33,7 @@ import {
   whereNamesPinShape,
   wroteOnHazard,
 } from './sightingHazards';
+import { HAZARD_TYPES } from './types';
 import type { Where } from './where';
 
 type Fixture = { polygon: Polygon | MultiPolygon; interiorPoint: LatLng | null };
@@ -552,6 +555,28 @@ describe('describeSightings', () => {
       { key: sightingKey(open), label: 'Open water / lead' },
     ]);
     expect(sightingsTakenBack({ sightings: seen })).toEqual([]);
+  });
+
+  it('has each one filed with the form that went the same way, by what it was and nothing of where', () => {
+    const [ridge, hole] = [drawnHazardKey('pressure_ridge'), drawnHazardKey('open_water')];
+    const open = at('open', 'N');
+    const back = sightingsTakenBack({
+      sightings: [open],
+      movedThenTakenBack: [hole, sightingKey(open), ridge, hole],
+    });
+    expect(back.map((one) => one.label)).toEqual([
+      'Open water / lead',
+      'Open water / lead',
+      'Pressure ridge',
+      'Open water / lead',
+    ]);
+    expect(new Set(back.map((one) => one.key)).size).toBe(4);
+    // An answer's key is never read as one of these, nor the other way.
+    expect(HAZARD_TYPES.map((type) => drawnHazardOf(drawnHazardKey(type)))).toEqual([
+      ...HAZARD_TYPES,
+    ]);
+    for (const key of [sightingKey(open), 'drawn:', 'drawn:nothing'])
+      expect(drawnHazardOf(key)).toBeUndefined();
   });
 
   it('says no place for one whose hazard was moved since, and still never the whole lake', () => {

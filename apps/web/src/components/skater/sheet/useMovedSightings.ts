@@ -19,7 +19,7 @@ export function useMovedSightings(): ReadonlySet<string | null> {
   return useMemo(() => new Set(moved), [moved]);
 }
 
-/** The ones of those whose hazard was then taken off the map. */
+/** The ones of those whose hazard was then taken off the map, and the drawn ones that were (`drawnHazardOf`). */
 export function useTakenBackSightings(): ReadonlySet<string | null> {
   const gone = useEditedReport()?.movedThenTakenBack;
   return useMemo(() => new Set(gone), [gone]);

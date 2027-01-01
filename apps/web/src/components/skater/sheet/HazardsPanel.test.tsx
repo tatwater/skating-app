@@ -1,4 +1,5 @@
 import {
+  drawnHazardKey,
   emptySheet,
   HAZARD_VERDICTS,
   NO_KNOWN_HAZARDS,
@@ -7,6 +8,7 @@ import {
   type SheetReport,
   sheetReducer,
   sheetSightingKey,
+  TAKEN_BACK_SIGHTING_HINT,
   type Units,
 } from '@skating/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -281,6 +283,21 @@ describe('the hazards it has put on the map', () => {
     expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todaySee on mapTake it back']);
     expect(screen.getByText('On the map already')).toBeInTheDocument();
     expect(screen.getByText(SHEET_HAZARD_WORDS.writing)).toBeInTheDocument();
+  });
+
+  it('an edit says one it had was moved and then taken off, and a new report never does', () => {
+    fakes.queries.set('hazards:listOwn', ownList([]));
+    fakes.queries.set('reports:get', { movedThenTakenBack: [drawnHazardKey('pressure_ridge')] });
+    renderPanel(bodyWith([]));
+    expect(screen.queryByText(TAKEN_BACK_SIGHTING_HINT)).toBeNull();
+    cleanup();
+    setSheet({
+      ...openPostSheet('body', { waterBodyId: 'wb1' }, NOW, () => 'id'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    });
+    renderPanel(bodyWith([]), { editing: true });
+    expect(screen.getByText(TAKEN_BACK_SIGHTING_HINT)).toBeInTheDocument();
+    setSheet(null);
   });
 
   it('two of a kind in one report are told apart, in their rows, their buttons and the question', async () => {

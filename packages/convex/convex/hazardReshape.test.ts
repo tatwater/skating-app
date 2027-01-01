@@ -8,6 +8,7 @@ import {
   closedWords,
   crossingAfter,
   crossingOnto,
+  drawnHazardKey,
   HAZARD_OFF_WATER_WORDS,
   HAZARD_VERDICTS,
   LIMITS,
@@ -522,6 +523,37 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
     expect((await dropped.row(dropped.id)).authorDeletedAt).toBeDefined();
     const after = await reportOf(dropped.t, dropped.reportId);
     expect(after.movedThenTakenBack ?? []).toEqual([]);
+  });
+
+  test('is said of one filed with the form as well, to its author alone, and by every edit after', async () => {
+    const w = await world();
+    const reportId = await post(w.author, w.lake, {
+      accident: undefined,
+      observedFrom: 'shore',
+      hazards: [
+        pinArgs({ type: 'pressure_ridge', description: 'By the big rock' }),
+        pinArgs({ type: 'open_water' }, 900),
+      ],
+    });
+    const [moved, left] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId, HazardId];
+    await w.reshape(moved, spot(300));
+    for (const hazardId of [moved, moved, left])
+      await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    const read = (reader: typeof w.author) => reader.as.query(api.reports.get, { reportId });
+    const key = drawnHazardKey('pressure_ridge');
+    expect((await read(w.author))?.movedThenTakenBack).toEqual([key]);
+    // Nothing anybody else is sent says there was a move, what it was of, or where either place was.
+    const theirs = {
+      report: await read(w.other),
+      hazards: await w.other.as.query(api.hazards.listForReport, { reportId }),
+    };
+    expect(theirs.report).not.toHaveProperty('movedThenTakenBack');
+    expect(theirs.report?.hazardIdsCreated).toEqual([]);
+    expect(theirs.hazards).toEqual([]);
+    expect(JSON.stringify(theirs)).not.toMatch(/drawn:|pressure_ridge|big rock/);
+
+    await edit(w.author, reportId, { observedFrom: 'shore', sightings: [south] });
+    expect((await reportOf(w.t, reportId)).movedThenTakenBack).toEqual([key]);
   });
 
   test('is said of one that isn’t on the report’s own list of them, too', async () => {

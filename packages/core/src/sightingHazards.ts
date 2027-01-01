@@ -46,7 +46,7 @@ import { hazardOnWater } from './pinPlacement';
 import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
-import { HAZARD_TYPE_LABELS, type HazardType, type Sighting } from './types';
+import { HAZARD_TYPE_LABELS, HAZARD_TYPES, type HazardType, type Sighting } from './types';
 import { describeSighting, describeWhere, onlyInWords, type Where, type WherePoint } from './where';
 
 /**
@@ -181,7 +181,17 @@ export const wroteOnHazard = (pin: {
  */
 export const MOVED_THEN_TAKEN_BACK = 'You moved this one, and then took it off the map';
 
-/** The ones of those a report has, each once, by what its hazard was. */
+const DRAWN = 'drawn:';
+/**
+ * What the report keeps of one filed with the hazard form, where an answer has its `sightingKey`: what it was,
+ * and nothing of where.
+ */
+export const drawnHazardKey = (type: HazardType): string => `${DRAWN}${type}`;
+/** What one of those was, or `undefined` for an answer's key. No edit of the report changes it. */
+export const drawnHazardOf = (key: string): HazardType | undefined =>
+  HAZARD_TYPES.find((type) => drawnHazardKey(type) === key);
+
+/** The ones of those a report has, by what its hazard was: an answer's once, and each of the drawn. */
 export function sightingsTakenBack(
   report: Parameters<typeof sightingsOf>[0] & { movedThenTakenBack?: readonly string[] },
 ): { key: string; label: string }[] {
@@ -192,7 +202,11 @@ export function sightingsTakenBack(
     if (gone.has(key) && type !== undefined)
       found.set(key, { key, label: HAZARD_TYPE_LABELS[type] });
   }
-  return [...found.values()];
+  const drawn = (report.movedThenTakenBack ?? []).flatMap((key, i) => {
+    const type = drawnHazardOf(key);
+    return type === undefined ? [] : [{ key: `${key}:${i}`, label: HAZARD_TYPE_LABELS[type] }];
+  });
+  return [...found.values(), ...drawn];
 }
 
 /** A value with every object's keys in order, and the absent ones left out. */

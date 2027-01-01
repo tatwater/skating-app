@@ -16,6 +16,7 @@ import {
   accidentToStore,
   type ChipInput,
   capsHeldBy,
+  drawnHazardOf,
   type FeedCardData,
   type IceType,
   iceTypeKeys,
@@ -819,7 +820,9 @@ export const update = mutation({
       sightings: n.sightings,
       // One taken off, or put somewhere else, is another answer if it's ever given again.
       movedSightings: existing.movedSightings?.filter(stillSaid),
-      movedThenTakenBack: existing.movedThenTakenBack?.filter(stillSaid),
+      movedThenTakenBack: existing.movedThenTakenBack?.filter(
+        (key) => stillSaid(key) || drawnHazardOf(key) !== undefined,
+      ),
       iceTypes: n.iceTypes,
       surfaceTags: n.surfaceTags,
       skateQuality: n.skateQuality,

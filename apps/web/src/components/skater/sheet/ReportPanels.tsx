@@ -421,6 +421,7 @@ export function ObservedFromPanel({
               onClickCapture={notYet}
               cards={cards}
               toFix={refused && !unsaid}
+              unsaid={seenKeys.some((key) => gone.has(key))}
               onOpen={openOn}
             />
           ) : null}
@@ -544,12 +545,15 @@ function FoldChip({ open, onClick }: { open: boolean; onClick: () => void }) {
 function WhereLine({
   cards,
   toFix = false,
+  unsaid = false,
   onOpen,
   ...box
 }: {
   cards: readonly WhereCard[];
   /** *Post* won't take the report without one. */
   toFix?: boolean;
+  /** The line under these says the report doesn't say where one was, so this doesn't say it's placed. */
+  unsaid?: boolean;
   onOpen: (id: string) => void;
   ref: RefObject<HTMLDivElement | null>;
   onClickCapture: (e: MouseEvent) => void;
@@ -567,7 +571,9 @@ function WhereLine({
         compact
         label={
           left.length === 0
-            ? 'All placed. Change one'
+            ? unsaid
+              ? 'Change one'
+              : 'All placed. Change one'
             : `${left.length} of ${cards.length} to answer`
         }
         onClick={() => onOpen((left[0] ?? (cards[0] as WhereCard)).id)}

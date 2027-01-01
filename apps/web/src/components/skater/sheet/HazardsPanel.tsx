@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import {
   bundledIds,
+  drawnHazardOf,
   earlierAnswerLine,
   givenAnswerNote,
   type HazardVerdict,
@@ -22,6 +23,7 @@ import {
   passedVerdictLabel,
   sectionSummary,
   selectedValues,
+  TAKEN_BACK_SIGHTING_HINT,
   theRestWords,
   toggleBundleOptOut,
 } from '@skating/core';
@@ -49,6 +51,7 @@ import { useAimedElsewhere } from './useAimedElsewhere';
 import { useNearBay } from './useBayBehind';
 import { useEarlierAnswers } from './useEarlierAnswers';
 import { STAYS_PUT } from './useHoldStill';
+import { useTakenBackSightings } from './useMovedSightings';
 import { useOfferedHazards } from './useOfferedHazards';
 import { UNNAMED_LAUNCH } from './useSheetBody';
 
@@ -155,6 +158,7 @@ export function HazardsPanel({
   // What they've said of these before, given anywhere: an answer here is instead of that one.
   const earlier = useEarlierAnswers(up);
   const own = useReportHazards(report, editing);
+  const gone = useTakenBackSightings();
   const waiting =
     me === undefined ||
     body?.loading === true ||
@@ -417,6 +421,10 @@ export function HazardsPanel({
           told={told}
           onLook={look}
         />
+      ) : null}
+      {/* Last, as the prompt is: it's looked up, and nothing that comes in later moves what's over it. */}
+      {[...gone].some((key) => key !== null && drawnHazardOf(key) !== undefined) ? (
+        <SheetHint>{TAKEN_BACK_SIGHTING_HINT}</SheetHint>
       ) : null}
     </SheetPanel>
   );
