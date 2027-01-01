@@ -78,8 +78,9 @@ function Frame({
       data-slot="cam-place-map"
       className={cn('relative w-full min-w-0 overflow-hidden', className)}
       onPointerDown={(e) => {
-        // The zoom pair and the credit are the map's own.
-        const onMap = !(e.target as Element).closest('button, a, [data-map-ui]');
+        // The zoom pair and the credits are the map's own.
+        const own = 'button, a, [data-map-ui], .maplibregl-ctrl';
+        const onMap = !(e.target as Element).closest(own);
         pressed.current = onMap && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
       }}
       onPointerUp={put}
@@ -91,6 +92,8 @@ function Frame({
         rack={false}
         className={cn(
           '[&_[data-slot=map-dock]]:bottom-(--space-2_5) [&_[data-slot=map-graticule-label]]:hidden',
+          // The map's own credits, out from under the zoom pair.
+          '[&_.maplibregl-ctrl-bottom-right]:right-auto! [&_.maplibregl-ctrl-bottom-right]:left-0!',
           asks && '[&_canvas]:cursor-crosshair!',
         )}
         plate={
@@ -120,6 +123,7 @@ export function CamPlaceMap({
   ...props
 }: CamPlaceMapProps & { mode: BodyMapMode }) {
   const drawn = useShore(lake);
+  const { point } = props.shown;
   const canvas = useBodyMapCanvas({
     bbox: frame.frame,
     mode,
@@ -128,6 +132,7 @@ export function CamPlaceMap({
     reach: frame.reach,
     aerial: true,
     maxZoom: HEAD_MAP_MAX_ZOOM,
+    zoomAbout: point === null ? null : [point.lng, point.lat],
   });
   return (
     <Frame

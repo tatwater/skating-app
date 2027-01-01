@@ -100,6 +100,9 @@ describe('the words', () => {
     expect(placedWords({ from: 'guess', confidence: 'high' }, nameOf)).toBe('We’re fairly sure');
     expect(placedWords({ from: 'guess' }, nameOf)).toBe('Our best guess');
     expect(placedWords({ from: 'published', publisher: 'USGS' }, nameOf)).toBe('From USGS');
+    expect(placedWords({ from: 'published', publisher: 'vermontRoadFeed' }, nameOf)).toBe(
+      'From Vermont’s list of road cameras',
+    );
     expect(placedWords({ from: 'published' }, nameOf)).toBe('From its owner');
     expect(placedWords({ from: 'person', byUserId: 'jo', at: 1 }, nameOf)).toBe(
       'Checked by Jo Marsh',

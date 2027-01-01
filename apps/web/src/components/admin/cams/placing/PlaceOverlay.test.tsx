@@ -92,6 +92,30 @@ describe('by hand', () => {
     expect(last().widthDeg).toBe(40);
   });
 
+  it.each([0, 45, 90, 180, 250])(
+    'keeps the handles on the map with the pin near its edge, %s°',
+    (deg) => {
+      draw({ ...AT, bearingDeg: deg });
+      for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+      const pin = middle(handle(PIN));
+      // 100 px inside whichever edges the camera looks at.
+      const toward = [Math.sin((deg * Math.PI) / 180), -Math.cos((deg * Math.PI) / 180)];
+      const to = [600, 400].map((size, i) =>
+        Math.abs(toward[i] as number) < 0.01
+          ? size / 2
+          : (toward[i] as number) > 0
+            ? size - 100
+            : 100,
+      ) as [number, number];
+      drag(handle(PIN), [to[0] - pin.x, to[1] - pin.y]);
+      const turn = middle(handle(TURN));
+      expect(turn.x).toBeGreaterThan(0);
+      expect(turn.x).toBeLessThan(600);
+      expect(turn.y).toBeGreaterThan(0);
+      expect(turn.y).toBeLessThan(400);
+    },
+  );
+
   it('lets go when it should, and ignores a second finger', () => {
     draw(AT);
     const pin = handle(PIN);
@@ -155,6 +179,12 @@ describe('with no pin', () => {
       fireEvent.pointerUp(zoom, { clientX: 5, clientY: 5, isPrimary: true });
       fireEvent.click(zoom);
     }
+    // MapLibre's credits open from a `<summary>`, not a button.
+    const credits = document.createElement('summary');
+    credits.className = 'maplibregl-ctrl';
+    document.querySelector('[data-slot=cam-place-map]')?.append(credits);
+    fireEvent.pointerDown(credits, { clientX: 5, clientY: 5, button: 0, isPrimary: true });
+    fireEvent.pointerUp(credits, { clientX: 5, clientY: 5, isPrimary: true });
     expect(changed).not.toHaveBeenCalled();
   });
 });
@@ -172,5 +202,6 @@ it('opens the live map on the camera, over the aerial, and draws nothing on it u
   render(<CamPlaceMap frame={frame} lake={null} shown={AT} mode="dark" />);
   expect(screen.getByTestId('ground')).toBeInTheDocument();
   expect(canvas.asked).toMatchObject({ bbox: frame.frame, reach: frame.reach, aerial: true });
+  expect(canvas.asked).toMatchObject({ zoomAbout: [AT.point?.lng, AT.point?.lat] });
   expect(document.querySelector('[data-slot=cam-wedge]')).toBeNull();
 });

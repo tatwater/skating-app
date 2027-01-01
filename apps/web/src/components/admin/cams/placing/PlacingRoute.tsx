@@ -81,9 +81,11 @@ export function PlacingRoute({ query: { item, from } }: { query: PlacingQuery })
 
   // ── The order, and which camera is up ──
   const [order, setOrder] = useState<readonly string[]>([]);
-  // A camera opened by its own address joins at the front once the queue is known, so *Next* goes on.
-  const at =
-    item !== null && !order.includes(item) && rows !== undefined ? [item, ...order] : order;
+  // A camera opened by its own address that isn't waiting joins at the front once the queue is known, so
+  // *Next* goes on. One that is waiting keeps its place, so a reload carries on from there.
+  const joins =
+    item !== null && rows !== undefined && !order.includes(item) && !waiting.includes(item);
+  const at = joins ? [item, ...order] : order;
   const grown = withNew(at, waiting);
   if (grown !== order) setOrder(grown);
   // The one just saved, which the list may still hold for a moment.
