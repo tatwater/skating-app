@@ -116,6 +116,37 @@ const fullText = (words: readonly string[]): string => words.map(inFull).join(' 
 /** A name as it's compared with another, whichever way each was written: "St. Regis" is "saint regis". */
 export const nameInFull = (name: string): string => fullText(wordsOf(name));
 
+const SHORT: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(IN_FULL).map(([short, full]) => [full, short]),
+);
+/** Convex reads this many words of a search, and drops the rest. */
+const MAX_SEARCH_WORDS = 16;
+
+/**
+ * **What to ask a search index for, from what was typed** (D712): the same words, and in front of them
+ * the other way of writing each one that has two. "Ft Pond" asks for "fort ft pond", and "Fort Pond"
+ * for "ft fort pond".
+ *
+ * An index knows nothing of short words. "Ft" finds no "Fort", so "Ft Pond" came back as a page of every
+ * other pond, and the ranking can only order what it's given. Both spellings are asked in the one read, so
+ * it costs nothing more.
+ *
+ * They go in front because the index takes the last word as one still being typed. A last "st" is left
+ * alone for the same reason: it may be on its way to Stowe. Past {@link MAX_SEARCH_WORDS} nothing is
+ * added, since it would push out a word that was typed.
+ */
+export function inBothSpellings(text: string): string {
+  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const typing = /[\p{L}\p{N}]$/u.test(text) ? words.length - 1 : -1;
+  const others = new Set<string>();
+  words.forEach((word, i) => {
+    const other = IN_FULL[word] ?? SHORT[word];
+    if (other === undefined || words.includes(other) || (word === 'st' && i === typing)) return;
+    if (words.length + others.size < MAX_SEARCH_WORDS) others.add(other);
+  });
+  return [...others, text].join(' ');
+}
+
 /** Whether a typed word starts a word, or is it written short: "st" starts Stone, and is Saint. */
 const starts = (typed: string, word: string): boolean =>
   word.startsWith(typed) || inFull(word).startsWith(typed) || inFull(word) === inFull(typed);
