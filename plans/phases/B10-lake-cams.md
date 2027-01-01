@@ -227,8 +227,9 @@ to write. A name or shape that has to change, changes here in the same commit.
 - **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
   data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days.
 - **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
-  `claimSearch(ctx, channelId, now)` before its `search.list`: 90 in any 24 hours over all channels, and a wait
-  that doubles from an hour to a day. Match with `isCamerasStream(source, title)`; two that match are
+  `claimSearch(ctx, channelId, why, now)` before its `search.list`, where `why` is `schedule`, `newly_down` or
+  `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
+  day of YouTube's can go over. Match with `isCamerasStream(source, title)`; two that match are
   `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found.
 - **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
   `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS

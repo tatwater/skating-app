@@ -37,13 +37,17 @@ export const TINY_PICTURE_BYTES = 5_000;
 /** YouTube's rule is 30 days. Two are kept in hand, so a missed sweep doesn't break it. */
 export const YOUTUBE_KEEP_MS = 28 * DAY;
 /**
- * The most `search.list` calls in any 24 hours, all channels together. YouTube allows 100 a day of its
- * own; counting back 24 hours keeps any day of theirs under it.
+ * The most `search.list` calls in any 24 hours, all channels together: the schedule's, and with a staff
+ * member's press. YouTube allows 100 a day, and counting back 24 hours keeps any day of theirs to it.
  */
-export const YOUTUBE_SEARCHES_A_DAY = 90;
-/** The wait after a channel's first search that didn't settle it, doubled for each more, and its most. */
+export const YOUTUBE_SEARCHES_A_DAY = 80;
+export const YOUTUBE_SEARCHES_WITH_STAFF = 100;
+/**
+ * The wait after a channel's first search that didn't settle it, doubled for each more, and its most.
+ * No channel is ever searched again sooner than the first.
+ */
 export const SEARCH_WAIT_MS = HOUR;
-export const MAX_SEARCH_WAIT_MS = DAY;
+export const MAX_SEARCH_WAIT_MS = 12 * HOUR;
 /** The change times kept to learn a pace from, newest last. */
 export const MAX_KEPT_CHANGES = 20;
 /** Changes needed before a pace is a pace. */

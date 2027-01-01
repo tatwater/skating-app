@@ -68,7 +68,7 @@ describe('visits to an owner', () => {
   });
 });
 
-it('a channel that stays dark is searched for less and less, and at least daily', () => {
+it('a channel that stays dark is searched for less and less, and at least twice a day', () => {
   expect([0, 1, 2, 3, 50].map(searchWaitMs)).toEqual([
     SEARCH_WAIT_MS,
     SEARCH_WAIT_MS,

@@ -7,6 +7,7 @@ import {
   VIDEO_TRUST_MS,
   YOUTUBE_KEEP_MS,
   YOUTUBE_SEARCHES_A_DAY,
+  YOUTUBE_SEARCHES_WITH_STAFF,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -506,8 +507,9 @@ describe('a road feed', () => {
 });
 
 describe('a YouTube search', () => {
-  const claim = (t: T, channelId: string, now: number) =>
-    t.run((ctx) => claimSearch(ctx, channelId, now));
+  type Why = Parameters<typeof claimSearch>[2];
+  const claim = (t: T, channelId: string, now: number, why: Why = 'schedule') =>
+    t.run((ctx) => claimSearch(ctx, channelId, why, now));
 
   test('waits longer each time a channel stays dark, and starts over once it’s settled', async () => {
     const t = harness();
@@ -516,23 +518,47 @@ describe('a YouTube search', () => {
     expect(await claim(t, 'b', NOW + 1)).toEqual({ go: true });
     const second = NOW + SEARCH_WAIT_MS;
     expect(await claim(t, 'a', second)).toEqual({ go: true });
-    expect(await claim(t, 'a', second + SEARCH_WAIT_MS)).toEqual({
-      go: false,
-      nextAt: second + 2 * SEARCH_WAIT_MS,
-    });
+    const third = second + 2 * SEARCH_WAIT_MS;
+    expect(await claim(t, 'a', third - 1)).toEqual({ go: false, nextAt: third });
     await t.run((ctx) => settleSearch(ctx, 'a'));
-    expect(await claim(t, 'a', second + 1)).toEqual({ go: true });
+    // Settled, and still never twice in an hour.
+    expect(await claim(t, 'a', second + 1)).toMatchObject({ go: false });
+    expect(await claim(t, 'a', second + SEARCH_WAIT_MS)).toEqual({ go: true });
     await t.run((ctx) => settleSearch(ctx, 'never searched'));
   });
 
-  test('stops at the budget all channels share, in any 24 hours', async () => {
+  test('for a camera newly down or a press skips the steps and leaves them be, but for the hour', async () => {
+    const t = harness();
+    const second = NOW + SEARCH_WAIT_MS;
+    const third = second + 2 * SEARCH_WAIT_MS;
+    await claim(t, 'a', NOW);
+    expect(await claim(t, 'a', NOW + 1, 'newly_down')).toMatchObject({ go: false });
+    await claim(t, 'a', second);
+    expect(await claim(t, 'a', second + SEARCH_WAIT_MS)).toEqual({ go: false, nextAt: third });
+    expect(await claim(t, 'a', second + SEARCH_WAIT_MS, 'newly_down')).toEqual({ go: true });
+    expect(await claim(t, 'a', second + SEARCH_WAIT_MS + 1, 'staff')).toMatchObject({ go: false });
+    expect(await claim(t, 'a', third)).toEqual({ go: true });
+    expect(await claim(t, 'a', third + SEARCH_WAIT_MS)).toEqual({
+      go: false,
+      nextAt: third + 4 * SEARCH_WAIT_MS,
+    });
+  });
+
+  test('stops at the budget all channels share, in any 24 hours, with some kept for staff', async () => {
     const t = harness();
     for (let i = 0; i < YOUTUBE_SEARCHES_A_DAY; i++) {
       expect(await claim(t, `c${i}`, NOW + i)).toEqual({ go: true });
     }
-    expect(await claim(t, 'one more', NOW + HOUR)).toEqual({ go: false, nextAt: NOW + DAY });
-    expect(await claim(t, 'one more', NOW + DAY)).toEqual({ go: true });
-    expect(await claim(t, 'and another', NOW + DAY)).toMatchObject({ go: false });
+    const later = NOW + HOUR;
+    expect(await claim(t, 'more', later)).toEqual({ go: false, nextAt: NOW + DAY });
+    expect(await claim(t, 'more', later, 'newly_down')).toMatchObject({ go: false });
+    for (let i = YOUTUBE_SEARCHES_A_DAY; i < YOUTUBE_SEARCHES_WITH_STAFF; i++) {
+      expect(await claim(t, `c${i}`, later, 'staff')).toEqual({ go: true });
+    }
+    expect(await claim(t, 'more', later, 'staff')).toEqual({ go: false, nextAt: NOW + DAY });
+    // Staff used 20 of a hundred, so the schedule waits for 21 of its own to lapse.
+    expect(await claim(t, 'more', later)).toEqual({ go: false, nextAt: NOW + 20 + DAY });
+    expect(await claim(t, 'more', NOW + 20 + DAY)).toEqual({ go: true });
   });
 });
 

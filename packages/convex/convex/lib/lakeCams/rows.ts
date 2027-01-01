@@ -12,9 +12,11 @@ import {
   MAX_LAKE_CAMS_PER_BODY,
   nextVisitAt,
   pictureAge,
+  SEARCH_WAIT_MS,
   searchWaitMs,
   sharedVisitKey,
   YOUTUBE_SEARCHES_A_DAY,
+  YOUTUBE_SEARCHES_WITH_STAFF,
   youTubeDataIsDue,
 } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
@@ -164,30 +166,39 @@ export async function claimVisit(
 const DAY_MS = 86_400_000;
 
 /**
- * **Leave to search YouTube for a channel's live streams, taken before the search.** YouTube allows 100
- * a day, so every channel's searches in the last 24 hours share one budget, and a channel that stays
- * dark waits longer each time. Counted as unsettled until {@link settleSearch} says otherwise.
+ * **Leave to search YouTube for a channel's live streams, taken before the search.** Every channel's
+ * searches in the last 24 hours share one budget, and a channel that stays dark waits longer each time.
+ * Counted as unsettled until {@link settleSearch} says otherwise.
+ *
+ * `newly_down` (another camera there just went down) and `staff` (a press) don't wait their turn, and
+ * leave the steps where they were, but never come within an hour of the channel's last search. Only
+ * `staff` may use the part of the budget kept for it.
  */
 export async function claimSearch(
   ctx: MutationCtx,
   channelId: string,
+  why: 'schedule' | 'newly_down' | 'staff',
   now: number,
-): Promise<{ go: true } | { go: false; nextAt: number | null }> {
+): Promise<{ go: true } | { go: false; nextAt: number }> {
   const channels = await ctx.db.query('lakeCamChannels').take(MAX_LAKE_CAMS);
   const row = channels.find((c) => c.channelId === channelId);
-  if (row?.nextSearchAt !== undefined && now < row.nextSearchAt) {
-    return { go: false, nextAt: row.nextSearchAt };
-  }
   const recent = (searches: readonly number[]) => searches.filter((at) => now - at < DAY_MS);
-  const spent = channels.flatMap((c) => recent(c.searches));
-  if (spent.length >= YOUTUBE_SEARCHES_A_DAY) {
-    return { go: false, nextAt: Math.min(...spent) + DAY_MS };
+  const ownSearches = recent(row?.searches ?? []);
+  const soonest = ownSearches.length > 0 ? Math.max(...ownSearches) + SEARCH_WAIT_MS : now;
+  const nextAt = why === 'schedule' ? Math.max(soonest, row?.nextSearchAt ?? now) : soonest;
+  if (now < nextAt) return { go: false, nextAt };
+  const spent = channels.flatMap((c) => recent(c.searches)).sort((a, b) => a - b);
+  const budget = why === 'staff' ? YOUTUBE_SEARCHES_WITH_STAFF : YOUTUBE_SEARCHES_A_DAY;
+  if (spent.length >= budget) {
+    // When enough of them are a day old for one more.
+    return { go: false, nextAt: (spent[spent.length - budget] as number) + DAY_MS };
   }
-  const unsettled = (row?.unsettled ?? 0) + 1;
+  const steps = why === 'schedule' || row === undefined || row.unsettled === 0;
+  const unsettled = (row?.unsettled ?? 0) + (steps ? 1 : 0);
   const next = {
-    searches: [...recent(row?.searches ?? []), now],
+    searches: [...ownSearches, now],
     unsettled,
-    nextSearchAt: now + searchWaitMs(unsettled),
+    nextSearchAt: steps ? now + searchWaitMs(unsettled) : row?.nextSearchAt,
   };
   if (row !== undefined) await ctx.db.patch(row._id, next);
   else await ctx.db.insert('lakeCamChannels', { channelId, ...next });
