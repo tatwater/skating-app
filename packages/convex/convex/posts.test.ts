@@ -2178,7 +2178,7 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
 
     test('a block, in either direction, and the reports stay on the feed marked (D3)', async () => {
       const t = convexTest(schema, modules);
-      const { ada, bob, adas } = await twoSkaters(t);
+      const { ada, bob, adas, bobs } = await twoSkaters(t);
       await bob.as.mutation(api.blocks.block, { targetUserId: ada.id });
       for (const [viewer, skater] of [
         [bob, 'ada'],
@@ -2192,7 +2192,7 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
       expect(feed.page.find((p) => p.postId === adas)?.blocked).toBe(true);
       // And nothing on hers tells Ada that Bob blocked her.
       const hers = await ada.as.query(api.posts.listFeed, FIRST);
-      expect(hers.page.length).toBeGreaterThan(0);
+      expect(ids(hers)).toContain(bobs);
       for (const p of hers.page)
         expect([p.blocked, ...p.reports.map((r) => r.blocked)]).not.toContain(true);
     });

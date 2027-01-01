@@ -518,7 +518,7 @@ async function maybeFlagNeverExisted(
 /** One vote as the drawer reads it: who cast it only where they're named, and on the reader's own (D65). */
 export type ConfirmationView = Omit<
   Doc<'hazardConfirmations'>,
-  'userId' | 'stillThereAt' | 'fromReport' | 'answeredAt'
+  'userId' | 'stillThereAt' | 'fromReport' | 'answeredAt' | 'atCoord'
 > & {
   userId?: Id<'profiles'>;
   isAuthor: boolean;
@@ -563,8 +563,9 @@ export const listForHazard = query({
       .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
       .collect();
     // Each skater's current answer is what the drawer lists; what they said before it is the clock's.
+    // Where they stood to give it is nobody else's, named or not.
     const votes = rows.map(
-      ({ stillThereAt: _, fromReport: _in, answeredAt: _at, ...vote }) => vote,
+      ({ stillThereAt: _, fromReport: _in, answeredAt: _at, atCoord: _from, ...vote }) => vote,
     );
     // One profile read per distinct confirmer, cached — a hazard the community is actively
     // maintaining is exactly the one with the most votes, so this must not be a read per *vote*.

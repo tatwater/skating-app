@@ -203,6 +203,9 @@ describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s
     const pins = await reader.as.query(api.hazards.listClusterMembers, { hazardId: survivor });
     expect(pins.map((pin) => pin.reporterName).sort()).toEqual(['The reader', undefined]);
     expect(JSON.stringify(pins)).not.toContain(reporter.id);
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    const told = await reader.as.query(api.hazards.listClusterMembers, { hazardId: survivor });
+    expect(told.map((pin) => pin.reporterName).sort()).toEqual(['The reader', 'The reporter']);
   });
 });
 
@@ -225,6 +228,26 @@ describe('with no block', () => {
     expect(JSON.stringify(votes)).not.toContain(privately.id);
     const theirs = await privately.as.query(api.hazardConfirmations.listForHazard, { hazardId });
     expect(theirs.find((vote) => vote.userId === privately.id)?.verdict).toBe('still_there');
+  });
+
+  test('where somebody stood to answer goes to nobody, staff and signed out included', async () => {
+    const { t, reader, person, hazardId } = await world('no block');
+    const near = await person('near');
+    const atCoord = { lat: 0.512345, lng: 0.5 };
+    await near.as.mutation(api.hazardConfirmations.confirm, {
+      hazardId,
+      verdict: 'still_there',
+      via: 'app_open_nearby',
+      atCoord,
+    });
+    const stored = await t.run((ctx) => ctx.db.query('hazardConfirmations').collect());
+    expect(stored.map((vote) => vote.atCoord)).toContainEqual(atCoord);
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    for (const who of [near.as, reader.as, t]) {
+      const votes = await who.query(api.hazardConfirmations.listForHazard, { hazardId });
+      expect(votes).toHaveLength(3);
+      for (const vote of votes) expect(vote).not.toHaveProperty('atCoord');
+    }
   });
 
   test('a list and the map say which pins are the reader’s own, and nobody else’s', async () => {

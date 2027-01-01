@@ -3407,12 +3407,13 @@ above. Before that it opens on the whole region, where a small lake's mark is on
 ### 8.55 A block tells nobody (2027-01-01)
 
 The founder's two rulings on blocks. Web and server, with the phone app following the server; nothing stored changes and nothing to
-run. Decision: D719. §8.54 is held for work in review.
+run. Decision: D719.
 
 | | Whoever did the blocking | Whoever was blocked |
 | --- | --- | --- |
 | **The other's report**: a card, Latest, search, its own page | the name dimmed, with "Blocked" | an ordinary report |
-| **The other's confirmation of a hazard** | counted, not named | counted, not named |
+| **The other's confirmation of a hazard**, on its page | counted, not named | counted, not named |
+| **The same, on the other's report** | not listed | not listed |
 | **The other's comments, profile and notices** | left out | left out, with no word of why |
 | ***Not helpful* on the other's report** | not offered on the web (D647) | as D647 has it |
 
@@ -3422,8 +3423,8 @@ reads like one a moderator hid. A comment is never refused over a block. The exp
 
 **What it left.**
 - What somebody who was blocked should see on pressing *Not helpful* is still D647's open question.
-- The pins folded into one (`hazards.listClusterMembers`) keep a name back across a moderator's own block too, where the hazard's
-  page tells them.
+- A hazard across a block has no "reported by", which to somebody signed in is a gap nothing else leaves. Whether it should say
+  something instead is the founder's to answer.
 
 **Not tried:** a real phone.
 
