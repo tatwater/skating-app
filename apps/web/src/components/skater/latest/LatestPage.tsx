@@ -504,7 +504,11 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             <ReportPanel
               key={search.report}
               reportId={search.report}
-              host={{ backTo: 'Latest', onClose: closeReport }}
+              host={{
+                backTo: 'Latest',
+                onClose: closeReport,
+                askedCm: value.thicknessFloorCm,
+              }}
             />
           ) : undefined
         }

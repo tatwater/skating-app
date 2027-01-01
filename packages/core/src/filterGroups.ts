@@ -12,7 +12,7 @@ import type { FeedFilters, FilterableReading, FilterableReport } from './feedFil
 import { type LakeAxis, partNoun } from './lakeParts';
 import { iceTypeKeys, surfaceTagKeys } from './reportFields';
 import { thinIceLabel } from './reportHazards';
-import { humanizeEnum, SKATE_QUALITY_LABELS, THICKNESS_METHOD_LABELS } from './reportView';
+import { guessed, humanizeEnum, SKATE_QUALITY_LABELS, THICKNESS_METHOD_LABELS } from './reportView';
 import { THICKNESS_BOX_UNIT } from './thicknessEntry';
 import {
   asTypedOf,
@@ -40,7 +40,7 @@ export interface ReadingSaid extends ThicknessFigure {
 /** What the server says of a report against the filters it was asked with. Only for one that passed them. */
 export interface FilterFit {
   group: FilterGroup;
-  /** In the middle group: the thickness asked for, so a converted figure is shown on its own side of it. */
+  /** The thickness asked for, where one was: a converted figure is shown on its own side of it. */
   floorCm?: number;
   /** In the middle group: the thickest reading, when another is the thinnest. */
   thickest?: ReadingSaid;
@@ -171,7 +171,11 @@ export function filterFitOf(
   const group = filterGroupOf(report, filters);
   const readings = report.iceThickness?.readings ?? [];
   const thinnest = thinnestReading(readings);
-  if (group !== 'someUnder' || thinnest === undefined) return { group };
+  const asked = {
+    group,
+    ...(filters.thicknessFloorCm ? { floorCm: filters.thicknessFloorCm } : {}),
+  };
+  if (group !== 'someUnder' || thinnest === undefined) return asked;
   const others = readings.filter((r) => r !== thinnest && !gaveWay(r) && lowestCm(r) !== undefined);
   const thickest = others.reduce<FilterableReading | undefined>(
     (a, b) => (a === undefined || (highestCm(b) ?? 0) > (highestCm(a) ?? 0) ? b : a),
@@ -179,8 +183,7 @@ export function filterFitOf(
   );
   const place = readingPlace(thinnest, ground.bayNames, ground.axisDeg);
   return {
-    group,
-    ...(filters.thicknessFloorCm !== undefined ? { floorCm: filters.thicknessFloorCm } : {}),
+    ...asked,
     ...(thickest ? { thickest: readingSaid(thickest) } : {}),
     thinnest: { ...readingSaid(thinnest), ...(place !== undefined ? { place } : {}) },
   };
@@ -201,7 +204,10 @@ function readingSaid(r: FilterableReading): ReadingSaid {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-/** `3 in`, `at least 2 in`, `under 4 in`, `through in 1 poke`, and whose it is when nobody measured it. */
+/**
+ * `3 in`, `at least 2 in`, `under 4 in`, `through in 1 poke`, and whose it is when nobody measured it: a guess is
+ * *about 3 in (estimated)*, as on the report.
+ */
 function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined): string {
   const { pokeCount, place: _place, ...figure } = said;
   const whose = said.method === 'measured' ? '' : ` (${THICKNESS_METHOD_LABELS[said.method]})`;
@@ -224,7 +230,7 @@ function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined
       : text.startsWith('just ')
         ? 'up to '
         : 'under ';
-  return `${bound}${text}${whose}`;
+  return `${bound}${topOnly ? text : guessed(said.method, text)}${whose}`;
 }
 
 /** A middle-group card's line: `3 in, and 1.75 in near the inlet`. `null` on every other card. */
@@ -235,9 +241,11 @@ export function thicknessSpreadLine(
   if (fit?.thinnest === undefined) return null;
   const { place } = fit.thinnest;
   const thin = `${saidFigure(fit.thinnest, units, fit.floorCm)}${place !== undefined ? ` ${place}` : ''}`;
-  if (fit.thickest !== undefined)
-    return `${saidFigure(fit.thickest, units, fit.floorCm)}, and ${thin}`;
-  return `${thin.charAt(0).toUpperCase()}${thin.slice(1)}`;
+  const line =
+    fit.thickest !== undefined
+      ? `${saidFigure(fit.thickest, units, fit.floorCm)}, and ${thin}`
+      : thin;
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}`;
 }
 
 const anyOf = (keys: readonly string[]) =>

@@ -668,7 +668,7 @@ export function groupFeedSections<T>(
  */
 function thicknessBeside(data: FeedCardData, units: Units): string[] {
   const said = data.thinIce ? data.filterFit?.thinnest !== undefined : data.thinIceMarked === true;
-  return said ? [] : thicknessLabels(data.thicknessFound, units);
+  return said ? [] : thicknessLabels(data.thicknessFound, units, data.filterFit?.floorCm);
 }
 
 /**

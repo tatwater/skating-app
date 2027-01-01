@@ -3,10 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { buildFeedCardView, type FeedCardData } from './feed';
 import { filterFitOf } from './filterGroups';
 import type { ThicknessReading } from './reportView';
-import { thicknessForCard, thicknessFoundOf, thicknessLabels } from './thicknessFound';
-import { thinIceOf, warnedReading } from './thinIce';
+import {
+  thicknessCountLine,
+  thicknessForCard,
+  thicknessFoundOf,
+  thicknessLabels,
+} from './thicknessFound';
+import { thicknessReadingLine, thinIceOf, warnedReading } from './thinIce';
 import { THICKNESS_METHODS } from './types';
 import { inchesToCm } from './units';
+import type { Where } from './where';
 
 const inches = (n: number, method: ThicknessReading['method'] = 'measured'): ThicknessReading => ({
   method,
@@ -25,6 +31,7 @@ describe('the thickness on a card', () => {
       'about 3–5″ · 2 estimates',
     ]);
     expect(says([inches(3, 'told')])).toEqual(['3″ · told by someone else']);
+    expect(says([inches(3, 'told'), inches(4, 'told')])).toEqual(['3–4″ · 2 told by someone else']);
   });
 
   it('keeps a guess apart from a measurement', () => {
@@ -229,5 +236,153 @@ describe('the thickness on a card', () => {
     });
     // Every reading reaches what was asked: no line, so the range is there.
     expect(card(1)).toMatchObject({ thicknessLabels: range, thicknessSpread: null });
+  });
+
+  it('has the same figure in the chip, in the filter’s line and on the report opened from it (D706)', () => {
+    // 3″ is 7.62 cm, which is 8 until somebody asks for at least 8.
+    const readings = [inches(3)];
+    const report = { iceThickness: { readings }, skateEndTime: 0, iceTypes: [], surfaceTags: [] };
+    const all = (thicknessFloorCm?: number) => {
+      const view = buildFeedCardView(
+        {
+          iceTypes: [],
+          surfaceTags: [],
+          bodyName: 'Goose Pond',
+          skateEndTime: 0,
+          photoThumbUrls: [],
+          thicknessFound: thicknessForCard({ readings }),
+          ...(thicknessFloorCm ? { filterFit: filterFitOf(report, { thicknessFloorCm }) } : {}),
+        } as unknown as FeedCardData,
+        1,
+        'metric',
+      );
+      const page = thicknessReadingLine(
+        inches(3),
+        undefined,
+        'metric',
+        undefined,
+        undefined,
+        thicknessFloorCm,
+      );
+      return [view.thicknessLabels, view.thicknessSpread, page];
+    };
+    expect(all()).toEqual([['8 cm · measured once'], null, '8 cm (measured)']);
+    expect(all(8)).toEqual([
+      ['just under 8 cm · measured once'],
+      'Just under 8 cm',
+      'just under 8 cm (measured)',
+    ]);
+    // And on its own side where it does get there.
+    expect(all(7.6)).toEqual([['8 cm · measured once'], null, '8 cm (measured)']);
+  });
+});
+
+describe('what stands under a report’s readings', () => {
+  type Placed = ThicknessReading & { where?: Where };
+  const tap: Where = { point: { coord: { lat: 44, lng: -72 }, radiusMeters: 50 } };
+  const spot = (supportable: boolean, where?: Where): Placed => ({
+    method: 'estimated',
+    supportable,
+    ...(where ? { where } : {}),
+  });
+  /** The readings as a report lists them, then the line under them. */
+  const block = (readings: Placed[], scope?: 'everywhere_tested' | 'at_spot') => [
+    ...readings.flatMap((r) => thicknessReadingLine(r) ?? []),
+    thicknessCountLine({ readings, ...(scope ? { scope } : {}) }),
+  ];
+
+  it('says how few there were, in the words of a card', () => {
+    expect(block([inches(3)])).toEqual(['3″ (measured)', 'Measured once']);
+    expect(block([inches(3, 'estimated')])).toEqual(['about 3″ (estimated)', 'Estimated']);
+    expect(block([inches(3), inches(3.5), inches(4)]).at(-1)).toBe('3 measurements');
+    expect(block([inches(4), inches(5, 'estimated')]).at(-1)).toBe('1 measurement, 1 estimate');
+    expect(block([{ method: 'poke', pokeCount: 2 }])).toEqual([
+      '2 pokes (poke test)',
+      'One poke test',
+    ]);
+    expect(block([inches(3, 'told')]).at(-1)).toBe('Told by someone else');
+    expect(block([inches(3, 'told'), inches(4), inches(5)]).at(-1)).toBe(
+      '2 measurements, 1 told by someone else',
+    );
+  });
+
+  it('says it once, however the readings were put on the map', () => {
+    const at = (n: number): Placed => ({ ...inches(n), where: tap });
+    expect(block([at(3), at(3.5), at(4)])).toEqual([
+      '3″ (measured)',
+      '3.5″ (measured)',
+      '4″ (measured)',
+      '3 measurements',
+    ]);
+    expect(block([at(1.5)], 'at_spot')).toEqual(['1.5″ (measured)', 'Measured once']);
+    // The lines over it have said where.
+    const [north, south]: Where[] = [{ sector: 'N' }, { sector: 'S' }];
+    expect(
+      block([
+        { ...inches(1.5), where: north as Where },
+        { ...inches(4), where: south as Where },
+      ]),
+    ).toEqual(['1.5″ (measured), north end', '4″ (measured), south end', '2 measurements']);
+  });
+
+  it('counts a spot that held or didn’t as a spot, never as a guess at a thickness', () => {
+    expect(block([spot(false, tap)])).toEqual(['Didn’t hold', 'One spot']);
+    expect(block([inches(5), spot(true), spot(false)]).at(-1)).toBe('1 measurement, 2 spots');
+    expect(block([spot(true), spot(true)], 'everywhere_tested').at(-1)).toBe('2 spots');
+  });
+
+  it('says what the author said of all of them, where no line over it says where', () => {
+    const three = [inches(3), inches(3.5), inches(4)];
+    expect(block(three, 'at_spot').at(-1)).toBe('3 measurements, all in one place');
+    expect(block(three, 'everywhere_tested').at(-1)).toBe('3 measurements, everywhere they tested');
+    // One range for all they drilled is not one hole.
+    const range: Placed = { method: 'measured', minCm: 7.62, maxCm: 10.16 };
+    expect(block([range], 'everywhere_tested').at(-1)).toBe(
+      '1 measurement, everywhere they tested',
+    );
+    expect(block([inches(3), { ...inches(4), where: { sector: 'N' } }], 'at_spot').at(-1)).toBe(
+      '2 measurements',
+    );
+    // They didn't test the one somebody told them of.
+    expect(block([inches(3), inches(4, 'told')], 'everywhere_tested').at(-1)).toBe(
+      '1 measurement, 1 told by someone else',
+    );
+  });
+
+  it('is nothing with nothing found', () => {
+    expect(thicknessCountLine(undefined)).toBeNull();
+    expect(thicknessCountLine({ readings: [] })).toBeNull();
+    expect(thicknessCountLine({ readings: [{ method: 'measured' }], scope: 'at_spot' })).toBeNull();
+  });
+
+  it('always counts every reading that is listed, repeats none of them and calls none of it good', () => {
+    const where = fc.constantFrom<Where>(tap, { sector: 'N' }, { subAreaId: 'x' }, {});
+    const placed = fc.record(
+      {
+        method: fc.constantFrom(...THICKNESS_METHODS),
+        valueCm: fc.double({ min: 0, max: 120, noNaN: true }),
+        pokeCount: fc.integer({ min: 0, max: 30 }),
+        supportable: fc.boolean(),
+        where,
+      },
+      { requiredKeys: ['method'] },
+    );
+    fc.assert(
+      fc.property(
+        fc.array(placed, { maxLength: 8 }),
+        fc.constantFrom(undefined, 'at_spot' as const, 'everywhere_tested' as const),
+        (readings, scope) => {
+          const lines = readings.flatMap((r) => thicknessReadingLine(r) ?? []);
+          const line = thicknessCountLine({ readings, ...(scope ? { scope } : {}) });
+          expect(line === null).toBe(lines.length === 0);
+          if (line === null) return;
+          expect(lines).not.toContain(line);
+          expect(lines.join()).not.toMatch(/once|one record/);
+          const counted = [...line.matchAll(/\d+/g)].reduce((n, [d]) => n + Number(d), 0);
+          expect(counted || 1).toBe(lines.length);
+          expect(line).not.toMatch(/safe|solid|good|enough|ok\b|fine|thick\b|strong|only|just/i);
+        },
+      ),
+    );
   });
 });

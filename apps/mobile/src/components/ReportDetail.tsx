@@ -23,8 +23,8 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   shownAudience,
+  thicknessCountLine,
   thicknessReadingLine,
-  thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
@@ -69,7 +69,14 @@ import { WeatherStrip } from './WeatherStrip';
  * the persistent map via `useMapSelection`. Every stored value renders **imperial** (D25) via the
  * shared `@skating/core` formatters.
  */
-export function ReportDetail({ reportId }: { reportId: string }) {
+export function ReportDetail({
+  reportId,
+  askedCm,
+}: {
+  reportId: string;
+  /** The thickness the list it's opened over is asked for, so a converted figure here is the one its card had. */
+  askedCm?: number;
+}) {
   const units = useUnits();
   const router = useRouter();
   const report = useQuery(
@@ -213,7 +220,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   // This report's own only: a Post over several lakes warns on the one that was thin.
   const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
   const audience = shownAudience(report);
-  const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
+  const testedLine = thicknessCountLine(report.iceThickness, report.bayNames);
   const contextLine = thinIceContextLine(thinIceContextOf(report), {
     gearSaid: report.accident !== undefined,
   });
@@ -380,6 +387,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 units,
                 undefined,
                 held,
+                askedCm,
               );
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.

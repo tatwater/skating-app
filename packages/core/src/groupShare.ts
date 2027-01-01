@@ -38,11 +38,11 @@ import {
 } from './reportView';
 import { sightingKey } from './sightingHazards';
 import { cleanHeaderText } from './supportEmail/headers';
+import { thicknessCountLine } from './thicknessFound';
 import {
   shownAudience,
   type ThinIceContext,
   thicknessReadingLine,
-  thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
 } from './thinIce';
@@ -356,8 +356,8 @@ function chipFact(
  * field the report left blank is left out, so a sparse report reads as one line or none. The
  * author's words throughout, never ours about the ice (D3).
  *
- * On thin ice (D502) the thickness also says how much was tested and where, and a row says how the
- * author went about it. A report with no thin ice says neither.
+ * Under the thickness is how few readings it rests on, in the words of the app's own cards (D706). On thin
+ * ice (D502) a row says how the author went about it, and a report with no thin ice has none.
  */
 export function groupShareFacts(
   words: ShareReportWords,
@@ -388,11 +388,11 @@ export function groupShareFacts(
     .map((r) => thicknessReadingLine(r, bayNames, 'us', undefined, words.held))
     .filter((r): r is string => r !== null);
   if (readings.length > 0) {
-    const tested = thin ? thicknessTestedLine(words.iceThickness, bayNames) : null;
+    const count = thicknessCountLine(words.iceThickness, bayNames);
     push({
       label: 'Thickness',
       value: readings.join('\n'),
-      ...(tested !== null ? { sub: tested } : {}),
+      ...(count !== null ? { sub: count } : {}),
     });
   }
   const approach = thin ? thinIceContextLine(words.thinIceContext) : null;

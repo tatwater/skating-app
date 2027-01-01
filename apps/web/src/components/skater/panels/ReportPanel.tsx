@@ -27,8 +27,8 @@ import {
   seenOffIce,
   shownAudience,
   sightingsTakenBack,
+  thicknessCountLine,
   thicknessReadingLine,
-  thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
@@ -86,6 +86,8 @@ export interface ReportPanelHost {
   backTo: string;
   /** Esc and the head. The host navigates (the card is still a URL: `?report=`). */
   onClose: () => void;
+  /** The thickness the host's list is asked for, so a converted figure here is the one its card had. */
+  askedCm?: number;
 }
 
 /**
@@ -456,9 +458,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
     thickness: (saysHeld && held === undefined ? [] : (report.iceThickness?.readings ?? []))
-      .map((reading) => thicknessReadingLine(reading, report.bayNames, units, undefined, held))
+      .map((reading) =>
+        thicknessReadingLine(reading, report.bayNames, units, undefined, held, host?.askedCm),
+      )
       .filter((line): line is string => !!line),
-    thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
+    thicknessTested: thicknessCountLine(report.iceThickness, report.bayNames),
     thinIceContext: thinIceContextLine(report.thinIceContext, {
       gearSaid: report.accident !== undefined,
     }),

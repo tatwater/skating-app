@@ -8,6 +8,8 @@ import {
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_POINTS,
   THIN_ICE_TITLE,
+  type ThinIce,
+  thinIceOf,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -335,7 +337,7 @@ describe('thin ice', () => {
       '1.5″ (measured), held Robin on Dec 16',
       '3 pokes (poke test)',
       'Didn’t hold Robin on Dec 16',
-      '3 readings, south end and north end',
+      '1 measurement, 1 poke test, 1 spot',
       'Stayed near shore · with others · had ice claws, throw rope, dry clothes',
       '02 · TAMARACK LAKE',
       'See Robin’s report on Tamarack Lake',
@@ -356,7 +358,7 @@ describe('thin ice', () => {
     }
     // Each reading says where it was, and they line up over the line that counts them.
     expect(r.text).toMatch(
-      /THICKNESS: {2}1\.5″ .*, south end\n {12}3 pokes .*\n {12}Didn’t hold Robin on Dec 16, north end\n {12}3 readings/,
+      /THICKNESS: {2}1\.5″ .*, south end\n {12}3 pokes .*\n {12}Didn’t hold Robin on Dec 16, north end\n {12}1 measurement, 1 poke test, 1 spot/,
     );
     expect(r.html).toMatch(/<strong[^>]*>If someone goes in, call 911 first\.<\/strong>/);
     // The bold start is bold, and nothing folds or runs a script.
@@ -391,6 +393,35 @@ describe('thin ice', () => {
     expect(groupPostEmail({ ...GROUP_POST_THIN_ICE, sections: [otter] }).preview).toMatch(
       /^Thin ice reported: 1\.5″\. Robin Ashby was on/,
     );
+  });
+
+  it('says “up to” in the warning and the preview of a thickness given as “at most” (D706)', () => {
+    const asTyped = { unit: 'in', low: '0', high: '1/2' } as const;
+    const warned = (typed: boolean) => {
+      const thinIce = thinIceOf({
+        readings: [{ method: 'measured', minCm: 0, maxCm: 1.27, ...(typed ? { asTyped } : {}) }],
+      }) as ThinIce;
+      const spec = groupPostEmail({ ...GROUP_POST_THIN_ICE, sections: [{ ...otter, thinIce }] });
+      return [spec.preview, spec.blocks.find((b) => b.kind === 'caution')];
+    };
+    expect(warned(true)).toEqual([
+      expect.stringMatching(/^Thin ice reported: up to 1\/2″\. Robin Ashby was on/),
+      {
+        kind: 'caution',
+        tone: 'safety',
+        lead: 'Thin ice reported: up to 1/2″.',
+        text: THIN_ICE_LINE,
+      },
+    ]);
+    expect(warned(false)).toEqual([
+      expect.stringMatching(/^Thin ice reported: under 0\.5″\. Robin Ashby was on/),
+      {
+        kind: 'caution',
+        tone: 'safety',
+        lead: 'Thin ice reported: under 0.5″.',
+        text: THIN_ICE_LINE,
+      },
+    ]);
   });
 
   it('names the thin lakes in the preview, each once, and counts past two', () => {

@@ -11,11 +11,17 @@
  * but the one the warning is of, is all that was found, thinnest first (D704).
  */
 
-import { THICKNESS_METHOD_LABELS, type ThicknessReading } from './reportView';
+import {
+  formatThicknessReading,
+  guessed,
+  THICKNESS_METHOD_LABELS,
+  type ThicknessReading,
+} from './reportView';
 import { asTypedOf, formatThickness, type ThicknessFigure } from './thicknessShown';
-import { MEASURED_ONCE, warnedReading } from './thinIce';
+import { warnedReading } from './thinIce';
 import { THICKNESS_METHODS, type ThicknessMethod } from './types';
 import type { Units } from './units';
+import { describeWhere, type Where } from './where';
 
 /** One way the ice was checked: how many times, and from the thinnest found that way to the thickest. */
 export interface ThicknessFound {
@@ -114,28 +120,89 @@ export function thicknessForCard(
     : thicknessFoundOf(iceThickness);
 }
 
-/** How it was found, and how many times. */
-const HOW: Record<ThicknessMethod, (count: number) => string> = {
-  measured: (n) => (n === 1 ? MEASURED_ONCE : `${n} measurements`),
-  estimated: (n) => (n === 1 ? 'estimated' : `${n} estimates`),
-  poke: (n) => (n === 1 ? 'one poke test' : `${n} poke tests`),
-  told: () => THICKNESS_METHOD_LABELS.told,
+/** How many times, as a plain count: for a way found more than once, or beside another. */
+const COUNTED: Record<ThicknessMethod, (count: number) => string> = {
+  measured: (n) => `${n} ${n === 1 ? 'measurement' : 'measurements'}`,
+  estimated: (n) => `${n} ${n === 1 ? 'estimate' : 'estimates'}`,
+  poke: (n) => `${n} ${n === 1 ? 'poke test' : 'poke tests'}`,
+  told: (n) => `${n} ${THICKNESS_METHOD_LABELS.told}`,
 };
+/** The one time, by itself. */
+const ONCE: Record<ThicknessMethod, string> = {
+  measured: 'measured once',
+  estimated: THICKNESS_METHOD_LABELS.estimated,
+  poke: 'one poke test',
+  told: THICKNESS_METHOD_LABELS.told,
+};
+/** How it was found, and how many times. */
+const howOften = (method: ThicknessMethod, count: number): string =>
+  count === 1 ? ONCE[method] : COUNTED[method](count);
 
 /** One way's figure and how it was found, or `null` where there's nothing to say of it. */
-function label({ method, count, figure, pokes }: ThicknessFound, units: Units): string | null {
-  const how = HOW[method](count);
+function label(
+  { method, count, figure, pokes }: ThicknessFound,
+  units: Units,
+  askedCm: number | undefined,
+): string | null {
+  const how = howOften(method, count);
   if (pokes !== undefined) {
     const [few, many] = pokes;
     return `${few === many ? few : `${few}–${many}`} ${many === 1 ? 'poke' : 'pokes'} · ${how}`;
   }
-  const words = figure === undefined ? null : formatThickness(figure, units);
+  const words = figure === undefined ? null : formatThickness(figure, units, askedCm);
   if (words === null) return null;
-  return `${method === 'estimated' || method === 'poke' ? 'about ' : ''}${words} · ${how}`;
+  return `${guessed(method, words)} · ${how}`;
 }
 
-/** The chips of a card, what was measured first. */
+/** The chips of a card, what was measured first. `askedCm`: the filter's figure the card is listed under. */
 export const thicknessLabels = (
   found: readonly ThicknessFound[] | undefined,
   units: Units = 'us',
-): string[] => (found ?? []).flatMap((one) => label(one, units) ?? []);
+  askedCm?: number,
+): string[] => (found ?? []).flatMap((one) => label(one, units, askedCm) ?? []);
+
+/**
+ * **What stands under a report's readings** (D706), in the card's own words: how few there were, always, a way
+ * at a time. `Measured once`, `3 measurements`, `Estimated`, `1 measurement, 1 estimate`. A spot that only held,
+ * or didn't, was no measurement of anything, and is counted as a spot.
+ *
+ * The readings above it each say where they were, so it doesn't again. Where none of them can, what the author
+ * said of all of them is here: `3 measurements, all in one place`. It says how little a figure may stand
+ * for, so it never adds them up into a claim about the lake (D3). `null` with none.
+ */
+export function thicknessCountLine(
+  iceThickness:
+    | {
+        readings: readonly (ThicknessReading & { where?: Where })[];
+        scope?: 'everywhere_tested' | 'at_spot';
+      }
+    | undefined,
+  bayNames?: Readonly<Record<string, string>>,
+): string | null {
+  const readings = (iceThickness?.readings ?? []).filter((r) => formatThicknessReading(r) !== null);
+  const figured = readings.filter((r) => given(r.valueCm ?? r.minCm) || given(r.pokeCount));
+  const spots = readings.length - figured.length;
+  const ways = THICKNESS_METHODS.flatMap((method) => {
+    const count = figured.filter((r) => r.method === method).length;
+    return count > 0 ? [{ method, count }] : [];
+  });
+  const counts = [
+    ...ways.map(({ method, count }) => COUNTED[method](count)),
+    ...(spots > 0 ? [`${spots} ${spots === 1 ? 'spot' : 'spots'}`] : []),
+  ].join(', ');
+  if (counts === '') return null;
+  const placed = readings.some((r) => r.where && describeWhere(r.where, bayNames) !== '');
+  // Where the author tested says nothing of a figure somebody else gave them, nor of a spot.
+  if (
+    !placed &&
+    iceThickness?.scope === 'everywhere_tested' &&
+    spots === 0 &&
+    !readings.some((r) => r.method === 'told')
+  )
+    return `${counts}, everywhere they tested`;
+  if (readings.length > 1)
+    return !placed && iceThickness?.scope === 'at_spot' ? `${counts}, all in one place` : counts;
+  const [only] = ways;
+  const once = only === undefined ? 'one spot' : ONCE[only.method];
+  return `${once.charAt(0).toUpperCase()}${once.slice(1)}`;
+}

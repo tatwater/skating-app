@@ -529,7 +529,7 @@ export default function NewsfeedScreen() {
         <BottomSheetScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
           {selectedReportId ? (
             <MapSelectionProvider>
-              <ReportDetail reportId={selectedReportId} />
+              <ReportDetail reportId={selectedReportId} askedCm={asking.thicknessFloorCm} />
             </MapSelectionProvider>
           ) : null}
         </BottomSheetScrollView>
