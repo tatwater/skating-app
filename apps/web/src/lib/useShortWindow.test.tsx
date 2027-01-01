@@ -4,6 +4,7 @@ import { useShortWindow } from './useShortWindow';
 
 /** What a phone says of the part of the page that can be seen, changed as its keyboard comes and goes. */
 function seen(height: number, offsetTop = 0, scale = 1) {
+  vi.stubGlobal('innerHeight', height * scale);
   const view = Object.assign(new EventTarget(), { height, offsetTop, scale });
   vi.stubGlobal('visualViewport', view);
   return (next: Partial<{ height: number; offsetTop: number; scale: number }>, type = 'resize') =>
@@ -26,6 +27,15 @@ describe('useShortWindow', () => {
     expect(result.current).toBe(120);
     change({ height: 844, offsetTop: 0 });
     expect(result.current).toBeNull();
+  });
+
+  it('knows a keyboard over a tall phone or a tablet, and not its own bars', () => {
+    const change = seen(1180);
+    const { result } = renderHook(() => useShortWindow());
+    change({ height: 1100 });
+    expect(result.current).toBeNull();
+    change({ height: 760 });
+    expect(result.current).toBe(0);
   });
 
   it('isn’t fooled by zooming in', () => {
