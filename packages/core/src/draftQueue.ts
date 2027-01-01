@@ -377,9 +377,8 @@ export function createReportDraft(args: {
     ...(args.hazardRefs !== undefined && args.hazardRefs.length > 0
       ? { hazardRefs: args.hazardRefs }
       : {}),
-    ...(args.leftOutHazardRefs !== undefined && args.leftOutHazardRefs.length > 0
-      ? { leftOutHazardRefs: args.leftOutHazardRefs }
-      : {}),
+    // Kept when it's empty: that they left none out is known, and a draft without it doesn't know.
+    ...(args.leftOutHazardRefs !== undefined ? { leftOutHazardRefs: args.leftOutHazardRefs } : {}),
   };
 }
 

@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { createPostDraft, createReportDraft, type DraftPhoto, revivePostDraft } from './draftQueue';
+import {
+  createPostDraft,
+  createReportDraft,
+  type DraftPhoto,
+  type ReportDraft,
+  revivePostDraft,
+} from './draftQueue';
 import { haversineMeters } from './geometry';
 import {
   ACCESS_LINE_TOO_LONG,
@@ -39,6 +45,7 @@ import {
   unassignedPhotos,
   unplacePhotoByHand,
   updateReport,
+  withBundleCandidates,
 } from './postSheet';
 import {
   FUTURE_REPORT_MESSAGE,
@@ -254,19 +261,63 @@ describe('toPostDraft / postSheetFromDraft — the round trip', () => {
   it('remembers what they unticked, through a reopen before the ones to ask about load', () => {
     let post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
     const id = post.reports[0]?.id as string;
-    expect(toPostDraft(post, 'draft', NOW).reports[0]).not.toHaveProperty('leftOutHazardRefs');
+    expect(toPostDraft(post, 'draft', NOW).reports[0]?.leftOutHazardRefs).toEqual([]);
     post = updateReport(post, id, (r) => ({
       ...r,
       bundleCandidateIds: ['h1', 'local:q1', 'h2'],
-      // One that isn't offered any more was never left out of this.
+      // One the time they gave since has taken off the list is still one they left out.
       unbundledHazardIds: ['h1', 'local:q1', 'h9'],
     }));
     const held = toPostDraft(post, 'draft', NOW);
-    const left = [{ hazardId: 'h1' }, { localId: 'q1' }];
+    const left = [{ hazardId: 'h1' }, { localId: 'q1' }, { hazardId: 'h9' }];
     expect(held.reports[0]?.leftOutHazardRefs).toEqual(left);
     const reopened = postSheetFromDraft(held, NOW + 1000);
     if (!reopened) throw new Error('the draft did not reopen');
     expect(toPostDraft(reopened, 'pending', NOW).reports[0]?.leftOutHazardRefs).toEqual(left);
+  });
+
+  const reopenedWith = (kept: Partial<ReportDraft>, ids: string[]) => {
+    const draft = toPostDraft(
+      filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint)),
+      'draft',
+      NOW,
+    );
+    const { leftOutHazardRefs: _, ...report } = draft.reports[0] as ReportDraft;
+    const opened = postSheetFromDraft({ ...draft, reports: [{ ...report, ...kept }] }, NOW + 1000);
+    if (!opened) throw new Error('the draft did not reopen');
+    const post = { ...opened, reports: opened.reports.map((r) => withBundleCandidates(r, ids)) };
+    const { hazardRefs, leftOutHazardRefs } = toPostDraft(post, 'pending', NOW).reports[0] ?? {};
+    return { post, ticked: hazardRefs, leftOut: leftOutHazardRefs };
+  };
+
+  it('ticks a hazard they marked after the draft was saved, and never says they left it out', () => {
+    const { ticked, leftOut } = reopenedWith(
+      { hazardRefs: [{ hazardId: 'h1' }], leftOutHazardRefs: [{ hazardId: 'h2' }] },
+      ['h1', 'h2', 'since'],
+    );
+    expect(ticked).toEqual([{ hazardId: 'h1' }, { hazardId: 'since' }]);
+    expect(leftOut).toEqual([{ hazardId: 'h2' }]);
+  });
+
+  it('keeps them all unticked when that is how it was saved', () => {
+    const { ticked, leftOut } = reopenedWith({ leftOutHazardRefs: [{ hazardId: 'h1' }] }, ['h1']);
+    expect(ticked).toBeUndefined();
+    expect(leftOut).toEqual([{ hazardId: 'h1' }]);
+  });
+
+  it('goes by the ticks alone in a draft from before the unticks were kept, and only once', () => {
+    const old = { hazardRefs: [{ hazardId: 'h1' }] };
+    const { post, ticked, leftOut } = reopenedWith(old, ['h1', 'h2']);
+    expect(ticked).toEqual(old.hazardRefs);
+    expect(leftOut).toEqual([{ hazardId: 'h2' }]);
+    // Ticked since, and still ticked when the time they give sends the prompt to ask again.
+    const [first] = post.reports;
+    if (!first) throw new Error('no report');
+    const ticks = { ...first, unbundledHazardIds: [] };
+    const again = withBundleCandidates(withBundleCandidates(ticks, []), ['h1', 'h2']);
+    expect(bundledIds(again)).toEqual(['h1', 'h2']);
+    // Saved once more before the prompt knows what to ask, it still has only its ticks to go by.
+    expect(reopenedWith(old, []).leftOut).toBeUndefined();
   });
 
   it('takes from a failed attempt only what is still this Report’s: not a track taken off, nor pins of a lake it left', () => {

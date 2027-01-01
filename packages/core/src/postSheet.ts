@@ -32,7 +32,7 @@ import {
 } from './draftQueue';
 import { endNotYet } from './endTimeChips';
 import { type LatLng, polygonBBox } from './geometry';
-import { hazardRefFor } from './hazardBundle';
+import { hazardIdOfRef, hazardRefFor, optOutsFromSavedRefs } from './hazardBundle';
 import type { PassedTrackPoint } from './passedHazards';
 import { type AssignCandidate, assignPhoto, onWater } from './photoAssignment';
 import { placementInstant } from './photoTime';
@@ -105,8 +105,8 @@ export interface SheetReport {
   unbundledHazardIds: string[];
   /** A reopened draft's saved choice, applied once the candidates load (A10-2b delta 6). */
   savedHazardRefs?: HazardRef[];
-  /** And the ones it had left out (D655), kept until they do. */
-  savedLeftOutRefs?: HazardRef[];
+  /** It was saved before a draft kept what its author had unticked (D655): told from `savedHazardRefs`. */
+  savedWithoutUnticks?: true;
   /**
    * The sighting pins a server failure sent on their own (B07, `ReportDraft.sentPins`): read here
    * so the sheet can say, where a sighting is changed, that its pin stays on the map.
@@ -308,9 +308,11 @@ export function postSheetFromDraft(draft: PostDraft, openedAtMs: number): PostSh
       ...(r.trackDraftId !== undefined ? { trackDraftId: r.trackDraftId } : {}),
       ...(r.activityId !== undefined ? { activityId: r.activityId } : {}),
       bundleCandidateIds: [],
-      unbundledHazardIds: [],
+      unbundledHazardIds: (r.leftOutHazardRefs ?? []).map(hazardIdOfRef),
       ...(r.hazardRefs !== undefined ? { savedHazardRefs: r.hazardRefs } : {}),
-      ...(r.leftOutHazardRefs !== undefined ? { savedLeftOutRefs: r.leftOutHazardRefs } : {}),
+      ...(r.hazardRefs !== undefined && r.leftOutHazardRefs === undefined
+        ? { savedWithoutUnticks: true as const }
+        : {}),
       ...(r.sentPins !== undefined ? { sentPins: r.sentPins } : {}),
       ...(r.sentPinIds !== undefined ? { sentPinIds: r.sentPinIds } : {}),
     });
@@ -539,6 +541,22 @@ export function bundledIds(report: SheetReport): string[] {
   return report.bundleCandidateIds.filter((id) => !report.unbundledHazardIds.includes(id));
 }
 
+/**
+ * The Report once the prompt knows which hazards to offer. What the author unticked stays unticked, in a
+ * draft opened again too, and everything else is ticked: one they marked since the draft was saved was never
+ * left out of it. A draft from before the unticks were kept has only the ticks to go by, and once.
+ */
+export function withBundleCandidates(report: SheetReport, ids: string[]): SheetReport {
+  if (report.savedWithoutUnticks === undefined || ids.length === 0)
+    return { ...report, bundleCandidateIds: ids };
+  const { savedWithoutUnticks: _, ...rest } = report;
+  return {
+    ...rest,
+    bundleCandidateIds: ids,
+    unbundledHazardIds: optOutsFromSavedRefs(ids, report.savedHazardRefs),
+  };
+}
+
 // ── Leaving the sheet ───────────────────────────────────────────────────────────────────────────
 
 /**
@@ -567,10 +585,6 @@ export function toPostDraft(
       r.bundleCandidateIds.length === 0 && r.savedHazardRefs !== undefined
         ? r.savedHazardRefs
         : bundledIds(r).map(hazardRefFor);
-    const leftOut =
-      r.bundleCandidateIds.length === 0
-        ? (r.savedLeftOutRefs ?? [])
-        : r.bundleCandidateIds.filter((id) => r.unbundledHazardIds.includes(id)).map(hazardRefFor);
     // The ones drawn from this Report are on the map already, and never asked about: it takes them.
     const drawn = r.sheet.scalars.hazardIds.filter(
       (id) => !bundled.some((ref) => ref.hazardId === id),
@@ -586,7 +600,10 @@ export function toPostDraft(
       ...(r.trackDraftId !== undefined ? { trackDraftId: r.trackDraftId } : {}),
       ...(activityId !== undefined ? { activityId } : {}),
       hazardRefs: [...bundled, ...drawn.map(hazardRefFor)],
-      leftOutHazardRefs: leftOut,
+      // Every one they unticked, offered now or not: it stays their choice when the time they give moves.
+      ...(r.savedWithoutUnticks === undefined
+        ? { leftOutHazardRefs: r.unbundledHazardIds.map(hazardRefFor) }
+        : {}),
     });
     // The pins a server failure sent on their own (B07) stay with the Report through a re-save, so
     // the next send attaches those its sightings still have and pins nothing a second time. What is

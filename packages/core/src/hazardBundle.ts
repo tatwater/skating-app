@@ -90,6 +90,26 @@ export function hazardRefFor(id: string): HazardRef {
   return localId !== null ? { localId } : { hazardId: id };
 }
 
+/** The candidate id a stored ref was made from. */
+export function hazardIdOfRef(ref: HazardRef): string {
+  return ref.hazardId ?? localHazardCandidateId(ref.localId as string);
+}
+
+/**
+ * What the author unticked, by the id each hazard goes by now: one unticked while it waited on the phone is
+ * offered by its server id once it's sent, and it's still unticked.
+ */
+export function optOutsAsSent(
+  optedOutIds: readonly string[],
+  items: readonly HazardQueueItem[],
+): string[] {
+  return optedOutIds.map((id) => {
+    const localId = localHazardIdOf(id);
+    const row = localId === null ? undefined : items.find((item) => item.id === localId);
+    return row?.kind === 'hazard' && row.hazardId !== undefined ? row.hazardId : id;
+  });
+}
+
 /** One of the phone's queued hazards, shaped like a server candidate for the prompt. */
 export interface QueuedBundleCandidate {
   id: string;
@@ -130,8 +150,8 @@ export function queuedBundleCandidates(
 }
 
 /**
- * Reopening a draft: the candidates the skater left **unchecked** last time, so their choice
- * survives the edit (A10 §9.1). A candidate the saved refs name — by server id or by local id — is
+ * Reopening a draft saved before one kept what its author unticked (`withBundleCandidates`): the candidates
+ * the skater left **unchecked** last time, so their choice survives the edit (A10 §9.1). A candidate the saved refs name — by server id or by local id — is
  * checked; every other candidate offered now starts unchecked, including one that synced in since:
  * the last explicit choice wins over the default when there *was* a choice. A fresh form (no saved
  * refs) keeps the default — everything pre-checked.

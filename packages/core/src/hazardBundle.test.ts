@@ -7,6 +7,8 @@ import {
   isLocalHazardId,
   localHazardCandidateId,
   localHazardIdOf,
+  hazardIdOfRef,
+  optOutsAsSent,
   optOutsFromSavedRefs,
   queuedBundleCandidates,
   queuedHazardResolution,
@@ -169,6 +171,34 @@ describe('optOutsFromSavedRefs — a draft edit keeps the last choice (A10 §9.1
   });
   it('a fresh form keeps the default — nothing opted out', () => {
     expect(optOutsFromSavedRefs(['srv-1'], undefined)).toEqual([]);
+  });
+});
+
+describe('optOutsAsSent — one unticked while it waited on the phone stays unticked once it is sent', () => {
+  const row = (id: string, hazardId?: string) => ({
+    ...createQueuedHazard({
+      id,
+      idempotencyKey: id,
+      now: 1,
+      type: 'open_water',
+      shape: pointRadiusShape({ lat: 44, lng: -72 }, 40),
+      waterBodyId: 'body1',
+    }),
+    ...(hazardId !== undefined ? { hazardId } : {}),
+  });
+  it('by the id it is offered under now', () => {
+    expect(
+      optOutsAsSent(
+        ['srv-1', 'local:q1', 'local:q2', 'local:gone'],
+        [row('q1', 'srv-9'), row('q2')],
+      ),
+    ).toEqual(['srv-1', 'srv-9', 'local:q2', 'local:gone']);
+  });
+  it('a stored ref names the candidate it was made from', () => {
+    expect(['srv-1', 'local:q1'].map(hazardRefFor).map(hazardIdOfRef)).toEqual([
+      'srv-1',
+      'local:q1',
+    ]);
   });
 });
 
