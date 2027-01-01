@@ -10,7 +10,7 @@ import {
 import { useCanGoBack, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { isConfigured } from '@/lib/env';
@@ -22,7 +22,7 @@ import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { PostPhotoHost } from '../cards/PostPhotos';
 import { markWaterBodyOpenSource } from '../lake/openSource';
-import { panelLinkState, panelSourceOf } from '../panels/panelNavigation';
+import { CLOSING_MS, panelLinkState, panelSourceOf } from '../panels/panelNavigation';
 import { ReportPanel } from '../panels/ReportPanel';
 import { AccidentStrip } from './AccidentStrip';
 import { FeedColumn } from './FeedColumn';
@@ -271,7 +271,18 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   // Esc and "Back to Latest": a step back when the card was opened from this feed; a deep link has
   // no step to take, so the param goes with `replace` (§1.8) — the feed's scroll is untouched.
   const openedHere = panelSourceOf(locationState) === 'latest';
+  const shown = useRef(search.report);
+  const closedAt = useRef(Number.NEGATIVE_INFINITY);
+  useLayoutEffect(() => {
+    shown.current = search.report;
+    closedAt.current = Number.NEGATIVE_INFINITY;
+  }, [search.report]);
   const closeReport = useCallback(() => {
+    // Once a report: a second press before the browser has stepped back, or a delete answered after it
+    // has, would step past Latest. Held off for a moment only, as a card's is (`useClosePanel`).
+    const now = Date.now();
+    if (shown.current === undefined || now - closedAt.current < CLOSING_MS) return;
+    closedAt.current = now;
     if (openedHere && canGoBack) router.history.back();
     else setSearch({ report: undefined }, { replace: true });
   }, [openedHere, canGoBack, router, setSearch]);

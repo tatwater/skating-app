@@ -200,6 +200,25 @@ describe('LatestPage', () => {
     expect(feed).not.toHaveAttribute('inert');
   });
 
+  it('goes back one step a close, however often it’s asked, and none once it’s closed', () => {
+    panelFakes.state = { panelSource: 'latest' };
+    panelFakes.canGoBack = true;
+    const { rerender } = page({ report: 'rep1' });
+    const close = () => m.hosts.at(-1)?.host.onClose();
+    close();
+    close();
+    expect(panelFakes.back).toHaveBeenCalledTimes(1);
+    // A delete that was on its way is answered once the page is back at the list.
+    const late = m.hosts.at(-1)?.host.onClose;
+    rerender(<LatestPage search={{}} />);
+    late?.();
+    expect(panelFakes.back).toHaveBeenCalledTimes(1);
+    // The next report's close is its own, however soon.
+    rerender(<LatestPage search={{ report: 'rep2' }} />);
+    close();
+    expect(panelFakes.back).toHaveBeenCalledTimes(2);
+  });
+
   it('closes a deep-linked report by dropping the param with replace', () => {
     page({ report: 'rep1' });
     fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));

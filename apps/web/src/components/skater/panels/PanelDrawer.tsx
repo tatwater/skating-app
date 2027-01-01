@@ -82,8 +82,11 @@ export function PanelDrawerHost({
   useLayoutEffect(() => {
     if (open) return;
     inPlace.current = false;
-    if (drawn.current === 0) setUp(false);
-  }, [open]);
+    // With a question open over it (the browser's Back, which asks nobody), all of it goes at once: a
+    // question can't be left up, and answered, over a report that's closed.
+    const asking = target?.querySelector('[data-slot="panel-drawer"][data-nested-dialog-open]');
+    if (drawn.current === 0 || asking) setUp(false);
+  }, [open, target]);
   const stage = useMemo<Stage | null>(
     () =>
       target === null

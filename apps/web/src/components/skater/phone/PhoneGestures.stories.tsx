@@ -3,9 +3,8 @@ import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { useChromeStore } from '@/stores/chromeStore';
-
-import { FIVE } from '../../kit/photoFixtures';
 import { DOUBLE_PRESS_MS } from '../../kit/double-press';
+import { FIVE } from '../../kit/photoFixtures';
 import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
 import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
 import { ImagerySheet } from '../actions/ImagerySheet';

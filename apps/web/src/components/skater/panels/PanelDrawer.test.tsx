@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
-
+import { Dialog, DialogContent, DialogTitle } from '../../kit/dialog';
 import { CardHead, useCardEscape } from './InsetCard';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { polyfillAnimate } from './panelTestMocks';
@@ -170,6 +170,38 @@ describe('PanelDrawer', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="panel-drawer"]')).toBeNull());
     await new Promise((done) => setTimeout(done, 100));
     expect(document.body).toHaveFocus();
+  });
+
+  it('goes at once with a question open over it, which goes too, and the focus is back at the card', async () => {
+    holdAnimations();
+    const page = (open: boolean) => (
+      <PanelDrawerHost
+        drawer={
+          open ? (
+            <PanelDrawer backTo="Latest" onClose={vi.fn()} returnKey="report:r1" label="Report">
+              <p>The report</p>
+              <Dialog open>
+                <DialogContent>
+                  <DialogTitle>Flag this report</DialogTitle>
+                  <input aria-label="Note" />
+                </DialogContent>
+              </Dialog>
+            </PanelDrawer>
+          ) : undefined
+        }
+      >
+        <button type="button" data-panel-trigger="report:r1">
+          The card
+        </button>
+      </PanelDrawerHost>
+    );
+    const { rerender } = render(page(true));
+    const note = await screen.findByLabelText('Note');
+    act(() => note.focus());
+    // The browser's Back, which asks nobody.
+    rerender(page(false));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'The card' })).toHaveFocus());
   });
 
   it('opened again on its way out, it stays, live, with the focus in it', async () => {
