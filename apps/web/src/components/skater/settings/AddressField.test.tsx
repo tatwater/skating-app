@@ -208,6 +208,50 @@ describe('AddressField', () => {
     expect(onPick).toHaveBeenCalledExactlyOnceWith(elm);
   });
 
+  it('keeps drawing after something outside React rewrote the list’s text (SKATING-WEB-2D)', () => {
+    const typed = (value: string) => (
+      <AddressField
+        label="Home address"
+        hint="h"
+        value={value}
+        onValueChange={() => {}}
+        lookup={LIST}
+        onPick={() => {}}
+      />
+    );
+    const { container, rerender } = render(typed('14 School'));
+    // Each row's bold part, and its street line whole (the first line, before the town's).
+    const streets = () =>
+      screen
+        .getAllByRole('option')
+        .map((row) => [
+          row.querySelector('b')?.textContent ?? '',
+          row.querySelector('span > span')?.textContent,
+        ]);
+    // Every step a skater types through: a match on part of the street, on all of it, on one row
+    // only, on none.
+    for (const value of ['14 School Street', '14 Schoolh', '15', '14 School']) {
+      // What a page translator does, and a phone's address detection: each run of text is taken out
+      // and an element of its own put in its place.
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      const texts: Text[] = [];
+      while (walker.nextNode()) texts.push(walker.currentNode as Text);
+      for (const text of texts) {
+        const wrap = document.createElement('font');
+        wrap.textContent = text.data;
+        text.replaceWith(wrap);
+      }
+      rerender(typed(value));
+      const lead = (street: string) =>
+        street.toLowerCase().startsWith(value.toLowerCase()) ? street.slice(0, value.length) : '';
+      expect(streets()).toEqual([
+        [lead('14 School Street'), '14 School Street'],
+        [lead('14 School Street'), '14 School Street'],
+        [lead('14 Schoolhouse Road'), '14 Schoolhouse Road'],
+      ]);
+    }
+  });
+
   it('a press on an earlier address’s suggestion takes it', () => {
     const { onPick } = field({ ...LIST, state: 'loading' }, '9 Elm');
     fireEvent.click(screen.getAllByRole('option')[1] as HTMLElement);
