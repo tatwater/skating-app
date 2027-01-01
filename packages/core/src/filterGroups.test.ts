@@ -18,7 +18,8 @@ import {
   thicknessSpreadLine,
   warningsBelow,
 } from './filterGroups';
-import { inchesToCm } from './units';
+import { formatThickness, thicknessFloorShown } from './thicknessShown';
+import { inchesToCm, type Units } from './units';
 
 const inch = (n: number) => inchesToCm(n);
 const ctx = { band: null, isFavorite: false, now: 0 };
@@ -167,6 +168,44 @@ describe('the middle group’s line', () => {
     expect(
       thicknessSpreadLine(filterFitOf(readings(drilled(3), drilled(1.75)), AT_LEAST_3), 'metric'),
     ).toBe('8 cm, and 4 cm');
+  });
+
+  it('never shows a figure on the other side of the one asked for than it was put', () => {
+    const line = (floorCm: number, units: Units, ...list: FilterableReading[]) =>
+      thicknessSpreadLine(filterFitOf(readings(...list), { thicknessFloorCm: floorCm }), units);
+    // 3 in is 7.62 cm, which everywhere else is 8.
+    expect(line(8, 'metric', drilled(4), drilled(3))).toBe('10 cm, and just under 8 cm');
+    expect(line(8, 'metric', { minCm: inch(3), maxCm: inch(4), method: 'estimated' })).toBe(
+      'Just under 8 to 10 cm (estimated)',
+    );
+    expect(line(8, 'metric', drilled(4), { minCm: inch(3), method: 'measured' })).toBe(
+      '10 cm, and just under 8 cm or more',
+    );
+    // 8.255 is past 8.2, and 8 isn't.
+    expect(line(8.2, 'metric', drilled(3.25), drilled(1))).toBe('just over 8 cm, and 3 cm');
+    // 7 cm is 2.76 in, which is said as 3.
+    const cm = (valueCm: number) => ({ valueCm, method: 'measured' as const });
+    expect(line(inch(3), 'us', cm(10), cm(7))).toBe('4 in, and just under 3 in');
+    // As it was typed, it's on its own side already.
+    expect(line(8, 'metric', cm(8), cm(7.5))).toBe('8 cm, and 7.5 cm');
+  });
+
+  it('property: a converted figure is on the side of the line it was put on', () => {
+    const cm = fc.double({ min: 0.5, max: 40, noNaN: true });
+    fc.assert(
+      fc.property(cm, cm, fc.constantFrom<Units>('us', 'metric'), (valueCm, floorCm, units) => {
+        const said = formatThickness({ valueCm }, units, floorCm) ?? '';
+        const n = Number(/[\d.]+/.exec(said)?.[0]);
+        const line = thicknessFloorShown(floorCm, units) ?? 0;
+        if (said.startsWith('just under')) expect(valueCm).toBeLessThan(floorCm);
+        else if (said.startsWith('just over')) {
+          if (n >= line) expect(valueCm).toBeGreaterThanOrEqual(floorCm);
+        } else if (!said.startsWith('under') && n !== line)
+          expect(n > line).toBe(valueCm >= floorCm);
+        // Nothing else about it changes: without a line it's what it is everywhere.
+        expect(formatThickness({ valueCm }, units)).not.toMatch(/just under/);
+      }),
+    );
   });
 
   it('says where, as a person would', () => {
@@ -345,6 +384,9 @@ it('a card carries the line in the reader’s units, and only in the middle grou
   expect(buildFeedCardView(card('r', { filterFit: fit }), 0, 'metric').thicknessSpread).toBe(
     '8 cm, and 4 cm',
   );
+  // A server that doesn't send the figure asked for gives the two as they are everywhere.
+  const { floorCm: _floor, ...plain } = fit;
+  expect(thicknessSpreadLine(plain)).toBe('3 in, and 1.75 in');
   expect(buildFeedCardView(card('r'), 0).thicknessSpread).toBeNull();
 });
 

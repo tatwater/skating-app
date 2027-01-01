@@ -39,6 +39,8 @@ export interface ReadingSaid extends ThicknessFigure {
 /** What the server says of a report against the filters it was asked with. Only for one that passed them. */
 export interface FilterFit {
   group: FilterGroup;
+  /** In the middle group: the thickness asked for, so a converted figure is shown on its own side of it. */
+  floorCm?: number;
   /** In the middle group: the thickest reading, when another is the thinnest. */
   thickest?: ReadingSaid;
   /** In the middle group: the thinnest, which the filter's figure alone would have hidden. */
@@ -162,6 +164,7 @@ export function filterFitOf(
   const place = readingPlace(thinnest, ground.bayNames, ground.axisDeg);
   return {
     group,
+    ...(filters.thicknessFloorCm !== undefined ? { floorCm: filters.thicknessFloorCm } : {}),
     ...(thickest ? { thickest: readingSaid(thickest) } : {}),
     thinnest: { ...readingSaid(thinnest), ...(place !== undefined ? { place } : {}) },
   };
@@ -183,14 +186,14 @@ function readingSaid(r: FilterableReading): ReadingSaid {
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
 /** `3 in`, `at least 2 in`, `through in 1 poke`, and whose it is when nobody measured it. */
-function saidFigure(said: ReadingSaid, units: Units): string {
+function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined): string {
   const { pokeCount, place: _place, ...figure } = said;
   const whose = said.method === 'measured' ? '' : ` (${THICKNESS_METHOD_LABELS[said.method]})`;
   if (pokeCount !== undefined)
     return pokeCount === 0
       ? 'through without a poke'
       : `through in ${pokeCount} ${pokeCount === 1 ? 'poke' : 'pokes'}`;
-  const shown = formatThickness(figure, units);
+  const shown = formatThickness(figure, units, askedCm);
   if (shown === null) return `a spot that didn’t hold${said.method === 'told' ? whose : ''}`;
   const floor = /\+/.test(shown);
   const text = shown.replace('+', '').replace('″', ` ${THICKNESS_BOX_UNIT.us.short}`);
@@ -204,8 +207,9 @@ export function thicknessSpreadLine(
 ): string | null {
   if (fit?.thinnest === undefined) return null;
   const { place } = fit.thinnest;
-  const thin = `${saidFigure(fit.thinnest, units)}${place !== undefined ? ` ${place}` : ''}`;
-  if (fit.thickest !== undefined) return `${saidFigure(fit.thickest, units)}, and ${thin}`;
+  const thin = `${saidFigure(fit.thinnest, units, fit.floorCm)}${place !== undefined ? ` ${place}` : ''}`;
+  if (fit.thickest !== undefined)
+    return `${saidFigure(fit.thickest, units, fit.floorCm)}, and ${thin}`;
   return `${thin.charAt(0).toUpperCase()}${thin.slice(1)}`;
 }
 
