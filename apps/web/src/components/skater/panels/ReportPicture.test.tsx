@@ -7,7 +7,7 @@ vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
 
 import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_READ, PICTURE_WATER } from './pictureFixtures';
-import { PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
+import { NO_SIGNAL, PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
 
 const view = (over: Partial<Parameters<typeof ReportPictureView>[0]> = {}) => (
   <ReportPictureView
@@ -98,6 +98,53 @@ describe('a report’s map over Latest', () => {
     rerender(view());
     act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS * 2));
     expect(document.querySelector('[data-slot="picture-water"]')).not.toBeNull();
+  });
+
+  describe('with no signal', () => {
+    const said = () => document.querySelector('[data-slot="report-picture-no-signal"]');
+
+    it('says so at once in the room it keeps, and is drawn there when the signal is back', () => {
+      const onAlone = vi.fn();
+      const { rerender } = render(view({ hazards: undefined, offline: true, onAlone }));
+      expect(said()).toHaveTextContent(NO_SIGNAL);
+      expect(link()).toHaveAccessibleName(`Open the full map of Mascoma Lake. ${NO_SIGNAL}`);
+      // Nothing of the lake without its hazards (D3), nor the credit for an outline that isn't there.
+      expect(document.querySelector('[data-slot="picture-water"]')).toBeNull();
+      expect(link()).not.toHaveTextContent('OpenStreetMap');
+      expect(onAlone.mock.calls).toEqual([[true]]);
+      // However long it's gone.
+      act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS * 6));
+      expect(said()).not.toBeNull();
+      rerender(view({ onAlone }));
+      expect(said()).toBeNull();
+      expect(document.querySelector('[data-slot="picture-water"]')).not.toBeNull();
+      expect(onAlone).toHaveBeenLastCalledWith(false);
+    });
+
+    it('gives what it’s waiting for the whole wait again once there’s a signal', () => {
+      const { rerender } = render(view({ hazards: undefined }));
+      act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS - 1));
+      rerender(view({ hazards: undefined, offline: true }));
+      act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS));
+      rerender(view({ hazards: undefined }));
+      act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS - 1));
+      expect(document.querySelector('[data-slot="report-picture-map"]')).not.toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(document.querySelector('[data-slot="report-picture-map"]')).toBeNull();
+    });
+
+    it('leaves one that’s drawn as it is, and the link alone as it is', () => {
+      const onAlone = vi.fn();
+      const { rerender } = render(view());
+      rerender(view({ offline: true }));
+      expect(said()).toBeNull();
+      expect(document.querySelector('[data-slot="picture-water"]')).not.toBeNull();
+      rerender(view({ water: null, hazards: undefined, offline: true, onAlone }));
+      expect(said()).toBeNull();
+      expect(link()).toHaveAccessibleName('Open the full map of Mascoma Lake');
+      rerender(view({ water: null, hazards: undefined, onAlone }));
+      expect(onAlone.mock.calls).toEqual([[true]]);
+    });
   });
 
   it('leaves nothing behind after ten reports in a row', () => {

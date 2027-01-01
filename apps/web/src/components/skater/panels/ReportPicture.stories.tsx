@@ -2,7 +2,18 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
-import { must, phoneScreen, realKeyboard, realPointer, realTouch } from '../../kit/storyKit';
+import {
+  laptopScreen,
+  must,
+  phoneScreen,
+  realKeyboard,
+  realPointer,
+  realTouch,
+  settled,
+} from '../../kit/storyKit';
+import { LatestFrame } from '../latest/LatestFrame';
+import { SkaterFrame } from '../SkaterFrame';
+import { OfflinePlate } from '../SystemScreens';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
@@ -15,7 +26,7 @@ import {
   spotAt,
 } from './pictureFixtures';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { ReportPictureView } from './ReportPicture';
+import { NO_SIGNAL, ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -46,29 +57,33 @@ const PAT: ReportPanelData = {
 
 type Shown = Partial<Parameters<typeof ReportPictureView>[0]>;
 
-function Open({ data = PAT, ...over }: Shown & { data?: ReportPanelData }) {
+function Sheet({ data = PAT, ...over }: Shown & { data?: ReportPanelData }) {
+  return (
+    <PanelDrawer backTo="Latest" onClose={() => {}} returnKey="story" label="Report">
+      <ReportPanelView
+        data={data}
+        picture={
+          <ReportPictureView
+            reportId="r1"
+            over="Latest"
+            lake="Mascoma Lake"
+            water={PICTURE_WATER}
+            drawn={PICTURE_DRAWN}
+            hazards={PICTURE_HAZARDS}
+            {...over}
+          />
+        }
+      />
+    </PanelDrawer>
+  );
+}
+
+function Open(props: Parameters<typeof Sheet>[0]) {
   return (
     <StoryRouter>
       <PanelDrawerHost
         className="h-full min-h-0 w-full overflow-hidden"
-        drawer={
-          <PanelDrawer backTo="Latest" onClose={() => {}} returnKey="story" label="Report">
-            <ReportPanelView
-              data={data}
-              picture={
-                <ReportPictureView
-                  reportId="r1"
-                  over="Latest"
-                  lake="Mascoma Lake"
-                  water={PICTURE_WATER}
-                  drawn={PICTURE_DRAWN}
-                  hazards={PICTURE_HAZARDS}
-                  {...over}
-                />
-              }
-            />
-          </PanelDrawer>
-        }
+        drawer={<Sheet {...props} />}
       >
         <div />
       </PanelDrawerHost>
@@ -280,6 +295,109 @@ export const LinkAlone: Story = {
       );
   },
 };
+
+/** The signal went before its hazards came: it says so, in the room the picture will have. */
+export const NoSignal: Story = {
+  render: () => (
+    <SkaterPair height="44rem">{() => <Open hazards={undefined} offline />}</SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const words = await waitFor(() => within(quad).getByText(NO_SIGNAL));
+      await expect(words).toBeVisible();
+      await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth);
+      const picture = must(quad.querySelector('[data-slot="report-picture"]'));
+      await expect(picture).toHaveAccessibleName(`Open the full map of Mascoma Lake. ${NO_SIGNAL}`);
+      await expect(picture.querySelector('[data-slot="picture-water"]')).toBeNull();
+    }
+  },
+};
+
+const SIGNAL = 'story-signal';
+
+/** In the app's own frame, with its notice at the page's head while there's no signal. */
+function WithSignal() {
+  const [offline, setOffline] = useState(true);
+  const [read, setRead] = useState(false);
+  useEffect(() => {
+    const turn = () => {
+      setOffline((was) => !was);
+      setRead(true);
+    };
+    window.addEventListener(SIGNAL, turn);
+    return () => window.removeEventListener(SIGNAL, turn);
+  }, []);
+  return (
+    <StoryRouter>
+      <SkaterFrame
+        page="/latest"
+        topBar={<div className="h-(--size-top) bg-panel" />}
+        phoneChrome={<div className="h-13 bg-panel" />}
+        overlay={
+          offline ? (
+            <OfflinePlate since={new Date(2027, 0, 16, 6, 10).getTime()} onRetry={() => false} />
+          ) : null
+        }
+      >
+        <LatestFrame
+          filters={<p>Filters</p>}
+          feed={<div className="h-[200rem]">The feed</div>}
+          aside={<p>Wanted</p>}
+          report={<Sheet {...(read ? {} : { hazards: undefined })} offline={offline} />}
+        />
+      </SkaterFrame>
+    </StoryRouter>
+  );
+}
+
+/**
+ * What's being read under it holds still as the signal comes, with the picture, and as it goes, which leaves
+ * the picture. A wheel or a finger over it then moves the report, and never the list behind.
+ */
+function signalComes(screen: () => Promise<void>, by: 'wheel' | 'finger'): Story {
+  return {
+    tags: ['!dev'],
+    render: () => <WithSignal />,
+    play: async ({ canvasElement }) => {
+      await screen();
+      const page = canvasElement.ownerDocument.body;
+      const words = await within(page).findByText(NO_SIGNAL);
+      await settled(must(page.querySelector<HTMLElement>('[data-slot="panel-drawer"]')));
+      const body = must(page.querySelector<HTMLElement>('[data-slot="panel-drawer-body"]'));
+      const list = must(page.querySelector('[data-slot="skater-page"]'));
+      const plate = () => page.querySelector('[data-slot="offline-plate"]');
+      await expect(words).toBeVisible();
+      await expect(plate()).not.toBeNull();
+
+      body.scrollTop = 120;
+      const byline = must(page.querySelector('[data-slot="report-byline"]'));
+      const was = byline.getBoundingClientRect().top;
+      const still = () =>
+        expect(Math.abs(byline.getBoundingClientRect().top - was)).toBeLessThan(1);
+      window.dispatchEvent(new Event(SIGNAL));
+      const picture = await pictureIn(page);
+      await waitFor(() => expect(plate()).toBeNull());
+      await still();
+      window.dispatchEvent(new Event(SIGNAL));
+      await waitFor(() => expect(plate()).not.toBeNull());
+      await still();
+      await expect(picture.querySelector('[data-slot="picture-water"]')).not.toBeNull();
+      await expect(within(page).queryByText(NO_SIGNAL)).toBeNull();
+
+      body.scrollTop = 0;
+      const map = must(picture.querySelector('[data-slot="report-picture-map"]'));
+      if (by === 'finger') await realTouch().swipe(map, -120);
+      else {
+        const { left, top } = map.getBoundingClientRect();
+        await realPointer().wheel({ x: left + 60, y: top + 60 }, 120);
+      }
+      await waitFor(() => expect(body.scrollTop).toBeGreaterThan(40));
+      await expect(list.scrollTop).toBe(0);
+    },
+  };
+}
+export const SignalComes: Story = signalComes(() => laptopScreen(1280, 640), 'wheel');
+export const SignalComesOnAPhone: Story = signalComes(() => phoneScreen(390, 700), 'finger');
 
 const SLOW_MS = 400;
 

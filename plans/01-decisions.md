@@ -17679,6 +17679,9 @@ report's track with its credit, and its photos by number.
 - **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
 - **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
   What can't be drawn, or isn't read in ten seconds, is the link alone, and then no photo or reading is said to be on a map.
+- **With no signal, one that's drawn stays, and one that isn't says so in its room**: *No connection. The map will be here when
+  you're back online.* It's drawn there once the signal is back, and nothing being read under it moves. Until then nothing of the
+  lake is shown, and no photo or reading is said to be on a map.
 - **The report doesn't wait on it, or fall with it.** What's around the report (D655) and the lake's landmarks are reads the
   page is whole without: refused, or not on the server yet, the picture is still drawn, since its hazards are the lake's own
   read. Where what's around it is the one missing, the page says there may be more known hazards, and the picture says so

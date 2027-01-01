@@ -55,6 +55,7 @@ import { cardFit } from './panelPhoneFit';
 import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_PHOTOS, PICTURE_WATER } from './pictureFixtures';
 import { ReportPanel } from './ReportPanel';
 import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
+import { NO_SIGNAL } from './ReportPicture';
 
 const HOUR = 3_600_000;
 const end = Date.now() - 8 * HOUR;
@@ -1710,6 +1711,27 @@ describe('its map as a picture, over Latest', () => {
     expect(screen.getByText(/^1\.5″ \(measured\)/)).toBeInTheDocument();
     expect(screen.queryByText(/on the map/)).toBeNull();
     expect(screen.queryByRole('img', { name: /on the map/ })).toBeNull();
+  });
+
+  it('numbers nothing while there’s no signal to draw it, and does once there is', async () => {
+    withLake();
+    fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
+    fakes.queries.delete('hazards:listForBody');
+    fakes.connected = false;
+    const signal = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    overLatest();
+    expect(await screen.findByText(NO_SIGNAL)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Open photo 1 of 3' })).toBeInTheDocument();
+
+    fakes.connected = true;
+    signal.mockReturnValue(true);
+    fakes.queries.set('hazards:listForBody', PICTURE_HAZARDS);
+    act(() => void window.dispatchEvent(new Event('online')));
+    await waitFor(async () => expect(drawn(await picture())).toBe(true));
+    expect(screen.queryByText(NO_SIGNAL)).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Open photo 1 of 3, number 1 on the map' }),
+    ).toBeInTheDocument();
   });
 
   it('says nothing of where a reading is with no map beside it', async () => {

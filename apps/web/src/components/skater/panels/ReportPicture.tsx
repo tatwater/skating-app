@@ -15,6 +15,7 @@ import {
 import { HazardMark, type HazardTone, MARK_BOX, PhotoPin } from '@/components/kit/map-marks';
 import { ReadBoundary } from '@/components/kit/read-boundary';
 import { PROVISIONAL_DASH_ARRAY } from '@/lib/hazardMap';
+import { useConnection } from '@/lib/useConnection';
 
 import type { MapTrackKey } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
@@ -63,6 +64,9 @@ export interface ReportPictureProps {
 /** Still not all read by now, it's the link alone: room held for what may never come is only a gap. */
 export const PICTURE_WAIT_MS = 10_000;
 
+/** In its room with no signal. What's drawn stays drawn: this is for what hadn't come yet. */
+export const NO_SIGNAL = 'No connection. The map will be here when you’re back online.';
+
 /** With the lake's own hazards: the same read its page and its map draw from. */
 export function ReportPicture({
   waterBodyId,
@@ -79,7 +83,8 @@ function WithHazards({ waterBodyId, ...props }: ReportPictureProps & { waterBody
   const hazards = useQuery(api.hazards.listForBody, {
     waterBodyId: waterBodyId as Id<'waterBodies'>,
   });
-  return <ReportPictureView {...props} hazards={hazards} />;
+  const { status } = useConnection();
+  return <ReportPictureView {...props} hazards={hazards} offline={status === 'offline'} />;
 }
 
 /** Whose outline that is (D6): the full map it leads to has the whole line, and its link. */
@@ -91,16 +96,21 @@ const BLOCK =
 const CUE =
   'text-assist text-fg2 underline decoration-line2 underline-offset-[3px] group-hover:text-fg group-hover:decoration-fg group-focus-visible:text-fg';
 
+function useAlone(alone: boolean, onAlone: ReportPictureProps['onAlone']) {
+  useEffect(() => {
+    if (!alone) return;
+    onAlone?.(true);
+    return () => onAlone?.(false);
+  }, [alone, onAlone]);
+}
+
 function PictureLink({
   reportId,
   over,
   lake,
   onAlone,
 }: Pick<ReportPictureProps, 'reportId' | 'over' | 'lake' | 'onAlone'>) {
-  useEffect(() => {
-    onAlone?.(true);
-    return () => onAlone?.(false);
-  }, [onAlone]);
+  useAlone(true, onAlone);
   return (
     <ToFullMap reportId={reportId} over={over} label={`${OPEN_MAP} of ${lake}`}>
       <span className="flex min-h-11 items-center px-(--card-pad)">
@@ -164,7 +174,7 @@ function useBox() {
   return { ref, box };
 }
 
-/** Props only, for a story: `hazards` is the lake's, `undefined` while they're read. */
+/** Props only, for a story: `hazards` is the lake's, `undefined` while they're read; `offline`, with no signal. */
 export function ReportPictureView({
   reportId,
   over,
@@ -172,8 +182,9 @@ export function ReportPictureView({
   water,
   drawn,
   hazards,
+  offline = false,
   onAlone,
-}: ReportPictureProps & { hazards: PictureInput['hazards'] | undefined }) {
+}: ReportPictureProps & { hazards: PictureInput['hazards'] | undefined; offline?: boolean }) {
   const { ref, box } = useBox();
   const picture = useMemo(
     () =>
@@ -184,11 +195,14 @@ export function ReportPictureView({
   );
   const reading = water === undefined || drawn === undefined || hazards === undefined;
   const [late, setLate] = useState(false);
+  // No signal isn't a slow answer: it comes once there's one, so the wait starts again from there.
+  const noSignal = reading && offline && water !== null && !late;
   useEffect(() => {
-    if (!reading) return;
+    if (!reading || noSignal) return;
     const timer = setTimeout(() => setLate(true), PICTURE_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [reading]);
+  }, [reading, noSignal]);
+  useAlone(noSignal, onAlone);
   if (water === null || late)
     return (
       <PictureLink reportId={reportId} over={over} lake={lake} {...(onAlone ? { onAlone } : {})} />
@@ -201,13 +215,17 @@ export function ReportPictureView({
     <ToFullMap
       reportId={reportId}
       over={over}
-      label={pictureWords(lake, picture, {
-        trackTitle:
-          trackKey &&
-          (clipped ? `${trackKey.title} with its start and end hidden` : trackKey.title),
-        credit: trackKey?.credit,
-        photos: photoPinsOf(drawn?.photos ?? null).length,
-      })}
+      label={
+        noSignal
+          ? `${OPEN_MAP} of ${lake}. ${NO_SIGNAL}`
+          : pictureWords(lake, picture, {
+              trackTitle:
+                trackKey &&
+                (clipped ? `${trackKey.title} with its start and end hidden` : trackKey.title),
+              credit: trackKey?.credit,
+              photos: photoPinsOf(drawn?.photos ?? null).length,
+            })
+      }
     >
       {/* All of it is in the link's name: on its own, a mark in here would be heard again. */}
       <span
@@ -217,6 +235,14 @@ export function ReportPictureView({
         className="relative block h-[13rem] overflow-hidden bg-map-earth max-md:h-[10.5rem]"
         style={{ '--map-ground': 'var(--map-earth)' } as CSSProperties}
       >
+        {noSignal && (
+          <span
+            data-slot="report-picture-no-signal"
+            className="absolute inset-0 flex items-center justify-center px-(--card-pad) text-center text-assist leading-snug text-balance text-fg1"
+          >
+            {NO_SIGNAL}
+          </span>
+        )}
         {picture && box && <Drawing picture={picture} {...box} />}
         {foot && (
           <span
@@ -243,7 +269,9 @@ export function ReportPictureView({
         </span>
         <span className="flex shrink-0 flex-col items-end gap-(--space-0_5)">
           <span className={CUE}>Full map</span>
-          <span className="text-[0.625rem] leading-none text-fg3">{OUTLINE_CREDIT}</span>
+          {!noSignal && (
+            <span className="text-[0.625rem] leading-none text-fg3">{OUTLINE_CREDIT}</span>
+          )}
         </span>
       </span>
     </ToFullMap>
