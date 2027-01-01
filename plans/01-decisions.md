@@ -16793,7 +16793,7 @@ warned of a whole shore that nobody meant.
   "4 pokes · one poke test", "3″ · told by someone else". Two ways of finding it are two chips, and never one range.
 - **In plain gray**, and it never says what the figure is good for (D3).
 - **A report with the thin-ice warning has that and nothing beside it** (the builder's call): a thicker figure next to the
-  warning would argue with it.
+  warning would argue with it. *D704: it has the whole range beside it, thin end first.*
 - **Web only for now.**
 
 **Related:** D3, D22, D195, D502, D539, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
@@ -17448,6 +17448,7 @@ index a group could be read by, so each would have read past everything in the o
   spot". The point itself is never sent.
 - **What's shown is on the side of the figure it was put on.** 3 in is 7.62 cm, which everywhere else is 8. Under "at least
   8 cm" the card says "just under 8 cm". The stored thickness is what's compared, never the rounded one.
+  *D715: and so does the report, opened from that card.*
 - **A report with no reading that reaches the figure is still left out, and the line at the top says so**: "3 more reports
   are left out: no reading in them is known to reach 5 in. 2 of them have a warning: Don't go and thin ice." *Known to*,
   since an "at least 3 in" among them may. Until every page is in, it's "so far". One the accident strip or Recommended shows isn't counted.
@@ -17736,7 +17737,7 @@ open report covered the one notice that said why.
 
 ---
 
-*D701, D702, D704 and D705 are held for §8.52 of [`phase-B03`](./phases/B03-skater-web.md): built or being built.*
+*D701 and D702 were held for §8.50 to §8.52 of [`phase-B03`](./phases/B03-skater-web.md), and weren't needed.*
 
 ---
 
@@ -17754,6 +17755,42 @@ open report covered the one notice that said why.
   stored.
 
 **Related:** D3, D502, D629, [`phase-B03`](./phases/B03-skater-web.md) §8.51.
+
+---
+
+## D704 — A card with the thin-ice warning says everything its author found (B03; amends D628)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm):** a report of 4 in, 3 in and a hole that didn't hold at
+1.5 in showed the warning on its card and nothing else, so a reader couldn't tell one thin spot from a thin lake.
+
+- **After the warnings, in gray, is the whole range**: "1.5–4″ · 3 measurements", in the words of D628. It starts at the thin
+  one, so it never argues with the warning, and it says nothing of what any of it is good for (D3).
+- **Nothing is added where there is nothing to add**: the only reading is the thin one, or a thickness filter is on, whose own
+  line gives both ends (D676). Under *Thin ice marked* a card keeps the mark alone (D657).
+- **Two ways of finding it are still two chips**, the thin one's first, and a guess is never in a measured range.
+- **A spot that didn't hold, with no figure, leaves the warning alone**: "4″ · measured once" beside it would stand for the lake.
+
+**Related:** D3, D502, D628, D657, D676, [`phase-B03`](./phases/B03-skater-web.md) §8.52.
+
+---
+
+## D705 — Latest asks for as many posts as it can have, and a post that can't be read still shows (B03)
+
+**Decided (2027-01-01, the builder's call):** a card reads every report of its post, and a page of Latest was always twenty
+posts. Enough big ones together passed what one read may use, and the whole page failed.
+
+- **A page that is too much is asked for again in halves**, down to one post. An ordinary page is still twenty.
+- **A post that can't be read by itself keeps its place**: whose it is, its lakes, a link to it, that it didn't load, and *Try
+  again*. It never says what the report held, or that there was nothing in it, and under a filter it's in a group of its own.
+- **Nobody's report is left out quietly, and the rest of the page doesn't wait for it.** A refusal to *Try again* is a toast, and
+  so is a next page that didn't come, which is never called "No more found".
+- **The list is live, and nothing in it is lost to that.** A page that outgrows a read while somebody is far down the list is
+  cut in two, and what's after it stays. A post that comes in beside one that didn't load is shown whole.
+- **The two limits behind it stay**: twenty reports in a post (D626), and how much one report may hold.
+
+**Not chosen:** a card that opens with its first few lakes. It hides a warning on the others.
+
+**Related:** D3, D626, D640, D675, [`phase-B03`](./phases/B03-skater-web.md) §8.52.
 
 ---
 
@@ -17857,3 +17894,38 @@ So the lakes with the most marked on them were the ones with no name on the home
   has nowhere else to go.
 
 **Related:** D3, [`phase-B03`](./phases/B03-skater-web.md) §8.54.
+
+---
+
+## D715 — A thickness is said one way everywhere (B03; extends D628, D676; amends D502)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm):** the card said "about 3″ · estimated" of a report whose
+page said "3″ (estimated)", the filter's line said "4 in (estimated)", and the group's email said no more than "1 reading".
+
+- **A guess is "about" wherever it is**, and so is a poke test's figure. A measured one never is.
+- **How few there were is always said, in the card's words**: "Measured once", "3 measurements", "1 measurement, 1 estimate".
+  Under a report's readings, and in the group's email.
+- **A report opened from a filtered list says its figure as the card did**: "just under 8 cm". Opened any other way it's "8 cm".
+- **The warning says "up to ½″" of a thickness given as "at most ½"**, where it said "under ½″". "Under" stays for what was given
+  as under: the quick answer *Under 2″*, and "under an inch" in somebody's own words.
+- Nothing stored changes, and nothing about which readings warn.
+
+**Not chosen:** leaving the warning at "under". It's the shorter word and the sharper one, and it says less than they found.
+
+**Related:** D3, D22, D502, D628, D676, [`phase-B03`](./phases/B03-skater-web.md) §8.52.
+
+---
+
+## D716 — A card's title and words open its report (B03; extends D186, D641)
+
+**Decided (2027-01-01, the builder's call, with the founder to confirm):** on Latest and on somebody's page, only the small block with
+the lake's shape opened a report. People press the title.
+
+- **The title is the link.** With several reports under it, it opens the first, and the rest open from their own blocks.
+- **Pressing the words opens the same one.** *Read more* still opens the words in place. Words being selected stay selected: a
+  mouse's press on them waits a third of a second, in case it's the first of two.
+- **A keyboard has one stop for each report**, and a screen reader hears the warnings of the one the title opens.
+- **It opens as the block does** (D641): over the list, which is left where it was.
+- **Web only for now.**
+
+**Related:** D186, D607, D641, [`phase-B03`](./phases/B03-skater-web.md) §8.52.

@@ -19,7 +19,10 @@ import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
  *   its content, so it holds its size while what fills it loads. `md` is the skater app's page
  *   drawer (Latest's open report, boards 4.5–4.7); the rest are the console's.
  * - **Over `main` only.** Pass `container` (the main region, positioned) and the scrim and sheet sit
- *   inside it, so the rail and the status bar stay lit. Without one it covers the viewport.
+ *   inside it, so the rail and the status bar stay lit. Without one it covers the viewport. What opens
+ *   from those lit bars covers the window, this sheet too: one in a container lies under every scrim
+ *   that isn't. So never open one from a dialog, drawer or sheet that covers the window: it'd land
+ *   underneath.
  * - **The scrim token, no blur. No ×**: the head carries Close with its Esc key.
  * - **Stacked sheets**: a sheet opened from inside another (Change rate over Rates) is a nested
  *   dialog; the one beneath dims under the scrim while it's covered. Make the top one narrower. A
@@ -80,7 +83,8 @@ function SheetContent({
         data-covered={covered ? '' : undefined}
         className={cn(
           position,
-          'inset-0 z-(--z-scrim) bg-scrim transition-opacity data-open:pointer-events-auto',
+          container != null ? 'z-[calc(var(--z-scrim)-2)]' : 'z-(--z-scrim)',
+          'inset-0 bg-scrim transition-opacity data-open:pointer-events-auto',
           MOTION,
           'data-starting-style:opacity-0 data-ending-style:opacity-0',
           'data-ending-style:pointer-events-none',
@@ -94,7 +98,11 @@ function SheetContent({
        */}
       <SheetPrimitive.Viewport
         data-slot="sheet-viewport"
-        className={cn(position, 'pointer-events-none inset-0 z-(--z-sheet) overflow-clip')}
+        className={cn(
+          position,
+          container != null ? 'z-[calc(var(--z-scrim)-1)]' : 'z-(--z-sheet)',
+          'pointer-events-none inset-0 overflow-clip',
+        )}
       >
         <SheetPrimitive.Popup
           data-slot="sheet-content"

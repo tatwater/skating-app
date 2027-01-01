@@ -19,7 +19,7 @@ import {
   derivedPutIns,
   lotAlerts,
   lotDirections,
-  lotLine,
+  lotRowLine,
   otherParking,
   putInCards,
 } from './access/accessModel';
@@ -296,7 +296,7 @@ function AccessBody({ container, mode }: { container: HTMLElement | null; mode: 
             <ParkingRow
               key={lot.id}
               name={lot.name ?? 'Parking lot'}
-              line={lotLine(lot)}
+              line={lotRowLine(lot)}
               // What a skater reported at a lot with no launch has its row and nowhere else.
               alerts={lotAlerts(
                 { ...MASCOMA_ACCESS, alerts: [ICY_CHURCH_LOT] },

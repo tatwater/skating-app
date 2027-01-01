@@ -51,7 +51,7 @@ import {
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
-  thicknessFoundOf,
+  thicknessForCard,
   thicknessSummaryOf,
   thinnestReading,
   viewerDriveTime,
@@ -263,7 +263,7 @@ export async function toFeedCard(
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
   const marks = marksFor(caches, r, body);
   const thickness = thicknessSummaryOf(r.iceThickness);
-  const thicknessFound = thicknessFoundOf(r.iceThickness);
+  const thicknessFound = thicknessForCard(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
   const audience = shownAudience(r);
   const quality = shownQuality(r);
@@ -729,4 +729,44 @@ export async function toPostCard(
     reports,
     omittedCount,
   };
+}
+
+/**
+ * One Post by its name and its link alone (D705), for a page that couldn't be read even one Post long: its
+ * words, its author, the first Report a reader may open, and whether there is another. No more is read, so nothing is
+ * said of what they hold, warnings included; the card says it didn't load. The viewer's filters aren't
+ * asked for the same reason. `null` where the Post would show nothing, as `toPostCard`.
+ */
+export async function toPlainPostCard(
+  ctx: QueryCtx,
+  post: Doc<'posts'>,
+  viewer: FeedViewer,
+): Promise<PostCardData | null> {
+  let first: NonNullable<PostCardData['notLoaded']> | undefined;
+  for (const id of post.reportIds) {
+    const r = await ctx.db.get(id);
+    if (!r || visiblePostReports(post, [r]).length === 0) continue;
+    const body = await bodyInfoFor(ctx, r.waterBodyId, viewer.caches.bodyInfo);
+    if (body.standing === 'removed') continue;
+    if (first === undefined) first = { reportId: r._id, bodyName: body.name, others: false };
+    else {
+      first.others = true;
+      break;
+    }
+  }
+  return first === undefined
+    ? null
+    : {
+        postId: post._id,
+        ...(post.title !== undefined ? { title: post.title } : {}),
+        ...(post.body !== undefined ? { body: post.body } : {}),
+        ...(post.editedAt !== undefined ? { edited: true as const } : {}),
+        latestSkateEndTime: post.latestSkateEndTime,
+        author: await authorFor(ctx, post.authorId, viewer.caches.authors, viewer.now),
+        blocked: viewer.blocked.has(post.authorId),
+        isFavorite: false,
+        reports: [],
+        omittedCount: 0,
+        notLoaded: first,
+      };
 }

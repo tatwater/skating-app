@@ -62,7 +62,7 @@ export interface ReportPanelData {
   surfaceTags: readonly WordChip[];
   /** "5″ (measured), north end", one line per reading. */
   thickness: readonly string[];
-  /** How many readings that is, and where: "2 readings, north end and south end". */
+  /** How few readings that is: "Measured once", "1 measurement, 1 estimate" (`thicknessCountLine`). */
   thicknessTested: string | null;
   /** How the author was out there, when they said (D502): "Stayed near shore · with others". */
   thinIceContext: string | null;

@@ -12,19 +12,23 @@ export const LAKE_IS_FILE_TRACKS =
 /**
  * Under the chosen lake's name: where it is (`lakePlace`), so the wrong one of two lakes by one
  * name is seen here and not on the report; and, for a lake that came with a track, why it stays. Found by
- * a bay, it says the bay first: the name over it is the lake's, which isn't what they picked (D713).
+ * a bay, it says the bay first: the name over it is the lake's, which isn't what they picked (D713). `onBay` is the
+ * bay a picture beside it is drawn on, which may be the one whose page they came from: an outline can't say which.
  */
 export function LakePlaceLine({
   report,
   body,
+  onBay,
   className,
 }: {
   report: SheetReport;
   body: SheetBody | null;
+  onBay?: string | undefined;
   className?: string;
 }) {
   const bay =
-    body?.bayId === undefined ? undefined : body.bays.find((b) => b.id === body.bayId)?.name;
+    onBay ??
+    (body?.bayId === undefined ? undefined : body.bays.find((b) => b.id === body.bayId)?.name);
   const place = [bay, body?.place === undefined ? '' : lakePlaceLine(body.place)]
     .filter((part) => part !== undefined && part !== '')
     .join(' · ');
