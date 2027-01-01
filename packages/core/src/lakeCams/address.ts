@@ -147,6 +147,20 @@ export function isCamerasStream(
 }
 
 /**
+ * Whether one live stream could be taken for either of these: the same channel, and one's words are
+ * all among the other's. Stricter than {@link cameraSourceKey}: an owner's "no" to a stream mustn't be
+ * got round by adding it again with one word more.
+ */
+export function mayBeSameStream(a: CameraSource, b: CameraSource): boolean {
+  if (a.kind !== 'youtube' || b.kind !== 'youtube' || a.channelId !== b.channelId) return false;
+  if (a.onlyStream === true || b.onlyStream === true) return true;
+  const [few, many] = [streamWords(a.matchWords), streamWords(b.matchWords)].sort(
+    (x, y) => x.length - y.length,
+  ) as [string[], string[]];
+  return few.every((w) => many.some((m) => m.includes(w)));
+}
+
+/**
  * The key that says two rows are the same camera. `null` when the source doesn't single one out: a page
  * can hold several, and so can a channel whose stream we have no words for.
  */
