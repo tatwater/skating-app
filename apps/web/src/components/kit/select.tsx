@@ -2,7 +2,7 @@ import { Select as SelectPrimitive } from '@base-ui/react/select';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faAngleDown } from '@fortawesome/sharp-regular-svg-icons';
 import { cva, type VariantProps } from 'class-variance-authority';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, KeyboardEvent } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -75,11 +75,36 @@ const triggerVariants = cva(
 
 type SelectTriggerProps = SelectPrimitive.Trigger.Props & VariantProps<typeof triggerVariants>;
 
+const MOVES = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
+
+/**
+ * Hands a key that moves through the list to the list, when it lands on the trigger of an open one.
+ *
+ * Base UI moves focus into the list a frame after it opens. A key pressed before that (quick hands,
+ * a slow machine) reaches the trigger, where Base UI spends it on the top or bottom of the list,
+ * wherever the chosen option is. So put focus where it's headed and press the key there.
+ */
+function passToOpenList(event: KeyboardEvent<HTMLElement>): boolean {
+  const trigger = event.currentTarget;
+  const listId = trigger.getAttribute('aria-controls');
+  if (!MOVES.has(event.key) || listId === null) return false;
+  const lit = trigger.ownerDocument
+    .getElementById(listId)
+    ?.querySelector<HTMLElement>('[role="option"][data-highlighted]');
+  if (!lit) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  lit.focus({ preventScroll: true });
+  lit.dispatchEvent(new window.KeyboardEvent('keydown', event.nativeEvent));
+  return true;
+}
+
 /** The control. Holds a `SelectValue`; ends in the caret. */
 function SelectTrigger({
   className,
   variant = 'underline',
   children,
+  onKeyDown,
   ...props
 }: SelectTriggerProps) {
   return (
@@ -87,6 +112,10 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-variant={variant}
       className={cn(triggerVariants({ variant }), className)}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        if (!event.defaultPrevented && passToOpenList(event)) event.preventBaseUIHandler();
+      }}
       {...props}
     >
       {children}
