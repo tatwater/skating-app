@@ -159,16 +159,19 @@ describe('MarkdownDocument', () => {
 });
 
 describe('SupportBody', () => {
-  it('lists the support address once, as a link, and points at deleting an account', () => {
+  it('gives the support address as a link, to anyone and to a camera’s owner, and points at deleting an account', () => {
     const onNavigate = vi.fn();
     const { text, ...main } = words(<SupportBody onNavigate={onNavigate} />);
     const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
-    expect(mails).toHaveLength(1);
-    expect(mails[0]).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+    expect(mails).toHaveLength(2);
+    for (const mail of mails) expect(mail).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+    expect(main.getByRole('heading', { name: 'Camera owners' })).toBeInTheDocument();
+    for (const line of SUPPORT.camera) expect(text).toContain(line);
+    expect(SUPPORT.camera[0]).toContain('You don’t need an account');
     expect(main.getByText(SUPPORT.signedIn)).toBeInTheDocument();
     fireEvent.click(main.getByRole('link', { name: SUPPORT.data.link }));
     expect(onNavigate).toHaveBeenCalledWith('/delete-account');
-    expect(text.match(/[^\s@]+@[^\s@]+\.[a-z]+/gi)).toEqual([SUPPORT_EMAIL]);
+    expect(text.match(/[^\s@]+@[^\s@]+\.[a-z]+/gi)).toEqual([SUPPORT_EMAIL, SUPPORT_EMAIL]);
   });
 });
 

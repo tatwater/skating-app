@@ -54,13 +54,13 @@ export const UNDO_TOO_LARGE =
 const AUTO_ORIGINS = ['auto', undefined] as const;
 
 /** The most reads {@link reopenFactsOf} makes (one flag's kind reads only its half). */
-export const REOPEN_FACT_READS = 1 + OPEN_FLAG_STATUSES.length * AUTO_ORIGINS.length;
+export const REOPEN_FACT_READS = 2 + OPEN_FLAG_STATUSES.length * AUTO_ORIGINS.length;
 
 /**
- * The most rows those reads bring back: what supersedes it, and the same person's open flags on the
+ * The most rows those reads bring back: what supersedes it, the camera it's on, and the same person's open flags on the
  * target, at most one a reason (an automatic flag's half is fewer).
  */
-export const REOPEN_FACT_ROWS = 1 + OPEN_FLAG_STATUSES.length * PERSON_OPEN_FLAGS_MAX;
+export const REOPEN_FACT_ROWS = 2 + OPEN_FLAG_STATUSES.length * PERSON_OPEN_FLAGS_MAX;
 
 /**
  * What reopening one flag costs an undo's page, at its worst: the flag read whole twice — by the
@@ -327,6 +327,8 @@ export type ReopenFacts = {
   reporterOpen: boolean;
   /** An automatic flag of the same reason is open on the target. */
   autoOpen: boolean;
+  /** It's on a lake cam staff have removed since (B10). */
+  cameraGone: boolean;
 };
 
 /** A read of at most `rows`, charged as the caller charges (an undo's offer through its reservation). */
@@ -357,6 +359,10 @@ export async function reopenFactsOf(
           .take(1),
       )
     ).length > 0;
+  const cameraId = t.type === 'lakeCam' ? ctx.db.normalizeId('lakeCams', t.id) : null;
+  const cameraGone =
+    t.type === 'lakeCam' &&
+    (await take(1, async () => [cameraId && (await ctx.db.get(cameraId))]))[0] === null;
   let reporterOpen = false;
   let autoOpen = false;
   for (const status of OPEN_FLAG_STATUSES) {
@@ -396,7 +402,7 @@ export async function reopenFactsOf(
       }
     }
   }
-  return { superseded, reporterOpen, autoOpen };
+  return { superseded, reporterOpen, autoOpen, cameraGone };
 }
 
 /**
@@ -416,6 +422,9 @@ export function flagReopenRefusalOf(
   if (!flag) return 'The flag no longer exists.';
   if (flag.status !== 'actioned' && flag.status !== 'dismissed') {
     return 'The flag has changed since, so it can’t be reopened.';
+  }
+  if (facts?.cameraGone) {
+    return 'The camera has been removed, so there’s nothing left to flag.';
   }
   if (facts?.superseded) {
     return 'A newer flag has taken this one’s place, so it can’t be reopened.';

@@ -1,12 +1,18 @@
-import type { LakeCamView } from '../useLakeCams';
+import { useState } from 'react';
 
-export interface CamFlagFormProps {
-  cam: LakeCamView;
-  onDone: () => void;
-  onClose: () => void;
-}
+import { CamOwnerForm } from './CamOwnerForm';
+import type { CamAskProps } from './camAskWords';
+import { FlagCard } from './FlagCard';
 
-/** *Something's wrong* with a camera. The form itself is built on its own. */
-export function CamFlagForm(_props: CamFlagFormProps) {
-  return null;
+/**
+ * *What's wrong?* with a camera (board 6.1): one of four things, with a note if they like, for a
+ * moderator. *It's my camera* is no flag: it turns this card into the owner's own form.
+ *
+ * What they've already told us is said over the reasons, with the way to take it back (D671). Flagging
+ * is whole without that read, so one that fails only leaves it out.
+ */
+export function CamFlagForm(props: CamAskProps) {
+  const [mine, setMine] = useState(false);
+  if (mine) return <CamOwnerForm {...props} />;
+  return <FlagCard {...props} onMine={() => setMine(true)} />;
 }

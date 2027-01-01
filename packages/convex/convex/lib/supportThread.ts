@@ -425,18 +425,32 @@ export function answersComeBackIn(): boolean {
 }
 
 /**
+ * **Where a reply on this ticket goes**, as far as its rows say: an emailed ticket's sender, never an
+ * account a match suggests (D430); the address its filer asked for (B10); else their account's mirrored
+ * one. `undefined` leaves it to the send, which asks Clerk.
+ */
+export function replyAddressOf(
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail' | 'replyToEmail'>,
+  filer: Pick<Doc<'profiles'>, 'email'> | null,
+): string | undefined {
+  return ticketOrigin(ticket) === 'email'
+    ? ticket.fromEmail
+    : (ticket.replyToEmail ?? filer?.email);
+}
+
+/**
  * **No reply to our own domain** (B06): one rule, read from the address known before a reply is
- * written — an emailed ticket's sender, else the filer's mirrored address — for the reply write
+ * written ({@link replyAddressOf}) for the reply write
  * (which refuses with `support_reply_own_domain`, its words saying nothing was sent) and the Inbox
  * item's `can.reply`, which says it in place before anything is written, in core's words for then
  * (`SUPPORT_STAFF_BEFORE_SEND`). The send asks again of the address it resolves. `null` when the
  * reply may go.
  */
 export function replyOwnDomainRefusal(
-  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail'>,
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail' | 'replyToEmail'>,
   filer: Pick<Doc<'profiles'>, 'email'> | null,
 ): string | null {
-  const known = ticketOrigin(ticket) === 'email' ? ticket.fromEmail : filer?.email;
+  const known = replyAddressOf(ticket, filer);
   return known !== undefined && isOwnDomain(known, supportInboundAddress())
     ? SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain
     : null;
@@ -1209,6 +1223,10 @@ export type ExportedTicket = {
   createdAt: number;
   resolvedAt: number | null;
   context: Doc<'supportTickets'>['context'] | null;
+  /** Where they asked to be answered, when it wasn't their account's own address (B10). */
+  replyToEmail: string | null;
+  /** The camera they wrote about (B10); `body` says which in words. */
+  lakeCamId: Id<'lakeCams'> | null;
   /**
    * The replies that reached them by email — their words to keep; never a note, never an unsent reply.
    * `delivery: 'unknown'` for one whose send stopped before saying how it went: it may have reached
@@ -1308,6 +1326,8 @@ export async function exportTicketsOf(
       createdAt: t.createdAt,
       resolvedAt: t.resolvedAt ?? null,
       context: t.context ?? null,
+      replyToEmail: t.replyToEmail ?? null,
+      lakeCamId: t.lakeCamId ?? null,
       replies: kept.flatMap((m): ExportedTicket['replies'] =>
         m.kind !== 'reply'
           ? []
