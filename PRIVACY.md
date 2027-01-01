@@ -78,8 +78,9 @@ anyone under 18, and an account cannot be created for one.
   the path are trimmed near the shore. With it off, a photo placed by its own location, or along the
   path, stays in the report, but only you and Gli's moderators see where it was taken if that's
   within about 150 m of the put-in or parking lot you picked, or of either end of the path. If the
-  report has none of those, that goes for every such photo. A spot you pick on the map for a photo
-  shows to everyone. The switch remembers your last choice for the next report.
+  report has none of those, that goes for every such photo. If you pick a photo's spot on the map
+  yourself, it shows to everyone. On a photo you posted before we kept track of that, or one from an
+  older version of the app, we can't tell, so it's treated like the others. The switch remembers your last choice for the next report.
   If you skated from private property, turn it off, don't publish that track, or turn
   the community layer off for all your own tracks in Settings.
 - **Device location while the map is open** — with your permission, the app reads the phone's
