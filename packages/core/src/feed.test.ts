@@ -4,8 +4,9 @@ import {
   buildFeedCardView,
   buildPostCardView,
   type FeedCardData,
+  favoriteReadWindows,
+  favoriteWindowAt,
   feedSectionForTime,
-  feedSectionWindows,
   formatLocationLine,
   formatPlaceLabel,
   formatRelativeTime,
@@ -18,13 +19,50 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 
 describe('feedSectionForTime', () => {
-  const now = Date.UTC(2026, 0, 20, 12);
+  // Late in the day where the test runs, so the ages below are whole days in any zone.
+  const now = new Date(2026, 0, 20, 23, 30).getTime();
   it('buckets by age relative to now', () => {
     expect(feedSectionForTime(now - 1000, now).key).toBe('today');
     expect(feedSectionForTime(now - 1.5 * DAY, now).key).toBe('yesterday');
     expect(feedSectionForTime(now - 4 * DAY, now).key).toBe('this-week');
     expect(feedSectionForTime(now - 15 * DAY, now).key).toBe('this-month');
     expect(feedSectionForTime(now - 90 * DAY, now).key).toBe('older');
+  });
+
+  const NEW_YORK = 'America/New_York';
+  const keyAt = (t: string, at: string) =>
+    feedSectionForTime(Date.parse(t), Date.parse(at), NEW_YORK).key;
+
+  it('goes by the day on the calendar, not by 24 hours (D678)', () => {
+    // Friday, 6:05 in the morning: Thursday's skates were yesterday's.
+    const friday = '2027-01-01T06:05:00-05:00';
+    expect(keyAt('2026-12-31T14:00:00-05:00', friday)).toBe('yesterday');
+    expect(keyAt('2026-12-31T00:00:00-05:00', friday)).toBe('yesterday');
+    expect(keyAt('2026-12-30T23:59:59-05:00', friday)).toBe('this-week');
+    // Either side of midnight, a minute apart.
+    const late = '2027-01-01T00:01:00-05:00';
+    expect(keyAt('2027-01-01T00:00:00-05:00', late)).toBe('today');
+    expect(keyAt('2026-12-31T23:59:59-05:00', late)).toBe('yesterday');
+    // The day is the reader's: the same two instants are one day in Los Angeles.
+    expect(
+      feedSectionForTime(
+        Date.parse('2026-12-31T23:59:59-05:00'),
+        Date.parse(late),
+        'America/Los_Angeles',
+      ).key,
+    ).toBe('today');
+    // Six days back is this week, as far as a day is called by its name, and a seventh isn't.
+    expect(keyAt('2026-12-26T00:00:00-05:00', friday)).toBe('this-week');
+    expect(keyAt('2026-12-25T23:59:00-05:00', friday)).toBe('this-month');
+  });
+
+  it('counts a day of 23 hours and one of 25 as a day', () => {
+    // March 14, 2027: clocks go on. November 7: they go back.
+    expect(keyAt('2027-03-14T00:10:00-05:00', '2027-03-15T00:05:00-04:00')).toBe('yesterday');
+    expect(keyAt('2027-03-13T23:50:00-05:00', '2027-03-15T00:05:00-04:00')).toBe('this-week');
+    expect(keyAt('2027-11-07T00:05:00-04:00', '2027-11-07T23:55:00-05:00')).toBe('today');
+    expect(keyAt('2027-11-06T23:55:00-04:00', '2027-11-07T23:55:00-05:00')).toBe('yesterday');
+    expect(keyAt('2027-11-07T00:05:00-04:00', '2027-11-08T23:55:00-05:00')).toBe('yesterday');
   });
 
   it('treats a future instant (clock skew) as today, never a negative bucket', () => {
@@ -38,7 +76,8 @@ describe('feedSectionForTime', () => {
 });
 
 describe('groupFeedSections', () => {
-  const now = Date.UTC(2026, 0, 20, 12);
+  // Late in the day where the test runs, so the ages below are whole days in any zone.
+  const now = new Date(2026, 0, 20, 23, 30).getTime();
   const never = () => false;
   type Row = { id: string; t: number; fav?: boolean };
   const time = (r: Row) => r.t;
@@ -146,26 +185,45 @@ describe('groupFeedSections', () => {
   });
 });
 
-describe('feedSectionWindows', () => {
+it('property: the headings never change the order of a list that lifts nothing (D678)', () => {
+  const now = Date.UTC(2026, 10, 2, 3);
+  fc.assert(
+    fc.property(
+      fc.array(fc.integer({ min: now - 60 * DAY, max: now + DAY }), { maxLength: 40 }),
+      (times) => {
+        const sorted = [...times].sort((a, b) => b - a);
+        const sections = groupFeedSections(
+          times,
+          (t) => t,
+          now,
+          () => false,
+        );
+        expect(sections.flatMap((s) => s.items)).toEqual(sorted);
+      },
+    ),
+  );
+});
+
+describe('favoriteReadWindows', () => {
   const now = Date.UTC(2026, 0, 20, 12);
-  it('property: the window holding an instant is the section feedSectionForTime names', () => {
+  it('property: every instant is in one window, and a newer one never in an older window', () => {
+    const windows = favoriteReadWindows(now);
+    const instant = fc.integer({ min: now - 90 * DAY, max: now + DAY });
     fc.assert(
-      fc.property(fc.integer({ min: now - 90 * DAY, max: now + DAY }), (t) => {
-        const holding = feedSectionWindows(now).filter((w) => t >= w.startMs && t < w.endMs);
-        expect(holding.map((w) => w.key)).toEqual([feedSectionForTime(t, now).key]);
+      fc.property(instant, instant, (a, b) => {
+        for (const t of [a, b]) {
+          const holding = windows.flatMap((w, i) => (t >= w.startMs && t < w.endMs ? [i] : []));
+          expect(holding).toEqual([favoriteWindowAt(t, windows)]);
+        }
+        if (a >= b)
+          expect(favoriteWindowAt(a, windows)).toBeLessThanOrEqual(favoriteWindowAt(b, windows));
       }),
     );
   });
 
-  it('runs newest first, today open into the future and older open into the past', () => {
-    const windows = feedSectionWindows(now);
-    expect(windows.map((w) => w.key)).toEqual([
-      'today',
-      'yesterday',
-      'this-week',
-      'this-month',
-      'older',
-    ]);
+  it('runs newest first, open into the future and the past', () => {
+    const windows = favoriteReadWindows(now);
+    expect(windows).toHaveLength(5);
     expect(windows[0]?.endMs).toBe(Number.POSITIVE_INFINITY);
     expect(windows[4]?.startMs).toBe(Number.NEGATIVE_INFINITY);
   });

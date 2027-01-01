@@ -328,6 +328,33 @@ describe('LatestPage', () => {
     ]);
   });
 
+  it('calls today’s report yesterday’s once the page has been open over midnight (D678)', () => {
+    const beforeMidnight = new Date(2027, 0, 16, 23, 59, 30).getTime();
+    vi.useFakeTimers({ now: beforeMidnight });
+    const at = (postId: string, hour: number) => ({
+      ...POST,
+      postId,
+      title: postId,
+      latestSkateEndTime: new Date(2027, 0, 16, hour).getTime(),
+      reports: [{ ...REPORT, reportId: `${postId}-r` }],
+    });
+    fakes.paginated = {
+      results: [at('the afternoon', 15), at('the morning', 9)],
+      status: 'Exhausted',
+      loadMore: vi.fn(),
+    };
+    page();
+    const list = () =>
+      screen
+        .getAllByText(/^(Today|Yesterday|the afternoon|the morning)$/)
+        .map((el) => el.textContent);
+    expect(list()).toEqual(['Today', 'the afternoon', 'the morning']);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(list()).toEqual(['Yesterday', 'the afternoon', 'the morning']);
+  });
+
   it('draws the loaded posts once the wait runs out, though the favorites never answered', () => {
     // The clock stays pinned to the board; only the timers are added.
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date', 'setTimeout', 'clearTimeout'] });

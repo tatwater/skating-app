@@ -42,16 +42,17 @@ pretending to know.
 
 ## Age framing #1 — feed bucketing
 
-The feed groups reports into widening age buckets by `now − skateEndTime`
-(`packages/core/src/feed.ts`, `feedSectionForTime`), rendered as scroll-divider headers:
+The feed groups reports into widening age buckets by how many days on the reader's own calendar lie
+between `skateEndTime` and now (`packages/core/src/feed.ts`, `feedSectionForTime`; D678), rendered as
+scroll-divider headers:
 
-| Bucket | Age | Header |
+| Bucket | Days back | Header |
 |---|---|---|
-| today | < 1 day | "Today" |
-| yesterday | < 2 days | "Yesterday" |
-| this-week | < 7 days | "Earlier this week" |
-| this-month | < 30 days | "Earlier this month" |
-| older | ≥ 30 days | "Older than a month" |
+| today | 0 | "Today" |
+| yesterday | 1 | "Yesterday" |
+| this-week | 2 to 6 | "Earlier this week" |
+| this-month | 7 to 29 | "Earlier this month" |
+| older | 30 or more | "Older than a month" |
 
 This is a **step function on age** — same *shape* as hazard freshness tiers, but the opposite
 *consequence*: it **reorders**, it never fades or hides. A clock-skew "future" report falls

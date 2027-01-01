@@ -30,6 +30,7 @@ import { useFeatureFlag } from '@/lib/featureFlags';
 import { activeFilterCount } from '@/lib/feedFilters';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
 import { useUnits } from '@/lib/units';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
@@ -202,8 +203,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     [wantedRows],
   );
 
-  // One clock per render: the feed re-renders as reports stream, and its labels move with it.
-  const now = Date.now();
+  // One clock for the page, which moves by itself: left open over midnight, *Today* is *Yesterday* (D678).
+  const now = useMinuteNow();
   const status = page.status as PageStatus;
   const { posts, leftOut: outOfReach } = splitLeftOut(page.results as PostCardData[]);
   const bodies = bodyResults?.results ?? [];

@@ -21,7 +21,8 @@ import {
 import type { BodyResultData } from './weatherDiscovery';
 
 const HOUR = 3_600_000;
-const NOW = Date.UTC(2026, 0, 20, 12);
+// Late in the day where the test runs, so an age of some hours is *Today* in any zone.
+const NOW = new Date(2026, 0, 20, 23, 30).getTime();
 
 function post(id: string, ageHours: number, favorite = false): PostCardData {
   return {
@@ -207,6 +208,30 @@ describe('latestFeedSections (D292)', () => {
       ),
     );
   });
+});
+
+it('lifts no more of a day than five, however the server’s windows fell across it (D292, D678)', () => {
+  // Six in the morning: the server's newest 24 hours hold this morning and most of yesterday.
+  const now = new Date(2027, 0, 16, 6).getTime();
+  const at = (hoursAgo: number, favorite: boolean) => ({
+    ...post(`${favorite ? 'f' : 'n'}${hoursAgo}`, 0, favorite),
+    latestSkateEndTime: now - hoursAgo * HOUR,
+  });
+  const favorites = [7, 8, 9, 10, 11, 25, 26, 27].map((h) => at(h, true));
+  const posts = [at(1, false), at(6.5, false), ...favorites];
+  const sections = latestFeedSections({
+    posts,
+    favorites,
+    bodies: [],
+    exhausted: true,
+    now,
+    recommendedIds: new Set(),
+    lift: true,
+  });
+  expect(sections.map((s) => [s.label, ...s.items.map(rowId)])).toEqual([
+    ['Today', 'n1'],
+    ['Yesterday', 'f7', 'f8', 'f9', 'f10', 'f11', 'n6.5', 'f25', 'f26', 'f27'],
+  ]);
 });
 
 describe('what a thickness left out', () => {

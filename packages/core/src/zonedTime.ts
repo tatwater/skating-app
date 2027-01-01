@@ -248,3 +248,23 @@ export function wallClockInstant(parts: ZonedParts, timeZone: string): number | 
   }
   return found.size === 1 ? ([...found][0] as number) : null;
 }
+
+function localMidnight(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * **Calendar days between two instants** (0 = the same day), in the device's zone or the one given: what
+ * *Today* and *Yesterday* mean everywhere a reader sees them (D243, D678). Rounded, since a day the clocks
+ * change on is 23 or 25 hours.
+ */
+export function calendarDaysBetween(earlier: number, later: number, timeZone?: string): number {
+  const dayAt = (ms: number) => {
+    if (timeZone === undefined) return localMidnight(ms);
+    const { year, month, day } = zonedParts(ms, timeZone);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.round((dayAt(later) - dayAt(earlier)) / DAY_MS);
+}

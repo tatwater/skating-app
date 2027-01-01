@@ -35,6 +35,7 @@ import type {
   ThicknessMethod,
 } from './types';
 import type { Units } from './units';
+import { calendarDaysBetween } from './zonedTime';
 
 /**
  * A feed/report author's public attribution + cosmetic trust (D50). `trustClass` drives the `TrustAvatar`
@@ -544,19 +545,29 @@ export interface FeedCardView {
  * decision #5). Drives the feed's "Older than …" scroll-divider headers: a stable `key` for React
  * lists + a human `label`. Buckets widen with age (day → week → month) so a scrolling feed reads
  * "Today / Yesterday / Earlier this week / …". A future instant (clock skew) buckets as `today`.
+ *
+ * By the calendar, in the reader's own zone (D678): a skate from yesterday afternoon is *Yesterday* at
+ * six in the morning, as it is on the report once it's opened.
  */
 export interface FeedSectionMeta {
   key: 'today' | 'yesterday' | 'this-week' | 'this-month' | 'older';
   label: string;
 }
 
-/** The recency bucket for a single skate-end time relative to `now`. Pure (see `formatRelativeTime`). */
-export function feedSectionForTime(skateEndTime: number, now: number): FeedSectionMeta {
-  const diff = now - skateEndTime;
-  if (diff < DAY) return { key: 'today', label: 'Today' };
-  if (diff < 2 * DAY) return { key: 'yesterday', label: 'Yesterday' };
-  if (diff < 7 * DAY) return { key: 'this-week', label: 'Earlier this week' };
-  if (diff < 30 * DAY) return { key: 'this-month', label: 'Earlier this month' };
+/**
+ * The recency bucket for a single skate-end time relative to `now`, in the device's zone or the one given.
+ * For a reader's device: a server's own zone is nobody's.
+ */
+export function feedSectionForTime(
+  skateEndTime: number,
+  now: number,
+  timeZone?: string,
+): FeedSectionMeta {
+  const days = calendarDaysBetween(skateEndTime, now, timeZone);
+  if (days < 1) return { key: 'today', label: 'Today' };
+  if (days < 2) return { key: 'yesterday', label: 'Yesterday' };
+  if (days < 7) return { key: 'this-week', label: 'Earlier this week' };
+  if (days < 30) return { key: 'this-month', label: 'Earlier this month' };
   return { key: 'older', label: 'Older than a month' };
 }
 
@@ -584,23 +595,29 @@ export function feedSectionRank(key: FeedSectionMeta['key']): number {
   return SECTION_RANK[key];
 }
 
-/**
- * Each recency section as a skate-end-time window `[startMs, endMs)` relative to `now`, newest
- * first — the same boundaries as {@link feedSectionForTime}, for a server that reads a section at a
- * time. `today` runs open-ended into the future (clock skew buckets as today); `older` open-ended
- * into the past.
- */
-export function feedSectionWindows(
-  now: number,
-): { key: FeedSectionMeta['key']; startMs: number; endMs: number }[] {
-  return [
-    { key: 'today', startMs: now - DAY + 1, endMs: Number.POSITIVE_INFINITY },
-    { key: 'yesterday', startMs: now - 2 * DAY + 1, endMs: now - DAY + 1 },
-    { key: 'this-week', startMs: now - 7 * DAY + 1, endMs: now - 2 * DAY + 1 },
-    { key: 'this-month', startMs: now - 30 * DAY + 1, endMs: now - 7 * DAY + 1 },
-    { key: 'older', startMs: Number.NEGATIVE_INFINITY, endMs: now - 30 * DAY + 1 },
-  ];
+/** A skate-end-time window, `[startMs, endMs)`. */
+export interface TimeWindow {
+  startMs: number;
+  endMs: number;
 }
+
+/**
+ * The windows the favorites that lead Latest's sections are read in, newest first (D292): about a section
+ * each, so a busy day can't crowd out the older ones. In whole 24 hours back from `now` and not in days,
+ * since the server doesn't know the reader's zone: which section a favorite is in is for their own device
+ * to say ({@link feedSectionForTime}), and how many of it lead (`latestFeedSections`).
+ */
+export function favoriteReadWindows(now: number): TimeWindow[] {
+  const ends = [0, 1, 2, 7, 30].map((days) => now - days * DAY + 1);
+  return ends.map((end, i) => ({
+    startMs: ends[i + 1] ?? Number.NEGATIVE_INFINITY,
+    endMs: i === 0 ? Number.POSITIVE_INFINITY : end,
+  }));
+}
+
+/** Which of {@link favoriteReadWindows} an instant is in. */
+export const favoriteWindowAt = (t: number, windows: readonly TimeWindow[]): number =>
+  windows.findIndex((w) => t >= w.startMs);
 
 /**
  * Split a feed list into recency sections (Phase 04, decision #5), each key **once**, newest

@@ -97,6 +97,7 @@ export function latestFeedSections(input: LatestFeedInput): FeedSection<LatestRo
       : rankOf(last.latestSkateEndTime);
 
   const lifted = new Set<string>();
+  const leading = new Map<number, number>();
   if (lift) {
     const loaded = new Set(shown.map((p) => p.postId));
     const seenBodies = new Set(
@@ -105,7 +106,12 @@ export function latestFeedSections(input: LatestFeedInput): FeedSection<LatestRo
     for (const fav of withoutRecommended(favorites, recommendedIds)) {
       // One whose favorite member is in the recommended strip is an ordinary Post now: it waits
       // for its page, in its time slot.
-      if (!showsFavorite(fav) || rankOf(fav.latestSkateEndTime) > reached) continue;
+      const rank = rankOf(fav.latestSkateEndTime);
+      if (!showsFavorite(fav) || rank > reached) continue;
+      // The server read them in windows of 24 hours, and two of those can fall in one day.
+      const before = leading.get(rank) ?? 0;
+      if (before === FAVORITE_LIFT_PER_SECTION) continue;
+      leading.set(rank, before + 1);
       lifted.add(fav.postId);
       if (!loaded.has(fav.postId)) rows.push({ kind: 'report', data: fav });
     }

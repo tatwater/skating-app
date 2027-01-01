@@ -1,6 +1,7 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
+  calendarDaysBetween,
   dayKeyIn,
   dayKeyStart,
   isIanaTimeZone,
@@ -264,5 +265,43 @@ describe('yearIfOld', () => {
     const now = Date.UTC(2026, 11, 25, 12);
     expect(yearIfOld(now - 400 * DAY, now)).toEqual({ year: 'numeric' });
     expect(yearIfOld(now - DAY, now)).toEqual({});
+  });
+});
+
+describe('calendarDaysBetween (D678)', () => {
+  const original = process.env.TZ;
+  afterEach(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+
+  it('counts a day of 23 hours and one of 25 as a day, on the device’s own clock', () => {
+    process.env.TZ = NY;
+    // March 14, 2027: clocks go on. November 7: they go back.
+    const at = (t: string) => Date.parse(t);
+    expect(
+      calendarDaysBetween(at('2027-03-14T00:10:00-05:00'), at('2027-03-15T00:05:00-04:00')),
+    ).toBe(1);
+    expect(
+      calendarDaysBetween(at('2027-03-13T23:50:00-05:00'), at('2027-03-15T00:05:00-04:00')),
+    ).toBe(2);
+    expect(
+      calendarDaysBetween(at('2027-11-07T00:05:00-04:00'), at('2027-11-07T23:55:00-05:00')),
+    ).toBe(0);
+    expect(
+      calendarDaysBetween(at('2027-11-07T00:05:00-04:00'), at('2027-11-08T00:05:00-05:00')),
+    ).toBe(1);
+  });
+
+  it('property: the device’s own zone and the same zone by name give one answer', () => {
+    const instant = fc.integer({ min: Date.UTC(2026, 6, 1), max: Date.UTC(2028, 6, 1) });
+    for (const zone of [NY, 'America/St_Johns', 'America/Los_Angeles', 'Pacific/Auckland']) {
+      process.env.TZ = zone;
+      fc.assert(
+        fc.property(instant, instant, (a, b) => {
+          expect(calendarDaysBetween(a, b)).toBe(calendarDaysBetween(a, b, zone));
+        }),
+      );
+    }
   });
 });
