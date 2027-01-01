@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
 import {
@@ -15,6 +15,7 @@ import { LatestFrame } from '../latest/LatestFrame';
 import { SkaterFrame } from '../SkaterFrame';
 import { OfflinePlate } from '../SystemScreens';
 import { pairQuads, SkaterPair } from '../storySupport';
+import { FlagDialogView } from './FlagDialogView';
 import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
 import {
@@ -25,6 +26,7 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
+import { RatingsRowView } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { NO_SIGNAL, ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
@@ -57,9 +59,24 @@ const PAT: ReportPanelData = {
 
 type Shown = Partial<Parameters<typeof ReportPictureView>[0]>;
 
+const Foot = () => (
+  <>
+    <RatingsRowView helpful={2} mine={null} canRate pending={false} onRate={() => {}} />
+    <span className="ml-auto">
+      <FlagDialogView target="report" onSubmit={async () => {}} />
+    </span>
+  </>
+);
+
 function Sheet({ data = PAT, ...over }: Shown & { data?: ReportPanelData }) {
   return (
-    <PanelDrawer backTo="Latest" onClose={() => {}} returnKey="story" label="Report">
+    <PanelDrawer
+      backTo="Latest"
+      onClose={() => {}}
+      returnKey="story"
+      label="Report"
+      foot={<Foot />}
+    >
       <ReportPanelView
         data={data}
         picture={
@@ -96,19 +113,20 @@ const pictureIn = async (root: HTMLElement) => {
   return must(root.querySelector<HTMLElement>('[data-slot="report-picture"]'));
 };
 
-/** A skate a watch recorded: its credit is beside the map, in view as the report opens. */
+/** A skate a watch recorded: it's named once, beside whoever skated it, in view with the whole map. */
 export const FromAWatch: Story = {
   render: () => <SkaterPair height="52rem">{() => <Open />}</SkaterPair>,
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
       await expect(picture).toHaveAccessibleName(
-        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track, recorded on Garmin fēnix 8. Open the full map',
+        'Map of Mascoma Lake: 4 hazards known now, 3 photos, Pat’s track. Open the full map',
       );
       await expect(picture).toHaveAttribute('href', '/report/r1');
-      const credit = within(picture).getByText('Garmin fēnix 8');
+      const credit = within(quad).getByText('Garmin fēnix 8');
+      await expect(quad.querySelector('[data-slot="report-byline"]')).toContainElement(credit);
       const body = must(quad.querySelector('[data-slot="panel-drawer-body"]'));
-      await expect(credit.getBoundingClientRect().bottom).toBeLessThan(
+      await expect(picture.getBoundingClientRect().bottom).toBeLessThan(
         body.getBoundingClientRect().bottom,
       );
       // Inside the card's edges, and every mark inside the map.
@@ -137,7 +155,7 @@ export const EndsHidden: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const key = within(await pictureIn(quad)).getByText('Pat’s track · ends hidden');
       await expect(key.getBoundingClientRect().height).toBeLessThan(12);
-      const row = must(key.closest('[data-slot="track-key"]')?.parentElement?.parentElement);
+      const row = must(key.closest<HTMLElement>('[data-slot="report-picture-key"]'));
       await expect(row.offsetHeight).toBe(parseFloat(getComputedStyle(row).minHeight));
     }
   },
@@ -166,7 +184,7 @@ export const GoneInClose: Story = {
         within(picture).getByText('3 more known hazards are outside this picture'),
       ).toBeVisible();
       await expect(picture).toHaveAccessibleName(
-        'Map of Mascoma Lake: 1 known hazard, 2 photos. 3 more known hazards are outside this picture. Open the full map',
+        'Map of Mascoma Lake: 1 hazard known now, 2 photos. 3 more known hazards are outside this picture. Open the full map',
       );
     }
   },
@@ -221,12 +239,12 @@ export const WhereItWasMeasured: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
       await expect(picture).toHaveAccessibleName(/3 photos, 4 thickness readings,/);
-      // The warning is over the picture, and against it.
+      // The warning is over the picture, and a little apart from it: two things, not one.
       const warning = must(quad.querySelector('[data-attr="thin-ice-banner"]'));
       await expect(warning.nextElementSibling).toBe(picture);
       await expect(
         picture.getBoundingClientRect().top - warning.getBoundingClientRect().bottom,
-      ).toBeLessThan(1);
+      ).toBe(8);
       const box = must(
         picture.querySelector('[data-slot="report-picture-map"]'),
       ).getBoundingClientRect();
@@ -254,7 +272,7 @@ export const TheLakeAlone: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement))
       await expect(await pictureIn(quad)).toHaveAccessibleName(
-        'Map of Mascoma Lake: 4 known hazards. Open the full map',
+        'Map of Mascoma Lake: 4 hazards known now. Open the full map',
       );
   },
 };
@@ -283,7 +301,7 @@ export const Crowded: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const picture = await pictureIn(quad);
       await expect(picture.querySelector('[data-count="3"]')).not.toBeNull();
-      await expect(picture).toHaveAccessibleName(/^Map of Mascoma Lake: 7 known hazards,/);
+      await expect(picture).toHaveAccessibleName(/^Map of Mascoma Lake: 7 hazards known now,/);
     }
   },
 };
@@ -321,7 +339,28 @@ export const NoSignal: Story = {
 
 const SIGNAL = 'story-signal';
 
-/** In the app's own frame, with its notice at the page's head while there's no signal. */
+/** In the app's own frame: its bars, its tabs' room on a phone, and the list behind. */
+function InApp({ overlay = null, children }: { overlay?: ReactNode; children: ReactNode }) {
+  return (
+    <StoryRouter>
+      <SkaterFrame
+        page="/latest"
+        topBar={<div className="h-(--size-top) bg-panel" />}
+        phoneChrome={<div className="h-13 bg-panel" />}
+        overlay={overlay}
+      >
+        <LatestFrame
+          filters={<p>Filters</p>}
+          feed={<div className="h-[200rem]">The feed</div>}
+          aside={<p>Wanted</p>}
+          report={children}
+        />
+      </SkaterFrame>
+    </StoryRouter>
+  );
+}
+
+/** With its notice at the page's head while there's no signal. */
 function WithSignal() {
   const [offline, setOffline] = useState(true);
   const [read, setRead] = useState(false);
@@ -334,25 +373,15 @@ function WithSignal() {
     return () => window.removeEventListener(SIGNAL, turn);
   }, []);
   return (
-    <StoryRouter>
-      <SkaterFrame
-        page="/latest"
-        topBar={<div className="h-(--size-top) bg-panel" />}
-        phoneChrome={<div className="h-13 bg-panel" />}
-        overlay={
-          offline ? (
-            <OfflinePlate since={new Date(2027, 0, 16, 6, 10).getTime()} onRetry={() => false} />
-          ) : null
-        }
-      >
-        <LatestFrame
-          filters={<p>Filters</p>}
-          feed={<div className="h-[200rem]">The feed</div>}
-          aside={<p>Wanted</p>}
-          report={<Sheet {...(read ? {} : { hazards: undefined })} offline={offline} />}
-        />
-      </SkaterFrame>
-    </StoryRouter>
+    <InApp
+      overlay={
+        offline ? (
+          <OfflinePlate since={new Date(2027, 0, 16, 6, 10).getTime()} onRetry={() => false} />
+        ) : null
+      }
+    >
+      <Sheet {...(read ? {} : { hazards: undefined })} offline={offline} />
+    </InApp>
   );
 }
 
@@ -470,7 +499,7 @@ export const Pointed: Story = {
     await expect(wheel.defaultPrevented).toBe(false);
     // By a key, its ring is whole: inside the card's edges.
     await realPointer().park();
-    (must(picture.previousElementSibling).querySelector('nav a:last-child') as HTMLElement).focus();
+    must(page.querySelector<HTMLElement>('[data-attr="report-author"]')).focus();
     await realKeyboard().press('{Tab}');
     await expect(picture).toHaveFocus();
     const ring = must(picture.lastElementChild).getBoundingClientRect();
@@ -478,3 +507,52 @@ export const Pointed: Story = {
     await expect(ring.height).toBeGreaterThan(100);
   },
 };
+
+const { postTitle: _untitled, ...UNTITLED } = REPORT_PAT;
+const PLAIN: ReportPanelData = {
+  ...UNTITLED,
+  title: 'Mascoma Lake',
+  photos: [],
+  lake: PAT.lake ?? null,
+};
+
+/** The longest head: a lake and a title of two lines each, and the warning. */
+const LONG: ReportPanelData = {
+  ...READ,
+  postTitle: 'Black ice from the launch to the islands, and soft by the inlet',
+};
+
+const inApp = (data: ReportPanelData, over: Shown = {}): Story => ({
+  tags: ['!dev'],
+  render: () => (
+    <InApp>
+      <Sheet data={data} {...over} />
+    </InApp>
+  ),
+});
+
+/** **What shows before anybody scrolls** (D693): who, their title, the warning, the map whole, and their words begun. */
+export const FirstLook: Story = {
+  ...inApp(LONG, { drawn: PICTURE_READ }),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const page = canvasElement.ownerDocument.body;
+    await pictureIn(page);
+    await settled(must(page.querySelector<HTMLElement>('[data-slot="panel-drawer"]')));
+    const body = must(page.querySelector('[data-slot="panel-drawer-body"]'));
+    const { top, bottom } = body.getBoundingClientRect();
+    const words = must(page.querySelector('[data-slot="report-words"]'));
+    const line = parseFloat(getComputedStyle(words).lineHeight);
+    await expect(words.getBoundingClientRect().top + 2 * line).toBeLessThanOrEqual(bottom);
+    await expect(
+      must(page.querySelector('[data-slot="report-title"]')).getClientRects()[0]?.height,
+    ).toBeGreaterThan(40);
+    // The watch is named once, and in view with the map.
+    const credits = within(page).getAllByText('Garmin fēnix 8');
+    await expect(credits).toHaveLength(1);
+    await expect(must(credits[0]).getBoundingClientRect().top).toBeGreaterThanOrEqual(top);
+  },
+};
+
+/** With no title, no track and no warning. */
+export const Plain: Story = inApp(PLAIN, { drawn: { track: null, photos: null, trackKey: null } });

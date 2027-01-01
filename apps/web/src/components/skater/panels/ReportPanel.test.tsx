@@ -54,7 +54,7 @@ import { panelLinkState, pictureLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_PHOTOS, PICTURE_WATER } from './pictureFixtures';
 import { ReportPanel } from './ReportPanel';
-import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
+import { ACCESS_KEPT_BACK, type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { NO_SIGNAL } from './ReportPicture';
 
 const HOUR = 3_600_000;
@@ -517,7 +517,7 @@ describe('ReportPanel', () => {
     });
   });
 
-  it('leads on to its lake: by its name, and by a row of what’s there', async () => {
+  it('leads on to its lake: by its name, and by what’s there at its foot', async () => {
     const bay = { subAreaId: 's1', subAreaName: 'Mascoma South' };
     seed(bay);
     const one = renderPanel();
@@ -527,6 +527,7 @@ describe('ReportPanel', () => {
     const row = () => screen.getByRole('navigation', { name: 'More about this lake' });
     const links = () => within(row()).getAllByRole('link');
     expect(links().map((a) => [a.textContent, a.dataset.search])).toEqual([
+      ['Open lake detail', '{"sub":"s1"}'],
       ['More reports', '{"tab":"reports","sub":"s1"}'],
       ['Weather', '{"tab":"weather","sub":"s1"}'],
       ['Getting there', '{"tab":"access","sub":"s1"}'],
@@ -540,6 +541,7 @@ describe('ReportPanel', () => {
     renderPanel();
     await screen.findByRole('navigation', { name: 'More about this lake' });
     expect(links().map((a) => a.dataset.search)).toEqual([
+      '{}',
       '{"tab":"reports"}',
       '{"tab":"weather"}',
       '{"tab":"access"}',
@@ -841,7 +843,7 @@ describe('ReportPanel', () => {
     expect(await screen.findByText('just under 8 cm (measured)')).toBeInTheDocument();
   });
 
-  it('warns of thin ice over the author’s words, with where each reading was and how they were set up', async () => {
+  it('warns of thin ice under the title and over the author’s words, with where each reading was and how they were set up', async () => {
     seed({
       iceThickness: {
         readings: [
@@ -856,8 +858,10 @@ describe('ReportPanel', () => {
     renderPanel();
     const banner = await screen.findByRole('note');
     expect(banner).toHaveTextContent(/^Thin ice reported: 1\.25″/);
-    const words = screen.getByText('Black ice to the islands');
-    expect(banner.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const title = screen.getByText('Black ice to the islands');
+    expect(banner.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    const claims = document.querySelector('[data-slot="claim-badges"]') as HTMLElement;
+    expect(banner.compareDocumentPosition(claims)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText('1.25″ (measured), north end')).toBeInTheDocument();
     expect(
       screen.getByText(`Didn’t hold Pat on ${DAY_THERE}, part of the lake`),
@@ -1567,14 +1571,30 @@ describe('its map as a picture, over Latest', () => {
     const link = await picture();
     await waitFor(() =>
       expect(link).toHaveAccessibleName(
-        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track, recorded on Garmin fēnix 8. Open the full map',
+        'Map of Mascoma Lake: 4 hazards known now, 3 photos, Pat’s track. Open the full map',
       ),
     );
     expect(link).toHaveAttribute('href', '/report/r1');
-    expect(within(link).getByText('Garmin fēnix 8')).toBeInTheDocument();
+    // The watch is named once, beside whoever skated it.
+    const credit = screen.getByText('Garmin fēnix 8');
+    expect(document.querySelector('[data-slot="report-byline"]')).toContainElement(credit);
     expect(
       screen.getByRole('button', { name: 'Open photo 1 of 3, number 1 on the map' }),
     ).toBeInTheDocument();
+  });
+
+  it('names the watch under the map when there’s nobody to name it beside', async () => {
+    withLake();
+    fakes.queries.set('profiles:publicByIds', {});
+    fakes.queries.set('gpsActivities:getForReport', {
+      path: PICTURE_DRAWN.track?.data.features[0]?.geometry,
+      clipped: false,
+      credit: 'Garmin fēnix 8',
+    });
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(link).toHaveTextContent('Recorded on Garmin fēnix 8'));
+    expect(screen.getAllByText('Garmin fēnix 8')).toHaveLength(1);
   });
 
   it('says the track’s ends are hidden where the put-in was kept back', async () => {
@@ -1609,7 +1629,9 @@ describe('its map as a picture, over Latest', () => {
     overLatest();
     const link = await picture();
     await waitFor(() => expect(drawn(link)).toBe(true));
-    expect(link).toHaveAccessibleName(/: 4 known hazards.*\. There may be more known hazards\./);
+    expect(link).toHaveAccessibleName(
+      /: 4 hazards known now.*\. There may be more known hazards\./,
+    );
     // As its own line on the lake has it.
     expect(
       screen.getByRole('link', { name: 'There may be known hazards on Mascoma Lake' }),
@@ -1796,6 +1818,53 @@ describe('ReportPanelView', () => {
       '/u/placasse',
     );
     expect(screen.getByText('comments')).toBeInTheDocument();
+  });
+
+  it('reads from the person down: who, their title, the warnings, the map, their words, and the lake last', async () => {
+    const view = (over: Partial<ReportPanelData> = {}) => (
+      <InCard>
+        <ReportPanelView
+          data={{
+            ...REPORT_PAT,
+            thinIce: { underTwo: true, throughout: false, found: '1.5″' },
+            lake: {
+              bodyId: 'w1',
+              others: '2 more known hazards on Mascoma Lake',
+              accident: { line: 'Someone went through the ice.', reportId: 'r8' },
+            },
+            ...over,
+          }}
+          picture={<div data-slot="report-picture" />}
+          comments={<p data-slot="comments">comments</p>}
+        />
+      </InCard>
+    );
+    const order = (names: string[]) =>
+      [...document.querySelectorAll(names.map((n) => `[data-slot="${n}"]`).join())].map((el) =>
+        el.getAttribute('data-slot'),
+      );
+    const { rerender } = render(view());
+    await screen.findByRole('dialog');
+    const READ = [
+      'report-byline',
+      'report-title',
+      'report-picture',
+      'report-words',
+      'claim-badges',
+      'report-hazards',
+      'report-lake',
+      'comments',
+      'report-foot',
+    ];
+    expect(order(READ)).toEqual(READ);
+    const map = document.querySelector('[data-slot="report-picture"]') as HTMLElement;
+    for (const warning of screen.getAllByRole('note')) {
+      expect(warning.compareDocumentPosition(map)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    // One that says to stay off says it before the map.
+    const claims = { ...REPORT_PAT.claims, suitabilityLabel: 'Don’t go', isDontGo: true };
+    rerender(view({ claims }));
+    expect(order(['claim-badges', 'report-picture'])).toEqual(['claim-badges', 'report-picture']);
   });
 
   it('credits a watch-recorded skate to its device after the author', async () => {

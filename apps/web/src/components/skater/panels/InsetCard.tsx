@@ -429,10 +429,13 @@ export function CardHead({
   kind,
   title,
   where,
+  children,
 }: {
   kind: string;
   title: ReactNode;
   where?: ReactNode;
+  /** What else belongs over the head's rule: a report's own title. */
+  children?: ReactNode;
 }) {
   const inDrawer = useContext(CardInDrawerContext);
   return (
@@ -449,6 +452,7 @@ export function CardHead({
       {where !== undefined && (
         <div className="flex items-center gap-(--space-1_5) text-assist text-fg2">{where}</div>
       )}
+      {children}
     </div>
   );
 }

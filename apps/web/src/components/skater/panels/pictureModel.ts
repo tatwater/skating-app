@@ -329,7 +329,7 @@ export function footLine({
 }
 
 /**
- * What the picture shows, for somebody who can't see it: "Map of Lake Morey: 6 known hazards, 3 photos". With
+ * What the picture shows, for somebody who can't see it: "Map of Lake Morey: 6 hazards known now, 3 photos". With
  * no hazard known it names none, and never says that there are none (D3).
  */
 export function pictureWords(
@@ -343,7 +343,7 @@ export function pictureWords(
 ): string {
   const parts = [
     ...(picture && picture.shown > 0
-      ? [counted(picture.shown, 'known hazard', 'known hazards')]
+      ? [counted(picture.shown, 'hazard known now', 'hazards known now')]
       : []),
     ...(picture && photos > 0 ? [counted(photos, 'photo', 'photos')] : []),
     ...(picture && picture.readings.dots.length > 0

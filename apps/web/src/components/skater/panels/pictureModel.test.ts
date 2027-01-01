@@ -73,7 +73,7 @@ describe('a report’s picture', () => {
       expect(box.bottom).toBeLessThanOrEqual(PICTURE_INPUT.height);
     }
     expect(pictureWords('Lake Morey', picture, { trackTitle: null, photos: 3 })).toBe(
-      'Map of Lake Morey: 4 known hazards, 3 photos, 4 thickness readings. Open the full map',
+      'Map of Lake Morey: 4 hazards known now, 3 photos, 4 thickness readings. Open the full map',
     );
   });
 
@@ -181,7 +181,7 @@ describe('what the picture says', () => {
 
   it('names what’s on it, and where pressing it goes', () => {
     expect(pictureWords('Lake Morey', picture, { trackTitle: 'Your track', photos: 1 })).toBe(
-      'Map of Lake Morey: 4 known hazards, 1 photo, Your track. Open the full map',
+      'Map of Lake Morey: 4 hazards known now, 1 photo, Your track. Open the full map',
     );
     expect(
       pictureWords('Lake Morey', picture, {
@@ -190,7 +190,7 @@ describe('what the picture says', () => {
         photos: 1,
       }),
     ).toBe(
-      'Map of Lake Morey: 4 known hazards, 1 photo, Your track, recorded on Garmin fēnix 8. Open the full map',
+      'Map of Lake Morey: 4 hazards known now, 1 photo, Your track, recorded on Garmin fēnix 8. Open the full map',
     );
     expect(pictureWords('Lake Morey', null, { trackTitle: null, photos: 3 })).toBe(
       'Map of Lake Morey. Open the full map',
@@ -206,7 +206,7 @@ describe('what the picture says', () => {
   it('never reads as all of them where there may be others', () => {
     const four = drawPicture({ ...ALONE, unsure: true });
     expect(pictureWords('Lake Morey', four, none)).toBe(
-      'Map of Lake Morey: 4 known hazards. There may be more known hazards. Open the full map',
+      'Map of Lake Morey: 4 hazards known now. There may be more known hazards. Open the full map',
     );
     expect(footLine(drawPicture({ ...ALONE, hazards: [], unsure: true }))).toBe(
       'There may be known hazards',

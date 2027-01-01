@@ -32,8 +32,8 @@ import {
 } from './pictureModel';
 
 /**
- * **Where a report happened, over Latest**: its map as a picture (`pictureModel`), under the head and the way
- * to its lake. The whole of it is one link to the report's full map, where things can be pressed one by one;
+ * **Where a report happened, over Latest**: its map as a picture (`pictureModel`), under the head and the
+ * warnings. The whole of it is one link to the report's full map, where things can be pressed one by one;
  * Back comes to this report again, over the list where it was left.
  *
  * It's a picture and no map to move, so a wheel or a finger over it scrolls the page. Its room is kept from
@@ -87,12 +87,15 @@ function WithHazards({ waterBodyId, ...props }: ReportPictureProps & { waterBody
   return <ReportPictureView {...props} hazards={hazards} offline={status === 'offline'} />;
 }
 
+/** Which day's hazards are on it: they're read now, whatever day the report is from. */
+export const HAZARDS_NOW = 'Hazards known now';
+
 /** Whose outline that is (D6): the full map it leads to has the whole line, and its link. */
 const OUTLINE_CREDIT = '© OpenStreetMap';
 
-/** Edge to edge of the card, against what's over it, as one block about the place. */
+/** Edge to edge of the card, in the block its page gives it. */
 const BLOCK =
-  'group relative -mx-(--card-pad) -mt-(--space-5_5) block border-0 border-b border-solid border-line no-underline outline-none';
+  'group relative block border-0 border-b border-solid border-line no-underline outline-none';
 const CUE =
   'text-assist text-fg2 underline decoration-line2 underline-offset-[3px] group-hover:text-fg group-hover:decoration-fg group-focus-visible:text-fg';
 
@@ -253,26 +256,25 @@ export function ReportPictureView({
           </span>
         )}
       </span>
+      {/* Room for two lines from the start: a long name takes the second. */}
       <span
         aria-hidden="true"
-        className="flex min-h-[3.25rem] items-center justify-between gap-x-(--space-4) px-(--card-pad) py-(--space-2)"
+        data-slot="report-picture-key"
+        className="flex min-h-[2.375rem] flex-wrap items-center gap-x-(--space-3) gap-y-(--space-1) px-(--card-pad) py-(--space-1_5) text-[0.625rem] leading-none text-fg3"
       >
-        <span className="min-w-0">
-          {trackKey !== null && (
-            <TrackKey
-              {...trackKey}
-              // The page says why, but far below: here the line would pass for the whole skate.
-              title={clipped ? `${trackKey.title} · ends hidden` : trackKey.title}
-              className="p-0"
-            />
-          )}
-        </span>
-        <span className="flex shrink-0 flex-col items-end gap-(--space-0_5)">
-          <span className={CUE}>Full map</span>
-          {!noSignal && (
-            <span className="text-[0.625rem] leading-none text-fg3">{OUTLINE_CREDIT}</span>
-          )}
-        </span>
+        {trackKey !== null && (
+          <TrackKey
+            {...trackKey}
+            // The page says why, but far below: here the line would pass for the whole skate.
+            title={clipped ? `${trackKey.title} · ends hidden` : trackKey.title}
+            className="p-0"
+          />
+        )}
+        {/* Not the report's day's. With none known it isn't said: it would read as that there are none (D3). */}
+        {picture !== null && picture.shown + picture.outside > 0 && (
+          <span className="text-fg2">{HAZARDS_NOW}</span>
+        )}
+        {!noSignal && <span className="ms-auto">{OUTLINE_CREDIT}</span>}
       </span>
     </ToFullMap>
   );

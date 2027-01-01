@@ -6,8 +6,15 @@ import { convexWithActions, panelRouter } from './panelTestMocks';
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
 
-import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_READ, PICTURE_WATER } from './pictureFixtures';
-import { NO_SIGNAL, PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
+import {
+  PICTURE_DRAWN,
+  PICTURE_HAZARDS,
+  PICTURE_READ,
+  PICTURE_WATER,
+  pictureHazard,
+  spotAt,
+} from './pictureFixtures';
+import { HAZARDS_NOW, NO_SIGNAL, PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
 
 const view = (over: Partial<Parameters<typeof ReportPictureView>[0]> = {}) => (
   <ReportPictureView
@@ -58,12 +65,12 @@ describe('a report’s map over Latest', () => {
 
   it('is heard as its one name, with nothing in it read a second time', () => {
     const { rerender } = render(view({ drawn: PICTURE_READ }));
-    expect(link()).toHaveAccessibleName(/4 thickness readings, Pat’s track, recorded on Garmin/);
+    expect(link()).toHaveAccessibleName(/4 thickness readings, Pat’s track\. Open the full map$/);
     expect(within(link() as HTMLElement).queryAllByRole('img')).toEqual([]);
     rerender(view({ drawn: { ...PICTURE_DRAWN, track: null } }));
-    // No line, so nobody's device either.
+    // No line, so nobody's track either.
     expect(link()).toHaveAccessibleName(
-      'Map of Mascoma Lake: 4 known hazards, 3 photos. Open the full map',
+      'Map of Mascoma Lake: 4 hazards known now, 3 photos. Open the full map',
     );
   });
 
@@ -72,15 +79,36 @@ describe('a report’s map over Latest', () => {
     const { rerender } = render(view({ drawn: cut }));
     const key = () => document.querySelector('[data-slot="track-key"]');
     expect(key()).toHaveTextContent('Pat’s track · ends hidden');
-    expect(link()).toHaveAccessibleName(
-      /Pat’s track with its start and end hidden, recorded on Garmin fēnix 8\./,
-    );
+    expect(link()).toHaveAccessibleName(/Pat’s track with its start and end hidden\./);
     rerender(view());
     expect(key()).not.toHaveTextContent('hidden');
     expect(link()).not.toHaveAccessibleName(/hidden/);
     rerender(view({ drawn: { ...cut, track: null } }));
     expect(key()).toBeNull();
     expect(link()).not.toHaveAccessibleName(/hidden/);
+  });
+
+  it('says which day its hazards are of, and nothing of them where none is known', () => {
+    const { rerender } = render(view());
+    expect(link()).toHaveTextContent(HAZARDS_NOW);
+    expect(link()).toHaveTextContent('© OpenStreetMap');
+    // All of them outside it is still some.
+    rerender(view({ hazards: [pictureHazard('far', spotAt(-71, 42))] }));
+    expect(link()).toHaveTextContent(HAZARDS_NOW);
+    rerender(view({ hazards: [] }));
+    expect(link()).not.toHaveTextContent(/hazard/i);
+    expect(link()).not.toHaveAccessibleName(/hazard/i);
+    rerender(view({ hazards: undefined }));
+    expect(link()).not.toHaveTextContent(/hazard/i);
+  });
+
+  it('names a watch under the map only where it’s told to', () => {
+    const { rerender } = render(view());
+    expect(link()).not.toHaveTextContent(/recorded on/i);
+    const trackKey = { title: 'This skater’s track', credit: 'Garmin fēnix 8' };
+    rerender(view({ drawn: { ...PICTURE_DRAWN, trackKey } }));
+    expect(link()).toHaveTextContent('Recorded on Garmin fēnix 8');
+    expect(link()).toHaveAccessibleName(/This skater’s track, recorded on Garmin fēnix 8\./);
   });
 
   it('tells the page when it’s the link alone, so that nothing there is said to be on a map', () => {

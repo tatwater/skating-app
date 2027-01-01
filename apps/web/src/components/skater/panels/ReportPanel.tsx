@@ -294,7 +294,11 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             trackKey:
               keyTitle === null
                 ? null
-                : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
+                : {
+                    title: keyTitle,
+                    // The watch is named once, beside whoever skated it, just over this. With nobody there, here.
+                    ...(credit !== undefined && author === null ? { credit } : {}),
+                  },
             trackClipped,
           }
         : undefined,
@@ -309,6 +313,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       aroundRead,
       keyTitle,
       credit,
+      author,
       trackClipped,
     ],
   );

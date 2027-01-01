@@ -17,14 +17,20 @@ import { type CardPhoto, CardPhotos, type OpenCardPhoto } from './CardPhotos';
 import type { FlagPhoto } from './FlagDialog';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
-import { ReportLake, type ReportLakeData, ToReportLake } from './ReportLake';
+import {
+  ReportLakeAccident,
+  type ReportLakeData,
+  ReportLakeFoot,
+  ReportLakeHazards,
+  ToReportLake,
+} from './ReportLake';
 import type { ReportHazardLine } from './reportHazards';
 
 /**
- * The open report (boards 2.4/2.5), props only: who, when and where; their claims; the thin-ice
- * warning when its readings carry one (D502), this lake's and no other's; what happened, when
- * someone went through (D503); their words; what they saw, section by section; the weather since; the other lakes of the same post; the photos;
- * then the comments. Every value is already in words (imperial, D25) — the container formats them
+ * The open report (boards 2.4/2.5), props only, in the order a person reads one (D693): where, who and when,
+ * and their title; the warnings (D502), this lake's and no other's; its map, over Latest; what happened, when
+ * someone went through (D503); their words; their claims; what they saw, section by section; the weather since;
+ * the other lakes of the same post; the photos; the comments; then the ways on to its lake. Every value is already in words (imperial, D25) — the container formats them
  * with core's `reportDisplay` helpers so this stays a fixture-renderable view.
  */
 export interface ReportPanelData {
@@ -137,17 +143,9 @@ export function ReportPanelView({
 }) {
   const filed = data.hazards.filter((hazard) => !hazard.also);
   const also = data.hazards.filter((hazard) => hazard.also);
-  const warning = data.thinIce !== null && (
-    <ThinIceBanner
-      thin={data.thinIce}
-      // Edge to edge of the card, its text in line with the rest: every bit of width it can have.
-      className={cn(
-        '-mx-(--card-pad) ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)',
-        // Against the lake's row over it, as the picture is against this.
-        picture !== undefined && '-mt-(--space-5_5)',
-      )}
-    />
-  );
+  const claims = <ClaimBadges claims={data.claims} explain />;
+  // Anything that says to stay off is over the map, with the other warnings.
+  const claimsWarn = data.claims.isDontGo || data.claims.accidentLabel != null;
   return (
     <>
       <CardHead
@@ -165,52 +163,56 @@ export function ReportPanelView({
             </ToReportLake>
           )
         }
-        where={<span>{data.when}</span>}
-      />
-      {data.lake != null && <ReportLake lake={data.lake} />}
-      {/* Before the picture, which would push it down the page. */}
-      {picture !== undefined && warning}
-      {picture}
-      {data.author !== null && (
-        <div
-          data-slot="report-byline"
-          data-blocked={data.authorBlocked ? '' : undefined}
-          className="flex items-center gap-(--space-2_5) text-assist text-fg2"
-        >
-          <Avatar
-            name={data.author.displayName}
-            size="sm"
-            {...(data.author.profileImageUrl !== undefined
-              ? { src: data.author.profileImageUrl }
-              : {})}
+        where={
+          data.author === null ? (
+            <span>{data.when}</span>
+          ) : (
+            <Byline author={data.author} blocked={data.authorBlocked} credit={data.credit}>
+              {data.when}
+            </Byline>
+          )
+        }
+      >
+        {data.postTitle !== undefined && (
+          <p
+            data-slot="report-title"
+            className="m-0 text-[1.0625rem] leading-snug font-semibold text-fg [text-wrap:pretty]"
+          >
+            {data.postTitle}
+          </p>
+        )}
+        {claimsWarn && claims}
+      </CardHead>
+      {/* Against the head's rule, edge to edge of the card, and a little apart from each other. */}
+      <div
+        data-slot="report-top"
+        className="-mx-(--card-pad) -mt-(--space-5_5) flex flex-col gap-(--space-2) empty:hidden"
+      >
+        {data.lake != null && <ReportLakeAccident accident={data.lake.accident} />}
+        {data.thinIce !== null && (
+          <ThinIceBanner
+            thin={data.thinIce}
+            // Its text in line with the rest: every bit of width it can have.
+            className="ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
           />
-          <span>
-            by <Author author={data.author} blocked={data.authorBlocked} />{' '}
-            <DeviceCredit credit={data.credit} />
-          </span>
-          {data.authorBlocked && <Badge variant="outline">Blocked</Badge>}
-        </div>
-      )}
-      <ClaimBadges claims={data.claims} explain />
-      {picture === undefined && warning}
+        )}
+        {picture}
+      </div>
       {data.accident != null && (
         <AccidentStory
           story={data.accident}
           {...(onSaveRescue !== undefined ? { onSaveRescue } : {})}
         />
       )}
-      {(data.postTitle !== undefined || data.postBody !== undefined) && (
-        <div className="flex flex-col gap-(--space-2)">
-          {data.postTitle !== undefined && (
-            <p className="m-0 text-[1.0625rem] font-semibold text-fg">{data.postTitle}</p>
-          )}
-          {data.postBody !== undefined && (
-            <p className="m-0 text-body leading-body whitespace-pre-wrap text-fg1 [text-wrap:pretty]">
-              {data.postBody}
-            </p>
-          )}
-        </div>
+      {data.postBody !== undefined && (
+        <p
+          data-slot="report-words"
+          className="m-0 text-body leading-body whitespace-pre-wrap text-fg1 [text-wrap:pretty]"
+        >
+          {data.postBody}
+        </p>
       )}
+      {!claimsWarn && claims}
       <div className="flex flex-col gap-(--space-4_5)">
         {data.hazards.length + data.takenBack.length > 0 && (
           <CardSection label="Hazards">
@@ -239,6 +241,7 @@ export function ReportPanelView({
             )}
           </CardSection>
         )}
+        {data.lake != null && <ReportLakeHazards lake={data.lake} />}
         {data.iceTypes.length > 0 && (
           <CardSection label="Ice types">
             <ExplainedChips chips={data.iceTypes} />
@@ -362,6 +365,7 @@ export function ReportPanelView({
           {comments}
         </>
       )}
+      {data.lake != null && <ReportLakeFoot lake={data.lake} />}
     </>
   );
 }
@@ -409,6 +413,40 @@ function HazardList({
       ))}
       {children}
     </ul>
+  );
+}
+
+/** Who, with the watch they posted from, over when. It's in view with the map, whose line that watch drew (D693). */
+function Byline({
+  author,
+  blocked,
+  credit,
+  children,
+}: {
+  author: NonNullable<ReportPanelData['author']>;
+  blocked: boolean;
+  credit: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-slot="report-byline"
+      data-blocked={blocked ? '' : undefined}
+      className="flex items-center gap-(--space-2_5) leading-snug"
+    >
+      <Avatar
+        name={author.displayName}
+        size="sm"
+        {...(author.profileImageUrl !== undefined ? { src: author.profileImageUrl } : {})}
+      />
+      <span className="flex min-w-0 flex-col">
+        <span>
+          by <Author author={author} blocked={blocked} /> <DeviceCredit credit={credit} />
+        </span>
+        <span>{children}</span>
+      </span>
+      {blocked && <Badge variant="outline">Blocked</Badge>}
+    </div>
   );
 }
 

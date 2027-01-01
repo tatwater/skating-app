@@ -73,7 +73,7 @@ export const PICTURE_PHOTOS = [
 export const PICTURE_DRAWN: PictureDrawn = {
   track: trackOverlay('r1', { path: { type: 'LineString', coordinates: ring(MASCOMA_TRACK) } }),
   photos: photosOverlay('r1', PICTURE_PHOTOS),
-  trackKey: { title: 'Pat’s track', credit: 'Garmin fēnix 8' },
+  trackKey: { title: 'Pat’s track' },
 };
 
 const at = (lng: number, lat: number) => ({ point: { coord: { lat, lng }, radiusMeters: 20 } });
