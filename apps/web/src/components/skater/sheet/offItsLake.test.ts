@@ -107,7 +107,8 @@ const GIVEN: readonly Given[] = [
   {
     said: 'how it was',
     about: 'day',
-    on: by({ type: 'select', field: 'quality', key: 'good', value: 'good' }),
+    // The one a look from shore keeps: the others come off with it, and then aren't named.
+    on: by({ type: 'select', field: 'quality', key: 'poor', value: 'poor' }),
   },
   {
     said: 'how you saw it',
@@ -182,7 +183,7 @@ describe('what the lake’s question names', () => {
       'There’s nothing on this report yet, so nothing goes.',
     );
     expect(reportRemovalWords(post(guessed), guessed)).toBe(
-      'You haven’t said anything about it yet. The rest of your post stays.',
+      'You haven’t added anything for this lake yet. The rest of your post stays.',
     );
   });
 
@@ -239,6 +240,18 @@ describe('what the lake’s question names', () => {
     expect(answersGiven(r)).toEqual(['how you saw it', said]);
     expect(reportRemovalWords(post(r), r)).toContain(said);
     expect(lakeChangeWords(post(r), r)).toContain(said);
+  });
+
+  it('doesn’t name how it was where a look from shore took it off', () => {
+    const great: SheetAction = { type: 'select', field: 'quality', key: 'great', value: 'great' };
+    const from = (value: 'on_ice' | 'shore'): SheetAction => ({
+      type: 'select',
+      field: 'observedFrom',
+      key: value,
+      value,
+    });
+    expect(answersGiven(report(great, from('on_ice')))).toContain('how it was');
+    expect(answersGiven(report(great, from('shore')))).toEqual(['how you saw it']);
   });
 
   it('names each thing given, on its own side, and nothing else, whatever was given', () => {
@@ -426,7 +439,7 @@ describe('what changing the lake is said to do', () => {
 describe('what removing one of several lakes is said to do', () => {
   it('says when there’s nothing on it', () => {
     expect(reportRemovalWords(post(report()), report())).toBe(
-      'You haven’t said anything about it yet. The rest of your post stays.',
+      'You haven’t added anything for this lake yet. The rest of your post stays.',
     );
   });
 });

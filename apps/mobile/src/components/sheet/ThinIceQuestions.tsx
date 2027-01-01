@@ -1,5 +1,6 @@
 import {
   type ReportSheetState,
+  sheetReachChoices,
   sheetThinIce,
   THIN_ICE_COMPANIES,
   THIN_ICE_COMPANY_LABELS,
@@ -7,7 +8,6 @@ import {
   THIN_ICE_GEAR_LABELS,
   THIN_ICE_QUESTIONS,
   THIN_ICE_REACH_LABELS,
-  THIN_ICE_REACHES,
   type ThinIceContext,
 } from '@skating/core';
 import { Text, XStack, YStack } from 'tamagui';
@@ -43,7 +43,7 @@ export function ThinIceQuestions({
       <SheetHint>{THIN_ICE_QUESTIONS.lead}</SheetHint>
       <SubLabel>{THIN_ICE_QUESTIONS.reach}</SubLabel>
       <XStack gap={6} flexWrap="wrap">
-        {THIN_ICE_REACHES.map((reach) => (
+        {sheetReachChoices(sheet).map((reach) => (
           <SheetChip
             key={reach}
             label={THIN_ICE_REACH_LABELS[reach]}

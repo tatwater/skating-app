@@ -38,6 +38,22 @@ export function cloudCoverToSky(cloudCoverPct: number, precipitatingMm: number):
   return 'overcast';
 }
 
+/**
+ * The sky of an hour from its WMO code: 0 clear · 1–2 partly cloudy · 3 overcast, and with it fog and anything
+ * falling that came to nothing (40 and on), since the report says *None* of what fell; the rest unknown. Before the cloud cover wherever there is one: it's what
+ * the archive keeps, so a report's sky is the one its author read.
+ */
+export function skyFromCode(
+  code: number | undefined,
+  precipitating: boolean,
+): SkyCondition | undefined {
+  if (precipitating) return 'precip';
+  if (code === undefined) return undefined;
+  if (code === 0) return 'clear';
+  if (code <= 2) return 'partly_cloudy';
+  return code === 3 || code >= 40 ? 'overcast' : undefined;
+}
+
 /** Precipitation type from the rain/snow split (mixed ⇒ sleet). Rain in mm, snowfall in cm. */
 export function precipTypeFrom(rainMm: number, snowfallCm: number): PrecipType {
   const hasRain = rainMm > 0;
@@ -53,6 +69,7 @@ export interface ConditionsHour {
   windSpeedKph: number;
   windDirDeg?: number;
   cloudCoverPct?: number;
+  weatherCode?: number;
   rainMm?: number;
   snowfallCm?: number;
 }
@@ -76,7 +93,9 @@ export function conditionsFromHour(h: ConditionsHour): ObservedConditions {
     airTempC: h.temperatureC,
     windSpeedKph: h.windSpeedKph,
     windDir: windDirToCompass(h.windDirDeg ?? 0),
-    sky: cloudCoverToSky(h.cloudCoverPct ?? 0, rainMm + snowfallCm),
+    sky:
+      skyFromCode(h.weatherCode, rainMm + snowfallCm > 0) ??
+      cloudCoverToSky(h.cloudCoverPct ?? 0, rainMm + snowfallCm),
     precip: precipTypeFrom(rainMm, snowfallCm),
   };
 }

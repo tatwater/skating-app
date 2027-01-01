@@ -160,7 +160,7 @@ function Frame({
           open={asked !== null}
           lake={asked?.bodyName ?? ''}
           changing={lakes === 1}
-          says="You haven’t said anything about it yet. The rest of your post stays."
+          says="You haven’t added anything for this lake yet. The rest of your post stays."
           pinsStay={null}
           container={undefined}
           onKeep={() => setAsked(null)}
@@ -337,6 +337,30 @@ async function edgesTellTheTruth() {
 }
 
 /**
+ * Which report is open, at the bar's left: two lines in the note's own type, one left edge, close to the
+ * tabs. `noted`: the note has the count, and the tabs start at the edge.
+ */
+async function openOfIsTight(lakes: number, noted: boolean) {
+  const count = slot('sheet-open-of');
+  await expect(count).toHaveTextContent(`Report 1 of ${lakes}`);
+  const row = lakesRow().getBoundingClientRect();
+  const top = slot('sheet-top').getBoundingClientRect();
+  if (noted) {
+    await expect(count.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+    await expect(row.left - top.left).toBeLessThanOrEqual(1);
+    return;
+  }
+  const [first, second] = [...count.children].map((line) => line.getBoundingClientRect());
+  await expect(must(second).top).toBeGreaterThanOrEqual(must(first).bottom);
+  await expect(must(second).left).toBe(must(first).left);
+  await expect(must(first).left - top.left).toBeLessThanOrEqual(16);
+  await expect(row.left - count.getBoundingClientRect().right).toBeLessThanOrEqual(16);
+  const note = document.querySelector('[data-slot="limit-note"]');
+  if (note !== null)
+    await expect(getComputedStyle(count).fontSize).toBe(getComputedStyle(note).fontSize);
+}
+
+/**
  * Many lakes: the row says how many there are and which one is open, marks an end with tabs past it,
  * and lists them all. Nothing moves when a mark comes or goes, and wherever the row is scrolled to, an
  * end with more past it says so.
@@ -347,14 +371,12 @@ const manyLakes = (lakes: number, phone: boolean, size: [number, number]): Story
     await phoneScreen(...size);
     const c = within(canvasElement);
     const row = lakesRow();
-    await expect(
-      c.getByText(
-        !phone
-          ? `Report 1 of ${lakes}`
-          : (limitNote({ reports: post(lakes).reports })?.[0] ?? `${lakes} reports`),
-        { selector: 'button, span' },
-      ),
-    ).toBeVisible();
+    const noted = limitNote({ reports: post(lakes).reports });
+    if (phone)
+      await expect(
+        c.getByText(noted?.[0] ?? `${lakes} reports`, { selector: 'button, span' }),
+      ).toBeVisible();
+    else await openOfIsTight(lakes, noted !== null && size[0] < 1280);
     await reachable(attr('sheet-close'));
     await reachable(attr('sheet-all-lakes'));
     await edgesTellTheTruth();
@@ -389,6 +411,7 @@ const manyLakes = (lakes: number, phone: boolean, size: [number, number]): Story
 export const ThreeLakesListed = manyLakes(3, false, [1440, 900]);
 export const SixLakesAtADesk = manyLakes(6, false, [1440, 900]);
 export const TwentyLakesAtADesk = manyLakes(20, false, [1440, 900]);
+export const TwentyLakesOnALaptop = manyLakes(20, false, [1280, 800]);
 export const TwentyLakesOnASmallLaptop = manyLakes(20, false, [1024, 768]);
 export const TwentyLakesOnATablet = manyLakes(20, false, [768, 1024]);
 export const ThreeLakesListedOnAPhone = manyLakes(3, true, [390, 844]);
@@ -418,6 +441,45 @@ export const TheOpenLakeIsBroughtBack: Story = {
   },
 };
 
+/** The list opens with the open lake in sight, however far down it is, by a press or by a key. */
+const openLakeInTheList = (phone: boolean, size: [number, number], open: number): Story => ({
+  render: () => <Frame lakes={20} phone={phone} open={`r${open}`} />,
+  play: async () => {
+    await phoneScreen(...size);
+    for (const key of [false, true]) {
+      await (key ? userEvent.keyboard('{Enter}') : userEvent.click(attr('sheet-all-lakes')));
+      const menu = await waitFor(() => slot('dropdown-menu-content'));
+      await settled(menu);
+      const row = within(menu).getByRole('menuitem', { current: true });
+      await expect(row).toHaveTextContent(LAKES[open] as string);
+      const inView = () => {
+        const [box, at] = [menu.getBoundingClientRect(), row.getBoundingClientRect()];
+        expect(at.top).toBeGreaterThanOrEqual(box.top - 1);
+        expect(at.bottom).toBeLessThanOrEqual(box.bottom + 1);
+      };
+      await waitFor(inView);
+      // It stays so, whatever the key that opened it puts the focus on, and it's theirs from there.
+      const still = () => new Promise((done) => setTimeout(done, 200));
+      await still();
+      inView();
+      // Opened by a key, the next one goes on from there.
+      if (key) {
+        await expect(row).toHaveFocus();
+        await userEvent.keyboard('{ArrowUp}');
+        await expect(document.activeElement).toHaveTextContent(LAKES[open - 1] as string);
+        inView();
+      }
+      menu.scrollTop = 0;
+      await still();
+      await expect(menu.scrollTop).toBe(0);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(attr('sheet-all-lakes')).toHaveFocus());
+    }
+  },
+});
+export const TheListOpensAtTheOpenLake = openLakeInTheList(false, [1024, 600], 19);
+export const TheListOpensAtTheOpenLakeOnAPhone = openLakeInTheList(true, [390, 664], 11);
+
 /**
  * The keys: an arrow opens the lake before or after and stops at the ends, Home and End go to them,
  * and the row is one stop for Tab.
@@ -433,7 +495,10 @@ export const TheRowByKeyboard: Story = {
     };
     await userEvent.tab();
     await open(3);
-    await expect(getComputedStyle(openTab()).boxShadow).not.toBe('none');
+    // Inside the tab, where the row that scrolls can't cut it off.
+    await waitFor(() =>
+      expect(getComputedStyle(openTab()).boxShadow.match(/inset/g)).toHaveLength(2),
+    );
     await userEvent.keyboard('{ArrowRight}');
     await open(4);
     await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');

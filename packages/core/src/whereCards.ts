@@ -137,13 +137,17 @@ export function whereLineWords(
     unanswered?: boolean;
     offersWholeLake?: boolean;
   }[],
+  /** A line under these says the report doesn't say where one was, so this doesn't say they're all placed. */
+  unsaid = false,
 ): string {
   const left = cards.filter((c) => c.unanswered ?? c.where === undefined).length;
   if (left > 0) return `${left} of ${cards.length} to answer`;
   const [only] = cards;
   return cards.length === 1 && only?.offersWholeLake && saysExtent(only.where, 'whole')
     ? 'The whole lake. Change it'
-    : 'All placed. Change one';
+    : unsaid
+      ? 'Change one'
+      : 'All placed. Change one';
 }
 
 /** Deselect a type in a located field — every place it was said of. */

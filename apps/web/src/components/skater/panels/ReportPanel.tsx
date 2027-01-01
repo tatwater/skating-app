@@ -24,6 +24,8 @@ import {
   seasonOf,
   seenOffIce,
   shownAudience,
+  shownQuality,
+  shownThinIceContext,
   sightingsTakenBack,
   thicknessReadingLine,
   thicknessTestedLine,
@@ -364,6 +366,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Skated in several, it's about no one of them, and its links open the whole lake.
   const reportBay = (report.subAreaIds?.length ?? 0) > 1 ? undefined : report.subAreaId;
   const audience = shownAudience(report);
+  const quality = shownQuality(report);
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -400,7 +403,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       accidentLabel: report.accident !== undefined ? ACCIDENT_MARK : null,
       suitabilityLabel: audience ? SUITABILITY_LABELS[audience] : null,
       isDontGo: audience === 'dont_go',
-      qualityLabel: report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
+      qualityLabel: quality ? SKATE_QUALITY_LABELS[quality] : null,
       vantageLabel:
         report.observedFrom && report.observedFrom !== 'on_ice'
           ? OBSERVED_FROM_LABELS[report.observedFrom]
@@ -459,9 +462,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       .map((reading) => thicknessReadingLine(reading, report.bayNames, units, undefined, held))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
-    thinIceContext: thinIceContextLine(report.thinIceContext, {
-      gearSaid: report.accident !== undefined,
-    }),
+    thinIceContext: thinIceContextLine(
+      shownThinIceContext(report.thinIceContext, report.observedFrom),
+      {
+        gearSaid: report.accident !== undefined,
+      },
+    ),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions, units) : [],
     conditionsSource: conditionsSourceLine(report.conditions?.source),

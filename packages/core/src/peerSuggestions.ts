@@ -10,6 +10,7 @@
  */
 
 import type { FeedCardData } from './feed';
+import { shownQuality } from './howItWas';
 import { humanizeEnum, SKATE_QUALITY_LABELS, SUITABILITY_LABELS } from './reportView';
 import { shownAudience } from './thinIce';
 import type { IceType, SkateQuality, Suitability, SurfaceTag } from './types';
@@ -84,7 +85,10 @@ export function peerSuggestions(
     ...(lasts.length > 0 ? { span: { from: Math.min(...lasts), to: Math.max(...lasts) } } : {}),
     iceTypes: tally((c) => c.iceTypes),
     surfaceTags: tally((c) => c.surfaceTags),
-    quality: tally((c) => (c.skateQuality === undefined ? [] : [c.skateQuality])),
+    quality: tally((c) => {
+      const said = shownQuality(c);
+      return said === undefined ? [] : [said];
+    }),
     suitability: tally((c) => {
       const said = shownAudience(c);
       return said === undefined ? [] : [said];

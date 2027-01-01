@@ -40,6 +40,7 @@ import {
   memberSubAreaIds,
   reportSuppressesBounty,
   shownAudience,
+  shownQuality,
   viewerDriveTime,
   type WeatherSinceSummary,
   weatherExplainsIceChange,
@@ -1060,13 +1061,14 @@ export const getDetail = query({
       if (!reportAnswersBounty(report, bounty)) continue;
       const author = publicAuthor(await ctx.db.get(report.authorId), now);
       const audience = shownAudience(report);
+      const quality = shownQuality(report);
       fulfillingReports.push({
         _id: report._id,
         skateEndTime: report.skateEndTime,
         // The duration's other end, and the author's own claims (board 2.6: "Don't go · From
         // shore") — who it's for and how they saw it, never ours (D3). Absent means unstated.
         ...(report.skateStartTime !== undefined ? { skateStartTime: report.skateStartTime } : {}),
-        ...(report.skateQuality !== undefined ? { skateQuality: report.skateQuality } : {}),
+        ...(quality !== undefined ? { skateQuality: quality } : {}),
         ...(audience !== undefined ? { suitability: audience } : {}),
         // The thin-ice warning (D502) and that someone went through (D503), as on a card; absent says
         // nothing about the ice.

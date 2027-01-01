@@ -959,6 +959,51 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
     expect(gone?.[1]?.thinnest?.place).toBe('at the mouth');
   });
 
+  test('a good word for ice nobody was on is no rating to a filter, nor to its heading (D703)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'clerk_author');
+    const body = await seedBody(t);
+    const rated = (
+      skateQuality: 'great' | 'fair' | 'poor',
+      observedFrom: 'shore' | 'secondhand' | 'on_ice',
+      ago: number,
+    ) => ({ skateQuality, observedFrom, skateEndTime: T0 - ago * 60_000 });
+    // As an app from before the rule stored them.
+    for (const stored of [
+      rated('great', 'on_ice', 1),
+      rated('great', 'shore', 2),
+      rated('fair', 'secondhand', 3),
+      rated('fair', 'on_ice', 4),
+      rated('poor', 'shore', 5),
+    ])
+      await seedLegacyReport(t, author.id, body, stored);
+    await t.mutation(internal.posts.backfillFromReports, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const listed = async (filters: object) =>
+      (await t.withIdentity(READER).query(api.posts.listFeed, { ...ALL, filters })).page.flatMap(
+        (post) =>
+          post.reports.map((r) => [
+            (T0 - r.skateEndTime) / 60_000,
+            r.filterFit?.group,
+            r.skateQuality ?? null,
+          ]),
+      );
+    // *Good or better*: the two looks say nothing of it, so they're under *No quality given*, as any
+    // report that leaves it out is. The *Fair* skated and the *Poor* seen are ratings, and fall short.
+    expect(await listed({ qualityFloor: 'good' })).toEqual([
+      [1, 'gives', 'great'],
+      [2, 'leavesOut', null],
+      [3, 'leavesOut', null],
+    ]);
+    expect(await listed({ qualityFloor: 'poor' })).toEqual([
+      [1, 'gives', 'great'],
+      [2, 'leavesOut', null],
+      [3, 'leavesOut', null],
+      [4, 'gives', 'fair'],
+      [5, 'gives', 'poor'],
+    ]);
+  });
+
   test('a report with readings in many bays costs one more read, for the thinnest’s (D676)', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');

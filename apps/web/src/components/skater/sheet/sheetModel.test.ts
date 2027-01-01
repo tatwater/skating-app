@@ -67,7 +67,7 @@ describe('what goes with a lake (`lakeRemovalWords`)', () => {
 
   it('lists the answers only where there are some', () => {
     expect(lakeRemovalWords(two, only)).toBe(
-      'You haven’t said anything about it yet. The rest of your post stays.',
+      'You haven’t added anything for this lake yet. The rest of your post stays.',
     );
     expect(lakeRemovalWords(two, told)).toBe(
       'Its answers go with it: how it was. The rest of your post stays.',

@@ -16096,6 +16096,9 @@ sheet had shown for the same outing.
   server used to ask for the lake's own point at the model's ground there, and take the nearest hour.
 - **The hour itself or nothing.** It used to take one up to three hours off.
 - **Older reports keep what was looked up for them**, until an edit moves them to another hour.
+- **And both as the hour turned out** (2027-01-01): a lake's stored hours can be from that morning, with the afternoon as it was
+  forecast. The sheet asks for the ones that have passed again, at most once an hour. The sky is read from the
+  weather service's own word for it on both, where the report read it from how much cloud there was.
 
 **Why:** the lake's elevation is the truer one for a lake below the hills round it, and a number that changes on its way
 out makes people doubt the rest.
@@ -16696,6 +16699,8 @@ was "part of the lake", to its author too.
   user to know. Only where the hazard is now matters to the average viewer". Their report has no row for it, and the
   server sends them nothing about it. What the author saw still reads "part of the lake" (D615).
 - **Never where it was**, to anybody. Its author said the first place was wrong, and nothing is at the second.
+- **One filed with the hazard form is told of the same way** (2027-01-01), by what it was: it only was where an answer had
+  put the hazard up.
 - **Staff should know that it happened.** It's kept and served to them, and no page of theirs says it yet: it's on
   [the running list](./phases/B04-skater-contributions.md#the-running-list).
 - **It's about the mark, never the ice** (D3). It doesn't say the hazard has gone.
@@ -16809,6 +16814,8 @@ experienced could go.
 - **Everywhere a report is read goes by the same function** (`shownAudience`): cards, pages, the group email, what others said,
   recommendations and "great ice nearby". None is invented where there's none, and a look is never recommended or called great.
 - **Nothing stored is rewritten.** An older report is shown by the rule. Staff see what was stored.
+
+**Extended by D703 (2027-01-01):** nor is *Great*, *Good* or *Fair*.
 
 **Related:** D3, D189, D190, D191, D502, D622, [`phase-B03`](./phases/B03-skater-web.md) §8.39.
 
@@ -17729,7 +17736,24 @@ open report covered the one notice that said why.
 
 ---
 
-*D701 to D705 are held for §8.51 and §8.52 of [`phase-B03`](./phases/B03-skater-web.md): built or being built.*
+*D701, D702, D704 and D705 are held for §8.52 of [`phase-B03`](./phases/B03-skater-web.md): built or being built.*
+
+---
+
+## D703 — "How was it?" has no good word for ice nobody was on (B03; extends D629)
+
+**Decided (the founder, 2027-01-01):** a pond looked at from the road could still go out as *Great*.
+
+- **From shore, or told of it, the question offers *Poor*, or nothing.** *Great* and *Good* say how it skated. *Fair* goes with
+  them (the builder's call): it says somebody skated it, and that it was all right.
+- **One picked before that answer comes off, and the sheet says which.** Back to *On the ice* gives it back.
+- **Nor are they asked whether they stepped on thin ice or skated it.** *Checked from shore* and *Stayed near shore* stay, and
+  so do what they had with them and who they were with.
+- **Everywhere a report is read goes by the same functions** (`shownQuality`, `shownThinIceContext`), and the server leaves such
+  an answer off a report rather than refuse it, so an older phone still posts. Nothing stored is rewritten; staff see what was
+  stored.
+
+**Related:** D3, D502, D629, [`phase-B03`](./phases/B03-skater-web.md) §8.51.
 
 ---
 

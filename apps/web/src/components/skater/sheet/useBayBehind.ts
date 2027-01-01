@@ -1,8 +1,14 @@
-import { type BBox, type NearPlace, nearestFirst } from '@skating/core';
+import {
+  type BBox,
+  type LatLng,
+  type NearPlace,
+  nearestFirst,
+  type OfferedOrder,
+} from '@skating/core';
 import { useMemo } from 'react';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { middleOf } from './instrumentFeatures';
-import type { SheetBody } from './useSheetBody';
+import { type SheetBody, UNNAMED_LAUNCH } from './useSheetBody';
 
 /** A lake as a report has it: with the bay it was found by, where it was. */
 export const useFromBay = (body: SheetBody | null, bayId: string | undefined): SheetBody | null =>
@@ -51,13 +57,34 @@ export function useNearBay(
 }
 
 /**
+ * What a list on the sheet starts nearest to, and what to call it: where they've said they got on, else the
+ * bay. `undefined` with neither.
+ */
+export function nearestTo(
+  body: SheetBody | null,
+  { putInId, point }: { putInId?: string | undefined; point?: LatLng | undefined },
+  bay: ReturnType<typeof useNearBay>,
+): OfferedOrder | undefined {
+  const putIn = body?.putIns.find((p) => p.id === putInId);
+  const near = point ?? putIn?.coord;
+  if (near === undefined) return bay && { near: bay, from: { is: 'bay', name: bay.name } };
+  // A launch that's chosen puts the spot where it is.
+  return putIn !== undefined && near.lat === putIn.coord.lat && near.lng === putIn.coord.lng
+    ? {
+        near,
+        from: { is: 'launch', ...(putIn.name !== UNNAMED_LAUNCH ? { name: putIn.name } : {}) },
+      }
+    : { near, from: { is: 'spot' } };
+}
+
+/**
  * The lake's own places in that order, for a question that lists them: the bay first, then the ones nearest
  * it. Its landmarks wait for the lake to be read, since the bay coming in after them would move them.
  */
 export function usePlacesByBay(body: SheetBody | null): {
   bays: SheetBody['bays'];
   landmarks: SheetBody['landmarks'];
-  near: NearPlace | undefined;
+  near: ReturnType<typeof useNearBay>;
 } {
   const near = useNearBay(body);
   return useMemo(() => {

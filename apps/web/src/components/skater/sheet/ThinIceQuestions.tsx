@@ -2,6 +2,7 @@ import {
   type ReportSheetState,
   type SheetAction,
   sheetAudienceMovedByThinIce,
+  sheetReachChoices,
   sheetThinIce,
   THIN_ICE_COMPANIES,
   THIN_ICE_COMPANY_LABELS,
@@ -9,7 +10,6 @@ import {
   THIN_ICE_GEAR_LABELS,
   THIN_ICE_QUESTIONS,
   THIN_ICE_REACH_LABELS,
-  THIN_ICE_REACHES,
 } from '@skating/core';
 import { useId } from 'react';
 import { AnswerRow } from './AnswerRow';
@@ -54,7 +54,7 @@ export function ThinIceQuestions({
       ) : null}
       <AnswerRow
         question={THIN_ICE_QUESTIONS.reach}
-        options={THIN_ICE_REACHES}
+        options={sheetReachChoices(sheet)}
         labels={THIN_ICE_REACH_LABELS}
         chosen={(o) => context.reach === o}
         onPick={(o) => set({ reach: context.reach === o ? undefined : o })}

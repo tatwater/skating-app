@@ -14,8 +14,8 @@ import {
   sheetAudienceChoices,
   sheetAudienceMovedByThinIce,
   sheetAudienceReason,
-  sheetAudienceTakenOff,
   sheetReducer,
+  sheetTakenOffByVantage,
   toReportInput,
 } from './reportSheet';
 import { SUITABILITY_LABELS } from './reportView';
@@ -232,7 +232,7 @@ describe('the sheet', () => {
   it('takes off an audience picked before they said they looked from shore, says so, and gives it back', () => {
     const before = play(pick('experienced_only'));
     expect(sectionSummary(before, 'howWasIt', 'UTC')).toBe('Experienced only');
-    expect(sheetAudienceTakenOff(before)).toBeNull();
+    expect(sheetTakenOffByVantage(before)).toBeNull();
     const after = sheetReducer(before, saw('shore'));
     expect(sheetAudience(after)).toBeUndefined();
     expect(sheetAudienceChoices(after)).toEqual(['dont_go']);
@@ -242,7 +242,7 @@ describe('the sheet', () => {
     expect(sheetAudienceReason(after)).toBe(
       'You looked from shore, so we’ve taken off Experienced only. You can pick Don’t go, or leave it blank.',
     );
-    expect(sheetAudienceTakenOff(after)).toBe(
+    expect(sheetTakenOffByVantage(after)).toBe(
       'Who is it for? no longer says Experienced only, since you weren’t out on the ice.',
     );
     expect(sheetAudience(sheetReducer(after, saw('on_ice')))).toBe('experienced_only');
@@ -251,7 +251,7 @@ describe('the sheet', () => {
   it('keeps Don’t go, and says what there is to pick where nothing was taken off', () => {
     const own = play(pick('dont_go'), saw('secondhand'));
     expect(sheetAudience(own)).toBe('dont_go');
-    expect(sheetAudienceTakenOff(own)).toBeNull();
+    expect(sheetTakenOffByVantage(own)).toBeNull();
     expect(sheetAudienceReason(own)).toBe(
       'Somebody told you about this one, so Don’t go is the only one to pick here. You can leave it blank.',
     );
@@ -301,10 +301,11 @@ describe('the sheet', () => {
             saw(from),
           );
           const sent = toReportInput(s);
-          expect(sent.skateQuality).toBe(quality);
+          expect(sent.skateQuality).toBe(quality === 'poor' ? 'poor' : undefined);
           expect(sent.suitability).toBe(chosen === 'dont_go' ? 'dont_go' : undefined);
           const said = kept({ ...sent, skateEndTime: NOW });
           expect(said.suitability).toBe(sent.suitability);
+          expect(said.skateQuality).toBe(sent.skateQuality);
         },
       ),
     );

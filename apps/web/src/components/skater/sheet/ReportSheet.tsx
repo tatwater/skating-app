@@ -77,7 +77,15 @@ import { endFromPhotos, guessedEndMs } from './endGuess';
 import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
-import { AllLakes, LAKES_LISTED_FROM, LakeTabs, LimitNote, topWords } from './LakeTabs';
+import {
+  AllLakes,
+  LAKES_LISTED_FROM,
+  LakeTabs,
+  LimitNote,
+  openOf,
+  TwoLines,
+  topWords,
+} from './LakeTabs';
 import { LeaveQuestion, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
@@ -1039,7 +1047,7 @@ export function SheetTop({
       onRemove={onRemove}
     />
   );
-  const words = topWords({ phone, editing, at: at + 1, of: ordered.length });
+  const words = topWords({ editing, of: ordered.length });
   // An edit has its own reports, and can't be given another.
   const limit = editing ? null : limitNote({ reports: ordered });
   const allLakes =
@@ -1093,6 +1101,8 @@ export function SheetTop({
         data-slot="sheet-top"
         className={cn(
           'flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)',
+          // As far in as Close is from the other end: the tabs need the width more than the count does.
+          !phone && many && 'pl-(--space-3_5)',
           // With nothing said before them, the tabs start at the edge.
           !phone && limit !== null && 'max-xl:pl-0',
         )}
@@ -1101,14 +1111,18 @@ export function SheetTop({
             has no room for a list at the end of the row, that's what opens it. */}
         {phone && allLakes !== null ? (
           allLakes
-        ) : (
-          <span
+        ) : !phone && many ? (
+          <TwoLines
+            slot="sheet-open-of"
+            lines={openOf(editing, at + 1, ordered.length)}
             className={cn(
-              'mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)',
+              'mr-(--space-3_5) shrink-0 justify-center',
               // The note has the count, and a tablet's or a small laptop's row needs the width for the open lake's tab.
               limit !== null && 'max-xl:sr-only max-xl:mr-0',
             )}
-          >
+          />
+        ) : (
+          <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase shrink-0 whitespace-nowrap in-data-phone:mr-(--space-3)">
             {words}
           </span>
         )}
@@ -1455,10 +1469,12 @@ export function SheetFoot({
   return (
     <div
       data-slot="sheet-foot"
-      className="flex shrink-0 items-center gap-(--space-3) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5)"
+      className="flex shrink-0 flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5)"
     >
+      {/* Over the buttons, the form's whole width: between them it was a column of up to eight lines. */}
+      {says !== null ? <div className="flex basis-full">{says}</div> : null}
       {cancel}
-      {says ?? <span className="flex-1" />}
+      <span className="flex-1" />
       {post}
     </div>
   );

@@ -16,6 +16,7 @@ import {
   resolveWeatherSubArea,
   revealEmptySections,
   SKATE_QUALITY_LABELS,
+  shownQuality,
   waterBodyClassLabel,
 } from '@skating/core';
 import { usePaginatedQuery, useQuery } from 'convex/react';
@@ -493,6 +494,12 @@ export function WaterBodyDetail({
   );
 }
 
+/** How it was, if they were on it to say (`shownQuality`). */
+function QualityBadge({ report }: { report: Parameters<typeof shownQuality>[0] }) {
+  const quality = shownQuality(report);
+  return quality ? <Badge tone="solid">{SKATE_QUALITY_LABELS[quality]}</Badge> : null;
+}
+
 /** How many per-body reports to fetch per infinite-scroll page. */
 const REPORTS_PAGE_SIZE = 20;
 
@@ -602,9 +609,7 @@ function ReportFeed({
             >
               <XStack justifyContent="space-between" alignItems="center" gap="2">
                 <Text color="foreground">{formatSkateTime(report.skateEndTime)}</Text>
-                {report.skateQuality ? (
-                  <Badge tone="solid">{SKATE_QUALITY_LABELS[report.skateQuality]}</Badge>
-                ) : null}
+                <QualityBadge report={report} />
               </XStack>
               {report.accident ? <AccidentMark /> : null}
               <ThinIceMark row={report} />
