@@ -1,6 +1,8 @@
 import { useConvexConnectionState } from 'convex/react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { heldClient } from './convexClient';
+
 /**
  * Whether the app can reach the server, for the offline states (B03 §1.6: boards 8.12, 8.13 and
  * 8.17). Two signals, because neither is enough alone:
@@ -31,6 +33,8 @@ export const FIRST_LOAD_GRACE_MS = 10_000;
  * answer isn't an outage. A server that won't have our sign-in hangs up well within this.
  */
 export const STAYED_UP_MS = 3_000;
+/** How often Convex is asked whether it's still connected: it doesn't say when it hangs up itself. */
+export const STILL_THERE_MS = 5_000;
 /** How often the offline screens stamp "Last tried" — the cadence their copy promises. */
 export const RETRY_STAMP_MS = 30_000;
 
@@ -100,7 +104,19 @@ export function useBrowserOnline(): boolean {
  */
 export function useConnection(): Connection {
   const browserOnline = useBrowserOnline();
-  const { isWebSocketConnected, hasEverConnected, connectionRetries } = useConvexConnectionState();
+  const { hasEverConnected, connectionRetries, ...said } = useConvexConnectionState();
+  // Told that a sign-in has run out, its client hangs up until it's given another, and tells nobody.
+  const [hungUp, setHungUp] = useState(false);
+  useEffect(() => {
+    if (!said.isWebSocketConnected) return;
+    const look = () => setHungUp(heldClient()?.connectionState().isWebSocketConnected === false);
+    const id = window.setInterval(look, STILL_THERE_MS);
+    return () => {
+      window.clearInterval(id);
+      setHungUp(false);
+    };
+  }, [said.isWebSocketConnected]);
+  const isWebSocketConnected = said.isWebSocketConnected && !hungUp;
   // Convex counts its tries until the server has answered all it was asked, not until the socket opens.
   const unanswered = isWebSocketConnected && connectionRetries > 0;
   const [stayedUp, setStayedUp] = useState(false);

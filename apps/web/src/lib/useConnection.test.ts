@@ -10,6 +10,9 @@ vi.mock('convex/react', () => ({
 const sentry = vi.hoisted(() => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@sentry/tanstackstart-react', () => sentry);
 
+import type { ConvexReactClient } from 'convex/react';
+
+import { holdClient } from './convexClient';
 import {
   connectionStatus,
   FIRST_LOAD_GRACE_MS,
@@ -17,6 +20,7 @@ import {
   RETRY_STAMP_MS,
   retryConnection,
   STAYED_UP_MS,
+  STILL_THERE_MS,
   useBrowserOnline,
   useConnection,
 } from './useConnection';
@@ -177,6 +181,30 @@ describe('useConnection', () => {
     convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 4 };
     rerender();
     expect(result.current.status).toBe('connecting');
+  });
+
+  it('finds out that Convex has hung up though it was never told, and that it’s back', () => {
+    let up = true;
+    holdClient({
+      connectionState: () => ({ isWebSocketConnected: up }),
+    } as unknown as ConvexReactClient);
+    convex.state = { isWebSocketConnected: true, hasEverConnected: true, connectionRetries: 0 };
+    const { result, rerender } = renderHook(() => useConnection());
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(result.current.status).toBe('online');
+    up = false;
+    act(() => void vi.advanceTimersByTime(STILL_THERE_MS));
+    expect(result.current.status).toBe('connecting');
+    act(() => void vi.advanceTimersByTime(RECONNECT_GRACE_MS + 1));
+    expect(result.current.status).toBe('offline');
+    // Told at last, as it opens a new line.
+    convex.state = { ...convex.state, isWebSocketConnected: false, connectionRetries: 1 };
+    rerender();
+    expect(result.current.status).toBe('offline');
+    up = true;
+    convex.state = { ...convex.state, isWebSocketConnected: true, connectionRetries: 0 };
+    rerender();
+    expect(result.current.status).toBe('online');
   });
 
   it('reads offline at once when the browser loses its network, and reports nothing to Sentry', () => {
