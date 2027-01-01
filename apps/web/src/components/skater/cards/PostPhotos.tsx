@@ -15,7 +15,7 @@ import {
 import { useSignedInQueries } from '@/lib/signedInArgs';
 
 import { PhotoThumbButton, PhotoViewer, type ViewerPhoto } from '../../kit/photo-viewer';
-import { type FlagPhoto, flagPhoto } from '../panels/FlagDialog';
+import type { FlagPhoto } from '../panels/FlagDialog';
 
 type Served = FunctionReturnType<typeof api.photos.getUrls>;
 
@@ -94,14 +94,15 @@ const OpenPhotoContext = createContext<((photo: OpenPostPhoto) => void) | null>(
 
 /**
  * **A feed's one photo viewer**, around the feed: any post's card in it opens its photos here
- * (`PostThumbs`), so the cards stay props only and no list carries a viewer a row.
+ * (`PostThumbs`), so the cards stay props only and no list carries a viewer a row. The page hands it the
+ * photo's `flag` (`flagPhoto`): the live one needs Clerk, and every story with a card in it imports this.
  */
-export function PostPhotoHost({ children }: { children: ReactNode }) {
+export function PostPhotoHost({ flag, children }: { flag: FlagPhoto; children: ReactNode }) {
   const [open, setOpen] = useState<OpenPostPhoto | null>(null);
   return (
     <OpenPhotoContext.Provider value={setOpen}>
       {children}
-      <PostPhotoViewer open={open} onChange={setOpen} />
+      <PostPhotoViewer open={open} onChange={setOpen} flag={flag} />
     </OpenPhotoContext.Provider>
   );
 }
@@ -113,9 +114,11 @@ export function PostPhotoHost({ children }: { children: ReactNode }) {
 function PostPhotoViewer({
   open,
   onChange,
+  flag,
 }: {
   open: OpenPostPhoto | null;
   onChange: (next: OpenPostPhoto | null) => void;
+  flag: FlagPhoto;
 }) {
   const post = open?.post;
   // Outlives `open`: the focus goes back once the viewer has closed.
@@ -142,7 +145,7 @@ function PostPhotoViewer({
   // Who's looking is asked only once a photo is open, like the photos.
   const me = useQuery(api.profiles.current, post === undefined ? 'skip' : {});
   const theirs = me != null && post !== undefined && me.username !== post.author.username;
-  const photos = withServed(all, served, theirs ? flagPhoto : undefined);
+  const photos = withServed(all, served, theirs ? flag : undefined);
   const index = open === null ? null : placeOf(open.photoId, all, photos);
   const onClose = useCallback(() => onChange(null), [onChange]);
   return (

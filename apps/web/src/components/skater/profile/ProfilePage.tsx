@@ -14,7 +14,7 @@ import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { PostPhotoHost } from '../cards/PostPhotos';
-import { FlagDialog } from '../panels/FlagDialog';
+import { FlagDialog, flagPhoto } from '../panels/FlagDialog';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
@@ -186,7 +186,7 @@ export function ProfilePage({
     );
 
   return (
-    <PostPhotoHost>
+    <PostPhotoHost flag={flagPhoto}>
       <ProfileView
         model={model}
         now={now}

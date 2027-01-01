@@ -9,6 +9,7 @@ vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
 vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 
+import { flagPhoto } from '../panels/FlagDialog';
 import { PostPhotoHost, PostThumbs } from './PostPhotos';
 
 const thumb = (n: number) => `https://img/${n}-t.jpg`;
@@ -50,7 +51,7 @@ describe('a post’s photos', () => {
   it('asks for the full photos only once one is opened, and shows that one', async () => {
     answers({ r1: [full(1), full(2, 'The islands'), full(3)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -82,7 +83,7 @@ describe('a post’s photos', () => {
     fakes.queries.set('contentFlags:mine', []);
     const open = () => {
       const view = render(
-        <PostPhotoHost>
+        <PostPhotoHost flag={flagPhoto}>
           <PostThumbs post={ONE} />
         </PostPhotoHost>,
       );
@@ -111,7 +112,7 @@ describe('a post’s photos', () => {
   it('stays on the photo it closed on while it fades, though its post has been let go', async () => {
     answers({ r1: [full(1), full(2, 'The islands'), full(3)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -134,7 +135,7 @@ describe('a post’s photos', () => {
   it('leaves out one taken down since, and still opens the one that was pressed', async () => {
     answers({ r1: [full(2), full(3)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -146,7 +147,7 @@ describe('a post’s photos', () => {
   it('goes to the nearest when the one pressed is the one taken down', async () => {
     answers({ r1: [full(1), full(2)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -158,7 +159,7 @@ describe('a post’s photos', () => {
   it('opens nothing when every one has been taken down', () => {
     answers({ r1: [] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs post={ONE} />
       </PostPhotoHost>,
     );
@@ -169,7 +170,7 @@ describe('a post’s photos', () => {
   it('keeps the thumbnail of a report whose read failed, and names the lake over several', async () => {
     answers({ r1: new Error('no'), r2: [full(2)] });
     render(
-      <PostPhotoHost>
+      <PostPhotoHost flag={flagPhoto}>
         <PostThumbs
           post={post([
             { id: 'r1', body: 'Mascoma Lake', thumbs: [1] },
