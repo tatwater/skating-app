@@ -1,7 +1,9 @@
-import type { api } from '@skating/convex/api';
+import { api } from '@skating/convex/api';
 import { formatSkateTime, HIDDEN_BY_MODERATOR, REMOVED_BY_MODERATOR } from '@skating/core';
+import { useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { H4, Paragraph, YStack } from 'tamagui';
+import { useSignedInArgs } from '../lib/signedInArgs';
 
 /**
  * Somebody's own report after a moderator took it down (D689): what happened, who can see it, and their
@@ -26,6 +28,29 @@ export function OwnTakedown({
       </Paragraph>
       {told.title !== null && <Paragraph color="foreground">{told.title}</Paragraph>}
       {told.notes !== null && <Paragraph color="foreground">{told.notes}</Paragraph>}
+    </YStack>
+  );
+}
+
+/**
+ * Their comments on one report that a moderator took down, under its thread, which serves them to nobody:
+ * what the notice about one leads to. The web's `OwnCommentTakedowns`.
+ */
+export function OwnCommentTakedowns({ reportId }: { reportId: string }) {
+  const mine = useQuery(api.moderation.ownCommentTakedowns, useSignedInArgs({ reportId }));
+  if (!mine || mine.length === 0) return null;
+  return (
+    <YStack gap="3">
+      {mine.map((c) => (
+        <YStack key={c.id} gap="1" paddingLeft="3" borderLeftWidth={1} borderColor="border">
+          <Paragraph color="foregroundMuted">
+            {c.status === 'hidden'
+              ? `A moderator hid your comment from ${formatSkateTime(c.createdAt)}. ${HIDDEN_BY_MODERATOR}`
+              : `A moderator removed your comment from ${formatSkateTime(c.createdAt)}. ${REMOVED_BY_MODERATOR}`}
+          </Paragraph>
+          {c.body !== null && <Paragraph color="foreground">{c.body}</Paragraph>}
+        </YStack>
+      ))}
     </YStack>
   );
 }

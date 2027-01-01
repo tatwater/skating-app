@@ -14,6 +14,7 @@ import { type ReactNode, useState } from 'react';
 import { Button, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { ModeratorActions, useCanModerate } from './ModeratorActions';
+import { OwnCommentTakedowns } from './OwnTakedown';
 import { FlagControl } from './SafetyControls';
 import { TextArea } from './ThemedInputs';
 import { useLimitToast } from './Toast';
@@ -328,6 +329,7 @@ export function Comments({
           ) : null
         }
       />
+      <OwnCommentTakedowns reportId={reportId} />
     </YStack>
   );
 }
