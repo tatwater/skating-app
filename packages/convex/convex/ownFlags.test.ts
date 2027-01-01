@@ -233,6 +233,24 @@ describe('a flag about the moderator reading', () => {
     });
   }
 
+  test('the page of whoever flagged them counts only the flags they can read', async () => {
+    const t = convexTest(schema, modules);
+    const s = await scene(t);
+    await s.tattler.as.mutation(api.contentFlags.flag, {
+      targetType: 'report',
+      targetId: s.theirs,
+      reason: 'spam',
+    });
+    // One from before flags were stamped with who they are about is theirs all the same.
+    await t.run((ctx) =>
+      ctx.db.patch(s.own[0] as Id<'contentFlags'>, { subjectUserId: undefined }),
+    );
+    const filed = async (who: Person) =>
+      (await who.as.query(api.people.person, { userId: s.tattler.id }))?.rights.flagsFiled;
+    expect(await filed(s.flagged)).toEqual({ count: 1, capped: false });
+    expect(await filed(s.other)).toEqual({ count: 4, capped: false });
+  });
+
   test('another moderator reads all of it, as before', async () => {
     const s = await scene(t);
     const as = s.other.as as unknown as T;
