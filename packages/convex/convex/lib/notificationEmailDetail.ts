@@ -52,7 +52,8 @@ export const DIGEST_SCAN_PER_LAKE = 12;
 export const DIGEST_EMAIL_LAKES_READ = 2 * DIGEST_EMAIL_LAKES;
 /**
  * A lake's reads at most: its row, its scan's range, the digest's own report, every report the scan
- * returns, and an author for each of those and for the digest's own.
+ * returns, and an author for each of those and for the digest's own. What the authors marked is read for the
+ * few it lists alone, and charged on top as it's read.
  */
 const DIGEST_LAKE_MAX_READS = 4 + 2 * DIGEST_SCAN_PER_LAKE;
 /**
