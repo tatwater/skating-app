@@ -283,8 +283,13 @@ const FOR_THE_LAST: PostCardData[] = IN_GROUPS.map((post, i) => ({
  */
 export function GroupsHarness({
   lastOnly = false,
+  nothingMore = false,
   ...page
-}: Omit<PageProps, 'feed' | 'initial'> & { lastOnly?: boolean }) {
+}: Omit<PageProps, 'feed' | 'initial'> & {
+  lastOnly?: boolean;
+  /** The filters leave out every page that comes. */
+  nothingMore?: boolean;
+}) {
   const all = lastOnly ? FOR_THE_LAST : IN_GROUPS;
   const [filters, setFilters] = useState<FeedFilters>({
     thicknessFloorCm: 7.62,
@@ -294,6 +299,7 @@ export function GroupsHarness({
   const [loading, setLoading] = useState(false);
   const [asked, setAsked] = useState<FilterGroup>();
   const [stops, setStops] = useState<GroupStops>({});
+  const [noneFor, setNoneFor] = useState<FilterGroup>();
   const exhausted = size >= IN_GROUPS.length;
   const loaded = {
     posts: all.slice(0, size),
@@ -313,6 +319,7 @@ export function GroupsHarness({
         canLoadMore: !exhausted && !loading,
         loadingMore: loading,
         loadingGroup: asked,
+        noneFor: loading ? undefined : noneFor,
         // The last page read past some, so the line at the top has more to say by then.
         leftOut: lastOnly && exhausted ? LEFT_OUT : null,
         exhausted,
@@ -322,7 +329,8 @@ export function GroupsHarness({
           if (groups.some((g) => g.key === key && g.held.length > 0)) return;
           setLoading(true);
           setTimeout(() => {
-            setSize(IN_GROUPS.length);
+            if (nothingMore) setNoneFor(key);
+            else setSize(IN_GROUPS.length);
             setLoading(false);
           }, 500);
         },

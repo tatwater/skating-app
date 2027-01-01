@@ -14,12 +14,13 @@ import { SCOPE_ALL } from '@skating/core';
 import { getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
-import { describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { MutationCtx, QueryCtx } from './_generated/server';
 import { historyPage } from './bodyConsole';
+import { inMidwinter } from './clock.testing';
 import { writeAudit, writeSnapshot } from './lib/audit';
 import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { refreshBodyNames } from './lib/bodyNames';
@@ -750,6 +751,8 @@ describe('a staffer’s figures’ rounds (B01-4c)', () => {
 });
 
 describe('a staffer’s season’s rounds (B01-4c)', () => {
+  beforeEach(inMidwinter);
+
   test('a season of 100 hides each restored by someone else: every one counted, in a stated few rounds', async () => {
     const t = harness();
     const viewerId = await admin(t);

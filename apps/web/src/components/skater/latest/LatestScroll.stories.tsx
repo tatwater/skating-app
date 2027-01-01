@@ -564,6 +564,32 @@ const lastPage = (screen: () => Promise<void>): Story => ({
 export const LastPage: Story = lastPage(() => laptopScreen(1280, 800));
 export const LastPageOnAPhone: Story = lastPage(() => phoneScreen(390, 700));
 
+/**
+ * A page whose every report the filters left out: the button that asked says so in its own place, on one line
+ * of a small phone, and nothing under it moves.
+ */
+export const NothingMoreFound: Story = {
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness nothingMore />),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(360, 700);
+    const q = within(canvasElement);
+    const more = () => q.getByRole('button', { name: /: Every thickness given/ });
+    const next = () =>
+      q.getByRole('heading', { name: /^Some readings are/ }).getBoundingClientRect().top;
+    more().scrollIntoView({ block: 'center' });
+    await frame();
+    await expect(more()).toHaveTextContent(/^Load more:/);
+    const under = next();
+    await realPointer().press(more());
+    await waitFor(() => expect(more()).toHaveTextContent(/^No more found/));
+    await expect(Math.abs(next() - under)).toBeLessThan(1);
+    await expectNoSidewaysScroll(scroller(canvasElement), { except: ['post-thumbs'] });
+    await expect(q.getByRole('status')).toHaveTextContent('No more found.');
+    await expect(q.getAllByRole('button', { name: /^Load more ?:/ })).toHaveLength(2);
+  },
+};
+
 /** The keys that scroll a page scroll this one once it's been pressed, and never while you type. */
 export const Keys: Story = {
   args: {} as never,

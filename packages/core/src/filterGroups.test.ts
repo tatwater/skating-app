@@ -5,6 +5,7 @@ import {
   type FeedFilters,
   type FilterableReading,
   type FilterableReport,
+  filtersToAsk,
   leftOutByThickness,
   matchesFilters,
   withUsableRadius,
@@ -20,6 +21,7 @@ import {
   thicknessSpreadLine,
   warningsBelow,
 } from './filterGroups';
+import { thicknessBandReading } from './reportSheet';
 import { formatThickness, thicknessFloorShown } from './thicknessShown';
 import type { IceType, SurfaceTag } from './types';
 import { inchesToCm, type Units } from './units';
@@ -400,10 +402,72 @@ describe('the middle group’s line', () => {
     const upTo = (n: number) => ({ minCm: 0, maxCm: inch(n), method: 'measured' as const });
     expect(groupAt3(upTo(4))).toBe('someUnder');
     expect(groupAt3(drilled(4), upTo(6))).toBe('someUnder');
-    expect(lineAt3(upTo(4))).toBe('Under 4 in');
-    expect(lineAt3(drilled(4), upTo(2))).toBe('4 in, and under 2 in');
+    // *At most 4* may be 4.
+    expect(lineAt3(upTo(4))).toBe('Up to 4 in');
+    expect(lineAt3(drilled(4), upTo(2))).toBe('4 in, and up to 2 in');
     const at8 = filterFitOf(readings(drilled(4), upTo(3)), { thicknessFloorCm: 8 });
     expect(thicknessSpreadLine(at8, 'metric')).toBe('10 cm, and up to just under 8 cm');
+    // Less than the smallest step says its own *under*.
+    const hair = { minCm: 0, maxCm: 0.3, method: 'measured' as const };
+    expect(lineAt3(drilled(4), hair)).toBe('4 in, and under 0.25 in');
+  });
+
+  it('keeps a top as it was typed, and the quick row’s “Under 2″” as it reads there', () => {
+    const typed = (high: string, maxCm: number, unit: 'in' | 'cm' = 'in') => ({
+      minCm: 0,
+      maxCm,
+      method: 'measured' as const,
+      asTyped: { unit, low: '0', high },
+    });
+    expect(lineAt3(typed('3 1/2', inch(3.5)))).toBe('Up to 3 1/2 in');
+    expect(lineAt3(drilled(4), typed('1½', inch(1.5)))).toBe('4 in, and up to 1½ in');
+    const metric = (r: FilterableReading) =>
+      thicknessSpreadLine(filterFitOf(readings(r), { thicknessFloorCm: 8 }), 'metric');
+    expect(metric(typed('9,5', 9.5, 'cm'))).toBe('Up to 9.5 cm');
+    // In the other unit, the figure the rest of the card has for it.
+    expect(metric(typed('4', inch(4)))).toBe('Up to 10 cm');
+    expect(lineAt3(drilled(4), thicknessBandReading('under_2'))).toBe(
+      '4 in, and under 2 in (estimated)',
+    );
+    expect(lineAt3(drilled(4), { ...typed('2', inch(2)), method: 'estimated' as const })).toBe(
+      '4 in, and up to 2 in (estimated)',
+    );
+  });
+
+  it('property: a top alone is said as typed, or as a card converts it, and with no other figure', () => {
+    const whole = fc.integer({ min: 3, max: 30 });
+    const text = fc.oneof(
+      whole.map((n) => [`${n}`, n] as const),
+      fc
+        .tuple(whole, fc.constantFrom(['1/2', 0.5], ['1/4', 0.25], ['7/8', 0.875]))
+        .map(([n, [part, size]]) => [`${n} ${part}`, n + (size as number)] as const),
+      fc.integer({ min: 31, max: 300 }).map((n) => [`${n / 10}`, n / 10] as const),
+    );
+    fc.assert(
+      fc.property(
+        text,
+        fc.constantFrom('in' as const, 'cm' as const),
+        fc.constantFrom('us' as const, 'metric' as const),
+        ([high, n], unit, units) => {
+          const maxCm = unit === 'in' ? inch(n) : n;
+          const reading = {
+            minCm: 0,
+            maxCm,
+            method: 'measured' as const,
+            asTyped: { unit, low: '0', high },
+          };
+          const line = thicknessSpreadLine({ group: 'someUnder', thinnest: reading }, units);
+          const shown =
+            (unit === 'cm') === (units === 'metric')
+              ? high
+              : formatThickness({ valueCm: maxCm, asTyped: { unit, low: high } }, units)?.replace(
+                  /″| cm/,
+                  '',
+                );
+          expect(line).toBe(`Up to ${shown} ${units === 'metric' ? 'cm' : 'in'}`);
+        },
+      ),
+    );
   });
 
   it('takes the thickest and the thinnest of several', () => {
@@ -575,5 +639,19 @@ describe('withUsableRadius', () => {
     expect(withUsableRadius(filters, { lat: 44, lng: -72 })).toBe(filters);
     const none: FeedFilters = { qualityFloor: 'good' };
     expect(withUsableRadius(none, undefined)).toBe(none);
+  });
+
+  it('isn’t asked for with nowhere to start, and is until we know there’s nowhere', () => {
+    const coord = { lat: 44, lng: -72 };
+    const now = Date.UTC(2027, 0, 1);
+    const until = now + 1;
+    expect(filtersToAsk(filters, {}, now)).toEqual({
+      asked: { qualityFloor: 'good' },
+      homeUnset: true,
+    });
+    for (const profile of [undefined, null, { homeCoord: coord }, { travelBase: { coord, until } }])
+      expect(filtersToAsk(filters, profile, now)).toEqual({ asked: filters, homeUnset: false });
+    // A trip that's over is nowhere.
+    expect(filtersToAsk(filters, { travelBase: { coord, until } }, until + 1).homeUnset).toBe(true);
   });
 });
