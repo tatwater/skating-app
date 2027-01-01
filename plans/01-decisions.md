@@ -17507,6 +17507,15 @@ middle of what was drawn. Somebody standing at the brook would have looked in th
   a guess at its size is no more than a quarter of the distance, it's said from the place again.
 - **A bay or a narrows reaches 500 m from its label**, as before. No source draws one, its label is out in its middle, and
   "north of" it would send somebody out of it.
+- **A river that runs through the lake, or comes in by two mouths over 150 m apart, is only ever "by"**, at any place it
+  meets the shore (added 2027-01-01). Its label
+  is at one end, so a hazard on Fish Creek's outlet read "About 0.8 miles southeast of Fish Creek". Past 150 m the words go
+  to the next named place, or to the part of the lake: "Toward the east". Two rows of one name count as one river. **A
+  brook with one mouth is still a place to go from**: it's at one spot, as a bridge is. Ruling out every river would have
+  cost most such lines on lakes with no other name on them: 3,800 of the 10,600 lakes that have any.
+- **With no named place to go by, the part of the lake**, on every page that lists the hazard (added 2027-01-01): "Toward the
+  east" is which way it lies from the lake's middle. Nothing is said of a hazard half as long as the lake or longer, since
+  it's in no one part, nor "near the middle" of a horseshoe or of a lake over 20 km long.
 - **Past that, how far and which way**, on every page that names the place: "About 1,650 ft north of Glen Falls Brook".
   Beyond 5 miles it isn't said.
 - **A bay's name with more after it starts with "In"**: "In the Narrows, about 985 ft north of Shaker Bridge", and "In the
@@ -17709,3 +17718,58 @@ open report covered the one notice that said why.
   that they haven't.
 - **A flag or a delete on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
   switched off meanwhile, as it was.
+
+---
+
+*D701 to D705 are held for §8.51 and §8.52 of [`phase-B03`](./phases/B03-skater-web.md): built or being built.*
+
+---
+
+## D706 — Whoever judges a report reads all its words (B03; extends D185, D687)
+
+**Decided (2027-01-01, the builder's call):** what somebody types in the report sheet's main box is kept on the post, and staff
+were shown only a report's own notes. Most reports have all their words in that box, so a moderator read "No notes on this
+report" and judged it without them.
+
+- **Staff read both**, wherever a report is judged or named: the complaint, its line in the inbox, what's around it, a comment's
+  report, what somebody wrote on their page, and the excerpt beside a request. So does its writer, on their copy of a hidden one.
+- **"No notes" is said only when neither holds a word.** Words this reader may not see are said to be hidden.
+- **A post of several reports says which words are whose**: "Written for its whole post" over the post's, "Written for this
+  report" over its own. Where there's one line to say it in, "From its post:" comes first. With one report there is nothing to
+  tell apart, and nothing is added.
+- **It doesn't say how many reports.** A post keeps the ones its author deleted until they are erased, and counting those left
+  is a read for each.
+- **The post's words keep their own rule.** A post that is hidden or removed is read by those who may read hidden content, and
+  its writer has no copy of a removed one.
+- **The safety email to staff still has no words in it.** It says what kind of thing was flagged and links to it. Words sent by
+  email would outlive their writer's account.
+
+**Related:** D185, D269, D687, D689.
+
+---
+
+## D707 — News of a comment waits for its report (B03; amends D689)
+
+**Decided (2027-01-01, the builder's call):** while a report is down, nothing is said of a comment on it. The notice was dropped,
+so a writer told their comment was hidden never heard it was back.
+
+- **It waits with the comment**, and is sent when the report is back up, after the minute every notice waits.
+- **It says what holds by then.** A comment that is again where its writer last heard it was sends nothing, and neither does one
+  they deleted.
+- **This goes for a comment that was hidden meanwhile as well**, so its writer isn't left to find out.
+
+**Related:** D248, D689.
+
+---
+
+## D708 — A hidden hazard tells staff who hid it (B03; extends D685, D688)
+
+**Decided (2027-01-01, the builder's call):** after hiding a hazard, a moderator's page for it said "Hazard not found". It says now
+what a report's does: that it's hidden or removed, by whom, and a link to its author's page, where it can be restored.
+
+- **A link to one that was folded into another** says it of the one on the map, as the hazard's page itself opens that one.
+- **Staff alone.** Everybody else still reads that it wasn't found. So does the one who marked it, on staff or not: nobody is
+  told of their own hazard's takedown (D689).
+- **A count is a way to work out a flag too** (D688). On somebody's page, "N filed" leaves out the flags they sent about the reader.
+
+**Related:** D685, D688, D689.

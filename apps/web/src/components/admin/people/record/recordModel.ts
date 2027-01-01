@@ -137,7 +137,13 @@ export function leverOf(can: RecordLevers | null | undefined): Lever | null {
 // ── Words for a thing on the record ──────────────────────────────────────────────────────────
 
 /** What a row or a plate says of an item's words: quoted when written, plain when not. */
-export type Title = { text: string; quoted: boolean; gone: boolean };
+export type Title = {
+  text: string;
+  quoted: boolean;
+  gone: boolean;
+  /** Whose words they are, when not the item's own: a Report named by its whole Post's. */
+  from?: string;
+};
 
 /** The title a row shows: the words as written, or what stands in for them. */
 export function titleOf(kind: RecordKind, content: RecordContent | null): Title {
@@ -145,6 +151,20 @@ export function titleOf(kind: RecordKind, content: RecordContent | null): Title 
   const text = content.text?.trim() || null;
   const title = content.title?.trim() || null;
   switch (kind) {
+    case 'report': {
+      // The report sheet's main box is the Post's, so a Report without notes isn't one without words.
+      const words = text === null ? (content.post?.body ?? content.post?.title ?? null) : null;
+      if (words !== null) {
+        const shared = content.post?.several === true;
+        return {
+          text: words,
+          quoted: true,
+          gone: false,
+          ...(shared ? { from: W.fromItsPost } : {}),
+        };
+      }
+      break;
+    }
     case 'post':
       if (title !== null) return { text: title, quoted: true, gone: false };
       break;
@@ -168,7 +188,8 @@ const alertReason = (reason: string): string =>
   ACCESS_REASON_LABELS[reason as AccessReason] ?? reason;
 
 /** A title as text, quoted when it is someone's words. */
-export const titleText = (t: Title): string => (t.quoted ? `“${t.text}”` : t.text);
+export const titleText = (t: Title): string =>
+  `${t.from === undefined ? '' : `${t.from}: `}${t.quoted ? `“${t.text}”` : t.text}`;
 
 /** The item's place: a comment's Report, the body, a Post's Reports. */
 type Place = {
@@ -602,6 +623,8 @@ export type Plate =
       kicker: string;
       display: string | null;
       text: Title | null;
+      /** A Report's: what was written for its whole Post, shown before its own notes. */
+      post: RecordContent['post'] | null;
     }
   | { kind: 'erased'; heading: string; title: string; sub: string }
   /**
@@ -840,6 +863,7 @@ export function itemView(
           text: content.text?.trim()
             ? { text: content.text.trim(), quoted: true, gone: false }
             : null,
+          post: content.post ?? null,
         };
 
   // ── The lever, and what it would do ──

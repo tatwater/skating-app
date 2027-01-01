@@ -2923,6 +2923,8 @@ Two sentences on a hazard that weren't true. Web, with the words in core and two
 | --- | --- | --- |
 | **A hazard 1,640 ft from a brook** | "By Glen Falls Brook" | "About 1,650 ft north of Glen Falls Brook" |
 | **A long crack that starts at a bridge** | placed by its middle | "By Shaker Bridge" |
+| **One on the outlet of a creek that runs through the lake** | "About 0.8 miles southeast of Fish Creek" | "By Fish Creek" |
+| **One with no named place to go by** | nothing, but on the report sheet | "Toward the east", or "Near the middle" |
 | **One off the shore of a big island** | so far from the island's middle | "About 0.6 miles north of the middle of Long Island" |
 | **One in a bay, far from anything named** | the bay | "In Mascoma North, about 2,500 ft east of Mascoma Lake Campground" |
 | **One somebody else saw and later answered otherwise** | "last seen yesterday · nobody else has confirmed it yet" | "last seen yesterday by another skater" |
@@ -2934,9 +2936,37 @@ already sent or saved changes.
 **What it costs.** Most places are ruled out by their distance before the drawing is looked at. On the lake with the most
 named places (564), or with the most a lake can have (1,500), a drawing of 500 corners 5 km across takes about 2 ms, and 10 the first time.
 
+**A river through the lake (added the same day).** A browser check on dev found the hazard on Fish Creek's outlet. The
+landmark load keeps one row for a river's two ends up to two kilometers apart, labeled at one of them, so about half
+the rivers and brooks on file (4,988 of 9,553 on the 2026-11-29 load) have an end their label isn't at. Where it is was
+already stored, in the row's ids, and the lake's page is now sent it (`mouths`).
+
+**A lake with no named places** (more than half of them) now says which part of it a hazard is in: on its list, the map's
+*which one?*, the hazard's page and a report's page, where only the report sheet did. A hazard in a named bay still says
+the bay. Three things the review found first, in words the sheet already had:
+- **The way is from the lake's middle.** The parts the sheet shades follow a lake's bends, so one at the top of an
+  arch-shaped pond was "toward the south". Where the part is more than 45° off, it's the bearing.
+- **One half as long as the lake is in no part of it.** Ice along the whole shore read "Near the middle".
+- **A horseshoe has no middle**, as the sheet's own picker has it, and its sides are told from the hollow between its arms.
+  Nor is a hazard "near the middle" of a lake over 20 km long, or any way from the middle of a lake it isn't on.
+
+**Lots and launches always get a way**, on the water or back from it. A browser look caught the last of those rules
+silencing them: a lot can be farther from a small pond's middle than the pond is long, so three by Longwater Pond all read
+"Parking". Of 1,516 lakes under 3 km² with two or more unnamed lots within 250 m (the 2026-11-29 load, landmarks left out), 365
+have a lot that far off. All 7,664 lots now say a way, and no two on a lake say the same: two to the northeast are "the east
+one" and "the north one". On a lake with no usable outline they're told apart by that alone.
+
+It's worked out only for a hazard that needs it: 33 ms for Champlain, and well under 1 for most lakes.
+
+**Two crossings on dev that aren't on their lake's list.** Their ridges were taken back by the author after somebody else
+had called the crossings dicey. That's refused since D613, but those taken back before it stay off the map, and each
+crossing's page says so. Production may have a few, and nobody has looked.
+
 **What it left.** An island that no source gives a size is measured from its label. A place's size is taken as round, so "by"
 can be said from farther off a bent or narrow one. Somebody's "It's healing" from before the time a hazard is dated isn't
-looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it.
+looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it. A river
+whose other end isn't on file is still taken as being at its one. An accident's place line, and the phone app, don't say
+the part of the lake.
 
 **Not tried:** either in a signed-in app or on a phone.
 
@@ -3126,7 +3156,7 @@ was refused.
 
 **What it left.**
 - **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
-- While a report is down, nothing is said of a comment on it that is hidden or brought back.
+- While a report is down, nothing is said of a comment on it that is hidden or brought back. (It waits for the report since, §8.53.)
 - On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
 - A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
 
@@ -3252,6 +3282,51 @@ is one again, though something sent during the gap is slow to be answered.
 
 **Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
 a rating, a comment and a flag each landed once, as the person who sent them. **Not tried:** on a real phone.
+
+### 8.53 Moderators read the whole report (2027-01-01)
+
+What checking §8.47 in a browser found. Web, server and phone app; an optional field and an index on comments, nothing to run.
+Decisions: D706, D707, D708. §8.51 and §8.52 are held for work being built or in review.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The words in a report's main box, to staff** | not shown: "No notes on this report" | shown wherever a report is judged or named (D706) |
+| **The same, on the writer's copy of their hidden report** | the title and the notes | all of it |
+| **A post of several reports** | | says which words are the whole post's, and which are this report's |
+| **A comment brought back while its report is down** | its writer never heard | told when the report is back (D707) |
+| **A hazard's page, once a moderator hides it** | "Hazard not found" | who hid it, and where to restore it (D708) |
+| **"9 filed", on the page of somebody who flagged the reader** | counted the flags about the reader | leaves them out (D688) |
+
+**How it reads.** `lib/reportWords` is the one place that says what a report's words are. A list reads a post only for a report
+with no words of its own, and counts it against the page's budget: a page of long ones is shorter, never refused.
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with about five times the work it has cores
+for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time.
+Comments were as long as they can be, each by a writer of its own. What a report's comments are owed is told 50 at a time:
+
+| | read | documents read | written | reads | own time |
+| --- | --- | --- | --- | --- | --- |
+| telling 50, the most one goes at | 0.7 MB | 152 | 101 | 284 | under 0.1 s (0.37 s with its waiting) |
+| bringing back a report with 130 owed | 0.1 MB | 37 | 16 | 260 | under 0.01 s |
+| bringing back a post of 20 reports, 157 owed | 1.3 MB | 306 | 111 | 357 | 0.01 s |
+
+Of 130 owed on one report, the 110 with news were each told once, after three goes. The other 20 heard nothing: put back to what
+their writer last knew, deleted by their writer, or the writer had turned these notices off. 100 owed took two goes and a third
+that found none and stopped. Across the post of 20, all 157 were told
+once; twenty goes started together there, and the slowest took 0.19 s of its own time.
+
+**What the review of the pull request found.** A link to a hazard folded into a hidden one still read "Hazard not found" to
+staff. And the label over a post's words counted reports their author had deleted, so it gives no number now. Both are fixed.
+
+**What was looked at and left.** Staff search finds lakes and people, never words. The safety email to staff has no words of any
+kind in it (D706).
+
+**What it left.**
+- A hazard's own writer, on staff, still reads "Hazard not found".
+- A report brought back, taken down again and brought back again inside a minute can have a comment's notice go before the
+  second of those can no longer be undone.
+
+**Not tried:** a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

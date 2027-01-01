@@ -7,9 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { silhouetteRings } from './bodySilhouette';
 import horseshoe from './fixtures/horseshoe.json';
 import outlines from './fixtures/outlines.json';
-import { type LatLng, pointInPolygon } from './geometry';
+import { bearingDegrees, type LatLng, pointInPolygon } from './geometry';
 import {
   biggestPieceShare,
+  hasMiddle,
   lakeParts,
   lakePartsOfRings,
   offeredParts,
@@ -21,7 +22,14 @@ import {
   reachOfRings,
   tooLongForParts,
 } from './lakeParts';
-import { sectorAt, sectorFrame, sectorPolygon } from './sectorGeometry';
+import {
+  compassSectorFor,
+  partOfLake,
+  sectorAt,
+  sectorFrame,
+  sectorPolygon,
+  wayFromMiddle,
+} from './sectorGeometry';
 import { COMPASS_SECTORS } from './types';
 
 const LAT = 44.2;
@@ -417,6 +425,86 @@ describe('the word for a point', () => {
     if (!frame) throw new Error('a square has a frame');
     const [lng, lat] = at(2, 40) as [number, number];
     expect(sectorAt(frame, { lat, lng })).toBe('N');
+  });
+});
+
+describe('which way a spot lies from the middle', () => {
+  /** A lake bent like an arch: up, over the top, and down the other side and off to the east. */
+  const ARCH = lake([0, 0], [1, 0], [3, 6], [5, 6], [12, 0], [15, 0], [7, 8], [2, 8]);
+  const spotsOn = (geom: Polygon | MultiPolygon) => {
+    const ring = ringsOf(geom)[0] as Position[];
+    const [lngs, lats] = [0, 1].map((i) => ring.map((p) => p[i] as number)) as [number[], number[]];
+    const [west, east] = [Math.min(...lngs), Math.max(...lngs)];
+    const [south, north] = [Math.min(...lats), Math.max(...lats)];
+    return fc
+      .tuple(fc.double({ min: 0, max: 1, noNaN: true }), fc.double({ min: 0, max: 1, noNaN: true }))
+      .map(([x, y]) => ({ lng: west + x * (east - west), lat: south + y * (north - south) }))
+      .filter((p) => pointInPolygon(p, geom));
+  };
+
+  it('is never the side of a bend, which can be the other way', () => {
+    const frame = sectorFrame(ARCH);
+    if (!frame) throw new Error('an arch has a frame');
+    // Along the south shore of the top of the arch: as far north as the lake goes, nearly.
+    const [lng, lat] = at(5.2, 6.5) as [number, number];
+    expect(sectorAt(frame, { lat, lng })).toBe('S');
+    expect(wayFromMiddle(frame, { lat, lng })).toBe('NW');
+  });
+
+  it('on a horseshoe is from the hollow between its arms, not from one of them', () => {
+    // So narrow that the water nearest the hollow is out on the west arm.
+    const shoe = lake([0, 0], [3, 0], [3, 4], [2.6, 4], [2.6, 0.4], [0.4, 0.4], [0.4, 4], [0, 4]);
+    const frame = sectorFrame(shoe);
+    if (!frame) throw new Error('a horseshoe has a frame');
+    const way = (x: number, y: number) => {
+      const [lng, lat] = at(x, y) as [number, number];
+      return wayFromMiddle(frame, { lat, lng });
+    };
+    expect([way(0.2, 1.5), way(2.8, 1.5), way(1.5, 0.2)]).toEqual(['W', 'E', 'S']);
+  });
+
+  it('is the part of the lake, but near the center of one too long for a middle, or off it altogether', () => {
+    const frame = sectorFrame(lake([0, 0], [3, 0], [3, 60], [0, 60]));
+    if (!frame) throw new Error('a long lake has a frame');
+    const spot = (x: number, y: number) => {
+      const [lng, lat] = at(x, y) as [number, number];
+      return { lat, lng };
+    };
+    const part = (x: number, y: number) => partOfLake(frame, spot(x, y));
+    expect([part(0.2, 39), part(1.5, 55), part(1.5, 4)]).toEqual([null, 'N', 'S']);
+    // A lot there is still some way from the center, and a lot back from the water is too.
+    expect(wayFromMiddle(frame, spot(0.2, 39))).toBe('N');
+    expect(wayFromMiddle(frame, spot(100, 30))).toBe('E');
+    // 21 km from end to end, and under 20 along any compass line.
+    const slant = sectorFrame(lake([0, 0], [0.9, -0.4], [8.9, 19], [8, 19.4]));
+    if (!slant) throw new Error('a slanting lake has a frame');
+    expect(slant.parts.middle.radiusM * 6).toBeLessThan(20_000);
+    expect(partOfLake(slant, slant.parts.middle.center)).toBeNull();
+    // A pin filed under a lake it isn't on.
+    expect(part(100, 30)).toBeNull();
+  });
+
+  it.each([
+    ['a long thin lake', LONG_NS],
+    ['a horseshoe', HORSESHOE],
+    ['an arch', ARCH],
+    ['two basins', TWO_BASINS],
+  ])('on %s is the part it’s in, or its bearing where the part is another way', (_, geom) => {
+    const frame = sectorFrame(geom);
+    if (!frame) throw new Error('each has a frame');
+    fc.assert(
+      fc.property(spotsOn(geom), (spot) => {
+        const [part, way] = [sectorAt(frame, spot), wayFromMiddle(frame, spot)];
+        if (hasMiddle(frame.parts)) expect(way === 'middle').toBe(part === 'middle');
+        else expect(way).not.toBe('middle');
+        if (way === 'middle') return;
+        expect(partOfLake(frame, spot)).toBe(way);
+        const bearing = bearingDegrees(frame.parts.middle.balance, spot);
+        const off = Math.abs(((bearing - COMPASS_SECTORS.indexOf(way) * 45 + 540) % 360) - 180);
+        expect(off).toBeLessThanOrEqual(45);
+        if (way !== part) expect(way).toBe(compassSectorFor(bearing));
+      }),
+    );
   });
 });
 

@@ -38,12 +38,14 @@ import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
 import { RevisionHistory } from '../../RevisionHistory';
+import { useLakeSides } from '../lake/useLakeSides';
 import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { useBayBehind } from './bayBehind';
 import { FlagDialog, flagPhoto } from './FlagDialog';
+import { HazardGone } from './HazardGone';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
-import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
+import { InsetCard, PanelLoading } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
 import { agoInSentence, dayInSentence, dayLabel, hazardSentence, hazardWhen } from './panelTime';
@@ -168,6 +170,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     [loaded, bodyId, subAreaId],
   );
   const close = useClosePanel(lake, behind);
+  const frame = useLakeSides(body?.available ? body.body : null);
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
 
   const common = {
@@ -186,12 +189,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   if (hazard === null) {
     return (
       <InsetCard {...common} backTo="Explore">
-        {/* Never "it's gone": it may be hidden by a moderator, and "removed from view" must not
-            reach a skater as "no longer there" (D3). */}
-        <PanelUnavailable title="Hazard not found">
-          This marker isn’t available. The link may be broken, or it may have been removed from the
-          map.
-        </PanelUnavailable>
+        <HazardGone hazardId={hazardId} />
       </InsetCard>
     );
   }
@@ -264,7 +262,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         clippedFootprint: hazard.clippedFootprint,
       },
     ],
-    {},
+    { frame },
     units,
   ).get(hazardId);
   const data: HazardPanelData = {

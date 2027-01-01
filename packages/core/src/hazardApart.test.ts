@@ -1,11 +1,12 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { haversineMeters, type LatLng } from './geometry';
 import {
   drawnWords,
   FROM_LANDMARK_MAX_M,
   type HazardToTell,
   hazardPlace,
+  type NamedPlace,
   placeWords,
   tellHazardsApart,
   wayFrom,
@@ -170,6 +171,129 @@ describe('hazardPlace', () => {
       }),
     );
   });
+
+  describe('a river', () => {
+    const river = (name: string, point: LatLng, ...mouths: LatLng[]): NamedPlace => ({
+      name,
+      kind: 'waterway',
+      point,
+      ...(mouths.length > 0 ? { mouths } : {}),
+    });
+    const said = (coord: LatLng, landmarks: readonly NamedPlace[]) =>
+      placeWords(hazardPlace({ coord }, landmarks));
+    // The lake a tester met: the creek comes in at one end, where its label is, and goes out 1.3 km away.
+    const creek = river('Fish Creek', at(0, 0), at(1_150, -660));
+
+    it('that runs through the lake is what a hazard is by at either end, and never a way from one', () => {
+      expect(said(at(1_130, -650), [creek])).toBe('By Fish Creek');
+      expect(said(at(20, 30), [creek])).toBe('By Fish Creek');
+      expect(said(at(600, -300), [creek])).toBeUndefined();
+      // The next place that is at one spot, though it's farther.
+      const beach = { ...BRIDGE, name: 'Shakoma Beach', point: at(600, 700) };
+      expect(said(at(600, -300), [creek, beach])).toBe('About 0.6 miles south of Shakoma Beach');
+      const sides = sectorFrame({
+        type: 'Polygon',
+        coordinates: [
+          [
+            at(-200, -1_500),
+            at(1_400, -1_500),
+            at(1_400, 400),
+            at(-200, 400),
+            at(-200, -1_500),
+          ].map((p) => [p.lng, p.lat]),
+        ],
+      });
+      expect(whereOf([ridge('a', at(600, 300))], { landmarks: [creek], frame: sides })).toEqual([
+        'Toward the north',
+      ]);
+    });
+
+    it('whose two ends are two rows is the same river, however its name is spelled', () => {
+      const ends = [river('St. Regis River', at(0, 0)), river('Saint Regis river', at(0, 2_400))];
+      expect(said(at(0, 500), ends)).toBeUndefined();
+      expect(said(at(0, 2_300), ends)).toBe('By Saint Regis river');
+    });
+
+    it('has two ends wherever its label stands, halfway between them too', () => {
+      const between = river('Mill River', at(0, 0), at(-100, 0), at(100, 0));
+      expect(said(at(0, 600), [between])).toBeUndefined();
+      expect(said(at(200, 0), [between])).toBe('By Mill River');
+    });
+
+    it('with the one mouth is at it, as a bridge is', () => {
+      const brook = river('Glen Falls Brook', at(0, 0));
+      expect(said(at(0, 363), [brook, creek])).toBe('About 1,200 ft north of Glen Falls Brook');
+      // Another river's ends are nothing to do with it, nor is a village of its name.
+      const village = { name: 'Glen Falls Brook', kind: 'settlement', point: at(0, -900) };
+      expect(said(at(0, 363), [brook, village])).toBe('About 1,200 ft north of Glen Falls Brook');
+      // Two mouths of a delta, close enough to walk between.
+      expect(said(at(0, 363), [brook, river('Glen Falls Brook', at(90, 0))])).toBe(
+        'About 1,200 ft north of Glen Falls Brook',
+      );
+    });
+
+    it('is never the place to go from unless it has one, and the nearest that may be said is', () => {
+      const spot = fc.record({
+        east: fc.integer({ min: -2_000, max: 2_000 }),
+        north: fc.integer({ min: -2_000, max: 2_000 }),
+      });
+      const row = fc.record({
+        spot,
+        // Few names, so that two rows of one river come up, and places that only share its name.
+        name: fc.constantFrom('Fish Creek', 'Mill River', 'Trout Brook'),
+        kind: fc.constantFrom('waterway', 'waterway', 'bridge'),
+        others: fc.array(spot, { maxLength: 2 }),
+      });
+      fc.assert(
+        fc.property(fc.array(row, { minLength: 1, maxLength: 8 }), spot, (rows, pin) => {
+          const coord = at(pin.east, pin.north);
+          const landmarks = rows.map(({ spot: s, name, kind, others }) => {
+            const point = at(s.east, s.north);
+            return kind === 'waterway'
+              ? river(name, point, ...others.map((o) => at(o.east, o.north)))
+              : { name, kind, point };
+          });
+          const rivers = landmarks.filter((l) => l.kind === 'waterway');
+          const mouths = (l: NamedPlace) => [l.point, ...(l.mouths ?? [])];
+          const oneSpot = (l: NamedPlace) => {
+            if (l.kind !== 'waterway') return true;
+            const ends = rivers.filter((r) => r.name === l.name).flatMap(mouths);
+            return ends.every((a) =>
+              ends.every((b) => haversineMeters(a, b) <= HAZARD_LANDMARK_RADIUS_M),
+            );
+          };
+          // Worked out the long way: how far each is that may be said at all.
+          const allowed = landmarks.flatMap((l) =>
+            oneSpot(l)
+              ? [haversineMeters(l.point, coord)]
+              : mouths(l)
+                  .map((m) => haversineMeters(m, coord))
+                  .filter((m) => m <= HAZARD_LANDMARK_RADIUS_M),
+          );
+          const nearest = Math.min(...allowed);
+          const place = hazardPlace({ coord }, landmarks);
+          if (nearest <= HAZARD_LANDMARK_RADIUS_M) {
+            expect(place.fromLandmark).toBeUndefined();
+            expect(place.placeLine).toMatch(/^By /);
+            expect(
+              landmarks.some(
+                (l) =>
+                  `By ${l.name}` === place.placeLine &&
+                  mouths(l).some((m) => haversineMeters(m, coord) <= HAZARD_LANDMARK_RADIUS_M),
+              ),
+            ).toBe(true);
+          } else {
+            expect(place.placeLine).toBeUndefined();
+            expect(place.fromLandmark?.meters ?? Number.POSITIVE_INFINITY).toBe(nearest);
+            if (place.fromLandmark !== undefined)
+              expect(landmarks.some((l) => l.name === place.fromLandmark?.name && oneSpot(l))).toBe(
+                true,
+              );
+          }
+        }),
+      );
+    });
+  });
 });
 
 describe('tellHazardsApart', () => {
@@ -208,7 +332,8 @@ describe('tellHazardsApart', () => {
     expect(whereOf([ridge('a', at(4.5e4, 8.9e4))], { ...place, frame })).toEqual([
       'Toward the north',
     ]);
-    expect(whereOf([ridge('a', at(4.5e4, 4.5e4))], { frame })).toEqual(['Near the middle']);
+    // Sixty miles of lake has no middle to be near.
+    expect(whereOf([ridge('a', at(4.5e4, 4.5e4))], { frame })).toEqual([undefined]);
   });
 
   it('two of a kind in one place are told apart by which way each lies', () => {
@@ -284,6 +409,64 @@ describe('tellHazardsApart', () => {
         { id: 'a', type: 'thin_ice', shape, clippedFootprint: { type: 'Point' } },
       ]).get('a')?.drawn,
     ).toMatch(/^An area about/);
+  });
+
+  describe('with no named place to go by, the part of the lake', () => {
+    const lakeOf = (...points: [number, number][]) =>
+      sectorFrame({
+        type: 'Polygon',
+        coordinates: [
+          [...points, points[0] as [number, number]].map(([e, n]) => {
+            const { lng, lat } = at(e, n);
+            return [lng, lat];
+          }),
+        ],
+      });
+    const LONG = lakeOf([-500, -3_000], [500, -3_000], [500, 3_000], [-500, 3_000]);
+
+    it('on a long thin lake is its ends, its sides and its middle', () => {
+      const where = (east: number, north: number) =>
+        whereOf([ridge('a', at(east, north))], { frame: LONG })[0];
+      expect(where(0, 2_500)).toBe('Toward the north');
+      expect(where(0, -2_500)).toBe('Toward the south');
+      expect(where(480, 990)).toBe('Toward the northeast');
+      expect(where(0, 200)).toBe('Near the middle');
+    });
+
+    it('is the bay instead, in one', () => {
+      expect(
+        whereOf([ridge('a', at(0, 2_500), { subAreaName: 'The Narrows' })], { frame: LONG }),
+      ).toEqual(['The Narrows']);
+    });
+
+    it('isn’t said of one half as long as the lake, or the ice along its shore is “near the middle”', () => {
+      const where = (over: Partial<HazardToTell>) =>
+        whereOf([ridge('a', at(0, 0), over)], { frame: LONG })[0];
+      expect(where({ extentMeters: 2_900 })).toBe('Near the middle');
+      expect(where({ extentMeters: 3_100 })).toBeUndefined();
+      expect(where({ shape: lineShape([at(0, -2_800), at(0, 2_800)], 10) })).toBeUndefined();
+      // Nor a crossing's, whose size isn't said.
+      expect(where({ type: 'ridge_crossing', extentMeters: 3_100 })).toBeUndefined();
+    });
+
+    it('isn’t said of a pin that’s nowhere near the lake it’s filed under', () => {
+      expect(whereOf([ridge('a', at(90_000, 0))], { frame: LONG })).toEqual([undefined]);
+      // One put down loosely by a pond 60 m across is on it.
+      const pond = lakeOf([-30, -30], [30, -30], [30, 30], [-30, 30]);
+      expect(whereOf([ridge('a', at(90, 0))], { frame: pond })).toEqual(['Toward the east']);
+      expect(whereOf([ridge('a', at(400, 0))], { frame: pond })).toEqual([undefined]);
+    });
+
+    it('is worked out only for one that needs it', () => {
+      const frame = vi.fn(() => LONG);
+      whereOf([ridge('a', at(0, 100)), ridge('b', at(0, 900), { subAreaName: 'The Narrows' })], {
+        landmarks: [BRIDGE],
+        frame,
+      });
+      expect(frame).not.toHaveBeenCalled();
+      expect(whereOf([ridge('a', at(0, 2_500))], { frame })).toEqual(['Toward the north']);
+      expect(whereOf([ridge('a', at(0, 2_500))], { frame: () => null })).toEqual([undefined]);
+    });
   });
 
   it('no two of a kind are ever called the same (property)', () => {

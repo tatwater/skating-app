@@ -4025,9 +4025,17 @@ export default defineSchema({
      * Absent ⇒ not erased.
      */
     erasedAt: v.optional(v.number()),
+    /**
+     * When its author was owed a word on where a moderator left this, and wasn't told because the report it's
+     * on was down (D689): nobody is told of a comment no page shows. Told, and cleared, once the report is
+     * back (`notifications.tellOwedComments`). Absent ⇒ nothing is owed.
+     */
+    noticeOwedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index('by_report', ['reportId'])
+    // A report's comments whose authors are owed a word, read when it comes back, with a lower bound.
+    .index('by_report_owed', ['reportId', 'noticeOwedAt'])
     .index('by_author', ['authorId']) // profile #comments count + enumerate a user's comments (D13)
     // A person's own deletions, newest first (D248) — read with a lower bound, as on `reports`.
     .index('by_author_deleted', ['authorId', 'authorDeletedAt'])
