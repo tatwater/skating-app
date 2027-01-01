@@ -3273,9 +3273,30 @@ and what they send waits and says so, until Clerk is back, and for up to a minut
 as a connection: the notice would have come and gone, calling the page fresh each time. A line that stays up three seconds
 is one again, though something sent during the gap is slow to be answered.
 
+**What a second look at it found, and is built too (2027-01-01).**
+
+| | Before | Now |
+| --- | --- | --- |
+| **Closing a report's edit while it's being sent** | "Your changes will be gone. The report stays as it was", and then it was sent | "Close before it's saved?", and that the changes still go through |
+| **That edit, waiting** | a spinner, in the form and nowhere else | says so in the form and on the report's page; a reload and *Sign out* ask first |
+| **A hazard moved or redrawn with no signal** | a spinner | says so in the form and on the hazard's page |
+| **An edit opened with no signal** | "Opening the report", for ever | says it opens once they're back online |
+| **The page crashed with something waiting** | it went out as nobody, and was refused | it goes out as the person who sent it |
+| **"You're still signed in"** | stayed up after the sign-out had landed after all, or the signal was back | goes |
+| **The page after a sign-out cut short** | their own home, or a visitor's, until Clerk answered | a plain hold |
+| ***Sign out* on the way in, and on "We couldn't sign you in"** | lost what was waiting without a word | asks first |
+| **A browser that's wrong about having no network** | the page waited after a sign-out, and *Reload* did nothing | it loads |
+| **An answer on a hazard, waiting** | didn't say which | "You answered “Still here”." |
+
+On the page after a sign-out the server's word comes first, read off the request, and can be a moment old. So what's said of the
+sign-out waits for Clerk's own.
+
 **What it left.**
 
 - *Sign out* asks the other tabs about a draft, and not about something they've sent that's waiting.
+- An edit with new photos sends them one at a time: a signal that goes again in the middle fails it, and a toast says it wasn't
+  saved. With its form closed by then, the changes are gone.
+- *Reload* on the crash screen loses what's waiting without asking.
 - A session ended elsewhere takes what's waiting with it, and nobody's asked: there's nobody left to send it as. A new report's
   draft stays on the device for its author, as before. An edit, and a half-written comment, were in the page's memory and go,
   as before.
@@ -3286,7 +3307,7 @@ is one again, though something sent during the gap is slow to be answered.
 - Asking for a bounty, following, blocking and the settings say nothing new while they wait, and the browser asks about them
   only once they've left the page.
 - A flag sent and then left for another page opens blank there, with no *Thanks*.
-- A lake's list of reports stays a gray block with no signal, and nothing marks which answer on a hazard was pressed.
+- A lake's list of reports stays a gray block with no signal.
 - One press on a report in Latest did nothing, two seconds after another was closed with no signal. Seen once.
 
 **Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
