@@ -1,0 +1,69 @@
+/**
+ * **Every number the lake cams are tuned by, in one place.** The ages are the founder's (D733); the
+ * rest are ours to move. Each rule's own file says what it does with them.
+ */
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+// --- What a skater is told (age.ts, shows.ts)
+/** From here a picture is the *last picture*, in amber. */
+export const PICTURE_LAST_MS = 6 * HOUR;
+/** From here it's red, and the lake may have changed. */
+export const PICTURE_OLD_MS = 24 * HOUR;
+/** From here the picture comes off. */
+export const PICTURE_GONE_MS = 72 * HOUR;
+/** How far two clocks may differ before a time ahead of ours is no time at all. */
+export const CAMERA_CLOCK_SLACK_MS = 5 * MINUTE;
+/**
+ * How long a stream we saw live is taken to be live without another look. Past it we can't say it is,
+ * and a stream that ended replays old footage in the same player.
+ */
+export const VIDEO_TRUST_MS = 3 * HOUR;
+
+// --- How the checker behaves (visits.ts, pace.ts, trouble.ts)
+/** How often we visit an owner's server, unless the camera's row says otherwise, and its bounds. */
+export const DEFAULT_CHECK_EVERY_MS = 10 * MINUTE;
+export const MIN_CHECK_EVERY_MS = 5 * MINUTE;
+export const MAX_CHECK_EVERY_MS = DAY;
+/**
+ * A picture file smaller than this is taken for blank or black, since nothing here decodes one
+ * (D449). A guess from the file alone: a large black picture can pass it.
+ */
+export const TINY_PICTURE_BYTES = 5_000;
+/** YouTube's rule is 30 days. Two are kept in hand, so a missed sweep doesn't break it. */
+export const YOUTUBE_KEEP_MS = 28 * DAY;
+/** The change times kept to learn a pace from, newest last. */
+export const MAX_KEPT_CHANGES = 20;
+/** Changes needed before a pace is a pace. */
+export const MIN_PACE_CHANGES = 4;
+/** Late is this many usual intervals… */
+export const LATE_INTERVALS = 3;
+/** …and never sooner than this: we only look every ten minutes or so. */
+export const LATE_FLOOR_MS = 30 * MINUTE;
+/** The newest looks kept for staff. */
+export const MAX_KEPT_CHECKS = 50;
+/** What a picture camera's uptime is measured over. */
+export const UPTIME_WINDOW_MS = 30 * DAY;
+
+// --- The map (view.ts)
+export const MIN_VIEW_WIDTH_DEG = 10;
+export const MAX_VIEW_WIDTH_DEG = 360;
+export const DEFAULT_VIEW_WIDTH_DEG = 60;
+/** How far the wedge reaches. It says which way, never how far the camera sees. */
+export const VIEW_WEDGE_METERS = 400;
+/** Cameras this close share one mark. */
+export const SAME_SPOT_METERS = 30;
+
+// --- How many, and how long
+/** The most cameras staff may add to one water body. A merge may leave a lake with more. */
+export const MAX_LAKE_CAMS_PER_BODY = 24;
+/** The most cameras in all, staff-only rows included: what lets a read take every row. */
+export const MAX_LAKE_CAMS = 500;
+export const MAX_CAMERA_NAME_CHARS = 80;
+export const MAX_CAMERA_PLACE_CHARS = 120;
+export const MAX_CAMERA_OWNER_CHARS = 120;
+export const MAX_CAMERA_CREDIT_CHARS = 200;
+export const MAX_CAMERA_NOTE_CHARS = 500;
+export const MAX_CAMERA_ADDRESS_CHARS = 2_000;
