@@ -1618,6 +1618,76 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
     });
   }
 
+  /**
+   * 130 tracks of the most points one can have, 21 MB of them: more than a transaction may read. One in
+   * ten is on a report. Copies, past what one person may record in a day, and older than the 30 days.
+   */
+  async function seedLongTracks(t: ReturnType<typeof convexTest>, user: SeededUser) {
+    const bodyId = await seedBody(t);
+    const firstId = await seedTrack(user, 'long-0');
+    const reportId = await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      skateEndTime: T0,
+      iceTypes: [{ type: 'black_ice' as const }],
+      surfaceTags: [],
+    });
+    const before = T0 - 40 * 86_400_000;
+    const path = {
+      type: 'LineString' as const,
+      coordinates: Array.from({ length: MAX_TRACK_POINTS }, (_, i) => [
+        0.2 + (0.57 * i) / (MAX_TRACK_POINTS - 1),
+        0.5,
+      ]),
+    };
+    for (let from = 0; from < 130; from += 26) {
+      await t.run(async (ctx) => {
+        const first = await ctx.db.get(firstId);
+        if (!first) throw new Error('the first went missing');
+        const { _id, _creationTime, ...row } = first;
+        for (let i = from; i < from + 26; i++) {
+          await ctx.db.insert('gpsActivities', {
+            ...row,
+            path,
+            providerActivityId: `long-copy-${i}`,
+            startTime: before,
+            endTime: before,
+            ...(i % 10 === 0 ? { linkedReportId: reportId } : {}),
+          });
+        }
+      });
+    }
+    await t.run((ctx) => ctx.db.delete(firstId));
+  }
+  /** How many tracks are left. */
+  const tracksLeft = (t: ReturnType<typeof convexTest>) =>
+    t.run(async (ctx) => {
+      let n = 0;
+      for await (const _ of ctx.db.query('gpsActivities')) n++;
+      return n;
+    });
+
+  // The harness holds every page to the real limit, 16 MiB read.
+  test('an account with many of the longest tracks is deleted to the end', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    await seedLongTracks(t, user);
+    await finalize(t, user.id);
+    expect((await t.run((ctx) => ctx.db.get(user.id)))?.status).toBe('deleted');
+    // The published ones stay, and nobody's name is on them.
+    expect(await tracksLeft(t)).toBe(13);
+  });
+
+  test('and the 30 days before that take its unpublished ones off', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    await seedLongTracks(t, user);
+    await user.as.mutation(api.accountDeletion.requestDeletion, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.run((ctx) => ctx.db.get(user.id)))?.status).toBe('active');
+    expect(await tracksLeft(t)).toBe(13);
+  });
+
   test('a published track is KEPT and keeps drawing on the aggregate map', async () => {
     const t = harness();
     const user = await seedUser(t, 'leaver');

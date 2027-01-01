@@ -87,7 +87,7 @@ import { queueAnalyticsErasure } from './analyticsErasure';
 import { discardReadings } from './consent';
 import { scheduleLetGo } from './lib/activityConnections';
 import { requireProfile } from './lib/auth';
-import { redactAgedContent } from './lib/contentPurge';
+import { redactAgedContent, TRACK_PAGE } from './lib/contentPurge';
 import {
   type DeletionStagePage,
   openDeletionRecord,
@@ -132,12 +132,6 @@ export const SEED_NOT_DELETED =
  * failed deletion.
  */
 const PAGE = 200;
-
-/**
- * Tracks read per page of the `tracks` stage. Fewer than {@link PAGE}: one can hold 8,192 points, and a
- * transaction reads 16 MiB at most.
- */
-const TRACK_PAGE = 25;
 
 /**
  * Photos the `tracks` stage looks at in one page, before the next report waits for another (D746): three
