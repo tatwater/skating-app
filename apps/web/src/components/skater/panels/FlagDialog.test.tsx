@@ -17,7 +17,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { FlagDialog } from './FlagDialog';
 import { FlagDialogView } from './FlagDialogView';
-import { type FlagTarget, flagReasons } from './flagReasons';
+import { type FlagReason, type FlagTarget, flagReasons } from './flagReasons';
 
 beforeEach(() => {
   resetFakes();
@@ -26,12 +26,39 @@ beforeEach(() => {
 });
 
 describe('FlagDialog', () => {
-  it.each(['report', 'comment', 'hazard', 'photo'] as const)(
-    'leads with the safety reason for a %s, and has “Not their photo” only for a photo',
-    (target: FlagTarget) => {
-      const reasons = flagReasons(target).map((r) => r.value);
-      expect(reasons[0]).toBe('unsafe_false_report');
-      expect(reasons.includes('not_their_photo')).toBe(target === 'photo');
+  it.each<[FlagTarget, FlagReason, RegExp]>([
+    ['report', 'unsafe_false_report', /A dangerously false ice report is treated as/],
+    ['comment', 'unsafe_false_report', /A dangerously false ice report is treated as/],
+    ['hazard', 'unsafe_false_report', /A dangerously false ice report is treated as/],
+    ['user', 'unsafe_false_report', /Dangerously false ice reports are treated as/],
+    // A picture says nothing about the ice by itself: that's its report's to be flagged for.
+    ['photo', 'not_their_photo', /A moderator reads every flag\.$/],
+  ])('leads with what matters for a %s: %s', async (target, first, said) => {
+    const reasons = flagReasons(target).map((r) => r.value);
+    expect(reasons[0]).toBe(first);
+    expect(reasons.includes('unsafe_false_report')).toBe(target !== 'photo');
+    expect(reasons.includes('not_their_photo')).toBe(target === 'photo');
+    render(<FlagDialog target={target} targetId="x1" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(said);
+  });
+
+  it.each(['report', 'photo', 'comment', 'user', 'hazard'] as const)(
+    'flags a %s though what was sent before can’t be read, and says nothing of it',
+    async (target) => {
+      fakes.queries.set('contentFlags:mine', new Error('[CONVEX Q(contentFlags:mine)] no such'));
+      render(<FlagDialog target={target} targetId="x1" />);
+      await userEvent.click(screen.getByRole('button', { name: 'Flag' }));
+      // At once, with no wait for an answer that isn't coming.
+      await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+      expect(screen.queryByText(/already|Nothing you’ve sent|See what you sent/)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+      expect(fakes.mutations.get('contentFlags:flag')).toHaveBeenCalledWith({
+        targetType: target,
+        targetId: 'x1',
+        reason: 'spam',
+      });
+      expect(await screen.findByText('Thanks. A moderator will review it.')).toBeInTheDocument();
     },
   );
 
@@ -271,6 +298,21 @@ describe('FlagDialog', () => {
       expect(screen.queryByRole('radio')).toBeNull();
       await screen.findByRole('radio', { name: 'Spam' }, { timeout: 3_000 });
       expect(screen.queryByText(/flagged this already/)).toBeNull();
+      serve(SPAM);
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      await press('See what you sent');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+    });
+
+    it('has the form if the list fails while it’s being read, and the list again once it comes', async () => {
+      serve(SPAM);
+      const view = render(<FlagDialog target="report" targetId="r1" />);
+      await press('Flag');
+      expect(screen.getByRole('listitem')).toHaveTextContent('Spam');
+      fakes.queries.set('contentFlags:mine', new Error('down'));
+      view.rerender(<FlagDialog target="report" targetId="r1" />);
+      expect(screen.getByRole('radio', { name: 'Spam' })).toBeInTheDocument();
+      expect(screen.queryByText(/already/)).toBeNull();
       serve(SPAM);
       view.rerender(<FlagDialog target="report" targetId="r1" />);
       await press('See what you sent');

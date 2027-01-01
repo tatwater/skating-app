@@ -58,12 +58,15 @@ export function useGoingTo(): GoingTo | null {
     // No client only where a card is drawn by itself, in a test.
     if (reportId === null || !convex) return;
     let gone = false;
-    convex.query(api.reports.lakeOfLink, { reportId }).then(
-      (lake) => {
-        if (!gone && lake !== null) setTo({ kind, lake });
-      },
-      () => undefined,
-    );
+    const ask = async () => {
+      try {
+        const lake = await convex.query(api.reports.lakeOfLink, { reportId });
+        if (!gone && typeof lake === 'string') setTo({ kind, lake });
+      } catch {
+        // The line is right without it, and the way in below it has nothing to do with it.
+      }
+    };
+    void ask();
     return () => {
       gone = true;
     };

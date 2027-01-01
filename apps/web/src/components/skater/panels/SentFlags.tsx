@@ -1,5 +1,5 @@
 import { Button } from '../../kit/button';
-import { type FlagReason, reasonWords } from './flagReasons';
+import { type FlagReason, type FlagTarget, reasonWords } from './flagReasons';
 import { agoInSentence } from './panelTime';
 
 /** One flag this reader has sent that no moderator has decided, as `contentFlags.mine` says it. */
@@ -18,12 +18,14 @@ export interface SentFlag {
  * just taken back is said in its place, with what couldn't be: an email that had gone.
  */
 export function SentFlags({
+  target,
   flags,
   taking,
   gone,
   now,
   onTakeBack,
 }: {
+  target: FlagTarget;
   flags: readonly SentFlag[];
   /** The one on its way back. */
   taking: string | null;
@@ -37,7 +39,7 @@ export function SentFlags({
       {/* Always here, so that what comes into it is read out. Empty, it takes no room. */}
       <div role="status" className="empty:-mb-(--space-3)">
         {gone !== null
-          ? takenBackWords(gone)
+          ? takenBackWords(gone, target)
           : flags.length === 0
             ? 'Nothing you’ve sent about this is waiting for a moderator now.'
             : null}
@@ -50,7 +52,9 @@ export function SentFlags({
               className="flex items-start gap-(--space-3) border-b border-dotted border-line py-(--space-2_5) first:pt-0 last:border-b-0 last:pb-0"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
-                <span className="text-body leading-snug text-fg">{reasonWords(flag.reason)}</span>
+                <span className="text-body leading-snug text-fg">
+                  {reasonWords(flag.reason, target)}
+                </span>
                 <span className="text-assist leading-snug text-fg2">
                   Sent {agoInSentence(flag.sentAt, now)}
                 </span>
@@ -67,7 +71,7 @@ export function SentFlags({
                   data-attr="flag-take-back"
                   loading={taking === flag.flagId}
                   disabled={taking !== null && taking !== flag.flagId}
-                  aria-label={`Take it back: ${reasonWords(flag.reason)}`}
+                  aria-label={`Take it back: ${reasonWords(flag.reason, target)}`}
                   onClick={() => onTakeBack(flag)}
                 >
                   Take it back
@@ -82,8 +86,8 @@ export function SentFlags({
 }
 
 /** What was undone with it, and what couldn't be. */
-const takenBackWords = (flag: SentFlag): string =>
-  `Taken back: ${reasonWords(flag.reason)}. ${
+const takenBackWords = (flag: SentFlag, target: FlagTarget): string =>
+  `Taken back: ${reasonWords(flag.reason, target)}. ${
     flag.emailedStaff
       ? 'Our staff got an email about it when you sent it, and that can’t be undone, so they may still take a look.'
       : 'It’s off the moderators’ list.'

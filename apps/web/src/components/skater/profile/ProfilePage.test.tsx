@@ -232,6 +232,42 @@ describe('someone else’s profile', () => {
     expect(screen.getByRole('textbox')).toHaveValue('They keep');
   });
 
+  it('can be flagged though what was sent before can’t be read', () => {
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByRole('radio', { name: 'Dangerously false ice reports' })).not.toBeChecked();
+  });
+
+  it('thanks nobody on one person’s page for a flag on another', async () => {
+    let land = () => {};
+    fakes.queries.set('contentFlags:mine', []);
+    fakes.mutations.set(
+      'contentFlags:flag',
+      vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      ),
+    );
+    const view = page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // The same page, for somebody else.
+    fakes.queries.set(
+      'profiles:getPublicProfile',
+      publicProfile({ userId: 'p3', displayName: 'Matt Ochs', username: 'mochs' }),
+    );
+    view.rerender(<ProfilePage username="mochs" onNavigate={navigate} />);
+    await act(async () => land());
+    expect(screen.queryByText(/Thanks/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.queryByText(/Thanks/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Spam' })).not.toBeChecked();
+  });
+
   it('is private: the header, the lock line, nothing else', () => {
     fakes.queries.set(
       'profiles:getPublicProfile',
@@ -310,6 +346,13 @@ describe('someone else’s profile', () => {
       });
       page();
       expect(screen.getByText('Profile not available')).toBeInTheDocument();
+    });
+
+    it('is a page like any other that isn’t there when the list can’t be read', () => {
+      fakes.queries.set('blocks:myBlocks', new Error('no such function'));
+      page();
+      expect(screen.getByText('Profile not available')).toBeInTheDocument();
+      expect(screen.queryByText(/block/i)).toBeNull();
     });
 
     it('waits for the answer rather than saying the wrong one first', () => {

@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { useMutation, useQuery } from 'convex/react';
+import { useMutation } from 'convex/react';
 import { type ReactNode, useState } from 'react';
 
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -8,10 +8,12 @@ import { useUnsentFlag } from '../unsentWords';
 import { FlagDialogView } from './FlagDialogView';
 import type { FlagTarget } from './flagReasons';
 import type { SentFlag } from './SentFlags';
+import { answerOf, useSpareRead } from './useSpareRead';
 
 /**
  * The live flag: `contentFlags.flag`, `mine` and `retract`. A thread has one under each comment, so what was
- * sent is read only while its box is open.
+ * sent is read only while its box is open. Flagging is whole without it: a read that fails is never what
+ * stands between somebody and the form.
  */
 export function FlagDialog({
   target,
@@ -30,7 +32,7 @@ export function FlagDialog({
   const retract = useMutation(api.contentFlags.retract);
   const unsent = useUnsentFlag(target, targetId);
   const [shown, setShown] = useState(false);
-  const sent = useQuery(
+  const read = useSpareRead(
     api.contentFlags.mine,
     useSignedInArgs(shown ? { targetType: target, targetId } : 'skip'),
   );
@@ -38,7 +40,8 @@ export function FlagDialog({
     <FlagDialogView
       target={target}
       unsent={unsent}
-      sent={sent as readonly SentFlag[] | undefined}
+      sent={answerOf(read) as readonly SentFlag[] | undefined}
+      unread={read instanceof Error}
       onShown={setShown}
       onTakeBack={async (flagId) => {
         await retract({ flagId: flagId as Id<'contentFlags'> });

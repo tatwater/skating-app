@@ -130,8 +130,9 @@ export function readProblems(
 
 /**
  * A client's subscriptions to a gated query that don't wait for sign-in: each `useQuery(`,
- * `usePaginatedQuery(` or `useQueries` record naming one must go through `useSignedInArgs(` or
- * `useSignedInQueries(` (each app's `lib/signedInArgs.ts`). `text` is one source; `gated` holds
+ * `usePaginatedQuery(`, `useSpareRead(` (the web's, for a read a page is whole without) or `useQueries`
+ * record naming one must go through `useSignedInArgs(` or `useSignedInQueries(` (each app's
+ * `lib/signedInArgs.ts`). `text` is one source; `gated` holds
  * `module.name`s.
  */
 export function clientProblems(file: string, text: string, gated: ReadonlySet<string>): string[] {
@@ -143,7 +144,7 @@ export function clientProblems(file: string, text: string, gated: ReadonlySet<st
     const before = text.slice(Math.max(0, at - 40), at);
     // A type (`typeof api.x`) or a one-off call after sign-in (`convex.query(api.x, …)`).
     if (/typeof\s+$|\.query\(\s*$/.test(before)) continue;
-    const call = /\b(useQuery|usePaginatedQuery)\(\s*$/.exec(before);
+    const call = /\b(useQuery|usePaginatedQuery|useSpareRead)\(\s*$/.exec(before);
     if (call !== null) {
       const args = text.slice(at, at + 400);
       if (!/^[\w.]+\s*,\s*useSignedInArgs\(/.test(args)) {
@@ -165,14 +166,16 @@ export function clientProblems(file: string, text: string, gated: ReadonlySet<st
  * **Unknown is never "none"** (B07-2): a gated read answers nothing until Convex says the caller is
  * signed in, so a default that turns that `undefined` into an empty list, a zero, a null or an empty
  * object draws a claim the read never made ("No comments yet", "No recent reports"). Found: a
- * `const name = useQuery(api.<gated>…)` whose name the same file then defaults — `name ?? []`,
+ * `const name = useQuery(api.<gated>…)`, or `useSpareRead(`, whose name the same file then defaults — `name ?? []`,
  * `?? 0`, `?? null` or `?? {}`, a cast between allowed (`(name as T) ?? []`) — reported as
  * `file#name`; the guard holds the ones that draw no claim, each with why. Not found: a paginated
  * read, a `useQueries` record, a result destructured or renamed before the default.
  */
 export function clientDefaults(file: string, text: string, gated: ReadonlySet<string>): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/\bconst (\w+) = useQuery\(\s*api\.(\w+)\.(\w+)\b/g)) {
+  for (const m of text.matchAll(
+    /\bconst (\w+) = (?:useQuery|useSpareRead)\(\s*api\.(\w+)\.(\w+)\b/g,
+  )) {
     if (!gated.has(`${m[2]}.${m[3]}`)) continue;
     const name = m[1] as string;
     const defaulted = new RegExp(

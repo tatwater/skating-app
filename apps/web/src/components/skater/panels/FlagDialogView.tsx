@@ -21,7 +21,13 @@ import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { CharactersLeft } from '../feedback/CharactersLeft';
 import { useRoomToWrite } from '../feedback/useRoomToWrite';
-import { type FlagReason, type FlagTarget, flagNoun, flagReasons } from './flagReasons';
+import {
+  type FlagReason,
+  type FlagTarget,
+  flagNoun,
+  flagReading,
+  flagReasons,
+} from './flagReasons';
 import { agoInSentence } from './panelTime';
 import { type SentFlag, SentFlags } from './SentFlags';
 import { type UnsentFlag, useOwnFlag } from './unsentFlag';
@@ -42,6 +48,8 @@ export interface FlagDialogViewProps {
   unsent?: UnsentFlag;
   /** What this reader has sent about it already: `undefined` while that's being read. */
   sent?: readonly SentFlag[] | undefined;
+  /** What was sent couldn't be read: the form, with nothing said of what was sent or wasn't. */
+  unread?: boolean;
   onTakeBack?: (flagId: string) => Promise<void>;
   /** It opened, or has closed and gone: what was sent is only asked for in between. */
   onShown?: (shown: boolean) => void;
@@ -70,6 +78,7 @@ export function FlagDialogView({
   size = 'sm',
   inViewer = false,
   unsent,
+  unread = false,
   onTakeBack,
   onShown,
   now: pinned,
@@ -96,6 +105,7 @@ export function FlagDialogView({
   const [open, setOpen] = useState(false);
 
   if (face === null && sent !== undefined) setFace(sent.length > 0 ? 'mine' : 'form');
+  if (face !== 'form' && unread) setFace('form');
   // Out on the ice with no signal, a flag can still be written. What was sent is said over the form, if it comes.
   useEffect(() => {
     if (!open || face !== null) return;
@@ -212,7 +222,7 @@ export function FlagDialogView({
           <DialogDescription>
             {mine && shown.length > 0
               ? 'You’ve flagged this already. Here’s what you sent. You can take it back until a moderator decides.'
-              : 'A moderator reads every flag. A dangerously false ice report is treated as a safety issue.'}
+              : flagReading(target)}
           </DialogDescription>
         </DialogHeader>
         <DialogBody loading={face === null || (mine && sent === undefined)}>
@@ -224,6 +234,7 @@ export function FlagDialogView({
             </p>
           ) : mine ? (
             <SentFlags
+              target={target}
               flags={shown}
               taking={taking?.flagId ?? null}
               gone={gone}

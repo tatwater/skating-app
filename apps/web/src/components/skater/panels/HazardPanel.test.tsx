@@ -133,6 +133,18 @@ describe('a photo on it', () => {
   });
 });
 
+describe('flagging it', () => {
+  it('has the form though what was sent before can’t be read', async () => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u9', status: 'active' });
+    fakes.queries.set('contentFlags:mine', new Error('no such function'));
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Flag' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});
+
 describe('the reader’s own answer', () => {
   const answered = () => document.querySelector('[data-slot="hazard-own-answer"]')?.textContent;
   const votes = (over: object) =>

@@ -24,6 +24,14 @@ describe('useGoingTo', () => {
   it.each([
     ['a report nobody may read', () => m.query.mockResolvedValue(null)],
     ['a call that fails', () => m.query.mockRejectedValue(new Error('offline'))],
+    [
+      'a call that fails at once',
+      () =>
+        m.query.mockImplementation(() => {
+          throw new Error('no such function');
+        }),
+    ],
+    ['an answer from some other server', () => m.query.mockResolvedValue(undefined)],
   ])('says what it says for a mistyped link: %s', async (_, answer) => {
     rememberReturnPath('/report/r1', null);
     answer();

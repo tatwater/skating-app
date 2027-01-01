@@ -15,6 +15,7 @@ import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { PostPhotoHost } from '../cards/PostPhotos';
 import { FlagDialog, flagPhoto } from '../panels/FlagDialog';
+import { answerOf, useSpareRead } from '../panels/useSpareRead';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
@@ -74,7 +75,8 @@ export function ProfilePage({
   // available, as they'd find a page that isn't there.
   // Somebody suspended isn't asked about: the server has no list of theirs to give.
   const asksBlocks = profile === null && me != null && canActNow(me, Date.now());
-  const myBlocks = useQuery(api.blocks.myBlocks, useSignedInArgs(asksBlocks ? {} : 'skip'));
+  const blocksRead = useSpareRead(api.blocks.myBlocks, useSignedInArgs(asksBlocks ? {} : 'skip'));
+  const myBlocks = answerOf(blocksRead);
 
   const [blocking, setBlocking] = useState(false);
   const [blockState, setBlockState] = useState<DialogState>('idle');
@@ -88,7 +90,8 @@ export function ProfilePage({
     const handle = normalizeUsername(username);
     // Somebody on their way out isn't here for anyone, the people who blocked them included.
     const theirs = myBlocks?.find((b) => b.username === handle && !b.leaving);
-    if (me === undefined || (asksBlocks && myBlocks === undefined)) model = { kind: 'loading' };
+    // A list that can't be read leaves the page as it is for anybody else: not available.
+    if (me === undefined || (asksBlocks && blocksRead === undefined)) model = { kind: 'loading' };
     else if (theirs === undefined) model = { kind: 'unavailable' };
     else {
       model = {
@@ -181,7 +184,8 @@ export function ProfilePage({
           <FontAwesomeIcon icon={faBan} aria-hidden="true" />
           Block
         </Button>
-        <FlagDialog target="user" targetId={profile.userId} />
+        {/* One a person: an answer that comes back on somebody else's page says nothing of theirs. */}
+        <FlagDialog key={profile.userId} target="user" targetId={profile.userId} />
       </>
     );
 
