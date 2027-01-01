@@ -6,6 +6,7 @@
 import {
   type CameraFound,
   type CameraRights,
+  cameraHoldsLake,
   cameraStanding,
   isChecked,
   MAX_LAKE_CAMS,
@@ -13,7 +14,9 @@ import {
   nextVisitAt,
   pictureAge,
   SEARCH_WAIT_MS,
+  type Season,
   searchWaitMs,
+  seasonStartMs,
   sharedVisitKey,
   YOUTUBE_SEARCHES_A_DAY,
   YOUTUBE_SEARCHES_WITH_STAFF,
@@ -107,6 +110,39 @@ export function camsOfBody(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>) {
     .query('lakeCams')
     .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
     .take(MAX_LAKE_CAMS);
+}
+
+/**
+ * The most cameras the rollover reads for one lake, each with its state: twice what staff may add, for a
+ * lake that took in another's. Past it the lake is kept, as one with too many put-ins to read is.
+ */
+export const HOLDING_CAMS_READ = 2 * MAX_LAKE_CAMS_PER_BODY;
+
+/**
+ * **The cameras that keep this lake active at the rollover into `season`** (D740): core's
+ * `cameraHoldsLake`, asked as of that 1 July when it's still ahead. A dry run and the console then
+ * answer as the July pass will, unless a camera changes first.
+ */
+export async function camsHoldingLake(
+  ctx: QueryCtx,
+  waterBodyId: Id<'waterBodies'>,
+  season: Season,
+): Promise<{ holding: number; capped: boolean; keeps: boolean }> {
+  const at = Math.max(Date.now(), seasonStartMs(season));
+  const cams = await ctx.db
+    .query('lakeCams')
+    .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .take(HOLDING_CAMS_READ + 1);
+  const capped = cams.length > HOLDING_CAMS_READ;
+  const holds = await Promise.all(
+    cams.slice(0, HOLDING_CAMS_READ).map(async (camera) => {
+      const state = await stateOf(ctx, camera._id);
+      const { confirmedAt, changedAt, lastSeenAt } = state ?? {};
+      return cameraHoldsLake({ ...rightsOf(camera), confirmedAt, changedAt, lastSeenAt }, at);
+    }),
+  );
+  const holding = holds.filter(Boolean).length;
+  return { holding, capped, keeps: holding > 0 || capped };
 }
 
 /** Every camera there is: {@link camRoomRefusal} holds the table to the cap. */

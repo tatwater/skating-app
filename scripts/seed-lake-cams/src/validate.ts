@@ -3,7 +3,13 @@
  * only the first, each naming its camera.
  */
 
-import { sourceIdentity } from './identity';
+import {
+  CAMERA_HIDDEN_REASONS,
+  cameraSourceKey,
+  MAX_CHECK_EVERY_MS,
+  MIN_CHECK_EVERY_MS,
+} from '@skating/core';
+import { MINUTE_MS, sourceOf, staffSourceOf } from './row';
 import type { Camera, CameraList, CameraSource, LatLng, Provenance, Publisher } from './types';
 
 const STANDINGS = ['show', 'link', 'off'];
@@ -86,6 +92,11 @@ function sourceProblems(camera: Camera): string[] {
   }
   if (source.type === 'picture' && source.robotsDisallowed === true && standing === 'show')
     problems.push("can't be shown: its site rules out fetching the picture");
+  if (source.type === 'picture' && source.checkEveryMinutes !== undefined) {
+    const every = source.checkEveryMinutes * MINUTE_MS;
+    if (!(every >= MIN_CHECK_EVERY_MS && every <= MAX_CHECK_EVERY_MS))
+      problems.push('has a pace outside what the checker keeps to');
+  }
   return problems;
 }
 
@@ -183,19 +194,23 @@ export function validateList(list: CameraList): string[] {
     seenKeys.add(key);
   }
   const seenSources = new Map<string, string>();
+  const sameAs = (key: string, source: string | null) => {
+    if (source === null) return;
+    const first = seenSources.get(source);
+    if (first !== undefined) problems.push(`${key}: the same camera as ${first}`);
+    else seenSources.set(source, key);
+  };
   for (const camera of list.cameras) {
     problems.push(...cameraProblems(camera).map((p) => `${camera.key}: ${p}`));
-    const identity = sourceIdentity(camera.source);
-    if (identity === null) continue;
-    const first = seenSources.get(identity);
-    if (first !== undefined) problems.push(`${camera.key}: the same camera as ${first}`);
-    else seenSources.set(identity, camera.key);
+    sameAs(camera.key, cameraSourceKey(sourceOf(camera.source)));
   }
   for (const row of list.notGoingIn) {
     const say = (p: string) => problems.push(`${row.key}: ${p}`);
     if (!SLUG.test(row.key)) say('needs a key of lowercase words joined by hyphens');
     if (!filled(row.name) || !filled(row.place)) say('needs a name and a place');
-    if (!filled(row.reason)) say('needs the reason it is not going in');
+    if (!filled(row.reason) || !CAMERA_HIDDEN_REASONS.includes(row.hidden))
+      say('needs the reason it is not going in');
+    sameAs(row.key, cameraSourceKey(staffSourceOf(row)));
     if (!isWebAddress(row.address)) say('needs its address');
     if (!isDay(row.lookedOn)) say('needs the day we looked');
     if (!Number.isInteger(row.covers) || row.covers < 1) say('must stand for at least one camera');
