@@ -6,7 +6,7 @@
  * The natural home looked like `waterBodies.ts`, beside `listNeedingElevation` and
  * `listNeedingWindRose`, which take the same paged shape. It cannot live there: this query needs
  * `loadParkingForBody` from `accessPoints`, and `accessPoints` already imports
- * `listedBodiesNearCoord` **from** `waterBodies`. That is an import cycle — one that survives `tsc`
+ * `loaderLookupPartial` **from** `waterBodies`. That is an import cycle — one that survives `tsc`
  * and would probably survive the bundler too, since both helpers are called inside handlers rather
  * than at module init, but "probably survives the bundler" is not a property worth relying on for a
  * pass that only ever runs once a season. A third module that imports both directions has no cycle

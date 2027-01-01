@@ -544,11 +544,15 @@ imported after the upload.
   finds refuses the drawing and is named (`known_water`), and the phone app opens a report there with the skate on
   it, saying why in a toast. Water taken off the map keeps its own code, `removed_water`, which released phone builds
   handle; on `known_water` they show the message.
+- **The report puts the track on the lake's map.** A lake's map finds tracks by the lake stored on each skate, and an
+  unmatched one had none, so a skate reported on a matched lake never drew there. Posting the report now matches it
+  again and stores the lake and its bays (`gpsActivities.matchReportedSkate`), if the report's lake is one it was on.
 - **The cost:** a new pond within 120 m of a known one can't be added from a track. Upload already had that limit.
 - **A rejected drawing stops nobody,** since it is on no map.
-- **The ranked matches and the stamp stay,** for what matching the track can't see: it tests 24 points, so a long
-  track can pass a small pond between two of them, and it places nothing where a read came back partial. A moderator
-  still reviews every drawing.
+- **The ranked matches and the stamp stay,** for what matching the track can't see. It places nothing where a read
+  came back partial, and it tests 24 points, so a track of many kilometers can pass a small pond between two of them.
+  The matches catch that pond only at the drawing's middle: anywhere else, one taken off the map included, the drawing
+  goes over it unmarked. A moderator still reviews every drawing.
 - **The dev seed draws over known water through a function of its own** (`inboxSeed.drawOverKnown`), since the Inbox
   has to have such a drawing to show.
 

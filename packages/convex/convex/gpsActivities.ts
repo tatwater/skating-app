@@ -992,7 +992,35 @@ export async function linkActivityToReport(
       await ctx.db.patch(activityId, { reminderDueAt: undefined });
     }
   }
+  // A skate no lake was found for as it was uploaded has none for the lake's map to find it by.
+  if (requested.waterBodyId === undefined && requested.path?.type === 'LineString') {
+    await ctx.scheduler.runAfter(0, internal.gpsActivities.matchReportedSkate, { activityId });
+  }
 }
+
+/**
+ * **A skate posted to a lake that wasn't on the map when it was uploaded** (D36) is matched again, as
+ * the upload would match it now, and carries the lake and its bays: the lake's map reads its tracks by
+ * the lake stored on each. Its own transaction, since a report is never to fail for want of a lookup.
+ * A report on a lake the track was nowhere near is the author's word, and leaves the skate as it was.
+ */
+export const matchReportedSkate = internalMutation({
+  args: { activityId: v.id('gpsActivities') },
+  handler: async (ctx, { activityId }) => {
+    const skate = await ctx.db.get(activityId);
+    if (skate?.linkedReportId === undefined || skate.waterBodyId !== undefined) return;
+    if (skate.path?.type !== 'LineString') return;
+    const path = skate.path as LineString;
+    const report = await ctx.db.get(skate.linkedReportId);
+    const { primary, all } = await resolveTrackToBodies(ctx, path);
+    if (report === null || primary === null || !all.includes(report.waterBodyId)) return;
+    await ctx.db.patch(activityId, {
+      waterBodyId: primary,
+      ...(all.length > 1 ? { waterBodyIds: all } : {}),
+      ...(await bayStampFor(ctx, primary, path)),
+    });
+  },
+});
 
 /**
  * **A copy that had been set aside, now on a report, stands for its skate** (D513): its pointer goes,
