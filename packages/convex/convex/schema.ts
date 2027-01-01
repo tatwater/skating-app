@@ -5865,6 +5865,8 @@ export default defineSchema({
     raterId: v.id('profiles'), // any viewer (D50) — often, but not only, the bounty requester
     bountyId: v.optional(v.id('bounties')),
     verdict: literals(RATING_VERDICTS),
+    /** The automatic flag this thumbs-down was counted on, so taking it back takes the count too (D665). */
+    countedFlagId: v.optional(v.id('contentFlags')),
     createdAt: v.number(),
   })
     // Tally a target's thumbs (helpful/unhelpful counts, auto_low_quality routing).

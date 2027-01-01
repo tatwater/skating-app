@@ -5,7 +5,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { DELETION_GRACE_MS, isLeaving } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
 import { useMutation, useQueries, useQuery } from 'convex/react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { useRole } from '@/lib/useRole';
@@ -14,6 +14,7 @@ import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { PostPhotoHost } from '../cards/PostPhotos';
+import { useUnsentFlag } from '../unsentWords';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
@@ -73,6 +74,10 @@ export function ProfilePage({
   const [dialog, setDialog] = useState<'block' | 'flag' | null>(null);
   const [blockState, setBlockState] = useState<DialogState>('idle');
   const [flagState, setFlagState] = useState<DialogState | 'sent'>('idle');
+  const unsentFlag = useUnsentFlag('user', profile?.userId ?? '');
+  // Whose page this is, and whether their flag is open, for an answer that comes back later.
+  const showing = useRef({ person: '', flagging: false });
+  showing.current = { person: profile?.userId ?? '', flagging: dialog === 'flag' };
   const [canceling, setCanceling] = useState<string | null>(null);
   const now = Date.now();
 
@@ -216,22 +221,36 @@ export function ProfilePage({
           />
           <FlagDialog
             open={dialog === 'flag'}
-            state={flagState}
+            state={unsentFlag.sending ? 'busy' : flagState}
+            unsent={unsentFlag}
             onOpenChange={(open) => {
               setDialog(open ? 'flag' : null);
-              if (!open) setFlagState('idle');
+              if (open) return;
+              unsentFlag.closed();
+              setFlagState('idle');
             }}
             onSubmit={(reason: FlagReason, note: string) => {
-              setFlagState('busy');
+              setFlagState('idle');
+              const out = unsentFlag.sent();
+              const person = profile.userId;
+              const here = () => showing.current.person === person;
               flag({
                 targetType: 'user',
-                targetId: profile.userId,
+                targetId: person,
                 reason,
                 ...(note ? { note } : {}),
               }).then(
-                () => setFlagState('sent'),
+                () => {
+                  out.done();
+                  // Closed meanwhile, or on somebody else's page: nothing was sent about them.
+                  if (here() && showing.current.flagging) setFlagState('sent');
+                },
                 // Refused, the dialog stays open with what was typed (D268).
-                (error: unknown) => setFlagState(toastServerRefusal(error) ? 'idle' : 'failed'),
+                (error: unknown) => {
+                  out.failed();
+                  const said = toastServerRefusal(error);
+                  if (here()) setFlagState(said ? 'idle' : 'failed');
+                },
               );
             }}
           />
