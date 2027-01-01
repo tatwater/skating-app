@@ -168,7 +168,7 @@ function YouAreHere({
   const within = accuracyMeters * projection.pxPerMeter * 2;
   const centered = { transform: `translate(${x}px, ${y}px) translate(-50%, -50%)` };
   return (
-    <div className="pointer-events-none absolute inset-0 z-(--z-plate) overflow-hidden">
+    <div className="pointer-events-none absolute inset-0 z-(--z-plate) overflow-clip">
       {within > DOT_PX ? (
         <span
           data-slot="here-within"

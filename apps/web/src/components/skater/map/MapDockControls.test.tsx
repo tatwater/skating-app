@@ -9,6 +9,12 @@ vi.mock('@/lib/analytics', async (importOriginal) => ({
   useAnalytics: () => ({ capture }),
 }));
 
+const phone = vi.hoisted(() => ({ is: false }));
+vi.mock('@/lib/usePhoneLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/usePhoneLayout')>()),
+  useIsPhone: () => phone.is,
+}));
+
 const { MapDockControls } = await import('./MapDockControls');
 const { personNameClass } = await import('@/components/PersonName');
 type Props = React.ComponentProps<typeof MapDockControls>;
@@ -35,6 +41,7 @@ function dock(over: Partial<Props> = {}) {
 
 beforeEach(() => {
   capture.mockReset();
+  phone.is = false;
   localStorage.clear();
   useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS }, awayFromRegion: false });
 });
@@ -95,14 +102,18 @@ describe('MapDockControls', () => {
       expect(credit.className).not.toMatch(/uppercase|capitalize|lowercase/);
       // The title names a person: kept out of analytics, like every name.
       expect(screen.getByText('Kate’s track')).toHaveClass(personNameClass);
-      // On a phone the report's card covers the map: the depth alone, as before.
-      expect(key()).toHaveClass('max-md:hidden');
-      expect(card()).not.toHaveClass('max-md:hidden');
+    });
+
+    it('isn’t on a phone, where the report’s card covers the map', () => {
+      phone.is = true;
+      dock({ trackKey: TRACK });
+      expect(key()).toBeNull();
+      expect(card()).toBeNull();
     });
 
     it('is a card of its own on a lake with no depth, with no rule under it', () => {
       dock({ trackKey: TRACK, depthShown: false, onOpenImagery: undefined });
-      expect(card()).toHaveClass('border', 'border-line', 'bg-plate', 'max-md:hidden');
+      expect(card()).toHaveClass('border', 'border-line', 'bg-plate');
       expect(card()?.children).toHaveLength(1);
       expect(key()).not.toHaveClass('border-b');
       expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
@@ -119,6 +130,13 @@ describe('MapDockControls', () => {
       expect(card()).toBeNull();
       expect(screen.getByRole('img', { name: /Depth bands/ })).toHaveClass('border', 'bg-plate');
     });
+  });
+
+  it('on a phone lays no key over the map: the depths are in the one along its foot', () => {
+    phone.is = true;
+    dock({ trackKey: { title: 'Kate’s track' }, onOpenImagery: undefined });
+    expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
+    expect(document.querySelector('[data-slot="map-foot-controls"]')).toBeNull();
   });
 
   it('marks the locate button busy while it looks', () => {

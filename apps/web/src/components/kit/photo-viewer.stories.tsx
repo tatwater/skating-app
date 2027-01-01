@@ -207,6 +207,33 @@ export const Dark: Story = {
   globals: { surface: 'skater', mode: 'dark' },
 };
 
+/** Beside a map that has them: the ones with a place wear their pin's number, here and in the viewer. */
+export const Numbered: Story = of(
+  FIVE.map((photo, i) => (i % 2 === 0 ? { ...photo, pin: i / 2 + 1 } : photo)),
+  async ({ canvasElement }) => {
+    const thumb = within(canvasElement).getByRole('button', {
+      name: 'Open photo 3 of 5, number 2 on the map: North basin, from the islands',
+    });
+    const box = thumb.getBoundingClientRect();
+    const badge = must(thumb.querySelector('[data-slot="photo-pin-mark"]')).getBoundingClientRect();
+    await expect(badge.left).toBeGreaterThanOrEqual(box.left);
+    await expect(badge.top).toBeGreaterThanOrEqual(box.top);
+    await expect(badge.width).toBeLessThan(box.width / 2);
+    await userEvent.click(thumb);
+    await atRest();
+    await expect(part('about')).toHaveTextContent(/Number 2 on the map$/);
+    await expectWhole();
+    await userEvent.keyboard('{ArrowRight}');
+    await count('Photo 4 of 5');
+    await expect(part('about')).not.toHaveTextContent('on the map');
+    await closeWithEscape(viewer);
+  },
+);
+export const NumberedDark: Story = {
+  ...Numbered,
+  globals: { surface: 'skater', mode: 'dark' },
+};
+
 /** Upright, on its side, and a panorama: each whole, at the sizes and turns people hold. */
 const everyShape = (width: number, height: number): Story =>
   of(

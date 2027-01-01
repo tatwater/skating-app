@@ -7,7 +7,7 @@ import { panelRouter, polyfillAnimate } from './panelTestMocks';
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
 
-import { CardPhotos, viewerPhotos } from './CardPhotos';
+import { type CardPhoto, CardPhotos, viewerPhotos } from './CardPhotos';
 
 beforeAll(polyfillAnimate);
 
@@ -46,6 +46,23 @@ describe('a card’s photos', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close photo' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(thumb).toHaveFocus();
+  });
+
+  it('numbers the ones on the map as their pins are, and says so in the viewer', async () => {
+    const [a, gone, b] = PHOTOS as [CardPhoto, CardPhoto, CardPhoto];
+    render(<CardPhotos photos={[a, gone, { ...b, pin: 1 }]} by="Pat Lacasse" />);
+    const plain = screen.getByRole('button', { name: 'Open photo 1 of 2' });
+    expect(plain).toHaveTextContent(/^$/);
+    const thumb = screen.getByRole('button', {
+      name: 'Open photo 2 of 2, number 1 on the map: The islands',
+    });
+    expect(thumb).toHaveTextContent(/^1$/);
+    fireEvent.click(thumb);
+    const dialog = await screen.findByRole('dialog', { name: 'Photo 2 of 2' });
+    expect(dialog).toHaveTextContent('Photo by Pat Lacasse · Number 1 on the map');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Previous photo' }));
+    await screen.findByRole('dialog', { name: 'Photo 1 of 2' });
+    expect(dialog).not.toHaveTextContent('on the map');
   });
 
   it('draws nothing, heading and all, when there are none left to show', () => {

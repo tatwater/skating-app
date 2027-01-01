@@ -6,8 +6,10 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { MapModeBar, MapPane } from '@/components/kit/map-controls';
 import { MAP_FOOT_ROOM, MapKey } from '@/components/kit/map-key';
+import type { Rect } from '@/lib/lakeLabelLayout';
 import { FoldedAttributionControl } from '@/lib/mapAttribution';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import {
   fingerPath,
@@ -24,6 +26,7 @@ import { HEAD_ROOM_PX, InstrumentHead, questionRoomPx } from '../sheet/Instrumen
 import { frameRing, InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import type { LngLatBox } from '../sheet/instrumentFeatures';
 import { fitRoom, useLakeLimits } from '../sheet/useLakeLimits';
+import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
 import { HAZARD_NUDGE_MAX_M } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
@@ -32,6 +35,8 @@ import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './M
 import { fitPaddingFor, middleOver } from './mapCover';
 import type { HazardMarkModel } from './mapDerive';
 import { pressOpened } from './openedPress';
+import type { PhotoPinModel } from './photoPins';
+import { MARK_FACE } from './showOnMap';
 
 /**
  * What lies over the map, over a real MapLibre: a plain ground with no tiles, and MapLibre's own
@@ -55,9 +60,16 @@ const HAZARDS = [
 ].map((h) => ({ ...h, tone: 'danger' as const, provisional: false }));
 const PUT_INS = [{ id: 'p', lng: -72, lat: 44.8, name: 'Shakoma Beach' }];
 
+/** Both off the map as it starts: one past its right edge, one past its foot. */
+const OFF_THE_MAP = [
+  { ...HAZARDS[0], id: 'east', lng: -50, lat: 44.4 },
+  { ...HAZARDS[1], id: 'south', lng: -73, lat: 30 },
+] as HazardMarkModel[];
+
 const openHazard = fn();
 const openPutIn = fn();
 const chooseHazard = fn();
+const openPhoto = fn();
 const pressMap = fn();
 const zoomIn = fn();
 let live: MapLibreMap | null = null;
@@ -66,11 +78,14 @@ let live: MapLibreMap | null = null;
 function RealMap({
   over,
   credited = false,
+  still = false,
   className = 'h-dvh w-full',
 }: {
   over: (map: MapLibreMap | null) => ReactNode;
   /** With the credits the app's maps have, behind their ⓘ. */
   credited?: boolean;
+  /** For somebody who asks for less motion: MapLibre reads that off the system. */
+  still?: boolean;
   className?: string;
 }) {
   const container = useRef<HTMLDivElement | null>(null);
@@ -80,6 +95,7 @@ function RealMap({
       container: must(container.current),
       ...START,
       attributionControl: false,
+      ...(still ? { reduceMotion: true } : {}),
       style: {
         version: 8,
         sources: {},
@@ -103,7 +119,7 @@ function RealMap({
       live = null;
       made.remove();
     };
-  }, [credited]);
+  }, [credited, still]);
   return (
     // The frame's `touch-none` (`MapFrame`), which this stands in for.
     <MapPane className={cn('touch-none', INSTRUMENT_BOX, MAP_FOOT_ROOM, className)}>
@@ -113,8 +129,33 @@ function RealMap({
   );
 }
 
-const OverARealMap = () => (
+const BANDS = [
+  { bandIndex: 0, minDepthFt: 0, maxDepthFt: 10 },
+  { bandIndex: 2, minDepthFt: 10, maxDepthFt: 20 },
+  { bandIndex: 3, minDepthFt: 20, maxDepthFt: 30 },
+  { bandIndex: 4, minDepthFt: 30 },
+];
+
+/** As the page has it: a phone's holds the depths too, and all of it fits the row. */
+const TheKey = () => (
+  <MapKey kinds={['putIn', 'hazard']} className="touch-pan-x">
+    {useIsPhone() && <DepthKeyEntry bands={BANDS} />}
+  </MapKey>
+);
+
+const OverARealMap = ({
+  hazards = HAZARDS,
+  photos = [],
+  covers,
+  still = false,
+}: {
+  hazards?: readonly HazardMarkModel[];
+  photos?: readonly PhotoPinModel[];
+  covers?: () => readonly Rect[];
+  still?: boolean;
+}) => (
   <RealMap
+    still={still}
     over={(map) => (
       <>
         {map && (
@@ -122,13 +163,16 @@ const OverARealMap = () => (
             map={map}
             labels={[]}
             putIns={PUT_INS}
-            hazards={HAZARDS}
+            hazards={hazards}
+            photos={photos}
+            onOpenPhoto={openPhoto}
+            {...(covers ? { covers } : {})}
             onOpenHazard={openHazard}
             onChooseHazard={chooseHazard}
             onOpenPutIn={openPutIn}
           />
         )}
-        <MapKey kinds={['putIn', 'hazard']} className="touch-pan-x" />
+        <TheKey />
         <div className="[--map-foot-room:1.875rem]">
           <MapDockControls
             controls={{ zoom: true, layers: true, locate: true, imagery: false, legend: true }}
@@ -203,7 +247,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function ready(root: HTMLElement) {
   await waitFor(() => must(root.querySelector('[data-pin="b"]')), { timeout: 10_000 });
   const map = must(live);
-  for (const spy of [openHazard, openPutIn, pressMap, zoomIn]) spy.mockClear();
+  for (const spy of [openHazard, openPutIn, openPhoto, pressMap, zoomIn]) spy.mockClear();
   const pin = (id: string) => must(root.querySelector<HTMLElement>(`[data-pin="${id}"]`));
   const slot = (name: string) => must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
   /** The map as it began, still, once MapLibre has let go of the last wheel. */
@@ -311,7 +355,7 @@ export const FingerDrag: Story = {
     await waitFor(() => expect(pin('p').localName).toBe('button'));
     await reset();
 
-    for (const el of [pin('a'), pin('p'), slot('depth-legend'), slot('map-key')]) {
+    for (const el of [pin('a'), pin('p'), slot('map-key')]) {
       const name = el.getAttribute('aria-label') ?? '';
       const { x, y } = middle(el);
       await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y - 40 }));
@@ -392,6 +436,115 @@ export const Taps: Story = {
     await twice(zoom);
     await waitFor(() => expect(zoomIn).toHaveBeenCalledTimes(2));
     await wait(400);
+    await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
+/** Two taken on one spot, one on its own, and one right beside a hazard. */
+const PHOTOS: readonly PhotoPinModel[] = [
+  { id: 'f1', n: 1, lng: -72.2, lat: 43.4, also: [2] },
+  { id: 'f2', n: 2, lng: -72.2, lat: 43.4, also: [1] },
+  { id: 'f3', n: 3, lng: -71.8, lat: 43, also: [] },
+  { id: 'f4', n: 4, lng: -72.44, lat: 44, also: [] },
+  // 16 px along from the third, and under it where they overlap.
+  { id: 'f5', n: 5, lng: -71.624, lat: 43, also: [] },
+];
+
+/** A report's photos open from their pins, and a hazard beside one is still the hazard's to press (D3). */
+export const AReportsPhotos: Story = {
+  render: () => <OverARealMap photos={PHOTOS} />,
+  play: async ({ canvasElement }) => {
+    const { map, pin, slot, reset } = await ready(canvasElement);
+    await expectOnTheirSpots(map, PHOTOS, pin);
+    pin('f3').click();
+    await expect(openPhoto).toHaveBeenLastCalledWith('f3', pin('f3'));
+    // Its name goes to a side where it covers no hazard.
+    const over = (a: DOMRect, b: DOMRect) =>
+      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const id of ['f1', 'f3', 'f4']) {
+      await userEvent.hover(pin(id));
+      const name = (await waitFor(() => slot('map-hover-plate'))).getBoundingClientRect();
+      for (const h of ['a', 'b']) {
+        const drawn = must(pin(h).querySelector('.fill-bad')).getBoundingClientRect();
+        await expect(over(name, drawn), `${id} over ${h}`).toBe(false);
+      }
+      await userEvent.unhover(pin(id));
+    }
+    // By a mouse, the one whose middle is pressed, though another's box lies over it.
+    const fifth = middle(pin('f5'));
+    await expect(Math.abs(fifth.x - middle(pin('f3')).x - 16)).toBeLessThan(0.5);
+    const top = must(document.elementFromPoint(fifth.x - 2, fifth.y)).closest('[data-pin]');
+    await expect(top).toBe(pin('f3'));
+    await wait(1300);
+    must(top).dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: fifth.x - 2,
+        clientY: fifth.y,
+      }),
+    );
+    await expect(openPhoto).toHaveBeenLastCalledWith('f5', pin('f5'));
+    // A drag from one is the map's.
+    openPhoto.mockClear();
+    await mouseDrag(pin('f3'), 80);
+    await waitFor(() => expect(map.getCenter().lng).toBeLessThan(START.center[0] - 0.3));
+    await reset();
+    await expect(openPhoto).not.toHaveBeenCalled();
+    // Each of the two on one spot is a stop for a key, and comes to the front.
+    for (const id of ['f2', 'f1']) {
+      pin(id).focus();
+      await realKeyboard().press('{Enter}');
+      await expect(openPhoto).toHaveBeenLastCalledWith(id, pin(id));
+      const { x, y } = middle(pin(id));
+      await expect(pin(id)).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
+    }
+    await expect(pressMap).not.toHaveBeenCalled();
+  },
+};
+
+export const AReportsPhotosOnAPhone: Story = {
+  render: () => <OverARealMap photos={PHOTOS} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    await waitFor(() => expect(pin('p').localName).toBe('button'));
+    await reset(TAP_APART);
+    const tap = async (at: { x: number; y: number }) => {
+      // Past the time a press that opened something keeps a second one from what came up under it.
+      await wait(1300);
+      openHazard.mockClear();
+      openPhoto.mockClear();
+      await realFinger()([at]);
+      await wait(100);
+    };
+    // 44 px of it, edge to edge.
+    const alone = middle(pin('f3'));
+    for (const [dx, dy] of [
+      [-21, 0],
+      [0, -21],
+      [0, 21],
+    ] as const) {
+      await tap({ x: alone.x + dx, y: alone.y + dy });
+      await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f3', pin('f3'));
+    }
+    await tap(middle(pin('f5')));
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f5', pin('f5'));
+    await tap({ x: middle(pin('f5')).x + 21, y: alone.y });
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f5', pin('f5'));
+    await tap(middle(pin('f2')));
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f1', pin('f1'));
+    // Beside a hazard: a tap on the photo is the photo's, and one on or nearer the hazard is the hazard's.
+    await tap(middle(pin('f4')));
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f4', pin('f4'));
+    const hazard = middle(pin('a'));
+    for (const dx of [0, -14]) {
+      await tap({ x: hazard.x + dx, y: hazard.y });
+      await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
+      await expect(openPhoto).not.toHaveBeenCalled();
+    }
+    await expect(pressMap).not.toHaveBeenCalled();
     await expect(map.getZoom()).toBe(START.zoom);
   },
 };
@@ -1430,6 +1583,36 @@ export const TwoTapsOfZoom: Story = {
   },
 };
 
+/** Two quick presses on the key along the foot are the key's: neither zooms the map, nor starts a drag that does. */
+const twiceOnTheKey =
+  (by: 'mouse' | 'finger'): Story['play'] =>
+  async ({ canvasElement }) => {
+    if (by === 'finger') await phoneScreen(390, 844);
+    const { map, slot, reset } = await ready(canvasElement);
+    await wait(TAP_APART);
+    const key = slot('map-key').getBoundingClientRect();
+    // Its first entry's words, its middle and its bare end, whatever is there.
+    for (const x of [key.left + 16, key.left + key.width / 2, key.right - 8]) {
+      await realPair()({ x, y: key.top + key.height / 2 }, { by, apart: 90 });
+      await wait(TAP_APART);
+      await expect(map.getZoom()).toBe(START.zoom);
+    }
+    await expect(pressMap).not.toHaveBeenCalled();
+    // And open water, just above it, still takes two for a zoom.
+    await reset(TAP_APART);
+    await realPair()({ x: key.left + key.width / 2, y: key.top - 60 }, { by, apart: 90 });
+    await waitFor(() => expect(map.getZoom()).toBeGreaterThan(START.zoom + 0.5));
+  };
+
+export const TwoQuickClicksOnTheKey: Story = {
+  render: () => <OverARealMap />,
+  play: twiceOnTheKey('mouse'),
+};
+export const TwoQuickTapsOnTheKey: Story = {
+  render: () => <OverARealMap />,
+  play: twiceOnTheKey('finger'),
+};
+
 /** The arrows and + move the map from the map or a mark, and nothing from a control. */
 export const Keys: Story = {
   render: () => <OverARealMap />,
@@ -1469,22 +1652,213 @@ export const Keys: Story = {
   },
 };
 
-/** The depth key that has stepped aside for a mark is out of the way: what's there is the map's. */
-export const HiddenKeyLetsGo: Story = {
+/**
+ * Each of `id`'s corners of the map in turn is brought under it: wherever the key is, a hazard there is on top,
+ * whole, and opens when pressed (D3).
+ */
+const overTheKey =
+  (phone: boolean): Story['play'] =>
+  async ({ canvasElement }) => {
+    if (phone) await phoneScreen(390, 844);
+    const { map, pin, slot } = await ready(canvasElement);
+    // The page hears of a phone's screen a moment after it's one.
+    await waitFor(() => expect(slot('map-key').contains(slot('depth-legend'))).toBe(phone));
+    const depth = slot('depth-legend');
+    const box = depth.getBoundingClientRect();
+    for (const [x, y] of [
+      [box.left + 12, box.top + 12],
+      [box.left + box.width / 2, box.top + box.height / 2],
+      [box.right - 12, box.bottom - 12],
+    ] as const) {
+      openHazard.mockClear();
+      const at = middle(pin('a'));
+      // On a phone, as near to it as a hazard on the map can be: just above the row that it's in.
+      const to = phone ? slot('map-key').getBoundingClientRect().top - 12 : y;
+      map.panBy([at.x - x, at.y - to], { animate: false });
+      // The mark takes its new place, and the press the page finds there, within a frame or two.
+      await waitFor(() => {
+        for (const [dx, dy] of [
+          [0, 0],
+          [-9, -9],
+          [9, 9],
+        ] as const) {
+          expect(pin('a')).toContainElement(
+            document.elementFromPoint(x + dx, to + dy) as HTMLElement,
+          );
+        }
+      });
+      // And the key is still there to read.
+      await expect(depth).toBeVisible();
+      await expect(getComputedStyle(depth).opacity).toBe('1');
+      if (phone) await realFinger()([{ x, y: to }]);
+      else must(document.elementFromPoint(x, to)?.closest<HTMLElement>('button')).click();
+      await waitFor(() => expect(openHazard).toHaveBeenCalledExactlyOnceWith('a'));
+      await wait(phone ? 1300 : 0);
+    }
+    // What isn't a control holds nothing back from the map.
+    await expect(getComputedStyle(slot('map-dock')).pointerEvents).toBe('none');
+  };
+
+/** The depth key never hides a hazard, nor takes its press. */
+export const AHazardOnTheDepthKey: Story = {
+  render: () => <OverARealMap />,
+  play: overTheKey(false),
+};
+/** On a phone it's in the row along the foot, and lies over none of the map. */
+export const AHazardByTheDepthKeyOnAPhone: Story = {
+  render: () => <OverARealMap />,
+  play: overTheKey(true),
+};
+
+/** Half under the row along a phone's foot, a hazard opens by the half that shows, and the row keeps its own. */
+export const AHazardHalfUnderTheRowOnAPhone: Story = {
   render: () => <OverARealMap />,
   play: async ({ canvasElement }) => {
     await phoneScreen(390, 844);
-    const { map, slot } = await ready(canvasElement);
-    const key = slot('depth-legend');
-    const { x, y } = middle(key);
-    await expect(key).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
-    key.toggleAttribute('data-over-mark', true);
-    await waitFor(() => expect(getComputedStyle(key).opacity).toBe('0'));
-    await expect(document.elementFromPoint(x, y)).toBe(map.getCanvas());
-    // Up, it holds presses, but the box around it and the buttons' column never do.
-    key.toggleAttribute('data-over-mark', false);
-    await expect(getComputedStyle(key).pointerEvents).toBe('auto');
-    await expect(getComputedStyle(slot('map-foot-controls')).pointerEvents).toBe('none');
-    await expect(getComputedStyle(slot('map-dock')).pointerEvents).toBe('none');
+    const { map, pin, slot } = await ready(canvasElement);
+    await waitFor(() => expect(slot('map-key').contains(slot('depth-legend'))).toBe(true));
+    const key = slot('map-key').getBoundingClientRect();
+    const at = middle(pin('a'));
+    const x = key.left + key.width / 2;
+    map.panBy([at.x - x, at.y - key.top], { animate: false });
+    await waitFor(() => expect(middle(pin('a')).y).toBeCloseTo(key.top, 0));
+    await wait(TAP_APART);
+    await realFinger()([{ x, y: key.top + 6 }]);
+    await wait(TAP_APART);
+    await expect(openHazard).not.toHaveBeenCalled();
+    for (const up of [3, 7]) {
+      openHazard.mockClear();
+      await realFinger()([{ x, y: key.top - up }]);
+      await waitFor(() => expect(openHazard).toHaveBeenCalledExactlyOnceWith('a'));
+      await wait(1300);
+    }
+  },
+};
+
+/** A lake framed over a phone's sheet has room round it for a mark on its very shore: clear of the row, the buttons. */
+export const RoomForAMarkOnTheShoreOnAPhone: Story = {
+  render: () => <OverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { slot } = await ready(canvasElement);
+    await waitFor(() => expect(slot('map-key').contains(slot('depth-legend'))).toBe(true));
+    const root = document.documentElement;
+    try {
+      for (const size of ['16px', '20px', '24px']) {
+        root.style.fontSize = size;
+        const { right, bottom } = fitPaddingFor(1);
+        await expect(bottom - 1 - MARK_FACE, `row, ${size}`).toBeGreaterThan(
+          slot('map-key').offsetHeight,
+        );
+        await expect(right - MARK_FACE, `buttons, ${size}`).toBeGreaterThanOrEqual(
+          innerWidth - slot('map-dock').getBoundingClientRect().left,
+        );
+      }
+    } finally {
+      root.style.removeProperty('font-size');
+    }
+  },
+};
+
+/** Every mark's middle is where the map draws its coordinates, to the pixel. */
+const expectOnTheirSpots = async (
+  map: MapLibreMap,
+  marks: readonly { id: string; lng: number; lat: number }[],
+  pin: (id: string) => HTMLElement,
+) => {
+  const { left, top } = map.getContainer().getBoundingClientRect();
+  // The ground itself hasn't slid out from under its box either.
+  await expect(map.getCanvas().getBoundingClientRect().left).toBe(left);
+  await expect(map.getCanvas().getBoundingClientRect().top).toBe(top);
+  for (const { id, lng, lat } of marks) {
+    const at = map.project([lng, lat]);
+    const { x, y } = middle(pin(id));
+    await expect(Math.abs(x - left - at.x), `${id} across`).toBeLessThanOrEqual(1);
+    await expect(Math.abs(y - top - at.y), `${id} down`).toBeLessThanOrEqual(1);
+  }
+};
+
+/** The dock's buttons, the depth key and the key along the foot, as the page tells the marks' layer of them. */
+const overTheMap = () =>
+  [
+    ...document.querySelectorAll(
+      '[data-slot="map-dock"] button, [data-slot="map-foot-controls"] > *, [data-slot="map-key"]',
+    ),
+  ].map((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    return { left, top, right, bottom };
+  });
+
+/**
+ * Tab to a hazard the map doesn't show, and the map goes there: every mark is still on its own spot, and the
+ * one in focus is on the map with nothing over it, at the zoom it was.
+ */
+const tabToOneOffTheMap: Story['play'] = async ({ canvasElement }) => {
+  const { map, pin } = await ready(canvasElement);
+  const marks = [...HAZARDS, ...OFF_THE_MAP];
+  pin('b').focus();
+  for (const { id } of OFF_THE_MAP) {
+    await realKeyboard().press('{Tab}');
+    await expect(pin(id)).toHaveFocus();
+    // On the way as much as once it's there.
+    await expectOnTheirSpots(map, marks, pin);
+    await waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });
+    await expectOnTheirSpots(map, marks, pin);
+    const { x, y } = middle(pin(id));
+    await expect(pin(id)).toContainElement(document.elementFromPoint(x, y) as HTMLElement);
+    await expect(map.getZoom()).toBe(START.zoom);
+  }
+};
+export const TabToOneOffTheMap: Story = {
+  render: () => <OverARealMap hazards={[...HAZARDS, ...OFF_THE_MAP]} covers={overTheMap} />,
+  play: tabToOneOffTheMap,
+};
+
+/** And for anyone who asks for less motion, it's there at once. */
+export const TabToOneOffTheMapWithoutMotion: Story = {
+  render: () => <OverARealMap hazards={[...HAZARDS, ...OFF_THE_MAP]} covers={overTheMap} still />,
+  play: async ({ canvasElement }) => {
+    const { map, pin } = await ready(canvasElement);
+    pin('b').focus();
+    await realKeyboard().press('{Tab}');
+    await expect(pin('east')).toHaveFocus();
+    await expect(map.isMoving()).toBe(false);
+    await expectOnTheirSpots(map, [...HAZARDS, ...OFF_THE_MAP], pin);
+    await expect(map.project([-50, 44.4]).x).toBeLessThan(window.innerWidth);
+  },
+};
+
+/** Whatever else brings a mark into view, a page's own script or a find in the page, slides no mark off its spot. */
+export const BroughtIntoView: Story = {
+  render: () => <OverARealMap hazards={[...HAZARDS, ...OFF_THE_MAP]} />,
+  play: async ({ canvasElement }) => {
+    const { map, pin } = await ready(canvasElement);
+    const marks = [...HAZARDS, ...OFF_THE_MAP];
+    for (const { id } of OFF_THE_MAP) {
+      pin(id).scrollIntoView({ block: 'center', inline: 'center' });
+      await wait(50);
+      await expectOnTheirSpots(map, marks, pin);
+    }
+    pin('south').focus();
+    await expectOnTheirSpots(map, marks, pin);
+  },
+};
+
+/** The report's and the hazard form's map the same. */
+export const BroughtIntoViewInTheForms: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => must(canvasElement.querySelector('[data-slot="instrument-marks"] > *')), {
+      timeout: 10_000,
+    });
+    const map = must(live);
+    map.jumpTo({ center: [-95, 44] });
+    await wait(50);
+    const mark = must(canvasElement.querySelector('[data-slot="instrument-marks"] > *'));
+    const was = middle(mark);
+    mark.scrollIntoView({ block: 'center', inline: 'center' });
+    await wait(50);
+    await expect(middle(mark)).toEqual(was);
+    await expect(map.getCanvas().getBoundingClientRect().left).toBe(0);
   },
 };

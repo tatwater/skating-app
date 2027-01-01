@@ -25,6 +25,7 @@ import { PersonName } from '../PersonName';
 import { Button } from './button';
 import { FADE } from './dialog';
 import { useDoublePress } from './double-press';
+import { PhotoPin } from './map-marks';
 import { OverlayRoot } from './overlay-nesting';
 import {
   type Box,
@@ -72,6 +73,8 @@ export interface ViewerPhoto {
   by?: string | undefined;
   /** Where, when the photos in one viewer are of more than one place. */
   place?: string | undefined;
+  /** Its number on the map beside it: on its thumbnail as it is on its pin, and said in the viewer. */
+  pin?: number | undefined;
 }
 
 /** A photo's name where it can't be seen: its caption, or its number. */
@@ -129,7 +132,8 @@ export function PhotoThumbButton({
   onOpen: (index: number, opener: HTMLElement) => void;
   attr?: string | undefined;
 }) {
-  const which = count > 1 ? `Open photo ${index + 1} of ${count}` : 'Open photo';
+  const counted = count > 1 ? `Open photo ${index + 1} of ${count}` : 'Open photo';
+  const which = photo.pin === undefined ? counted : `${counted}, number ${photo.pin} on the map`;
   return (
     <button
       type="button"
@@ -139,11 +143,17 @@ export function PhotoThumbButton({
       onClick={(event) => onOpen(index, event.currentTarget)}
       className={cn(
         // The caption is in the label: a person's words, as on the card around it.
-        'ph-no-capture block size-full cursor-zoom-in border border-solid border-line bg-raise p-0 outline-none',
+        'ph-no-capture relative block size-full cursor-zoom-in border border-solid border-line bg-raise p-0 outline-none',
         'transition-[border-color] duration-(--duration-fast) hover:border-fg2 focus-visible:shadow-focus',
       )}
     >
       <img src={photo.thumb} alt="" draggable={false} className="block size-full object-cover" />
+      {photo.pin !== undefined && (
+        <PhotoPin
+          n={photo.pin}
+          className="pointer-events-none absolute top-0 left-0 [--map-ground:var(--bg)]"
+        />
+      )}
     </button>
   );
 }
@@ -350,7 +360,8 @@ function Viewer({
  * change size from one to the next; a caption that needs more scrolls.
  */
 function About({ photo, captioned }: { photo: ViewerPhoto; captioned: boolean }) {
-  const credit = photo.by !== undefined || photo.place !== undefined;
+  const { by, place, pin } = photo;
+  const credit = by !== undefined || place !== undefined || pin !== undefined;
   return (
     <DialogPrimitive.Description
       render={<div />}
@@ -367,13 +378,17 @@ function About({ photo, captioned }: { photo: ViewerPhoto; captioned: boolean })
         )}
         {credit && (
           <span className="text-assist leading-snug wrap-anywhere text-(--ink)/75">
-            {photo.by !== undefined && (
+            {by !== undefined && (
               <>
-                Photo by <PersonName>{photo.by}</PersonName>
+                Photo by <PersonName>{by}</PersonName>
               </>
             )}
-            {photo.by !== undefined && photo.place !== undefined && ' · '}
-            {photo.place}
+            {by !== undefined && place !== undefined && ' · '}
+            {place}
+            {(by !== undefined || place !== undefined) && pin !== undefined && ' · '}
+            {pin !== undefined && (
+              <span className="whitespace-nowrap">Number {pin} on the map</span>
+            )}
           </span>
         )}
       </span>
