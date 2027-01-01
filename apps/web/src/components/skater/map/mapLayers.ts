@@ -68,15 +68,13 @@ export const SOURCES = {
   bodyFeatures: 'body-features',
   tracks: 'tracks',
   track: 'overlay-track',
-  photos: 'photo-pins',
   draft: 'hazard-draft',
   samples: 'weather-samples',
 } as const;
 
-/** A view's overlays, by the source each one feeds. */
-export const OVERLAY_SOURCES: Record<MapOverlayName, string> = {
+/** A view's overlays, by the source each one feeds. A report's photos have none: they're marks to press (`MapMarksLayer`). */
+export const OVERLAY_SOURCES: Record<Exclude<MapOverlayName, 'photos'>, string> = {
   track: SOURCES.track,
-  photos: SOURCES.photos,
   draft: SOURCES.draft,
   samples: SOURCES.samples,
 };
@@ -87,7 +85,8 @@ export const WATER_SELECTED_LAYER = 'water-selected';
 export const SUB_AREA_SCRIM_LAYER = 'sub-area-scrim';
 export const SUB_AREA_SELECTED_LAYER = 'sub-area-selected';
 export const HAZARD_FILL_LAYER = 'hazard-fill';
-export const PHOTO_PIN_COUNT_LAYER = 'photo-pin-count';
+/** One report's own path. */
+export const REPORT_TRACK_LAYER = 'overlay-track';
 export const WALK_LABEL_LAYER = 'approach-label';
 export const SAMPLE_RING_LAYER = 'weather-sample-ring';
 /**
@@ -162,7 +161,6 @@ export function skaterSources(contourArchiveUrl: string): Record<string, SourceS
     [SOURCES.bodyFeatures]: geojson(),
     [SOURCES.hazards]: geojson(),
     [SOURCES.track]: geojson(),
-    [SOURCES.photos]: geojson(),
     [SOURCES.draft]: geojson(),
     [SOURCES.samples]: geojson(),
   };
@@ -451,7 +449,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       },
     },
     {
-      id: 'overlay-track',
+      id: REPORT_TRACK_LAYER,
       type: 'line',
       source: SOURCES.track,
       layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -474,33 +472,6 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       },
     },
     ...hazardLayers(palette, SOURCES.hazards),
-    // A report's placed photos, numbered as the card numbers them (`properties.n`): the pin wide
-    // enough to carry its digit, the digit in the ground color over the track's.
-    {
-      id: 'photo-pins',
-      type: 'circle',
-      source: SOURCES.photos,
-      paint: {
-        'circle-radius': 8,
-        'circle-color': palette.track,
-        'circle-stroke-color': palette.ground,
-        'circle-stroke-width': 2,
-      },
-    },
-    {
-      id: PHOTO_PIN_COUNT_LAYER,
-      type: 'symbol',
-      source: SOURCES.photos,
-      filter: ['has', 'n'],
-      layout: {
-        'text-field': ['to-string', ['get', 'n']],
-        'text-size': 10,
-        'text-font': [MAP_FONTS.medium],
-        'text-allow-overlap': true,
-        'text-ignore-placement': true,
-      },
-      paint: { 'text-color': palette.ground },
-    },
     // The Weather tab's sample points (board 1.7): a ring on a ground halo, the one being read lit
     // with a center dot, each named in the bay-name register.
     {

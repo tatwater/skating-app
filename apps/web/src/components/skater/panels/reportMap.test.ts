@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 
 const path: GeoJSON.LineString = {
   type: 'LineString',
@@ -26,21 +26,31 @@ describe('reportMap', () => {
     expect(spotOverlay('r1', undefined)).toBeNull();
   });
 
-  it('pins only the placed photos, numbered by their place in the card', () => {
-    const overlay = photosOverlay('r1', [
+  it('pins only the placed photos, numbered from 1, and the card’s the same', () => {
+    const photos = [
       { photoId: 'p1', coord: { lat: 43.65, lng: -72.33 } },
       { photoId: 'p2' },
       { photoId: 'p3', coord: { lat: 43.66, lng: -72.32 } },
-    ]);
+    ];
+    const overlay = photosOverlay('r1', photos);
     expect(overlay?.key).toBe('photos:r1:p1,p3');
     expect(overlay?.data.features.map((f) => f.properties)).toEqual([
       { photoId: 'p1', n: 1 },
-      { photoId: 'p3', n: 3 },
+      { photoId: 'p3', n: 2 },
+    ]);
+    expect([...photoNumbers(photos)]).toEqual([
+      ['p1', 1],
+      ['p3', 2],
     ]);
     expect(overlay?.data.features[0]?.geometry).toEqual({
       type: 'Point',
       coordinates: [-72.33, 43.65],
     });
+  });
+
+  it('pins no photo whose file is gone: there’s nothing for the pin to open', () => {
+    const coord = { lat: 43.65, lng: -72.33 };
+    expect(photosOverlay('r1', [{ photoId: 'p1', coord, thumbUrl: null }])).toBeNull();
   });
 
   it('draws no pins when none is placed', () => {

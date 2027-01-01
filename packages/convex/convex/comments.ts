@@ -152,6 +152,11 @@ type CommentAuthor = FeedAuthor;
 interface CommentNodeView {
   id: string;
   hidden: boolean;
+  /**
+   * On a placeholder: its author deleted it, and nobody hid it from this viewer (D666). Without it, nothing
+   * is said of why: a moderator's hiding and a block's read the same, or one would give away the other.
+   */
+  deletedByAuthor?: true;
   comment: {
     body: string;
     authorId: string;
@@ -224,10 +229,17 @@ export const listByReport = query({
 
     const toView = async (node: ThreadNode): Promise<CommentNodeView> => {
       const replies = await Promise.all(node.replies.map(toView));
-      if (node.hidden) {
-        return { id: node.id, hidden: true, comment: null, replies };
-      }
       const doc = byId.get(node.id);
+      if (node.hidden) {
+        const deleted = doc?.authorDeletedAt !== undefined && !blocked.has(doc.authorId);
+        return {
+          id: node.id,
+          hidden: true,
+          ...(deleted ? { deletedByAuthor: true as const } : {}),
+          comment: null,
+          replies,
+        };
+      }
       // A non-hidden node always has a backing doc (it came from `comments`); guard for safety.
       if (!doc) return { id: node.id, hidden: true, comment: null, replies };
       return {

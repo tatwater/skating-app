@@ -337,6 +337,42 @@ describe('comments.listByReport', () => {
     expect(thread[0]?.comment).toBeNull(); // no content leaked
     expect(thread[0]?.replies[0]?.comment?.body).toBe('reply');
   });
+
+  test('a placeholder says its author deleted it, and never why else it’s hidden (D666)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'a');
+    const replier = await seedUser(t, 'b');
+    const viewer = await seedUser(t, 'c');
+    const reportId = await seedReport(t, author.id, await seedBody(t));
+    const withReply = async (body: string) => {
+      const id = await author.as.mutation(api.comments.create, { reportId, body });
+      await replier.as.mutation(api.comments.create, { reportId, parentCommentId: id, body: 're' });
+      return id;
+    };
+    const deleted = await withReply('deleted');
+    const hidden = await withReply('hidden');
+    const both = await withReply('hidden, then deleted');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(hidden, { moderationStatus: 'hidden' });
+      await ctx.db.patch(both, { moderationStatus: 'removed' });
+    });
+    await author.as.mutation(api.comments.remove, { commentId: deleted });
+    await author.as.mutation(api.comments.remove, { commentId: both });
+    const read = async () =>
+      (await viewer.as.query(api.comments.listByReport, { reportId })).map((n) => ({
+        id: n.id,
+        comment: n.comment,
+        deletedByAuthor: n.deletedByAuthor,
+      }));
+    expect(await read()).toEqual([
+      { id: deleted, comment: null, deletedByAuthor: true },
+      { id: hidden, comment: null, deletedByAuthor: undefined },
+      { id: both, comment: null, deletedByAuthor: true },
+    ]);
+    // With a block either way, all three read alike.
+    await author.as.mutation(api.blocks.block, { targetUserId: viewer.id });
+    expect((await read()).map((n) => n.deletedByAuthor)).toEqual([undefined, undefined, undefined]);
+  });
 });
 
 describe('comments.update / remove', () => {

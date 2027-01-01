@@ -1,8 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBan, faFlag } from '@fortawesome/sharp-light-svg-icons';
 import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
-import { useState } from 'react';
-
 import { Button } from '../../kit/button';
 import {
   Dialog,
@@ -19,6 +17,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Textarea } from '../../kit/textarea';
 import { FormLine } from '../auth/SystemStage';
 import { CharactersLeft } from '../feedback/CharactersLeft';
+import { useRoomToWrite } from '../feedback/useRoomToWrite';
+import { type UnsentFlag, useOwnFlag } from '../panels/unsentFlag';
+import { useCaretAtEnd } from '../panels/useCaretAtEnd';
 import { INK_PRIMARY } from '../styles';
 
 /**
@@ -95,15 +96,20 @@ export function FlagDialog({
   onOpenChange,
   onSubmit,
   container,
+  unsent,
 }: {
   open: boolean;
   state: DialogState | 'sent';
   onOpenChange: (open: boolean) => void;
   onSubmit: (reason: FlagReason, note: string) => void;
   container?: HTMLElement | null;
+  /** What's picked and typed, kept past this box. Without it, the box's own to forget. */
+  unsent?: UnsentFlag;
 }) {
-  const [reason, setReason] = useState<FlagReason | null>(null);
-  const [note, setNote] = useState('');
+  const own = useOwnFlag();
+  const { reason, note, write } = unsent ?? own;
+  const toEnd = useCaretAtEnd();
+  const room = useRoomToWrite(FLAG_NOTE_MAX_CHARS);
   const label = FLAG_REASONS.find((r) => r.value === reason)?.label;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -136,7 +142,7 @@ export function FlagDialog({
               </DialogDescription>
               <Field>
                 <FieldLabel>Reason</FieldLabel>
-                <Select value={reason} onValueChange={(v) => setReason(v as FlagReason)}>
+                <Select value={reason} onValueChange={(v) => write({ reason: v as FlagReason })}>
                   <SelectTrigger variant="boxed" aria-label="Reason" className="normal-case">
                     <SelectValue placeholder="Pick a reason">{label}</SelectValue>
                   </SelectTrigger>
@@ -149,18 +155,25 @@ export function FlagDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field>
+              <Field ref={room.around}>
                 <FieldLabel>Note (optional)</FieldLabel>
                 <Textarea
                   className="ph-no-capture"
+                  grows
+                  {...toEnd}
                   value={note}
                   maxLength={FLAG_NOTE_MAX_CHARS}
-                  onChange={(e) => setNote(e.target.value)}
+                  onPaste={room.onPaste}
+                  onChange={(e) => {
+                    room.changed(e.target.value);
+                    write({ note: e.target.value });
+                  }}
                   placeholder="Add any context that helps a moderator."
                 />
                 <CharactersLeft
                   length={note.length}
                   max={FLAG_NOTE_MAX_CHARS}
+                  cut={room.cut}
                   className="self-end"
                 />
               </Field>

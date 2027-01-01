@@ -1,5 +1,6 @@
 import { DEPTH_BAND_EDGES_FT, HEIGHT_UNIT, type Units } from '@skating/core';
 import type { ComponentProps } from 'react';
+import { MapKeyEntry } from '@/components/kit/map-key';
 import { bandRangeLabel, edgeFigure, type LegendBand } from '@/lib/depthBands';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
@@ -50,9 +51,14 @@ function lakeSwatches(bands: readonly LegendBand[], units: Units): Swatch[] {
 
 function DepthLegend({
   bands = [],
+  heading = true,
   className,
   ...props
-}: Omit<ComponentProps<'div'>, 'children'> & { bands?: readonly LegendBand[] }) {
+}: Omit<ComponentProps<'div'>, 'children'> & {
+  bands?: readonly LegendBand[];
+  /** Off where what's beside it says *Depth* already. */
+  heading?: boolean;
+}) {
   const units = useUnits();
   const swatches = bands.length > 0 ? lakeSwatches(bands, units) : ramp(units);
   const last = swatches.length - 1;
@@ -71,27 +77,27 @@ function DepthLegend({
       )}
       {...props}
     >
-      <span className="text-[0.625rem] leading-none font-medium tracking-kick text-fg3 uppercase">
-        Depth
-      </span>
-      <div aria-hidden="true" className="flex gap-0.5">
-        {swatches.map((s) => (
-          <b
-            key={s.band}
-            data-band={s.band}
-            title={s.title}
-            className={cn('h-[9px] w-[26px]', BAND_CLASS[s.band])}
-          />
-        ))}
-      </div>
-      <div
-        aria-hidden="true"
-        className="flex gap-0.5 font-(family-name:--family-mono) text-[0.59375rem] leading-none font-medium text-fg2"
-      >
+      {heading && (
+        <span className="text-[0.625rem] leading-none font-medium tracking-kick text-fg3 uppercase">
+          Depth
+        </span>
+      )}
+      <div aria-hidden="true" className="flex gap-x-0.5 gap-y-[inherit]">
         {swatches.map((s, i) => (
-          <span key={s.band} className={i === last ? 'w-auto' : 'w-[26px]'}>
-            {s.figure}
-            {i === last && <span className="ml-[3px] text-fg3">{HEIGHT_UNIT[units]}</span>}
+          // A swatch is as wide as its figure where that's wider, as in large text: two figures never meet.
+          <span
+            key={s.band}
+            className={cn('flex flex-col gap-y-[inherit]', i !== last && 'min-w-[26px]')}
+          >
+            <b
+              data-band={s.band}
+              title={s.title}
+              className={cn('h-[9px]', i === last ? 'w-[26px]' : 'w-full', BAND_CLASS[s.band])}
+            />
+            <span className="pe-px font-(family-name:--family-mono) text-[0.59375rem] leading-none font-medium text-fg2">
+              {s.figure}
+              {i === last && <span className="ml-[3px] text-fg3">{HEIGHT_UNIT[units]}</span>}
+            </span>
           </span>
         ))}
       </div>
@@ -99,4 +105,21 @@ function DepthLegend({
   );
 }
 
-export { DepthLegend };
+/**
+ * The depths in a phone's map key, in the row along the map's foot with what the marks are. There it has room of
+ * its own: a card over a map that small lay on the hazards, and took their presses.
+ */
+function DepthKeyEntry({ bands }: { bands?: readonly LegendBand[] }) {
+  return (
+    <MapKeyEntry name="depth">
+      Depth
+      <DepthLegend
+        {...(bands ? { bands } : {})}
+        heading={false}
+        className="gap-[3px] border-0 bg-transparent p-0 tracking-normal normal-case"
+      />
+    </MapKeyEntry>
+  );
+}
+
+export { DepthKeyEntry, DepthLegend };

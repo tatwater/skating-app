@@ -8,12 +8,14 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
   toast: toasts.toast,
 }));
 
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import { BOARD_NOON } from '@/test/boardNow';
 import { loadPhotosAtOnce, photosIn } from '@/test/loadedPhotos';
 import { pinBoardClock } from '@/test/pinBoardClock';
@@ -108,6 +110,7 @@ const mutation = (name: string) => {
 
 beforeEach(() => {
   resetFakes();
+  forgetAccountScoped();
   navigate.mockClear();
   fakes.queries.set('profiles:current', {
     _id: 'p1',
@@ -212,6 +215,10 @@ describe('someone else’s profile', () => {
     expect(note).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
     fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
     expect(within(dialog).getByText('5 characters left')).toBeInTheDocument();
+    fireEvent.paste(note, { clipboardData: { getData: () => 'too long' } });
+    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS) } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The last 3 characters didn’t fit');
+    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
     await act(async () =>
       fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
     );
@@ -249,6 +256,45 @@ describe('someone else’s profile', () => {
     expect(screen.getByText(/a moderator will look at it/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
+    // Sent, it's done with: the next one starts empty.
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('');
+  });
+
+  it('keeps a flag’s note when its box closes, and the page too', async () => {
+    const first = page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    fireEvent.change(screen.getByPlaceholderText(/Add any context/), {
+      target: { value: 'They keep' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    first.unmount();
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByPlaceholderText(/Add any context/)).toHaveValue('They keep');
+  });
+
+  it('doesn’t thank someone for a flag they closed before it landed', async () => {
+    let land = () => {};
+    fakes.mutations.set(
+      'contentFlags:flag',
+      vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            land = resolve;
+          }),
+      ),
+    );
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    fireEvent.click(screen.getByRole('combobox', { name: 'Reason' }));
+    await pick('Spam');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit flag' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => land());
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }));
+    expect(screen.getByPlaceholderText(/Add any context/)).toBeInTheDocument();
+    expect(screen.queryByText(/a moderator will look at it/)).toBeNull();
   });
 
   it('says so when the flag fails, and sends no note when there is none', async () => {

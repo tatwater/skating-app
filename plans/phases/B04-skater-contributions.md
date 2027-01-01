@@ -678,6 +678,13 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   note box has no limit, and **its *Not helpful*** is still there on somebody you blocked (D646, D647). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the Inbox's list** shows a flagged thing's first reason only, and a row that
   starts with an automatic flag doesn't name who flagged it later. Opening it shows both. *Not yet planned.*
+- **2027-01-01 · left by** the build of B03 §8.41 — **the phone app's comments and ratings**: a second press on a rating does
+  nothing (`ratings.takeBack`), a comment its author deleted still reads as hidden (`deletedByAuthor`), a comment's
+  *Delete* asks nothing first, and what's half written in a comment or a flag is lost with its screen (D665 to D668). *Not yet
+  planned.*
+- **2027-01-01 · left by** the same build — **a rating of somebody with a very long history fails** (about 700 reports and 700
+  hazards): their badges are counted afresh from all of it in the write that saves the rating (`computeBadgeStats`). A count
+  kept as it changes, or a write of its own, would end that. *Not yet planned.*
 
 ---
 - **2026-12-31 · left by** the build of B03 §8.39 — **the phone app's cards don't say how thick the ice was found** (D628). Core has the

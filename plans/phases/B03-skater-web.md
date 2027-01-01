@@ -1227,8 +1227,8 @@ before it ranked the active lakes (now read apart, from the library's rows, `act
 with no title or story said no day; and no date said its year, so last winter's *Dec 24* read as
 yesterday's (`yearIfOld`, past 183 days, on the phone app and in accident emails too).
 
-**Words typed and not sent** (a comment, a support message, feedback, a lake request's note) are kept in memory for the tab, for
-the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
+**Words typed and not sent** (a comment, a reply, an edit, a flag's note, a support message, feedback, a lake
+request's note) are kept in memory for the tab, for the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
 
 **Pins stay on their lake (D508).** A tester put a hazard beside a highway, and the founder ruled the same day:
 a hazard is on the water, a put-in is on the shore, and parking is where the cars are. The web, the phone
@@ -2752,9 +2752,104 @@ of someone's writing against an answer carried from the lake before.
 
 **With the founder:** the questions are in the pull request.
 
-**Not tried:** any of it in a signed-in app or on a phone.
+### 8.40 A report's map: marks on their spots, and photos that open (2027-01-01)
 
-### 8.40 Where a hazard is, and who saw it last (2027-01-01)
+From the same look at reading reports in a browser. Built for the web only: nothing on the server, nothing to run.
+Decisions: D650, D651, D652.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Tab to a hazard off the map's edge** | every mark slid off its place, until the page was loaded again | the map goes to it, and every mark is where it belongs |
+| **Press a numbered photo on a report's map** | the lake under it opened and the report went away | the photo opens, and closing it comes back to the report |
+| **Press just beside one, or on the report's track** | the same | nothing |
+| **The number on a pin** | nowhere in the report | on the photo, and in the viewer |
+| **A hazard opened from a report, or from the lake's own list** | the map stayed, with the hazard off it | the map goes to it if it can't be seen |
+| **The name and answer over a hazard** | came back over the map when its page was closed | goes with the page |
+| **The next lake, on a phone** | as tall as the last was left | half height, with its map |
+| **The depth key, on a phone** | over the corner of the map, and gone wherever it met a mark | in the row along the map's foot, always there |
+| **A tap on a hazard over a put-in, on a phone** | named the put-in, off the hazard's very middle | opens the hazard |
+| **Two quick taps on the row along the map's foot** | zoomed the map | nothing |
+| **A hazard under the depth key, on a wide screen** | hidden, and couldn't be pressed | drawn over the key, and opens |
+
+**What the build found.** The marks' layer hid its overflow, and a browser still scrolls such a box to bring a focused thing
+into view. It is clipped now, which can't be scrolled. The forms' maps, the console's and the kit's map pane had the same
+box. The "2 hazards" that stayed over the map was the see-through name a pointer brings up, not the list of hazards: any
+focus brought it up, the one a closing card hands back included.
+
+**What the check in a browser found** (2027-01-01). The first build folded the depth key under a button on a phone. Open, it
+covered hazards on Lake Morey and took their presses, because it was only checked against the marks when they moved. With
+two pins 16 px apart, a mouse on the middle of one opened the other. A second check found both put right, and three more
+things on a phone. A hazard drawn over a put-in opened only from its very middle. Two quick taps on the row along the foot
+zoomed the map. And a lake was framed with its shore so near that row that a hazard there was half under it. Those are
+fixed too.
+
+**What the review before the pull request found.** A finger on a hazard's corner, or on the edge a number has round it, could
+open a photo beside it: that was measured as a circle, and a hazard is a square. The map could slide back to a mark when its
+browser window came back from behind another, go to a hazard after somebody had moved the map while its card loaded, and
+carry a mark just tabbed to off its other edge. On a small phone it put a hazard under its own sheet. And in large text the
+depth key's figures ran into each other.
+
+**What it left.** In the console's drawing modes, tabbing to a hazard off the map doesn't move the map, since its own list is
+how a key gets to one there. Somebody who pans a hazard under the phone's row leaves it there, and presses the half that
+shows. The phone app's pins are plain dots with nothing to press, and weren't touched.
+
+**Not tried:** a real phone, a screen reader, or less motion.
+
+### 8.41 Ratings, comments and a flag's note behave (2027-01-01)
+
+From the same look at reading reports as §8.38. Built for the web and the server; one optional field, nothing to run.
+Decisions: D665 and D668 are the founder's yes, D666 his words for deleting a comment, the rest the builder's calls.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Pressing *Helpful* again** | did nothing and said nothing | takes it back: the count, the points, and a notice not sent yet (D665) |
+| **Deleting a comment** | asked in a report's words, about the lake and the feed | "It comes off the report now, and you can’t bring it back. Replies to it stay." (D666) |
+| **A comment its author deleted, with replies** | "This comment is hidden.", as if a moderator had | "Deleted by the person who wrote it." |
+| **The second press of a delete** | 3 seconds, its words in four short lines beside the buttons | 10 seconds, on a line of its own (D667). The console's too |
+| ***Edit* on a comment** | the cursor wasn't in the box, and a typed space closed it | the cursor is after the last word, and nothing else is there to press |
+| **Esc in a half-written comment** | closed the whole report | leaves the words where they are. The next one closes the report |
+| **A comment or a flag's note of some length** | two or three lines, however much was written | grows to a limit, and says when a paste didn't fit (D669) |
+| **A flag's note, when its box closes** | gone | there when it opens again, until it's sent (D668) |
+| **Times on comments** | stood still while the report was open | move on |
+
+**What the build found.** Each time *Helpful* was switched off and on, the author's points ledger grew by two rows, and the
+reads that count a report's corroborations stop at 50 or 100 rows or never stop. One person pressing for a minute could have
+buried what others said. A rating given and taken back leaves nothing there now.
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a busy machine), a press on a report or hazard
+whose author has N reports, N hazards, N answers and N ratings of their own, against limits of 16 MiB and 32,000 documents
+read, 4,096 reads and 1 s of the function's own time:
+
+| | read | documents read | reads | |
+| --- | --- | --- | --- | --- |
+| giving a rating, N = 300 | 1.66 MB | 2,759 | 1,345 | lands |
+| taking it back, N = 300 | 1.65 MB | 2,710 | 1,343 | lands |
+| giving a rating, N = 500 | 2.76 MB | 4,559 | 2,145 | lands |
+| taking it back, N = 500 | 2.74 MB | 4,510 | 2,143 | lands |
+| giving a rating, N = 700 | | | | over 1 s, refused, as on main |
+
+Taking one back never costs more than giving it. It did on a hazard at first, where two people's badges were worked out in
+one write (3.29 MB at N = 300, and over 1 s at 500), so the second person's are a write of their own.
+
+**What it left.**
+- **A rating of somebody with about 700 reports and 700 hazards fails**, and did before: their badges are worked out from
+  their whole history in the same write (`computeBadgeStats`, A01). Nobody is near that.
+- Somebody else's new comment still pushes the box being typed in, and a notice about a comment still opens the report at
+  its top.
+- A flag a moderator has dismissed is asked again when one of the same people takes *Not helpful* back and gives it again, as
+  switching could.
+- A *Not helpful* from before this change doesn't say which flag it was counted on. Taken back and given again, it counts
+  once more on that flag, once.
+- The phone app's half is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** taking a rating back in a signed-in app, which needs the server first, and any of it on a real phone. The
+rest was checked in a browser before it merged.
+
+### 8.42 Latest scrolls as one page (2027-01-01)
+
+*Built, and in review (PR #404).*
+
+### 8.43 Where a hazard is, and who saw it last (2027-01-01)
 
 Two sentences on a hazard that weren't true. Web, with the words in core and two more fields on what a hazard reads as
 (`fromLandmark`, `seenByAnother`). The phone app has the second; it names no landmarks. Nothing stored changed. Decisions: D680, D681.
@@ -2779,6 +2874,30 @@ can be said from farther off a bent or narrow one. Somebody's "It's healing" fro
 looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it.
 
 **Not tried:** either in a signed-in app or on a phone.
+
+### 8.44 An opened report and its lake (2027-01-01)
+
+*Built, and in review (PR #403).*
+
+### 8.45 Latest's filter groups (2027-01-01)
+
+*Built, and in review.*
+
+### 8.46 Photo flags, and taking a flag back (2027-01-01)
+
+*Built, and in review.*
+
+### 8.47 What a moderator and a writer are told (2027-01-01)
+
+*Built, and in review.*
+
+### 8.48 A report's own map (2027-01-01)
+
+*Built, and in review.*
+
+### 8.49 Open water on the whole lake (2027-01-01)
+
+*Built, and in review.*
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 
