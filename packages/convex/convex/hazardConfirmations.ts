@@ -36,7 +36,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, query } from './_generated/server';
 import { clusterScopeFor, loadVisibleHazard, poolConsensus } from './hazards';
-import { getCurrentProfile, requireContributor } from './lib/auth';
+import { getCurrentProfile, hasCapability, requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { ridgeGone } from './lib/crossingTies';
@@ -50,6 +50,7 @@ import {
 } from './lib/hazardVotes';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { enqueueActorNotification } from './lib/notificationQueue';
+import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
 import { couldBeAnyOf } from './lib/sightingHazards';
 import { signedOut } from './lib/signedIn';
@@ -536,7 +537,7 @@ export type ConfirmationView = Omit<
  * named**. Reusing that flag beats inventing a per-confirmation consent, and minors are forced private
  * (D41), so they are never named by construction.
  *
- * A blocked author's name is *not* specially suppressed here: blocks hide profiles and comments, never
+ * A blocked confirmer's name is *not* specially suppressed here: blocks hide profiles and comments, never
  * safety content (D3), and a confirmation is safety content. The count is what the pin is judged on
  * either way.
  *
@@ -575,6 +576,11 @@ export const listForHazard = query({
     }
     const viewer = await getCurrentProfile(ctx);
     const names = new Map<Id<'profiles'>, string | undefined>();
+    // The reporter's own answer says no more of who they are than the hazard does (`hazards.get`, D32).
+    if (!hasCapability(viewer, 'content.read')) {
+      const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
+      if (blocked.has(hazard.createdByUserId)) names.set(hazard.createdByUserId, undefined);
+    }
     const named = await Promise.all(
       votes
         .sort((a, b) => b.createdAt - a.createdAt)

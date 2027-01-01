@@ -249,6 +249,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     ? latestFeedGroups({ ...loaded, filters: value, units, stops })
     : undefined;
   const [sought, setSought] = useState<SoughtPage>();
+  // Gone with its list too, which asks for nothing when it's come back to.
+  if (sought !== undefined && sought.list !== listKey) setSought(undefined);
   const rowsFor = (of: FilterGroup | 'list') => {
     if (of === 'list') return rowCount;
     const group = groups?.find((g) => g.key === of);

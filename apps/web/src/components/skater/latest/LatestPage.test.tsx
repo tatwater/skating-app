@@ -849,6 +849,10 @@ describe('LatestPage · a page that had nothing', () => {
       m.filters = { noSnow: true, qualityFloor: 'good' };
       view.rerender(<LatestPage search={{}} />);
       expect(label()).toBe('Load more');
+      // Nor of the first one come back to, which has asked for nothing since.
+      m.filters = { noSnow: true };
+      view.rerender(<LatestPage search={{}} />);
+      expect(label()).toBe('Load more');
       view.unmount();
     }
   });

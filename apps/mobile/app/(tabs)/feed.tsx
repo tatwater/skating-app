@@ -270,6 +270,8 @@ export default function NewsfeedScreen() {
   };
   const groups = inGroups ? latestFeedGroups({ ...loaded, filters: asking, units, stops }) : [];
   const [sought, setSought] = useState<SoughtPage>();
+  // Gone with its list too, which asks for nothing when it's come back to.
+  if (sought !== undefined && sought.list !== filtersKey) setSought(undefined);
   const rowsFor = (of: FilterGroup | 'list') => {
     const group = groups.find((g) => g.key === of);
     return group && group.rows.length + group.held.length;

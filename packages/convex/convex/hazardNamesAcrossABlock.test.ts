@@ -22,6 +22,16 @@ const NOTIFICATIONS = {
   supportEmailReceived: false,
 };
 
+const answer = (
+  who: { as: ReturnType<ReturnType<typeof convexTest>['withIdentity']> },
+  hazardId: Id<'hazards'>,
+) =>
+  who.as.mutation(api.hazardConfirmations.confirm, {
+    hazardId,
+    verdict: 'still_there',
+    via: 'app_open_nearby',
+  });
+
 async function world(seesTheOther: 'blocked them' | 'was blocked by them' | 'no block') {
   const t = convexTest(schema, modules);
   const person = async (name: string, profileVisibility: 'public' | 'private' = 'public') => {
@@ -80,13 +90,7 @@ async function world(seesTheOther: 'blocked them' | 'was blocked by them' | 'no 
   const confirmer = await person('confirmer');
   const privately = await person('privately', 'private');
   const hazardId = await mark(reporter);
-  for (const who of [confirmer, privately]) {
-    await who.as.mutation(api.hazardConfirmations.confirm, {
-      hazardId,
-      verdict: 'still_there',
-      via: 'app_open_nearby',
-    });
-  }
+  for (const who of [confirmer, privately]) await answer(who, hazardId);
   const block = async (other: Id<'profiles'>) => {
     if (seesTheOther === 'no block') return;
     const [blockerId, blockedId] =
@@ -114,6 +118,41 @@ describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s
     expect(JSON.stringify(hazard)).not.toContain(reporter.id);
     // All of it that somebody signed out is given: a block takes a name off a warning and nothing else (D3).
     expect(hazard).toEqual(await t.query(api.hazards.get, { hazardId }));
+  });
+
+  test('nor does their own answer about it: that the reporter gave one, and not who they are', async () => {
+    const { t, reader, reporter, confirmer, hazardId } = await world(how);
+    await answer(reporter, hazardId);
+    const read = async () => {
+      const votes = await reader.as.query(api.hazardConfirmations.listForHazard, { hazardId });
+      expect(votes).toHaveLength(3);
+      return { votes, theirs: votes.filter((vote) => vote.isAuthor) };
+    };
+    const { votes, theirs } = await read();
+    expect(theirs).toHaveLength(1);
+    expect(theirs[0]).toMatchObject({ verdict: 'still_there' });
+    expect(theirs[0]).not.toHaveProperty('displayName');
+    expect(theirs[0]).not.toHaveProperty('userId');
+    expect(JSON.stringify(votes)).not.toContain(reporter.id);
+    expect(votes.find((vote) => vote.userId === confirmer.id)?.displayName).toBe('The confirmer');
+    // Staff still see who it is.
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    expect((await read()).theirs).toMatchObject([
+      { userId: reporter.id, displayName: 'The reporter' },
+    ]);
+  });
+
+  test('a list and the map have the hazard, and not whose it is', async () => {
+    const { reader, reporter, hazardId, waterBodyId } = await world(how);
+    const listed = await reader.as.query(api.hazards.listForBody, { waterBodyId });
+    const { hazards } = await reader.as.query(api.hazards.listInViewport, {
+      viewport: { minLat: -90, minLng: -180, maxLat: 90, maxLng: 180 },
+    });
+    for (const rows of [listed, hazards]) {
+      expect(rows.map((row) => row._id)).toEqual([hazardId]);
+      expect(JSON.stringify(rows)).not.toContain(reporter.id);
+      expect(JSON.stringify(rows)).not.toContain('The reporter');
+    }
   });
 
   test('a moderator is still told whose it is', async () => {
