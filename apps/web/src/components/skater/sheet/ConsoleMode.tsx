@@ -41,6 +41,8 @@ export type ConsoleMode = (
       /** The question in full, when "Where is the {label}?" doesn't read. */
       question?: string;
       where: Where | undefined;
+      /** Open water or skim ice: only water will do, and a landmark's name is somewhere to look for it. */
+      marksWater?: boolean;
       onChange: (where: Where | undefined) => void;
     }
   | {

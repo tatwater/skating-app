@@ -156,6 +156,47 @@ describe('pickOnInstrument', () => {
     onRefuse.mockClear();
   });
 
+  it('for open water only water will do, however near a landmark’s name the tap is', () => {
+    const outline = { type: 'Polygon' as const, coordinates: LAKE.rings };
+    const off = coordAt(300, 330);
+    const beach = {
+      _id: 'b',
+      name: 'Town Beach',
+      kind: 'beach' as const,
+      point: off,
+      aliases: [],
+      prominence: 1,
+    };
+    const { mode, onChange } = where(undefined);
+    pickOnInstrument({ ...mode, marksWater: true } as ConsoleMode, off, {
+      ...ctx,
+      outline,
+      landmarks: [beach],
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalledWith('That’s off the lake. Pick a spot on the water.');
+    onRefuse.mockClear();
+  });
+
+  it('a lake too long for its parts has no ring: out there is only off the lake', () => {
+    // The square is 22 km tall and 16 km wide.
+    const outline = { type: 'Polygon' as const, coordinates: LAKE.rings };
+    const r = instrumentRing(projection, LAKE)?.r ?? 0;
+    const { mode, onChange } = where(undefined);
+    pickOnInstrument(mode, coordAt(300, 200 + r), { ...ctx, outline });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalledWith('That’s off the lake. Pick a spot on the water.');
+    onRefuse.mockClear();
+  });
+
+  it('a spot that’s pressed somewhere else keeps the size it was given', () => {
+    const { mode, onChange } = where({ point: { coord: ORIGIN, radiusMeters: 400 } });
+    pickOnInstrument(mode, coordAt(310, 200), ctx);
+    expect(onChange).toHaveBeenCalledWith({
+      point: { coord: coordAt(310, 200), radiusMeters: 400 },
+    });
+  });
+
   it('places a point when the map has not loaded (no ring to read)', () => {
     const { mode, onChange } = where(undefined);
     pickOnInstrument(mode, ORIGIN, { ...ctx, projection: undefined });

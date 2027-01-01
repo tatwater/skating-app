@@ -3,8 +3,8 @@
  * console's `ConsoleMode` callbacks are fed by, pure over a projection so it is a unit test.
  *
  * - **where** (5.13/5.14): the click is a spot on the water, at any zoom — named for the landmark it
- *   lands near (`whereClickOnWater`); one well off the lake is refused, in words. A whole part of the
- *   lake is only ever asked for: an arc of the ring, which sits outside the lake, or its chip.
+ *   lands near or was asked for by (`markSpot`); one well off the lake is refused, in words. A whole part of
+ *   the lake is only ever asked for: an arc of the ring, which sits outside the lake, or its chip.
  * - **put-in** (5.15): a launch or lot within reach of the click wins (snap), else the shore nearest
  *   it takes it as *somewhere else* (D508); one well away from the lake is refused, in words.
  * - **lot**: the lot within reach of the press, or nothing.
@@ -18,21 +18,24 @@ import {
   compassRing,
   HAZARD_OFF_WATER_WORDS,
   type LatLng,
+  markSpot,
+  nearestLandmark,
   offeredSectors,
   onRing,
   type Projection,
   PUT_IN_OFF_SHORE_WORDS,
+  patchPart,
   putInOnShore,
   ringSectorAtXY,
   type SheetLandmark,
   type SilhouetteData,
   spotOnWater,
+  tooLongForParts,
+  WHERE_SPOT_RADIUS_M,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentPin } from './instrumentFeatures';
-import { whereClickOnWater } from './WhereCards';
-import { POINT_RADIUS_M, patchPart } from './WherePicker';
 
 /** How near a launch a click has to land to choose it, px — the old silhouette's reach. */
 export const PIN_SNAP_PX = 14;
@@ -116,7 +119,9 @@ export function pickOnInstrument(mode: ConsoleMode | null, coord: LatLng, ctx: P
   if (mode === null) return;
   const xy = ctx.projection?.toXY([coord.lng, coord.lat]);
   if (mode.kind === 'where') {
-    const ring = ctx.projection ? instrumentRing(ctx.projection, ctx.silhouette) : null;
+    // Too long a lake has no ring, so nothing out there is an answer but the spot pressed.
+    const ringed = ctx.outline === null || !tooLongForParts(ctx.outline);
+    const ring = ctx.projection && ringed ? instrumentRing(ctx.projection, ctx.silhouette) : null;
     // The arcs take their own presses; this is one that just missed.
     if (ring && xy && onRing(ring, xy)) {
       const sector = ringSectorAtXY(ring, xy);
@@ -125,11 +130,18 @@ export function pickOnInstrument(mode: ConsoleMode | null, coord: LatLng, ctx: P
         return;
       }
     }
-    const at = ctx.outline ? spotOnWater(coord, POINT_RADIUS_M, ctx.outline) : coord;
-    const next = whereClickOnWater(mode.where, at ?? coord, ctx.landmarks);
-    // An island or a beach is a place on the lake, though its name stands on land.
-    if (at === null && next?.point?.landmarkId === undefined) ctx.onRefuse(HAZARD_OFF_WATER_WORDS);
-    else mode.onChange(next);
+    const was = mode.where?.point;
+    const size = was === undefined || was.byName ? WHERE_SPOT_RADIUS_M : was.radiusMeters;
+    const at = ctx.outline ? spotOnWater(coord, size, ctx.outline) : coord;
+    // An island or a beach is a place on the lake, though its name stands on land; open water isn't there.
+    const named = mode.marksWater !== true && nearestLandmark(coord, ctx.landmarks) !== null;
+    if (at === null && !named) {
+      ctx.onRefuse(HAZARD_OFF_WATER_WORDS);
+      return;
+    }
+    mode.onChange(
+      markSpot(mode.where, at ?? coord, { landmarks: ctx.landmarks, polygon: ctx.outline }),
+    );
     return;
   }
   if (mode.kind === 'putIn') {

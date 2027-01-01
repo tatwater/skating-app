@@ -17,6 +17,7 @@ import {
   mayBeSameHazard,
   pinGroundOf,
   SIGHTING_PIN_HINT,
+  SIGHTING_PIN_REFUSED_HINT,
   SIGHTING_PIN_UNSURE_HINT,
   sightingHazardShape,
   sightingKey,
@@ -662,6 +663,9 @@ describe('what the sheet says will be on the map', () => {
     ]);
     expect(sightingPinHints([yes], pinGroundOf(null))).toEqual([SIGHTING_PIN_UNSURE_HINT]);
     expect(sightingPinHints([{ type: 'open' }], ground)).toEqual([off('Still open')]);
+    // Someone who can't post hazards is promised none, wherever it was.
+    expect(sightingPinHints([yes, skim], ground, false)).toEqual([SIGHTING_PIN_REFUSED_HINT]);
+    expect(sightingPinHints([{ type: 'frozen' }], ground, false)).toEqual([]);
     // What nobody could go into is no hazard, wherever it is, and nothing is said of it.
     expect(sightingPinHints([{ type: 'frozen', where: { sector: 'N' } }], ground)).toEqual([]);
   });

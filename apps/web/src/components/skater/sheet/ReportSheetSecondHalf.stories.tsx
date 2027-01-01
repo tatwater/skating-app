@@ -26,11 +26,12 @@ import { SkaterPair } from '../storySupport';
 import { AnotherReport } from './AnotherReport';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { DropLight } from './DropLight';
+import { flatMap, LakeGround } from './flatMapStory';
 import { GooglePhotosView } from './GooglePhotos';
 import { GpxImportView } from './GpxImport';
 import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentTitle } from './InstrumentHead';
-import { InstrumentOverlay, type OverlayMap } from './InstrumentOverlay';
+import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentHazard, InstrumentPin } from './instrumentFeatures';
 import { MovedNote, TrackHomeWords } from './MovedNotes';
 import { PhotoTileMenu } from './PhotoTileMenu';
@@ -94,73 +95,6 @@ const PINS: InstrumentPin[] = MASCOMA_PUT_INS.flatMap((p, i) =>
 const W = 560;
 const H = 380;
 
-/**
- * Mascoma fitted into the pane: a flat map with the instrument's projection. It moves the way the
- * where mode asks (`jumpTo`), so the ring frames the lake as it does over the real map.
- */
-function fittedMap(): OverlayMap {
-  const { bbox } = SILHOUETTE;
-  const k = Math.cos((43.62 * Math.PI) / 180);
-  const pad = 24;
-  const base = Math.min(
-    (W - 2 * pad) / ((bbox.maxLng - bbox.minLng) * k),
-    (H - 2 * pad) / (bbox.maxLat - bbox.minLat),
-  );
-  let center = { lng: (bbox.minLng + bbox.maxLng) / 2, lat: (bbox.minLat + bbox.maxLat) / 2 };
-  let zoom = 0;
-  const scale = () => base * 2 ** zoom;
-  const container = { clientWidth: W, clientHeight: H } as HTMLElement;
-  const listeners = new Set<() => void>();
-  return {
-    project: ([lng, lat]) => ({
-      x: W / 2 + (lng - center.lng) * k * scale(),
-      y: H / 2 - (lat - center.lat) * scale(),
-    }),
-    unproject: ([x, y]) => ({
-      lng: center.lng + (x - W / 2) / (k * scale()),
-      lat: center.lat - (y - H / 2) / scale(),
-    }),
-    getContainer: () => container,
-    getCenter: () => center,
-    getZoom: () => zoom,
-    jumpTo: (camera) => {
-      center = camera.center;
-      zoom = camera.zoom;
-      for (const l of listeners) l();
-    },
-    on: (_type, l) => listeners.add(l),
-    off: (_type, l) => listeners.delete(l),
-  };
-}
-
-/** The lake under the overlay, standing in for the tiles; it follows the camera. */
-function LakeGround({ map }: { map: OverlayMap }) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const bump = () => setTick((t) => t + 1);
-    map.on('move', bump);
-    return () => {
-      map.off('move', bump);
-    };
-  }, [map]);
-  const d = SILHOUETTE.rings
-    .map(
-      (ring) =>
-        `${ring
-          .map(([lng, lat], i) => {
-            const p = map.project([lng, lat]);
-            return `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-          })
-          .join(' ')} Z`,
-    )
-    .join(' ');
-  return (
-    <svg aria-hidden width={W} height={H} className="absolute inset-0">
-      <path d={d} fill="var(--panel)" stroke="var(--fg2)" strokeWidth={1.2} fillRule="evenodd" />
-    </svg>
-  );
-}
-
 function Instrument({
   chosenPinId,
   photos = [],
@@ -171,7 +105,7 @@ function Instrument({
   photos?: { id: string; coord: { lat: number; lng: number } }[];
 }) {
   const { mode } = useConsoleMode();
-  const [map] = useState(fittedMap);
+  const [map] = useState(() => flatMap(SILHOUETTE, W, H));
   return (
     <div
       data-slot="story-instrument"
@@ -179,7 +113,7 @@ function Instrument({
       // The marks' halo, in the pane's ground as the instrument's pane sets it.
       style={{ width: W, height: H, '--map-ground': 'var(--bg)' } as CSSProperties}
     >
-      <LakeGround map={map} />
+      <LakeGround map={map} silhouette={SILHOUETTE} />
       <InstrumentOverlay
         map={map}
         mode={mode}

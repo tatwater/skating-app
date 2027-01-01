@@ -20,6 +20,7 @@ import {
 } from './landmarkWhere';
 import { landmarkPointsOf, whereNamesPinShape } from './sightingHazards';
 import { COMPASS_SECTORS, type Sector } from './types';
+import { aboutLength, type Units } from './units';
 import type { Where } from './where';
 
 /** A bay as the question wants it. */
@@ -94,6 +95,10 @@ export function resizeSpot(where: Where | undefined, direction: 1 | -1): Where |
     ? where
     : { ...where, point: { ...point, radiusMeters } };
 }
+
+/** How much water a spot is said of: "About 500 ft across". */
+export const spotSizeWords = (radiusMeters: number, units: Units = 'us'): string =>
+  `About ${aboutLength(radiusMeters * 2, units)} across`;
 
 /**
  * What a press on the water while the question is open makes of the answer: a spot, named for the landmark

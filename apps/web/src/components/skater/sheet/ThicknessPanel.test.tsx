@@ -2,6 +2,7 @@ import {
   emptySheet,
   hasUnreadThickness,
   inchesToCm,
+  markSpot,
   ONE_NUMBER_EACH,
   RANGE_BACKWARD,
   type ReportSheetState,
@@ -31,7 +32,6 @@ import {
   ThicknessPanel,
 } from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
-import { whereClickOnWater } from './WhereCards';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 
@@ -388,7 +388,7 @@ describe('ThicknessPanel', () => {
 
     // A click on the water places the point for this reading, in place of the part.
     const coord = { lat: 43.9, lng: -72.1 };
-    act(() => p.whereMode().onChange(whereClickOnWater(p.whereMode().where, coord)));
+    act(() => p.whereMode().onChange(markSpot(p.whereMode().where, coord, null)));
     expect(p.readings()[0]?.where).toEqual({ point: { coord, radiusMeters: 75 } });
     act(() => p.whereMode().onChange({ sector: 'N' }));
 
@@ -467,7 +467,7 @@ describe('ThicknessPanel', () => {
     type('Thickness in inches', '4');
     click('Choose on the lake');
     // An unnamed point on the water…
-    act(() => p.whereMode().onChange(whereClickOnWater(undefined, { lat: 43.9, lng: -72.1 })));
+    act(() => p.whereMode().onChange(markSpot(undefined, { lat: 43.9, lng: -72.1 }, null)));
     click('Done');
     click('A point on the lake');
     // …and a bay this sheet has no name for: a part of the lake, never the whole of it.

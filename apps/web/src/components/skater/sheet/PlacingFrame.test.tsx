@@ -6,6 +6,7 @@ import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentInput } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
+import { LONG_LAKE, landmarkNamed } from './longLakeStoryData';
 import { PlacingFrameView } from './PlacingFrame';
 import { closeTopSheetLayer } from './sheetLayers';
 import type { SheetBody } from './useSheetBody';
@@ -399,5 +400,76 @@ describe('PlacingFrame', () => {
     expect(screen.getByText('Drawing the lake…')).toBeInTheDocument();
     press('Cancel');
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('open water on a lake too long for its parts', () => {
+  const landmark = landmarkNamed('Burlington');
+  const named: Where = {
+    point: {
+      coord: landmark.point,
+      radiusMeters: 75,
+      name: landmark.name,
+      landmarkId: landmark._id,
+      byName: true,
+    },
+  };
+  const WATER: LatLng = { lat: 44.476, lng: -73.235 };
+  const ask = (where: Where | undefined, onChange = vi.fn()) => {
+    const mode: ConsoleMode = {
+      kind: 'where',
+      label: 'Still open',
+      question: 'Where was it still open?',
+      marksWater: true,
+      where,
+      onChange,
+    };
+    return { onChange, ...open(mode, { body: LONG_LAKE }) };
+  };
+
+  it('a landmark is where to look: the water’s still to mark, and then how much of it', () => {
+    const { onChange } = ask(named);
+    expect(screen.getByText('Tap the water you mean by Burlington.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing picked yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'A part of the lake' })).toBeNull();
+    tap(WATER);
+    expect(screen.getByText('Near Burlington')).toBeInTheDocument();
+    press('Bigger');
+    press('Done');
+    expect(onChange).toHaveBeenCalledWith({
+      point: {
+        coord: WATER,
+        radiusMeters: 100,
+        name: 'Burlington',
+        landmarkId: landmark._id,
+      },
+    });
+  });
+
+  it('backed out of without marking, the landmark is as it was', () => {
+    const { onChange, onClose } = ask(named);
+    tap(WATER);
+    press('Cancel');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when the water is too far off to go by the landmark’s name, until it isn’t', () => {
+    ask(named);
+    tap({ lat: 44.3, lng: -73.33 });
+    expect(screen.getByText(/too far from Burlington/)).toBeInTheDocument();
+    press('Clear');
+    expect(screen.queryByText(/too far from Burlington/)).toBeNull();
+  });
+
+  it('a part of it said before they stopped being offered is there to change', () => {
+    ask({ sector: 'E' });
+    press('A part of the lake');
+    expect(screen.getByRole('button', { name: 'East side' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.queryByRole('button', { name: 'West side' })).toBeNull();
   });
 });

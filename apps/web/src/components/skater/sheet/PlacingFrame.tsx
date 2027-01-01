@@ -1,11 +1,18 @@
 import {
+  asksForPlace,
   type BBox,
   describeWhere,
   type LatLng,
   lakeAxis,
+  landmarkLetGo,
+  landmarkLetGoWords,
+  partsToOffer,
+  patchPart,
+  patchWhere,
   type SheetReport,
   sectorLabel,
   type Where,
+  waterUnmarked,
 } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
@@ -27,13 +34,13 @@ import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPi
 import { mapProjection } from './instrumentProjection';
 import { placedSpots, spotsBeside } from './placedSpots';
 import { SheetChip } from './SheetChip';
+import { SpotSize } from './SpotSize';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
 import { useBayBehind } from './useBayBehind';
 import { useMovedSightings } from './useMovedSightings';
 import { type SheetBody, useSheetBody } from './useSheetBody';
-import { partsToOffer, patchPart, patchWhere } from './WherePicker';
 import { withoutMapWords } from './withoutMap';
 
 /** What the map is asked for, and how to answer it. */
@@ -45,6 +52,16 @@ const ASKS = {
   lot: { question: 'Where did you park?', hint: 'Tap the lot you parked in.' },
   place: { question: 'Where was this photo taken?', hint: 'Tap the spot where you took it.' },
 } as const;
+
+/** What a question of where asks of the map, by what's left to say. */
+function whereHint(mode: Extract<ConsoleMode, { kind: 'where' }>, body: SheetBody | null): string {
+  const name = mode.where?.point?.name;
+  if (mode.marksWater && name !== undefined && waterUnmarked(mode.where, body))
+    return `Tap the water you mean by ${name}.`;
+  return asksForPlace(body)
+    ? 'Tap the spot on the lake.'
+    : 'Tap the spot on the lake, or pick a whole part of it below.';
+}
 
 /** The answer as it stands in the frame, before *Done*. */
 type Pending = { placed: Placed | null; where: Where | undefined };
@@ -72,11 +89,16 @@ function pickedPlace(mode: ConsoleMode, body: SheetBody | null): LatLng | 'lake'
 const inBox = ({ lat, lng }: LatLng, b: BBox): boolean =>
   lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
 
-/** Whether the map has been answered. How much of the lake, or which bay, is the chips' to say. */
-const picked = (mode: ConsoleMode, pending: Pending): boolean =>
-  mode.kind === 'where'
-    ? pending.where?.sector !== undefined || pending.where?.point !== undefined
-    : pending.placed !== null;
+/**
+ * Whether the map has been answered. How much of the lake, or which bay, is the chips' to say; a landmark
+ * they chose is where to look for open water, and not yet where it is.
+ */
+const picked = (mode: ConsoleMode, pending: Pending, body: SheetBody | null): boolean => {
+  if (mode.kind !== 'where') return pending.placed !== null;
+  const { where } = pending;
+  if (mode.marksWater && waterUnmarked(where, body)) return false;
+  return where?.sector !== undefined || where?.point !== undefined;
+};
 
 /** How the lake lies, for its parts' names; in a bay they're the bay's, and it says nothing of those. */
 const partAxis = (where: Where | undefined, body: SheetBody | null) =>
@@ -87,7 +109,7 @@ const SPOT_PICKED = 'Spot picked';
 
 /** What was picked, said back: a launch by its name, a part of the lake in its words, else the spot. */
 function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null): string {
-  if (!picked(mode, pending)) return NO_PICK;
+  if (!picked(mode, pending, body)) return NO_PICK;
   if (mode.kind === 'where') {
     const words = describeWhere(
       {
@@ -202,6 +224,8 @@ export function PlacingFrameView({
   const [partsOpen, setPartsOpen] = useState(false);
   const partsId = useId();
   const [pending, setPending] = useState<Pending>(() => pendingOf(mode));
+  /** The landmark their spot has just been marked too far from to be called by. */
+  const [letGo, setLetGo] = useState<string | null>(null);
   const hintId = useId();
   const coarse = useCoarsePointer();
   useEffect(() => holdInstrument(), []);
@@ -237,7 +261,10 @@ export function PlacingFrameView({
         return {
           ...mode,
           where: pending.where,
-          onChange: (where) => setPending((p) => ({ ...p, where })),
+          onChange: (where) => {
+            setLetGo(landmarkLetGo(pending.where, where));
+            setPending((p) => ({ ...p, where }));
+          },
         };
       case 'putIn':
         return {
@@ -260,8 +287,8 @@ export function PlacingFrameView({
     }
   }, [mode, pending.where, spotFor]);
 
-  const has = picked(mode, pending);
-  const had = picked(mode, pendingOf(mode));
+  const has = picked(mode, pending, body);
+  const had = picked(mode, pendingOf(mode), body);
   // Clearing what was already there is an answer too, where the question can take one back.
   const canClear = mode.kind === 'where' || mode.onClear !== undefined;
   const done = () => {
@@ -284,11 +311,12 @@ export function PlacingFrameView({
     (mode.kind === 'where'
       ? {
           question: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
-          hint: 'Tap the spot on the lake, or pick a whole part of it below.',
+          hint: whereHint(mode, body),
         }
       : mode.kind === 'look'
         ? { question: mode.label, hint: 'Where it was reported.' }
         : ASKS[mode.kind]);
+  const offered = useMemo(() => partsToOffer(body, pending.where), [body, pending.where]);
   const draftCoord =
     pending.placed !== null && 'coord' in pending.placed ? pending.placed.coord : null;
 
@@ -338,7 +366,10 @@ export function PlacingFrameView({
               }}
               onMap={setGlMap}
               aim={!look}
-              {...(local.kind === 'where' && glMap !== null && silhouette !== null
+              {...(local.kind === 'where' &&
+              glMap !== null &&
+              silhouette !== null &&
+              !asksForPlace(body)
                 ? { onWholeLake: () => frameRing(glMap, silhouette) !== null }
                 : {})}
               label={`${name}: ${asks.question}`}
@@ -349,6 +380,7 @@ export function PlacingFrameView({
                 map={glMap}
                 mode={local}
                 silhouette={body.silhouette}
+                lake={body}
                 {...(body.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
                 marks={input}
                 draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
@@ -383,7 +415,7 @@ export function PlacingFrameView({
                 </Button>
               ) : null}
             </div>
-            {mode.kind === 'where' ? (
+            {mode.kind === 'where' && offered.some((s) => s !== 'near_shore') ? (
               <Button
                 size="sm"
                 data-attr="placing-parts"
@@ -394,6 +426,17 @@ export function PlacingFrameView({
                 A part of the lake
               </Button>
             ) : null}
+            {mode.kind === 'where' && mode.marksWater ? (
+              <SpotSize
+                where={pending.where}
+                onChange={(where) => setPending((p) => ({ ...p, where }))}
+              />
+            ) : null}
+            {letGo !== null && pending.where?.point !== undefined ? (
+              <p role="status" className="m-0 basis-full text-assist leading-snug text-fg2">
+                {landmarkLetGoWords(letGo)}
+              </p>
+            ) : null}
             {mode.kind === 'where' && partsOpen ? (
               <fieldset
                 id={partsId}
@@ -401,7 +444,7 @@ export function PlacingFrameView({
                 // It slides by itself rather than take the map from a short phone.
                 className="m-0 flex max-h-[min(8.5rem,30dvh)] min-w-0 basis-full flex-wrap gap-(--space-1_5) overflow-y-auto border-0 p-0"
               >
-                {partsToOffer(body).map((sector) => (
+                {offered.map((sector) => (
                   <SheetChip
                     key={sector}
                     compact

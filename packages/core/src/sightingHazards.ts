@@ -462,6 +462,10 @@ export function sightingPinOutlook(
 export const SIGHTING_PIN_UNSURE_HINT =
   'We can’t tell yet whether this will go on the map as a hazard. That takes the lake’s shape, which hasn’t loaded.';
 
+/** Said where whoever's reporting can't post hazards, whatever they've marked. */
+export const SIGHTING_PIN_REFUSED_HINT =
+  'You can’t put hazards on the map right now, so this is only in your report.';
+
 const MARK_TO_PIN = 'Mark the water to put it there.';
 
 /**
@@ -472,7 +476,14 @@ const MARK_TO_PIN = 'Mark the water to put it there.';
 export function sightingPinHints(
   sightings: readonly { type: Sighting; where?: Where }[],
   ground: PinGround,
+  /** `profiles.canPostHazards`, which the server leaves the hazard off for. */
+  canPost = true,
 ): string[] {
+  if (!canPost) {
+    return sightings.some((s) => SIGHTING_HAZARD_TYPE[s.type] !== undefined)
+      ? [SIGHTING_PIN_REFUSED_HINT]
+      : [];
+  }
   const of = new Map<Sighting, PinOutlook[]>();
   for (const s of sightings) {
     if (SIGHTING_HAZARD_TYPE[s.type] === undefined) continue;

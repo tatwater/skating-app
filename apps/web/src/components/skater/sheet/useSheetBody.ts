@@ -17,6 +17,7 @@ import {
   sectorFrame,
   silhouetteRings,
   sunTimes,
+  type WhereBay,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
@@ -53,6 +54,8 @@ export interface SheetBody {
   waterBodyId: string;
   /** Its launches, bays, landmarks or hazards are still on their way: an empty list of one says nothing yet. */
   loading?: true;
+  /** Its outline is, so nothing that hangs on its shape can be said (core `WhereLake`). */
+  outlinePending?: true;
   name: string;
   /** Where it is (`lakePlace`), to tell it from another of its name; absent until known. */
   place?: LakePlace;
@@ -60,7 +63,7 @@ export interface SheetBody {
   /** The outline for the map, with the wedge apex — `null` until the polygon is known. */
   silhouette: SilhouetteData | null;
   frame: SectorFrame | null;
-  bays: { id: string; name: string; bbox?: BBox }[];
+  bays: (WhereBay & { bbox?: BBox })[];
   /** The body's named landmarks (D202) — the picker's chips, and what a tap near one is named. */
   landmarks: SheetLandmark[];
   /** Its places' names as the map writes them, the bays' too. */
@@ -142,6 +145,8 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     bodyResult === undefined ||
     (!skip && [bays, access, landmarkRows, hazardRows].some((read) => read === undefined));
 
+  const outlinePending = bodyResult === undefined;
+
   const places = useMemo(
     () =>
       placeNames(
@@ -213,6 +218,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
     return {
       waterBodyId,
       ...(loading ? { loading } : {}),
+      ...(outlinePending ? { outlinePending } : {}),
       name: body?.name ?? '',
       ...(body !== null && where !== undefined
         ? { place: lakePlace(where.towns, body.states ?? [], where.counties) }
@@ -222,7 +228,12 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
       frame,
       bays: (bays ?? [])
         .filter((b) => !b.removed)
-        .map((b) => ({ id: b._id, name: b.name, bbox: b.bbox })),
+        .map((b) => ({
+          id: b._id,
+          name: b.name,
+          bbox: b.bbox,
+          polygon: b.polygon as unknown as Polygon | MultiPolygon,
+        })),
       landmarks: landmarkRows ?? [],
       places,
       // As the lake's page lists them, whatever is said of a launch today: they've been, and got on.
@@ -247,6 +258,7 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
   }, [
     waterBodyId,
     loading,
+    outlinePending,
     body,
     polygon,
     frame,

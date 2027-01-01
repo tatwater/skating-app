@@ -1,11 +1,11 @@
-import { pointFromTap, type SheetLandmark, type Where } from '@skating/core';
+import { landmarkLetGo, type Where } from '@skating/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
 import { QuestionBlock, SheetHint } from './SheetPanel';
 import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody } from './useSheetBody';
-import { POINT_RADIUS_M, patchWhere, WherePicker } from './WherePicker';
+import { WherePicker } from './WherePicker';
 
 /** One selected chip's where question. */
 export interface WhereCard {
@@ -15,10 +15,17 @@ export interface WhereCard {
   /** The card's question when "Where is the {label}?" does not read — a sighting is a state (D210). */
   question?: string;
   where: Where | undefined;
+  /** Still to answer, where that's more than having no `where` (core `whereCardsFor`). */
+  unanswered?: boolean;
+  /** Open water or skim ice, so what's marked is a hazard. */
+  marksWater?: boolean;
   onChange: (where: Where | undefined) => void;
   /** Say it of one more place — returns the new card's id (core `whereCardsFor`). */
   onAnotherPlace?: () => string;
 }
+
+/** Is this card's place still to say? */
+export const toAnswer = (card: WhereCard): boolean => card.unanswered ?? card.where === undefined;
 
 /**
  * The where cards (A10-6, founder call 2026-09-23): one card per selected ice or surface chip,
@@ -47,6 +54,8 @@ export function WhereCards({
 }) {
   const { setMode, disarm, instrument } = useConsoleMode();
   const [placing, setPlacing] = useState(false);
+  /** The landmark this card's spot has just been marked too far from, for as long as that's the spot. */
+  const [letGo, setLetGo] = useState<{ card: string; name: string } | null>(null);
   const active = useMemo(
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
     [cards, activeId],
@@ -64,8 +73,17 @@ export function WhereCards({
   const activeWhere = active?.where;
   const activeLabel = active?.label;
   const activeQuestion = active?.question;
-  const handlers = useRef({ onChange: active?.onChange, onClose });
-  handlers.current = { onChange: active?.onChange, onClose };
+  const activeMarks = active?.marksWater === true;
+  const change = (next: Where | undefined) => {
+    if (active === null) return;
+    const name = landmarkLetGo(active.where, next);
+    if (name !== null) setLetGo({ card: active.id, name });
+    // Said until the place is another one: a size or a name for the spot leaves it there.
+    else if (next?.point?.coord !== active.where?.point?.coord) setLetGo(null);
+    active.onChange(next);
+  };
+  const handlers = useRef({ onChange: change, onClose });
+  handlers.current = { onChange: change, onClose };
   useEffect(() => {
     // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
     if (!instrument) return;
@@ -78,14 +96,25 @@ export function WhereCards({
       label: activeLabel,
       ...(activeQuestion !== undefined ? { question: activeQuestion } : {}),
       where: activeWhere,
+      ...(activeMarks ? { marksWater: true } : {}),
       onChange: (next) => {
-        handlers.current.onChange?.(next);
+        handlers.current.onChange(next);
         setPlacing(false);
       },
       onExit: () => handlers.current.onClose(),
     });
     return () => disarm('where');
-  }, [open, activeCardId, activeWhere, activeLabel, activeQuestion, instrument, setMode, disarm]);
+  }, [
+    open,
+    activeCardId,
+    activeWhere,
+    activeLabel,
+    activeQuestion,
+    activeMarks,
+    instrument,
+    setMode,
+    disarm,
+  ]);
 
   // Open below what can be seen, all that showed of it was its name. Whichever card is up, it's one box.
   const box = useRef<HTMLDivElement>(null);
@@ -98,7 +127,8 @@ export function WhereCards({
       label: active.label,
       ...(active.question !== undefined ? { question: active.question } : {}),
       where: active.where,
-      onChange: (next) => handlers.current.onChange?.(next),
+      ...(activeMarks ? { marksWater: true } : {}),
+      onChange: (next) => handlers.current.onChange(next),
     });
   const next = () => {
     const after = cards[(index + 1) % cards.length];
@@ -154,7 +184,7 @@ export function WhereCards({
                 )}
               >
                 {card.label}
-                {card.where === undefined ? (
+                {toAnswer(card) ? (
                   <span className="ml-(--space-1) text-warn">
                     <span aria-hidden>·</span>
                     <span className="sr-only">no answer yet</span>
@@ -169,7 +199,9 @@ export function WhereCards({
         key={active.id}
         {...(active.where !== undefined ? { where: active.where } : {})}
         body={body}
-        onChange={active.onChange}
+        onChange={change}
+        marksWater={activeMarks}
+        letGo={letGo?.card === active.id ? letGo.name : null}
         {...(instrument ? { placing, onPlacing: setPlacing } : { onOpenMap: openMap })}
       />
       {instrument && placing ? <SheetHint>Click the water where you mean.</SheetHint> : null}
@@ -188,20 +220,4 @@ export function WhereCards({
       ) : null}
     </QuestionBlock>
   );
-}
-
-/**
- * What the instrument does with a click on the water while a where card is open: a point, named
- * for the landmark it landed near when there is one (D202). It takes the place of a part of the lake:
- * a spot is the finer answer, and a card saying "north end" about one in the south would be wrong.
- */
-export function whereClickOnWater(
-  where: Where | undefined,
-  coord: { lat: number; lng: number },
-  landmarks: readonly SheetLandmark[] = [],
-): Where | undefined {
-  return patchWhere(where, {
-    point: pointFromTap(coord, landmarks, POINT_RADIUS_M),
-    sector: undefined,
-  });
 }

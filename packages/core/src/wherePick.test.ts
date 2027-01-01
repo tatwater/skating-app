@@ -17,6 +17,7 @@ import {
   pressBay,
   resizeSpot,
   searchPlaces,
+  spotSizeWords,
   WHERE_SPOT_RADIUS_M,
   type WhereLake,
   waterUnmarked,
@@ -192,4 +193,10 @@ describe('what each press makes of the answer', () => {
     expect(waterUnmarked({ words: 'x' }, lake)).toBe(false);
     expect(waterUnmarked(undefined, lake)).toBe(false);
   });
+});
+
+it('says how much water a spot is in the units they use, and only about', () => {
+  expect(spotSizeWords(75)).toMatch(/^About [\d,]+ ft across$/);
+  expect(spotSizeWords(75, 'metric')).toBe('About 150 m across');
+  expect(spotSizeWords(2_000)).toMatch(/^About [\d.]+ mi across$/);
 });

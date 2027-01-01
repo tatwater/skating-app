@@ -13,6 +13,7 @@ import {
   ringReachPx,
 } from './InstrumentOverlay';
 import { mapProjection } from './instrumentProjection';
+import { LONG_LAKE, LONG_LAKE_SILHOUETTE } from './longLakeStoryData';
 
 const h = vi.hoisted(() => ({ map: null as unknown, loaded: true }));
 vi.mock('maplibre-gl/dist/maplibre-gl.css', () => ({}));
@@ -180,6 +181,20 @@ describe('InstrumentOverlay', () => {
     expect(onChange).toHaveBeenCalledWith(undefined);
     fireEvent.click(container.querySelector('[data-sector="E"]') as Element);
     expect(onChange).toHaveBeenLastCalledWith({ sector: 'E' });
+  });
+
+  it('where: a lake too long for its parts has no ring, and its near shore lit when that’s the answer', () => {
+    const { container } = render(
+      <InstrumentOverlay
+        map={overlayMap()}
+        mode={whereMode({ sector: 'near_shore' })}
+        silhouette={LONG_LAKE_SILHOUETTE}
+        lake={LONG_LAKE}
+        marks={NO_MARKS}
+      />,
+    );
+    expect(container.querySelector('[data-slot="instrument-ring"]')).toBeNull();
+    expect(container.querySelector('[data-slot="instrument-near-shore"]')).not.toBeNull();
   });
 
   it('where: the point the author placed, with its name', () => {

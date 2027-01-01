@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  asksForPlace,
   dayStartOf,
   type LatLng,
   lengthGiven,
@@ -11,6 +12,7 @@ import {
   timelineFraction,
   timelineModel,
   updateReport,
+  waterUnmarked,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
@@ -24,7 +26,7 @@ import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
-import { useConsoleMode } from './ConsoleMode';
+import { type ConsoleMode, useConsoleMode } from './ConsoleMode';
 import { guessedEndMs } from './endGuess';
 import { INSTRUMENT_BOX } from './InstrumentDock';
 import { HEAD_ROOM_PX, InstrumentHead, questionRoomPx } from './InstrumentHead';
@@ -46,6 +48,16 @@ import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
 import { WeatherBand } from './WeatherBand';
 import { withoutMapWords } from './withoutMap';
+
+/** What a question of where asks of the map, by what's left to say. */
+function whereHint(mode: Extract<ConsoleMode, { kind: 'where' }>, body: SheetBody | null): string {
+  const name = mode.where?.point?.name;
+  if (mode.marksWater && name !== undefined && waterUnmarked(mode.where, body))
+    return `Click the water you mean by ${name}`;
+  return asksForPlace(body)
+    ? 'Find the place beside the map, or click the spot on the lake'
+    : 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map';
+}
 
 /**
  * The left pane (5.1): the lake on its own map, edge to edge with its name over it, the day's ruler under
@@ -220,7 +232,7 @@ export function InstrumentPane({
     mode?.kind === 'where'
       ? {
           t: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
-          s: 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map',
+          s: whereHint(mode, body),
         }
       : mode?.kind === 'place'
         ? {
@@ -267,7 +279,10 @@ export function InstrumentPane({
             aim={asking}
             suspended={held}
             headRoom={HEAD_ROOM_PX}
-            {...(mode?.kind === 'where' && glMap !== null && silhouette !== null
+            {...(mode?.kind === 'where' &&
+            glMap !== null &&
+            silhouette !== null &&
+            !asksForPlace(body)
               ? {
                   onWholeLake: () => frameRing(glMap, silhouette, questionRoomPx) !== null,
                 }
@@ -280,6 +295,7 @@ export function InstrumentPane({
               map={held ? null : glMap}
               mode={mode}
               silhouette={body?.silhouette ?? null}
+              lake={body}
               {...(body?.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
               marks={input}
               highlightPinId={highlightPinId}
