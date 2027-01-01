@@ -423,7 +423,8 @@ The cameras, checked 2027-01-01 around 12:30 PM. Once they are in the app, the a
 section is the record of what was checked.
 
 When this was written nobody had placed any of these on the map or set which way they point, except that the
-road and USGS cameras come with a position. Our first guesses come next, and the founder checks them (D739).
+road and USGS cameras come with a position. Our first guesses are in `scripts/seed-lake-cams/cameras.json`, and
+the founder checks them (D739).
 
 **The rule is the founder's:** show a camera unless its owner explicitly says no, take it down when its owner
 asks, and keep a link either way.
@@ -497,8 +498,8 @@ Terms were looked for on each owner's site, and none were found either way. All 
 | Lake Champlain, Westport NY | [Westport Marina](http://live-cams.westportmarina.com/) (three) | Dirty lenses, useful views. The address isn't secure, so they need our server to fetch them |
 | Schoodic Lake ME | [Lake View Landing](https://maine-webcams.com/schoodic-lake-webcam/) | Excellent. From Three Rivers Community Webcams |
 | West Pond, Ebeemee ME | [Ebeemee](https://maine-webcams.com/ebeemee-maine-webcam/) | Excellent: new ice was plain to see. Same owner |
-| Stillwater Reservoir NY | [Stillwater](http://www.oldforge.net/stillwater/webcam.jpg) | A good view. From [oldforge.net](https://www.oldforge.net/) |
-| Old Forge Pond NY | [Lakefront](http://www.oldforge.net/lake/webcam.jpg), [Second lakefront camera](https://www.oldforge.net/lakeptz/webcam.jpg) | Both clear. **The pond doesn't seem to be in our corpus;** the nearest body is about 1 km off. Settle that first |
+| Stillwater Reservoir NY | [Stillwater](https://www.oldforge.net/stillwater/webcam.jpg) | A good view. From [oldforge.net](https://www.oldforge.net/) |
+| Old Forge Pond NY | [Lakefront](https://www.oldforge.net/lake/webcam.jpg), [Second lakefront camera](https://www.oldforge.net/lakeptz/webcam.jpg) | Both clear. The second one turns, and at times shows only a road. **The pond isn't in our corpus** (§11.7) |
 
 #### Lake Morey
 
@@ -532,7 +533,7 @@ know about it and nobody sends it again. The checker keeps trying each one.
 | Water body | Camera | What it says | Why |
 | --- | --- | --- | --- |
 | Blue Mountain Lake NY | [Adirondack Experience](https://www.theadkx.org/about/webcams/) | Not seen working yet | Its stream is offline |
-| Rich Lake, Newcomb NY | [Goodnow Mountain](https://phenocam.nau.edu/webcam/sites/goodnow/) | Last seen March 13, 2026 | It stopped that day. It's on the fire tower (43.96018, −74.20994), looking north-northwest |
+| Rich Lake, Newcomb NY | [Goodnow Mountain](https://phenocam.nau.edu/webcam/sites/goodnow/) | Last seen March 13, 2026 | It stopped that day. It's on the fire tower (43.96018, −74.20994), looking north-northwest. Its `robots.txt` rules out the picture's address, so our checker may not fetch it |
 | Winnipesaukee NH | [Echo Shores](http://www.echoshores.com/) | Last seen May 5, 2020 | Its picture hasn't changed since. Browsers warn people away from the secure address, so it gets no link |
 | Schoodic Lake ME | [North End](https://maine-webcams.com/schoodic-lake-webcam/) | Last seen June 23, 2026 | Frozen on that day's picture, which its page still shows |
 | Schoodic Lake ME | Third camera, same page | Not seen working yet | It sends empty files |
@@ -554,6 +555,34 @@ been looked at.
 | 29 road cameras and the [Owasco gauge](https://apps.usgs.gov/hivis/camera/NY_Owasco_Lake_near_Auburn_Staff) | Road, trees, a measuring stick, or a sliver of water. The founder looked at all 30 and agreed. The roads have no page of their own to link; search by name at [newengland511.org](https://newengland511.org/cctv) |
 | [Greenville's rail depot](https://maine-webcams.com/greenville-junction-maine-webcam/) and [airport](https://maine-webcams.com/moosehead-lake-webcam/), and [Stratton](https://maine-webcams.com/flagstaff-lake-webcam-eustis-me/) ME | A railway, an airport and a street |
 | Winnisquam Marine's Ossipee camera | A boat lot |
+
+### §11.7 — What the data build found (2027-01-01)
+
+- **Old Forge Pond has no row.** OpenStreetMap has its water as `way/168359396`, unnamed and tagged as a
+  river, so the merge left it out. National map data has it only as part of the whole Fulton Chain, which
+  would overlap our row for First Lake. Drawing it by hand in the console is the cleanest fix. Both
+  cameras are in the list, and the loader names them and skips them until then.
+- **The Monson camera looks at Lake Hebron.** It's at Lakeshore House, at the lake's east end.
+- **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed §2.1 relies on, so the build
+  didn't fetch it. Its 15 videos also can't cover Boston and Maine Live, which had at least 23 streams
+  live at once. The channel's uploads, read with our key, are the likely way, and still need testing.
+- **The road feed can't be asked for one camera.** Eight likely parameters changed nothing. One fetch of
+  Vermont, 15.7 MB, serves all five cameras.
+- **Lake Morey's server drops a client that calls itself `Mozilla/5.0 (compatible; …)`,** and its
+  `robots.txt` asks for 10 seconds between requests.
+- **Westport's pictures differ on every request** and carry no time, so a changed picture there shows
+  only that the camera answers.
+- **A new time isn't a new picture:** Schoodic's third camera sends empty files with fresh times.
+
+| Picture | Size | Changes |
+| --- | --- | --- |
+| Vermont roads | 86 to 134 KB | Clocks ran 3 to 7 minutes behind the feed |
+| USGS, 720 wide | 82 KB, 37 KB | Hourly, every 15 minutes |
+| Lake Morey | 155 KB | Every 5 minutes |
+| Westport (three) | 57 to 70 KB | Every request |
+| Lake View Landing | 1.9 MB | Within a minute |
+| Ebeemee | 1.0 MB | Within a minute |
+| Old Forge (two), Stillwater | 50 to 77 KB | Every 1 to 8 minutes |
 
 ## §12 — The pull requests
 
