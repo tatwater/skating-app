@@ -428,6 +428,7 @@ function Compose({
       if (el !== document.activeElement && (el?.checkVisibility?.() ?? true)) setTyping(false);
     });
   useCardEscape(typing && (box.unsaved || onClose !== undefined), () => {
+    setTyping(false);
     if (box.unsaved) root.current?.focus({ preventScroll: true });
     else cancel();
   });

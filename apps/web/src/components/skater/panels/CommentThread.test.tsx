@@ -314,6 +314,22 @@ describe('CommentThreadView', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('The last character didn’t fit');
     });
 
+    it('takes a letter taken out after a paste that added nothing for what it is', async () => {
+      view();
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+      await userEvent.type(box, 'Open at the bridge');
+      // A picture, which has no words; then the same words over themselves.
+      fireEvent.paste(box, { clipboardData: { getData: () => '' } });
+      await userEvent.keyboard('{Backspace}');
+      expect(screen.queryByRole('alert')).toBeNull();
+      box.setSelectionRange(0, box.value.length);
+      fireEvent.paste(box, { clipboardData: { getData: () => box.value } });
+      box.setSelectionRange(box.value.length, box.value.length);
+      await userEvent.keyboard('{Backspace}');
+      expect(box).toHaveValue('Open at the brid');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
     it('says nothing over a box that’s been posted', async () => {
       view();
       const box = screen.getByRole('textbox', { name: 'Add a comment' });
@@ -362,6 +378,36 @@ describe('CommentThreadView', () => {
     await waitFor(() => expect(screen.getByRole('group', { name: 'Add a comment' })).toHaveFocus());
     await userEvent.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('Esc still closes the card after a turn of the phone took the focus from the words', async () => {
+    const onClose = vi.fn();
+    render(
+      <PanelColumn>
+        <InsetCard backTo="Lac" onClose={onClose} returnKey="c" label="Report">
+          <CommentThreadView
+            nodes={[]}
+            now={now}
+            viewer={{ displayName: 'Kate Donovan' }}
+            onCreate={vi.fn()}
+            onEdit={vi.fn()}
+            onRemove={vi.fn()}
+          />
+        </InsetCard>
+      </PanelColumn>,
+    );
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    const box = screen.getByRole('textbox', { name: 'Add a comment' });
+    await userEvent.type(box, 'Still');
+    // Out of sight as the frame it's in goes, and never given the focus back.
+    box.checkVisibility = () => false;
+    act(() => screen.getByRole('dialog').focus());
+    await act(() => new Promise((done) => setTimeout(done)));
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(box).toHaveValue('Still');
   });
 
   it('a second press on Reply closes an empty box, and never one with words in it', async () => {

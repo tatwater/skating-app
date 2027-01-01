@@ -29,9 +29,16 @@ export function useRoomToWrite<E extends HTMLElement = HTMLDivElement>(max: numb
       const box = event.currentTarget as HTMLTextAreaElement;
       const length = event.clipboardData.getData('text').replace(/\r\n?/g, '\n').length;
       const kept = box.value.length - (box.selectionEnd - box.selectionStart);
+      // A picture has no words, and the box takes nothing of it.
+      if (length === 0) return;
       pasting.current = { length, kept };
+      // The box takes it at once or not at all (the same words over themselves are no change): what's
+      // typed later isn't this paste's.
+      setTimeout(() => {
+        pasting.current = null;
+      });
       // A full box takes none of it, and has no change to tell.
-      if (length > 0 && kept >= max) {
+      if (kept >= max) {
         pasting.current = null;
         setCut(length);
         setChanges((n) => n + 1);
