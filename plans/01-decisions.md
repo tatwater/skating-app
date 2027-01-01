@@ -17085,7 +17085,98 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
 
 ---
 
-*D670 to D674 are held for §8.46 of [`phase-B03`](./phases/B03-skater-web.md), photo flags, and taking a flag back: built and in review.*
+## D670 — One photo can be flagged, and "Not their photo" is a reason for it (B03; extends D32, D645)
+
+**Decided (the founder, 2027-01-01):** a photo can be flagged by itself, and one of the reasons is "Not their photo", for
+photos only. Before, the whole report was the least anybody could flag, and no reason fit somebody else's picture.
+
+- **The flag is in the photo viewer**, beside the ×, wherever photos open: a report, a hazard, a post's card, a launch.
+  It isn't on their own photo, nor on one they can take down themselves.
+- **"Dangerously false ice report" isn't among a photo's reasons**, nor in the line over them. A picture says nothing about
+  the ice by itself, and that reason emails the staff: the report, the comment, the hazard or the person is what's false.
+  It stays on a person, who had it already, in the plural: they're flagged for what they do, not for one report.
+- **Its ticket in the Inbox names a lake only for a report's photo**: a hazard's or a launch's has no way back to where it is.
+- **The staff email about a dangerously false comment, hazard or person now says which**: its lake and who wrote it, or the
+  person's name. It said "A comment".
+- **The server takes the reason for a photo and nothing else.** For staff it is an ordinary content flag with its own name
+  in the Inbox, the ticket, the body's page and the counts. It pages nobody.
+- **Anybody can give it**, not only whoever took the picture. Somebody who wants their own picture down has the same way.
+- The phone app has no photo viewer to flag from yet, and shows no flag's reason anywhere, so an installed one meets
+  nothing new.
+
+**Related:** D32, D222, D645.
+
+---
+
+## D671 — Flag again, and it says what you sent, to take back (B03; builds D248's retraction on the web)
+
+**Decided (the founder, 2027-01-01):** "Take it back" is a small option when somebody presses *Flag* on what they've
+already flagged, until a moderator decides. The server has taken a flag back since D248; no screen asked it to.
+
+- ***Flag* opens on what they sent**, if they've sent anything that's still undecided: each reason, when, and their own
+  words (`contentFlags.mine`). Nobody else can learn from it that something was flagged. *Say more* is the form.
+- **Each reason is taken back by itself** (D645), in one press. It leaves the Inbox at once, stops holding anything from
+  erasure, and a lake it was about has one ask fewer.
+- **What can't be undone is said.** A dangerously false flag emails the staff as it's sent, so taking it back says that
+  email went and they may still look.
+- **Flagging again after taking it back is a new flag**, with its own email, and counts to the daily limit.
+- **Once a moderator decides, it's off this list.** They hear of it as before, and can flag it again.
+- Adding words to a flag is thanked as that, and not as a new one.
+- **With no signal the form is there all the same**, after a second and a half. What was sent is said over it if it comes.
+  **And if what was sent can't be read at all, the form is there at once** and says nothing of earlier flags, neither that
+  there are some nor that there are none (`useSpareRead`). Flagging never waits on that list.
+
+The phone app still has no way to take a flag back.
+
+**Related:** D32, D248, D645, D668.
+
+---
+
+## D672 — A report's link names its lake to somebody signed out, and nothing else (B03; amends D467)
+
+**Decided (the founder, 2027-01-01):** the sign-in and sign-up cards say "see this report about Joe's Pond". *"Eventually
+we'll make some amount of browsing public even without a signin. This is a good step in that direction."*
+
+- **The lake's name is the whole answer** (`reports.lakeOfLink`): no author, day, quality or hazard.
+- **A report that is hidden, removed or gone reads as a mistyped link**: "see this report", as before. So does a lake with
+  no name, or one that isn't on the map. The card can't be used to find out that something was taken down.
+- **Link previews and the tab's title stay the site's own.** A chat app's preview is copied and kept, and would go on
+  naming a lake after its report was hidden.
+- A hazard's link and a bounty's say only what they are, as before. A lookup that fails leaves "see this report", and
+  signing in doesn't wait for it.
+
+**Related:** D384, D467.
+
+---
+
+## D673 — Adding to a flag counts the room that's really left, and a toast keeps clear of the keyboard (B03; builds D645, D669)
+
+**Decided (2027-01-01, from the UX lab):**
+
+- **Picking a reason they've already sent says so**, and when, and that what they write is added to it. The box counts down
+  from the room left in that note, not from a whole one's 1,000. *Send* waits for words.
+- **When that note is full, it says what they can do**: put the rest under another reason, or take it back and write it
+  again. The server's own refusal names the first, for a phone that has no way to take one back.
+- **On skater, a toast is along the top while a keyboard is up, and of any window 480 px tall or less**: a phone on its
+  side too. At the foot it was over *Send*, or under the keyboard. It is read from what can be seen of the page
+  (`visualViewport`), since a phone can draw its keyboard over a page that is no shorter. The console's is where it was.
+
+---
+
+## D674 — Flagging a person is the same form, and blocking somebody says what it does (B03; builds D32, D645)
+
+**Decided (2027-01-01, from the UX lab and the founder's calls on it):**
+
+- **A person is flagged with the form a report, a comment, a hazard and a photo have**: the same reasons, button and
+  thanks, and what was sent can be taken back (D671).
+- **The question before blocking says** that nobody tells them, but they'll see "Blocked" on your reports; that they can
+  still see those reports and comment on them; and that other people see those comments. What a block does is unchanged.
+- **The page of somebody you blocked says you blocked them**, with *Unblock*. It reads your own blocks
+  (`blocks.myBlocks`) and nothing new is sent: the one who was blocked still gets "doesn't exist or isn't visible to
+  you", the same as for a page that isn't there (the founder: leave it). If that list can't be read, so does the one who
+  blocked.
+
+**Related:** D3, D13, D32.
 
 ---
 
