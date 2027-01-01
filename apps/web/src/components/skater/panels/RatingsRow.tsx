@@ -117,6 +117,10 @@ export function RatingsRow({
   const summary = useQuery(api.ratings.summaryForTarget, { targetType, targetId });
   const rate = useMutation(api.ratings.rate);
   const [pending, setPending] = useState(false);
+  // The server doesn't take a thumbs-down on somebody you blocked, so it isn't offered (D647). One
+  // from before the block still shows as yours.
+  const offersUnhelpful =
+    withUnhelpful !== false && (summary?.blockedByYou !== true || summary.mine === 'unhelpful');
 
   const onRate = async (verdict: 'helpful' | 'unhelpful') => {
     setPending(true);
@@ -145,7 +149,7 @@ export function RatingsRow({
       pending={pending}
       loading={summary === undefined}
       {...(compact !== undefined ? { compact } : {})}
-      {...(withUnhelpful !== undefined ? { withUnhelpful } : {})}
+      withUnhelpful={offersUnhelpful}
       onRate={(verdict) => void onRate(verdict)}
     />
   );

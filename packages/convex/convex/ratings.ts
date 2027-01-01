@@ -25,7 +25,7 @@ import { fulfillBountyOnHelpful } from './bounties';
 import { getCurrentProfile, requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { enqueueActorNotification } from './lib/notificationQueue';
-import { blockedEitherWay } from './lib/reportVisibility';
+import { blockedEitherWay, hasBlocked } from './lib/reportVisibility';
 import { awardPointEvent, checkAndAwardBadges, tallyThumbs } from './lib/reputation';
 import { literals } from './lib/validators';
 
@@ -151,7 +151,9 @@ export const rate = mutation({
 
     // Block-aware discard: a thumbs-down across a block relationship is a possible grudge (founder
     // call). We leave any existing legitimate vote untouched and record nothing. Thumbs-up always counts.
-    // A block either way (D32): two point reads (`lib/reportVisibility.blockedEitherWay`).
+    // A block either way (D32): two point reads (`lib/reportVisibility.blockedEitherWay`). It says
+    // nothing, because the person voting may be the one who was blocked, and a reason would tell them.
+    // Somebody who did the blocking isn't offered this one (`summaryForTarget`'s `blockedByYou`, D647).
     if (verdict === 'unhelpful' && (await blockedEitherWay(ctx, rater._id, target.authorId))) {
       return null;
     }
@@ -225,6 +227,9 @@ export const rate = mutation({
 /**
  * A target's thumb tallies plus the viewer's own verdict — the read behind the thumbs control. Public
  * counts (helpful/unhelpful); `mine` is the caller's current verdict, or `null` if they haven't voted.
+ *
+ * `blockedByYou`: the caller blocked its author, so a thumbs-down from them isn't taken and isn't worth
+ * offering (D647). Only their own block, never one against them: this must not be how they find out.
  */
 export const summaryForTarget = query({
   args: { targetType: literals(RATING_TARGET_TYPES), targetId: v.string() },
@@ -232,10 +237,13 @@ export const summaryForTarget = query({
     const counts = await tallyThumbs(ctx, targetType, targetId);
     const viewer = await getCurrentProfile(ctx);
     let mine: Doc<'reportRatings'>['verdict'] | null = null;
+    let blockedByYou = false;
     if (viewer) {
       const existing = await findExistingRating(ctx, viewer._id, targetType, targetId);
       mine = existing?.verdict ?? null;
+      const target = await loadRatingTarget(ctx, targetType, targetId);
+      blockedByYou = target !== null && (await hasBlocked(ctx, viewer._id, target.authorId));
     }
-    return { ...counts, mine };
+    return { ...counts, mine, blockedByYou };
   },
 });

@@ -16774,3 +16774,17 @@ that went wrong, so somebody whose flagging was restricted was sent to look at t
 - **A flag's note stops at the server's limit**, and says how many characters are left near the end.
 
 **Related:** D268, D645, [`phase-B03`](./phases/B03-skater-web.md).
+
+---
+
+## D647 — *Not helpful* isn't offered to somebody who blocked the author (B03; extends D32, D50)
+
+**Decided (2026-12-31, the builder's call):** a thumbs-down between two people with a block between them isn't counted, as
+a possible grudge. The button was there all the same, and a press did nothing and said nothing.
+
+- **Whoever did the blocking doesn't see the button.** They know there's a block, so it tells them nothing new.
+- **One they gave before the block still shows as theirs.** *Helpful* is there as before, and counts.
+- **Whoever was blocked still sees it, and a press still does nothing.** Words there would be how they find out. What they
+  should see is an open question.
+
+**Related:** D32, D50.
