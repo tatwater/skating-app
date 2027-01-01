@@ -24,6 +24,8 @@ export interface SectionProps {
   editing: boolean;
   /** An edit that doesn't know what was filed at the launch, so it leaves that alone (`SheetMode.access`). */
   accessKept?: boolean;
+  /** In an edit, the line the report had about a spot placed by hand (`gettingOnNoteLeft`). */
+  keptLine?: string | undefined;
   /** Whether what they mark can go on the map as a hazard (`profiles.canPostHazards`); absent, yes. */
   canPin?: boolean;
   timeZone: string;

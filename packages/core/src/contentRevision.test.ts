@@ -43,6 +43,8 @@ describe('describeRevisionValue', () => {
   });
 
   it('reads the plain-shaped fields as themselves', () => {
+    // Their words, as they wrote them.
+    expect(describeRevisionValue('gettingOnNote', 'Park by the_bend.')).toBe('Park by the_bend.');
     expect(describeRevisionValue('showPutIn', false)).toBe('no');
     expect(describeRevisionValue('showPutIn', true)).toBe('yes');
     expect(describeRevisionValue('suitability', 'dont_go')).toBe('dont go');

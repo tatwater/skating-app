@@ -1,5 +1,5 @@
 import type { api } from '@skating/convex/api';
-import { ACCESS_REASON_LABELS, type AccessReason } from '@skating/core';
+import { ACCESS_KEPT_BACK_STAFF, ACCESS_REASON_LABELS, type AccessReason } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 type ReportAccess = NonNullable<FunctionReturnType<typeof api.accessAlerts.forReport>>;
@@ -37,7 +37,7 @@ export function hiddenAccessLine(
   isOwn: boolean,
 ): string | null {
   if (view.hidden !== true || isOwn) return null;
-  return 'The skater keeps this off their report. Only staff see it.';
+  return ACCESS_KEPT_BACK_STAFF;
 }
 
 /** A report's conditions in words, by place (`accessAlerts.forReport`). */

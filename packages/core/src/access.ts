@@ -19,9 +19,12 @@
  */
 
 import { bearingDegrees, haversineMeters, type LatLng, simplifyPath } from './geometry';
-import { compassPointFor } from './lakeGeometry';
+import type { LandmarkKind } from './landmarks';
+import { nearestLandmark, type SheetLandmark } from './landmarkWhere';
 import type { PostedAccess } from './postedAccess';
+import { compassSectorFor } from './sectorGeometry';
 import { type Units, walkDistance } from './units';
+import { COMPASS_WORDS } from './where';
 
 /**
  * How you get from the car to the ice. Derived from a routed approach distance, with an operator
@@ -185,38 +188,76 @@ export function isHikeIn(kind: ApproachKind | undefined): boolean {
 }
 
 /**
- * A deterministic fallback name for a launch OSM never named — *"North launch"*, *"ESE launch"*.
+ * What to call a launch nobody has named, by the side of the lake it's on: *"South side launch"* (D744).
  *
- * **Deterministic is the whole requirement.** It is re-derived on every re-import and therefore never
- * drifts, it needs no storage, and it happens to match how skaters already talk about a lake's ends.
- * The bearing is taken off the body's interior point rather than its `centroid`, because `centroid` is
- * Turf's `pointOnFeature` and lands *on the shoreline* — a launch measured against a point already on
- * the shore gives a bearing that is noise.
+ * Deterministic, so it's worked out again on every import and never drifts, and it needs no storage. The
+ * bearing is taken off the body's interior point rather than its `centroid`, because `centroid` is Turf's
+ * `pointOnFeature` and lands *on the shoreline*: a launch measured against a point already on the shore
+ * gives a bearing that is noise.
  *
- * Returns a 16-point compass name so a lake with several launches gets distinguishable labels; a
- * four-point version collides constantly on the long, narrow bodies this region is made of.
+ * In the eight words people say. It had sixteen points, as letters, so that two launches on one side of a
+ * narrow lake had different names; "SSE launch" told them apart for nobody who reads it out loud. Where two
+ * are listed together and read alike, the list says which is which (`pinNames`).
  */
 export function compassSideLabel(point: LatLng, interiorPoint: LatLng): string {
-  return `${compassPointFor(bearingDegrees(interiorPoint, point))} launch`;
+  const side = COMPASS_WORDS[compassSectorFor(bearingDegrees(interiorPoint, point))];
+  return `${side.charAt(0).toUpperCase()}${side.slice(1)} side launch`;
 }
 
 /**
- * The name to show for a put-in: OSM's, if OSM had one, else the derived compass label.
+ * What's out on the water or the far side of it, so never where a launch ashore stands: one across a
+ * channel from Goat Island isn't "Goat Island launch". One on the island itself is called by its side.
+ */
+const NEVER_A_LAUNCH_AT: ReadonlySet<LandmarkKind> = new Set(['island']);
+
+/** What a launch's name asks of a landmark. */
+export type LaunchLandmark = Pick<SheetLandmark, 'name' | 'point' | 'kind'>;
+
+/** A landmark that's named as the launch itself, so "launch" after it would say it twice. */
+const NAMED_AS_LAUNCH = /\b(?:launch|ramp|landing|access|put-?in)$/i;
+
+/**
+ * What to call one by the place it stands at: *"Cummings Beach launch"*. `null` with none that near. As near
+ * as a tap takes a landmark's name on the sheet (`LANDMARK_SNAP_M`), so the two say the same of one spot.
+ */
+export function landmarkLaunchLabel(
+  point: LatLng,
+  landmarks: readonly LaunchLandmark[],
+): string | null {
+  const near = nearestLandmark(
+    point,
+    landmarks.filter(({ kind }) => !NEVER_A_LAUNCH_AT.has(kind)),
+  );
+  if (near === null) return null;
+  return NAMED_AS_LAUNCH.test(near.name.trim()) ? near.name.trim() : `${near.name.trim()} launch`;
+}
+
+/**
+ * The name to show for a put-in: its own where it has one, else the place it stands at, else the side of the
+ * lake it's on (D744).
  *
- * A single resolver so no surface can accidentally render a blank where a label was available — and
+ * A single resolver so no surface can accidentally render a blank where a label was available, and
  * so the *absence* of a stored name is never mistaken for the absence of a lake to measure against.
  * When there is no interior point to take a bearing from (a body whose geometry never loaded), the
  * answer is `undefined` and the caller falls back to whatever it says for an unnamed marker, rather
- * than to a compass point computed from nothing.
+ * than to a side computed from nothing.
+ *
+ * `landmarks` are the lake's. A caller without them in hand gets the side alone, so one that could read them
+ * should: a launch called one thing on the map and another on the report is two launches to whoever reads
+ * both.
  */
 export function resolvePutInName(
   storedName: string | undefined,
   point: LatLng,
   interiorPoint: LatLng | undefined,
+  landmarks: readonly LaunchLandmark[] = [],
 ): string | undefined {
   const trimmed = storedName?.trim();
   if (trimmed) return trimmed;
-  return interiorPoint ? compassSideLabel(point, interiorPoint) : undefined;
+  return (
+    landmarkLaunchLabel(point, landmarks) ??
+    (interiorPoint ? compassSideLabel(point, interiorPoint) : undefined)
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────

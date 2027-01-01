@@ -63,6 +63,10 @@ function answerAll() {
     ],
     parking: [{ id: 'l1', coord: { lat: 43.6, lng: -72.2 } }],
   });
+  fakes.queries.set('putIns:listForBody', [
+    { coord: { lat: 43.61, lng: -72.19 }, source: 'osm' },
+    { coord: { lat: 43.7, lng: -72.15 }, source: 'derived', cluster: true },
+  ]);
   fakes.queries.set('landmarks:listForBody', [NARROWS]);
   fakes.queries.set('hazards:listForBody', [
     {
@@ -107,6 +111,7 @@ describe('useSheetBody', () => {
       'waterBodies:get',
       'subAreas:listForBody',
       'accessPoints:accessForBody',
+      'putIns:listForBody',
       'landmarks:listForBody',
       'hazards:listForBody',
     ]) {
@@ -147,6 +152,11 @@ describe('useSheetBody', () => {
     expect(body.places?.landmarks.features.map((f) => f.properties?.name)).toEqual(['The narrows']);
     expect(body.landmarks).toEqual([NARROWS]);
     expect(body.putIns.map((p) => p.name)).toEqual(['Town beach', 'Launch']);
+    // What the map marks from reports, and a lot at the shore, are places to get on and no launch (D745).
+    expect(body.spots?.map((p) => [p.name, p.kind])).toEqual([
+      ['North side launch', 'putIn'],
+      ['By the parking lot', 'putIn'],
+    ]);
     expect(body.parking).toEqual([
       { id: 'l1', coord: { lat: 43.6, lng: -72.2 }, name: 'Parking', kind: 'parking' },
     ]);

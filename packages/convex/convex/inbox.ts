@@ -77,7 +77,7 @@ import {
 } from './lib/inboxViews';
 import { itemAbout } from './lib/ownFlags';
 import { CHARGED_QUERY_BUDGET, ROW_MAX, requestBudget } from './lib/readBudget';
-import { type PostWords, postWordsOf } from './lib/reportWords';
+import { ownWordsOf, type PostWords, postWordsOf } from './lib/reportWords';
 import { CALIBRATION_WINDOW_DAYS, stefanWindowFor } from './lib/stefanWindow';
 import { literals } from './lib/validators';
 
@@ -1795,7 +1795,7 @@ export const aroundIt = query({
         observedFrom: rep.observedFrom ?? null,
         author: personRef(await r.get<'profiles'>('profile', rep.authorId)),
         authorReports: null,
-        notes: rep.notes ?? null,
+        notes: ownWordsOf(rep),
         ...(postWords !== null ? { postWords } : {}),
         claims: claimsOf(rep),
         distanceMeters: metersBetween(rep.point, flagged.point),

@@ -35,8 +35,8 @@
  *   Google Photos pick in flight), notifications, favorites,
  *   blocks, support tickets, client signal events, unpublished recordings, abandoned photo uploads,
  *   and every bounty (a standing ask nobody is making any more).
- * - **Redacted** — free text on published content, cleared at 30 days: `reports.notes` and the notes
- *   on individual thickness readings, `hazards.description`, photo captions, and comment bodies. See
+ * - **Redacted** — free text on published content, cleared at 30 days: `reports.notes`,
+ *   `reports.gettingOnNote` and the notes on individual thickness readings, `hazards.description`, photo captions, and comment bodies. See
  *   `lib/contentPurge`.
  * - **Anonymized** — everything else on the public ice record, by a single write: the author pointer
  *   becomes a tombstone and the observation stays exactly as it was.

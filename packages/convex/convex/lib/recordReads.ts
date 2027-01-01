@@ -27,7 +27,7 @@ import { authorDeletedAtOf } from './authorDeletion';
 import type { VerdictTargetType } from './contentVerdicts';
 import { withdrawnAtOf } from './eraseClock';
 import { type ReadBudget, ROW_MAX, type RowKind, type Share } from './readBudget';
-import { hasOwnWords, type PostWords, postWordsOf } from './reportWords';
+import { hasOwnWords, ownWordsOf, type PostWords, postWordsOf } from './reportWords';
 import { VERDICT_TABLE } from './verdictTargets';
 
 /** Rows per page of a record list, at most — each page is also sized by what its rows can weigh. */
@@ -86,7 +86,7 @@ export function contentOf(
       const words = postWordsOf(post);
       return {
         at: r.skateEndTime,
-        text: r.notes ?? null,
+        text: ownWordsOf(r),
         ...(words !== null ? { post: words } : {}),
       };
     }

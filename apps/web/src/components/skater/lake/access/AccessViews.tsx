@@ -14,6 +14,7 @@ import {
   accessReasonNeedsNote,
   describePostedAccess,
   describePostedAccessNow,
+  groupFindings,
   MAX_ACCESS_PHOTOS,
   POSTED_ACCESS_TIMEZONE,
   postedAccessStateAt,
@@ -159,6 +160,7 @@ export function AccessAlertBox({
   onVote,
   onRetract,
   takeBack,
+  noteBelow = false,
 }: {
   alert: AccessAlertModel;
   busy: boolean;
@@ -168,6 +170,8 @@ export function AccessAlertBox({
   onRetract: (() => void) | null;
   /** *Take it back*, on its author's own. */
   takeBack?: ReactNode;
+  /** One report found this and more here, and its line is said once under the last of them. */
+  noteBelow?: boolean;
 }) {
   const votes = onVote ? accessAlertVoteControls(alert) : { stillBlocked: false, open: false };
   const plain = alert.finding === 'note';
@@ -185,7 +189,7 @@ export function AccessAlertBox({
         — {alert.when}
         {alert.official && <span className="text-fg2"> · confirmed by a moderator</span>}
       </p>
-      {alert.note && <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">{alert.note}</p>}
+      {alert.note && !noteBelow && <AccessNote>{alert.note}</AccessNote>}
       {(votes.stillBlocked || votes.open || onRetract || takeBack) && (
         <div className="flex flex-wrap gap-(--space-2)">
           {onVote && votes.stillBlocked && (
@@ -230,6 +234,42 @@ export function AccessAlertBox({
       )}
     </div>
   );
+}
+
+const AccessNote = ({ children }: { children: ReactNode }) => (
+  <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">{children}</p>
+);
+
+/**
+ * What's been found at one launch and its lot, or at a lot by itself. What one report found together stands
+ * together, each with its own answers, and what it wrote is under the last of them (D742): it was in every
+ * box, so a report of four conditions said the same line four times.
+ */
+export function AccessFindings({
+  alerts,
+  children,
+}: {
+  alerts: readonly AccessAlertModel[];
+  /** One finding's box. `noteBelow` when its line is said under the group. */
+  children: (alert: AccessAlertModel, noteBelow: boolean) => ReactNode;
+}) {
+  return groupFindings(alerts).map(({ note, findings }) => {
+    const together = findings.length > 1;
+    const boxes = findings.map((finding) => children(finding, together));
+    if (!together) return boxes;
+    return (
+      <div
+        key={findings[0]?.id}
+        data-slot="access-findings"
+        className="flex flex-col gap-(--space-1)"
+      >
+        {boxes}
+        <div className="border-0 border-l-2 border-solid border-line2 bg-raise px-(--space-3) py-(--space-2_5)">
+          <AccessNote>{note}</AccessNote>
+        </div>
+      </div>
+    );
+  });
 }
 
 /**

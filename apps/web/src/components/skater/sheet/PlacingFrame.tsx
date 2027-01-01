@@ -3,6 +3,7 @@ import {
   asksForPlace,
   type BBox,
   describeWhere,
+  isUnlistedPutIn,
   type LatLng,
   type LetGo,
   lakeAxis,
@@ -11,6 +12,7 @@ import {
   partsToOffer,
   patchPart,
   patchWhere,
+  pinWords,
   type SheetReport,
   sectorLabel,
   type Where,
@@ -19,7 +21,7 @@ import {
 } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
@@ -35,12 +37,12 @@ import { type InstrumentInput, type InstrumentSpot, instrumentHazards } from './
 import { holdInstrument } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
+import { putInPins } from './pinList';
 import { placedSpots, spotsBeside } from './placedSpots';
 import { SheetChip } from './SheetChip';
 import { SpotSize } from './SpotSize';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
-import { pinWords } from './spotWords';
 import { useBayBehind, useFromBay } from './useBayBehind';
 import { useMovedSightings } from './useMovedSightings';
 import { type SheetBody, useSheetBody } from './useSheetBody';
@@ -82,11 +84,13 @@ function pickedPlace(mode: ConsoleMode, body: SheetBody | null): LatLng | 'lake'
   if (where?.sector !== undefined && where.subAreaId === undefined) return 'lake';
   if (placed === null) return null;
   if ('coord' in placed) return placed.coord;
-  const pin = [...(body?.putIns ?? []), ...(body?.parking ?? [])].find(
-    (p) => p.id === placed.pinId,
-  );
+  const pin = [...putInPins(body), ...(body?.parking ?? [])].find((p) => p.id === placed.pinId);
   return pin?.coord ?? null;
 }
+
+/** Where one of the lake's places to get on is, or `undefined` once it isn't among them. */
+const pinAt = (body: SheetBody | null, id: string): LatLng | undefined =>
+  putInPins(body).find((p) => p.id === id)?.coord;
 
 const inBox = ({ lat, lng }: LatLng, b: BBox): boolean =>
   lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
@@ -140,7 +144,7 @@ function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null
   }
   const placed = pending.placed;
   if (placed === null || !('pinId' in placed) || body === null) return SPOT_PICKED;
-  const among = mode.kind === 'lot' ? body.parking : body.putIns;
+  const among = mode.kind === 'lot' ? body.parking : putInPins(body);
   const pin = among.find((p) => p.id === placed.pinId);
   return pin === undefined ? SPOT_PICKED : pinWords(pin, among, body);
 }
@@ -168,8 +172,8 @@ function marksFor(
       mode.kind === 'lot'
         ? (body?.parking ?? [])
         : mode.kind === 'putIn'
-          ? (body?.putIns ?? [])
-          : [...(body?.putIns ?? []), ...(body?.parking ?? [])],
+          ? putInPins(body)
+          : [...putInPins(body), ...(body?.parking ?? [])],
     ...(placed !== null && 'pinId' in placed ? { chosenPinId: placed.pinId } : {}),
     // Whatever's being placed: they may be about to mark one that's up already.
     hazards: instrumentHazards(body?.hazards),
@@ -241,6 +245,9 @@ export function PlacingFrameView({
   const [partsOpen, setPartsOpen] = useState(false);
   const partsId = useId();
   const [pending, setPending] = useState<Pending>(() => pendingOf(mode));
+  // A spot marked from reports is called by where it stands, and a new report can move it under a finger:
+  // the place they picked is what they meant.
+  const unlisted = useRef<LatLng | undefined>(undefined);
   /** The landmark their spot has just been marked too far from to be called by. */
   const [letGo, setLetGo] = useState<LetGo | null>(null);
   const hintId = useId();
@@ -287,7 +294,10 @@ export function PlacingFrameView({
       case 'putIn':
         return {
           ...mode,
-          onPickPin: (pinId: string) => place({ pinId }),
+          onPickPin: (pinId: string) => {
+            unlisted.current = isUnlistedPutIn(pinId) ? pinAt(body, pinId) : undefined;
+            place({ pinId });
+          },
           onPickShore: (coord) => place({ coord }),
         };
       case 'lot':
@@ -303,7 +313,7 @@ export function PlacingFrameView({
       default:
         return mode;
     }
-  }, [mode, pending.where, letGo, spotFor]);
+  }, [mode, body, pending.where, letGo, spotFor]);
 
   const has = picked(mode, pending, body);
   const had = picked(mode, pendingOf(mode), body);
@@ -314,8 +324,10 @@ export function PlacingFrameView({
     if (mode.kind === 'where') mode.onChange(pending.where);
     else if (placed === null) mode.onClear?.();
     else if (mode.kind === 'putIn') {
-      if ('pinId' in placed) mode.onPickPin(placed.pinId, 'putIn');
-      else mode.onPickShore(placed.coord);
+      if ('coord' in placed) mode.onPickShore(placed.coord);
+      else if (unlisted.current !== undefined && pinAt(body, placed.pinId) === undefined)
+        mode.onPickShore(unlisted.current);
+      else mode.onPickPin(placed.pinId, 'putIn');
     } else if (mode.kind === 'lot' && 'pinId' in placed) mode.onPickPin(placed.pinId);
     else if (mode.kind === 'place' && 'coord' in placed) mode.onPlace(placed.coord);
     onClose();

@@ -67,6 +67,7 @@ const FIELDS: { key: string; label: string; claim: boolean }[] = [
   { key: 'point', label: 'Where on the lake', claim: false },
   { key: 'putInId', label: 'Put-in', claim: false },
   { key: 'parkingAreaId', label: 'Parking lot', claim: false },
+  { key: 'gettingOnNote', label: 'Their line about getting on', claim: false },
   { key: 'showPutIn', label: 'Put-in shown', claim: false },
   { key: 'photoIds', label: 'Photos', claim: false },
   // A hazard's drawing (D543): where a warning stands is a claim about the ice.
@@ -142,7 +143,7 @@ type Block = Record<string, unknown>;
  * get that treatment: it would show a moderator words the author never wrote, and an edit that
  * only changed `a_b` to `a b` would render identically at both ends and report as no change.
  */
-const FREE_TEXT = new Set(['title', 'body', 'notes', 'description']);
+const FREE_TEXT = new Set(['title', 'body', 'notes', 'gettingOnNote', 'description']);
 
 function isLocated(
   value: unknown,
