@@ -202,6 +202,77 @@ describe('CommentThreadView', () => {
     await waitFor(() => expect(box).toHaveValue(''));
   });
 
+  describe('a comment being edited', () => {
+    const OWN = 'Same as Thursday from what I could see.';
+    /** Their own, at the top level: it has a Reply as well. */
+    const own = [NODES[0]?.replies[0] as CommentNodeData];
+    const box = () => screen.getByRole('textbox', { name: 'Edit your comment' });
+
+    it('takes the cursor after its last word, and a space is a space', async () => {
+      view();
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      expect(box()).toHaveFocus();
+      // What a keyboard sends now goes into the words: it used to press *Edit* again, and close it.
+      await userEvent.keyboard(' too');
+      expect(box()).toHaveValue(`${OWN} too`);
+    });
+
+    it('has nothing else to press under it, and hands the focus back to Edit', async () => {
+      view({ nodes: own });
+      const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+      await press('Edit');
+      for (const name of ['Reply', 'Edit', 'Delete']) {
+        expect(screen.queryByRole('button', { name })).toBeNull();
+      }
+      await press('Cancel');
+      expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+      for (const name of ['Reply', 'Delete']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      }
+    });
+
+    it('sends nothing when nothing changed', async () => {
+      const props = view();
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+      expect(props.onEdit).not.toHaveBeenCalled();
+    });
+
+    it('doesn’t take the focus back from someone who has moved on', async () => {
+      const landed = pending();
+      view({ onEdit: vi.fn(() => landed.promise) });
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.keyboard('!');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const other = screen.getByRole('textbox', { name: 'Add a comment' });
+      await userEvent.click(other);
+      await act(async () => landed.resolve());
+      expect(screen.queryByRole('textbox', { name: 'Edit your comment' })).toBeNull();
+      expect(other).toHaveFocus();
+    });
+  });
+
+  it('a second press on Reply closes an empty box, and never one with words in it', async () => {
+    view();
+    const reply = screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement;
+    const box = () => screen.queryByRole('textbox', { name: 'Write a reply' });
+    await userEvent.click(reply);
+    await userEvent.click(reply);
+    expect(box()).toBeNull();
+    await userEvent.click(reply);
+    await userEvent.type(box() as HTMLElement, 'Still');
+    await userEvent.click(reply);
+    expect(box()).toHaveValue('Still');
+    expect(box()).toHaveFocus();
+    // Taking every word out again isn't closing it.
+    await userEvent.clear(box() as HTMLElement);
+    expect(box()).toHaveFocus();
+    await userEvent.click(submitOf(box() as HTMLElement, 'Cancel'));
+    expect(box()).toBeNull();
+    expect(reply).toHaveFocus();
+  });
+
   it('cancels a reply', async () => {
     view();
     await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
@@ -294,6 +365,44 @@ describe('Comments', () => {
       await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
       expect(replyBox()).toHaveValue('');
       expect(replyBox()).toHaveFocus();
+    });
+
+    it('an edit is there too, and doesn’t pass for a reply to the same comment', async () => {
+      const edit = () => screen.getByRole('textbox', { name: 'Edit your comment' });
+      fakes.queries.set('comments:listByReport', [NODES[0]?.replies[0] as CommentNodeData]);
+      const { unmount } = render(thread());
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      await userEvent.type(edit(), ' Maybe wider.');
+      unmount();
+
+      const back = render(thread());
+      expect(edit()).toHaveValue('Same as Thursday from what I could see. Maybe wider.');
+      expect(edit()).not.toHaveFocus();
+      expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+      // Every word taken out is still an edit of theirs, and not the posted words again.
+      await userEvent.clear(edit());
+      back.unmount();
+      render(thread());
+      expect(edit()).toHaveValue('');
+      await userEvent.click(submitOf(edit(), 'Cancel'));
+      await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      expect(edit()).toHaveValue('Same as Thursday from what I could see.');
+    });
+
+    it('goes on after its last word when they press Tab into it', async () => {
+      const { unmount } = render(thread());
+      await userEvent.type(box(), 'Was the lead');
+      unmount();
+      render(thread());
+      const field = box() as HTMLTextAreaElement;
+      field.setSelectionRange(0, 0); // where a browser starts a box it didn't type in
+      act(() => field.focus());
+      expect(field.selectionStart).toBe('Was the lead'.length);
+      // Coming back to it later goes where they left it.
+      act(() => field.blur());
+      field.setSelectionRange(3, 3);
+      act(() => field.focus());
+      expect(field.selectionStart).toBe(3);
     });
 
     it('is never another person’s, and is gone at sign-out', async () => {

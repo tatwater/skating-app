@@ -16844,7 +16844,7 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
 
 ---
 
-## D667 — What's being typed stays put, and the second press has ten seconds (B03; amends the kit's reason dialog)
+## D667 — Words being written are kept, and the second press has ten seconds (B03; amends the kit's reason dialog)
 
 **Decided (2027-01-01, the builder's call):**
 
@@ -16853,3 +16853,9 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
   kit's, so the console's questions have it too.
 - **A box for words people write at length grows with them**, from two lines to 16 rem or four tenths of the window, and
   scrolls past that (the kit's `Textarea`, `grows`): a comment, a reply, an edit, and a flag's note.
+- **Edit puts the cursor after the last word**, and so does coming back by keyboard to a comment left half written. A
+  comment being edited has nothing else to press under it, and a box that closes hands the focus to the button that
+  opened it.
+- **An edit is kept like any words not sent yet** (`unsentWords.ts`): it is open again on the way back, and *Cancel* is
+  what drops it. *Reply* never closes a box with words in it. Saving an edit that changes nothing sends nothing, so the
+  comment doesn't say "edited".

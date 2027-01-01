@@ -1,0 +1,125 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+
+import { must, phoneScreen, realFinger, realKeyboard, settled } from '../../kit/storyKit';
+import { type CommentNodeData, CommentThreadView } from './CommentThread';
+import { CardHead, InsetCard, PanelColumn } from './InsetCard';
+import { BOARD_NOW } from './panelFixtures';
+import { StoryRouter } from './storyRouter';
+import { commentsUnder, type UnsentByPlace } from './unsentComments';
+
+/**
+ * Writing under a report, in its card: where the cursor goes, what Esc closes, and what stays still
+ * while someone else writes too. With the browser's own keys and finger, so these run as tests only.
+ */
+const meta = {
+  title: 'Skater/Panels/Comments',
+  tags: ['!dev'],
+  globals: { surface: 'skater', mode: 'light' },
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const body = within(document.body);
+
+const comment = (
+  id: string,
+  words: string,
+  name = 'Sarah Berman',
+  replies: CommentNodeData[] = [],
+): CommentNodeData => ({
+  id,
+  hidden: false,
+  comment: {
+    body: words,
+    authorId: name,
+    author: { username: name.toLowerCase().replace(' ', ''), displayName: name },
+    isOwn: name === ME,
+    createdAt: BOARD_NOW - 60 * 60_000,
+  },
+  replies,
+});
+
+/** The report's sheet on a phone, pulled all the way up and still. */
+async function sheetUp() {
+  const sheet = await waitFor(() =>
+    must(document.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]')),
+  );
+  await settled(sheet);
+  await userEvent.click(must(sheet.querySelector('[data-attr="phone-lake-snap"]')));
+  await waitFor(() => expect(sheet.dataset.snap).toBe('full'));
+  await settled(sheet);
+}
+
+const ME = 'Kate Donovan';
+const MINE = 'Thanks. Going to look at it from the launch this afternoon.';
+const THREAD = [
+  comment('c1', 'Did the lead at the bridge look any smaller?', undefined, [
+    comment('c2', 'Same as Thursday from what I could see.', 'Pat Lacasse'),
+  ]),
+  comment('c3', MINE, ME),
+];
+
+function Report({ onClose = () => {}, held }: { onClose?: () => void; held?: string }) {
+  const [comments, setComments] = useState<UnsentByPlace>(
+    held === undefined ? {} : { story: { body: held, sending: false } },
+  );
+  return (
+    <StoryRouter>
+      <div className="relative h-dvh w-full overflow-hidden bg-raise">
+        <PanelColumn>
+          <InsetCard backTo="Mascoma Lake" onClose={onClose} returnKey="story" label="Report">
+            <CardHead kind="Report" title="Mascoma South" where="Today" />
+            <CommentThreadView
+              nodes={THREAD}
+              now={BOARD_NOW}
+              viewer={{ displayName: ME }}
+              unsent={commentsUnder('story', comments, setComments)}
+              onCreate={async () => {}}
+              onEdit={async () => {}}
+              onRemove={async () => {}}
+            />
+          </InsetCard>
+        </PanelColumn>
+      </div>
+    </StoryRouter>
+  );
+}
+
+/** *Edit*, and the keyboard goes on after the last word. */
+export const Edit: Story = {
+  render: () => <Report />,
+  play: async () => {
+    const keys = realKeyboard();
+    const open = async () => {
+      await userEvent.click(await body.findByRole('button', { name: 'Edit' }));
+      return body.getByRole('textbox', { name: 'Edit your comment' }) as HTMLTextAreaElement;
+    };
+    const box = await open();
+    await waitFor(() => expect(box).toHaveFocus());
+    await keys.press(' Early.');
+    await expect(box).toHaveValue(`${MINE} Early.`);
+    await userEvent.click(body.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(body.getByRole('button', { name: 'Edit' })).toHaveFocus());
+  },
+};
+
+const HELD = 'Was the lead at the bridge any wider than it was on Thursday afternoon?';
+
+/** Words left half written: a finger put down in the middle of them starts there, not at the end. */
+export const TapInHeldWords: Story = {
+  render: () => <Report held={HELD} />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await sheetUp();
+    const box = body.getByRole('textbox', { name: 'Add a comment' }) as HTMLTextAreaElement;
+    box.scrollIntoView({ block: 'center' });
+    const { left, top } = box.getBoundingClientRect();
+    await realFinger()([{ x: left + 40, y: top + 18 }]);
+    await waitFor(() => expect(box).toHaveFocus());
+    await expect(box.selectionStart).toBeLessThan(HELD.length / 2);
+  },
+};
