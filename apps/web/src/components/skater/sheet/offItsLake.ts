@@ -299,7 +299,8 @@ export function reportRemovalWords(post: PostSheet, report: SheetReport): string
   const stays = wrote(post)
     ? 'Your words stay, and so does the rest of your post.'
     : 'The rest of your post stays.';
-  return [...(words.length > 0 ? words : ['You haven’t said anything about it yet.']), stays].join(
-    ' ',
-  );
+  return [
+    ...(words.length > 0 ? words : ['You haven’t added anything for this lake yet.']),
+    stays,
+  ].join(' ');
 }

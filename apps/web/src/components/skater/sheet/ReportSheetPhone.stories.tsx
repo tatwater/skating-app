@@ -160,7 +160,7 @@ function Frame({
           open={asked !== null}
           lake={asked?.bodyName ?? ''}
           changing={lakes === 1}
-          says="You haven’t said anything about it yet. The rest of your post stays."
+          says="You haven’t added anything for this lake yet. The rest of your post stays."
           pinsStay={null}
           container={undefined}
           onKeep={() => setAsked(null)}
