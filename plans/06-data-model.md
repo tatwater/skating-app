@@ -300,10 +300,11 @@ hazard additions of 2026-07-21.
   the outline) · `near_shore` (a ring, overlapping them) · `head` · `mouth` (bay-relative, legal
   only with a bay). Kinds for display: `whole` · `subArea` · `sector` · `point` · `words`.
 - **Access conditions** (D197, `ACCESS_CONDITION_REASONS`): `icy_lot` · `mud_at_launch` ·
-  `plank_needed` · `walk_in` · `plowed_trail` · `snowed_in` · `other_condition` (a written line with
-  nothing tapped, D620) — a **separate set** from the blocker
+  `plank_needed` · `walk_in` · `plowed_trail` · `lot_plowed` (D743) · `snowed_in` · `other_condition` (a
+  written line with nothing tapped, D620) — a **separate set** from the blocker
   reasons (`road_closed` · `gate_locked` · `not_plowed` · `lot_full` · `private_no_access` ·
-  `other`) on the same `accessAlerts` row; a condition never demotes a launch.
+  `other`) on the same `accessAlerts` row; a condition never demotes a launch. A report files the
+  conditions and three of the blockers: `gate_locked`, `not_plowed` and `lot_full` (D743).
 - **Water body class** (stored): `lakePond` · `reservoir` · `bay` · `river` · `wetland` ·
   `unclassified` — the D109 vocabulary; the earlier eight-value list (`lake`, `pond`, `stream`,
   `marsh`, `other`…) was migrated one-way, and `lake` + `pond` → `lakePond` was its only lossy
