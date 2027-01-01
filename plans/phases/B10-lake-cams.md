@@ -5,7 +5,7 @@ for where each one stands and which way it points. A camera we may not show is s
 its owner's site.*
 
 > **Status:** in progress, 2027-01-01. The founder scoped it, answered the questions and approved building
-> all of it the same day. It was a feature plan until then. The founder's rulings are D730 to D737; the
+> all of it the same day. It was a feature plan until then. The founder's rulings are D730 to D737 and D740; the
 > way we keep pictures is the governor's, D738; first guesses at pins are D739, from both. Nothing is built
 > yet. **B10 closes when the website has it.** The phone comes much later, and §9 is the plan for it.
 >
@@ -59,6 +59,8 @@ requests (§12), the tests (§13), and what is still open (§14).
 14. **We make a first guess at every pin and direction, and the founder checks each one in the console.**
     (D739)
 15. **The phone is out of this phase.** The mobile build comes much later (§9).
+16. **A lake cam keeps its lake active between seasons,** as a saved put-in does, unless it was taken down,
+    hidden, or hasn't worked for a year. It never wakes an inactive lake. (D740)
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -159,7 +161,8 @@ against it, and the date we looked), any "no" from its owner, and its last check
   is, or what's out of frame."*
 - **The app never reads the picture for ice.** No "looks frozen", no score, no label from a model. A later
   idea that does needs its own ruling (L6).
-- **A camera changes nothing else:** not a hazard's age, a lake's rank, or a report.
+- **A camera changes nothing else:** not a hazard's age, a lake's rank, or a report. The one exception: it
+  keeps its lake active through the July rollover (D740).
 - **No "report what you see" button,** and the report sheet's shore choice says it means being there in
   person. We can't tell when somebody looked at a camera instead, so this is wording, not a refusal. The
   same goes for marking a hazard. Email already read into reports under the old rule stays as it is.
@@ -207,6 +210,7 @@ to write. A name or shape that has to change, changes here in the same commit.
 
 - **What a skater may see:** `cameraStanding`, `cameraShows`, `cameraMark`, `shownPlacement`. `link_only` and an
   owner's "no" never play, and a page with `noLink` is never offered.
+- **Whether a camera keeps its lake active** (D740): `cameraHoldsLake`, asked through `camsHoldingLake`.
 - **Writing a camera:** `readCamera(fields)` tidies and refuses, and gives the two keys. `readPlacement` does
   the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
 - **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt })` replaces the last and deletes it, or
