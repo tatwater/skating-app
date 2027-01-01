@@ -10,6 +10,7 @@
  * of it misspelled (`reportWords.test.ts` holds the two apart).
  */
 
+import type { HeldWords } from './heldWords';
 import { SNOW_DUSTING_CM, type Snow } from './reportFields';
 import { formatThickness, type ThicknessAsTyped } from './thicknessShown';
 import type {
@@ -64,12 +65,15 @@ export interface ThicknessReading {
  * `2–4″ (estimated)`, `4″+ (estimated)` for a lower bound, or `5 pokes, 3–4″ (poke test)` — a poke
  * reading leads with its count, because the count is the reading and the figure is the skater's
  * guess beside it (D195). *Held* / *didn't hold* is appended as what happened to the skater, never our
- * word for the ice (D3), and stands alone for a spot marked with no figure (D502). Returns `null` for a reading that carries nothing (the core validator forbids that,
- * but the display layer never assumes clean input).
+ * word for the ice (D3), and stands alone for a spot marked with no figure (D502). A reader is told whom and
+ * when (`held`, D659); the sheet, which is its author's, and a moderator's diff leave it out. Returns `null`
+ * for a reading that carries nothing (the core validator forbids that, but the display layer never assumes
+ * clean input).
  */
 export function formatThicknessReading(
   reading: ThicknessReading,
   units: Units = 'us',
+  held?: HeldWords,
 ): string | null {
   const figure = formatThickness(reading, units);
   const parts: string[] = [];
@@ -78,14 +82,23 @@ export function formatThicknessReading(
   }
   if (figure !== null) parts.push(figure);
   if (parts.length === 0) {
-    if (reading.supportable === undefined) return null;
-    const word = reading.supportable ? 'Held' : 'Didn’t hold';
+    const spot = heldVerdict(reading, held);
+    if (spot === null) return null;
+    const word = `${spot.charAt(0).toUpperCase()}${spot.slice(1)}`;
     return reading.method === 'told' ? `${word} (${THICKNESS_METHOD_LABELS.told})` : word;
   }
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
-  const held =
-    reading.supportable === undefined ? '' : reading.supportable ? ', held' : ', didn’t hold';
-  return `${parts.join(', ')}${method}${held}`;
+  const verdict = heldVerdict(reading, held);
+  return `${parts.join(', ')}${method}${verdict === null ? '' : `, ${verdict}`}`;
+}
+
+/** `held Noreen on Dec 23`. Of a figure they were told, whom is all that's known, and only that it was someone. */
+function heldVerdict(reading: ThicknessReading, words: HeldWords | undefined): string | null {
+  if (reading.supportable === undefined) return null;
+  const verb = reading.supportable ? 'held' : 'didn’t hold';
+  if (words === undefined) return verb;
+  const whom = reading.supportable ? words.held : words.didnt;
+  return `${verb} ${reading.method === 'told' ? 'someone' : whom}`;
 }
 
 /** What the snow answers say, on their chips and on the report (D194). */

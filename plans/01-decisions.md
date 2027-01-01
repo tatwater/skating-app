@@ -16860,3 +16860,18 @@ the lake was open to people. It's **Open water** everywhere it's written or read
 before this are stored with the old words and read with the new ones (`hazardWordsNow`).
 
 **Not settled:** a whole lake seen with no ice reads the same two words as one hole does.
+
+## D659 — *Held* says whom and when (B03; amends D195, D502)
+
+**Decided (2027-01-01, the founder):** a report could read *1.5″ (measured), held*, and a tester took it to mean ice that thin
+holds people. It was one person on one day, so a reader is told both: **1.5″ (measured), held Noreen on Dec 23**, and **Held
+Noreen on Dec 23** for a spot with no figure. *Didn't hold* says the same: **didn't hold Noreen on Dec 23**.
+
+- **The first name**, as a link to their report has it. *You* to its author. *The skater* where the author's account is gone,
+  there's a block between them and the reader, or they have no name.
+- **The day is the skate's, on the lake's clock**, with its year in any season but its own.
+- **Only what the author answered of themselves is said of them.** A report of what somebody else saw says *someone*, and so
+  does a spot that didn't hold where it was another of their group who went through. A figure they were told says *held
+  someone* and no day, since neither is known.
+- **The group email says it too**, by the first name it uses already.
+- The thin ice warning, the sheet, which is its author's, and the staff console keep the words alone.

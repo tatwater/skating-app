@@ -823,7 +823,8 @@ describe('a report on thin ice (D502)', () => {
     expect(mail.html).toContain('Thin ice reported on Crystal Lake: 1.5″. Pat Lacasse was on');
     for (const part of [mail.html, mail.text]) {
       expect(count(part, 'Thin ice reported: 1.5″.')).toBe(1);
-      expect(part).toContain('1.5″ (measured), held');
+      // By the first name its links use, and the day.
+      expect(part).toMatch(/1\.5″ \(measured\), held Pat on [A-Z][a-z]{2} \d{1,2}, Loon Cove/);
       expect(part).toContain('1 reading, Loon Cove');
       expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
     }

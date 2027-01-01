@@ -55,6 +55,12 @@ import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
 
 const HOUR = 3_600_000;
 const end = Date.now() - 8 * HOUR;
+/** The skate's day on its lake's clock. */
+const DAY_THERE = new Date(end).toLocaleDateString('en-US', {
+  timeZone: 'America/New_York',
+  month: 'short',
+  day: 'numeric',
+});
 const REPORT = {
   _id: 'r1',
   waterBodyId: 'w-stale',
@@ -651,19 +657,57 @@ describe('ReportPanel', () => {
       },
       thinIceContext: { reach: 'near_shore', company: 'with_others' },
     });
+    fakes.queries.set('profiles:current', null);
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
     renderPanel();
     const banner = await screen.findByRole('note');
     expect(banner).toHaveTextContent(/^Thin ice reported: 1\.25″/);
     const words = screen.getByText('Black ice to the islands');
     expect(banner.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText('1.25″ (measured), north end')).toBeInTheDocument();
-    expect(screen.getByText('Didn’t hold, part of the lake')).toBeInTheDocument();
+    expect(
+      screen.getByText(`Didn’t hold Pat on ${DAY_THERE}, part of the lake`),
+    ).toBeInTheDocument();
     expect(document.querySelector('[data-slot="thickness-tested"]')).toHaveTextContent(
       /^2 readings/,
     );
     expect(document.querySelector('[data-slot="thin-ice-context"]')).toHaveTextContent(
       'Stayed near shore · with others',
     );
+  });
+
+  it('says whom a spot held and when: “you” to its author, no name across a block, and nothing early', async () => {
+    seed({
+      iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
+    });
+    const viewer = (id: string) =>
+      fakes.queries.set('profiles:current', {
+        _id: id,
+        status: 'active',
+        displayName: 'Sam',
+        role: 'member',
+      });
+    viewer('u2');
+    fakes.queries.set('blocks:blockedUserIds', ['u1']);
+    // The lake's clock is still being read.
+    const early = renderPanel();
+    await screen.findByText('Ice types');
+    expect(screen.queryByText(/^1\.5″/)).toBeNull();
+    expect(screen.getByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+    early.unmount();
+
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    const blocked = renderPanel();
+    expect(
+      await screen.findByText(`1.5″ (measured), held the skater on ${DAY_THERE}`),
+    ).toBeInTheDocument();
+    blocked.unmount();
+
+    viewer('u1');
+    renderPanel();
+    expect(
+      await screen.findByText(`1.5″ (measured), held you on ${DAY_THERE}`),
+    ).toBeInTheDocument();
   });
 
   it('says what was found at the lot, and nothing about it when nothing was said', async () => {

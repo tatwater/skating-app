@@ -12,6 +12,7 @@ import {
   formatLocationLine,
   formatSeason,
   formatSkateTime,
+  heldWords,
   isLeaving,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -139,7 +140,11 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     return () => setTrackPath(null);
   }, [track, setTrackPath]);
 
-  const accidentZone = useAccidentTimeZone(report?.accident ? report.waterBodyId : undefined);
+  // The day a spot held them is the lake's own too (D659).
+  const saysHeld = report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
+  const accidentZone = useAccidentTimeZone(
+    report && (report.accident || saysHeld) ? report.waterBodyId : undefined,
+  );
 
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
@@ -167,6 +172,17 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     blocked: authorBlocked,
     ready: me !== undefined && authors !== undefined && (!me || blockedIds !== undefined),
   });
+  // Whom a spot held, and when. The readings wait for it, so no name changes as they're read.
+  const held =
+    markedBy === null
+      ? undefined
+      : heldWords(report, {
+          own: isOwn,
+          author:
+            'name' in markedBy && markedBy.name !== null ? { displayName: markedBy.name } : null,
+          timeZone: accidentZone,
+          now: Date.now(),
+        });
   const hazards = reportHazardsView(filed, around, markedBy, { lakeName: bodyName, units });
   // This report's own only: a Post over several lakes warns on the one that was thin.
   const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
@@ -328,11 +344,17 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         </Section>
       ) : null}
 
-      {readings.length > 0 ? (
+      {readings.length > 0 && (held !== undefined || !saysHeld) ? (
         <Section label="Thickness">
           <YStack gap="0-5">
             {readings.map((reading, i) => {
-              const formatted = thicknessReadingLine(reading, report.bayNames, units);
+              const formatted = thicknessReadingLine(
+                reading,
+                report.bayNames,
+                units,
+                undefined,
+                held,
+              );
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.
                 <Text key={i} color="foreground">

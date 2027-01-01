@@ -265,6 +265,7 @@ describe('a report on thin ice', () => {
             { method: 'estimated', supportable: false, where: { subAreaId: 'bay1' } },
           ],
         },
+        held: { held: 'Noreen on Dec 23', didnt: 'Noreen on Dec 23' },
         thinIceContext: { reach: 'near_shore', company: 'with_others', gear: ['ice_claws'] },
         snow: { depthCm: 1 },
       },
@@ -273,7 +274,8 @@ describe('a report on thin ice', () => {
     expect(facts.map((f) => f.label)).toEqual(['Thickness', 'Approach', 'Snow']);
     expect(thickness(facts)).toEqual({
       label: 'Thickness',
-      value: '1.5″ (measured), held, north end\nDidn’t hold, Loon Cove',
+      value:
+        '1.5″ (measured), held Noreen on Dec 23, north end\nDidn’t hold Noreen on Dec 23, Loon Cove',
       sub: '2 readings, north end and Loon Cove',
     });
     expect(facts[1]?.value).toBe('Stayed near shore · with others · had ice claws');

@@ -13,6 +13,7 @@ import {
   formatConditions,
   formatLocationLine,
   formatSeason,
+  heldWords,
   isLeaving,
   type MarkedBy,
   OBSERVED_FROM_LABELS,
@@ -96,10 +97,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     api.profiles.publicByIds,
     useSignedInArgs(report ? { profileIds: [report.authorId] } : 'skip'),
   );
-  // An accident's time is told on the lake's clock (D503), and only such a report asks for it.
+  // An accident's time (D503) and the day a spot held them (D659) are told on the lake's clock, and only
+  // a report with one asks for it.
+  const saysHeld = !!report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
-    report?.accident !== undefined ? { waterBodyId: report.waterBodyId } : 'skip',
+    report && (report.accident !== undefined || saysHeld)
+      ? { waterBodyId: report.waterBodyId }
+      : 'skip',
   );
   const setRescue = useMutation(api.accidents.setRescue);
   const hasPhotos = !!report && report.photoIds.length > 0;
@@ -290,6 +295,17 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       : isOwn
         ? { own: true }
         : { name: author === null || author.deleted || authorBlocked ? null : author.displayName };
+  const timeZone = lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // `undefined` until it's known whom and when: then the readings wait for it, as the hazards do.
+  const held =
+    markedBy === null || lakeZone === undefined
+      ? undefined
+      : heldWords(report, {
+          own: isOwn,
+          author: author === null || author.deleted || authorBlocked ? null : author,
+          timeZone,
+          now,
+        });
   const lines = reportPageHazards(
     hazards ?? [],
     answers ?? [],
@@ -363,7 +379,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         : accidentStory(report.accident, {
             skateEndTime: report.skateEndTime,
             authorName: author === null || author.deleted ? null : author.displayName,
-            timeZone: lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            timeZone,
             now,
             gear: report.thinIceContext?.gear,
             spot: spot?.story ?? null,
@@ -396,8 +412,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
-    thickness: (report.iceThickness?.readings ?? [])
-      .map((reading) => thicknessReadingLine(reading, report.bayNames, units))
+    thickness: (saysHeld && held === undefined ? [] : (report.iceThickness?.readings ?? []))
+      .map((reading) => thicknessReadingLine(reading, report.bayNames, units, undefined, held))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
     thinIceContext: thinIceContextLine(report.thinIceContext, {

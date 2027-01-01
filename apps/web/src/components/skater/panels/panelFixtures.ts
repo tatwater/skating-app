@@ -153,7 +153,7 @@ export const REPORT_THIN: ReportPanelData = {
   thickness: [
     '1.25″ (measured), near shore',
     '1.75″ (measured), south end',
-    'Didn’t hold, north end',
+    'Didn’t hold Ana on Jan 15, north end',
   ],
   thicknessTested: '3 readings, 3 places',
   thinIceContext: 'Stayed near shore · with others · had ice claws, throw rope',

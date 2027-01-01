@@ -110,6 +110,7 @@ export * from './hazardSeen';
 export * from './hazardWeatherDecay';
 export * from './healthFamilies';
 export * from './healthState';
+export * from './heldWords';
 export * from './historyFilter';
 export * from './iceThickness';
 export * from './imageClean';
