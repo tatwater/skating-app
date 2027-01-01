@@ -311,7 +311,9 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
 - A new `source` starts over: picture, checks and open trouble go. `visitedAt` stays, so the owner isn't visited early,
   and so does `storing`.
 - `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
-  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`. On no lake, both lake fields are `null`.
+  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`, `needsALook`, `stands: { point, bearingDeg, widthDeg } | null` (its
+  place as the row has it, guessed or not) and `unseen` (we may check it, and hold no picture or stream yet). On no lake,
+  both lake fields are `null`.
 - `StaffCam`: that, `camera` (the whole row with each part's `placed`), `people` (the staff it names), `recent`,
   `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `checking`, `canCheck`, the `nextAt` it may be checked (`null` is now,
   where `canCheck`), `servedAt`, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
