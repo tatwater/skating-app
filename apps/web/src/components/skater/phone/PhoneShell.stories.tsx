@@ -288,9 +288,9 @@ export const ThemeOnItsSide: Story = {
 };
 
 /**
- * Latest on a phone's side: the columns scroll, and the page behind them has nowhere to go. The
- * filters' words for a screen reader are placed, so without a box of their own to be placed in they
- * hung below the page, and a swipe took the whole of it off the screen.
+ * Latest on a phone's side: the page scrolls inside its frame, and the window behind it has nowhere to
+ * go. The filters' words for a screen reader are placed, so without a box of their own to be placed in
+ * they hung below the page, and a swipe took the whole of it off the screen.
  */
 export const LatestOnItsSide: Story = {
   render: () => (
@@ -309,9 +309,15 @@ export const LatestOnItsSide: Story = {
   ),
   play: async ({ canvasElement }) => {
     await phoneScreen(844, 390);
-    const filters = await within(canvasElement).findByLabelText('Filters');
-    await waitFor(() => expect(filters.scrollHeight).toBeGreaterThan(filters.clientHeight));
-    const page = must(canvasElement.querySelector('main'));
-    await expect(page.scrollHeight).toBe(page.clientHeight);
+    const page = within(canvasElement).getByRole('main');
+    await waitFor(() => expect(page.scrollHeight).toBeGreaterThan(page.clientHeight));
+    // The page ends where its tallest column does, with no room hanging under it.
+    const filters = within(canvasElement).getByLabelText('Filters');
+    page.scrollTop = page.scrollHeight;
+    await expect(
+      Math.abs(filters.getBoundingClientRect().bottom - page.getBoundingClientRect().bottom),
+    ).toBeLessThan(1);
+    const behind = document.documentElement;
+    await expect(behind.scrollHeight).toBe(behind.clientHeight);
   },
 };

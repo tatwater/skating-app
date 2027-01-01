@@ -2847,7 +2847,71 @@ rest was checked in a browser before it merged.
 
 ### 8.42 Latest scrolls as one page (2027-01-01)
 
-*Built, and in review (PR #404).*
+The founder's four remarks on Latest, and a look at it in a browser at a desk's and a phone's size. Built 2026-12-31, for
+the web only. Nothing on the server, and nothing to run.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Scrolling Latest** | each column on its own, the feed's bar drawn over the posts | one page, its bar at the window's edge (D640) |
+| **A wheel over the margins, the gaps or the top bar** | nothing | moves the feed |
+| **The filters, taller than the window** | a second bar | they go with the page until their end shows, and hold |
+| **The window made wider or narrower, well down the page** | several posts away | the post at the top of the view is still there |
+| **Side to side** | the filters and the feed each moved a little | nothing does, but a row of photos in itself |
+| **A phone's bar of three** | its column scrolled under it | the same, with the page |
+| **A report opened from the feed** | there at once, and gone at once | slides in and out (D641) |
+| **"Why it matters", and every other question on a card** | could run over the top bar, which stayed lit; a press on the report didn't close it | under the bar, over one scrim, closed from anywhere outside (D642) |
+
+**How the scroller is shared.** The frame around every page (`SkaterFrame`) already had one scroller, and Latest had put
+its own inside it. Latest uses the frame's now. `pageArea` lends it to the page, with a name for each list's place and the
+box around it, where the report's sheet goes: in the page it would be as tall as the page, and scroll away with it.
+
+**How a side column holds.** The browser does it (`position: sticky`), so the column never trails the page. A script
+changes what it sticks to only when the reader turns round (`columnHold`, tested over random scrolls). A list that starts
+over puts the page at its top with the column's head still over it; scrolling up there brings the head back.
+
+**What the build found.**
+- The feed's sideways pixels came from the photo row, which reaches past its card, and the filters' from the corner dots
+  and press areas of their buttons. Those are meant to reach out, so they have the page's margin to do it in.
+- A dialog opened from another has no backdrop in Base UI, and a press counts as outside only on a backdrop. Each of our
+  overlays had made up for it in its own way, and the sheet's let a press do nothing.
+- Base UI plays no entrance for a sheet that mounts already open, which one opened by an address always does.
+
+**What a check of the build in a browser found**, all since fixed:
+- A double tap on a card opened its report and closed it again: the second tap fell on the scrim while the sheet was on
+  its way.
+- A filter pressed far down the page could be thrown off screen. While the new list loads the page is short, the browser
+  cuts its place to fit, and the filters took that for the reader turning round.
+- Where the feed landed after that was the browser's own doing. It starts at its top now.
+- Closing a report loaded at its address went to its card and then back to the top.
+- A wheel over the offline notice moved nothing, nor over a toast. Base UI gives a toast a dialog's role, so while one was
+  up the page also took no wheel from the top bar, and `/` didn't open search.
+- The first answer to the double tap was a half second in which a finger could press nothing in a new sheet. People in a
+  hurry lost presses, and a slow phone's double tap got through: it was timed when the page heard it. The rule is about the
+  double press now, by the presses' own times (`double-press`).
+
+**What the last review found**, also fixed:
+- With a question open over a report, Back left the question up and working while the report slid away.
+- A delete answered as the report slid out, or a second quick Esc, went back a page past Latest.
+- A phone turned on its side lost a half-typed filter.
+- A double press on the scrim closed the sheet and pressed what was under it, since the page is live at once. The rule
+  about a double press counts the press that closes something too, a photo as well.
+- For a moment after a sheet closed, a wheel over the top bar moved nothing and `/` didn't open search: one on its way
+  out still counted as open.
+- A quick press for something in a report still sliding in closed it, or hit a button on its way past. A sheet takes no
+  press until it has stopped.
+- An open photo with *Flag* beside its × stood 24 px left of the middle of a wide window.
+- **Left:** a double tap on the × of a report beside its lake also zooms the map, which hears a finger for itself.
+- The map opened from a hazard beside its lake had the page bright round its edge.
+
+**What it left:**
+- **A side column's place isn't kept through Back.** Far down the page it opens with its end showing. Nor is a phone's
+  *Reports*, when Latest was left from *Filters* or *Wanted*.
+- **No ring round the card when a report is closed with a mouse or a finger on its own button.** The focus is there; the
+  browser draws its ring for a keyboard.
+- **The card beside a lake has no motion** (D641).
+- **The keys are the browser's own**, so they move the page only once it has been pressed or focused.
+
+**Not tried:** a real phone, Safari or Firefox. Checked signed in on dev, at a desk's size and a phone's.
 
 ### 8.43 Where a hazard is, and who saw it last (2027-01-01)
 

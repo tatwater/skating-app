@@ -1,30 +1,16 @@
-import type { FeedCardData, FeedFilters, PostCardData } from '@skating/core';
+import type { PostCardData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
-import { Button } from '../../kit/button';
 import { resolvePx } from '../../kit/measure';
 import { faceLoaded, must, phoneScreen } from '../../kit/storyKit';
-import { PanelDrawer } from '../panels/PanelDrawer';
-import { BOARD_NOW, CARD_PAT, POST_ANA, REPORT_PAT } from '../panels/panelFixtures';
-import { ReportPanelView } from '../panels/ReportPanelView';
-import { StoryRouter } from '../panels/storyRouter';
+import { CARD_PAT } from '../panels/panelFixtures';
 import { pairQuads, SkaterPair } from '../storySupport';
-import { FeedColumn, type FeedColumnProps } from './FeedColumn';
-import { ChangeHomeLabel, FilterColumn } from './FilterColumn';
 import { LatestFrame } from './LatestFrame';
 import { MapBanner } from './LatestMapView';
-import { MATCH as MATCH_NOW } from './latestFixtures';
-import {
-  type FeedState,
-  groupWanted,
-  latestSections,
-  mapBannerLine,
-  searchSummary,
-} from './latestModel';
+import { latestSections, mapBannerLine } from './latestModel';
+import { CRYSTAL, MATCH, NOW, noop, PAT, Page, ReportHarness, WANTED } from './latestStoryPage';
 import { RecommendedStrip } from './RecommendedStrip';
-import { SearchReportsInput } from './SearchReportsInput';
 import { WantedColumn } from './WantedColumn';
 
 /**
@@ -42,190 +28,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const NOW = BOARD_NOW;
-const HOUR = 3_600_000;
-/** The boards' clock: Smith Pond crossed its fifth night this morning, read as of yesterday. */
-const MATCH = {
-  ...MATCH_NOW,
-  eventMs: NOW + 5 * HOUR,
-  eventDayMs: NOW + 5 * HOUR,
-  asOfDayMs: NOW - 24 * HOUR,
-};
-
 const quads = (root: HTMLElement) => pairQuads(root);
-
-const PAT: PostCardData = {
-  postId: 'post-pat',
-  title: 'Mascoma South, first real day',
-  body: 'Black ice from the Shaker Bridge launch to the islands, a skim of new snow past them. Drilled 5″ off the beach and 4″ near the islands. Wind came up from the northwest around noon and the surface went from glass to a little rough.',
-  latestSkateEndTime: CARD_PAT.skateEndTime,
-  author: CARD_PAT.author,
-  blocked: false,
-  isFavorite: false,
-  omittedCount: 0,
-  reports: [CARD_PAT],
-} as PostCardData;
-
-const CRYSTAL: FeedCardData = {
-  ...CARD_PAT,
-  reportId: 'rec-crystal',
-  waterBodyId: 'crystal',
-  bodyName: 'Crystal Lake',
-  subAreaName: undefined,
-  skateQuality: 'great',
-  iceTypes: [],
-  surfaceTags: ['glass'],
-} as FeedCardData;
-
-const WANTED = groupWanted(
-  [
-    {
-      _id: 'b1',
-      waterBodyId: 'mascoma',
-      waterBodyName: 'Mascoma Lake',
-      subAreaName: 'Mascoma North',
-      requester: { displayName: 'Rob Tremblay' },
-      fulfillingCount: 0,
-      createdAt: 1,
-      expiresAt: NOW + 5 * 86_400_000 + 60_000,
-    },
-    {
-      _id: 'b2',
-      waterBodyId: 'mascoma',
-      waterBodyName: 'Mascoma Lake',
-      subAreaName: 'Mascoma North',
-      requester: { displayName: 'Ana Morales' },
-      fulfillingCount: 0,
-      createdAt: 2,
-      expiresAt: NOW + 3 * 86_400_000,
-    },
-    {
-      _id: 'b3',
-      waterBodyId: 'mascoma',
-      waterBodyName: 'Mascoma Lake',
-      subAreaName: 'Mascoma North',
-      requester: { displayName: 'Matt Ochs' },
-      fulfillingCount: 0,
-      createdAt: 3,
-      expiresAt: NOW + 2 * 86_400_000,
-    },
-  ],
-  3,
-);
-
-const noop = () => {};
-
-/** One Latest page from props, its filters held in story state. */
-function Page({
-  initial = { qualityFloor: 'good', radiusMinutes: 60 },
-  state = 'feed',
-  weatherAvailable = true,
-  search,
-  wanted = false,
-  compact = false,
-  report,
-  feed,
-  onFilters,
-}: {
-  initial?: FeedFilters;
-  state?: FeedState;
-  weatherAvailable?: boolean;
-  search?: string;
-  wanted?: boolean;
-  /** Wanted at one line a place, as the page asks for it where it leads the feed. */
-  compact?: boolean;
-  report?: ReactNode;
-  feed?: Partial<FeedColumnProps>;
-  onFilters?: (next: FeedFilters) => void;
-}) {
-  const [filters, setFilters] = useState<FeedFilters>(initial);
-  const weatherOn = filters.weather !== undefined;
-  const props: FeedColumnProps = {
-    state,
-    sections: latestSections(
-      search !== undefined ? [PAT] : [PAT, POST_ANA],
-      new Set(),
-      weatherOn ? [MATCH] : [],
-      true,
-      NOW,
-      { lift: search === undefined },
-    ),
-    now: NOW,
-    canLoadMore: true,
-    loadingMore: false,
-    onLoadMore: noop,
-    exhausted: false,
-    bodiesShown: weatherOn ? 1 : null,
-    recentCold: undefined,
-    firstPostEnd: PAT.latestSkateEndTime,
-    reportHref: (id) => `/latest?report=${id}`,
-    onOpenReport: noop,
-    onOpenLake: noop,
-    onClearFilters: () => setFilters({}),
-    onWeatherOff: noop,
-    onOpenMap: noop,
-    onClearSearch: noop,
-    onClearSkater: noop,
-    header:
-      search !== undefined ? (
-        <p className="m-0 text-body text-fg1">
-          {searchSummary({ query: search, matched: 3, truncated: false, filtersOn: false })}
-        </p>
-      ) : undefined,
-    ...feed,
-  };
-  return (
-    <StoryRouter>
-      <LatestFrame
-        filters={
-          <FilterColumn
-            filters={filters}
-            onChange={(next) => {
-              setFilters(next);
-              onFilters?.(next);
-            }}
-            weather={{ available: weatherAvailable, asOfDayMs: NOW - 86_400_000 }}
-            search={
-              search !== undefined ? (
-                <SearchReportsInput value={search} onCommit={noop} />
-              ) : undefined
-            }
-            onShowOnMap={noop}
-            homeLink={
-              <Button size="xs">
-                <ChangeHomeLabel />
-              </Button>
-            }
-          />
-        }
-        feed={<FeedColumn {...props} />}
-        recommended={
-          state === 'no-reports' || state === 'loading' ? null : (
-            <RecommendedStrip
-              bundles={[
-                { waterBodyId: 'crystal', cards: [CRYSTAL, { ...CRYSTAL, reportId: 'c2' }] },
-              ]}
-              now={NOW}
-              reportHref={(id) => `/latest?report=${id}`}
-              onOpenReport={noop}
-            />
-          )
-        }
-        aside={
-          state === 'no-reports' || state === 'loading' ? null : (
-            <WantedColumn
-              places={wanted ? WANTED : []}
-              now={NOW}
-              onOpenBounty={noop}
-              compact={compact}
-            />
-          )
-        }
-        report={report}
-      />
-    </StoryRouter>
-  );
-}
 
 /** 4.1 (4.3 is the light quad): the three columns. Keyboard: the quality segment and Clear all. */
 export const Default: Story = {
@@ -301,35 +104,6 @@ export const WeatherFilter: Story = {
   },
 };
 
-/**
- * 4.5–4.7: a report open as a drawer from the right, over a scrim on the whole page. Keyboard: Enter
- * on a feed card opens it, Esc closes it, and the feed is where it was — its scroll survives, its
- * columns never move, and focus comes back to the card.
- */
-function ReportHarness() {
-  const [open, setOpen] = useState(false);
-  return (
-    <Page
-      feed={{
-        onOpenReport: () => setOpen(true),
-        selectedReportId: open ? CARD_PAT.reportId : undefined,
-      }}
-      report={
-        open ? (
-          <PanelDrawer
-            backTo="Latest"
-            label="Report"
-            returnKey={`report:${CARD_PAT.reportId}`}
-            onClose={() => setOpen(false)}
-          >
-            <ReportPanelView data={REPORT_PAT} />
-          </PanelDrawer>
-        ) : undefined
-      }
-    />
-  );
-}
-
 export const ReportOpen: Story = {
   args: {} as never,
   render: () => <SkaterPair height="60rem">{() => <ReportHarness />}</SkaterPair>,
@@ -337,13 +111,15 @@ export const ReportOpen: Story = {
     const [dark] = quads(canvasElement);
     const root = must(dark);
     const q = within(root);
-    const scroller = must(root.querySelector<HTMLElement>('[data-slot="latest-feed-scroll"]'));
+    const scroller = q.getByRole('main');
+    const feed = q.getByRole('region', { name: 'Latest' });
     scroller.scrollTop = 120;
+    const card = q.getByRole('link', { name: /^Report on Mascoma South/ });
+    const feedLeft = feed.getBoundingClientRect().left;
+    card.focus();
+    // The browser brings a focused card whole into view, so the place is read after.
     const scrolled = scroller.scrollTop;
     await expect(scrolled).toBeGreaterThan(0);
-    const card = q.getByRole('link', { name: /^Report on Mascoma South/ });
-    const feedLeft = scroller.getBoundingClientRect().left;
-    card.focus();
     await userEvent.keyboard('{Enter}');
     const drawer = await q.findByRole('dialog');
     await expect(drawer).toHaveAttribute('data-slot', 'panel-drawer');
@@ -351,13 +127,13 @@ export const ReportOpen: Story = {
     await waitFor(() => expect(getComputedStyle(drawer).translate).toBe('none'));
     await expect(within(drawer).getByRole('button', { name: /Back to Latest/ })).toBeVisible();
     // The board's drawer: 500 wide, docked to the page's right edge, the scrim over the whole page.
-    const host = must(root.querySelector<HTMLElement>('[data-slot="panel-drawer-host"]'));
-    const page = host.getBoundingClientRect();
+    const area = must(root.querySelector<HTMLElement>('[data-slot="skater-page-box"]'));
+    const page = area.getBoundingClientRect();
     const box = drawer.getBoundingClientRect();
     await expect(Math.abs(box.width - resolvePx(drawer, 'var(--size-sheet-md)'))).toBeLessThan(1);
     await expect(Math.abs(box.right - page.right)).toBeLessThan(1);
     await expect(Math.abs(box.height - page.height)).toBeLessThan(1);
-    const scrim = must(host.querySelector<HTMLElement>('[data-slot="sheet-scrim"]'));
+    const scrim = must(area.querySelector<HTMLElement>('[data-slot="sheet-scrim"]'));
     const dim = scrim.getBoundingClientRect();
     await expect([dim.left, dim.top, dim.width, dim.height]).toEqual([
       page.left,
@@ -366,8 +142,9 @@ export const ReportOpen: Story = {
       page.height,
     ]);
     // The feed stays put under it: mounted, inert, and not shifted by the drawer.
-    await expect(scroller).toHaveAttribute('inert');
-    await expect(scroller.getBoundingClientRect().left).toBe(feedLeft);
+    await expect(feed).toHaveAttribute('inert');
+    await expect(feed.getBoundingClientRect().left).toBe(feedLeft);
+    await expect(scroller.scrollTop).toBe(scrolled);
     await expect(drawer.querySelector('[data-slot="panel-drawer-body"]')).toHaveClass(
       'ph-no-capture',
     );
@@ -554,7 +331,7 @@ const leads = (root: HTMLElement) => ({
 
 /** Nothing in the feed runs past its column, and a card's names keep a readable line. */
 async function expectFeedFits(root: HTMLElement) {
-  const feed = must(root.querySelector<HTMLElement>('[data-slot="latest-feed-scroll"]'));
+  const feed = must(root.querySelector<HTMLElement>('[data-slot="latest-feed-column"]'));
   await expect(feed.scrollWidth).toBeLessThanOrEqual(feed.clientWidth);
   for (const card of root.querySelectorAll<HTMLElement>('[data-slot="report-card"]')) {
     const edge = card.getBoundingClientRect().right + 0.5;

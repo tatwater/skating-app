@@ -128,10 +128,12 @@ describe('SkaterShell', () => {
     const page = screen.getByText('page').closest('main');
     expect(page).not.toBeNull();
     expect(page?.contains(ask)).toBe(false);
-    // The page's next sibling in the page area's column, not an overlay laid on it.
-    expect(page?.nextElementSibling).toBe(ask);
-    expect(page?.parentElement?.className).toMatch(/\bflex-col\b/);
-    expect(page?.className).toMatch(/\bflex-1\b/);
+    // Next in the page area's column after the page's own box, not an overlay laid on it.
+    const box = page?.parentElement;
+    expect(box?.nextElementSibling?.contains(ask)).toBe(true);
+    expect(box?.nextElementSibling?.className).toBe('contents');
+    expect(box?.parentElement?.className).toMatch(/\bflex-col\b/);
+    for (const el of [box, page]) expect(el?.className).toMatch(/\bflex-1\b/);
   });
 
   it('below md, mounts the phone chrome live and leaves the desktop bar out (row 9)', () => {

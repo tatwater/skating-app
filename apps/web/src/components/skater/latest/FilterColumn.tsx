@@ -109,7 +109,8 @@ export function FilterColumn({
   return (
     <div data-slot="latest-filters" className="flex flex-col gap-(--space-5_5)">
       {search}
-      <div className="flex items-center">
+      {/* As tall without its button: the first filter pressed doesn't move from under the pointer. */}
+      <div className="flex min-h-btn-xs items-center">
         <h2 className="m-0 text-kick leading-none font-medium tracking-head text-fg3 uppercase">
           {count > 0 ? `Filters · ${count}` : 'Filters'}
         </h2>

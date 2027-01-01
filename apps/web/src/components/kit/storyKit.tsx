@@ -55,8 +55,15 @@ export function useQuadOpen(frame: HTMLElement | null) {
 export type RealPointer = {
   /** Move the real mouse over `el`, so CSS `:hover` matches it. */
   hover: (el: Element) => Promise<void>;
+  /** Press and let go on `el`, wherever it is: the browser moves the focus, as it does for a reader. */
+  press: (el: Element) => Promise<void>;
   /** Move it off the page again. */
   park: () => Promise<void>;
+  /**
+   * Turn the wheel over a point of the window: down, for more than 0. The browser picks what scrolls,
+   * so a box that takes the wheel and goes nowhere fails where setting `scrollTop` would pass.
+   */
+  wheel: (at: { x: number; y: number }, by: number) => Promise<void>;
 };
 
 declare global {
@@ -136,6 +143,8 @@ export function realTouch(): RealTouch {
 export type RealScreen = {
   /** The window becomes a phone's: this size, worked by a finger. Undone when the story ends. */
   phone: (width: number, height: number) => Promise<void>;
+  /** A laptop's: this size, worked by a mouse. Undone when the story ends. */
+  laptop: (width: number, height: number) => Promise<void>;
 };
 
 declare global {
@@ -154,6 +163,16 @@ export async function phoneScreen(width = 390, height = 844): Promise<void> {
     throw new Error('This story sets a phone’s screen; it runs under the story tests only.');
   }
   await screen.phone(width, height);
+}
+
+/** Puts the story in a window of this size, for one about what fits in it. Tagged `!dev`, as above. */
+export async function laptopScreen(width = 1440, height = 900): Promise<void> {
+  const screen = globalThis.__kitRealScreen;
+  /* v8 ignore next 3 */
+  if (screen === undefined) {
+    throw new Error('This story sets a window’s size; it runs under the story tests only.');
+  }
+  await screen.laptop(width, height);
 }
 
 /** A finger's press: down at the first point, `hold` ms still, along the rest over `over` ms, up. */

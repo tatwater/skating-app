@@ -24,6 +24,19 @@ type CdpSession = {
     params: {
       type: 'touchStart' | 'touchMove' | 'touchEnd';
       touchPoints: { x: number; y: number }[];
+      timestamp?: number;
+    },
+  ) => Promise<unknown>;
+} & {
+  send: (
+    method: 'Input.dispatchMouseEvent',
+    params: {
+      type: 'mousePressed' | 'mouseReleased';
+      x: number;
+      y: number;
+      button: 'left';
+      clickCount: number;
+      timestamp: number;
     },
   ) => Promise<unknown>;
 };
@@ -31,14 +44,13 @@ type CommandContext = {
   provider: { name: string };
   frame: () => Promise<{
     frameElement: () => Promise<{
-      boundingBox: () => Promise<{ x: number; y: number } | null>;
+      boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null>;
     }>;
   }>;
   page: {
     mouse: {
       move: (x: number, y: number) => Promise<void>;
-      down: (how: { clickCount: number }) => Promise<void>;
-      up: (how: { clickCount: number }) => Promise<void>;
+      wheel: (x: number, y: number) => Promise<void>;
     };
     context: () => { newCDPSession: (page: never) => Promise<CdpSession> };
   };
@@ -52,6 +64,17 @@ export const parkPointer = async (ctx: CommandContext, stuck = false): Promise<v
   if (stuck) await ctx.page.mouse.move(1, 1);
   // Well outside the page: no element is under it, so nothing is hovered.
   await ctx.page.mouse.move(-1000, -1000);
+};
+
+/** `x` and `y` are how far across the story's window and down it, 0 to 1; `by` is in px, down. */
+export type Wheel = { x: number; y: number; by: number };
+
+/** A real wheel, over a point of the story: the browser picks what it scrolls. */
+export const wheel = async (ctx: CommandContext, { x, y, by }: Wheel): Promise<void> => {
+  const frame = await (await (await ctx.frame()).frameElement()).boundingBox();
+  if (frame === null) throw new Error('The story’s frame isn’t on the page.');
+  await ctx.page.mouse.move(frame.x + x * frame.width, frame.y + y * frame.height);
+  await ctx.page.mouse.wheel(0, by);
 };
 
 /** One session per page: what it emulates lasts only as long as it does. */
@@ -78,6 +101,12 @@ export const touchScreen = async (ctx: CommandContext, on: boolean): Promise<voi
   await parkPointer(ctx, true);
 };
 
+const sessionOf = (ctx: CommandContext): Promise<CdpSession> => {
+  const session = sessions.get(ctx.page);
+  if (session === undefined) throw new Error('A finger needs a phone: call phoneScreen() first.');
+  return session;
+};
+
 /**
  * A finger, on a page `touchScreen` has made a phone: down at the first point, held there for `hold`
  * ms, along the rest over `over` ms, and up. The browser's own input, so what it does with a press
@@ -88,9 +117,7 @@ export const finger = async (
   path: readonly { x: number; y: number }[],
   { hold = 0, over = 200 }: { hold?: number; over?: number } = {},
 ): Promise<void> => {
-  const session = sessions.get(ctx.page);
-  if (session === undefined) throw new Error('A finger needs a phone: call phoneScreen() first.');
-  const cdp = await session;
+  const cdp = await sessionOf(ctx);
   // The story's page is a frame of the runner's.
   const box = await (await (await ctx.frame()).frameElement()).boundingBox();
   const at = (p: { x: number; y: number }) => [{ x: p.x + (box?.x ?? 0), y: p.y + (box?.y ?? 0) }];
@@ -109,27 +136,49 @@ export const finger = async (
 /**
  * Two presses in one place, `apart` ms from the first lifting to the second landing, by the mouse or by a
  * finger. Timed here: a story that waits between two calls waits for both of them to come back as well.
+ * Nor is the page's answer to the first waited for. A page busy drawing what it opened answers late, and
+ * the second would come as late, which a hand's doesn't. Each says when it was made, as a hand's would,
+ * since a busy machine can be late to send it: a quarter of a second more, and it's two presses.
  */
 export const pressTwice = async (
   ctx: CommandContext,
   at: { x: number; y: number },
   { by, apart, hold = 40 }: { by: 'mouse' | 'finger'; apart: number; hold?: number },
 ): Promise<void> => {
-  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-  if (by === 'finger') {
-    await finger(ctx, [at], { hold });
-    await wait(apart);
-    await finger(ctx, [at], { hold });
-    return;
-  }
   const box = await (await (await ctx.frame()).frameElement()).boundingBox();
-  await ctx.page.mouse.move(at.x + (box?.x ?? 0), at.y + (box?.y ?? 0));
+  const [x, y] = [at.x + (box?.x ?? 0), at.y + (box?.y ?? 0)];
+  let cdp: CdpSession;
+  if (by === 'finger') cdp = await sessionOf(ctx);
+  else {
+    cdp = await ctx.page.context().newCDPSession(ctx.page as never);
+    await ctx.page.mouse.move(x, y);
+  }
+  const start = Date.now();
+  const sent: Promise<unknown>[] = [];
   for (const nth of [1, 2]) {
     // The second of two this close is a double click to the browser, which counts them.
     const clickCount = nth === 2 && apart + hold < 500 ? 2 : 1;
-    if (nth === 2) await wait(apart);
-    await ctx.page.mouse.down({ clickCount });
-    await wait(hold);
-    await ctx.page.mouse.up({ clickCount });
+    for (const down of [true, false]) {
+      const ms = (nth - 1) * (hold + apart) + (down ? 0 : hold);
+      await new Promise((done) => setTimeout(done, start + ms - Date.now()));
+      const timestamp = (start + ms) / 1000;
+      sent.push(
+        by === 'finger'
+          ? cdp.send('Input.dispatchTouchEvent', {
+              type: down ? 'touchStart' : 'touchEnd',
+              touchPoints: down ? [{ x, y }] : [],
+              timestamp,
+            })
+          : cdp.send('Input.dispatchMouseEvent', {
+              type: down ? 'mousePressed' : 'mouseReleased',
+              x,
+              y,
+              button: 'left',
+              clickCount,
+              timestamp,
+            }),
+      );
+    }
   }
+  await Promise.all(sent);
 };

@@ -10,12 +10,15 @@ import type {
   RealScreen,
   RealTouch,
 } from '../components/kit/storyKit';
+import type { Wheel } from './pointer.commands';
 import type { Swipe } from './swipe.commands';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
     /** Move the real pointer off the page (`pointer.commands.ts`). */
     parkPointer: (stuck?: boolean) => Promise<void>;
+    /** Turn the real wheel over a point of the story (`pointer.commands.ts`). */
+    wheel: (gesture: Wheel) => Promise<void>;
     /** Drag a real finger across the story (`swipe.commands.ts`). */
     swipe: (gesture: Swipe) => Promise<void>;
     /** Make the page's pointer a finger, or a mouse again (`pointer.commands.ts`). */
@@ -62,7 +65,10 @@ beforeEach(async () => {
  */
 const pointer: RealPointer = {
   hover: (el) => userEvent.hover(el),
+  press: (el) => userEvent.click(el),
   park: () => commands.parkPointer(),
+  wheel: ({ x, y }, by) =>
+    commands.wheel({ x: x / window.innerWidth, y: y / window.innerHeight, by }),
 };
 globalThis.__kitRealPointer = pointer;
 
@@ -107,12 +113,26 @@ globalThis.__kitRealTouch = touch;
 /** The size a story's window has unless it asks for another: put back after one that did. */
 let before: { width: number; height: number } | null = null;
 
-/** A phone's screen, for the few stories that test what CSS does on one (`phoneScreen()`). */
+/**
+ * Until the page is laid out for its new size. It hears of one only as it next draws, so a story that
+ * measured at once could press where a card had been.
+ */
+const drawnAnew = async () => {
+  for (let frames = 0; frames < 2; frames++) await new Promise(requestAnimationFrame);
+};
+
+/** A window of a size, for the stories about one (`phoneScreen()`, `laptopScreen()`). */
 const screen: RealScreen = {
   phone: async (width, height) => {
     before ??= { width: window.innerWidth, height: window.innerHeight };
     await commands.touchScreen(true);
     await page.viewport(width, height);
+    await drawnAnew();
+  },
+  laptop: async (width, height) => {
+    before ??= { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(width, height);
+    await drawnAnew();
   },
 };
 globalThis.__kitRealScreen = screen;

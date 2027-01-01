@@ -566,6 +566,12 @@ const shown = (name: string) =>
     el.checkVisibility(),
   );
 
+/** The scrims that darken anything now: one that has stepped out from under another is still there. */
+const dimming = () =>
+  [...document.querySelectorAll<HTMLElement>('[data-slot$="-scrim"]')]
+    .filter((el) => getComputedStyle(el).opacity !== '0')
+    .map((el) => el.dataset.slot);
+
 /** What a press lands on at the middle of the tab bar, then on `overlay`'s own trigger. */
 const hits = (overlay: string, trigger: string) => {
   const tabs = must(slot('tabs-stand-in')).getBoundingClientRect();
@@ -605,9 +611,10 @@ export const QuestionFromADrawer: Story = {
     // A question asked from that one dims nothing twice.
     await userEvent.click(body.getByRole('button', { name: 'Start over' }));
     await waitFor(() => must(slot('alert-dialog-content')));
-    await expect([...shown('dialog-scrim'), ...shown('alert-dialog-scrim')]).toHaveLength(1);
+    await waitFor(() => expect(dimming()).toEqual(['alert-dialog-scrim']));
     await userEvent.click(body.getByRole('button', { name: 'Keep it' }));
     await waitFor(() => expect(slot('alert-dialog-content')).toBeNull());
+    await waitFor(() => expect(dimming()).toEqual(['dialog-scrim']));
     // A press on the tab bar closes the question, and does nothing else.
     await userEvent.click(must(slot('dialog-scrim')));
     await waitFor(() => expect(slot('dialog-content')).toBeNull());
@@ -620,7 +627,10 @@ export const QuestionFromADrawer: Story = {
   },
 };
 
-/** A sheet scoped to the page (Latest's open report) dims itself; the scrim dims the rest, once. */
+/**
+ * A sheet scoped to the page (Latest's open report): a question from it dims the sheet and the whole
+ * window with it, once, the bars the sheet left lit included.
+ */
 export const QuestionFromASheet: Story = {
   render: () => (
     <OverTheTabs>
@@ -642,18 +652,20 @@ export const QuestionFromASheet: Story = {
       await settled(scrim);
       const over = hits('sheet-content', 'Flag');
       await expect(over.tabs).toBe(slot('dialog-scrim'));
-      // The sheet's own cover takes the press, under the one dim it draws.
-      await expect(over.trigger).toBe(slot('sheet-content'));
-      return getComputedStyle(must(slot('dialog-scrim'))).backgroundColor;
+      await expect(over.trigger).toBe(slot('dialog-scrim'));
+      await waitFor(() => expect(dimming()).toEqual(['dialog-scrim']));
+      await expect(getComputedStyle(scrim).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+      // A press on the sheet closes the question and leaves the sheet.
+      await userEvent.click(must(over.trigger));
+      await waitFor(() => expect(slot('dialog-content')).toBeNull());
+      await expect(slot('sheet-content')).not.toBeNull();
+      await waitFor(() => expect(dimming()).toEqual(['sheet-scrim']));
     };
-    // A laptop's page is already dimmed under the sheet: covered here, not darkened again.
     await waitFor(() => expect(window.innerWidth).toBeGreaterThan(768));
-    await expect(await ask()).toBe('rgba(0, 0, 0, 0)');
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(slot('dialog-content')).toBeNull());
+    await ask();
 
     await phoneScreen(390, 844);
     await waitFor(() => expect(window.innerWidth).toBe(390));
-    await expect(await ask()).not.toBe('rgba(0, 0, 0, 0)');
+    await ask();
   },
 };

@@ -5,9 +5,10 @@ import { cn } from '@/lib/utils';
 
 import { Button } from './button';
 import { DialogFooter, type DialogFooterProps, OverlayBusy } from './dialog';
+import { useDoublePress } from './double-press';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
-import { OverlayRoot } from './overlay-nesting';
+import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
 
 /**
  * The kit's Sheet: shadcn's Sheet (a Base UI dialog), re-skinned to the console's sheet — the Rates
@@ -21,13 +22,14 @@ import { OverlayRoot } from './overlay-nesting';
  *   inside it, so the rail and the status bar stay lit. Without one it covers the viewport.
  * - **The scrim token, no blur. No ×**: the head carries Close with its Esc key.
  * - **Stacked sheets**: a sheet opened from inside another (Change rate over Rates) is a nested
- *   dialog; the one beneath dims under the scrim while it's covered. Make the top one narrower.
+ *   dialog; the one beneath dims under the scrim while it's covered. Make the top one narrower. A
+ *   question asked from a sheet dims the whole window itself (`overlay-nesting`).
  * - **It slides** in from its edge on the motion tokens (instant under reduced motion), and ends in
- *   the sheet foot, never a floating action bar.
+ *   the sheet foot, never a floating action bar. On its way out it's gone: presses reach the page.
  */
 
 function Sheet(props: SheetPrimitive.Root.Props & OverlayBackProps) {
-  const { root, scope } = useOverlayBack(props);
+  const { root, scope } = useOverlayBack(useDoublePress(props));
   return scope(
     <OverlayRoot kind="sheet">
       <SheetPrimitive.Root data-slot="sheet" {...root} />
@@ -70,15 +72,19 @@ function SheetContent({
   ...props
 }: SheetContentProps) {
   const position = container != null ? 'absolute' : 'fixed';
+  const covered = useCovered();
   return (
     <SheetPrimitive.Portal container={container}>
       <SheetPrimitive.Backdrop
         data-slot="sheet-scrim"
+        data-covered={covered ? '' : undefined}
         className={cn(
           position,
           'inset-0 z-(--z-scrim) bg-scrim transition-opacity data-open:pointer-events-auto',
           MOTION,
           'data-starting-style:opacity-0 data-ending-style:opacity-0',
+          'data-ending-style:pointer-events-none',
+          COVERED,
         )}
       />
       {/*
@@ -96,7 +102,7 @@ function SheetContent({
           data-size={side === 'right' ? size : undefined}
           className={cn(
             'pointer-events-auto absolute flex flex-col border-solid border-line2 bg-bg font-(family-name:--family-sans) text-fg outline-none',
-            'transition-[translate]',
+            'data-ending-style:pointer-events-none transition-[translate]',
             MOTION,
             side === 'right' && [
               'inset-y-0 right-0 max-w-full border-0 border-l shadow-sheet',
@@ -107,10 +113,11 @@ function SheetContent({
               'inset-x-0 bottom-0 max-h-[85%] border-0 border-t shadow-modal',
               'data-starting-style:translate-y-full data-ending-style:translate-y-full',
             ],
-            // Covered by a sheet or a question on top: the scrim over this one too, presses and all.
+            // Under a stacked sheet, which has no scrim: the one over this, presses and all.
             "after:pointer-events-none after:absolute after:inset-0 after:bg-scrim after:opacity-0 after:content-['']",
             'after:transition-opacity after:duration-(--duration-base) after:ease-standard',
-            'data-nested-dialog-open:after:pointer-events-auto data-nested-dialog-open:after:opacity-100',
+            !covered &&
+              'data-nested-dialog-open:after:pointer-events-auto data-nested-dialog-open:after:opacity-100',
             className,
           )}
           {...props}
