@@ -20,6 +20,7 @@ import { SwitchRow } from '@/components/kit/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { type MapLayerName, useAnalytics } from '@/lib/analytics';
 import type { LegendBand } from '@/lib/depthBands';
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { type MapLayerToggles, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { DepthLegend } from './DepthLegend';
@@ -213,6 +214,9 @@ function MapLayersMenu({
   );
 }
 
+/** The key lies under every mark (`map-marks` is `z-[1]`): none is hidden by it, or has its press taken (D3). */
+const UNDER_THE_MARKS = 'relative z-0';
+
 export interface MapDockControlsProps {
   controls: DockControls;
   onZoomIn: () => void;
@@ -256,7 +260,11 @@ function MapDockControls({
   const away = useSkaterMapStore((s) => s.awayFromRegion);
   const { capture } = useAnalytics();
   const imagery = controls.imagery && onOpenImagery !== undefined;
-  const legend = controls.legend && depthShown;
+  // On a phone the depths are in the key along the map's foot (`DepthKeyEntry`), and nothing says whose track it
+  // is: the report's card does.
+  const phone = useIsPhone();
+  const legend = controls.legend && depthShown && !phone;
+  const track = phone ? null : trackKey;
 
   return (
     <>
@@ -283,50 +291,44 @@ function MapDockControls({
           />
         )}
       </div>
-      {(imagery || legend || trackKey !== null) && (
+      {(imagery || legend || track !== null) && (
         <div
           data-slot="map-foot-controls"
           className={cn(
-            'absolute bottom-[calc(var(--space-4)+var(--map-foot-room,0px))] left-4 z-(--z-map-control) flex flex-col items-start gap-3',
-            // The box around them is the map's, so where the key has stepped aside nothing is in the way.
+            // No `z` of its own, for the key and the button to have one each.
+            'absolute bottom-[calc(var(--space-4)+var(--map-foot-room,0px))] left-4 flex flex-col items-start gap-3',
             'pointer-events-none *:pointer-events-auto',
             // Away from the region, the lake these explain is off the screen too: on a map too narrow
             // for both, they make way for the button back.
             away && 'max-xl:hidden',
-            // On a phone, the depth key steps aside for a mark it would cover (`onMarksPlaced`).
-            '*:transition-opacity *:duration-(--duration-base)',
-            'pointer-coarse:*:data-over-mark:pointer-events-none pointer-coarse:*:data-over-mark:opacity-0',
           )}
         >
-          {trackKey !== null ? (
-            // One card: whose track it is over the depth, or the track alone on a lake with none. Not
-            // on a phone, where the report's card covers the map. Capped so a long device name wraps
-            // inside it, and the card stays whole on the narrowest map beside a report (296 px).
+          {track !== null ? (
+            // One card: whose track it is over the depth, or the track alone on a lake with none. Capped so a
+            // long device name wraps inside it, and the card stays whole on the narrowest map beside a report
+            // (296 px).
             <div
               data-slot="map-legend"
               className={cn(
+                UNDER_THE_MARKS,
                 'flex w-max max-w-[16rem] flex-col border border-solid border-line bg-plate',
-                !legend && 'max-md:hidden',
               )}
             >
               <TrackKey
-                {...trackKey}
-                className={cn(
-                  'max-md:hidden',
-                  legend && 'border-0 border-b border-solid border-line',
-                )}
+                {...track}
+                className={legend ? 'border-0 border-b border-solid border-line' : undefined}
               />
               {legend && <DepthLegend bands={depthBands} className="border-0 bg-transparent" />}
             </div>
           ) : (
-            legend && <DepthLegend bands={depthBands} />
+            legend && <DepthLegend bands={depthBands} className={UNDER_THE_MARKS} />
           )}
           {imagery && (
             <Button
               variant="outline"
               size="sm"
               // On a phone the lake's drawer has this, and the map keeps its foot for the lake.
-              className="bg-map-plate text-fg1 max-md:hidden"
+              className="relative z-(--z-map-control) bg-map-plate text-fg1 max-md:hidden"
               onClick={() => {
                 capture('imagery_opened', { band: 'tc' });
                 onOpenImagery?.();

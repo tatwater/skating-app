@@ -82,6 +82,8 @@ export interface MapFocus {
   subAreaId?: string;
   /** The hazard an inset card is open on: brackets on its mark, the others recede (board 2.1). */
   hazardId?: string;
+  /** That hazard was opened from off the map (a report, the lake's list, a link): where its mark can't be seen, the map goes to it, once. */
+  reveal?: true;
 }
 
 /** Geometry a view draws for itself. Compared by `key`, because comparing GeoJSON per render isn't free. */
@@ -291,7 +293,7 @@ export function panelLoadingSpec(held: MapSpec | null, holdFit: boolean): MapSpe
 /**
  * `/report|hazard|bounty/$id`: an inset card over its lake's sidebar (rows 2). Same map as the lake,
  * and the fit has the lake's own key, so opening a card from the lake doesn't move the camera. A
- * card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
+ * hazard's does where its mark can't be seen, and only as far as that takes (`reveal`). A card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
  * scrims the rest of the lake exactly as the lake's `?sub=` does, under the same key.
  */
 export function panelMapSpec(
@@ -299,6 +301,8 @@ export function panelMapSpec(
   options: {
     subAreaId?: string;
     hazardId?: string;
+    /** See {@link MapFocus.reveal}. */
+    reveal?: boolean;
     track?: MapOverlay | null;
     /** The track's words in the key, once the view knows whose it is. */
     trackKey?: MapTrackKey | null;
@@ -316,13 +320,22 @@ export function panelMapSpec(
     fit?: MapFit | null;
   } = {},
 ): MapSpec {
-  const { subAreaId, hazardId, track = null, trackKey = null, photos = null, fit } = options;
+  const {
+    subAreaId,
+    hazardId,
+    reveal,
+    track = null,
+    trackKey = null,
+    photos = null,
+    fit,
+  } = options;
   return defineMapSpec({
     id: 'panel',
     focus: {
       bodyId,
       ...(subAreaId !== undefined ? { subAreaId } : {}),
       ...(hazardId !== undefined ? { hazardId } : {}),
+      ...(reveal ? { reveal } : {}),
     },
     layers: ALL_LAYERS,
     fit: fit === undefined ? bodyFit(bodyId, subAreaId) : fit,
@@ -411,7 +424,12 @@ export type MapSpecOp =
   | { kind: 'dock'; control: DockControl; on: boolean };
 
 function sameFocus(a: MapFocus | null, b: MapFocus | null): boolean {
-  return a?.bodyId === b?.bodyId && a?.subAreaId === b?.subAreaId && a?.hazardId === b?.hazardId;
+  return (
+    a?.bodyId === b?.bodyId &&
+    a?.subAreaId === b?.subAreaId &&
+    a?.hazardId === b?.hazardId &&
+    a?.reveal === b?.reveal
+  );
 }
 
 function sameInteractions(a: MapInteractions, b: MapInteractions): boolean {

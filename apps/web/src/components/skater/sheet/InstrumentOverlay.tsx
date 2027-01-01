@@ -368,7 +368,7 @@ function InstrumentMarks({
       data-slot="instrument-marks"
       data-lit={putIn ? '' : undefined}
       aria-hidden
-      className="pointer-events-none absolute inset-0 z-(--z-raised) overflow-hidden"
+      className="pointer-events-none absolute inset-0 z-(--z-raised) overflow-clip"
     >
       {all.map((mark) => {
         const crowd = mark.kind === 'hazard' ? placed.get(mark.id) : undefined;

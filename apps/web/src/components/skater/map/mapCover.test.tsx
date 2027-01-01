@@ -1,14 +1,15 @@
 import { render, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
-  COVERED_FOOT,
+  coveredFoot,
   FIT_PADDING,
   fitPaddingFor,
   useCoverMapFoot,
   useCoversMapFoot,
   useMapCover,
 } from './mapCover';
+import { MARK_FACE } from './showOnMap';
 
 const bottom = () => useMapCover.getState().bottom;
 afterEach(() => vi.restoreAllMocks());
@@ -46,6 +47,17 @@ describe('fitPaddingFor', () => {
   });
 
   it('frames above the sheet, and above the key and credits on its edge', () => {
-    expect(fitPaddingFor(400).bottom).toBeGreaterThan(400 + COVERED_FOOT);
+    expect(fitPaddingFor(400).bottom).toBeGreaterThan(400 + coveredFoot());
+  });
+
+  it('keeps the whole mark of a hazard on the shore clear of the key and the dock, at any text size', () => {
+    onTestFinished(() => void document.documentElement.style.removeProperty('font-size'));
+    for (const rem of [16, 20, 32]) {
+      document.documentElement.style.fontSize = `${rem}px`;
+      const { bottom, right } = fitPaddingFor(400);
+      expect(bottom - 400 - MARK_FACE).toBeGreaterThan(1.875 * rem);
+      // The dock: its 10 px of margin, and a button of 2.75rem with its edge.
+      expect(right - MARK_FACE).toBeGreaterThan(3.75 * rem);
+    }
   });
 });

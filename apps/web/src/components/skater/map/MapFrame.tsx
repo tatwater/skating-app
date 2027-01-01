@@ -71,7 +71,7 @@ export function MapFrame({ children }: { children: ReactNode }) {
             ref={setFloatSlot}
             data-slot="map-float-slot"
             className={cn(
-              'pointer-events-none absolute inset-0 z-(--z-plate) overflow-hidden',
+              'pointer-events-none absolute inset-0 z-(--z-plate) overflow-clip',
               !shown && 'hidden',
             )}
           />
