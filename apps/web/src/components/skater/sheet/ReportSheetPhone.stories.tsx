@@ -380,6 +380,7 @@ export const TheOpenLakeIsBroughtBack: Story = {
     await waitFor(() => expect(row.scrollLeft).toBeGreaterThan(1));
     await waitFor(() => clearOfTheEdges(openTab()));
     // An arrow moves the row a screen along, and opens nothing.
+    await edgesTellTheTruth();
     const [was, name] = [row.scrollLeft, openTab().textContent];
     must(edge('before')).click();
     await waitFor(() => expect(row.scrollLeft).toBeLessThan(was));

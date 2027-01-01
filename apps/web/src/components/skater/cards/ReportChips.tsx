@@ -71,8 +71,7 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
 
 /**
  * The warnings among the claims, as they're drawn: what the name of a card's link says, since it stands in
- * for every badge inside. That beginners are fine there, and how good it
- * was, are no warnings.
+ * for every badge inside. That beginners are fine there, and how good it was, are no warnings.
  */
 export function warningsSaid(claims: ReportClaims, beginnersToo: boolean): string[] {
   return [
