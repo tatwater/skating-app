@@ -5,10 +5,10 @@ import { cn } from '@/lib/utils';
 
 import { Button } from './button';
 import { DialogFooter, type DialogFooterProps, OverlayBusy } from './dialog';
+import { useOpeningPress } from './double-press';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
-import { useOpeningPress, useSettledPresses } from './settled-presses';
 
 /**
  * The kit's Sheet: shadcn's Sheet (a Base UI dialog), re-skinned to the console's sheet — the Rates
@@ -73,7 +73,6 @@ function SheetContent({
 }: SheetContentProps) {
   const position = container != null ? 'absolute' : 'fixed';
   const covered = useCovered();
-  const settled = useSettledPresses({ whole: true });
   return (
     <SheetPrimitive.Portal container={container}>
       <SheetPrimitive.Backdrop
@@ -94,7 +93,6 @@ function SheetContent({
        * by the sheet's width. It passes presses through, so the scrim still takes them.
        */}
       <SheetPrimitive.Viewport
-        ref={settled}
         data-slot="sheet-viewport"
         className={cn(position, 'pointer-events-none inset-0 z-(--z-sheet) overflow-clip')}
       >

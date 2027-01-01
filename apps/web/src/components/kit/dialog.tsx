@@ -4,10 +4,9 @@ import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
-
+import { useOpeningPress } from './double-press';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered, useNestedScrim } from './overlay-nesting';
-import { useOpeningPress, useSettledPresses } from './settled-presses';
 
 /**
  * The kit's Dialog: shadcn's Base UI dialog, re-skinned to the console's modal.
@@ -85,10 +84,8 @@ function DialogContent({
   size = 'default',
   container,
   children,
-  ref,
   ...props
 }: DialogContentProps) {
-  const settled = useSettledPresses({ whole: true, ref });
   // Inside a container the layers are positioned against it; the container must be positioned.
   const position = place(container);
   const viewer = size === 'viewer';
@@ -111,8 +108,6 @@ function DialogContent({
         )}
       />
       <DialogPrimitive.Popup
-        // A viewer is a page of its own, pressed in as soon as it's drawn.
-        ref={viewer ? ref : settled}
         data-slot="dialog-content"
         data-size={size}
         className={cn(

@@ -90,6 +90,12 @@ export const touchScreen = async (ctx: CommandContext, on: boolean): Promise<voi
   await parkPointer(ctx, true);
 };
 
+const sessionOf = (ctx: CommandContext): Promise<CdpSession> => {
+  const session = sessions.get(ctx.page);
+  if (session === undefined) throw new Error('A finger needs a phone: call phoneScreen() first.');
+  return session;
+};
+
 /**
  * A finger, on a page `touchScreen` has made a phone: down at the first point, held there for `hold`
  * ms, along the rest over `over` ms, and up. The browser's own input, so what it does with a press
@@ -100,9 +106,7 @@ export const finger = async (
   path: readonly { x: number; y: number }[],
   { hold = 0, over = 200 }: { hold?: number; over?: number } = {},
 ): Promise<void> => {
-  const session = sessions.get(ctx.page);
-  if (session === undefined) throw new Error('A finger needs a phone: call phoneScreen() first.');
-  const cdp = await session;
+  const cdp = await sessionOf(ctx);
   // The story's page is a frame of the runner's.
   const box = await (await (await ctx.frame()).frameElement()).boundingBox();
   const at = (p: { x: number; y: number }) => [{ x: p.x + (box?.x ?? 0), y: p.y + (box?.y ?? 0) }];
@@ -121,6 +125,8 @@ export const finger = async (
 /**
  * Two presses in one place, `apart` ms from the first lifting to the second landing, by the mouse or by a
  * finger. Timed here: a story that waits between two calls waits for both of them to come back as well.
+ * Nor is the page's answer to the first waited for. A page busy drawing what it opened answers late, and
+ * the second would come as late, which a hand's doesn't.
  */
 export const pressTwice = async (
   ctx: CommandContext,
@@ -128,10 +134,18 @@ export const pressTwice = async (
   { by, apart, hold = 40 }: { by: 'mouse' | 'finger'; apart: number; hold?: number },
 ): Promise<void> => {
   const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const sent: Promise<unknown>[] = [];
   if (by === 'finger') {
-    await finger(ctx, [at], { hold });
-    await wait(apart);
-    await finger(ctx, [at], { hold });
+    const box = await (await (await ctx.frame()).frameElement()).boundingBox();
+    const cdp = await sessionOf(ctx);
+    const touchPoints = [{ x: at.x + (box?.x ?? 0), y: at.y + (box?.y ?? 0) }];
+    for (const nth of [1, 2]) {
+      if (nth === 2) await wait(apart);
+      sent.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints }));
+      await wait(hold);
+      sent.push(cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }));
+    }
+    await Promise.all(sent);
     return;
   }
   const box = await (await (await ctx.frame()).frameElement()).boundingBox();
@@ -140,8 +154,9 @@ export const pressTwice = async (
     // The second of two this close is a double click to the browser, which counts them.
     const clickCount = nth === 2 && apart + hold < 500 ? 2 : 1;
     if (nth === 2) await wait(apart);
-    await ctx.page.mouse.down({ clickCount });
+    sent.push(ctx.page.mouse.down({ clickCount }));
     await wait(hold);
-    await ctx.page.mouse.up({ clickCount });
+    sent.push(ctx.page.mouse.up({ clickCount }));
   }
+  await Promise.all(sent);
 };

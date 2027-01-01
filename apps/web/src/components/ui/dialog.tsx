@@ -2,9 +2,9 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import type * as React from 'react';
+import { useOpeningPress } from '@/components/kit/double-press';
 import { useOverlayBack } from '@/components/kit/overlay-back';
 import { OverlayRoot, useNestedScrim } from '@/components/kit/overlay-nesting';
-import { useOpeningPress } from '@/components/kit/settled-presses';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 

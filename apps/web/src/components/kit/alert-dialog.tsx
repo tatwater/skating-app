@@ -24,10 +24,10 @@ import {
   POPUP_FACE,
   place,
 } from './dialog';
+import { useOpeningPress } from './double-press';
 import { Kbd } from './kbd';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered, useNestedScrim } from './overlay-nesting';
-import { useOpeningPress, useSettledPresses } from './settled-presses';
 
 /**
  * The kit's AlertDialog: shadcn's Base UI alert dialog, re-skinned to **the reason dialog** — the
@@ -120,10 +120,8 @@ function AlertDialogContent({
   layer = 'dialog',
   onKeyDown,
   children,
-  ref,
   ...props
 }: AlertDialogContentProps) {
-  const settled = useSettledPresses({ whole: true, ref });
   const position = place(container);
   const nested = useNestedScrim({ scoped: container != null });
   const covered = useCovered();
@@ -146,7 +144,6 @@ function AlertDialogContent({
         )}
       />
       <AlertDialogPrimitive.Popup
-        ref={settled}
         data-slot="alert-dialog-content"
         className={cn(position, POPUP_FACE, LAYERS[layer].popup, CENTERED, FADE, className)}
         onKeyDown={(event) => {

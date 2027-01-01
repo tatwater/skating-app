@@ -11,10 +11,9 @@ import {
 } from 'react';
 
 import { cn } from '@/lib/utils';
-
+import { useArrivals, useOpeningPress } from './double-press';
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
-import { useOpeningPress, useSettledPresses } from './settled-presses';
 import {
   SheetBody,
   type SheetBodyProps,
@@ -48,8 +47,8 @@ import {
  * - **It only ever comes in from below.** Base UI starts a drawer that mounts already open where it
  *   stands, with its snap offset still unmeasured: at full height, sliding down to its stop. The root
  *   here opens a beat after it mounts, so it starts under the edge and stops where it was asked to.
- * - **A finger's second tap never presses what has just arrived** (`useSettledPresses`): the sheet
- *   lands under the finger that opened it.
+ * - **A double tap is one tap** (`double-press`): the sheet lands under the finger that opened it, and so
+ *   does whatever the next tap puts in it.
  */
 
 /** The phone mocks' snap points: half the screen, then full (the sheet stops under the top bar). */
@@ -126,7 +125,7 @@ function DrawerContent({
 }: DrawerContentProps) {
   const snaps = useContext(SnapContext);
   const covered = useCovered();
-  const settled = useSettledPresses();
+  const arrivals = useArrivals();
   const viewport = useRef<HTMLDivElement>(null);
   const position = container != null ? 'absolute' : 'fixed';
   return (
@@ -172,7 +171,7 @@ function DrawerContent({
         className={cn(position, 'pointer-events-none inset-0 z-(--z-sheet) overflow-clip')}
       >
         <DrawerPrimitive.Popup
-          ref={settled}
+          ref={arrivals}
           data-slot="drawer-content"
           data-snaps={snaps ? '' : undefined}
           className={cn(
