@@ -19,16 +19,28 @@
  * **A rating can be taken back** (`takeBack`, D665): the row goes, with its points and a notice not yet sent.
  */
 
-import { AUTO_LOW_QUALITY_NET_UNHELPFUL, POINT_WEIGHTS, RATING_TARGET_TYPES } from '@skating/core';
+import { AUTO_LOW_QUALITY_NET_UNHELPFUL, type BadgeType, RATING_TARGET_TYPES } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
+import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import {
+  internalMutation,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from './_generated/server';
 import { fulfillBountyOnHelpful } from './bounties';
 import { getCurrentProfile, requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { blockedEitherWay, hasBlocked } from './lib/reportVisibility';
-import { awardPointEvent, checkAndAwardBadges, tallyThumbs } from './lib/reputation';
+import {
+  awardPointEvent,
+  checkAndAwardBadges,
+  takeBackHelpful,
+  tallyThumbs,
+} from './lib/reputation';
 import { literals } from './lib/validators';
 
 type RatingTargetType = Doc<'reportRatings'>['targetType'];
@@ -144,6 +156,9 @@ async function uncountOnFlag(ctx: MutationCtx, rating: Doc<'reportRatings'>): Pr
   await ctx.db.patch(flag._id, { occurrences: Math.max(1, (flag.occurrences ?? 1) - 1) });
 }
 
+/** The badge the hazards someone has confirmed or rated count to. */
+const WATCHDOG: BadgeType = 'watchdog';
+
 /** How many of an author's newest bell rows are read for one that already told them of a rating. */
 const TOLD_ROWS_READ = 50;
 
@@ -196,7 +211,7 @@ async function notifyHelpful(
 /**
  * Cast (or change) a helpful/unhelpful thumb on a report or hazard. Returns the rating row id, or `null`
  * when the vote is discarded (a block-relationship thumbs-down). Idempotent per verdict; changing your
- * verdict reconciles points honestly (a retracted helpful writes a compensating negative ledger row).
+ * verdict reconciles points honestly (a retracted helpful takes its award out of the ledger).
  */
 export const rate = mutation({
   args: {
@@ -243,14 +258,7 @@ export const rate = mutation({
     let ratingId: Id<'reportRatings'>;
     if (existing) {
       // Verdict change. If they retract a helpful (→ unhelpful), reverse the award honestly.
-      if (existing.verdict === 'helpful') {
-        await awardPointEvent(ctx, {
-          userId: target.authorId,
-          reason: 'helpful_thumb',
-          refId: targetId,
-          delta: -POINT_WEIGHTS.helpful_thumb,
-        });
-      }
+      if (existing.verdict === 'helpful') await takeBackHelpful(ctx, target.authorId, targetId);
       await ctx.db.patch(existing._id, { verdict, createdAt: now });
       ratingId = existing._id;
     } else {
@@ -322,20 +330,22 @@ export const takeBack = mutation({
     await uncountOnFlag(ctx, existing);
     const target = await findRatingTarget(ctx, targetType, targetId);
     if (target) {
-      if (verdict === 'helpful') {
-        await awardPointEvent(ctx, {
-          userId: target.authorId,
-          reason: 'helpful_thumb',
-          refId: targetId,
-          delta: -POINT_WEIGHTS.helpful_thumb,
-        });
-      }
+      if (verdict === 'helpful') await takeBackHelpful(ctx, target.authorId, targetId);
       await checkAndAwardBadges(ctx, target.authorId);
-      // Rating other people's hazards counts to a badge of the rater's own.
-      if (targetType === 'hazard') await checkAndAwardBadges(ctx, rater._id);
+      // Rating other people's hazards counts to a badge of the rater's own, which one fewer can only lose
+      // them. In a write of its own: each reads a whole history, and both in one could be too much for it.
+      if (targetType === 'hazard' && rater.badges?.includes(WATCHDOG)) {
+        await ctx.scheduler.runAfter(0, internal.ratings.refreshBadges, { userId: rater._id });
+      }
     }
     return true;
   },
+});
+
+/** One person's badges, worked out again in a write of their own (`takeBack`). */
+export const refreshBadges = internalMutation({
+  args: { userId: v.id('profiles') },
+  handler: (ctx, { userId }) => checkAndAwardBadges(ctx, userId),
 });
 
 /**

@@ -1,5 +1,5 @@
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -551,7 +551,10 @@ describe('ratings.takeBack (D665)', () => {
       targetId: hazards[0] as string,
       verdict: 'helpful',
     });
-    expect((await t.run((ctx) => ctx.db.get(rater.id)))?.badges).toEqual([]);
+    // In a write of its own, after this one.
+    await vi.waitFor(async () =>
+      expect((await t.run((ctx) => ctx.db.get(rater.id)))?.badges).toEqual([]),
+    );
   });
 
   test('a thumbs-down on and off can’t run up what a moderator reads, nor clear the flag', async () => {
@@ -577,6 +580,79 @@ describe('ratings.takeBack (D665)', () => {
     for (const actor of [first, filer]) await takeBack(actor, 'unhelpful');
     // Under the line now, and still a moderator's question: nobody presses it away.
     expect(await occurrences(t, reportId)).toEqual([['open', 2]]);
+  });
+
+  test('on and off, or back and forth, leaves the ledger no longer than one press does', async () => {
+    const { t, author, rater, reportId, rate, takeBack } = await scene();
+    const rows = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('pointEvents')
+          .withIndex('by_ref', (q) => q.eq('refId', reportId))
+          .collect(),
+      );
+    const other = await seedUser(t, 'other');
+    await rate(other, 'helpful');
+    const before = await points(t, author.id);
+    const had = await rows();
+    for (let i = 0; i < 5; i++) {
+      await rate(rater, 'helpful');
+      await (i % 2 ? takeBack(rater, 'helpful') : rate(rater, 'unhelpful'));
+    }
+    expect(await rows()).toHaveLength(had.length);
+    expect(await points(t, author.id)).toBe(before);
+    expect(await netPoints(t, author.id)).toBe(before);
+  });
+
+  test('a thumb from before, switched once with a negative row, still comes out even', async () => {
+    const { t, author, rater, reportId, rate, takeBack } = await scene();
+    const before = await points(t, author.id);
+    await rate(rater, 'helpful');
+    await t.run(async (ctx) => {
+      for (const delta of [-5, 5])
+        await ctx.db.insert('pointEvents', {
+          userId: author.id,
+          delta,
+          reason: 'helpful_thumb',
+          refId: reportId,
+          createdAt: Date.now(),
+        });
+    });
+    await takeBack(rater, 'helpful');
+    expect(await points(t, author.id)).toBe(before);
+    expect(await netPoints(t, author.id)).toBe(before);
+    // And one whose award isn't in the ledger at all goes by a negative row.
+    await rate(rater, 'helpful');
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('pointEvents')
+        .withIndex('by_ref', (q) => q.eq('refId', reportId))
+        .collect())
+        await ctx.db.delete(row._id);
+    });
+    await takeBack(rater, 'helpful');
+    expect(await points(t, author.id)).toBe(before);
+  });
+
+  test('a thumbs-down from before its flag was kept with it counts once more at most', async () => {
+    const { t, reportId, rate, takeBack } = await scene();
+    const down: Actor[] = [];
+    for (const name of ['d1', 'd2', 'd3', 'd4']) {
+      const actor = await seedUser(t, name);
+      await rate(actor, 'unhelpful');
+      down.push(actor);
+    }
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('reportRatings').collect())
+        await ctx.db.patch(row._id, { countedFlagId: undefined });
+    });
+    const fourth = down[3] as Actor;
+    expect(await occurrences(t, reportId)).toEqual([['open', 2]]);
+    for (let i = 0; i < 4; i++) {
+      await takeBack(fourth, 'unhelpful');
+      await rate(fourth, 'unhelpful');
+    }
+    expect(await occurrences(t, reportId)).toEqual([['open', 3]]);
   });
 
   test('a fulfilled bounty stays fulfilled', async () => {
