@@ -66,12 +66,19 @@ import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading } from './InsetCard';
 import { OwnActions } from './OwnActions';
 import { PanelDrawer } from './PanelDrawer';
-import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
+import {
+  panelTriggerKey,
+  useClosePanel,
+  usePanelDoor,
+  usePanelOver,
+  usePanelViewed,
+} from './panelNavigation';
 import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
+import { type PictureDrawn, ReportPicture } from './ReportPicture';
 import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
 import { photoNumbers, photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { answerOf, useSpareRead } from './useSpareRead';
@@ -89,6 +96,11 @@ export interface ReportPanelHost {
   onClose: () => void;
   /** The thickness the host's list is asked for, so a converted figure here is the one its card had. */
   askedCm?: number | undefined;
+}
+
+/** A lake's outline, or `null` for one that has none to draw. */
+function waterOf(shape: GeoJSON.Geometry | undefined) {
+  return shape?.type === 'Polygon' || shape?.type === 'MultiPolygon' ? shape : null;
 }
 
 /**
@@ -172,8 +184,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
-  // Numbered as their pins are, and only beside a map that has them: not on Latest, or where the map can't draw.
-  const mapUp = useMapInstance().map !== null && host === undefined;
+  // Over Latest there's no map, and the report has a picture of it instead.
+  const water =
+    body === undefined ? undefined : body?.available ? waterOf(body.body.polygon) : null;
+  // Numbered as their pins are, and only beside a map that has them: not where the map can't draw.
+  const mapIsUp = useMapInstance().map !== null;
+  const mapUp = host === undefined ? mapIsUp : water != null;
   const numbered = useMemo(() => {
     const numbers = photoNumbers(mapUp ? photos : undefined);
     return (photos ?? []).map((photo) => {
@@ -212,6 +228,35 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       skated === null ? null : overlaysBox(track$, photos$, spotOverlay(reportId, spot?.coord));
     return cardFit(`report:${reportId}`, box ?? bodyBbox);
   }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$, spot, awaitingSpot]);
+  const listed = useMemo(
+    () => new Set<string>([...(hazards ?? []), ...(around?.also ?? [])].map(({ id }) => id)),
+    [hazards, around],
+  );
+  // All at once, so it's drawn once: in the frame it will keep, and with its track's credit under it.
+  const pictureKnown =
+    hosted &&
+    track !== undefined &&
+    (photos !== undefined || !hasPhotos) &&
+    hazards !== undefined &&
+    around !== undefined &&
+    (track === null || keyTitle !== null);
+  const pictured = useMemo<PictureDrawn | undefined>(
+    () =>
+      pictureKnown
+        ? {
+            track: track$,
+            photos: photos$,
+            spot: spotOverlay(reportId, spot?.coord),
+            openHazardId: spot?.drawn ? spot.story.hazardId : null,
+            listed,
+            trackKey:
+              keyTitle === null
+                ? null
+                : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
+          }
+        : undefined,
+    [pictureKnown, track$, photos$, reportId, spot, listed, keyTitle, credit],
+  );
   const loading = usePanelLoadingSpec();
   const { behind, source } = usePanelDoor(loading.focus);
   const { subAreaId, name: bayName } = useBayBehind(behind, bodyId);
@@ -265,7 +310,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         : { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) },
     [loaded, bodyId, subAreaId],
   );
-  const lakeClose = useClosePanel(lake, behind);
+  // Opened from this report's picture over another page, it goes back to it there.
+  const over = usePanelOver();
+  const lakeClose = useClosePanel(lake, behind, host === undefined ? over : null);
   const close = host?.onClose ?? lakeClose;
   // Deleted here, it reads as gone before the page has been left. That's no news to its author.
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -285,11 +332,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     if (showing.current !== reportId) return;
     if (source === 'profile' && host === undefined && me)
       void navigate({ to: '/u/$username', params: { username: me.username }, replace: true });
+    // A step back would be to this report again, and it's gone.
+    else if (over !== null && host === undefined) void navigate({ to: '/latest', replace: true });
     else close();
   };
   // Thousands of ponds have no name (it's stored empty): the card says so, never a blank title.
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
-  const backTo = host?.backTo ?? (bayName === null ? lakeName : (bayName ?? null));
+  const page = host?.backTo ?? over;
+  const backTo = page ?? (bayName === null ? lakeName : (bayName ?? null));
 
   // Hosted, it's the page's drawer; over its lake, the inset card. Same contract, same mechanics.
   const Card = hosted ? PanelDrawer : InsetCard;
@@ -301,14 +351,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
 
   if (report === undefined || (report === null && deleting)) {
     return (
-      <Card {...common} backTo={host?.backTo ?? null}>
+      <Card {...common} backTo={page}>
         <PanelLoading />
       </Card>
     );
   }
   if (report === null) {
     return (
-      <Card {...common} backTo={host?.backTo ?? 'Explore'}>
+      <Card {...common} backTo={page ?? 'Explore'}>
         <ReportGone reportId={reportId} />
       </Card>
     );
@@ -578,6 +628,20 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     <Card {...common} backTo={backTo} foot={foot}>
       <ReportPanelView
         data={data}
+        {...(host !== undefined
+          ? {
+              picture: (
+                <ReportPicture
+                  reportId={reportId}
+                  waterBodyId={bodyId ?? report.waterBodyId}
+                  lake={named}
+                  over={host.backTo}
+                  water={water}
+                  drawn={pictured}
+                />
+              ),
+            }
+          : {})}
         photoOpener={photoOpener}
         weather={weather}
         flagPhoto={me && !isOwn ? flagPhoto : undefined}

@@ -98,6 +98,7 @@ export const ACCESS_KEPT_BACK =
 
 export function ReportPanelView({
   data,
+  picture,
   weather,
   flagPhoto,
   share,
@@ -106,6 +107,8 @@ export function ReportPanelView({
   photoOpener,
 }: {
   data: ReportPanelData;
+  /** Its map as a picture, where it's open over no map (`ReportPicture`). */
+  picture?: ReactNode;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
   weather?: ReactNode;
   /** Flags one of its photos; absent on their own report, and signed out. */
@@ -140,6 +143,7 @@ export function ReportPanelView({
         where={<span>{data.when}</span>}
       />
       {data.lake != null && <ReportLake lake={data.lake} />}
+      {picture}
       {data.author !== null && (
         <div
           data-slot="report-byline"

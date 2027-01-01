@@ -50,8 +50,9 @@ import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
 import { PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT } from './panelFixtures';
-import { panelLinkState } from './panelNavigation';
+import { panelLinkState, pictureLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
+import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_PHOTOS, PICTURE_WATER } from './pictureFixtures';
 import { ReportPanel } from './ReportPanel';
 import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
 
@@ -1169,6 +1170,14 @@ describe('ReportPanel', () => {
       );
     });
 
+    it('goes to Latest when it was opened from its picture there, not back to a report that’s gone', async () => {
+      panelFakes.canGoBack = true;
+      panelFakes.state = pictureLinkState('Latest');
+      await deleteIt(card);
+      expect(panelFakes.navigate).toHaveBeenCalledExactlyOnceWith({ to: '/latest', replace: true });
+      expect(panelFakes.back).not.toHaveBeenCalled();
+    });
+
     it('leaves them where they went while it was being deleted', async () => {
       await deleteIt(card, () => cleanup());
       expect(panelFakes.navigate).not.toHaveBeenCalled();
@@ -1471,7 +1480,7 @@ describe('the photos’ numbers', () => {
     expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
   });
 
-  it('aren’t on a page with no map of its own', async () => {
+  it('aren’t on one over Latest whose lake has no outline to draw a picture of', async () => {
     three();
     act(() => publishMapInstance(map, true));
     const host = { onClose: vi.fn(), backTo: 'Latest' };
@@ -1482,6 +1491,127 @@ describe('the photos’ numbers', () => {
     );
     await screen.findByRole('button', { name: /^Open photo 1/ });
     expect(names()).toEqual(['Open photo 1 of 3', 'Open photo 2 of 3', 'Open photo 3 of 3']);
+  });
+});
+
+describe('its map as a picture, over Latest', () => {
+  const host = { onClose: vi.fn(), backTo: 'Latest' };
+  const someoneElse = { _id: 'u2', status: 'active', displayName: 'Sam' };
+  const overLatest = () =>
+    render(
+      <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={host} />}>
+        <p>Latest</p>
+      </PanelDrawerHost>,
+    );
+  const withLake = (over: Record<string, unknown> = {}) => {
+    seed(over);
+    fakes.queries.set('profiles:current', someoneElse);
+    fakes.queries.set('waterBodies:get', {
+      available: true,
+      body: { _id: 'w1', name: 'Mascoma Lake', polygon: PICTURE_WATER },
+    });
+    fakes.queries.set('hazards:listForBody', PICTURE_HAZARDS);
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.set('hazards:aroundReport', {
+      also: [],
+      onLake: PICTURE_HAZARDS.map(({ _id }) => _id),
+      thinIceMarked: false,
+      markedToo: [],
+    });
+  };
+  const picture = () =>
+    waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-slot="report-picture"]');
+      if (!el) throw new Error('no picture');
+      return el;
+    });
+  const drawn = (el: HTMLElement) => el.querySelector('[data-slot="picture-water"]') !== null;
+  // jsdom lays nothing out.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(360);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(168);
+  });
+
+  it('is the way to its full map, says what it shows, and numbers the photos with it', async () => {
+    withLake();
+    fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
+    fakes.queries.set('gpsActivities:getForReport', {
+      path: PICTURE_DRAWN.track?.data.features[0]?.geometry,
+      clipped: false,
+      credit: 'Garmin fēnix 8',
+    });
+    overLatest();
+    const link = await picture();
+    await waitFor(() =>
+      expect(link).toHaveAccessibleName(
+        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track. Open the full map',
+      ),
+    );
+    expect(link).toHaveAttribute('href', '/report/r1');
+    expect(within(link).getByText('Garmin fēnix 8')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open photo 1 of 3, number 1 on the map' }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the lake’s hazards', 'hazards:listForBody'],
+    ['the ones it lists', 'hazards:aroundReport'],
+    ['who recorded the track', 'profiles:publicByIds'],
+  ])('isn’t drawn until %s are known, so it never looks clear first', async (_, query) => {
+    withLake();
+    fakes.queries.delete(query);
+    overLatest();
+    const link = await picture();
+    await screen.findByText('Black ice to the islands');
+    expect(drawn(link)).toBe(false);
+    expect(link).toHaveAccessibleName(/^Map of .*\. Open the full map$/);
+  });
+
+  it('is only the link when the lake can’t be drawn or its hazards can’t be read', async () => {
+    withLake();
+    fakes.queries.set('waterBodies:get', { available: false });
+    const { unmount } = overLatest();
+    expect(await picture()).toHaveAccessibleName(/^Open the full map of /);
+    unmount();
+    withLake();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fakes.queries.set('hazards:listForBody', () => {
+      throw new Error('no');
+    });
+    overLatest();
+    await waitFor(async () =>
+      expect(await picture()).toHaveAccessibleName('Open the full map of Mascoma Lake'),
+    );
+    expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
+  });
+
+  describe('and its full page, opened from there', () => {
+    beforeEach(() => {
+      withLake();
+      panelFakes.state = pictureLinkState('Latest');
+      panelFakes.canGoBack = true;
+    });
+
+    it('goes back to the report over Latest, by its name and by a step, never to the lake', async () => {
+      renderPanel();
+      await userEvent.click(await screen.findByRole('button', { name: /Back to Latest/ }));
+      expect(panelFakes.back).toHaveBeenCalledTimes(1);
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    });
+
+    it('goes to its lake where there’s nothing to step back to', async () => {
+      panelFakes.canGoBack = false;
+      renderPanel();
+      expect(await screen.findByRole('button', { name: /Back to Mascoma/ })).toBeInTheDocument();
+    });
+  });
+
+  it('isn’t over the report’s own map', async () => {
+    withLake();
+    renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(document.querySelector('[data-slot="report-picture"]')).toBeNull();
   });
 });
 

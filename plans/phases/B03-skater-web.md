@@ -3166,9 +3166,21 @@ was refused.
 
 **Not tried:** a real phone, and the notice itself on a phone or in an email.
 
-### 8.48 A report's own map (2027-01-01)
+### 8.48 A report's map over Latest (2027-01-01)
 
-*Built, and in review.*
+The founder's call after the same look. Built for the web only: nothing on the server, nothing to run. Decisions: D690.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A report opened from Latest** | no map | its map as a picture, under the way to its lake |
+| **Hazards the report doesn't mention** | a count, in words | on the picture, where they are |
+| **Its photos' numbers** | only over its lake | here too, on the picture and on each photo |
+| **Back on the full map, opened from the picture** | | the report over Latest again |
+
+**What it costs**, on a desktop slowed six times to stand for a slow phone: 5 ms to work out for Mascoma, and about 50 ms for
+a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens no canvas.
+
+**Not tried:** any of it in a signed-in app, or on a real phone.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 

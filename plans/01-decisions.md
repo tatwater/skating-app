@@ -17664,7 +17664,26 @@ or nothing at all.
 
 ---
 
-*D690 to D694 are held for §8.48 of [`phase-B03`](./phases/B03-skater-web.md), a report's own map: built and in review.*
+## D690 — A report open over Latest has its map, as a picture (B03; extends D651)
+
+**Decided (2027-01-01, the founder):** opened from Latest, a report said where things were in words alone. It now has its
+map under the way to its lake: the lake, **every hazard known there**, what the report mentions and what it doesn't, the
+report's track with its credit, and its photos by number.
+
+- **It's a picture, and all of it is one link** to the report's full page, where each thing can be pressed. A wheel or a
+  finger over it scrolls the report. Back, by the browser or by the card's own button, comes to the report over Latest again.
+- **It's drawn from the outline and the rows already read**, with no tiles and no WebGL, so ten reports in a row leave
+  nothing behind. A second live map was the other way, and a phone has room for few.
+- **Hazards are the lake's own map's, by its rules**: the same read, fading, marks for a crowd, and the one someone went
+  through picked out. One outside the picture is counted on it. With none known it says nothing of that (D3).
+- **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
+- **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
+  What can't be drawn, or isn't read in ten seconds, is the link alone.
+- **A Garmin track's credit is right under it**, in view without scrolling within the picture. Who may see a track is the
+  server's to say, as before.
+- **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.
+
+**Related:** D3, D6, D651, D655, D656, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
 
 ---
 

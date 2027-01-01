@@ -1,0 +1,263 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useEffect, useState } from 'react';
+import { expect, waitFor, within } from 'storybook/test';
+
+import { must, phoneScreen, realPointer, realTouch } from '../../kit/storyKit';
+import { pairQuads, SkaterPair } from '../storySupport';
+import { PanelDrawer, PanelDrawerHost } from './PanelDrawer';
+import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
+import {
+  PICTURE_DRAWN,
+  PICTURE_HAZARDS,
+  PICTURE_WATER,
+  pictureHazard,
+  spotAt,
+} from './pictureFixtures';
+import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
+import { type ReportPictureProps, ReportPictureView } from './ReportPicture';
+import { photosOverlay } from './reportMap';
+import { StoryRouter } from './storyRouter';
+
+/**
+ * A report open over Latest, with its map as a picture under the lake's row: the lake, every hazard known on
+ * it, the report's track and its numbered photos. The whole of it is one link to the full map, and a wheel or
+ * a finger over it scrolls the report.
+ */
+const meta = {
+  title: 'Skater/Panels/A report’s map over Latest',
+  globals: { surface: 'skater', mode: 'light' },
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const PAT: ReportPanelData = {
+  ...REPORT_PAT,
+  title: 'Mascoma South · Mascoma Lake',
+  credit: 'Garmin fēnix 8',
+  lake: {
+    bodyId: 'w1',
+    others: '3 more known hazards on Mascoma Lake',
+    accident: null,
+  },
+};
+
+type Shown = Partial<Parameters<typeof ReportPictureView>[0]>;
+
+function Open({ data = PAT, ...over }: Shown & { data?: ReportPanelData }) {
+  return (
+    <StoryRouter>
+      <PanelDrawerHost
+        className="h-full min-h-0 w-full overflow-hidden"
+        drawer={
+          <PanelDrawer backTo="Latest" onClose={() => {}} returnKey="story" label="Report">
+            <ReportPanelView
+              data={data}
+              picture={
+                <ReportPictureView
+                  reportId="r1"
+                  over="Latest"
+                  lake="Mascoma Lake"
+                  water={PICTURE_WATER}
+                  drawn={PICTURE_DRAWN}
+                  hazards={PICTURE_HAZARDS}
+                  {...over}
+                />
+              }
+            />
+          </PanelDrawer>
+        }
+      >
+        <div />
+      </PanelDrawerHost>
+    </StoryRouter>
+  );
+}
+
+const pictureIn = async (root: HTMLElement) => {
+  await waitFor(() => expect(root.querySelector('[data-slot="picture-water"]')).not.toBeNull());
+  return must(root.querySelector<HTMLElement>('[data-slot="report-picture"]'));
+};
+
+/** A skate a watch recorded: its credit is beside the map, in view as the report opens. */
+export const FromAWatch: Story = {
+  render: () => <SkaterPair height="52rem">{() => <Open />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(picture).toHaveAccessibleName(
+        'Map of Mascoma Lake: 4 known hazards, 3 photos, Pat’s track. Open the full map',
+      );
+      await expect(picture).toHaveAttribute('href', '/report/r1');
+      const credit = within(picture).getByText('Garmin fēnix 8');
+      const body = must(quad.querySelector('[data-slot="panel-drawer-body"]'));
+      await expect(credit.getBoundingClientRect().bottom).toBeLessThan(
+        body.getBoundingClientRect().bottom,
+      );
+      // Inside the card's edges, and every mark inside the map.
+      const map = must(picture.querySelector('[data-slot="report-picture-map"]'));
+      const box = map.getBoundingClientRect();
+      for (const mark of picture.querySelectorAll(
+        '[data-slot="hazard-mark"] > rect, [data-slot="photo-pin-mark"] > circle',
+      )) {
+        const { left, right, top, bottom } = mark.getBoundingClientRect();
+        await expect(left >= box.left && right <= box.right).toBe(true);
+        await expect(top >= box.top && bottom <= box.bottom).toBe(true);
+      }
+      await expect(body.scrollWidth).toBe(body.clientWidth);
+    }
+  },
+};
+
+/** Two photos at one end of the lake, and nothing else: it goes in to them, and counts what that leaves out. */
+const CLOSE: Shown = {
+  drawn: {
+    track: null,
+    photos: photosOverlay('r1', [
+      { photoId: 'a', coord: { lat: 43.6435, lng: -72.1735 }, thumbUrl: 'a' },
+      { photoId: 'b', coord: { lat: 43.6419, lng: -72.1703 }, thumbUrl: 'b' },
+    ]),
+    trackKey: null,
+  },
+};
+
+export const GoneInClose: Story = {
+  render: () => (
+    <SkaterPair height="44rem">{() => <Open data={REPORT_PAT} {...CLOSE} />}</SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(
+        within(picture).getByText('3 more known hazards are outside this picture'),
+      ).toBeVisible();
+      await expect(picture).toHaveAccessibleName(
+        'Map of Mascoma Lake: 1 known hazard, 2 photos. 3 more known hazards are outside this picture. Open the full map',
+      );
+    }
+  },
+};
+
+/** Nothing drawn: the lake, and its hazards. */
+export const TheLakeAlone: Story = {
+  render: () => (
+    <SkaterPair height="44rem">
+      {() => <Open data={REPORT_THIN} drawn={{ track: null, photos: null, trackKey: null }} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement))
+      await expect(await pictureIn(quad)).toHaveAccessibleName(
+        'Map of Mascoma Lake: 4 known hazards. Open the full map',
+      );
+  },
+};
+
+/** Several on one spot, somebody in the water at one of them, and a crossing called dicey. */
+export const Crowded: Story = {
+  render: () => (
+    <SkaterPair height="44rem">
+      {() => (
+        <Open
+          drawn={{ ...PICTURE_DRAWN, openHazardId: 'black-point' }}
+          hazards={[
+            ...PICTURE_HAZARDS,
+            pictureHazard('n2', spotAt(-72.1568, 43.6321)),
+            pictureHazard('n3', spotAt(-72.1561, 43.6325), { type: 'thin_ice' }),
+            pictureHazard('dicey', spotAt(-72.1335, 43.6175), {
+              type: 'ridge_crossing',
+              healingState: 'healing_unsafe',
+            }),
+          ]}
+        />
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(picture.querySelector('[data-count="3"]')).not.toBeNull();
+      await expect(picture).toHaveAccessibleName(/^Map of Mascoma Lake: 7 known hazards,/);
+    }
+  },
+};
+
+/** Nothing to draw it from: the way to the full map, by itself. */
+export const LinkAlone: Story = {
+  render: () => <SkaterPair height="30rem">{() => <Open water={null} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement))
+      await waitFor(() =>
+        // By its slot: of the pair's two sheets, each is the whole page's, so one is out of reach.
+        expect(must(quad.querySelector('[data-slot="report-picture"]'))).toHaveAccessibleName(
+          'Open the full map of Mascoma Lake',
+        ),
+      );
+  },
+};
+
+const SLOW_MS = 400;
+
+/** Everything it draws comes late, as on a slow phone. */
+function Slow(props: Partial<ReportPictureProps>) {
+  const [known, setKnown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setKnown(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return <Open {...props} {...(known ? {} : { drawn: undefined, hazards: undefined })} />;
+}
+
+/** What's under it is where it will stay from the first frame, and a phone's finger over it scrolls the report. */
+function onPhone(width: number, height: number): Story {
+  return {
+    tags: ['!dev'],
+    render: () => (
+      <div className="h-dvh w-full">
+        <Slow />
+      </div>
+    ),
+    play: async ({ canvasElement }) => {
+      await phoneScreen(width, height);
+      const page = canvasElement.ownerDocument.body;
+      const byline = await waitFor(() =>
+        must(page.querySelector<HTMLElement>('[data-slot="report-byline"]')),
+      );
+      const body = must(page.querySelector<HTMLElement>('[data-slot="panel-drawer-body"]'));
+      // Within the sheet: it may still be sliding in.
+      const down = () => byline.getBoundingClientRect().top - body.getBoundingClientRect().top;
+      const before = down();
+      await expect(page.querySelector('[data-slot="picture-water"]')).toBeNull();
+      const picture = await pictureIn(page);
+      await expect(down()).toBe(before);
+      await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+      await realTouch().swipe(
+        must(picture.querySelector('[data-slot="report-picture-map"]')),
+        -120,
+      );
+      await waitFor(() => expect(body.scrollTop).toBeGreaterThan(40));
+    },
+  };
+}
+export const Phone390: Story = onPhone(390, 844);
+export const Phone360: Story = onPhone(360, 640);
+
+/** A mouse over it: the hand, the lit words, and a wheel that's the report's. */
+export const Pointed: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <div className="h-dvh w-full">
+      <Open />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.ownerDocument.body;
+    const picture = await pictureIn(page);
+    await realPointer().hover(picture);
+    await expect(getComputedStyle(picture).cursor).toBe('pointer');
+    const wheel = new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+    must(picture.querySelector('[data-slot="hazard-mark"]')).dispatchEvent(wheel);
+    await expect(wheel.defaultPrevented).toBe(false);
+  },
+};

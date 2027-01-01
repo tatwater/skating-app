@@ -34,6 +34,7 @@ interface PanelLinkState {
   panelSource?: unknown;
   panelLake?: unknown;
   panelSteps?: unknown;
+  panelOver?: unknown;
 }
 
 const SOURCES: ReadonlySet<string> = new Set(ANALYTICS_ENUMS.panel_view_source);
@@ -68,6 +69,25 @@ export function panelLakeOf(state: unknown): PanelLake | null {
   const { bodyId, subAreaId } = lake as Record<string, unknown>;
   if (typeof bodyId !== 'string') return null;
   return { bodyId, ...(typeof subAreaId === 'string' ? { subAreaId } : {}) };
+}
+
+/**
+ * The state the picture of a report's map passes (`ReportPicture`): its full page was opened from the same
+ * report over `page`, and goes back there. It names no door, since the report was counted as it opened there.
+ */
+export function pictureLinkState(page: string): HistoryState {
+  return { panelOver: page } as HistoryState;
+}
+
+/** The page a card's picture was pressed over, read once as it opens, like its door. */
+export function usePanelOver(): string | null {
+  const state = useRouterState({ select: (s) => s.location.state });
+  const canGoBack = useCanGoBack();
+  const [over] = useState(() => {
+    const page = (state as PanelLinkState | null)?.panelOver;
+    return canGoBack && typeof page === 'string' ? page : null;
+  });
+  return over;
 }
 
 /** How many steps back the lake's page is, or 0 if the door wasn't on it. */
@@ -164,11 +184,13 @@ function sameLake(a: PanelLake, b: PanelLake | null): boolean {
  * there, with history to pop; otherwise a `replace` navigation there.
  *
  * `lake` is the card's own: `undefined` while it loads, which means `behind`, the lake it was opened
- * over; `null` when it has none (it resolved to nothing), which means Explore, as the bar says.
+ * over; `null` when it has none (it resolved to nothing), which means Explore, as the bar says. With `over`,
+ * it's a step back to that page, whatever the lake.
  */
 export function useClosePanel(
   lake: PanelLake | null | undefined,
   behind: PanelLake | null = null,
+  over: string | null = null,
 ): () => void {
   const navigate = useNavigate();
   const router = useRouter();
@@ -183,6 +205,10 @@ export function useClosePanel(
     if (now - closedAt.current < CLOSING_MS) return;
     closedAt.current = now;
     cardClosedAt = now;
+    if (over !== null && canGoBack) {
+      router.history.back();
+      return;
+    }
     const to = lake === undefined ? behind : lake;
     if (to === null) {
       void navigate({ to: '/', replace: true });
@@ -198,7 +224,7 @@ export function useClosePanel(
       search: to.subAreaId !== undefined ? { sub: to.subAreaId } : {},
       replace: true,
     });
-  }, [lake, behind, steps, canGoBack, navigate, router]);
+  }, [lake, behind, over, steps, canGoBack, navigate, router]);
 }
 
 /**

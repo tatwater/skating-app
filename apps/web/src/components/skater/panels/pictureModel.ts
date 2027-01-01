@@ -1,0 +1,321 @@
+import {
+  type BBox,
+  bboxIntersects,
+  clipFootprintToBody,
+  type HazardFreshness,
+  type LatLng,
+  type LngLat,
+  lineToPath,
+  type Projection,
+  polygonBBox,
+  representativePoint,
+  ringsToPath,
+  shareMapRings,
+  silhouetteProjection,
+  simplifyPath,
+} from '@skating/core';
+
+import type { HazardTone } from '@/components/kit/map-marks';
+import {
+  FRESHNESS_FILL_OPACITY,
+  hazardsToFeatureCollection,
+  type MappableHazard,
+  PROVISIONAL_OPACITY_SCALE,
+} from '@/lib/hazardMap';
+
+import { placeHazards, standsFor, TONE_RANK, worstTone } from '../map/hazardCrowds';
+import { type HazardMarkRow, hazardMarksFrom } from '../map/mapDerive';
+import type { MapOverlay } from '../map/mapSpec';
+import { photoPinsOf } from '../map/photoPins';
+import { overlaysBox } from './panelPhoneFit';
+
+/**
+ * **A report's map as a picture**, for the report open over Latest, where there's no map to look at: the lake,
+ * what the report drew, and every hazard the lake's own map has. Worked out here as shapes in pixels, from
+ * the outline and the rows the page has already read, so it takes no tiles and no graphics card, and leaves
+ * nothing behind when the report closes.
+ *
+ * **Hazards are the lake's map's, by its own rules**: the same read, the same footprints and fading, the same
+ * marks that stand for several. One that isn't in the picture is counted (`outside`), so that none is left out
+ * without a word. Nothing here says anything of water with no mark on it (D3).
+ */
+
+/** A lake's hazard, as `hazards.listForBody` has it. */
+export type PictureHazard = MappableHazard & HazardMarkRow;
+
+export interface PictureInput {
+  water: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+  hazards: readonly PictureHazard[];
+  track: MapOverlay | null;
+  photos: MapOverlay | null;
+  /** Where someone went through, to keep in the frame. */
+  spot?: MapOverlay | null;
+  /** Its hazard, to pick out as the lake's map does. */
+  openHazardId?: string | null;
+  /** The hazards this report lists: kept in the frame with what else it drew. */
+  listed?: ReadonlySet<string>;
+  width: number;
+  height: number;
+}
+
+interface At {
+  x: number;
+  y: number;
+}
+
+export interface PictureFootprint {
+  id: string;
+  path: string;
+  tone: HazardTone;
+  opacity: number;
+  /** One report nobody has confirmed: its edge is dashed. */
+  provisional: boolean;
+}
+
+export interface PictureHazardMark extends At {
+  id: string;
+  tone: HazardTone;
+  count: number;
+  spread: boolean;
+  selected: boolean;
+  dim: boolean;
+}
+
+export interface PicturePhoto extends At {
+  n: number;
+  /** Others are under it. */
+  stacked: boolean;
+}
+
+export interface Picture {
+  water: string;
+  track: string | null;
+  footprints: PictureFootprint[];
+  /** The one to draw last, and so on top, is last. */
+  hazards: PictureHazardMark[];
+  photos: PicturePhoto[];
+  /** The known hazards it shows, and the ones it doesn't. */
+  shown: number;
+  outside: number;
+}
+
+/** Room around what's framed, px: half a mark and its halo. */
+const EDGE_PX = 16;
+/** Kept clear along the foot, px, for the line that counts what isn't shown, when there is one. */
+const FOOT_PX = 22;
+/** A mark nearer the edge than this, px, would be cut. */
+const FACE_PX = 10;
+/** The least the picture spans, degrees of latitude: a short skate still has some shore around it. */
+const LEAST_SPAN = 0.006;
+/**
+ * Of a lake that would be at least this much as big as what was drawn on it, the whole is shown: where on the
+ * lake it was is worth more than size.
+ */
+const WHOLE_LAKE_SHARE = 1 / 3;
+/** Two photo pins nearer than this, px, would hide one another's numbers. */
+const PIN_PX = 14;
+
+const around = (a: BBox, b: BBox): BBox => ({
+  minLat: Math.min(a.minLat, b.minLat),
+  maxLat: Math.max(a.maxLat, b.maxLat),
+  minLng: Math.min(a.minLng, b.minLng),
+  maxLng: Math.max(a.maxLng, b.maxLng),
+});
+
+function grown(box: BBox): BBox {
+  const lat = Math.max(0, LEAST_SPAN - (box.maxLat - box.minLat)) / 2;
+  const lng = Math.max(0, LEAST_SPAN - (box.maxLng - box.minLng)) / 2;
+  return {
+    minLat: box.minLat - lat,
+    maxLat: box.maxLat + lat,
+    minLng: box.minLng - lng,
+    maxLng: box.maxLng + lng,
+  };
+}
+
+/** What the picture is fitted to: what the report drew, or the lake when that's nothing, or nearly the lake. */
+export function pictureFrame(input: PictureInput): BBox {
+  const { water, hazards, track, photos, spot = null, listed, width, height } = input;
+  const lake = polygonBBox(water);
+  const drawn = overlaysBox(track, photos, spot);
+  // Hazards alone don't make a frame: the lake is what says where they are.
+  if (drawn === null) return lake;
+  const own = hazards.reduce(
+    (box, { _id, bbox }) => (bbox && listed?.has(_id) ? around(box, bbox) : box),
+    drawn,
+  );
+  const close = grown(own);
+  const whole = around(lake, own);
+  const size = (box: BBox) => silhouetteProjection(box, width, height, EDGE_PX).pxPerMeter;
+  return size(whole) >= size(close) * WHOLE_LAKE_SHARE ? whole : close;
+}
+
+/** The box of the lake that `width × height` px of it shows, less `inset` px on every side. */
+function boxShown(p: Projection, width: number, height: number, inset: number): BBox {
+  const [minLng, maxLat] = p.fromXY([inset, inset]);
+  const [maxLng, minLat] = p.fromXY([width - inset, height - inset]);
+  return { minLng, maxLng, minLat, maxLat };
+}
+
+const rectangle = ({ minLng, minLat, maxLng, maxLat }: BBox): GeoJSON.Polygon => ({
+  type: 'Polygon',
+  coordinates: [
+    [
+      [minLng, minLat],
+      [maxLng, minLat],
+      [maxLng, maxLat],
+      [minLng, maxLat],
+      [minLng, minLat],
+    ],
+  ],
+});
+
+const ringsOf = (shape: GeoJSON.Polygon | GeoJSON.MultiPolygon) =>
+  (shape.type === 'Polygon' ? shape.coordinates : shape.coordinates.flat()) as LngLat[][];
+
+export function drawPicture(input: PictureInput): Picture {
+  const whole = drawOver(input, 0);
+  return whole.outside === 0 ? whole : drawOver(input, FOOT_PX);
+}
+
+/** The picture, with `foot` px along its foot kept clear of everything but the lake. */
+function drawOver(input: PictureInput, foot: number): Picture {
+  const { width, track, openHazardId = null } = input;
+  const height = input.height - foot;
+  const p = silhouetteProjection(pictureFrame({ ...input, height }), width, height, EDGE_PX);
+  const at = (lng: number, lat: number): At => {
+    const [x, y] = p.toXY([lng, lat]);
+    return { x, y };
+  };
+  const view = boxShown(p, width, input.height, 0);
+  const clear = boxShown(p, width, height, FACE_PX);
+  const isClear = ({ x, y }: At) =>
+    x >= FACE_PX && x <= width - FACE_PX && y >= FACE_PX && y <= height - FACE_PX;
+
+  const drawn = hazardsToFeatureCollection(input.hazards);
+  const shapes = new Map(
+    drawn.features.map((f) => [
+      String(f.properties?.hazardId),
+      f.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon,
+    ]),
+  );
+  const marks = hazardMarksFrom(drawn, input.hazards).flatMap((mark) => {
+    if (isClear(at(mark.lng, mark.lat))) return [mark];
+    // A long one can reach into the picture with its middle outside: its mark is on the part that shows.
+    const shape = shapes.get(mark.id);
+    const here =
+      shape && bboxIntersects(polygonBBox(shape), clear)
+        ? clipFootprintToBody(shape, rectangle(clear))
+        : null;
+    const point: LatLng | null = here && representativePoint(here);
+    return point === null ? [] : [{ ...mark, lng: point.lng, lat: point.lat }];
+  });
+  const shown = marks.reduce((n, mark) => n + (mark.memberIds?.length ?? 1), 0);
+  const tones = new Map(marks.map((mark) => [mark.id, mark]));
+  const anyOpen = marks.some((mark) => standsFor(mark, openHazardId));
+  const hazards = placeHazards(([lng, lat]) => at(lng, lat), marks, openHazardId)
+    .map(({ id, ids, spread, x, y }): PictureHazardMark => {
+      const all = ids.flatMap((one) => tones.get(one) ?? []);
+      const selected = all.some((one) => standsFor(one, openHazardId));
+      return {
+        id,
+        x,
+        y,
+        tone: worstTone(all),
+        count: ids.length,
+        spread,
+        selected,
+        dim: anyOpen && !selected,
+      };
+    })
+    .sort(
+      (a, b) => Number(a.selected) - Number(b.selected) || TONE_RANK[b.tone] - TONE_RANK[a.tone],
+    );
+
+  const photos: PicturePhoto[] = [];
+  for (const { n, lng, lat } of photoPinsOf(input.photos)) {
+    const pin = at(lng, lat);
+    const under = photos.find((other) => Math.hypot(other.x - pin.x, other.y - pin.y) < PIN_PX);
+    if (under) under.stacked = true;
+    else photos.push({ n, ...pin, stacked: false });
+  }
+
+  return {
+    water: ringsToPath(shareMapRings(input.water, view, 0.5 / p.pxPerMeter), p),
+    track: trackPath(track, 0.5 / p.pxPerMeter, p),
+    footprints: marks.flatMap((mark) => {
+      const shape = shapes.get(mark.id);
+      const freshness = drawn.features.find((f) => f.properties?.hazardId === mark.id)?.properties
+        ?.freshness as HazardFreshness;
+      if (!shape) return [];
+      return [
+        {
+          id: mark.id,
+          path: ringsToPath(ringsOf(shape), p),
+          tone: mark.tone,
+          opacity:
+            FRESHNESS_FILL_OPACITY[freshness] * (mark.provisional ? PROVISIONAL_OPACITY_SCALE : 1),
+          provisional: mark.provisional,
+        },
+      ];
+    }),
+    hazards,
+    // The lowest number is the one on top.
+    photos: photos.reverse(),
+    shown,
+    outside: input.hazards.length - shown,
+  };
+}
+
+/** The line to half a pixel: a day's fixes are thousands, and this is a few hundred px across. */
+function trackPath(track: MapOverlay | null, within: number, p: Projection): string | null {
+  const path = (track?.data.features ?? [])
+    .flatMap(({ geometry }) => {
+      if (geometry.type !== 'LineString') return [];
+      const line = geometry.coordinates.map(([lng = 0, lat = 0]) => ({ lat, lng }));
+      return [
+        lineToPath(
+          simplifyPath(line, within).map(({ lng, lat }): LngLat => [lng, lat]),
+          p,
+        ),
+      ];
+    })
+    .join(' ');
+  return path === '' ? null : path;
+}
+
+const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "2 more known hazards are outside this picture", or `null` when it has them all. */
+export function outsideLine({ shown, outside }: Pick<Picture, 'shown' | 'outside'>): string | null {
+  if (outside <= 0) return null;
+  const more = shown > 0 ? ' more' : '';
+  return `${outside}${more} known ${outside === 1 ? 'hazard is' : 'hazards are'} outside this picture`;
+}
+
+/**
+ * What the picture shows, for somebody who can't see it: "Map of Lake Morey: 6 known hazards, 3 photos". With
+ * no hazard known it names none, and never says that there are none (D3).
+ */
+export function pictureWords(
+  lake: string,
+  picture: Picture | null,
+  { trackTitle, photos }: { trackTitle: string | null; photos: number },
+): string {
+  const parts = [
+    ...(picture && picture.shown > 0
+      ? [counted(picture.shown, 'known hazard', 'known hazards')]
+      : []),
+    ...(picture && photos > 0 ? [counted(photos, 'photo', 'photos')] : []),
+    ...(picture?.track && trackTitle !== null ? [trackTitle] : []),
+  ];
+  const outside = picture && outsideLine(picture);
+  return [
+    `Map of ${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
+    ...(outside ? [outside] : []),
+    OPEN_MAP,
+  ].join('. ');
+}
+
+/** What pressing it does. */
+export const OPEN_MAP = 'Open the full map';
