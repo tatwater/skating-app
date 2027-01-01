@@ -1733,7 +1733,7 @@ skater without giving anything back to the person who left.
 |---|---|---|
 | **Erased** | OAuth tokens, notifications + queue, favorites, blocks (both directions), support tickets, client signal events, unpublished recordings, unattached photos | finalization |
 | **Erased** | **every bounty**, open ones included — a standing ask nobody is making any more | **the request** |
-| **Redacted** | `reports.notes`, the `note` on each thickness reading, `hazards.description`, photo captions, comment bodies | 30 days past the skate (`createdAt` for comments) |
+| **Redacted** | `reports.notes`, `reports.gettingOnNote` (D742), the `note` on each thickness reading, `hazards.description`, photo captions, comment bodies | 30 days past the skate (`createdAt` for comments) |
 | **Anonymized** | everything else on the public record — reports, hazards, ratings, confirmations, flags, put-ins, point events, bodies and sub-areas | finalization, by one write |
 | **Kept, severed** | GPS tracks linked to a visible report | finalization |
 
@@ -2310,6 +2310,8 @@ like `curatedBoost`.
 
 ## D72 — Parking is modeled apart from put-ins, and directions route to the car (A06d)
 
+> **Amended by [D744](#d744--a-launch-nobody-named-is-called-by-the-place-it-stands-at-or-its-side-of-the-lake-in-words-b03-amends-d72) (2027-01-01).** A launch with no name goes by the landmark it stands at, else its side of the lake in words ("North side launch").
+
 **Decided (2026-07-30; founder call.)** `putIns` was one coordinate, and `directionsUrl` sent a car to it.
 For a drive-up launch that's right; **for a hike-in pond we hand a maps app a destination it cannot route
 to**, and the skater discovers this at the trailhead, in winter, an hour from home.
@@ -2366,6 +2368,7 @@ Not worth it for a band boundary until something demonstrates that it is.
 
 > **Amended by [D620](#d620--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** `other` is "Something else" where it's picked, and isn't posted without a
 > note.
+> **Amended by [D743](#d743--lot-plowed-and-a-locked-gate-an-unplowed-lot-and-a-full-one-in-the-report-b03-amends-d73-d197-d609) (2027-01-01).** Three of these can be said in a report too: `gate_locked`, `not_plowed` and `lot_full`.
 
 **Decided (2026-07-30; founder call.)** *"Road closed south of the gate until repairs are done"* is the most
 useful sentence on a water body page and the one most certain to be wrong. It is correct the day it's written and
@@ -6318,6 +6321,7 @@ Jev has no TypeScript SDK (one REST endpoint); the engine lives in `packages/ext
 ## D197 — Access conditions ride the access alerts, with the Report as provenance (A10)
 
 > **Amended by [D620](#d620--a-skater-can-say-what-they-found-getting-on-in-their-own-words-b03-amends-d73-d197) (2026-12-31, founder).** The line can go up with no condition picked, as `other_condition`.
+> **Amended by [D743](#d743--lot-plowed-and-a-locked-gate-an-unplowed-lot-and-a-full-one-in-the-report-b03-amends-d73-d197-d609) (2027-01-01, founder).** A report can file three of the blockers as well, and `lot_plowed` is a condition.
 
 **Decided (2026-09-18; amended 2026-09-19).** Per-visit shoreline conditions — `icy_lot`,
 `mud_at_launch`, `plank_needed`, `walk_in`, `plowed_trail`, `snowed_in` — are filed from the sheet
@@ -16423,6 +16427,8 @@ bring a plank" was nowhere on the page of the lake it was about.
 
 ## D609 — What was found at a launch is blocked, a caution or a note (B03; extends D197)
 
+> **Amended by [D743](#d743--lot-plowed-and-a-locked-gate-an-unplowed-lot-and-a-full-one-in-the-report-b03-amends-d73-d197-d609) (2027-01-01).** "Lot plowed" is a note too.
+
 **Decided (2026-12-31, the builder's call; the founder looked it over the same day and kept it):** "Walk in"
 and "Plowed trail" were drawn as warnings and asked the next skater "Still blocked / It's open".
 
@@ -16617,6 +16623,8 @@ help it." And no GitHub Pro: if the free plan's runners aren't enough, CI moves 
 ---
 
 ## D620 — A skater can say what they found getting on in their own words (B03; amends D73, D197)
+
+> **Amended by [D742](#d742--a-reports-line-about-getting-on-is-said-once-and-a-spot-placed-by-hand-can-have-one-b03-amends-d620) (2027-01-01).** A put-in placed by hand takes the line too, kept on the report alone.
 
 **Decided (2026-12-31; founder call, after a tester asked for it):** the line for the next skater was offered only once a
 chip was picked, so somebody whose finding was none of the six had nowhere to write it. "Access problem" in the list of
@@ -17779,6 +17787,8 @@ who wrote it, their title and their words had sunk under them, and *More reports
 - **What warns stays over the map:** thin ice, somebody having gone through on the lake, and the claims of a report that says
   *Don't go* or tells of an accident. What happened in one is still told before its author's words.
 - **The lake's other hazards**, counted, are under the report's own, in a place of their own (D655).
+- **What it says of getting on is after all of its author's own words**, their notes too, a line of theirs about a spot placed by hand
+  with it (D742). It's the same in the phone app.
 - **At the foot, after the comments:** *Open lake detail*, and under it the row of D656.
 - **The map has no *Full map* beside it.** Pressing it, by hand or by key, opens that, and its name says so to a screen reader.
 
@@ -18439,6 +18449,87 @@ source gives it.
 - **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
 
 **Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.
+
+---
+
+## D742 — A report's line about getting on is said once, and a spot placed by hand can have one (B03; amends D620)
+
+**Decided (2027-01-01, from the scouts' *R64* and *R87*; the founder can change it).** One typed line is stored on every condition a
+report files, and each condition's box printed it. And a put-in marked by hand left "What did you find there?" closed, so what
+somebody found at a pull-off nobody has mapped went unsaid.
+
+- **What one report found together stands together**, and its line is said once, under the last of it. Each finding keeps its own
+  answers. They're one report's when the line and the moment it was seen are both the same, which is read off what everyone is
+  shown already: a report can keep its launch back, so nothing new says which report it was.
+- **A spot placed by hand takes a line in the skater's own words.** It's kept on the report alone (`reports.gettingOnNote`) and the
+  form says so. There's no alert on the lake's page, since there's no launch or lot there for one to be about, so the chips stay
+  for a launch or lot.
+- **It's hidden with the put-in.** "The pull-off north of the bridge" says where as plainly as a pin.
+- **Once a launch or lot is chosen in an edit, the line goes up with what they found there**, and isn't kept on the report as well.
+- **Clearing the spot in an edit, with nothing in its place, takes the line off**, and the form says so first.
+- **What was filed at a launch stays there when an edit moves the spot and can't change it** (the phone's edits, and the web's after
+  one): it's shown beside the line, and nothing says it's coming off.
+- **It goes wherever the report's other typed words go**, and leaves when they do. Not the group email, which has no access words.
+
+**Related:** D58, D62, D197, D620, [`phase-B03`](./phases/B03-skater-web.md) §8.62.
+
+---
+
+## D743 — "Lot plowed", and a locked gate, an unplowed lot and a full one in the report (B03; amends D73, D197, D609)
+
+**Decided (the founder, 2027-01-01, from the scouts' *R38* and *R85*):** his pick of three.
+
+- **"Lot plowed" is one of the conditions** (`lot_plowed`), a plain gray note as "Plowed trail" is. It's a fact about a lot on a day.
+  It says nothing about the ice, and nothing is open because of it.
+- **The report offers "Gate locked", "Not plowed" and "Lot full" too**, and they're the same as from the lake's page: that launch is
+  lowered in directions until two people say it's open. D197's "never blockers" in the report no longer holds.
+- **There's no "Easy access"**, or anything that reads as one.
+
+**The rest is the builder's calls, which the founder can change:**
+- **"Lot plowed" and "Not plowed" let go of each other in one report**, since a lot is one or the other that day. "Snowed in" stays
+  pressed beside either: a plowed lot can have a launch nobody can get to.
+- **On the lake's page they stand side by side**, each with its day and its own answers. "Lot plowed" never closes, outvotes or ages
+  "Not plowed" or "Snowed in": those still go when two people say it's open, or its author does.
+- **A lot's own three go against the lot** where a launch and a lot are both chosen, and a gate goes against the launch.
+- **"Road closed" and "Private, no access" stay with the lake's page.** They're about a place more than a day.
+- **A reader of prose isn't offered "Lot plowed" yet.** Its prompt was measured without it.
+
+**Related:** D3, D72, D73, D197, D609, [`phase-B03`](./phases/B03-skater-web.md) §8.62.
+
+---
+
+## D744 — A launch nobody named is called by the place it stands at, or its side of the lake in words (B03; amends D72)
+
+**Decided (2027-01-01, from the scouts' *R86*; the founder can change it).** One with no name was "SSE launch", to the letter of a
+sixteen-point compass.
+
+- **A landmark within 150 m names it**: "Cummings Beach launch". That's as near as a press on the map takes a landmark's name. One
+  named as a launch already ("Town Ramp") is the whole name. An island never does: one that near is usually across the water.
+- **Else its side of the lake, in the eight words people say**: "South side launch".
+- **Two of one name in a list say which is which**, on the phone now as on the web (`pinNames`).
+- **It's the same wherever it's said**: the lake's page, the map, the report and its form, the cards and the group email. The server
+  reads one lake's landmarks, once a query, and only for a launch with no name. A page of cards stops at 3,000 of them, and past
+  that a launch goes by its side.
+
+**Related:** D72, D202, [`phase-B03`](./phases/B03-skater-web.md) §8.62.
+
+---
+
+## D745 — A report offers everywhere the lake's map marks, and the map never offers a press that does nothing (B03; extends D198, D508)
+
+**Decided (2027-01-01, from the scouts' *R72* and *R352*; the founder can change it).** The map marks a lake's launches and, beside
+them, the spots where skaters' reports say they got on. The report's list and *Getting there* had the launches alone. So a lake
+with two launches had four pins, two of them missing from the question, and "Tap again for getting there" on a pin that went nowhere.
+
+- **Those spots can be chosen in the report**, in the list and on the map, by the name the map has for them.
+- **So can a lot right at the shore** (100 m) with no launch of its own: "By Fishing Access". People get on there whether or not
+  anyone has mapped it. Two lots side by side are one place. A lot beside a launch a moderator hid is never offered.
+- **Choosing one is the same as marking the spot by hand.** It's no launch, so the report holds a place and no launch's id, and the
+  line is the report's own (D742).
+- **"Tap again for getting there" is only on a put-in that has a card there.** A spot from reports says "From skaters' reports".
+- ***Getting there* still lists launches alone** where a lake has any. A spot has no row for photos, problems or answers to go on.
+
+**Related:** D198, D508, D742, [`phase-B03`](./phases/B03-skater-web.md) §8.62.
 
 ---
 

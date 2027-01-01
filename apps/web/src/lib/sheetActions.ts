@@ -20,6 +20,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCESS_REPORT_REASONS,
   type AccessConditionFiling,
   type AccessPhotoTarget,
   type AccessReason,
@@ -521,7 +522,9 @@ export async function saveSheetEditOnWeb(
       ...(attachHazardIds.length > 0
         ? { attachHazardIds: attachHazardIds as Id<'hazards'>[] }
         : {}),
-      ...(access !== undefined ? { access } : {}),
+      ...(access !== undefined
+        ? { access: { ...access, offers: [...ACCESS_REPORT_REASONS] } }
+        : {}),
       ...(post.mode.postId !== undefined
         ? {
             post: {

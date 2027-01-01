@@ -1,6 +1,8 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCESS_KEPT_BACK,
+  ACCESS_KEPT_BACK_STAFF,
   ACCIDENT_COMMENT_NOTE,
   CONFLICTING_LABEL,
   CONFLICTING_WHY,
@@ -457,6 +459,19 @@ export function ReportDetail({
       {report.notes ? (
         <Section label="Notes">
           <Paragraph color="foreground">{report.notes}</Paragraph>
+        </Section>
+      ) : null}
+
+      {/* Their line about a spot they placed by hand (D742). The server sends a hidden one to its author
+          and staff alone, and each is told so. */}
+      {report.gettingOnNote ? (
+        <Section label="Getting there">
+          <Paragraph color="foreground">{report.gettingOnNote}</Paragraph>
+          {report.showPutIn === false ? (
+            <Text color="foregroundMuted" fontSize={12}>
+              {isOwn ? ACCESS_KEPT_BACK : ACCESS_KEPT_BACK_STAFF}
+            </Text>
+          ) : null}
         </Section>
       ) : null}
 

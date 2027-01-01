@@ -59,7 +59,7 @@ const HAZARDS = [
   { id: 'a', hazardType: 'open_water', lng: -72.6, lat: 44 },
   { id: 'b', hazardType: 'pressure_ridge', lng: -71.4, lat: 44 },
 ].map((h) => ({ ...h, tone: 'danger' as const, provisional: false }));
-const PUT_INS = [{ id: 'p', lng: -72, lat: 44.8, name: 'Shakoma Beach' }];
+const PUT_INS = [{ id: 'p', lng: -72, lat: 44.8, name: 'Shakoma Beach', opens: true }];
 
 /** Both off the map as it starts: one past its right edge, one past its foot. */
 const OFF_THE_MAP = [

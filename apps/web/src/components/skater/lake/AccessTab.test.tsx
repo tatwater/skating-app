@@ -140,7 +140,7 @@ describe('AccessTab', () => {
     const twin = (id: string, lat: number) => ({
       ...first,
       id,
-      name: 'WNW launch',
+      name: 'West side launch',
       coord: { lat, lng: -72.15 },
     });
     const again = (landmarks: object[] | undefined) => {
@@ -174,12 +174,12 @@ describe('AccessTab', () => {
     });
     const names = () => screen.getAllByRole('article').map((a) => a.getAttribute('aria-label'));
     again(undefined);
-    expect(names()).toEqual(['WNW launch', 'WNW launch', 'WNW launch']);
+    expect(names()).toEqual(['West side launch', 'West side launch', 'West side launch']);
     again([]);
     expect([...names()].sort()).toEqual([
-      'WNW launch · toward the north, the north one',
-      'WNW launch · toward the north, the south one',
-      'WNW launch · toward the south',
+      'West side launch · toward the north, the north one',
+      'West side launch · toward the north, the south one',
+      'West side launch · toward the south',
     ]);
   });
 
@@ -358,6 +358,47 @@ describe('AccessTab', () => {
     expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
   });
 
+  it('says one report’s line once, under what it found at the launch and its lot, each with its own votes (D742)', () => {
+    const [snowed] = MASCOMA_ACCESS.alerts;
+    const note = 'Plank is by the big pine.';
+    const launch = { targetType: 'put_in', putInId: 'beach', parkingAreaId: undefined };
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      alerts: [
+        { ...snowed, id: 'plank', reason: 'plank_needed', note, ...launch },
+        { ...snowed, id: 'plowed', reason: 'lot_plowed', note },
+        {
+          ...snowed,
+          id: 'else',
+          reason: 'walk_in',
+          note: 'A short walk.',
+          createdAt: 1,
+          ...launch,
+        },
+      ],
+    });
+    tab();
+    const beach = card('Shakoma Beach');
+    expect(within(beach).getAllByText(note)).toHaveLength(1);
+    const together = beach.querySelector<HTMLElement>('[data-slot="access-findings"]');
+    expect(together?.querySelectorAll('[data-slot="access-alert"]')).toHaveLength(2);
+    expect(together).toHaveTextContent(new RegExp(`${note}$`));
+    // Somebody else's stands by itself, with its own line in its own box.
+    expect(together).not.toHaveTextContent('Walk in');
+    expect(within(beach).getByText('A short walk.').closest('[data-slot="access-alert"]')).not.toBe(
+      null,
+    );
+    const plowed = within(beach)
+      .getByText('Lot plowed')
+      .closest<HTMLElement>('[data-slot="access-alert"]');
+    if (!plowed) throw new Error('no box');
+    fireEvent.click(within(plowed).getByRole('button', { name: 'Not any more' }));
+    expect(fakes.mutations.get('accessAlerts:vote')).toHaveBeenCalledExactlyOnceWith({
+      accessAlertId: 'plowed',
+      verdict: 'open',
+    });
+  });
+
   it('lets a moderator retract an alert', () => {
     fakes.queries.set('profiles:current', { role: 'moderator' });
     tab();
@@ -462,6 +503,29 @@ describe('AccessTab', () => {
     expect(report).toHaveBeenCalled();
     // No alert to mark as the viewer's, so nobody is asked which are theirs.
     expect(fakes.calls.some((c) => c.name === 'accessAlerts:myAlertIdsForBody')).toBe(false);
+  });
+
+  it('brings a spot pressed on the map to its card where the lake has only those (D745)', () => {
+    fakes.queries.set('accessPoints:accessForBody', {
+      putIns: [],
+      parking: [],
+      blockedIds: [],
+      alerts: [],
+    });
+    const at = { lat: 43.6, lng: -72.1 };
+    fakes.queries.set('putIns:listForBody', [
+      { coord: { lat: 43.7, lng: -72.1 }, source: 'derived', cluster: true, reportCount: 1 },
+      { coord: at, source: 'derived', cluster: true, reportCount: 3 },
+    ]);
+    const shown: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function () {
+      shown.push(this.textContent);
+    };
+    askForPutIn(at);
+    tab();
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toContain('3 reports');
+    expect(usePutInAsked.getState().at).toBeNull();
   });
 
   it('says so when nothing is on file', () => {

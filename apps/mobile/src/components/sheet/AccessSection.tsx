@@ -1,11 +1,18 @@
 import {
-  ACCESS_CONDITION_CHOICES,
+  ACCESS_FILED_STAYS,
+  ACCESS_FINDINGS_NEED_PLACE,
   ACCESS_LINE_MAX_CHARS,
   ACCESS_LINE_NEEDS_PLACE,
   ACCESS_REASON_LABELS,
-  type AccessConditionChoice,
+  ACCESS_REPORT_CHOICES,
+  GETTING_ON_NOTE_HINT,
+  GETTING_ON_NOTE_KEPT_BACK,
+  gettingOnNoteLeft,
+  gotOnByHand,
+  isUnlistedPutIn,
   type LatLng,
   PUT_IN_OFF_SHORE_WORDS,
+  pinNames,
   putInOnShore,
   putInsByDistance,
   roomLeft,
@@ -14,6 +21,7 @@ import {
   sectionSummary,
   selectedValues,
   showPutInExplainer,
+  unlistedAt,
 } from '@skating/core';
 import * as Location from 'expo-location';
 import { useMemo, useState } from 'react';
@@ -39,10 +47,22 @@ const NAMED_PUT_INS = 4;
  *
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in
  * or lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
- * one-line note, which is enough by itself when no chip fits (D620). Never blockers: what is said here
- * is what to bring or expect, not that the launch is closed.
+ * one-line note, which is enough by itself when no chip fits (D620). A locked gate, a lot nobody plowed and
+ * a full one are here too, and work as they do on the lake's page (D743).
+ *
+ * A spot they placed by hand has no launch or lot to say any of that of, so there it's the line by itself,
+ * kept on the report (D742). Some spots have a name already: what the lake's map marks from skaters' reports,
+ * and a lot at the shore (D745). Choosing one places the spot, and no launch.
  */
-export function AccessSection({ report, body, dispatch, gaps, editing, timeZone }: SectionProps) {
+export function AccessSection({
+  report,
+  body,
+  dispatch,
+  gaps,
+  editing,
+  keptLine,
+  timeZone,
+}: SectionProps) {
   const sheet = report.sheet;
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
@@ -51,28 +71,43 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
   const [error, setError] = useState<string | null>(null);
 
   const from = point ?? body?.frame?.origin;
-  const nearest = useMemo(
-    () => (body && from ? putInsByDistance(body.putIns, from) : (body?.putIns ?? [])),
-    [body, from],
-  );
+  // Two of one name say which is which, or a locked gate is filed at the wrong one of them.
+  const putIns = useMemo(() => {
+    const all = [...(body?.putIns ?? []), ...(body?.spots ?? [])];
+    const names = pinNames(all, body);
+    return all.map((p) => ({ ...p, name: names.get(p.id) ?? p.name }));
+  }, [body]);
+  const parking = useMemo(() => {
+    const names = pinNames(body?.parking ?? [], body);
+    return (body?.parking ?? []).map((p) => ({ ...p, name: names.get(p.id) ?? p.name }));
+  }, [body]);
+  const nearest = useMemo(() => (from ? putInsByDistance(putIns, from) : putIns), [putIns, from]);
+  /** The named spot they're at, when where they got on is one the lake has no launch at. */
+  const spot = putInId === undefined ? unlistedAt(body?.spots ?? [], point) : undefined;
+  const chosenPutIn = putInId ?? spot?.id;
+  const elsewhereSet = chosenPutIn === undefined && point !== undefined;
   const pins: LakeMapPin[] = useMemo(
     () => [
-      ...(body?.putIns ?? []).map((p) => ({
+      ...putIns.map((p) => ({
         id: p.id,
         ...p.coord,
         label: p.name,
         kind: 'putIn' as const,
       })),
-      ...(body?.parking ?? []).map((p) => ({
+      ...parking.map((p) => ({
         id: p.id,
         ...p.coord,
         label: p.name,
         kind: 'parking' as const,
       })),
     ],
-    [body],
+    [parking, putIns],
   );
   const choosePutIn = (id: string | undefined) => {
+    if (id === undefined && putInId === undefined) {
+      dispatch({ type: 'setScalar', key: 'point', value: undefined });
+      return;
+    }
     if (id === undefined) {
       // Un-choosing the launch un-places the pin with it: the point *was* the launch's coordinate,
       // and left behind it would read as *Somewhere else · set* and post as a nameless proposal
@@ -87,8 +122,13 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
       if (atLaunch) dispatch({ type: 'setScalar', key: 'point', value: undefined });
       return;
     }
-    dispatch({ type: 'setScalar', key: 'putInId', value: id });
-    const coord = body?.putIns.find((p) => p.id === id)?.coord;
+    // One of those is a place and no launch of the lake's, so its id is nothing to put on a report.
+    dispatch({
+      type: 'setScalar',
+      key: 'putInId',
+      value: isUnlistedPutIn(id) ? undefined : id,
+    });
+    const coord = putIns.find((p) => p.id === id)?.coord;
     dispatch({ type: 'setScalar', key: 'point', value: coord });
     setPlacing(false);
   };
@@ -126,11 +166,12 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
   };
 
   const conditions = selectedValues(sheet, 'accessConditions');
-  const room = roomLeft(sheet.scalars.accessNote, ACCESS_LINE_MAX_CHARS);
   const target = putInId !== undefined || parkingAreaId !== undefined;
+  const byHand = gotOnByHand(sheet);
+  const lineLeft = editing ? gettingOnNoteLeft(sheet, keptLine) : null;
   const chosenName =
-    putInId !== undefined
-      ? body?.putIns.find((p) => p.id === putInId)?.name
+    chosenPutIn !== undefined
+      ? putIns.find((p) => p.id === chosenPutIn)?.name
       : point !== undefined
         ? 'Somewhere else'
         : undefined;
@@ -153,22 +194,22 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
                 key={p.id}
                 compact
                 label={p.name}
-                tier={putInId === p.id ? 'solid' : undefined}
-                onPress={() => choosePutIn(putInId === p.id ? undefined : p.id)}
+                tier={chosenPutIn === p.id ? 'solid' : undefined}
+                onPress={() => choosePutIn(chosenPutIn === p.id ? undefined : p.id)}
               />
             ))}
             <SheetChip
               compact
               label={
-                putInId === undefined && point !== undefined
+                elsewhereSet
                   ? 'Somewhere else · set'
                   : placing
                     ? 'Tap the shore…'
                     : 'Somewhere else'
               }
-              tier={(putInId === undefined && point !== undefined) || placing ? 'solid' : undefined}
+              tier={elsewhereSet || placing ? 'solid' : undefined}
               onPress={() => {
-                if (putInId === undefined && point !== undefined) {
+                if (elsewhereSet) {
                   dispatch({ type: 'setScalar', key: 'point', value: undefined });
                   setPlacing(false);
                 } else setPlacing((p) => !p);
@@ -184,8 +225,8 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
             <LakeMap
               data={body.silhouette}
               pins={pins}
-              chosenPinId={putInId ?? parkingAreaId}
-              point={putInId === undefined && point ? point : undefined}
+              chosenPinId={chosenPutIn ?? parkingAreaId}
+              point={elsewhereSet ? point : undefined}
               height={200}
               litPins
               onTapPin={(pin) => (pin.kind === 'putIn' ? choosePutIn(pin.id) : chooseLot(pin.id))}
@@ -214,11 +255,11 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
           {error}
         </Text>
       ) : null}
-      {body && body.parking.length > 0 ? (
+      {parking.length > 0 ? (
         <YStack gap="1-5">
           <SubLabel>Where did you park?</SubLabel>
           <XStack gap={6} flexWrap="wrap">
-            {body.parking.map((lot) => (
+            {parking.map((lot) => (
               <SheetChip
                 key={lot.id}
                 compact
@@ -233,18 +274,38 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
 
       <YStack gap="1-5">
         <SubLabel>What did you find there?</SubLabel>
-        {editing ? (
+        {byHand ? (
+          <>
+            <AccessLine
+              placeholder="Anything worth saying about that spot, like where you parked"
+              label="A line about where you got on"
+              value={sheet.scalars.accessNote ?? ''}
+              onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
+            />
+            <SheetHint>
+              {sheet.scalars.showPutIn === false ? GETTING_ON_NOTE_KEPT_BACK : GETTING_ON_NOTE_HINT}
+            </SheetHint>
+            {editing ? (
+              <SheetHint>{ACCESS_FILED_STAYS}</SheetHint>
+            ) : conditions.length > 0 ? (
+              <SheetHint>{ACCESS_FINDINGS_NEED_PLACE}</SheetHint>
+            ) : null}
+          </>
+        ) : editing ? (
           // The chips file alerts when a Post creates (D197, the flush's step 7, with the new Report
           // as provenance); an edit has no such step, so offering them here would take a plank the
           // author tapped and quietly file nothing. The alerts already filed stand on their own.
-          <SheetHint>
-            Conditions at the launch are filed when a report posts. They move with the report’s day,
-            and the rest stays as it is.
-          </SheetHint>
+          <>
+            <SheetHint>
+              Conditions at the launch are filed when a report posts. They move with the report’s
+              day, and the rest stays as it is.
+            </SheetHint>
+            {lineLeft !== null ? <SheetHint>{lineLeft}</SheetHint> : null}
+          </>
         ) : target ? (
           <>
             <XStack gap={6} flexWrap="wrap">
-              {ACCESS_CONDITION_CHOICES.map((reason) => {
+              {ACCESS_REPORT_CHOICES.map((reason) => {
                 const selected = conditions.includes(reason);
                 return (
                   <SheetChip
@@ -259,7 +320,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
                               type: 'select',
                               field: 'accessConditions',
                               key: reason,
-                              value: reason as AccessConditionChoice,
+                              value: reason,
                             },
                       )
                     }
@@ -267,15 +328,12 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
                 );
               })}
             </XStack>
-            <Input
+            <AccessLine
               placeholder="One line for the next skater — where the plank is, where to park"
-              accessibilityLabel="A line about what you found at the launch"
+              label="A line about what you found at the launch"
               value={sheet.scalars.accessNote ?? ''}
-              onChangeText={(text) =>
-                dispatch({ type: 'setScalar', key: 'accessNote', value: text })
-              }
+              onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
             />
-            {room !== null ? <SheetHint>{room.words}</SheetHint> : null}
           </>
         ) : (
           <SheetHint>
@@ -301,8 +359,36 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
           />
         </XStack>
         <SheetHint>{showPutInExplainer(editing)}</SheetHint>
-        {sheet.scalars.showPutIn === false ? <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint> : null}
+        {sheet.scalars.showPutIn === false && !byHand ? (
+          <SheetHint>{SHOW_PUT_IN_OFF_NOTE}</SheetHint>
+        ) : null}
       </YStack>
     </SheetSection>
+  );
+}
+
+/** The one line, with the room left said as it runs out. */
+function AccessLine({
+  placeholder,
+  label,
+  value,
+  onChange,
+}: {
+  placeholder: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const room = roomLeft(value, ACCESS_LINE_MAX_CHARS);
+  return (
+    <>
+      <Input
+        placeholder={placeholder}
+        accessibilityLabel={label}
+        value={value}
+        onChangeText={onChange}
+      />
+      {room !== null ? <SheetHint>{room.words}</SheetHint> : null}
+    </>
   );
 }

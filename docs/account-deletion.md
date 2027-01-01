@@ -68,7 +68,7 @@ without it.
 | **Your profile** | actually scrubbed — name, photo, bio, town, home location, drive-time bands. Not hidden: cleared. |
 | **Your profile page** | not-found to everyone but you. You aren't "empty" in search, you're absent. |
 | **Your surviving content** | reads as **"Deleted skater"** — feed, report detail, comments — with no handle to click and no trust ring. A hazard's page says it's by "a skater" (D730). |
-| **Everything you wrote, older than 30 days** | cleared, permanently: report notes (including the note on each thickness reading), hazard descriptions, photo captions, comment text, the notes on flags you filed. Anything newer goes at finalization instead. |
+| **Everything you wrote, older than 30 days** | cleared, permanently: report notes (including the note on each thickness reading, and the line about a put-in you placed), hazard descriptions, photo captions, comment text, the notes on flags you filed. Anything newer goes at finalization instead. |
 | **All your bounties** | erased, including open ones — a request from someone who left can't be fulfilled *for* them. |
 | **Unpublished recordings and abandoned uploads** | erased. You never shared them. |
 | **Posting** | closed. See [what read-only means](#what-read-only-means). |

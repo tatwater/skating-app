@@ -10,6 +10,7 @@ import {
   ACCESS_ALERT_STATUSES,
   ACCESS_ALERT_TTL_MS,
   ACCESS_NOTE_NEEDED,
+  ACCESS_REPORT_REASONS,
   partOfDay,
   seasonEndMs,
   seasonOf,
@@ -1951,10 +1952,11 @@ describe('what a report found at its lot (D197)', () => {
       expect((await rows()).at(-1)).toMatchObject({ note: 'Kinder words', status: 'active' });
     });
 
-    test('a blocker filed with the report is never the sheet’s to take off', async () => {
+    test('a problem the sheet has no chip for is never the sheet’s to take off', async () => {
       const { t, author, putInId, reportId, edit, seeded } = await editable();
       const gate = await author.as.mutation(api.accessAlerts.create, {
         ...ALERT,
+        reason: 'road_closed',
         putInId,
         reportId,
       });
@@ -1964,6 +1966,61 @@ describe('what a report found at its lot (D197)', () => {
         status: 'active',
         createdAt: NOW - DAY_MS,
       });
+    });
+
+    test('a locked gate said in the report is a problem at the launch, and its author’s to take off (D743)', async () => {
+      const { t, putInId, parkingAreaId, waterBodyId, edit, rows, seeded, reader } =
+        await editable();
+      await edit({ access: { conditions: ['gate_locked', 'lot_full'], note: 'Chain on it' } });
+      expect(await rows()).toMatchObject([
+        { reason: 'gate_locked', kind: 'blocker', targetType: 'put_in', putInId },
+        { reason: 'lot_full', kind: 'blocker', targetType: 'parking_area', parkingAreaId },
+      ]);
+      const access = () => t.query(api.accessPoints.accessForBody, { waterBodyId });
+      expect((await access()).blockedIds.sort()).toEqual([putInId, parkingAreaId].sort());
+      // As from the lake's page: two who say it's open close it, one doesn't.
+      const gate = (await rows())[0] as Doc<'accessAlerts'>;
+      const open = (who: typeof reader) =>
+        who.as.mutation(api.accessAlerts.vote, { accessAlertId: gate._id, verdict: 'open' });
+      await open(reader);
+      expect((await access()).blockedIds).toContain(putInId);
+      await open(await seedUser(t, 'second'));
+      expect((await access()).blockedIds).toEqual([parkingAreaId]);
+      expect(await seeded()).toEqual({
+        conditions: ['gate_locked', 'lot_full'],
+        note: 'Chain on it',
+      });
+      // An app from before the sheet had a chip for a locked gate couldn't show it, so leaves it be.
+      await edit({ access: { conditions: ['icy_lot'] } });
+      expect((await seeded())?.conditions).toEqual(['gate_locked', 'lot_full', 'icy_lot']);
+      await edit({ access: { conditions: [] } });
+      expect((await seeded())?.conditions).toEqual(['gate_locked', 'lot_full']);
+      await edit({ access: { conditions: [], offers: [...ACCESS_REPORT_REASONS] } });
+      expect((await seeded())?.conditions).toEqual([]);
+      expect((await access()).blockedIds).toEqual([]);
+    });
+
+    test('Lot plowed stands beside Not plowed, and neither answers the other (D743)', async () => {
+      const { t, parkingAreaId, waterBodyId, edit, rows, reader } = await editable();
+      const lot = { targetType: 'parking_area' as const, parkingAreaId };
+      for (const reason of ['not_plowed', 'snowed_in'] as const)
+        await reader.as.mutation(api.accessAlerts.create, { ...lot, reason });
+      const before = (await rows()).map(({ status, expiresAt, denyCount }) => ({
+        status,
+        expiresAt,
+        denyCount,
+      }));
+      await edit({ access: { conditions: ['lot_plowed'] } });
+      const all = await rows();
+      expect(all.slice(0, 2)).toMatchObject(before);
+      expect(all[2]).toMatchObject({ reason: 'lot_plowed', kind: 'condition', status: 'active' });
+      const access = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+      expect(access.alerts.map((alert) => alert.reason).sort()).toEqual([
+        'lot_plowed',
+        'not_plowed',
+        'snowed_in',
+      ]);
+      expect(access.blockedIds).toEqual([parkingAreaId]);
     });
 
     test('a line by itself goes up, is reworded, and comes off with the line (D620)', async () => {

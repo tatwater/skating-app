@@ -1,6 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Doc, Id } from '@skating/convex/dataModel';
-import { type AccessAlertReason, type LatLng, MAX_ACCESS_PHOTOS, sectorFrame } from '@skating/core';
+import {
+  type AccessAlertReason,
+  type LatLng,
+  MAX_ACCESS_PHOTOS,
+  pinNames,
+  sectorFrame,
+} from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -15,9 +21,9 @@ import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import { flagPhoto } from '../panels/FlagDialog';
-import { pinNames } from '../sheet/pinList';
 import {
   AccessAlertBox,
+  AccessFindings,
   AccessPhotoStrip,
   AccessProblemPopover,
   DerivedPutInCard,
@@ -101,16 +107,17 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
   const asked = usePutInAsked((s) => s.at);
   const askedId = asked && access ? putInAt(access.putIns, asked)?.id : undefined;
   const askedAt = askedId === undefined ? -1 : cards.findIndex((card) => card.id === askedId);
+  const askedSpot = asked && cards.length === 0 ? putInAt(derived, asked)?.key : undefined;
   const askedCard = useRef<HTMLDivElement | null>(null);
   const letGo = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (askedAt < 0) return;
+    if (askedAt < 0 && askedSpot === undefined) return;
     if (askedAt >= shown) return setShown(askedAt + 1);
     letGo.current?.();
     letGo.current = holdInView(askedCard.current);
     usePutInAsked.setState({ at: null });
-  }, [askedAt, shown]);
-  // One it has no card for (a spot known only from reports) isn't kept for another lake's tab.
+  }, [askedAt, askedSpot, shown]);
+  // One that came and went before its card was drawn isn't kept for another lake's tab.
   useEffect(
     () => () => {
       letGo.current?.();
@@ -141,6 +148,20 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
       ...(note ? { note } : {}),
     });
 
+  const findings = (alerts: readonly AccessAlertModel[]) =>
+    alerts.length === 0 ? null : (
+      <AccessFindings alerts={alerts}>
+        {(alert, noteBelow) => (
+          <ConnectedAlert
+            key={alert.id}
+            alert={alert}
+            moderator={moderator}
+            noteBelow={noteBelow}
+          />
+        )}
+      </AccessFindings>
+    );
+
   const nothing = cards.length === 0 && derived.length === 0 && lots.length === 0;
   const pending = cards.length === 0 && markers === undefined;
 
@@ -161,9 +182,7 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
               <PutInCard
                 card={card}
                 problem={<AccessProblemPopover putInName={card.name} onPost={report(card)} />}
-                alerts={card.alerts.map((alert) => (
-                  <ConnectedAlert key={alert.id} alert={alert} moderator={moderator} />
-                ))}
+                alerts={findings(card.alerts)}
                 photos={
                   <ConnectedPhotos putInId={card.id} name={card.name} always={card.recommended} />
                 }
@@ -179,7 +198,15 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
       {cards.length === 0 && derived.length > 0 && (
         <Section title="Put-ins" level={2} count={derived.length} data-slot="put-ins">
           {derived.map((d) => (
-            <DerivedPutInCard key={d.key} model={d} onDirections={opened('put_in')} />
+            <div
+              key={d.key}
+              ref={(node) => {
+                if (node && d.key === askedSpot) askedCard.current = node;
+              }}
+              className="scroll-mt-24"
+            >
+              <DerivedPutInCard model={d} onDirections={opened('put_in')} />
+            </div>
           ))}
         </Section>
       )}
@@ -191,9 +218,7 @@ export function AccessTab({ waterBodyId, subAreaId, outline, onReportProblem }: 
                 key={lot.id}
                 name={named.get(lot.id) ?? lot.name ?? LOT}
                 line={lotRowLine(lot)}
-                alerts={lotAlerts(access, lot, Date.now(), new Set(mine ?? [])).map((alert) => (
-                  <ConnectedAlert key={alert.id} alert={alert} moderator={moderator} />
-                ))}
+                alerts={findings(lotAlerts(access, lot, Date.now(), new Set(mine ?? [])))}
                 directions={lotDirections(lot, platform)}
                 onDirections={opened('parking')}
               />
@@ -285,7 +310,15 @@ function MoreOnScroll({ onReach }: { onReach: () => void }) {
 }
 
 /** One live alert with its votes, its author's *Take it back*, and a moderator's retract of anyone else's. */
-function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderator: boolean }) {
+function ConnectedAlert({
+  alert,
+  moderator,
+  noteBelow,
+}: {
+  alert: AccessAlertModel;
+  moderator: boolean;
+  noteBelow: boolean;
+}) {
   const vote = useMutation(api.accessAlerts.vote);
   const retract = useMutation(api.accessAlerts.retract);
   const [busy, setBusy] = useState(false);
@@ -306,6 +339,7 @@ function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderat
   return (
     <AccessAlertBox
       alert={alert}
+      noteBelow={noteBelow}
       busy={busy}
       error={error}
       onVote={(verdict) => run(() => vote({ accessAlertId: id, verdict }))}

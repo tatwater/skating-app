@@ -1,6 +1,11 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCircleInfo } from '@fortawesome/sharp-light-svg-icons';
-import { MOVED_THEN_TAKEN_BACK, type ThinIceWarning, type WordChip } from '@skating/core';
+import {
+  ACCESS_KEPT_BACK,
+  MOVED_THEN_TAKEN_BACK,
+  type ThinIceWarning,
+  type WordChip,
+} from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode, Ref } from 'react';
 
@@ -101,10 +106,6 @@ export interface ReportPanelData {
   /** The author's own: how many people were waiting for this (D170). */
   bountiesAnswered: number;
 }
-
-/** What an author reads on a report that keeps its put-in back (`showPutIn`). Moderators still see it. */
-export const ACCESS_KEPT_BACK =
-  'Other skaters aren’t shown where you got on or parked. You kept it off this report.';
 
 /** A reading with no spot of its own, said only beside a map that shows the others'. */
 export const NOT_PLACED = 'not placed on the map';
@@ -325,18 +326,18 @@ export function ReportPanelView({
             </dl>
           </CardSection>
         )}
+        {weather}
+        {data.notes !== undefined && data.notes !== '' && (
+          <CardSection label="Notes">
+            <p className="m-0 text-row whitespace-pre-wrap text-fg1">{data.notes}</p>
+          </CardSection>
+        )}
         {(data.access !== null || data.accessKeptBack) && (
           <CardSection label="Getting there">
             {data.access !== null && <AccessFoundList {...data.access} />}
             {data.accessKeptBack && (
               <p className="m-0 text-assist leading-body text-fg2">{ACCESS_KEPT_BACK}</p>
             )}
-          </CardSection>
-        )}
-        {weather}
-        {data.notes !== undefined && data.notes !== '' && (
-          <CardSection label="Notes">
-            <p className="m-0 text-row whitespace-pre-wrap text-fg1">{data.notes}</p>
           </CardSection>
         )}
         {data.siblings.length > 0 && (

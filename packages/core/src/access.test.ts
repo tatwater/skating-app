@@ -29,6 +29,7 @@ import {
   subAreaDriveCoord,
 } from './access';
 import { bearingDegrees, destinationPoint, haversineMeters } from './geometry';
+import type { LandmarkKind } from './landmarks';
 
 const CENTER = { lat: 44.5, lng: -72.5 };
 
@@ -108,12 +109,14 @@ describe('isHikeIn', () => {
 
 describe('compassSideLabel', () => {
   test.each([
-    [0, 'N launch'],
-    [45, 'NE launch'],
-    [90, 'E launch'],
-    [180, 'S launch'],
-    [270, 'W launch'],
-    [315, 'NW launch'],
+    [0, 'North side launch'],
+    [45, 'Northeast side launch'],
+    [90, 'East side launch'],
+    // What "SSE launch" was: a bearing nobody says out loud.
+    [158, 'South side launch'],
+    [180, 'South side launch'],
+    [270, 'West side launch'],
+    [315, 'Northwest side launch'],
   ])('a launch %i° off the interior point reads as %s', (bearing, expected) => {
     const point = destinationPoint(CENTER, bearing, 600);
     expect(compassSideLabel(point, CENTER)).toBe(expected);
@@ -126,14 +129,7 @@ describe('compassSideLabel', () => {
   });
 
   test('a coincident point still yields a label rather than NaN', () => {
-    expect(compassSideLabel(CENTER, CENTER)).toBe('N launch');
-  });
-
-  /** 16 points, not 4: long narrow bodies would collide constantly on a coarser rose. */
-  test('two launches on the same side of a narrow lake get distinguishable labels', () => {
-    const north = destinationPoint(CENTER, 5, 1_000);
-    const northNorthEast = destinationPoint(CENTER, 30, 1_000);
-    expect(compassSideLabel(north, CENTER)).not.toBe(compassSideLabel(northNorthEast, CENTER));
+    expect(compassSideLabel(CENTER, CENTER)).toBe('North side launch');
   });
 });
 
@@ -147,8 +143,8 @@ describe('resolvePutInName', () => {
 
   test('a blank or whitespace name falls through to the compass label', () => {
     const point = destinationPoint(CENTER, 180, 500);
-    expect(resolvePutInName('   ', point, CENTER)).toBe('S launch');
-    expect(resolvePutInName(undefined, point, CENTER)).toBe('S launch');
+    expect(resolvePutInName('   ', point, CENTER)).toBe('South side launch');
+    expect(resolvePutInName(undefined, point, CENTER)).toBe('South side launch');
   });
 
   /**
@@ -160,6 +156,42 @@ describe('resolvePutInName', () => {
     expect(resolvePutInName(undefined, point, undefined)).toBeUndefined();
     expect(resolvePutInName('Town Beach', point, undefined)).toBe('Town Beach');
   });
+
+  test('the landmark it stands at names it before the side does, and only as near as a tap takes one', () => {
+    const point = destinationPoint(CENTER, 180, 500);
+    const at = (name: string, metersOff: number, kind: LandmarkKind = 'beach') => ({
+      name,
+      kind,
+      point: destinationPoint(point, 90, metersOff),
+    });
+    const beach = at('Cummings Beach', 60);
+    expect(resolvePutInName(undefined, point, CENTER, [beach])).toBe('Cummings Beach launch');
+    // Its own name is its own, whatever it stands by, and a lake with no middle still has places.
+    expect(resolvePutInName('Town ramp', point, CENTER, [beach])).toBe('Town ramp');
+    expect(resolvePutInName(undefined, point, undefined, [beach])).toBe('Cummings Beach launch');
+    expect(resolvePutInName(undefined, point, CENTER, [at('Far Beach', 100), beach])).toBe(
+      'Cummings Beach launch',
+    );
+    expect(resolvePutInName(undefined, point, CENTER, [at('The Narrows', 400)])).toBe(
+      'South side launch',
+    );
+    // An island that near is across the water from it: the next place there is, or the side.
+    const island = at('Goat Island', 40, 'island');
+    expect(resolvePutInName(undefined, point, CENTER, [island])).toBe('South side launch');
+    expect(resolvePutInName(undefined, point, CENTER, [island, beach])).toBe(
+      'Cummings Beach launch',
+    );
+  });
+
+  test.each(['Fairlee Boat Launch', 'Town Ramp', 'Ferry Landing', 'Beach Access', 'North Put-in'])(
+    'a landmark named %s already says it is a launch',
+    (name) => {
+      const point = destinationPoint(CENTER, 180, 500);
+      expect(resolvePutInName(undefined, point, CENTER, [{ name, point, kind: 'other' }])).toBe(
+        name,
+      );
+    },
+  );
 });
 
 describe('bearingDegrees', () => {
