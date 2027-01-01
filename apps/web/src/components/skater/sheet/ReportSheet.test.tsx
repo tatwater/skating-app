@@ -1268,6 +1268,45 @@ describe('posting (5.23–5.27)', () => {
     expect(screen.getByRole('textbox', { name: 'Title' }).closest('[inert]')).not.toBeNull();
   });
 
+  it('doesn’t say the server hasn’t responded while an ordinary post is on its way', async () => {
+    let land: (v: unknown) => void = () => {};
+    h.post.mockImplementation(() => new Promise((r) => (land = r)));
+    const post = withEnd(withLake(openSheet()));
+    setSheet(post);
+    const view = render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    // What the flush writes as the create goes out, before any answer could be back.
+    const going: PostDraft = {
+      kind: 'post',
+      id: post.draftId,
+      idempotencyKey: post.idempotencyKey,
+      status: 'creating',
+      reports: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    act(() => setSheetAttempt(going));
+    expect(screen.getByRole('button', { name: 'Posting…' })).toBeInTheDocument();
+    expect(screen.queryByText(/may already be up/)).toBeNull();
+    // The signal goes mid-send: the answer isn't coming until it's back.
+    h.status = 'offline';
+    view.rerender(<Connected />);
+    expect(screen.getByText(/may already be up/)).toBeInTheDocument();
+    h.status = 'online';
+    view.rerender(<Connected />);
+    expect(screen.queryByText(/may already be up/)).toBeNull();
+    // Over, with no answer: now it's so.
+    await act(async () =>
+      land({ kind: 'refused', message: 'Couldn’t reach the server.', draft: going }),
+    );
+    expect(screen.getByText(/may already be up/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
   it('offline, the sheet keeps working and the Post waits', () => {
     h.status = 'offline';
     setSheet(withLake(openSheet()));

@@ -15,6 +15,7 @@ import {
   reportDraftEndTime,
   retryingAfterServerFailures,
   STRANDED_PIN_WORDS,
+  sentWithNoAnswer,
   waitingToSendLine,
 } from '@skating/core';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -25,6 +26,7 @@ import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Badge } from '../src/components/detailUi';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
 import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
+import { isDraftFlushing } from '../src/lib/flushService';
 import { doorHref } from '../src/lib/sheetDoors';
 
 /**
@@ -93,6 +95,7 @@ export default function QueueScreen() {
             <DraftRow
               key={draft.id}
               draft={draft}
+              offline={offline}
               onEdit={() => router.navigate(doorHref({ draft: draft.id }))}
               onDelete={() => confirmDraftDelete(draft, () => removeDraft(draft.id))}
               onResend={() => void resendDraft(draft.id)}
@@ -107,11 +110,13 @@ export default function QueueScreen() {
 /** One queued Post (A10 §9.1): its title or its lakes, the latest skate, its state. */
 function DraftRow({
   draft,
+  offline,
   onEdit,
   onDelete,
   onResend,
 }: {
   draft: PostDraft;
+  offline: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onResend: () => void;
@@ -148,7 +153,7 @@ function DraftRow({
           {draft.errorMessage}
         </Text>
       ) : null}
-      {sent ? (
+      {sentWithNoAnswer(draft, { sending: isDraftFlushing(draft.id), offline }) ? (
         <Text color="foregroundMuted" fontSize={12}>
           {POST_SENT_COPY}
         </Text>
