@@ -77,6 +77,24 @@ describe('groupedItems (D675)', () => {
     expect(topLine(grouped(posts))).toBeNull();
   });
 
+  it('ends with the posts that came without their reports, and says over the list that there are some', () => {
+    const bare = {
+      ...post('big', 3, []),
+      notLoaded: { reportId: 'r9', bodyName: 'Goose Pond', others: true },
+    };
+    const groups = grouped([...posts, bare]);
+    const top = topLine(groups, null, '1 post didn’t load here.');
+    const items = groupedItems(groups, OPEN, top, [bare]);
+    expect(items[0]).toMatchObject({ kind: 'warned', line: '1 post didn’t load here.' });
+    expect(items.slice(-2)).toEqual([
+      { kind: 'header', key: 'header:not-loaded', label: 'Didn’t load here' },
+      { kind: 'card', key: 'not-loaded:big', data: bare },
+    ]);
+    // It alone is a list, and not an empty one.
+    expect(groupedItems(grouped([bare]), OPEN, null, [bare]).length).toBeGreaterThan(0);
+    expect(groupedItems(grouped([]), OPEN, null)).toEqual([]);
+  });
+
   it('says what the thickness left out after the warnings, over an empty list too', () => {
     const LEFT = '2 more reports are left out.';
     const warned = [...posts, post('warned', 2, ['leavesOut'], { suitability: 'dont_go' })];
