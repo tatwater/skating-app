@@ -168,9 +168,9 @@ describe('Account', () => {
     const at = (over: Partial<PersonRead>) =>
       row(accountRows(personOf(over), { now: NOW, self: false }), 'sign-in');
     expect(at({ signInMethods: none })).toMatchObject({ status: 'Email', buttons: [] });
-    expect(at({ signInMethods: none })?.second).toBeUndefined();
-    expect(at({ signInMethods: { ...none, passkeys: 1 } })?.second).toBe('1 passkey');
-    expect(at({ signInMethods: { ...none, passkeys: 2 } })?.second).toBe('2 passkeys');
+    expect(at({ signInMethods: none })?.statusSecond).toBeUndefined();
+    expect(at({ signInMethods: { ...none, passkeys: 1 } })?.statusSecond).toBe('1 passkey');
+    expect(at({ signInMethods: { ...none, passkeys: 2 } })?.statusSecond).toBe('2 passkeys');
     // A server older than the page sends none at all.
     expect(at({ signInMethods: undefined })?.status).toBe('Not read from Clerk yet');
     expect(at({ signInMethods: null })).toMatchObject({

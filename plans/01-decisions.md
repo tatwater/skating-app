@@ -16813,7 +16813,8 @@ passkeys, how many just use email").** Clerk holds the ways in (D475). The conso
   drawn from this may say otherwise.
 - **A person's page** has *Signs in with* in its Account block (*Email · Google*, and *2 passkeys* under it), for admins and
   moderators alike. **The Overview's Metrics** has *Ways to sign in*: each way against everyone. Somebody with two is
-  counted in both, so the numbers don't add up to everyone; *Email only* is the people with none of the others.
+  counted in both, so the numbers don't add up to everyone. *Email OTP* is everyone, since every account keeps an
+  email; the line under the rows says how many have nothing else.
 - **Two writers.** Clerk's webhook, as an account changes, and a daily read of Clerk's whole list (the cron *refresh
   sign-in methods*). The daily read fills accounts from before this, new accounts whose first event came before their
   profile, lost deliveries, and passkeys, which Clerk's type for the webhook's user doesn't name. A list Clerk

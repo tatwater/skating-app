@@ -117,6 +117,8 @@ export type LeverRow = {
   tone: LeverTone;
   /** A second line under the row. */
   second?: string;
+  /** A second line under the state alone. */
+  statusSecond?: string;
   buttons: LeverButton[];
   /** Two buttons drawn as one joined group (Extend | Lift). */
   joined?: boolean;
@@ -400,8 +402,8 @@ function grantRow(
 }
 
 /**
- * "Email · Google · Phone": email first, since every account has one. Passkeys are a count, on the row's
- * second line: with everything connected, one line was cut off.
+ * "Email · Google · Phone": email first, since every account has one. Passkeys are a count, on a line under
+ * it: with everything connected, one line was cut off.
  */
 export function signInWords(m: PersonRead['signInMethods'] | undefined): string {
   // Absent, not `null`, from a server older than this page (a rollout, a rollback).
@@ -459,7 +461,7 @@ export function accountRows(
       label: F.signsInWith,
       status: signInWords(p.signInMethods),
       tone: p.signInMethods == null ? 'quiet' : 'ok',
-      ...(passkeys > 0 && { second: F.passkeys(passkeys) }),
+      ...(passkeys > 0 && { statusSecond: F.passkeys(passkeys) }),
       buttons: [],
     });
   }

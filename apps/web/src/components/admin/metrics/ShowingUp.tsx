@@ -1,4 +1,4 @@
-import { SIGN_IN_GROUPS, type SignInCounts } from '@skating/core';
+import type { SignInCounts } from '@skating/core';
 import { createColumnHelper, metaHelper, tableFeatures, useTable } from '@tanstack/react-table';
 import { type ReactNode, useMemo } from 'react';
 
@@ -25,6 +25,7 @@ import {
   type DayKey,
   dayLabel,
   dayTitle,
+  emailOnlyWords,
   instantLabel,
   type MostReportedRow,
   NOT_RECORDED,
@@ -34,7 +35,7 @@ import {
   pulseSub,
   pulseTicks,
   type ShowingUpData,
-  SIGN_IN_LABELS,
+  SIGN_IN_ROWS,
   shareOf,
   VANTAGE_LABELS,
   type VantageCounts,
@@ -580,31 +581,31 @@ export function WaysToSignIn({ counts }: { counts: SignInCounts | null }) {
   return (
     <div data-slot="ways-in" className="flex flex-col gap-(--space-2_5)">
       <dl className="m-0 flex flex-col gap-(--space-2)">
-        {SIGN_IN_GROUPS.map((group) => (
+        {SIGN_IN_ROWS.map(({ key, label, count }) => (
           <div
-            key={group}
-            data-key={group}
+            key={key}
+            data-key={key}
             className="grid grid-cols-[5.5rem_minmax(0,1fr)_2.5rem_4.5rem] items-center gap-x-(--space-2_5)"
           >
-            <dt className={cn(KICK, 'font-semibold tracking-kick')}>{SIGN_IN_LABELS[group]}</dt>
+            <dt className={cn(KICK, 'font-semibold tracking-kick')}>{label}</dt>
             <i aria-hidden="true" className="block h-[0.5625rem] bg-line">
               <i
                 data-slot="ways-in-bar"
                 className="block h-full bg-fg2"
-                style={{ width: people === 0 ? 0 : `${(counts[group] / people) * 100}%` }}
+                style={{ width: people === 0 ? 0 : `${(count(counts) / people) * 100}%` }}
               />
             </i>
             <dd className="m-0 text-right font-(family-name:--family-mono) text-[0.9375rem] leading-none font-medium text-fg tabular-nums">
-              {counts[group].toLocaleString('en-US')}
+              {count(counts).toLocaleString('en-US')}
             </dd>
             <dd className="m-0 text-right text-assist leading-none text-fg3">
-              {shareOf(counts[group], people)}
+              {shareOf(count(counts), people)}
             </dd>
           </div>
         ))}
       </dl>
       <p className="m-0 text-assist leading-list text-fg3">
-        {`What ${people.toLocaleString('en-US')} ${people === 1 ? 'account has' : 'accounts have'} connected, not what was used. Someone with two counts in both.`}
+        {`${emailOnlyWords(counts)} This is what’s connected, not what was used, and the rows overlap.`}
       </p>
     </div>
   );
