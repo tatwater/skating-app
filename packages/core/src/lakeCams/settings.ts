@@ -58,6 +58,22 @@ export const LATE_INTERVALS = 3;
 export const LATE_FLOOR_MS = 30 * MINUTE;
 /** The newest looks kept for staff. */
 export const MAX_KEPT_CHECKS = 50;
+/** How often a stream still live is written down as live: each write re-runs every open page's query. */
+export const CONFIRM_LIVE_EVERY_MS = HOUR;
+/** The least time between two requests to one owner's server (Lake Morey's `robots.txt` asks for it). */
+export const SAME_HOST_GAP_MS = 10_000;
+/** The longest a look should take. One with no answer after this was cut off. */
+export const LOOK_TAKES_MS = 3 * MINUTE;
+/** How long one run goes on starting visits. What it didn't reach is still due at the next. */
+export const PICTURE_RUN_MS = 5 * MINUTE;
+/** Looks in a row without a picture before a camera is dark: one failure is a passing one. */
+export const DARK_AFTER_FAILURES = 3;
+/** A certificate with less than this left is trouble. */
+export const CERTIFICATE_WARN_MS = 14 * DAY;
+/** How long a sudden change in a picture's size stays in front of staff. */
+export const SIZE_CHANGED_FOR_MS = DAY;
+/** Dark this long, a camera is listed for staff, in case it has moved. Sooner, it may be a storm. */
+export const DARK_FOR_STAFF_MS = 7 * DAY;
 /** What a picture camera's uptime is measured over. */
 export const UPTIME_WINDOW_MS = 30 * DAY;
 

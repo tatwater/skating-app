@@ -412,6 +412,40 @@ function toCreateArgs(input: CreateInput) {
   };
 }
 
+/** What a save takes from the tab: each photo's files, and where the map has it. */
+type EditPhoto = {
+  photo: PostSheet['reports'][number]['photos'][number];
+  row: ReturnType<typeof rowPlacementOf>;
+  full: Blob | null;
+  thumb: Blob | null;
+};
+
+/**
+ * Taken at the press. A save waits for the connection, and its form can be closed meanwhile, which lets go
+ * of the photos and the track.
+ */
+export function editPhotos(post: PostSheet): EditPhoto[] {
+  const report = post.reports[0];
+  return (report?.photos ?? []).map((photo) => ({
+    photo,
+    full: sheetPhotoBlob(photo.fullUri),
+    thumb: sheetPhotoBlob(photo.thumbUri),
+    // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+    // tab can check it against the trimmed track now.
+    row: rowPlacementOf(
+      sendablePlacement(
+        photo,
+        report?.sheet.scalars.showPutIn === false,
+        tabPlacementKnown({
+          waterBodyId: report?.sheet.waterBodyId,
+          activityId: report?.activityId,
+          trackDraftId: report?.trackDraftId,
+        }),
+      ),
+    ),
+  }));
+}
+
 /**
  * *Save changes* on the edit door: the Report's whole content block (last-write-wins, so the kept
  * photos lead and the new uploads follow) and the Post's words when it has a Post, in one
@@ -425,6 +459,7 @@ export async function saveSheetEditOnWeb(
   spots: readonly string[] = [],
   /** What to tell them once it's saved: an answer about a hazard that didn't go with it. */
   onNotice: (words: string) => void = () => {},
+  photos: readonly EditPhoto[] = editPhotos(post),
 ): Promise<string> {
   if (post.mode.kind !== 'edit') throw new Error('Not an edit');
   const reportId = post.mode.reportId as Id<'reports'>;
@@ -437,20 +472,7 @@ export async function saveSheetEditOnWeb(
     // earlier save that landed with its answer lost). Left alone if the update fails; a row no
     // Report names is the orphan sweep's.
     const stale: Id<'photos'>[] = [];
-    for (const photo of report.photos) {
-      // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
-      // tab can check it against the trimmed track now.
-      const row = rowPlacementOf(
-        sendablePlacement(
-          photo,
-          report.sheet.scalars.showPutIn === false,
-          tabPlacementKnown({
-            waterBodyId: report.sheet.waterBodyId,
-            activityId: report.activityId,
-            trackDraftId: report.trackDraftId,
-          }),
-        ),
-      );
+    for (const { photo, row, full, thumb } of photos) {
       if (photo.photoId !== undefined) {
         // A row reused only while it still says what the photo does now; else a fresh one.
         if (rowStillSays(photo, row)) {
@@ -459,18 +481,17 @@ export async function saveSheetEditOnWeb(
         }
         stale.push(photo.photoId as Id<'photos'>);
       }
-      const upload = async (uri: string) => {
-        const blob = sheetPhotoBlob(uri);
+      const upload = async (blob: Blob | null) => {
         if (blob === null) throw new Error('That photo is no longer in this tab — re-add it.');
         const url = await convex.mutation(api.photos.generateUploadUrl, {});
         return uploadToStorage(url, blob);
       };
       // One after the other, as the hazard path does: a thumbnail refused (the hour's photos spent,
       // B07-2) frees the full image already sent rather than leave a file no photo row names.
-      const storageId = await upload(photo.fullUri);
+      const storageId = await upload(full);
       let thumbStorageId: string;
       try {
-        thumbStorageId = await upload(photo.thumbUri);
+        thumbStorageId = await upload(thumb);
       } catch (error) {
         void convex
           .mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> })

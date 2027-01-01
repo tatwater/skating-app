@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({ pathname: '/' }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useAuth: () => ({ isLoaded: true, isSignedIn: true }),
+  useClerk: () => ({ loaded: true }),
 }));
 vi.mock('convex/react', () => ({
   // Through the way in: the current terms, the questions answered, no season open to re-ask them.
