@@ -918,12 +918,19 @@ async function oneBegunAndLeft(canvas: HTMLElement, by: 'mouse' | 'finger', inSi
     await drawn();
   };
   const open = c.getByRole('button', { name: 'Report a new hazard' });
+  const question = must(done.closest<HTMLElement>('.border-acc'));
   if (inSight) {
     // No room on a phone for the question and the rows it isn't about.
-    must(done.closest<HTMLElement>('.border-acc')).style.height = '6rem';
-    must(done.closest<HTMLElement>('.border-acc')).style.overflow = 'hidden';
+    question.style.height = '6rem';
+    question.style.overflow = 'hidden';
     column().scrollTop += done.getBoundingClientRect().top - 120;
-  } else column().scrollTop += open.getBoundingClientRect().top - 160;
+  }
+  // Its head stays up for as long as any of it shows, so all of it has to have gone by, with what's pressed
+  // down where the form will be.
+  else {
+    question.style.marginBottom = '5rem';
+    column().scrollTop += open.getBoundingClientRect().top - 160;
+  }
   await drawn();
   await expect(done.getBoundingClientRect().bottom > 0).toBe(inSight);
   await expect(boxes().some(([top]) => (top ?? 0) < window.innerHeight)).toBe(true);

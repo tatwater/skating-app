@@ -486,7 +486,10 @@ describe('buildFeedCardView', () => {
       },
       now,
     );
-    expect(located.sightingLabels).toEqual(['Open water, south end', 'Frozen over, large areas']);
+    expect(located.sightingLabels).toEqual([
+      'Open water, south end',
+      'Frozen over, in large areas',
+    ]);
     // All of it, where they said all of it (D695).
     const wholeLake = { type: 'open' as const, where: { extent: 'whole' as const } };
     expect(

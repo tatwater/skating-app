@@ -1,11 +1,14 @@
 import {
+  addSpotWords,
   emptySheet,
   hasUnreadThickness,
   inchesToCm,
   markSpot,
+  type ObservedFrom,
   ONE_NUMBER_EACH,
   RANGE_BACKWARD,
   type ReportSheetState,
+  readingLabel,
   type SheetReport,
   sheetReducer,
   THICKNESS_BAND_HINT,
@@ -19,14 +22,12 @@ import {
 } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnitsProvider } from '@/lib/units';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import {
-  ADD_SPOT,
   FIRST_THIS_ONE,
   readingGoes,
-  readingLabel,
   SPOT_MODE,
   SPOT_PLACE_HINT,
   ThicknessPanel,
@@ -34,6 +35,7 @@ import {
 import type { SheetBody } from './useSheetBody';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
+const ADD_SPOT = addSpotWords(undefined) ?? '';
 
 const body: SheetBody = {
   waterBodyId: 'wb1',
@@ -1207,5 +1209,105 @@ describe('a figure somebody else gave them (D539)', () => {
     fireEvent.click(chip('+ A measurement'));
     fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '4' } });
     expect(readings()).toEqual([{ method: 'told', valueCm: inchesToCm(4) }]);
+  });
+});
+
+describe('off the ice (D728)', () => {
+  const chip = (name: string) => screen.queryByRole('button', { name });
+  const saidFrom = (value: ObservedFrom, start: ThicknessReadingInput[] = []) =>
+    renderPanel({
+      start,
+      kept: sheetReducer(emptySheet(NOW, 'wb1'), {
+        type: 'select',
+        field: 'observedFrom',
+        key: value,
+        value,
+      }),
+    });
+
+  it('from shore it asks neither whether it held them nor whether it was all of where they tested', () => {
+    saidFrom('shore');
+    click(THICKNESS_BAND_LABELS.us['3_4']);
+    expect(screen.queryByText(/Did it hold/)).toBeNull();
+    expect(chip('Everywhere I tested')).toBeNull();
+    expect(chip('At this spot')).toBeInTheDocument();
+    expect(chip(ADD_SPOT)).toBeNull();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    expect(screen.queryByText(/Did it hold/)).toBeNull();
+  });
+
+  it('a figure somebody gave them can only have not held them, and was never measured by you', () => {
+    const { readings } = saidFrom('secondhand');
+    click('+ A measurement');
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+    type('Thickness in inches', '4');
+    // Pressed *measured*, it's still not theirs to have measured.
+    click('measured');
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+    expect(screen.queryByText('Where did you measure?')).toBeNull();
+    expect(chip('Held them')).toBeNull();
+    click("Didn't hold them");
+    expect(readings()[0]?.supportable).toBe(false);
+    expect(chip("+ A spot that didn't hold")).toBeInTheDocument();
+  });
+
+  it('what was said before keeps its number and nothing that it held, and a spot that only held isn’t there', () => {
+    saidFrom('shore', [
+      { method: 'measured', valueCm: inchesToCm(4), supportable: true },
+      { method: 'estimated', supportable: true },
+    ]);
+    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('4');
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+    expect(screen.queryByText(/Did it hold/)).toBeNull();
+  });
+});
+
+describe('the same place as something said higher up', () => {
+  it('is one press, and only its place', () => {
+    const { readings } = renderPanel({
+      start: [{ method: 'measured', valueCm: 10 }],
+      kept: sheetReducer(emptySheet(NOW, 'wb1'), {
+        type: 'select',
+        field: 'iceTypes',
+        key: 'black_ice',
+        value: { type: 'black_ice', where: { sector: 'N', extent: 'patches' } },
+      }),
+    });
+    click('Choose on the lake');
+    expect(readings()[0]?.where).toBeUndefined();
+    click('Same place as the black ice');
+    expect(readings()[0]?.where).toEqual({ sector: 'N' });
+  });
+});
+
+describe('the box a new measurement is typed in', () => {
+  const pointer = (coarse: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: coarse && query.includes('coarse'),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  const frame = () =>
+    act(async () => {
+      await new Promise((done) => requestAnimationFrame(() => done(null)));
+    });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('has the caret as it opens, so what’s typed next is the number', async () => {
+    pointer(false);
+    renderPanel();
+    click('+ A measurement');
+    await frame();
+    expect(screen.getByLabelText('Thickness in inches')).toHaveFocus();
+  });
+
+  it('on a phone waits for a tap, with the keyboard down', async () => {
+    pointer(true);
+    renderPanel();
+    click('+ A measurement');
+    await frame();
+    expect(screen.getByLabelText('Thickness in inches')).not.toHaveFocus();
   });
 });

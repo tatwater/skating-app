@@ -7,6 +7,7 @@ import {
   selectedValues,
   sheetReducer,
   sheetSightingKey,
+  type Where,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
@@ -134,7 +135,7 @@ function ModeHandle() {
   return null;
 }
 
-function Pane({ withBody = true }: { withBody?: boolean }) {
+function Pane({ withBody = true, lake = body }: { withBody?: boolean; lake?: SheetBody }) {
   const post = useSheet();
   const report = post?.reports[0];
   if (!report) return null;
@@ -142,17 +143,17 @@ function Pane({ withBody = true }: { withBody?: boolean }) {
     <InstrumentPane
       report={report}
       ordered={post?.reports ?? []}
-      body={withBody ? body : null}
+      body={withBody ? lake : null}
       inert={false}
     />
   );
 }
 
-function renderPane(withBody = true) {
+function renderPane(withBody = true, lake?: SheetBody) {
   return render(
     <ConsoleModeProvider>
       <ModeHandle />
-      <Pane withBody={withBody} />
+      <Pane withBody={withBody} {...(lake ? { lake } : {})} />
     </ConsoleModeProvider>,
   );
 }
@@ -405,9 +406,16 @@ describe('InstrumentPane (5.1)', () => {
     const onChange = vi.fn();
     const onExit = vi.fn();
     act(() =>
-      mode.set({ kind: 'where', label: 'Snow covered', where: undefined, onChange, onExit }),
+      mode.set({
+        kind: 'where',
+        label: 'Snow covered',
+        question: 'Where was it snow-covered?',
+        where: undefined,
+        onChange,
+        onExit,
+      }),
     );
-    expect(screen.getByText('Where is the snow covered?')).toBeInTheDocument();
+    expect(screen.getByText('Where was it snow-covered?')).toBeInTheDocument();
     const map = screen.getByRole('region', { name: /with your put-in/ });
     // They may be about to mark one that's up already.
     expect(map).toHaveAttribute('data-hazards', '1');
@@ -415,7 +423,7 @@ describe('InstrumentPane (5.1)', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     // A sub-mode is left by a click, never Esc.
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.getByText('Where is the snow covered?')).toBeInTheDocument();
+    expect(screen.getByText('Where was it snow-covered?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onExit).toHaveBeenCalled();
     expect(mode.current).toBeNull();
@@ -470,7 +478,15 @@ describe('InstrumentPane (5.1)', () => {
     renderPane();
     const spots = () => screen.getByRole('region', { name: /with your put-in/ }).dataset.spots;
     const ask = (where: ReturnType<typeof at> | undefined) =>
-      act(() => mode.set({ kind: 'where', label: 'Open water', where, onChange: vi.fn() }));
+      act(() =>
+        mode.set({
+          kind: 'where',
+          label: 'Open water',
+          question: 'Where was the open water?',
+          where,
+          onChange: vi.fn(),
+        }),
+      );
     ask(undefined);
     expect(spots()).toBe('Open water; Open water');
     ask(at(43.64));
@@ -519,7 +535,7 @@ describe('InstrumentPane (5.1)', () => {
     expect(pointed()).toHaveTextContent('none');
   });
 
-  it('a sighting’s own question, which “Where is the…” doesn’t say', () => {
+  it('asks the card’s own question', () => {
     renderPane();
     act(() =>
       mode.set({
@@ -531,7 +547,27 @@ describe('InstrumentPane (5.1)', () => {
       }),
     );
     expect(screen.getByText('Where was the open water?')).toBeInTheDocument();
-    expect(screen.queryByText(/Where is the/)).toBeNull();
+  });
+
+  it('offers the ring only while there is one: in a bay the map has gone to, its parts are beside the map', () => {
+    renderPane(true, { ...body, bays: [{ id: 'mill', name: 'Mill Cove', polygon: POLY }] });
+    const ask = (where?: Where) =>
+      act(() =>
+        mode.set({
+          kind: 'where',
+          label: 'Black ice',
+          question: 'Where was the black ice?',
+          where,
+          onChange: vi.fn(),
+        }),
+      );
+    ask();
+    expect(screen.getByText(/on the ring/)).toBeInTheDocument();
+    ask({ subAreaId: 'mill' });
+    expect(screen.queryByText(/ring/)).toBeNull();
+    expect(
+      screen.getByText('Click the spot on the lake, or pick a part of the bay beside the map'),
+    ).toBeInTheDocument();
   });
 
   it('asks where you got on, and where a photo was taken', () => {

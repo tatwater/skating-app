@@ -3591,6 +3591,44 @@ the field, optional, and keeps `countThumbs`, or the marked ones would be counte
 
 **Not tried:** a real phone.
 
+### 8.61 Saying where, again (2027-01-01)
+
+What a try of §8.57 in a browser found, on both screens, and one thing beside it: a thickness from off the ice. Web, core, server and the
+phone app; nothing stored changes shape, and nothing to run. Decisions: D724, D728, D729. 8.58 and 8.60 are other threads'.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A second place opened and left empty** | posted as the whole lake: "Smooth, at one spot" and "Smooth" | not sent, not counted, and gone with *Done* |
+| **The same, from an older app** | stored | dropped by the server, before an edit's answers are compared |
+| **From shore, a thickness** | *Did it hold you?*, *Everywhere I tested* | the number, its place and *At this spot* |
+| **Told of it, a thickness** | *Held them* too, and "Where did you measure?" | *Didn't hold them* alone, and "Where was that?" |
+| ***Done* on the first of three** | closed them all | on to the next one still to answer |
+| **A card's question, *Skip* and *Done*, on a phone** | under the sheet's header once a second place was pressed | on the screen with the card |
+| **A measurement moved** | nothing said | "Moved from the east side." |
+| **The questions** | "Where is the smooth?" | "Where was it smooth?" |
+| **The count** | broke over three lines | one line, beside the cards' names |
+| ***+ A measurement*, on a desk** | what was typed next went nowhere | the box has the caret |
+| **The map's banner, in a bay** | told them to press a ring that wasn't there | the spot, or a part of the bay beside the map |
+| **The map page on a phone, with a bay picked** | "Nothing picked yet" | "Mascoma South" |
+| **Names on the map** | the one being picked over one already there | clear of it |
+
+**What the build found.**
+- **The empty place is older than §8.57**, which gave it *Skip* and changed nothing that's sent. From the ice a sighting with no place
+  always held *Post* up (D210); ice and surface words never did, nor a sighting from shore.
+- **On the server it's one place**: every path a report or its pins come in by goes through `validateReportInput`, so `reports.update` has
+  no empty one in hand when it takes back an answer's hazard or looks for ones to add. The whole-lake rule (D695) isn't touched.
+- **The next step was off the bottom of the panel.** "Click the water where you mean." is where the answer goes, at the top; *How much of
+  it* and what a search finds are brought into view.
+- **A collapsing section was a scroller of its own**, which kept a card's head from staying up. It clips now.
+- **A reading that only held was drawn on the map** as a spot of the report's. It goes by the same rule.
+
+**With the founder:** the questions and the other new words, what *Done* does, dropping and not refusing, and *Didn't hold* staying.
+
+**What it left.** A report already stored with an empty second place reads as it did until it's edited. The phone app doesn't bring *How much
+of it* into view, and a number given there by somebody who was told of it starts as *measured*, as before.
+
+**Not tried:** a signed-in app, or a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

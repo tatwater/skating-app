@@ -25,6 +25,7 @@ import {
   seasonOf,
   shownAudience,
   shownQuality,
+  shownThickness,
   shownThinIceContext,
   thicknessCountLine,
   thicknessReadingLine,
@@ -170,7 +171,8 @@ export function ReportDetail({
   }, [track, setTrackPath]);
 
   // The day a spot held them is the lake's own too (D659).
-  const saysHeld = report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
+  const thickness = report ? shownThickness(report) : undefined;
+  const saysHeld = thickness?.readings.some((r) => r.supportable !== undefined);
   const lakeZone = useLakeTimeZone(
     report && (report.accident || saysHeld) ? report.waterBodyId : undefined,
   );
@@ -199,7 +201,7 @@ export function ReportDetail({
     timeZone: accidentZone,
     now: Date.now(),
   });
-  const readings = report.iceThickness?.readings ?? [];
+  const readings = thickness?.readings ?? [];
   const markedBy = markedByFor(author, {
     own: isOwn,
     blocked: authorBlocked,
@@ -222,10 +224,10 @@ export function ReportDetail({
         });
   const hazards = reportHazardsView(filed, aroundRead, markedBy, { lakeName: bodyName, units });
   // This report's own only: a Post over several lakes warns on the one that was thin.
-  const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
+  const thinIce = reportThinIce(thinIceOf(thickness), around, markedBy);
   const audience = shownAudience(report);
   const quality = shownQuality(report);
-  const testedLine = thicknessCountLine(report.iceThickness, report.bayNames);
+  const testedLine = thicknessCountLine(thickness, report.bayNames);
   const contextLine = thinIceContextLine(
     shownThinIceContext(thinIceContextOf(report), report.observedFrom),
     {

@@ -239,7 +239,7 @@ export function sectorLabel(sector: Sector, axisDeg?: LakeAxis): string {
 }
 
 /**
- * A `where` in words — "patches, north end of Malletts Bay", "near shore", "off Shelburne Point" —
+ * A `where` in words — "in patches, north end of Malletts Bay", "near shore", "off Shelburne Point" —
  * for a chip's or a reading's line on the sheet and on the detail. `bayNames` resolves a bay id
  * to its name; without it (or for a bay that is gone) the bay is left unsaid rather than shown as
  * an id. `axisDeg` is how the lake lies (`lakeAxis`), where it's known, so a part is called the end,
@@ -256,8 +256,12 @@ export function describeWhere(
   spots?: number,
 ): string {
   const parts: string[] = [];
-  if (where.extent && where.extent !== 'whole')
-    parts.push(humanizeEnum(where.extent).toLowerCase());
+  // "Mostly south end", but "in patches, south end": how it lay there, and then where.
+  const lay =
+    where.extent === 'patches' || where.extent === 'large_areas'
+      ? [`in ${humanizeEnum(where.extent).toLowerCase()}`]
+      : [];
+  if (where.extent === 'mostly') parts.push('mostly');
   const bay = where.subAreaId !== undefined ? bayNames?.[where.subAreaId] : undefined;
   if (where.sector) {
     const sector =
@@ -275,8 +279,9 @@ export function describeWhere(
   // may say more about the place than that the author was by it (D3).
   if (where.point?.name) parts.push(`near ${where.point.name}`);
   const spot = unnamedSpot(where);
-  const marked = spot && (parts.length > 0 || where.words) ? [markedWords(spot, spots)] : [];
-  const place = [...(parts.length > 0 ? [parts.join(' ')] : []), ...marked].join(', ');
+  const marked =
+    spot && (lay.length + parts.length > 0 || where.words) ? [markedWords(spot, spots)] : [];
+  const place = [...lay, ...(parts.length > 0 ? [parts.join(' ')] : []), ...marked].join(', ');
   if (!where.words) return place;
   return place ? `${place}: “${where.words}”` : `“${where.words}”`;
 }

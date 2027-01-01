@@ -38,8 +38,8 @@ export type ConsoleMode = (
       kind: 'where';
       /** The chip the question is about, for the banner and the chip's own brackets. */
       label: string;
-      /** The question in full, when "Where is the {label}?" doesn't read. */
-      question?: string;
+      /** What's being asked, in full. */
+      question: string;
       where: Where | undefined;
       /** Open water or skim ice: only water will do, and a landmark's name is somewhere to look for it. */
       marksWater?: boolean;

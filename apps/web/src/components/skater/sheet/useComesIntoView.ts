@@ -16,11 +16,12 @@ const TYPING = 'input, textarea, select, [contenteditable="true"]';
  * aimed at whatever was there before, so it isn't an answer. Nor is one in the same place as the last, for a
  * moment after the column has moved: what's there now is something else. The keyboard's are its own. With
  * `stays`, the box is one that may have been there all along, so only a press after it has moved is held back.
+ * Where there's more of the box than the column shows, it's its start that is seen (`top`, which is at it).
  */
 export function useComesIntoView(
   box: RefObject<HTMLElement | null>,
   key: string | null,
-  { stays = false }: { stays?: boolean } = {},
+  { stays = false, top }: { stays?: boolean; top?: RefObject<HTMLElement | null> } = {},
 ): (e: MouseEvent) => void {
   const pointer = useRef({ down: false, at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
   const settledAt = useRef(Number.NEGATIVE_INFINITY);
@@ -68,6 +69,7 @@ export function useComesIntoView(
       if (document.activeElement?.matches(TYPING)) return;
       const was = box.current?.getBoundingClientRect().top;
       box.current?.scrollIntoView?.({ block: 'nearest' });
+      top?.current?.scrollIntoView?.({ block: 'nearest' });
       if (box.current?.getBoundingClientRect().top === was) return;
       settledAt.current = performance.now() + SETTLE_MS;
       slidUnder(pointer.current);
@@ -77,7 +79,7 @@ export function useComesIntoView(
       clearTimeout(timer);
       taken();
     };
-  }, [box, key, stays]);
+  }, [box, key, stays, top]);
   return (e) => {
     if (e.detail === 0 || performance.now() >= settledAt.current) return;
     e.preventDefault();

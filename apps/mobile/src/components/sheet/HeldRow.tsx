@@ -1,3 +1,4 @@
+import { HELD_ANSWERS, HELD_QUESTIONS } from '@skating/core';
 import { XStack, YStack } from 'tamagui';
 import { tapHeld } from '../../lib/thinIceSheet';
 import { SheetChip } from './SheetChip';
@@ -13,28 +14,31 @@ export function HeldRow({
   onChange,
   required = false,
   theirs = false,
+  choices = [true, false],
 }: {
   held: boolean | undefined;
   onChange: (held: boolean | undefined) => void;
   required?: boolean;
   /** The spot is somebody else's, who told them of it. */
   theirs?: boolean;
+  /** The answers there are, from where they saw it (core `heldChoices`): with none it isn't asked. */
+  choices?: readonly boolean[];
 }) {
+  const whose = theirs ? 'theirs' : 'mine';
+  if (choices.length === 0) return null;
   const pick = (next: boolean) => onChange(tapHeld(held, next, required));
   return (
     <YStack gap="2">
-      <SubLabel>{theirs ? 'Did it hold them?' : 'Did it hold you?'}</SubLabel>
+      <SubLabel>{HELD_QUESTIONS[whose]}</SubLabel>
       <XStack gap={6} flexWrap="wrap">
-        <SheetChip
-          label={theirs ? 'Held them' : 'Held me'}
-          tier={held === true ? 'solid' : undefined}
-          onPress={() => pick(true)}
-        />
-        <SheetChip
-          label={theirs ? "Didn't hold them" : "Didn't hold me"}
-          tier={held === false ? 'solid' : undefined}
-          onPress={() => pick(false)}
-        />
+        {choices.map((one) => (
+          <SheetChip
+            key={String(one)}
+            label={HELD_ANSWERS[whose][one ? 'held' : 'didnt']}
+            tier={held === one ? 'solid' : undefined}
+            onPress={() => pick(one)}
+          />
+        ))}
       </XStack>
     </YStack>
   );
