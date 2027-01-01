@@ -2752,7 +2752,7 @@ of someone's writing against an answer carried from the lake before.
 
 **With the founder:** the questions are in the pull request.
 
-### 8.39 A report's map: marks on their spots, and photos that open (2027-01-01)
+### 8.40 A report's map: marks on their spots, and photos that open (2027-01-01)
 
 From the same look at reading reports in a browser. Built for the web only: nothing on the server, nothing to run.
 Decisions: D650, D651, D652.
@@ -2778,6 +2778,12 @@ focus brought it up, the one a closing card hands back included.
 on a phone. Open, it covered hazards on Lake Morey and took their presses, because it was only checked against the marks
 when they moved. With two pins 16 px apart, a mouse on the middle of one opened the other. Both are fixed, and not yet
 tried again in the signed-in app.
+
+**What the review before the pull request found.** A finger on a hazard's corner, or on the edge a number has round it, could
+open a photo beside it: that was measured as a circle, and a hazard is a square. The map could slide back to a mark when its
+browser window came back from behind another, go to a hazard after somebody had moved the map while its card loaded, and
+carry a mark just tabbed to off its other edge. On a small phone it put a hazard under its own sheet. And in large text the
+depth key's figures ran into each other.
 
 **What it left.** In the console's drawing modes, tabbing to a hazard off the map doesn't move the map, since its own list is
 how a key gets to one there. Pressing a hazard in a lake's own list on a wide screen leaves the map too. The phone app's
