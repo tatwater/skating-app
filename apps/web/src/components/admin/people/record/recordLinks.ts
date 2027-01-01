@@ -5,7 +5,7 @@ import { hazardLit } from '../../body/tabs/hazards/hazardsMap';
 import { weekday } from '../../shell/timeWords';
 import { floorText } from '../answers';
 import { dateWords, personName } from '../person/personModel';
-import type { ItemRead } from './recordModel';
+import { type ItemRead, titleOf } from './recordModel';
 import { KIND_WORDS, RECORD_WORDS as W } from './recordWords';
 
 /**
@@ -115,7 +115,12 @@ export function opensOf(read: ItemRead, can: OpensCan, now: number, tz?: string)
         break;
       }
       const status = statusOf(read.published) ?? 'visible';
-      const text = content.text?.trim() || null;
+      const words = titleOf(kind, content);
+      const text = words.gone
+        ? null
+        : words.from === undefined
+          ? words.text
+          : `${words.from}: ${words.text}`;
       rows.push({
         key: 'self',
         label: W.opens.report,

@@ -10,7 +10,8 @@
  *    (`ReadBudget.waves`): each row reserves its worst case before it reads, the difference is handed
  *    back when its wave is done, and which rows are read depends only on the page's order;
  * 3. **what a row is on** — the Report a comment or a Post names its body through (each once a page,
- *    `PageCache`), the erasure row of an item that is gone — in waves again;
+ *    `PageCache`), the Post a Report with no words of its own was written in, the erasure row of an item
+ *    that is gone — in waves again;
  * 4. **the names** — each distinct body's library row and each distinct person's People row, once a
  *    page, in waves.
  *
@@ -26,6 +27,7 @@ import { authorDeletedAtOf } from './authorDeletion';
 import type { VerdictTargetType } from './contentVerdicts';
 import { withdrawnAtOf } from './eraseClock';
 import { type ReadBudget, ROW_MAX, type RowKind, type Share } from './readBudget';
+import { hasOwnWords, type PostWords, postWordsOf } from './reportWords';
 import { VERDICT_TABLE } from './verdictTargets';
 
 /** Rows per page of a record list, at most — each page is also sized by what its rows can weigh. */
@@ -66,13 +68,27 @@ export interface RecordContent {
   at: number;
   text: string | null;
   title?: string | null;
+  /**
+   * A Report's: what was written for its whole Post (`lib/reportWords`), where the sheet's main box is
+   * kept. Absent when nothing was, and on a list's row for a Report with words of its own.
+   */
+  post?: PostWords;
 }
 
-export function contentOf(targetType: VerdictTargetType, doc: RecordContentDoc): RecordContent {
+export function contentOf(
+  targetType: VerdictTargetType,
+  doc: RecordContentDoc,
+  post: Doc<'posts'> | null = null,
+): RecordContent {
   switch (targetType) {
     case 'report': {
       const r = doc as Doc<'reports'>;
-      return { at: r.skateEndTime, text: r.notes ?? null };
+      const words = postWordsOf(post);
+      return {
+        at: r.skateEndTime,
+        text: r.notes ?? null,
+        ...(words !== null ? { post: words } : {}),
+      };
     }
     case 'post': {
       const p = doc as Doc<'posts'>;
@@ -187,6 +203,8 @@ export interface VerdictLoad {
   target: RecordContentDoc | null;
   /** The Report a comment or a Post names its body through. */
   report: Doc<'reports'> | null;
+  /** The Post a Report with no words of its own was written in ({@link postIdOf}). */
+  post: Doc<'posts'> | null;
   /** The erasure's own audit row, for an item that is gone (Reversed only). */
   erase: Doc<'moderationActions'> | null;
 }
@@ -206,6 +224,16 @@ export function reportIdOf(
   if (targetType === 'comment') return (target as Doc<'comments'>).reportId;
   if (targetType === 'post') return (target as Doc<'posts'>).reportIds[0] ?? null;
   return null;
+}
+
+/** The Post whose words a list shows for a Report: none when the Report has its own. */
+export function postIdOf(
+  targetType: VerdictTargetType,
+  target: RecordContentDoc | null,
+): Id<'posts'> | null {
+  if (target === null || targetType !== 'report') return null;
+  const report = target as Doc<'reports'>;
+  return hasOwnWords(report) ? null : (report.postId ?? null);
 }
 
 /** The body an item is on: on the row, or through its Report. */
@@ -253,12 +281,13 @@ function readErase(ctx: QueryCtx, share: Share, targetType: VerdictTargetType, t
  */
 export interface PageCache {
   reports: Map<string, Doc<'reports'> | null>;
+  posts: Map<string, Doc<'posts'> | null>;
   names: Map<string, string | null>;
   persons: Map<string, RecordPerson>;
 }
 
 export function newPageCache(): PageCache {
-  return { reports: new Map(), names: new Map(), persons: new Map() };
+  return { reports: new Map(), posts: new Map(), names: new Map(), persons: new Map() };
 }
 
 /**
@@ -289,6 +318,31 @@ export async function readReports(
   return missed;
 }
 
+/** The distinct Posts `ids` names, each read once a page, as {@link readReports} reads Reports. */
+export async function readPosts(
+  ctx: QueryCtx,
+  reads: ReadBudget,
+  ids: readonly (Id<'posts'> | null)[],
+  cache: PageCache,
+): Promise<Set<string>> {
+  const wanted = [
+    ...new Set(ids.filter((id): id is Id<'posts'> => id !== null && !cache.posts.has(id))),
+  ];
+  const read = await reads.waves(
+    wanted,
+    () => ({ bytes: ROW_MAX.post, reads: 1 }),
+    async (id, share) => ({ id, post: await share.read('post', () => ctx.db.get(id)) }),
+    () => null,
+  );
+  const missed = new Set<string>();
+  wanted.forEach((id, i) => {
+    const r = read[i];
+    if (r === null || r === undefined) missed.add(id);
+    else cache.posts.set(id, r.post);
+  });
+  return missed;
+}
+
 /**
  * Stages 2 and 3 of a page's reads for each row: the decision (and its ending), the item; then the
  * Report it names its body through (once a page, `cache`) or its erasure row. Rows after the first the
@@ -315,25 +369,34 @@ export async function loadVerdicts(
           : Promise.resolve(null),
         readTarget(ctx, share, v.targetType, v.targetId),
       ]);
-      return { verdict: v, decision, ending, target, report: null, erase: null };
+      return { verdict: v, decision, ending, target, report: null, post: null, erase: null };
     },
     () => null,
   );
   const whole = takeUntilNull(first);
-  // The Reports, each once a page; then, for an item that is gone, its erasure row.
+  // The Reports and the Posts, each once a page; then, for an item that is gone, its erasure row.
   const missed = await readReports(
     ctx,
     reads,
     whole.map((row) => reportIdOf(row.verdict.targetType, row.target)),
     cache,
   );
+  const unread = await readPosts(
+    ctx,
+    reads,
+    whole.map((row) => postIdOf(row.verdict.targetType, row.target)),
+    cache,
+  );
   const reached: VerdictLoad[] = [];
   for (const row of whole) {
     const reportId = reportIdOf(row.verdict.targetType, row.target);
+    const postId = postIdOf(row.verdict.targetType, row.target);
     if (reportId !== null && missed.has(reportId)) break;
+    if (postId !== null && unread.has(postId)) break;
     reached.push({
       ...row,
       report: reportId !== null ? (cache.reports.get(reportId) ?? null) : null,
+      post: postId !== null ? (cache.posts.get(postId) ?? null) : null,
     });
   }
   const second = await reads.waves(

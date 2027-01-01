@@ -3156,7 +3156,7 @@ was refused.
 
 **What it left.**
 - **Hiding something with some hundreds of flags may fail, and hide nothing**, on a busy server. The inbox's Hide already could.
-- While a report is down, nothing is said of a comment on it that is hidden or brought back.
+- While a report is down, nothing is said of a comment on it that is hidden or brought back. (It waits for the report since, §8.53.)
 - On a phone, the banner for a removal doesn't take the place of the one that said it was hidden.
 - A writer who had these notices off when something came back isn't told if it's hidden again, even with them on by then.
 
@@ -3207,6 +3207,50 @@ says the whole lake is open.
 
 **Not tried:** a real phone, or larger text on one.
 
+### 8.53 Moderators read the whole report (2027-01-01)
+
+What checking §8.47 in a browser found. Web, server and phone app; an optional field and an index on comments, nothing to run.
+Decisions: D706, D707, D708. §8.50 to §8.52 are held for work being built or in review.
+
+| | Before | Now |
+| --- | --- | --- |
+| **The words in a report's main box, to staff** | not shown: "No notes on this report" | shown wherever a report is judged or named (D706) |
+| **The same, on the writer's copy of their hidden report** | the title and the notes | all of it |
+| **A post of several reports** | | says which words are the whole post's, and which are this report's |
+| **A comment brought back while its report is down** | its writer never heard | told when the report is back (D707) |
+| **A hazard's page, once a moderator hides it** | "Hazard not found" | who hid it, and where to restore it (D708) |
+| **"9 filed", on the page of somebody who flagged the reader** | counted the flags about the reader | leaves them out (D688) |
+
+**How it reads.** `lib/reportWords` is the one place that says what a report's words are. A list reads a post only for a report
+with no words of its own, and counts it against the page's budget: a page of long ones is shorter, never refused.
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only, on a machine with about five times the work it has cores
+for), against limits of 16 MiB and 32,000 documents read, 16,000 written, 4,096 reads and 1 s of the function's own time.
+Comments were as long as they can be, each by a writer of its own. What a report's comments are owed is told 50 at a time:
+
+| | read | documents read | written | reads | own time |
+| --- | --- | --- | --- | --- | --- |
+| telling 50, the most one goes at | 0.7 MB | 152 | 101 | 284 | under 0.1 s (0.37 s with its waiting) |
+| bringing back a report with 130 owed | 0.1 MB | 37 | 16 | 260 | under 0.01 s |
+| bringing back a post of 20 reports, 157 owed | 1.3 MB | 306 | 111 | 357 | 0.01 s |
+
+Of 130 owed on one report, the 110 with news were each told once, after three goes. The other 20 heard nothing: put back to what
+their writer last knew, deleted by their writer, or the writer had turned these notices off. 100 owed took two goes and a third
+that found none and stopped. Across the post of 20, all 157 were told
+once; twenty goes started together there, and the slowest took 0.19 s of its own time.
+
+**What the review of the pull request found.** A link to a hazard folded into a hidden one still read "Hazard not found" to
+staff. And the label over a post's words counted reports their author had deleted, so it gives no number now. Both are fixed.
+
+**What was looked at and left.** Staff search finds lakes and people, never words. The safety email to staff has no words of any
+kind in it (D706).
+
+**What it left.**
+- A hazard's own writer, on staff, still reads "Hazard not found".
+- A report brought back, taken down again and brought back again inside a minute can have a comment's notice go before the
+  second of those can no longer be undone.
+
+**Not tried:** a real phone.
 ### 8.54 Finding a lake, and seeing its name (2027-01-01)
 
 Four things from the scouts' runs. Web, core and the server's search, with two lines in the phone app; nothing stored, nothing to run.

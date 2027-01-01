@@ -17681,6 +17681,61 @@ report says what was seen: the report, the cards, the group email, the sheet and
 
 ---
 
+*D700 to D705 are held for §8.50 to §8.52 of [`phase-B03`](./phases/B03-skater-web.md): built or being built.*
+
+---
+
+## D706 — Whoever judges a report reads all its words (B03; extends D185, D687)
+
+**Decided (2027-01-01, the builder's call):** what somebody types in the report sheet's main box is kept on the post, and staff
+were shown only a report's own notes. Most reports have all their words in that box, so a moderator read "No notes on this
+report" and judged it without them.
+
+- **Staff read both**, wherever a report is judged or named: the complaint, its line in the inbox, what's around it, a comment's
+  report, what somebody wrote on their page, and the excerpt beside a request. So does its writer, on their copy of a hidden one.
+- **"No notes" is said only when neither holds a word.** Words this reader may not see are said to be hidden.
+- **A post of several reports says which words are whose**: "Written for its whole post" over the post's, "Written for this
+  report" over its own. Where there's one line to say it in, "From its post:" comes first. With one report there is nothing to
+  tell apart, and nothing is added.
+- **It doesn't say how many reports.** A post keeps the ones its author deleted until they are erased, and counting those left
+  is a read for each.
+- **The post's words keep their own rule.** A post that is hidden or removed is read by those who may read hidden content, and
+  its writer has no copy of a removed one.
+- **The safety email to staff still has no words in it.** It says what kind of thing was flagged and links to it. Words sent by
+  email would outlive their writer's account.
+
+**Related:** D185, D269, D687, D689.
+
+---
+
+## D707 — News of a comment waits for its report (B03; amends D689)
+
+**Decided (2027-01-01, the builder's call):** while a report is down, nothing is said of a comment on it. The notice was dropped,
+so a writer told their comment was hidden never heard it was back.
+
+- **It waits with the comment**, and is sent when the report is back up, after the minute every notice waits.
+- **It says what holds by then.** A comment that is again where its writer last heard it was sends nothing, and neither does one
+  they deleted.
+- **This goes for a comment that was hidden meanwhile as well**, so its writer isn't left to find out.
+
+**Related:** D248, D689.
+
+---
+
+## D708 — A hidden hazard tells staff who hid it (B03; extends D685, D688)
+
+**Decided (2027-01-01, the builder's call):** after hiding a hazard, a moderator's page for it said "Hazard not found". It says now
+what a report's does: that it's hidden or removed, by whom, and a link to its author's page, where it can be restored.
+
+- **A link to one that was folded into another** says it of the one on the map, as the hazard's page itself opens that one.
+- **Staff alone.** Everybody else still reads that it wasn't found. So does the one who marked it, on staff or not: nobody is
+  told of their own hazard's takedown (D689).
+- **A count is a way to work out a flag too** (D688). On somebody's page, "N filed" leaves out the flags they sent about the reader.
+
+**Related:** D685, D688, D689.
+
+---
+
 ## D712 — A short word in a lake's name finds it in full, and the other way round (B03; extends D621)
 
 **Decided (2027-01-01, from the scouts' *R314*; the rule is the builder's).** "Ft Pond" listed every pond but Fort Pond. D621 had taught

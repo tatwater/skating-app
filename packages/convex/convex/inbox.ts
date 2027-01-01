@@ -76,7 +76,8 @@ import {
   TODAY_CAP,
 } from './lib/inboxViews';
 import { itemAbout } from './lib/ownFlags';
-import { CHARGED_QUERY_BUDGET, requestBudget } from './lib/readBudget';
+import { CHARGED_QUERY_BUDGET, ROW_MAX, requestBudget } from './lib/readBudget';
+import { type PostWords, postWordsOf } from './lib/reportWords';
 import { CALIBRATION_WINDOW_DAYS, stefanWindowFor } from './lib/stefanWindow';
 import { literals } from './lib/validators';
 
@@ -417,6 +418,8 @@ export type FlagTargetView =
           report: ReportSubjectView;
           /** The title it was posted under; absent when it has none, or its words are held back. */
           postTitle?: string;
+          /** What was written for its whole post (`lib/reportWords`); absent as the title is. */
+          postWords?: PostWords;
         }
       | {
           targetType: 'post';
@@ -1187,6 +1190,8 @@ export type AroundReportView = {
   /** The author's visible reports (*· 14 reports*); null when not read. */
   authorReports: number | null;
   notes: string | null;
+  /** What was written for its whole post (`lib/reportWords`); absent when nothing was. */
+  postWords?: PostWords;
   claims: ReportClaimsView;
   /** From the flagged report's point; null when either point is missing. */
   distanceMeters: number | null;
@@ -1742,7 +1747,8 @@ export const aroundIt = query({
         .order(dir === 'before' ? 'desc' : 'asc');
       const reports = q[Symbol.asyncIterator]();
       for (;;) {
-        if (!budget.affordsRead('report')) {
+        // A report, its author and its post's words: a listed one is never shown as if it had none.
+        if (!budget.affords(ROW_MAX.report + ROW_MAX.profile + ROW_MAX.post)) {
           capped = true;
           break;
         }
@@ -1764,25 +1770,34 @@ export const aroundIt = query({
           break;
         }
         rows.push(rep);
+        await r.get<'profiles'>('profile', rep.authorId);
+        await r.get<'posts'>('post', rep.postId);
       }
       return { rows, capped };
     };
+    // The flagged one's own, before its neighbors fill the budget; every row's are then in hand.
+    await r.get<'profiles'>('profile', flagged.authorId);
+    await r.get<'posts'>('post', flagged.postId);
     const before = await side('before');
     const after = await side('after');
     const others = [...before.rows, ...after.rows];
-    const view = async (rep: Doc<'reports'>): Promise<AroundReportView> => ({
-      reportId: rep._id,
-      skateStartTime: rep.skateStartTime ?? null,
-      skateEndTime: rep.skateEndTime,
-      observedFrom: rep.observedFrom ?? null,
-      author: personRef(await r.get<'profiles'>('profile', rep.authorId)),
-      authorReports: null,
-      notes: rep.notes ?? null,
-      claims: claimsOf(rep),
-      distanceMeters: metersBetween(rep.point, flagged.point),
-      placeName: rep.subAreaName ?? placeOf(rep),
-      moderationStatus: rep.moderationStatus,
-    });
+    const view = async (rep: Doc<'reports'>): Promise<AroundReportView> => {
+      const postWords = postWordsOf(await r.get<'posts'>('post', rep.postId));
+      return {
+        reportId: rep._id,
+        skateStartTime: rep.skateStartTime ?? null,
+        skateEndTime: rep.skateEndTime,
+        observedFrom: rep.observedFrom ?? null,
+        author: personRef(await r.get<'profiles'>('profile', rep.authorId)),
+        authorReports: null,
+        notes: rep.notes ?? null,
+        ...(postWords !== null ? { postWords } : {}),
+        claims: claimsOf(rep),
+        distanceMeters: metersBetween(rep.point, flagged.point),
+        placeName: rep.subAreaName ?? placeOf(rep),
+        moderationStatus: rep.moderationStatus,
+      };
+    };
     const reports: AroundReportView[] = [];
     for (const rep of others.sort((a, b) => a.skateEndTime - b.skateEndTime))
       reports.push(await view(rep));

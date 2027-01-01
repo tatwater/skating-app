@@ -60,10 +60,11 @@ import { refreshClockOf, refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
+import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { closeFlagsOnTakedown } from './lib/inboxFlags';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
-import { enqueueModeratorDecision } from './lib/notificationQueue';
+import { enqueueModeratorDecision, owesComments } from './lib/notificationQueue';
 import { readOpenFlags } from './lib/openFlags';
 import { ownContentRefusal } from './lib/ownContent';
 import { sentMetadata, withoutOwnFlagRows } from './lib/ownFlags';
@@ -100,6 +101,7 @@ import {
 } from './lib/recordRules';
 import { clearFailure } from './lib/recurringWork';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
+import { hasOwnWords, type PostWords, postWordsOf, reportLine } from './lib/reportWords';
 import { isSeedProfile } from './lib/seedPeople';
 import { signedOut } from './lib/signedIn';
 import { type UndoState, undoState, undoStates } from './lib/undo';
@@ -195,6 +197,13 @@ async function moderateReport(
 ): Promise<void> {
   await applyReportStatus(ctx, report, status, audit, move);
   if (status === report.moderationStatus) return;
+  // Its comments are on a page again: what their authors weren't told while it was down. Only a moderator
+  // brings a report back, so an author's own removal never comes here.
+  if (status === 'visible' && (await owesComments(ctx, report._id))) {
+    await ctx.scheduler.runAfter(0, internal.notifications.tellOwedComments, {
+      reportId: report._id,
+    });
+  }
   await enqueueModeratorDecision(ctx, {
     recipientId: report.authorId,
     deciderId: audit.actorId,
@@ -764,13 +773,42 @@ export const reportsUpInPost = query({
 /** The newest decisions read for whose a takedown was. */
 const TAKEDOWN_ROWS_READ = 10;
 
-export type ReportTakedown = {
+export type Takedown = {
   status: 'hidden' | 'removed';
   /** Who did it, as their own account is named; `null` when the record doesn't say. */
   by: { me: boolean; displayName: string } | null;
-  /** Whose report it is: their page in the console is where it can be restored. */
+  /** Whose it is: their page in the console is where it can be restored. */
   authorId: Id<'profiles'>;
 };
+
+/** What staff are told of a report or a hazard that is down; `null` where its page has nothing to say. */
+async function takedownOf(
+  ctx: QueryCtx,
+  viewer: Doc<'profiles'>,
+  targetType: 'report' | 'hazard',
+  target: Doc<'reports'> | Doc<'hazards'> | null,
+): Promise<Takedown | null> {
+  if (target === null || target.moderationStatus === 'visible') return null;
+  const authorId = 'authorId' in target ? target.authorId : target.createdByUserId;
+  if (target.authorDeletedAt !== undefined || authorId === viewer._id) return null;
+  const status = target.moderationStatus;
+  const rows = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', targetType).eq('targetId', target._id))
+    .order('desc')
+    .take(TAKEDOWN_ROWS_READ);
+  // Never the row of an undo: undoing a removal puts a hidden report back to hidden, and whoever
+  // pressed it isn't who hid it.
+  const row = rows.find(
+    (r) => r.action === ACTION_FOR_STATUS[status] && r.undoesActionId === undefined,
+  );
+  const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
+  return {
+    status,
+    by: actor === null ? null : { me: actor._id === viewer._id, displayName: actor.displayName },
+    authorId,
+  };
+}
 
 /**
  * **What the report's own page tells staff of a report a moderator took down** (D685). `reports.get`
@@ -781,30 +819,28 @@ export type ReportTakedown = {
  */
 export const reportTakedown = query({
   args: { reportId: v.string() },
-  handler: async (ctx, args): Promise<ReportTakedown | null> => {
+  handler: async (ctx, args): Promise<Takedown | null> => {
     const viewer = await orNobody(requireCapability(ctx, 'content.read'));
-    if (viewer === null) return null;
     const reportId = ctx.db.normalizeId('reports', args.reportId);
-    const report = reportId === null ? null : await ctx.db.get(reportId);
-    if (report === null || report.moderationStatus === 'visible') return null;
-    if (report.authorDeletedAt !== undefined || report.authorId === viewer._id) return null;
-    const status = report.moderationStatus;
-    const rows = await ctx.db
-      .query('moderationActions')
-      .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', report._id))
-      .order('desc')
-      .take(TAKEDOWN_ROWS_READ);
-    // Never the row of an undo: undoing a removal puts a hidden report back to hidden, and whoever
-    // pressed it isn't who hid it.
-    const row = rows.find(
-      (r) => r.action === ACTION_FOR_STATUS[status] && r.undoesActionId === undefined,
-    );
-    const actor = row?.actorId === undefined ? null : await ctx.db.get(row.actorId);
-    return {
-      status,
-      by: actor === null ? null : { me: actor._id === viewer._id, displayName: actor.displayName },
-      authorId: report.authorId,
-    };
+    if (viewer === null || reportId === null) return null;
+    return takedownOf(ctx, viewer, 'report', await ctx.db.get(reportId));
+  },
+});
+
+/**
+ * The same of a hazard, whose page `hazards.get` answers with nothing too. The staffer who marked it reads
+ * what everybody does: a hazard's author isn't told of a takedown at all (D689).
+ */
+export const hazardTakedown = query({
+  args: { hazardId: v.string() },
+  handler: async (ctx, args): Promise<Takedown | null> => {
+    const viewer = await orNobody(requireCapability(ctx, 'content.read'));
+    const hazardId = ctx.db.normalizeId('hazards', args.hazardId);
+    if (viewer === null || hazardId === null) return null;
+    // A link to one folded into another is answered by the one on the map, as `hazards.get` does (D80).
+    const asked = await ctx.db.get(hazardId);
+    if (asked?.authorDeletedAt !== undefined || asked?.createdByUserId === viewer._id) return null;
+    return takedownOf(ctx, viewer, 'hazard', await resolveHazardSurvivor(ctx, hazardId));
   },
 });
 
@@ -814,6 +850,10 @@ export type OwnTakedown = {
   /** What they wrote, while it is hidden; `null` once it is removed, or where they wrote nothing. */
   title: string | null;
   notes: string | null;
+  /**
+   * What they wrote in the report's main box, which is kept for its whole post (`lib/reportWords`); absent when there is nothing, or nothing they still have.
+   */
+  post?: PostWords;
   lake: string | null;
   skateEndTime: number;
 };
@@ -836,9 +876,11 @@ export const ownReportTakedown = query({
     const post = report.postId === undefined ? null : await ctx.db.get(report.postId);
     const body = await ctx.db.get(report.waterBodyId);
     const hidden = status === 'hidden';
+    const words = hidden && post?.moderationStatus !== 'removed' ? postWordsOf(post) : null;
     return {
       status,
-      title: (hidden && post?.moderationStatus !== 'removed' && post?.title) || null,
+      title: words?.title ?? null,
+      ...(words !== null ? { post: words } : {}),
       notes: (hidden && report.notes) || null,
       lake: body?.name ?? null,
       skateEndTime: report.skateEndTime,
@@ -1747,7 +1789,7 @@ type FlagTargetSummary = Omit<FlagTarget, 'exists' | 'author'> & {
 };
 type FlagTargetReader = (ctx: QueryCtx, rawId: string) => Promise<FlagTargetSummary | null>;
 
-/** Normalize against the right table and read at most one target; formatting needs no DB access. */
+/** Normalize against the right table and read one target; formatting needs no DB access. */
 function flagTargetFrom<Table extends TableNames>(
   table: Table,
   summarize: (doc: Doc<Table>) => FlagTargetSummary,
@@ -1759,12 +1801,21 @@ function flagTargetFrom<Table extends TableNames>(
   };
 }
 
-const FLAG_TARGET_READERS = {
-  report: flagTargetFrom('reports', (doc) => ({
+/** A report's words are its own or its post's (`lib/reportWords`): the one target that reads a second row. */
+const reportFlagTarget: FlagTargetReader = async (ctx, rawId) => {
+  const id = ctx.db.normalizeId('reports', rawId);
+  const doc = id ? await ctx.db.get(id) : null;
+  if (!doc) return null;
+  const post = hasOwnWords(doc) || !doc.postId ? null : await ctx.db.get(doc.postId);
+  return {
     author: doc.authorId,
-    summary: snippet(doc.notes) || 'Ice report',
+    summary: snippet(reportLine(doc, post)) || 'Ice report',
     moderationStatus: doc.moderationStatus,
-  })),
+  };
+};
+
+const FLAG_TARGET_READERS = {
+  report: reportFlagTarget,
   post: flagTargetFrom('posts', (doc) => ({
     author: doc.authorId,
     summary: doc.title || snippet(doc.body) || 'Post',
@@ -1803,7 +1854,7 @@ const FLAG_TARGET_READERS = {
 } satisfies Record<FlagTargetKind, FlagTargetReader>;
 
 /**
- * Resolve a flag's target for queue triage (D37): at most one target read and one profile read.
+ * Resolve a flag's target for queue triage (D37): its target (a report's post too), and one profile read.
  */
 async function resolveFlagTarget(
   ctx: QueryCtx,

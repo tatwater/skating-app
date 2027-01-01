@@ -208,6 +208,36 @@ export const TITLED_ITEM: FlagItem = {
   },
 };
 
+const REPORT_TARGET = SAFETY_ITEM.target as Extract<
+  FlagItem['target'],
+  { targetType: 'report'; exists: true }
+>;
+
+/** Words typed in the sheet's main box, so they are the post's and the report has none of its own. */
+export const MAIN_BOX_ITEM: FlagItem = {
+  ...SAFETY_ITEM,
+  target: {
+    ...REPORT_TARGET,
+    report: { ...ROB_REPORT, notes: null },
+    postWords: { title: null, body: 'Gray ice to the island.\nWet by the inlet.', several: false },
+  },
+};
+
+/** One of three reports in its post, with words on both. */
+export const ONE_OF_THREE_ITEM: FlagItem = {
+  ...MAIN_BOX_ITEM,
+  target: {
+    ...REPORT_TARGET,
+    report: { ...ROB_REPORT, notes: 'This one was the thinnest.' },
+    postTitle: 'Three lakes on Saturday',
+    postWords: {
+      title: 'Three lakes on Saturday',
+      body: 'Started at the north end and worked south.',
+      several: true,
+    },
+  },
+};
+
 /** What that report marked: one with words, and one the map no longer shows. */
 export const MARKED_HAZARDS: readonly MarkedHazard[] = [
   {
