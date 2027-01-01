@@ -5,7 +5,7 @@ import type { InboxItemView } from '../list/inboxTypes';
 /**
  * **Which handler draws an item** — by its kind, and for a flag by what it is on (the subject):
  * `flag:report`, `flag:post`, `flag:comment`, `flag:hazard`, `flag:photo`, `flag:accessAlert`,
- * `flag:waterbody`, `flag:user`, then `access`, `request`, `place`, `drawn`, `ticket`.
+ * `flag:waterbody`, `flag:lakeCam`, `flag:user`, then `access`, `request`, `place`, `drawn`, `ticket`.
  *
  * **The contract for a handler builder** (W2, W3, W5–W8): in your own folder under
  * `components/admin/inbox/handlers/`, add a `register.ts` (or `.tsx`) that exports

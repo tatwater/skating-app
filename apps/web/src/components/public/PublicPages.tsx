@@ -58,6 +58,12 @@ export function SupportBody({ onNavigate }: BodyProps) {
       <p>
         <MailLinked text={SUPPORT.signedOut} />
       </p>
+      <h2 id="camera-owners">{SUPPORT.cameraHeading}</h2>
+      {SUPPORT.camera.map((line) => (
+        <p key={line}>
+          <MailLinked text={line} />
+        </p>
+      ))}
       <h2>{SUPPORT.dataHeading}</h2>
       <p>
         {SUPPORT.data.before}

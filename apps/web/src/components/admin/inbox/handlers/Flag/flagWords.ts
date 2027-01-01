@@ -21,6 +21,10 @@ export const REASON_HEAD = {
   no_public_access: 'No public access',
   not_their_photo: 'Not their photo',
   other: 'Other',
+  wrong_place: 'In the wrong place',
+  points_another_way: 'Points another way',
+  not_this_lake: 'Doesn’t show this lake',
+  shows_a_home: 'Shows somebody’s home',
 } as const;
 
 /** What was flagged, as a pane head and a group label name it. */
@@ -32,6 +36,7 @@ export const TARGET_WORDS = {
   photo: 'Photo',
   accessAlert: 'Alert',
   waterbody: 'Body',
+  lakeCam: 'Camera',
   user: 'Person',
 } as const;
 
@@ -59,6 +64,7 @@ export const FLAG_WORDS = {
     photo: 'a photo',
     accessAlert: 'an access alert',
     waterbody: 'a body',
+    lakeCam: 'a camera',
     user: 'a person',
   },
   safetyBadge: 'Safety',
@@ -73,6 +79,7 @@ export const FLAG_WORDS = {
   commentKicker: 'Comment',
   hazardKicker: 'Hazard',
   alertKicker: 'Access alert',
+  cameraKicker: 'Lake cam',
   personKicker: 'Person',
   bodyKicker: 'Body',
   commentOn: 'On',

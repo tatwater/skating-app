@@ -108,6 +108,32 @@ describe('can is the law', () => {
     } as FlagItem;
     expect(verbGroups(body).flatMap((g) => g.verbs)).toEqual(['dismiss']);
   });
+  test('a camera is nobody’s content: dismiss only, named, and its history is its lake’s', () => {
+    const camera = (body: unknown) =>
+      ({
+        ...PERSON_ITEM,
+        can: CAN_ALL,
+        author: null,
+        target: {
+          targetType: 'lakeCam',
+          targetId: 'cam',
+          exists: true,
+          summary: 'The resort',
+          moderationStatus: null,
+          camera: { cameraId: 'cam', name: 'The resort', body },
+        },
+      }) as unknown as FlagItem;
+    const on = camera(ROB_REPORT.body);
+    expect(verbGroups(on).flatMap((g) => g.verbs)).toEqual(['dismiss']);
+    expect(subjectOf(on)).toBe('The resort');
+    expect(historyLinkOf(on.target, null)).toEqual({
+      kind: 'body',
+      waterBodyId: ROB_REPORT.body.waterBodyId,
+    });
+    expect(historyLinkOf(camera(null).target, null)).toBeNull();
+    const gone = { targetType: 'lakeCam', targetId: 'cam', exists: false } as const;
+    expect(historyLinkOf(gone, null)).toBeNull();
+  });
   test('every verb refused: no group, no bar', () => {
     expect(verbGroups(REFUSED_ITEM)).toEqual([]);
     expect(hasAnyVerb(REFUSED_ITEM)).toBe(false);
