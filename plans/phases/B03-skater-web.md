@@ -3184,7 +3184,7 @@ the server; no new field, nothing to run. Decision: D695.
 | **Sent together by anything but the form** | taken | refused, in words |
 | **Open water with no place** | *Open water* | the same: never taken for the whole lake |
 | **Seen from the shore, then changed to *On the ice*** | | it no longer looks chosen, and where is to answer |
-| **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
+| **A spot changed to it in an edit** | | the spot's hazard comes off the map, unless they drew it or somebody else has confirmed it |
 
 Two small things about an opened report's hazards went with it (D655):
 
@@ -3203,11 +3203,13 @@ place in a bay could have taken its hazard down and put another up. All are fixe
 *Snow-covered*; a screen reader heard *Open water* alone; *All placed. Change one* read oddly with one lake to change; changed to
 *On the ice*, it still looked pressed; and the folded line on a phone was cut before it. All are fixed.
 
-**What it left.** Somebody who changes a spot to the whole lake reads that it goes "not on the map", and nothing there says the
-spot's own hazard stays; it's in the report's list of hazards. A kind of ice, a thickness or snow can still be on a report that
-says the whole lake is open.
+**What it left.** A kind of ice, a thickness or snow can still be on a report that says the whole lake is open.
 
-**With the founder:** whether that hazard should go instead, the line under the form, and those other answers.
+**What the founder ruled after** (2027-01-01): the spot's own hazard comes off, as any changed answer's does. It had stayed up
+until he ruled. One left up by an edit in between is still listed in its report, for its author to take off. He's content with
+the line under the form.
+
+**With the founder:** those other answers.
 
 **Not tried:** a real phone, or larger text on one.
 

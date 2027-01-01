@@ -17679,11 +17679,11 @@ report says what was seen: the report, the cards, the group email, the sheet and
 - **From the ice it isn't offered, or taken** (D210): somebody out on the lake says which part they saw. Said first and the
   vantage changed after, it no longer looks chosen, and *where* is to answer again.
 - **It's no hazard on the map**, which needs a place, and the sheet says so.
-- **Changed to this in an edit, the hazards of the open water and skim ice said before stay on the map**, where any other
-  answer's goes with it. Somebody who says there's no ice anywhere hasn't said the water they found first isn't there. They're
-  still listed in the report, and its author can take them off. Said there again later, it's the same hazard and not a second
-  one; with the answer changed again or taken off, what it doesn't say goes as any answer's does. Held this way until the
-  founder rules.
+- **Changed to this in an edit, the hazards the first answers put on the map come off**, as any changed answer's do (amended
+  2027-01-01, the founder: "yes, it comes off"; until then they stayed up, waiting on his ruling). That's the open water's, and
+  the *Skim ice* it puts aside. One they drew themselves stays, and so does one somebody else has confirmed. Said there again
+  later, one that stayed is the same hazard and not a second one. The form says no more about it than it does for any other
+  changed answer, which is nothing.
 - **The other questions are left alone.** A thickness, a kind of ice, snow or a drawn hazard can be on the same report: candled
   ice blown up on a shore is there with the whole lake open. Whether any of them should be refused is with the founder.
 
