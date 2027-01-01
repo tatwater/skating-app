@@ -6,7 +6,7 @@
  */
 
 import { pointInPolygon } from '@skating/core';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -64,9 +64,6 @@ class FakeMap {
   touchZoomRotate = new FakeHandler();
   keyboard = new FakeHandler();
   fitBounds = vi.fn();
-  /** What the whole lake would be drawn at. */
-  wholeAt = 13;
-  cameraForBounds = vi.fn(() => ({ zoom: this.wholeAt }));
   flyTo = vi.fn();
   jumpTo = vi.fn();
   zoomTo = vi.fn();
@@ -781,8 +778,7 @@ describe('the spec, applied', () => {
 
 describe('a lake’s cameras', () => {
   const PIN = { lat: 43.61, lng: -72.14 };
-  const open = (pin: typeof PIN | null = PIN) =>
-    camsMapSpec('mascoma', undefined, { id: 'cam1', pin });
+  const open = (id?: string) => camsMapSpec('mascoma', undefined, id);
   const wedges = () =>
     (map().sources.get('cam-views') as GeoJSON.FeatureCollection).features.map((f) => f.properties);
   beforeEach(() => {
@@ -824,47 +820,150 @@ describe('a lake’s cameras', () => {
     expect(wedges()).toEqual([]);
   });
 
-  it('frames the whole lake beside the open one, or the shore it’s on where that’s too far out', async () => {
-    await mount(open());
-    expect(map().fitBounds).toHaveBeenCalledOnce();
+  it('draw the open one larger', async () => {
+    await mount(open('cam1'));
     expect(wedges()).toEqual([{ id: 'cam1', open: true }]);
-    cleanup();
-    useSkaterMapStore.setState({ camera: null, specs: { view: null, flow: null } });
-    const view = render(<Harness spec={lakeMapSpec('mascoma')} />);
-    await act(async () => map().fire('load'));
-    map().wholeAt = 9;
-    map().fitBounds.mockClear();
-    view.rerender(<Harness spec={open()} />);
-    expect(map().fitBounds).not.toHaveBeenCalled();
-    expect(map().flyTo).toHaveBeenCalledWith(
-      expect.objectContaining({ center: [PIN.lng, PIN.lat], zoom: 13 }),
-    );
   });
 
-  it('keeps the lake out from under the plate, on the side with more room', async () => {
-    const rects: Record<string, DOMRect> = {
-      host: new DOMRect(0, 0, 1000, 800),
-      wide: new DOMRect(16, 300, 528, 484),
-      tall: new DOMRect(16, 600, 900, 184),
-    };
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: HTMLElement,
-    ) {
-      return rects[this.dataset.rect ?? 'host'] as DOMRect;
+  describe('opened, and gone through', () => {
+    const PAN = { duration: 450 };
+    const PLATE = <div data-slot="map-float" data-rect="plate" />;
+    /** Each camera's point on a 1000 by 800 map, whose lower left is the plate's: 16 to 544 across, 300 down. */
+    const points: Record<number, { x: number; y: number }> = {};
+    const fresh = (pinned = true) =>
+      listOf([
+        camera({ pin: PIN, facing: null }),
+        camera({ _id: 'cam2', name: 'The docks', pin: { lat: 43.7, lng: -72.3 }, facing: null }),
+        ...(pinned ? [] : [OFF]),
+      ]);
+    beforeEach(() => {
+      points[PIN.lng] = { x: 400, y: 500 };
+      points[-72.3] = { x: 800, y: 900 };
+      results.set('lakeCams:listForBody', fresh());
+      const rects: Record<string, DOMRect> = { plate: new DOMRect(16, 300, 528, 484) };
+      const box = vi
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: HTMLElement) {
+          if (this.dataset.slot === 'map-canvas') return new DOMRect(0, 0, 1000, 800);
+          return rects[this.dataset.rect ?? ''] ?? new DOMRect();
+        });
+      const project = vi
+        .spyOn(FakeMap.prototype, 'project')
+        .mockImplementation(([lng]) => points[lng] ?? { x: 500, y: 100 });
+      onTestFinished(() => {
+        box.mockRestore();
+        project.mockRestore();
+      });
     });
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-    const paddingBeside = async (rect: string) => {
-      await mount(open(), { plate: <div data-slot="map-float" data-rect={rect} /> });
-      const padding = map().fitBounds.mock.calls[0]?.[1].padding;
-      cleanup();
-      useSkaterMapStore.setState({ camera: null, specs: { view: null, flow: null } });
-      return padding;
+    const lake = async () => {
+      const view = await mount(lakeMapSpec('mascoma'));
+      map().fitBounds.mockClear();
+      const see = (spec: ReturnType<typeof open>) =>
+        view.rerender(<Harness spec={spec} plate={PLATE} />);
+      return { ...view, see };
     };
-    const plain = fitPaddingFor(0);
-    expect(await paddingBeside('wide')).toEqual({ ...plain, left: 584 });
-    expect(await paddingBeside('tall')).toEqual({ ...plain, bottom: 240 });
+    /** Nothing but a slide: whatever zoom they had, they have. */
+    const zoomKept = () => {
+      for (const move of [map().fitBounds, map().flyTo, map().jumpTo, map().zoomTo])
+        expect(move).not.toHaveBeenCalled();
+    };
+
+    it('slides just clear of the plate, once for each, and never touches the zoom', async () => {
+      const { see } = await lake();
+      see(open('cam1'));
+      // To a hundred px right of the plate, which is nearer than over it.
+      expect(map().panBy.mock.calls).toEqual([[[-260, 0], PAN]]);
+      see(open('cam2'));
+      expect(map().panBy).toHaveBeenLastCalledWith([0, 164], PAN);
+      see(open('cam1'));
+      expect(map().panBy).toHaveBeenCalledTimes(3);
+      see(lakeMapSpec('mascoma'));
+      expect(map().panBy).toHaveBeenCalledTimes(3);
+      zoomKept();
+    });
+
+    it('stays put for one that’s clear already, one with no mark, and the list', async () => {
+      points[PIN.lng] = { x: 800, y: 300 };
+      results.set('lakeCams:listForBody', fresh(false));
+      const { see } = await lake();
+      for (const spec of [open(), open('cam1'), open(OFF._id)]) see(spec);
+      expect(map().panBy).not.toHaveBeenCalled();
+      zoomKept();
+    });
+
+    it('doesn’t move again by itself: not for a new picture, nor the map’s own rows', async () => {
+      const { see } = await lake();
+      see(open('cam1'));
+      results.set('lakeCams:listForBody', fresh());
+      results.set('hazards:listForBody', []);
+      see(open('cam1'));
+      await act(async () => void vi.advanceTimersByTime(LABEL_CLOCK_MS * 2));
+      expect(map().panBy).toHaveBeenCalledOnce();
+    });
+
+    it('waits for a map on its way somewhere, and is called off by a hand on it', async () => {
+      const { see } = await lake();
+      map().isMoving = () => true;
+      see(open('cam1'));
+      expect(map().panBy).not.toHaveBeenCalled();
+      map().isMoving = () => false;
+      act(() => map().fire('moveend'));
+      expect(map().panBy).toHaveBeenCalledOnce();
+      map().isMoving = () => true;
+      see(open('cam2'));
+      act(() => map().fire('mousedown', { originalEvent: { target: map().canvas } }));
+      map().isMoving = () => false;
+      act(() => map().fire('moveend'));
+      results.set('lakeCams:listForBody', fresh());
+      see(open('cam2'));
+      expect(map().panBy).toHaveBeenCalledOnce();
+    });
+
+    it('from a link, has the lake’s own frame first', async () => {
+      const view = render(<Harness spec={open('cam1')} plate={PLATE} />);
+      await act(async () => map().fire('load'));
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+      expect(map().panBy).toHaveBeenCalledOnce();
+      expect(map().fitBounds.mock.invocationCallOrder[0]).toBeLessThan(
+        map().panBy.mock.invocationCallOrder[0] as number,
+      );
+      view.unmount();
+    });
+
+    it('on a phone, keeps it over the sheet, whose comings and goings don’t frame the lake again', async () => {
+      const sheet = {};
+      const cover = (px: number | null) => act(() => useMapCover.getState().set(sheet, px));
+      onTestFinished(() => cover(null));
+      cover(300);
+      const { see } = await lake();
+      cover(450);
+      // The lake's own sheet growing still frames it: its cameras aren't open yet.
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+      map().fitBounds.mockClear();
+      see(open('cam1'));
+      cover(500);
+      // To a hundred px over the sheet as it was when the camera opened.
+      expect(map().panBy.mock.calls).toEqual([[[0, 266], PAN]]);
+      see(lakeMapSpec('mascoma'));
+      cover(400);
+      zoomKept();
+    });
+
+    it('its mark pressed from a card’s page doesn’t frame its lake on the way', async () => {
+      const view = await mount(
+        panelMapSpec('mascoma', {
+          hazardId: 'h1',
+          fit: { kind: 'point', key: 'h', lng: 1, lat: 1 },
+        }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Lake cam: Shaker Landing' }));
+      map().flyTo.mockClear();
+      map().fitBounds.mockClear();
+      view.rerender(<Harness spec={lakeMapSpec('mascoma')} plate={PLATE} />);
+      view.rerender(<Harness spec={open('cam1')} plate={PLATE} />);
+      expect(map().panBy).toHaveBeenCalledOnce();
+      zoomKept();
+    });
   });
 });
 

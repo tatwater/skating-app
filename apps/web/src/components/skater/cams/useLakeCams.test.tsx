@@ -60,6 +60,18 @@ describe('a lake’s cameras on a page that stays open', () => {
     expect(result.current?.cams[0]?.shows).toMatchObject({ age: 'last' });
   });
 
+  it('and its pictures still age while the page is open, on that same clock', () => {
+    vi.setSystemTime(BOARD_NOON - 10 * HOUR);
+    fakes.queries.set('lakeCams:listForBody', listOf([camera({ shows: changed(5 * HOUR) })]));
+    const { result } = renderHook(() => useLakeCams('mascoma'));
+    expect(result.current?.cams[0]?.shows).toMatchObject({ age: 'fresh' });
+    act(() => {
+      vi.setSystemTime(BOARD_NOON - 8 * HOUR);
+      vi.advanceTimersByTime(MINUTE);
+    });
+    expect(result.current?.cams[0]?.shows).toMatchObject({ age: 'last' });
+  });
+
   it('asks nothing with no lake, and says it’s loading until there’s an answer', () => {
     expect(renderHook(() => useLakeCams(null)).result.current).toBeUndefined();
     expect(fakes.calls).toEqual([]);

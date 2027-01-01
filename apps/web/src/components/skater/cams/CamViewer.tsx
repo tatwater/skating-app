@@ -213,6 +213,14 @@ export function CamViewer({
             </span>
           </>
         )}
+        {/* Its place is kept where there's nothing to open large, so the arrows stay under a pointer going through them. */}
+        {picture === null && !canFill && place !== undefined && (
+          <span
+            aria-hidden="true"
+            data-slot="cam-no-full-screen"
+            className="size-btn-sm max-md:size-btn"
+          />
+        )}
         {(picture !== null || canFill) && (
           <HeadButton
             label="Full screen"
@@ -266,7 +274,7 @@ export function CamViewer({
               data-slot="cam-age"
               data-age={picture.age}
               className={cn(
-                'm-0 flex min-h-8.5 shrink-0 flex-wrap items-center gap-x-(--space-2) bg-raise px-(--space-4) py-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-snug font-medium text-fg max-md:px-(--space-5)',
+                'm-0 flex min-h-8.5 shrink-0 items-baseline gap-x-(--space-2) bg-raise px-(--space-4) py-(--space-1_5) font-(family-name:--family-mono) text-mono-sm leading-snug font-medium text-fg max-md:px-(--space-5)',
                 AGE_TONE[picture.age],
               )}
             >
@@ -275,8 +283,11 @@ export function CamViewer({
                 aria-hidden="true"
                 className={cn('h-3', picture.age === 'fresh' && 'text-fg2')}
               />
-              <span>{pictureWhen(picture, now)}</span>
-              <span className="ms-auto">{agoWords(picture.changedAt, now)}</span>
+              {/* Where both don't fit on a line, how long ago starts the next one, under the words. */}
+              <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-(--space-3)">
+                <span>{pictureWhen(picture, now)}</span>
+                <span>{agoWords(picture.changedAt, now)}</span>
+              </span>
             </p>
           </>
         ) : (

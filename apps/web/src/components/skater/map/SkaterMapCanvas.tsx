@@ -47,13 +47,14 @@ import { askForPutIn } from '../lake/access/putInAsked';
 import { useLakeSides } from '../lake/useLakeSides';
 import { pinLinkState } from '../panels/panelNavigation';
 import { camMarks, camViewFeatures, camZoom } from './camMarks';
+import { camPan } from './camPan';
 import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
 import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
-import { coveredFoot, type FIT_PADDING, fitPaddingFor, middleOver, useMapCover } from './mapCover';
+import { coveredFoot, fitPaddingFor, middleOver, useMapCover } from './mapCover';
 import {
   hitProperty,
   isUnlistedWater,
@@ -111,11 +112,15 @@ import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 export const CAMERA_WRITE_DELAY_MS = 300;
 /** The least height of map, px, that still has room for the zoom pair beside a lake. */
 const CRAMPED_MAP = 220;
-/** The least a whole lake may be drawn at beside its open camera, and how close the map goes past that. */
-const CAM_LAKE_ZOOM = 12;
-const CAM_ZOOM = 13;
-/** Between a floated plate and what's framed beside it, px. */
-const PLATE_GAP = 40;
+/** The open camera's mark with its brackets, px from its point. */
+const CAM_MARK = 16;
+/** Round the open camera at the map's edges, px, and on the little of it a phone's sheet leaves. */
+const CAM_EDGE = 40;
+const CAM_EDGE_COVERED = 24;
+/** Between the open camera and the map's buttons, or anything else there's little room beside, px. */
+const CAM_SNUG = 16;
+/** How long the map takes to slide to the next camera. MapLibre is there at once for anyone who asks for less motion. */
+const CAM_PAN_MS = 450;
 /** What lies over the map besides the dock and the foot's plates: its key, its credits, a mode's bar, the imagery timeline. */
 const MAPS_OWN =
   '[data-slot="map-key"], .maplibregl-ctrl-attrib, [data-slot="map-mode-bar"], [data-slot="map-float-slot"] > *';
@@ -223,7 +228,11 @@ export default function SkaterMapCanvas() {
     const { onOpenCams } = activeMapHandlers();
     if (onOpenCams) return onOpenCams(ids);
     const bodyId = focusBody?._id;
-    if (bodyId !== undefined) router.history.push(camsHref(`/water/${bodyId}`, '', ids));
+    if (bodyId === undefined) return;
+    // It was pressed on the map, so the map is where they want it: its lake isn't framed afresh.
+    lastFitKey.current = fitKey(bodyFit(bodyId));
+    kept.current = true;
+    router.history.push(camsHref(`/water/${bodyId}`, '', ids));
   }
 
   function openHazard(id: string) {
@@ -433,14 +442,14 @@ export default function SkaterMapCanvas() {
       setChoice(null);
       if (e.originalEvent) {
         movedByHand.current = true;
-        leftToThem.current = true;
+        takenInHand();
       }
     });
     // Taken hold of on its way somewhere. Heard before the map stops for it, and so before anything that waited
     // for it to stop.
     for (const hold of ['mousedown', 'touchstart', 'wheel'] as const)
       map.on(hold, () => {
-        if (map.isMoving()) leftToThem.current = true;
+        if (map.isMoving()) takenInHand();
       });
     // Camera → store, once it rests: this session's view, never the URL (D242).
     map.on('moveend', () => {
@@ -475,6 +484,10 @@ export default function SkaterMapCanvas() {
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
   const movedByHand = useRef(false);
+  /** Its lake's cameras have been opened over this frame, which is then left as it was (`keep`). */
+  const kept = useRef(false);
+  /** How often somebody has moved the map themselves, or stopped it on its way. */
+  const hands = useRef(0);
   /** The map last sent to a frame, which it may still be on its way to. */
   const framing = useRef<maplibregl.Map | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
@@ -487,6 +500,10 @@ export default function SkaterMapCanvas() {
   });
   /** Somebody has moved the map since this page was opened, while it loaded too: where it is now is where they want it. */
   const leftToThem = useRef(false);
+  const takenInHand = () => {
+    leftToThem.current = true;
+    hands.current += 1;
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: the page's change is the cue.
   useEffect(() => {
     leftToThem.current = false;
@@ -501,6 +518,8 @@ export default function SkaterMapCanvas() {
       framing.current = null;
       return;
     }
+    if (spec.fit?.kind === 'body' && spec.fit.keep && fitKey(spec.fit) === lastFitKey.current)
+      kept.current = true;
     const ops: MapSpecOp[] = diffMapSpec(appliedRef.current, spec);
     for (const op of ops) {
       switch (op.kind) {
@@ -551,24 +570,6 @@ export default function SkaterMapCanvas() {
     appliedRef.current = spec;
   }, [spec, liveMap]);
 
-  /** The room around a fit with the plate floated over the map left out of it, on the side with more to spare. */
-  const besidePlate = useCallback(
-    (padding: typeof FIT_PADDING, over: number): typeof FIT_PADDING => {
-      const host = containerRef.current?.getBoundingClientRect();
-      const plate = containerRef.current
-        ?.closest('[data-slot="map-frame-map"]')
-        ?.querySelector('[data-slot="map-float"]')
-        ?.getBoundingClientRect();
-      if (over > 0 || !host || !plate || plate.width === 0) return padding;
-      const right = host.right - plate.right;
-      const above = plate.top - host.top;
-      return right * host.height >= above * host.width
-        ? { ...padding, left: plate.right - host.left + PLATE_GAP }
-        : { ...padding, bottom: host.bottom - plate.top + PLATE_GAP };
-    },
-    [containerRef],
-  );
-
   // A fit runs once its target is known: a body fit waits for the focus read.
   const { bayOnLake } = data;
   useEffect(() => {
@@ -579,26 +580,9 @@ export default function SkaterMapCanvas() {
     const animate = !first;
     // A phone's sheet covers the foot of the map: what's framed is framed in the part that shows.
     const cover = useMapCover.getState().bottom;
-    const beside = pendingFit.kind === 'cam' || (pendingFit.kind === 'body' && pendingFit.beside);
-    const padding = beside ? besidePlate(fitPaddingFor(cover), cover) : fitPaddingFor(cover);
+    const padding = fitPaddingFor(cover);
     const offset = middleOver(cover);
     switch (pendingFit.kind) {
-      case 'cam': {
-        if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
-        const lake = boundsForBody(focusBody.bbox);
-        const whole = map.cameraForBounds(lake, { padding });
-        if (whole?.zoom !== undefined && whole.zoom >= CAM_LAKE_ZOOM) {
-          map.fitBounds(lake, { padding, animate });
-          break;
-        }
-        map.flyTo({
-          center: [pendingFit.lng, pendingFit.lat],
-          zoom: CAM_ZOOM,
-          offset: [(padding.left - padding.right) / 2, (padding.top - padding.bottom) / 2],
-          animate,
-        });
-        break;
-      }
       case 'body': {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
         const bay = bayOnLake(pendingFit.subAreaId);
@@ -625,16 +609,14 @@ export default function SkaterMapCanvas() {
     // asked of a bay that isn't there, as the lake's.
     lastFitKey.current =
       pendingFit.kind === 'body' && focusBody
-        ? fitKey({
-            ...bodyFit(focusBody._id, bayOnLake(pendingFit.subAreaId)?._id),
-            ...(pendingFit.beside ? { beside: true } : {}),
-          })
+        ? fitKey(bodyFit(focusBody._id, bayOnLake(pendingFit.subAreaId)?._id))
         : key;
     framing.current = map;
     movedByHand.current = false;
+    kept.current = pendingFit.kind === 'body' && pendingFit.keep === true;
     aboutToFit.current = false;
     setPendingFit(null);
-  }, [pendingFit, focusBody, bayOnLake, liveMap, specRef, besidePlate]);
+  }, [pendingFit, focusBody, bayOnLake, liveMap, specRef]);
 
   // A phone's sheet can grow after the lake was framed over it (an alert arrives), or go as the phone
   // turns on its side: the lake is framed again, unless the skater has moved the map since.
@@ -646,8 +628,8 @@ export default function SkaterMapCanvas() {
     const turned = wasPhone.current !== phone;
     wasPhone.current = phone;
     const { fit } = specRef.current;
-    const frames = fit?.kind === 'body' || fit?.kind === 'cam';
-    if ((cover === 0 && !turned) || movedByHand.current || !frames) return;
+    if ((cover === 0 && !turned) || movedByHand.current || fit?.kind !== 'body') return;
+    if (kept.current) return;
     if (lastFitKey.current !== fitKey(fit)) return;
     // The map hears its new size only in a while, and would frame the lake for the old one.
     if (turned) liveMap()?.resize();
@@ -836,7 +818,7 @@ export default function SkaterMapCanvas() {
   /** One of the map's own buttons moves it: as much somebody's own move as a drag. */
   const byButton = (move: (map: maplibregl.Map) => void) => {
     if (!mapRef.current) return;
-    leftToThem.current = true;
+    takenInHand();
     move(mapRef.current);
   };
   const [locating, setLocating] = useState(false);
@@ -935,6 +917,78 @@ export default function SkaterMapCanvas() {
       showOnMap(map, map.project([mark.lng, mark.lat]), covers());
     });
   }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers, cover]);
+
+  // The camera that's open: the map slides to it once for each one opened, whatever it's shown in, after
+  // the page's own frame. Then it stays put, however its picture, its age or the map's rows change.
+  // Somebody who moves the map before it has gone is left to it.
+  const camDrawn = useLatest({ spots: camSpots, views: camViews });
+  const camShown = useRef<{ key: string; hands: number; done: boolean } | null>(null);
+  const camKey = openCamId === null ? null : `${openCamId}:${phone}`;
+  useEffect(() => {
+    const map = liveMap();
+    if (camKey === null) camShown.current = null;
+    if (!map || camKey === null || data.camCount === 0 || pendingFit || aboutToFit.current) return;
+    if (camShown.current?.key !== camKey)
+      camShown.current = { key: camKey, hands: hands.current, done: false };
+    const showing = camShown.current;
+    if (showing.done) return;
+    return onceStill(map, () => {
+      showing.done = true;
+      const mark = camDrawn.current.spots.find(({ cams }) => cams.some((c) => c.id === openCamId));
+      const host = containerRef.current?.getBoundingClientRect();
+      if (showing.hands !== hands.current || !mark || !host || host.width === 0) return;
+      const wedge = camDrawn.current.views.features.find((f) => f.properties?.id === openCamId);
+      const ring = (wedge?.geometry as GeoJSON.Polygon | undefined)?.coordinates[0] ?? [];
+      const at = map.project([mark.lng, mark.lat]);
+      const face = {
+        left: at.x - CAM_MARK,
+        top: at.y - CAM_MARK,
+        right: at.x + CAM_MARK,
+        bottom: at.y + CAM_MARK,
+      };
+      const reach = ring.map(([lng, lat]) => map.project([lng as number, lat as number]));
+      const frame = containerRef.current?.closest('[data-slot="map-frame-map"]') ?? null;
+      const over = useMapCover.getState().bottom;
+      const [plate] = boxesIn(frame, '[data-slot="map-float"]');
+      const edge = over > 0 ? CAM_EDGE_COVERED : CAM_EDGE;
+      const dock = Math.min(...controlBoxes('[data-slot="map-dock"]').map((box) => box.left));
+      const by = camPan(
+        {
+          mark: face,
+          view: {
+            left: Math.min(face.left, ...reach.map((p) => p.x)),
+            top: Math.min(face.top, ...reach.map((p) => p.y)),
+            right: Math.max(face.right, ...reach.map((p) => p.x)),
+            bottom: Math.max(face.bottom, ...reach.map((p) => p.y)),
+          },
+        },
+        {
+          free: {
+            left: edge,
+            top: edge,
+            right: Math.min(host.width - edge, dock - CAM_SNUG),
+            bottom: host.height - coveredFoot() - CAM_SNUG,
+          },
+          card:
+            over > 0
+              ? { left: 0, top: host.height - over, right: host.width, bottom: host.height }
+              : (plate ?? null),
+          least: over > 0 ? coveredFoot() + CAM_SNUG : CAM_SNUG,
+        },
+      );
+      if (by) map.panBy([0 - by[0], 0 - by[1]], { duration: CAM_PAN_MS });
+    });
+  }, [
+    camKey,
+    openCamId,
+    data.camCount,
+    pendingFit,
+    liveMap,
+    containerRef,
+    boxesIn,
+    controlBoxes,
+    camDrawn,
+  ]);
 
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
   // community tracks' marks, and one report's own track.

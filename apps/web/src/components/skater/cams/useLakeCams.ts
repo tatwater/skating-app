@@ -30,6 +30,19 @@ export function agedCams(cams: readonly LakeCamView[], clock: number): LakeCamVi
     .sort((a, b) => offLast(a) - offLast(b));
 }
 
+/** When this page got each answer, by its own clock: kept with the answer, so the map and the viewer agree. */
+const receivedAt = new WeakMap<LakeCamList, number>();
+
+/** What an answer's cameras are aged by at `now`, the page's clock (core's `cameraClock`). */
+export function camsClock(list: LakeCamList, now: number): number {
+  let received = receivedAt.get(list);
+  if (received === undefined) {
+    received = Date.now();
+    receivedAt.set(list, received);
+  }
+  return cameraClock(now, list.servedAt, received);
+}
+
 export interface LakeCams {
   cams: LakeCamView[];
   /** The clock they were aged by: what every age on screen is said against. */
@@ -48,7 +61,7 @@ export function useLakeCams(waterBodyId: string | null): LakeCams | undefined {
   const minute = useMinuteNow();
   return useMemo(() => {
     if (list === undefined) return undefined;
-    const now = cameraClock(minute, list.servedAt);
+    const now = camsClock(list, minute);
     return { cams: agedCams(list.cams, now), now };
   }, [list, minute]);
 }

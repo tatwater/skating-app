@@ -409,23 +409,29 @@ describe('several', () => {
   });
 });
 
+describe('its head', () => {
+  it('keeps the arrows where they are for one with nothing to open large', () => {
+    open(MANY, 'act=cams&cam=cam1');
+    const kept = () => document.querySelector('[data-slot="cam-no-full-screen"]');
+    expect(kept()).toBeNull();
+    press('Next camera');
+    expect(within(pane()).queryByRole('button', { name: 'Full screen' })).toBeNull();
+    expect(kept()).not.toBeNull();
+  });
+});
+
 describe('the page around them', () => {
   const answerCount = () =>
     (fakes.mutations.get('lakeCams:countOpen') as ReturnType<typeof vi.fn>).mock.calls.length;
 
-  it('has the map frame the open one, and no analytics event of its own', () => {
+  it('tells the map which is open, in the lake’s own frame, and has no analytics event of its own', () => {
     fakes.capture.mockClear();
     open([STILL, LIVE], 'act=cams&cam=cam2');
     expect(useSkaterMapStore.getState().specs.flow).toMatchObject({
       focus: { bodyId: 'mascoma', camId: 'cam2' },
-      fit: { kind: 'cam', lng: LIVE.pin?.lng },
+      fit: { kind: 'body', bodyId: 'mascoma', keep: true },
     });
     expect(JSON.stringify(fakes.capture.mock.calls)).not.toMatch(/cam/i);
-  });
-
-  it('frames the lake for one with no place on the map', () => {
-    open([OFF]);
-    expect(useSkaterMapStore.getState().specs.flow?.fit).toMatchObject({ kind: 'body' });
   });
 
   it('moves into the plate as it opens, and closes on Esc with nothing left in the address', () => {

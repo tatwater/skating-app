@@ -467,6 +467,25 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
 - **Hazard marks stay on top and always win a tap** (D3).
 - **Cameras on the same spot share one mark,** with a count.
 
+### §3.3 — How the map moves for a camera
+
+The founder's rule (2027-01-01), after seeing the first build squeeze the whole lake in beside the card: what
+matters is that the camera's place and the way it looks stay in view.
+
+- **The zoom is the skater's.** Opening a camera, going to the next one and closing the card never change it.
+- **The map slides only as far as it takes** for the open camera's mark and its whole wedge to be clear, about
+  100 pixels from the card, to its right or above it, whichever is nearer. If they're clear already, it
+  doesn't move. Where 100 pixels don't fit, it leaves less, and on a phone the clear part is above the sheet.
+  Zoomed in too far for both, it keeps the mark and as much of the wedge as fits.
+- **Once for each camera opened,** in a short slide, or a jump for anyone who asks for less motion. A new
+  picture, an aging one or new data never moves it. A camera with no mark doesn't either, and closing the card
+  leaves the map where it is.
+- **Their hands win.** A drag or a zoom under way is left to finish, and somebody who takes hold of the map
+  while it's sliding keeps it.
+- **A link straight to a camera** shows the lake's usual view first, then slides.
+
+The decision is one pure function, `camPan`, in `components/skater/map/camPan.ts`.
+
 ## §4 — The console: add, place, edit
 
 - **Staff paste an address, look at the picture, drop a pin, turn the wedge.** Nothing upstream gives the

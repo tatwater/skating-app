@@ -3,7 +3,6 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   approachesToFeatureCollection,
   type BBox,
-  cameraClock,
   hasWeatherFilter,
   isRegionOffscreen,
   landmarkLabelFeatures,
@@ -28,7 +27,7 @@ import { useOutlines } from '@/lib/outlineCache';
 import { useUnits } from '@/lib/units';
 import { mapRowsToFeatureCollection } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
-import { agedCams } from '../cams/useLakeCams';
+import { agedCams, camsClock } from '../cams/useLakeCams';
 import { type PlacedCam, placedCams } from './camMarks';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
@@ -179,8 +178,7 @@ export function useSkaterMapData({
   // Aged by this map's own clock, so a camera whose picture has gone stale goes hollow on an open page.
   const camList = useQuery(api.lakeCams.listForBody, foundArgs);
   const aged = useMemo(
-    () =>
-      focusId && camList ? agedCams(camList.cams, cameraClock(now, camList.servedAt)) : undefined,
+    () => (focusId && camList ? agedCams(camList.cams, camsClock(camList, now)) : undefined),
     [focusId, camList, now],
   );
   const placedKey = JSON.stringify(placedCams(aged ?? []));

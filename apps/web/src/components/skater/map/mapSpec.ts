@@ -55,14 +55,12 @@ export type MapFit =
       bodyId: string;
       /** Frame this bay of it, once it's known to be one; the lake, if it turns out not to be. */
       subAreaId?: string;
-      /** In what a plate floated over the map leaves of it (a lake's list of cameras). */
-      beside?: true;
+      /**
+       * Only if the map isn't on it already, and never again as a phone's sheet grows or goes: where
+       * somebody has the lake is where it stays (its cameras).
+       */
+      keep?: true;
     }
-  /**
-   * A lake's camera, beside its plate: the whole lake where that still says where the camera is, and
-   * on a big one the shore it stands on.
-   */
-  | { kind: 'cam'; bodyId: string; camId: string; lng: number; lat: number }
   | { kind: 'bounds'; key: string; bounds: [[number, number], [number, number]] }
   | { kind: 'point'; key: string; lng: number; lat: number; zoom?: number }
   /** The five-state framing. */
@@ -73,9 +71,7 @@ export function fitKey(fit: MapFit | null): string | null {
   if (fit === null) return null;
   switch (fit.kind) {
     case 'body':
-      return `body:${fit.bodyId}${fit.subAreaId === undefined ? '' : `:${fit.subAreaId}`}${fit.beside ? ':beside' : ''}`;
-    case 'cam':
-      return `cam:${fit.camId}:${fit.lng},${fit.lat}`;
+      return `body:${fit.bodyId}${fit.subAreaId === undefined ? '' : `:${fit.subAreaId}`}`;
     case 'region':
       return 'region';
     case 'bounds':
@@ -93,7 +89,10 @@ export interface MapFocus {
   hazardId?: string;
   /** That hazard was opened from off the map (a report, the lake's list, a link): where its mark can't be seen, the map goes to it, once. */
   reveal?: true;
-  /** The camera that's open: brackets on its mark, and the way it looks drawn larger. */
+  /**
+   * The camera that's open: brackets on its mark, and the way it looks drawn larger. The map slides just
+   * far enough to show both, once, at the zoom it has (`camPan`).
+   */
   camId?: string;
 }
 
@@ -269,27 +268,19 @@ export function lakeMapSpec(
 }
 
 /**
- * While a lake's cameras are open: the lake as it was, with room beside the plate. `cam` is the one
- * that's open, where somebody has vouched for its place; without one the lake is what's framed.
+ * While a lake's cameras are open: the lake as it was, in the lake's own frame, so neither opening them,
+ * going from one to the next nor closing them moves the zoom. `camId` is the one that's open.
  */
-export function camsMapSpec(
-  bodyId: string,
-  subAreaId?: string,
-  cam: { id: string; pin: { lat: number; lng: number } | null } | null = null,
-): MapSpec {
-  const pin = cam?.pin;
+export function camsMapSpec(bodyId: string, subAreaId?: string, camId?: string): MapSpec {
   return defineMapSpec({
     id: 'cams',
     focus: {
       bodyId,
       ...(subAreaId !== undefined ? { subAreaId } : {}),
-      ...(cam !== null ? { camId: cam.id } : {}),
+      ...(camId !== undefined ? { camId } : {}),
     },
     layers: ALL_LAYERS,
-    fit:
-      cam !== null && pin
-        ? { kind: 'cam', bodyId, camId: cam.id, lng: pin.lng, lat: pin.lat }
-        : { ...bodyFit(bodyId, subAreaId), beside: true },
+    fit: { ...bodyFit(bodyId, subAreaId), keep: true },
     dock: { zoom: true, layers: true },
   });
 }
