@@ -2236,7 +2236,7 @@ collision rather than inferring it from a count.
 
 ## D70 — Water-body profile content is derived or third-party, never hand-maintained (A06c/A06d)
 
-> **Amended by [D730](#d730--staff-add-lake-cameras-by-hand-because-a-machine-checks-each-one-b10-amends-d70) (2027-01-01, founder, B10).** A second exception: staff add lake cameras by hand.
+> **Amended by [D741](#d741--staff-add-lake-cameras-by-hand-because-a-machine-checks-each-one-b10-amends-d70) (2027-01-01, founder, B10).** A second exception: staff add lake cameras by hand.
 > A machine checks each one many times a day, and the camera says so itself when it goes dark.
 
 **Decided (2026-07-30; founder call at A06c scoping.)** Every field in the expanded water body profile must come
@@ -16981,10 +16981,9 @@ a possible grudge. The button was there all the same, and a press did nothing an
 - **Whoever did the blocking doesn't see the button** on the web. They know there's a block, so it tells them
   nothing new. The phone app still shows it.
 - **One they gave before the block still shows as theirs.** *Helpful* is there as before, and counts.
-- **Whoever was blocked still sees it, and a press still does nothing.** Words there would be how they find out. What they
-  should see is an open question.
+- **Whoever was blocked still sees it**, and a press is theirs, as on any report (D730).
 
-**Related:** D32, D50.
+**Related:** D32, D50, D730.
 
 ## D648 — Staff see which ways to sign in an account has, and how many people have each (B01; extends D475)
 
@@ -18031,20 +18030,34 @@ is all of it. One marked on the lake by itself was "part of the lake".
 
 ---
 
-## D730 — Staff add lake cameras by hand, because a machine checks each one (B10; amends D70)
+## D730 — A hazard is by "a skater", and a thumbs-down across a block is kept and not counted (B03; amends D647, D719)
 
-**Decided (2027-01-01, the founder).** Lake cameras are rows that staff add in the console: the address, a
-pin, and the direction it points. That is hand-kept content about a water body, which D70 rules out.
+**Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open, and two that followed from them.
 
-**Why it's allowed here:** what D70 fears is text nobody can tell has gone stale. A camera is checked many
-times a day, and the page says so when it goes dark. The direction is the one part nothing checks, and no
-source gives it.
+- **A hazard's page says "Reported by a skater"** across a block, and the same when the reporter's account was deleted.
+- ***Not helpful* from somebody the author blocked shows as theirs, as on any report, and is left out of the count.**
+  Nothing tells them about a block.
+- **The phone app shows no number beside *Not helpful*.** The button stays, as on the web.
+- **The words on deleting an account say what stays and how it reads**: reports and comments under "Deleted skater", hazards as
+  by "a skater".
 
-- **A person looks at every picture before it goes in.** Nothing is added automatically from a feed or a
-  directory. A road camera 15 m from a lake can show only the road.
-- **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
+**The rest is the builder's calls, which the founder can change:**
+- **The server sends the same in both cases**, with no id, for the pins drawn as one with the hazard too; and it's the same from
+  the day a deletion is asked for. Somebody leaving reads it on their own hazards too. **Signed out it's "a skater" too**, where
+  the page named nobody. Staff who read content get the name, or what a deletion left of it.
+- **The press is stored with a mark (`uncounted`)**, and is left out of everything about the report or hazard and its author: the
+  tally, a report's freshness for a bounty, the author's points and badges, a notice, the automatic flag and the trend staff
+  read. **The badge the rater has for what they did themselves counts it**, as it counts any.
+- **Nobody is sent how many pressed *Not helpful***, now that no app shows it. Staff still have the automatic flag and the trend.
+- **The mark is never sent, and isn't in the person's own copy of their data**; the answer is. Deleting an account leaves it
+  where the person's other ratings stay.
+- **Whether it counts is settled when it's pressed.** One from before a block stays counted, and one from during it stays
+  uncounted once the block is lifted, until it's given again.
+- **It takes an earlier *Helpful* away**, as it does anywhere. *Helpful* counts as it always did, and a bounty one fulfilled
+  stays so.
+- **It's the same whoever did the blocking.** Whoever did is offered the button on the phone alone (D647).
 
-**Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.
+**Related:** D3, D32, D50, D62, D647, D665, D719.
 
 ---
 
@@ -18085,7 +18098,7 @@ sends it again.
 - **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
   recognized.
 
-**Related:** D730, [`phase-B10`](./phases/B10-lake-cams.md) §2.4.
+**Related:** D741, [`phase-B10`](./phases/B10-lake-cams.md) §2.4.
 
 ---
 
@@ -18187,10 +18200,10 @@ make a first guess at every camera's pin and direction, and the founder checks e
 - **Skaters see no mark and no wedge for a guess,** only once a person has confirmed it or a feed published it.
 - **The camera still shows on its lake's page.** Only the map waits.
 
-**Why:** nothing but a person checks a direction (D730), and a wrong wedge tells a skater they're looking at ice
+**Why:** nothing but a person checks a direction (D741), and a wrong wedge tells a skater they're looking at ice
 they aren't.
 
-**Related:** D3, D730, D737, [`phase-B10`](./phases/B10-lake-cams.md) §3.2, §4.
+**Related:** D3, D741, D737, [`phase-B10`](./phases/B10-lake-cams.md) §3.2, §4.
 
 ---
 
@@ -18220,3 +18233,20 @@ The tally's new reason, `lake_cam`, comes last: its count is the lakes only a ca
 
 **Related:** D177, D245, D732, D734, [`phase-B10`](./phases/B10-lake-cams.md) §1.3,
 [`docs/corpus-lifecycle.md`](../docs/corpus-lifecycle.md).
+
+---
+
+## D741 — Staff add lake cameras by hand, because a machine checks each one (B10; amends D70)
+
+**Decided (2027-01-01, the founder).** Lake cameras are rows that staff add in the console: the address, a
+pin, and the direction it points. That is hand-kept content about a water body, which D70 rules out.
+
+**Why it's allowed here:** what D70 fears is text nobody can tell has gone stale. A camera is checked many
+times a day, and the page says so when it goes dark. The direction is the one part nothing checks, and no
+source gives it.
+
+- **A person looks at every picture before it goes in.** Nothing is added automatically from a feed or a
+  directory. A road camera 15 m from a lake can show only the road.
+- **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
+
+**Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.

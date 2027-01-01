@@ -9,8 +9,7 @@
  *
  * It was too *slow* about the person: someone who asks to be deleted should stop existing on the
  * platform then and there. So `requestDeletion` really scrubs the profile, the read gates start
- * returning nothing for them, and their surviving content reads as `Deleted skater` — **none of which
- * a cancel undoes**.
+ * returning nothing for them, and nothing that survives names them — **none of which a cancel undoes**.
  *
  * And it was too *permissive* about content: a pending account that could still post would file a
  * report in hour 719 that gets anonymized hours later, its author already gone from under it. So a
@@ -177,7 +176,8 @@ const SEVERED_PREFIX = 'severed:';
  *   canceling does not put any of it back;
  * - the public profile and profile search **stop returning them entirely**: to everyone else, this
  *   person no longer exists;
- * - every surviving report, comment and hazard reads as `Deleted skater`;
+ * - every surviving report and comment reads as `Deleted skater`, and a hazard's page says it's by
+ *   "a skater" (D730);
  * - the **words** come off anything older than 30 days past its skate — report notes, hazard
  *   descriptions, photo captions, comment bodies — permanently (`lib/contentPurge`).
  *

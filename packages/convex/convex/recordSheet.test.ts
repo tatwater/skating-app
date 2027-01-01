@@ -908,6 +908,17 @@ describe('the pane’s words, its "If overturned" date, what comes back, and pre
         } as never),
       );
     }
+    // One across a block comes back with it and isn't counted, here as anywhere (D730).
+    await t.run((ctx) =>
+      ctx.db.insert('reportRatings', {
+        targetType: 'report',
+        targetId: r,
+        raterId: kate.id,
+        verdict: 'unhelpful',
+        uncounted: true,
+        createdAt: Date.now(),
+      } as never),
+    );
     const pane = await matt.as.query(api.contentRecord.item, { targetType: 'report', targetId: r });
     const [row] = (await standingOf(matt.as, rob.id)).rows;
     expect(pane?.content).toEqual(row?.content);

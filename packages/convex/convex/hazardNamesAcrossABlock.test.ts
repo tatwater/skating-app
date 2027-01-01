@@ -209,7 +209,74 @@ describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s
   });
 });
 
+/** What's in an answer, key by key, with each value's kind for the value. */
+const shapeOf = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(shapeOf)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).map(([key, each]) => [key, shapeOf(each)]))
+      : typeof value;
+
+describe.each(['blocked them', 'was blocked by them'] as const)(
+  'across a block, to a reader who %s, and for an account that was deleted',
+  (how) => {
+    test.each([
+      ['asked for', { deletionRequestedAt: 1, profileVisibility: 'private' as const }],
+      ['done', { status: 'deleted' as const, profileVisibility: 'private' as const }],
+    ])('the hazard’s page is sent the same, with the deletion %s', async (_, gone) => {
+      const scene = async (of: typeof how | 'no block') => {
+        const w = await world(of);
+        const mine = await w.mark(w.reader);
+        await answer(w.reporter, mine);
+        return { ...w, survivor: await foldTogether(w.t, w.hazardId, mine) };
+      };
+      const read = async ({
+        reader,
+        reporter,
+        survivor: hazardId,
+      }: Awaited<ReturnType<typeof scene>>) => {
+        const sent = {
+          page: await reader.as.query(api.hazards.get, { hazardId }),
+          pins: await reader.as.query(api.hazards.listClusterMembers, { hazardId }),
+          answers: await reader.as.query(api.hazardConfirmations.listForHazard, { hazardId }),
+        };
+        expect(sent.pins).toHaveLength(2);
+        for (const who of [reporter.id, 'The reporter', 'Deleted skater'])
+          expect(JSON.stringify(sent)).not.toContain(who);
+        return shapeOf(sent);
+      };
+      const acrossABlock = await scene(how);
+      const deleted = await scene('no block');
+      await deleted.t.run(async (ctx) => {
+        await ctx.db.patch(deleted.reporter.id, { ...gone, displayName: 'Deleted skater' });
+        // Somebody the block is with as well: held alike, so that only the reporter differs.
+        await ctx.db.patch(deleted.confirmer.id, { profileVisibility: 'private' });
+      });
+      expect(await read(deleted)).toEqual(await read(acrossABlock));
+    });
+  },
+);
+
 describe('with no block', () => {
+  test('a reporter on their way out is still told a hazard is theirs, and staff what’s left of the name', async () => {
+    const { t, reader, reporter, hazardId: first, mark } = await world('no block');
+    const hazardId = await foldTogether(t, first, await mark(reporter));
+    await t.run((ctx) =>
+      ctx.db.patch(reporter.id, { deletionRequestedAt: 1, displayName: 'Deleted skater' }),
+    );
+    const theirs = await reporter.as.query(api.hazards.get, { hazardId });
+    expect(theirs?.createdByUserId).toBe(reporter.id);
+    expect(theirs).not.toHaveProperty('reporterName');
+    // Nor on the pins drawn as one with it: they read their own as everybody does.
+    const pins = await reporter.as.query(api.hazards.listClusterMembers, { hazardId });
+    expect(pins.map((pin) => pin.reporterName)).toEqual([undefined, undefined]);
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    expect(await reader.as.query(api.hazards.get, { hazardId })).toMatchObject({
+      reporterName: 'Deleted skater',
+      createdByUserId: reporter.id,
+    });
+  });
+
   test('the hazard names its reporter, and its own reporter is told it is theirs', async () => {
     const { reader, reporter, hazardId } = await world('no block');
     for (const who of [reader, reporter]) {

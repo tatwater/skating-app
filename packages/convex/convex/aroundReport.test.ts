@@ -304,6 +304,18 @@ describe('who else marked the same one', () => {
     ]);
   });
 
+  test.each(['blocked them', 'was blocked by them'])(
+    'is named to staff, one who %s included, as the hazard’s own page names them',
+    async (how) => {
+      const { t, reader, other, theirs, reportId } = await folded();
+      await (how === 'blocked them' ? block(reader, other) : block(other, reader));
+      await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+      expect((await around(reader, reportId)).markedToo).toEqual([
+        { hazardId: theirs, names: ['Noreen'], others: 0 },
+      ]);
+    },
+  );
+
   test('isn’t named across a block, or once their account is gone, and the hazard stays', async () => {
     const { t, reader, other, theirs, reportId } = await folded();
     const unnamed = [{ hazardId: theirs, names: [], others: 1 }];

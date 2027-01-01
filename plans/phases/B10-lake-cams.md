@@ -5,9 +5,10 @@ for where each one stands and which way it points. A camera we may not show is s
 its owner's site.*
 
 > **Status:** in progress, 2027-01-01. The founder scoped it, answered the questions and approved building
-> all of it the same day. It was a feature plan until then. The founder's rulings are D730 to D737 and D740; the
-> way we keep pictures is the governor's, D738; first guesses at pins are D739, from both. **Built so
-> far:** the foundation (§12's B10-1), which shows skaters nothing yet. **B10 closes when the website has it.**
+> all of it the same day. It was a feature plan until then. The founder's rulings are D731 to D737, D740 and
+> D741; the way we keep pictures is the governor's, D738; first guesses at pins are D739, from both. **Built
+> so far:** the foundation (§12's B10-1), which shows skaters nothing yet. **B10 closes when the website has
+> it.**
 > The phone comes much later, and §9 is the plan for it.
 >
 > **The mock:** *Gli · Lake cams* in Paper, 28 boards. Its gallery boards are marked *Later*.
@@ -30,7 +31,7 @@ requests (§12), the tests (§13), and what is still open (§14).
 
 1. **Staff may add cameras by hand,** as an exception to D70. What D70 fears is text nobody can tell has
    gone stale. A camera row is checked by a machine many times a day and says so itself when it goes
-   dark. The direction it points is the one part nothing checks. (D730)
+   dark. The direction it points is the one part nothing checks. (D741)
 2. **Cameras on the lake's page and still pictures are built together,** as two pull requests back to
    back (§12).
 3. **The founder writes to camera owners,** from their own address (§14.3). Since ruling 7, only two
