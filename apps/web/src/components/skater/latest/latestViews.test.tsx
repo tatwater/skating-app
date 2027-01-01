@@ -60,11 +60,13 @@ describe('FilterColumn', () => {
     expect(onChange).toHaveBeenCalledWith({});
   });
 
-  it('has no clear-all when nothing is on, and says where a report without the detail goes', () => {
+  it('has no clear-all when nothing is on, and says a report without the detail still shows', () => {
     renderColumn({});
     expect(screen.getByRole('heading', { name: 'Filters' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear all' })).toBeNull();
-    expect(screen.getByText(/still shows, under a heading that says so/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^A report that leaves one of these out still shows\.$/),
+    ).toBeInTheDocument();
   });
 
   it('sets quality and posted from their segments, and Any drops them', () => {

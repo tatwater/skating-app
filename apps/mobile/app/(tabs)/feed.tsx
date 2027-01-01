@@ -14,8 +14,10 @@ import {
   LATEST_HEADS_WAIT_MS,
   latestFeedGroups,
   latestFeedSections,
+  noHomeLine,
   type PostCardData,
   postCardForCachedReport,
+  saysGroups,
   seasonOf,
 } from '@skating/core';
 import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
@@ -96,7 +98,7 @@ export default function NewsfeedScreen() {
   );
   const now = Date.now();
   const units = useUnits();
-  const grouped = filtersGroup(filters.value);
+  const asksGroups = filtersGroup(filters.value);
   // A drive time with nowhere to start leaves nothing out, and the filters say so (D677).
   const profile = useQuery(api.profiles.current, useSignedInArgs({}));
   const homeUnset = profile != null && driveOrigin(profile, now) === undefined;
@@ -132,7 +134,7 @@ export default function NewsfeedScreen() {
   const favoriteQueries = useMemo(
     () =>
       // In groups nothing is lifted, so there's nothing to read.
-      grouped
+      asksGroups
         ? ({} as Record<string, never>)
         : {
             favorites: {
@@ -147,7 +149,7 @@ export default function NewsfeedScreen() {
     | PostCardData[]
     | Error
     | undefined;
-  const favoritePosts = grouped || favoriteRead instanceof Error ? [] : favoriteRead;
+  const favoritePosts = asksGroups || favoriteRead instanceof Error ? [] : favoriteRead;
   useEffect(() => {
     if (favoriteRead instanceof Error) Sentry.captureException(favoriteRead);
   }, [favoriteRead]);
@@ -235,7 +237,8 @@ export default function NewsfeedScreen() {
   // first (D292), so infinite scroll + pull-to-refresh keep working over a single `FlatList`. The
   // recommended bundles lead the list.
   // In groups instead, for the live list: what was cached was asked under other filters, so it can't say.
-  const inGroups = grouped && headsKnown && !isOfflineFallback;
+  // Nor can a server from before groups: then the list is as it always was.
+  const inGroups = asksGroups && saysGroups(results) && headsKnown && !isOfflineFallback;
   const [asked, setAsked] = useState<{ list: string; last: FilterGroup; stops: GroupStops }>();
   const stops = asked?.list === filtersKey ? asked.stops : {};
   const loaded = {
@@ -347,7 +350,11 @@ export default function NewsfeedScreen() {
               filters={filters.value}
               onChange={filters.set}
               weather={discovery}
-              onSetHome={homeUnset ? () => router.navigate('/you') : undefined}
+              noHome={
+                homeUnset
+                  ? { line: noHomeLine(feedData), onSet: () => router.navigate('/you') }
+                  : undefined
+              }
             />
           </YStack>
         }

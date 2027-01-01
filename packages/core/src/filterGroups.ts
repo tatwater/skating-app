@@ -248,11 +248,10 @@ export function filterGroupHeadings(
 
 /**
  * A post's lakes that go in `group`, as a post of their own, or `null` when it has none there. One post can
- * be in more than one group: a lake is never under a heading that isn't true of it. What was asked before
- * the server could say goes last, where nothing is claimed for it.
+ * be in more than one group: a lake is never under a heading that isn't true of it.
  */
 export function postInGroup(post: PostCardData, group: FilterGroup): PostCardData | null {
-  const reports = post.reports.filter((r) => (r.filterFit?.group ?? 'leavesOut') === group);
+  const reports = post.reports.filter((r) => r.filterFit?.group === group);
   if (reports.length === 0) return null;
   const elsewhere = post.reports.length - reports.length;
   return elsewhere === 0 ? post : { ...post, reports, elsewhereCount: elsewhere };

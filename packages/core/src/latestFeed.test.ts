@@ -7,8 +7,10 @@ import {
   type LatestRow,
   latestFeedGroups,
   latestFeedSections,
+  noHomeLine,
   openGroup,
   reportsIn,
+  saysGroups,
 } from './latestFeed';
 import type { BodyResultData } from './weatherDiscovery';
 
@@ -225,6 +227,21 @@ describe('latestFeedGroups (D675)', () => {
     inGroup('m2', 4, 'gives', true),
   ];
   const page2 = [inGroup('m3', 5, 'gives'), inGroup('u2', 6, 'leavesOut')];
+
+  it('is for a list whose every report says its group, and for no other', () => {
+    expect(saysGroups(page1)).toBe(true);
+    expect(saysGroups([])).toBe(true);
+    // The server from before groups, or one page of two that came from it.
+    expect(saysGroups([post('old', 1)])).toBe(false);
+    expect(saysGroups([...page1, post('old', 9)])).toBe(false);
+  });
+
+  it('says reports are from any distance only once one is there that a drive time would have left out', () => {
+    expect(noHomeLine(page1)).toMatch(/so these are from any distance\.$/);
+    // Favorites are let off the drive time by every server, so they say nothing of it.
+    for (const list of [[], [post('mine', 1, true)]])
+      expect(noHomeLine(list)).toBe('We can’t tell how far any lake is without one.');
+  });
 
   it('is one list for each heading, newest first, a favorite in its own time', () => {
     expect(groups(loaded(page1)).map((g) => g.label)).toEqual([

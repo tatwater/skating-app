@@ -39,8 +39,8 @@ export interface FeedColumnProps {
   onMoreInGroup?: (key: FilterGroup) => void;
   /** The group that last asked for a page. */
   loadingGroup?: FilterGroup | undefined;
-  /** A drive time is picked with no home set: the way to setting one (D677). */
-  onSetHome?: (() => void) | undefined;
+  /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
+  noHome?: { line: string; onSet: () => void } | undefined;
   now: number;
   /** Over the feed: the search's result line, or whose reports these are. */
   header?: ReactNode;
@@ -68,11 +68,11 @@ export interface FeedColumnProps {
 }
 
 export function FeedColumn(props: FeedColumnProps) {
-  const { state, header, onSetHome } = props;
+  const { state, header, noHome } = props;
   return (
     <div data-slot="latest-feed" className="flex flex-col gap-(--space-8)">
       {header}
-      {onSetHome && <NoHomeNotice onSetHome={onSetHome} />}
+      {noHome && <NoHomeNotice {...noHome} />}
       {state === 'loading' ? (
         <FeedLoading />
       ) : state === 'feed' ? (
@@ -248,16 +248,16 @@ function Groups({
 }
 
 /** A drive time is picked, and there's nowhere to measure it from: nothing is left out until there is. */
-function NoHomeNotice({ onSetHome }: { onSetHome: () => void }) {
+function NoHomeNotice({ line, onSet }: { line: string; onSet: () => void }) {
   return (
     <div
       data-slot="latest-no-home"
       className="flex flex-wrap items-center gap-(--space-3) bg-raise px-(--space-4) py-(--space-3_5)"
     >
       <p className="m-0 min-w-[14rem] flex-1 text-assist leading-body text-fg1 [text-wrap:pretty]">
-        <b className="font-semibold text-fg">{DRIVE_TIME_NO_HOME.lead}</b> {DRIVE_TIME_NO_HOME.line}
+        <b className="font-semibold text-fg">{DRIVE_TIME_NO_HOME.lead}</b> {line}
       </p>
-      <Button size="xs" data-attr="latest-set-home" onClick={onSetHome}>
+      <Button size="xs" data-attr="latest-set-home" onClick={onSet}>
         {DRIVE_TIME_NO_HOME.action}
       </Button>
     </div>

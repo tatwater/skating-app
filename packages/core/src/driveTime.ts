@@ -276,6 +276,8 @@ export const DRIVE_TIME_ZONES_COPY = {
 /** What Latest says when a drive time is picked and there's no home to measure it from (D677). */
 export const DRIVE_TIME_NO_HOME = {
   lead: 'You haven’t set a home yet.',
-  line: 'We can’t tell how far any lake is without one, so these are from any distance.',
+  line: 'We can’t tell how far any lake is without one.',
+  /** Over reports it would have left out (`noHomeLine`). */
+  overReports: 'We can’t tell how far any lake is without one, so these are from any distance.',
   action: 'Set home',
 } as const;

@@ -35,7 +35,7 @@ import { patchFilters } from './latestModel';
  * store, so the Explore map, which dims by the same store, never sees a second copy.
  *
  * Every filter is a floor ("at least"): a report that leaves a detail out still shows, under a heading
- * of its own (D675), and the column says so at its foot. "Weather" describes a lake's run of cold
+ * of its own (D675); the column says the first half at its foot. "Weather" describes a lake's run of cold
  * nights, never the ice (D3) — it's a filter name, not a recommendation.
  */
 
@@ -283,7 +283,7 @@ export function FilterColumn({
       />
 
       <p className="m-0 text-[0.75rem] leading-body text-fg3 [text-wrap:pretty]">
-        A report that leaves one of these out still shows, under a heading that says so.
+        A report that leaves one of these out still shows.
       </p>
     </div>
   );

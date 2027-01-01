@@ -9,8 +9,10 @@ import {
   hasWeatherFilter,
   LATEST_HEADS_WAIT_MS,
   latestFeedGroups,
+  noHomeLine,
   openGroup,
   type PostCardData,
+  saysGroups,
   withoutWeatherFilter,
   withUsableRadius,
 } from '@skating/core';
@@ -126,11 +128,11 @@ export function LatestPage({ search }: { search: LatestSearch }) {
       ?.skaterUnavailable === true;
 
   // Under a filter a report can leave unanswered, the list is in groups (D675), each newest first.
-  const grouped = filtersGroup(value);
+  const asksGroups = filtersGroup(value);
   // The viewer's favorite Posts, up front, so each section's favorites lead it from its first draw
   // (D292). Not under a search or one skater's list, nor in groups: each promises newest first.
   const everyone = !searching && skater === undefined;
-  const lift = everyone && !grouped;
+  const lift = everyone && !asksGroups;
   // Through `useQueries`, which hands a failure back instead of throwing: a failed read lifts
   // nothing, and Latest stays up, newest first. The object is keyed on the filters' content, since
   // `useQueries` re-subscribes on a new one.
@@ -222,6 +224,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const liftNow = lift && !waitedOut;
   const exhausted = status === 'Exhausted';
   const leftOut = searching ? NONE_ABOVE : aboveIds;
+  // Only on the server's word: one from before groups gives none, and its list is as it always was.
+  const grouped = asksGroups && saysGroups(posts);
   // How far each group has been drawn, for this list and these filters only.
   const units = useUnits();
   const listKey = `${filtersKey}|${query ?? ''}|${skater ?? ''}`;
@@ -419,9 +423,9 @@ export function LatestPage({ search }: { search: LatestSearch }) {
             groups={groups}
             onMoreInGroup={moreInGroup}
             loadingGroup={asked?.list === listKey ? asked.last : undefined}
-            onSetHome={
+            noHome={
               homeless && value.radiusMinutes !== undefined
-                ? () => goTo('/settings/home')
+                ? { line: noHomeLine(posts), onSet: () => goTo('/settings/home') }
                 : undefined
             }
             now={now}

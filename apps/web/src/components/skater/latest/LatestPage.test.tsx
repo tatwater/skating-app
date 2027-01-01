@@ -486,6 +486,27 @@ describe('LatestPage · in groups (D675)', () => {
     ).toBeInTheDocument();
   });
 
+  it('is one list with none of its headings when the server doesn’t say where a report goes', () => {
+    // The server from before this, for the minutes a deploy takes: it sends the cards alone.
+    const unsaid = FIRST.map(({ reports, ...rest }) => ({
+      ...rest,
+      reports: reports.map(({ filterFit: _fit, ...report }) => report),
+    }));
+    fakes.paginated = { results: unsaid, status: 'CanLoadMore', loadMore };
+    page();
+    expect(drawn()).toEqual([]);
+    expect(screen.queryByText(/No thickness given|Every reading/)).toBeNull();
+    expect([...document.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+      'quiet',
+      'thick',
+      'mixed',
+    ]);
+    // Nor does the column promise a heading.
+    expect(screen.queryByText(/under a heading/)).toBeNull();
+    press(/^Load more$/);
+    expect(loadMore).toHaveBeenCalledWith(20);
+  });
+
   it('keeps the recency sections where no detail is asked for', () => {
     m.filters = { recencyHours: 168 };
     page();
@@ -601,12 +622,24 @@ describe('LatestPage · a drive time with no home (D677)', () => {
   });
 
   it('says why it leaves nothing out, and leads to setting one', () => {
+    const notFavorite = { ...POST, reports: [{ ...REPORT, isFavorite: false }] };
+    fakes.paginated = { results: [notFavorite], status: 'Exhausted', loadMore: vi.fn() };
     page();
     expect(screen.getByText('Mascoma South, first real day')).toBeInTheDocument();
     expect(screen.getByText('No home set yet')).toBeInTheDocument();
     const notice = screen.getByText(NO_HOME).closest('[data-slot]') as HTMLElement;
+    expect(notice).toHaveTextContent(/so these are from any distance/);
     fireEvent.click(within(notice).getByRole('button', { name: 'Set home' }));
     expect(fakes.push).toHaveBeenCalledWith('/settings/home');
+  });
+
+  it('says over an empty list only why, since nothing there is from any distance', () => {
+    fakes.paginated = { results: [], status: 'Exhausted', loadMore: vi.fn() };
+    page();
+    const notice = screen.getByText(NO_HOME).closest('[data-slot]') as HTMLElement;
+    expect(notice).toHaveTextContent('We can’t tell how far any lake is without one.');
+    expect(notice).not.toHaveTextContent(/any distance/);
+    expect(within(notice).getByRole('button', { name: 'Set home' })).toBeInTheDocument();
   });
 
   it('says nothing of it over the feed until a drive time is picked', () => {
@@ -715,7 +748,7 @@ describe('LatestPage · text search (latest-text-search)', () => {
       expect(scroller.scrollTop, press).toBe(0);
     }
     scroller.scrollTop = 640;
-    fireEvent.click(screen.getByRole('button', { name: /^Load more: Matches|^Load more: Rated/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(scroller.scrollTop).toBe(640);
     // The saved ones, read a moment after the page drew: Back had just put it at its place.
     m.filters = { noSnow: true };

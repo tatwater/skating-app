@@ -1,4 +1,5 @@
 import {
+  DRIVE_TIME_NO_HOME,
   type FeedCardData,
   type FeedFilters,
   type FilterGroup,
@@ -163,7 +164,10 @@ export function Page({
     onOpenMap: noop,
     onClearSearch: noop,
     onClearSkater: noop,
-    onSetHome: homeUnset && filters.radiusMinutes !== undefined ? noop : undefined,
+    noHome:
+      homeUnset && filters.radiusMinutes !== undefined
+        ? { line: DRIVE_TIME_NO_HOME.overReports, onSet: noop }
+        : undefined,
     header:
       search !== undefined ? (
         <p className="m-0 text-body text-fg1">

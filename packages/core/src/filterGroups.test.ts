@@ -9,6 +9,7 @@ import {
   withUsableRadius,
 } from './feedFilters';
 import {
+  FILTER_GROUPS,
   filterFitOf,
   filterGroupHeadings,
   filterGroupOf,
@@ -296,7 +297,7 @@ describe('postInGroup', () => {
     reports: [
       card('thick', { filterFit: { group: 'gives' } }),
       card('quiet', { filterFit: { group: 'leavesOut' } }),
-      card('old-server'),
+      card('quiet two', { filterFit: { group: 'leavesOut' } }),
     ],
   } as unknown as PostCardData;
 
@@ -308,11 +309,14 @@ describe('postInGroup', () => {
       elsewhereLabel: '2 more lakes from this post under another heading',
     });
     const last = postInGroup(post, 'leavesOut') as PostCardData;
-    expect(last.reports.map((r) => r.reportId)).toEqual(['quiet', 'old-server']);
+    expect(last.reports.map((r) => r.reportId)).toEqual(['quiet', 'quiet two']);
     expect(buildPostCardView(last, 0).elsewhereLabel).toBe(
       '1 more lake from this post under another heading',
     );
     expect(postInGroup(post, 'someUnder')).toBeNull();
+    // Nobody said where this one goes, so it's under no heading.
+    const unsaid = { ...post, reports: [card('old-server')] };
+    for (const group of FILTER_GROUPS) expect(postInGroup(unsaid, group)).toBeNull();
   });
 
   it('leaves a post that’s all in one group as it was', () => {

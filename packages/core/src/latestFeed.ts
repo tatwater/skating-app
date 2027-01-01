@@ -1,3 +1,4 @@
+import { DRIVE_TIME_NO_HOME } from './driveTime';
 import {
   type FeedCardData,
   type FeedSection,
@@ -129,6 +130,23 @@ export interface GroupStop {
 }
 /** A group that isn't here draws everything loaded. */
 export type GroupStops = Partial<Record<FilterGroup, GroupStop>>;
+
+/**
+ * Does every report here say which group it's in? A server from before groups says it of none, for the
+ * minutes between a page going out and its server, and then the list is the one it always was: a report
+ * isn't put under a heading on a guess.
+ */
+export const saysGroups = (posts: readonly PostCardData[]): boolean =>
+  posts.every((post) => post.reports.every((report) => report.filterFit !== undefined));
+
+/**
+ * What's said under a drive time with no home to measure it from (D677). That the reports are from any
+ * distance only where one is there to show it: a drive time never leaves a favorite out.
+ */
+export const noHomeLine = (posts: readonly PostCardData[]): string =>
+  posts.some((post) => post.reports.some((report) => report.isFavorite !== true))
+    ? DRIVE_TIME_NO_HOME.overReports
+    : DRIVE_TIME_NO_HOME.line;
 
 export interface LatestGroup {
   key: FilterGroup;
