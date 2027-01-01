@@ -441,6 +441,16 @@ export const notificationTrigger = v.union(
     kind: v.literal('flag_resolved'),
     flagId: v.id('contentFlags'),
     resolution: v.union(v.literal('actioned'), v.literal('dismissed')),
+    // The same person's other flags on the same thing, decided inside the same window (D645): one
+    // notice stands for them all, and if the decision above is undone before it goes, for these.
+    others: v.optional(
+      v.array(
+        v.object({
+          flagId: v.id('contentFlags'),
+          resolution: v.union(v.literal('actioned'), v.literal('dismissed')),
+        }),
+      ),
+    ),
   }),
   v.object({
     kind: v.literal('bounty_request'),

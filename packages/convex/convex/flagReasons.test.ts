@@ -369,6 +369,34 @@ describe('a decision, and its undo', () => {
       ]);
     },
   );
+
+  test.each(['before', 'after'] as const)(
+    'one decision undone %s the other is made: she still hears about the other',
+    async (when) => {
+      const { t, ana, mod, flag } = await world();
+      const [spam, unsafe] = [await flag(ana, 'spam'), await flag(ana, 'unsafe_false_report')];
+      const decide = (flagId: FlagId, resolution: 'actioned' | 'dismissed') =>
+        mod.as.mutation(api.moderation.resolveFlag, { flagId, resolution, reason: 'Looked at it' });
+      const undoSpam = async () => {
+        const decision = await t.run(async (ctx) =>
+          (await ctx.db.query('moderationActions').collect()).find((a) => a.targetId === spam),
+        );
+        await mod.as.mutation(api.undo.run, {
+          actionId: decision?._id as Id<'moderationActions'>,
+          reason: 'Undone',
+        });
+      };
+      await decide(spam, 'actioned');
+      if (when === 'before') await undoSpam();
+      await decide(unsafe, 'dismissed');
+      if (when === 'after') await undoSpam();
+      expect(await statuses(t, [spam, unsafe])).toEqual(['open', 'dismissed']);
+      const told = await settle(t);
+      expect(told.map((n) => n.payload)).toMatchObject([
+        { kind: 'flag_resolved', flagId: unsafe, resolution: 'dismissed' },
+      ]);
+    },
+  );
 });
 
 describe('what else one person’s flags hold', () => {
