@@ -138,6 +138,40 @@ describe('PanelDrawer', () => {
     expect(screen.getByRole('link', { name: 'Report on Mascoma South' })).toHaveFocus();
   });
 
+  it('says what it said as it was closed, whatever comes of its report, and takes no focus once gone', async () => {
+    const finish = holdAnimations();
+    let remove = () => {};
+    function Live() {
+      const [there, setThere] = useState(true);
+      remove = () => setThere(false);
+      return (
+        <PanelDrawer backTo="Latest" onClose={vi.fn()} returnKey="report:r1" label="Report">
+          <p>{there ? 'Gray ice by the bridge' : 'This report isn’t here any more'}</p>
+        </PanelDrawer>
+      );
+    }
+    const page = (drawer?: React.ReactNode) => (
+      <PanelDrawerHost drawer={drawer}>
+        <button type="button" data-panel-trigger="report:r1">
+          The card
+        </button>
+      </PanelDrawerHost>
+    );
+    const { rerender } = render(page(<Live />));
+    const drawer = await screen.findByRole('dialog');
+    rerender(page());
+    const card = screen.getByRole('button', { name: 'The card' });
+    await waitFor(() => expect(card).toHaveFocus());
+    act(() => remove());
+    expect(drawer).toHaveTextContent('Gray ice by the bridge');
+    // The reader has pressed somewhere else on the page by then.
+    act(() => card.blur());
+    finish();
+    await waitFor(() => expect(document.querySelector('[data-slot="panel-drawer"]')).toBeNull());
+    await new Promise((done) => setTimeout(done, 100));
+    expect(document.body).toHaveFocus();
+  });
+
   it('opened again on its way out, it stays, live, with the focus in it', async () => {
     const finish = holdAnimations();
     const { rerender } = render(<Page />);

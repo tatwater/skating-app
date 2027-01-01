@@ -10,10 +10,11 @@ import {
   useRouterState,
 } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LatestFrame } from '@/components/skater/latest/LatestFrame';
+import { usePagePlace } from '@/components/skater/pageArea';
 import { PanelDrawer } from '@/components/skater/panels/PanelDrawer';
 import { SkaterFrame } from '@/components/skater/SkaterFrame';
 
@@ -80,6 +81,15 @@ function ReportAtItsAddress() {
   );
 }
 
+/** A page that says which of its columns is up only once it has drawn, as Latest does on a phone. */
+let showColumn = (_: string) => {};
+function Columns() {
+  const [column, setColumn] = useState('');
+  showColumn = setColumn;
+  usePagePlace(column);
+  return <p>Columns</p>;
+}
+
 /** The slow page's data, held until the test lets it go. */
 let letSlowIn = () => {};
 
@@ -102,6 +112,7 @@ function app() {
       page('/about', () => <p>About</p>),
       page('/listing', Listing),
       page('/opened', ReportAtItsAddress),
+      page('/columns', Columns),
       // A card on its own address, with the page it was opened from drawn again behind it.
       page('/report', () => (
         <section>
@@ -204,6 +215,17 @@ describe('a page’s place', () => {
     expect(main().scrollTop).toBe(250);
     await step(-1);
     expect(main().scrollTop).toBe(700);
+  });
+
+  it('is the column’s own, found on Back even by one that comes up with nothing new drawn', async () => {
+    await go('/columns');
+    await act(async () => showColumn('wanted'));
+    scroll(main(), 300);
+    await go('/about');
+    await step(-1);
+    expect(main().scrollTop).toBe(0);
+    await act(async () => showColumn('wanted'));
+    await waitFor(() => expect(main().scrollTop).toBe(300));
   });
 
   describe('once a report closes', () => {
