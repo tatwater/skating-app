@@ -756,8 +756,7 @@ describe('a track over a removed body (D48 edge (a), closed)', () => {
       standing: { standing: 'removed', reason: 'landowner_request' },
     });
     // Because the track resolved, `create` refuses at the door — the skate already has its lake.
-    // (The `removed_water` guard inside `create` is the second line, for a track that resolved to
-    // nothing but dedups against a removed body.)
+    // (`removed_water` is what it says for a track that hadn't: `waterBodies.test.ts`.)
     await expect(
       skater.as.mutation(api.waterBodies.create, {
         name: 'My Pond',

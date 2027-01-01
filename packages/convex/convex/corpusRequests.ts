@@ -75,7 +75,7 @@ import { queueLibraryRefresh } from './lib/bodyLibrary';
 import { syncWaterBodyCells } from './lib/cellIndex';
 import { inboxDecisionResult } from './lib/decisionResult';
 import { refreshEraseClock } from './lib/eraseClock';
-import { vouchedNearest, vouches } from './lib/geoNear';
+import { listedBodiesNearCoord, vouchedNearest, vouches } from './lib/geoNear';
 import {
   fileMember,
   inboxBatch,
@@ -112,12 +112,7 @@ import {
 import { scoreFields } from './lib/scoring';
 import { activateBody, registerWeatherMembership } from './lib/standing';
 import { latLng, literals } from './lib/validators';
-import {
-  listedBodiesNearCoord,
-  removeBodyImpl,
-  restoreBodyImpl,
-  setPublicAccessImpl,
-} from './waterBodies';
+import { removeBodyImpl, restoreBodyImpl, setPublicAccessImpl } from './waterBodies';
 
 // ── Limits ─────────────────────────────────────────────────────────────────────────────────────
 

@@ -709,8 +709,8 @@ These are the planning thread's open points, not rulings. Each is a question for
   activity its owner records, runs from home and bike rides included. The ones that aren't on a
   listed lake inside the window are discarded on arrival and never stored, and the connect screen
   would say so. What the on-lake test could use is already in the code. `resolveTrackToBodies` in
-  `gpsActivities.ts` samples 24 points of a track against the lake outlines (D44), and
-  `listedBodiesNearCoord` in `waterBodies.ts` finds the lakes near a point within a `marginMeters`
+  `lib/trackBodies.ts` samples 24 points of a track against the lake outlines (D44), and
+  `listedBodiesNearCoord` in `lib/geoNear.ts` finds the lakes near a point within a `marginMeters`
   that every caller must pass, since an unbounded corpus read once disabled the deployment
   (`CLAUDE.md`). The test itself is not designed here.
 - **What marks the season window in the code (ruled: ruling 6).** Both moments live on A06i's

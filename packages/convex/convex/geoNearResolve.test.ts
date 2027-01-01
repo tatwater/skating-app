@@ -25,18 +25,13 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import type { QueryCtx } from './_generated/server';
 import { bodyUnder, NEAREST_KNOWN_MARGIN_M, nearestKnownOf } from './corpusRequests';
-import { resolveTrackSamples } from './gpsActivities';
 import type { ShapeSource } from './lib/bodyShapes';
 import { syncWaterBodyCells } from './lib/cellIndex';
-import { vouchedNearest } from './lib/geoNear';
+import { listedBodiesNearCoord, vouchedNearest } from './lib/geoNear';
 import { isListed } from './lib/listing';
+import { resolveTrackSamples } from './lib/trackBodies';
 import schema from './schema';
-import {
-  AUTOSELECT_BUFFER_M,
-  listedBodiesNearCoord,
-  resolveCoordToBody,
-  scoreAgainstNearby,
-} from './waterBodies';
+import { AUTOSELECT_BUFFER_M, resolveCoordToBody, scoreAgainstNearby } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
 const harness = () => convexTest(schema, modules);

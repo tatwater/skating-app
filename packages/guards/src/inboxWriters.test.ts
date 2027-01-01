@@ -55,7 +55,7 @@ const SOURCE_WRITERS: Record<string, string> = {
     'a flag decision undone: each flag checked and reopened, a page at a time',
   'lib/undoHandlersCorpus.ts#reopenRequestPage':
     'a request decision undone: its asks reopen, a page at a time',
-  'waterBodies.ts#create': 'a skater draws a body',
+  'waterBodies.ts#createFromTrack': 'a skater draws a body',
   // `approve`, `reject` and their undo (`return_to_review`) move a drawing's review through this one
   // helper since S2's turn 1 (the integration, 2026-11-21).
   'waterBodies.ts#moveDrawnReview': 'a drawing approved, rejected, or returned to review',

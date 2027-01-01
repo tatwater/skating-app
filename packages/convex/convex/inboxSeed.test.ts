@@ -1897,6 +1897,27 @@ describe('the seed refuses any deployment that is not an explicit dev (B07 §2.3
     ).rejects.toThrow(SEED_DEV_ONLY);
     expect(await t.run((ctx) => ctx.db.query('profiles').collect())).toEqual([]);
   });
+
+  test('a drawing over known water, which no skater can make, is the seed’s on dev alone', async () => {
+    const t = harness();
+    await t.mutation(internal.inboxSeed.ensurePeople, { apply: true });
+    const activityId = await t.mutation(internal.inboxSeed.ensureActivity, {
+      person: 'ada',
+      key: 'over',
+      path: loopPath({ lat: 43.9, lng: -72.15 }, 180),
+      startTime: 0,
+    });
+    const draw = () =>
+      t.mutation(internal.inboxSeed.drawOverKnown, { person: 'ada', name: 'East Bay', activityId });
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
+    await expect(draw()).rejects.toThrow(SEED_DEV_ONLY);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    await t.run(async (ctx) => {
+      for (const p of await ctx.db.query('profiles').collect()) await ctx.db.delete(p._id);
+    });
+    await expect(draw()).rejects.toThrow(/No profile for ada yet/);
+    expect(await t.run((ctx) => ctx.db.query('waterBodies').collect())).toEqual([]);
+  });
 });
 
 /** A fake person's place in the cast, by display name — the order `ensurePeople` walks them in. */

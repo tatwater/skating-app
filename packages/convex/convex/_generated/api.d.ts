@@ -320,6 +320,7 @@ import type * as lib_supportThread from "../lib/supportThread.js";
 import type * as lib_supportWaiting from "../lib/supportWaiting.js";
 import type * as lib_supportWrites from "../lib/supportWrites.js";
 import type * as lib_textLengths from "../lib/textLengths.js";
+import type * as lib_trackBodies from "../lib/trackBodies.js";
 import type * as lib_undo from "../lib/undo.js";
 import type * as lib_undoChains from "../lib/undoChains.js";
 import type * as lib_undoHandlers from "../lib/undoHandlers.js";
@@ -739,6 +740,7 @@ declare const fullApi: ApiFromModules<{
   "lib/supportWaiting": typeof lib_supportWaiting;
   "lib/supportWrites": typeof lib_supportWrites;
   "lib/textLengths": typeof lib_textLengths;
+  "lib/trackBodies": typeof lib_trackBodies;
   "lib/undo": typeof lib_undo;
   "lib/undoChains": typeof lib_undoChains;
   "lib/undoHandlers": typeof lib_undoHandlers;

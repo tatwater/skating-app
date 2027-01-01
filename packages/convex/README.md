@@ -87,11 +87,9 @@ and a Clerk JWT template named `convex`).
   MultiPolygon that rejects unknown `type`s and wrong nesting at the mutation boundary.
   It validates shape, not geometric validity (ring closure / min vertices are the
   Turf/`@skating/core` layer's job).
-- **Dedup-on-create (D36) is stubbed** in `waterBodies.create` (a `TODO`). The pure
-  geometry it needs — `polygonIoU`, `pointInPolygon`, `bufferedLineOverlap` (rivers),
-  `polygonBBox` — now lives in `@skating/core` with property tests; what remains is the
-  Convex-side wiring (bbox prefilter → these helpers → name similarity) + threshold
-  tuning against the Phase 01 OSM corpus.
+- **Dedup-on-create (D36) runs in `waterBodies.create`.** The skate's track is matched again to the
+  water on the map (`lib/trackBodies.ts`), which refuses the drawing; then the drawn shape is scored
+  against the bodies near it (`@skating/core`'s `classifyDedup`), and the verdict is stamped on it.
 
 ## `convex/_generated/` is committed — do not regenerate it before a check
 
