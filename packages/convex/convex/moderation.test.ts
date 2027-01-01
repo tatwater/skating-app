@@ -854,7 +854,7 @@ describe('what a skater page tells staff about a takedown', () => {
     expect(await ask(mod, 'nonsense')).toBeNull();
   });
 
-  test('a report that went with its post says who took it down', async () => {
+  test('a post says how many reports go with it, and each then says it was taken down', async () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');
     const author = await seedUser(t, 'author');
@@ -862,6 +862,9 @@ describe('what a skater page tells staff about a takedown', () => {
     await t.run((ctx) =>
       ctx.db.patch(reportIds[0] as Id<'reports'>, { moderationStatus: 'hidden' }),
     );
+    expect(await mod.as.query(api.moderation.reportsUpInPost, { postId })).toBe(2);
+    expect(await author.as.query(api.moderation.reportsUpInPost, { postId })).toBeNull();
+    expect(await mod.as.query(api.moderation.reportsUpInPost, { postId: 'nonsense' })).toBeNull();
     await mod.as.mutation(api.moderation.setModerationStatus, {
       targetType: 'post',
       targetId: postId,

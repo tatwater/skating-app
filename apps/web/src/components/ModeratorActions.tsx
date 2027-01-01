@@ -35,9 +35,44 @@ const NOUN: Record<Target, string> = {
   hazard: 'Hazard',
 };
 
+/** What a takedown takes, and what stays: read before the press. `reports` is a post's count. */
+function takes(target: Target, reports: number | null | undefined): string {
+  switch (target) {
+    case 'report':
+      return 'Either one takes this report out of the app for every skater. Its link will say it isn’t available. Any hazards it marked stay on the map.';
+    case 'post': {
+      if (reports === 0)
+        return 'Either one takes the whole post out of the app for every skater. None of its reports are up now.';
+      const members =
+        reports == null
+          ? 'every report in it'
+          : reports === 1
+            ? 'the 1 report in it'
+            : `all ${reports} reports in it`;
+      return `Either one takes the whole post out of the app for every skater, with ${members}. Their links will say they aren’t available. Any hazards they marked stay on the map.`;
+    }
+    case 'comment':
+      return 'Either one takes this comment out of the thread for every skater. Replies to it stay.';
+    case 'hazard':
+      return 'Either one takes this warning off the map for every skater. Its link will say it isn’t available. Any report it came from stays up.';
+  }
+}
+
+const UNDOABLE =
+  'You can undo either one: right away, or later with Restore on its author’s page in the console. It counts on their record as hidden or as removed, whichever you press.';
+
+/** What the receipt says under "Post hidden". */
+const receiptLine = (target: Target, reports: number | null | undefined): string =>
+  target !== 'post' || !reports
+    ? 'Skaters no longer see it'
+    : reports === 1
+      ? 'Its 1 report went with it'
+      : `Its ${reports} reports went with it`;
+
 /**
  * Role-gated inline moderator takedown (D32/D37) — hide or remove a **visible** report/comment, each
- * requiring a reason (written to the `moderationActions` audit log). Once it has landed, the console's own receipt says so with its Undo (D226, D685), from
+ * requiring a reason (written to the `moderationActions` audit log). The box says first what goes and
+ * what stays; once it has landed, the console's own receipt says so with its Undo (D226, D685), from
  * the provider `SkaterLayout` mounts, since what was hidden takes this control with it. Renders nothing
  * for non-moderators, so callers can drop it in unconditionally.
  */
@@ -73,6 +108,11 @@ function Takedown({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const reports = useQuery(
+    api.moderation.reportsUpInPost,
+    open && targetType === 'post' ? { postId: targetId } : 'skip',
+  );
+
   const act = async (status: 'hidden' | 'removed') => {
     if (!reason.trim()) {
       setMissing(true);
@@ -84,7 +124,7 @@ function Takedown({
       const done = await setStatus({ targetType, targetId, status, reason: reason.trim() });
       void announce({
         title: `${NOUN[targetType]} ${status}`,
-        description: 'Skaters no longer see it',
+        description: receiptLine(targetType, reports),
         target: { targetType, targetId },
         actionId: done.actionId,
         ...(done.undoable ? { undoNeedsReason: done.undoNeedsReason } : { undoable: false }),
@@ -113,9 +153,10 @@ function Takedown({
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Moderate this {targetType}</DialogTitle>
+          <DialogTitle>Hide or remove this {targetType}?</DialogTitle>
           <DialogDescription>
-            Hiding or removing writes an audit record. A reason is required.
+            <span className="block">{takes(targetType, reports)}</span>
+            <span className="mt-2 block">{UNDOABLE}</span>
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-1.5">

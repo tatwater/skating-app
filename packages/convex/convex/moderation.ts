@@ -646,7 +646,7 @@ export const setModerationStatus = mutation({
 export type ContentTargetType = keyof typeof MODERATION_TABLE;
 
 /** How many of a Post's Reports are up — a takedown of the Post takes those down too. */
-async function membersUpOf(ctx: MutationCtx, post: Doc<'posts'>): Promise<number> {
+async function membersUpOf(ctx: QueryCtx, post: Doc<'posts'>): Promise<number> {
   let up = 0;
   for (const id of post.reportIds) {
     if ((await ctx.db.get(id))?.moderationStatus === 'visible') up++;
@@ -657,6 +657,20 @@ async function membersUpOf(ctx: MutationCtx, post: Doc<'posts'>): Promise<number
 /** A capability's gate that answers `null` in place of throwing: a skater page's read must not crash it. */
 const orNobody = (gate: Promise<Doc<'profiles'>>): Promise<Doc<'profiles'> | null> =>
   gate.catch(() => null);
+
+/**
+ * How many Reports a takedown of a Post takes down with it, for the box that asks before one. `null`
+ * for anybody but staff, and for a Post that isn't there.
+ */
+export const reportsUpInPost = query({
+  args: { postId: v.string() },
+  handler: async (ctx, args): Promise<number | null> => {
+    if ((await orNobody(requireCapability(ctx, 'content.read'))) === null) return null;
+    const postId = ctx.db.normalizeId('posts', args.postId);
+    const post = postId === null ? null : await ctx.db.get(postId);
+    return post === null ? null : membersUpOf(ctx, post);
+  },
+});
 
 /** The newest decisions read for whose a takedown was. */
 const TAKEDOWN_ROWS_READ = 5;

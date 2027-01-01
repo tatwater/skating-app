@@ -140,6 +140,34 @@ describe('what a takedown says', () => {
     expect(mocks.toasts[0]).toMatchObject({ title: 'Report removed' });
     expect(mocks.toasts[0]?.action).toBeUndefined();
   });
+
+  it.each([
+    [10, 'with all 10 reports in it', 'Its 10 reports went with it'],
+    [1, 'with the 1 report in it', 'Its 1 report went with it'],
+    [0, 'None of its reports are up now', 'Skaters no longer see it'],
+    [undefined, 'with every report in it', 'Skaters no longer see it'],
+  ])('a post says how many reports go: %s', async (reports, before, after) => {
+    mocks.reports = reports;
+    const { words } = await press(
+      <ModeratorActions targetType="post" targetId="p1" label="Moderate post" />,
+      'Hide',
+      'Moderate post',
+    );
+    expect(words).toContain(before);
+    expect(words).toContain('You can undo either one');
+    await act(async () => mocks.land());
+    expect(mocks.toasts[0]).toMatchObject({ title: 'Post hidden', description: after });
+  });
+
+  it.each([
+    ['report', 'Its link will say it isn’t available. Any hazards it marked stay on the map.'],
+    ['comment', 'Replies to it stay.'],
+    ['hazard', 'Any report it came from stays up.'],
+  ] as const)('a %s says what goes and what stays', async (targetType, stays) => {
+    render(<ModeratorActions targetType={targetType} targetId="x1" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Moderate' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(stays);
+  });
 });
 
 describe('HazardModeratorControls', () => {
