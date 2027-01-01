@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { usePageArea } from '../pageArea';
+import { movePage, usePageArea } from '../pageArea';
 
 /** The page has come to rest this long after it last moved. */
 export const AT_REST_MS = 100;
@@ -66,7 +66,7 @@ export function useKeptPost(): void {
       // Out of the page for now: a phone is showing its filters.
       if (box.height === 0) return;
       const under = kept.under < 0 ? kept.under * box.height : kept.under;
-      page.scrollTop += box.top - viewTop() - under;
+      movePage(page, page.scrollTop + box.top - viewTop() - under);
       putAt = page.scrollTop;
       clearTimeout(rest);
     });

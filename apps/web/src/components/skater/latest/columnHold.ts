@@ -21,17 +21,26 @@ export const movedOffset = (offset: number, by: number, heights: Heights): numbe
   Math.min(0, Math.max(endOffset(heights), offset - by));
 
 export interface Hold {
-  /** The room over the column: where it lies in the page while it moves with it. */
+  /**
+   * Where the column lies in the page while it moves with it: the room over it, or, below 0, how much
+   * of its head is over the page's own top.
+   */
   lead: number;
   /** The edge it sticks by, and how far past the view's own edge: never more than the other way. */
   edge: 'top' | 'bottom';
   inset: number;
+  /** Where that puts its head: as asked, unless the page ends first. */
+  offset: number;
 }
 
 /**
  * The layout that puts the column at `offset` with the page at `scrolled`, and does the rest without a
  * script until the reader turns round: lying where it is now, and sticky on the edge that stops it the
  * way it's going. `track` is how tall the page is beside it.
+ *
+ * It stays where the reader left it when the page moves without them: a list that starts over puts the
+ * page at its top with the column's head still out of view (a `lead` below 0), and a filter pressed there
+ * is still under the pointer. Only the page's end moves it, since it never makes the page longer.
  */
 export function holdAt(
   offset: number,
@@ -41,7 +50,7 @@ export function holdAt(
   track: number,
 ): Hold {
   const inset = endOffset(heights);
-  if (inset === 0) return { lead: 0, edge: 'top', inset: 0 };
-  const lead = Math.min(Math.max(0, track - heights.column), Math.max(0, scrolled + offset));
-  return { lead, edge: going === 'down' ? 'top' : 'bottom', inset };
+  if (inset === 0) return { lead: 0, edge: 'top', inset: 0, offset: 0 };
+  const lead = Math.min(Math.max(0, track - heights.column), scrolled + offset);
+  return { lead, edge: going === 'down' ? 'top' : 'bottom', inset, offset: lead - scrolled };
 }

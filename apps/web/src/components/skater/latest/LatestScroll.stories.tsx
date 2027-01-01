@@ -1,9 +1,11 @@
 import type { FeedFilters, PostCardData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import {
   expectNoSidewaysScroll,
+  fingerPath,
   laptopScreen,
   must,
   phoneScreen,
@@ -13,10 +15,11 @@ import {
   realPointer,
   settled,
 } from '../../kit/storyKit';
+import { movePage } from '../pageArea';
 import { CARD_PAT, POST_ANA } from '../panels/panelFixtures';
 import { LatestFrame } from './LatestFrame';
 import { latestSections } from './latestModel';
-import { NOW, PAT, Page, ReportHarness } from './latestStoryPage';
+import { NOW, PAT, Page, type PageProps, ReportHarness } from './latestStoryPage';
 import { AT_REST_MS } from './useKeptPost';
 
 /**
@@ -219,6 +222,149 @@ export const TallColumnHolds: Story = {
     }
   },
 };
+
+type Listed = 'fewer' | 'none' | 'loading' | 'more';
+const LISTS: Record<Listed, Partial<PageProps>> = {
+  fewer: {
+    feed: { sections: latestSections(LONG.slice(0, 5), new Set(), [], true, NOW, { lift: false }) },
+  },
+  none: { state: 'nothing-matches', feed: { sections: [] } },
+  loading: { state: 'loading', feed: { sections: [] } },
+  more: { feed: LONG_FEED },
+};
+
+/** Latest as a filter changes it: nothing but the loading blocks for a moment, then the new list. */
+function Filtered({ to, initial = {} }: { to: Listed; initial?: FeedFilters }) {
+  const [list, setList] = useState<Listed | null>(null);
+  return (
+    <Page
+      wanted
+      initial={initial}
+      feed={LONG_FEED}
+      {...(list === null ? {} : LISTS[list])}
+      onFilters={() => {
+        setList('loading');
+        setTimeout(() => setList(to), 300);
+      }}
+    />
+  );
+}
+
+/** The weather's own checkbox, near the foot of the filters. */
+const noSnow = (root: HTMLElement) => within(root).getByRole('checkbox', { name: 'No snow cover' });
+
+const staysUnderThePointer =
+  (...stops: number[][]): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    for (const size of [
+      [1440, 600],
+      [1280, 700],
+    ] as const) {
+      await laptopScreen(...size);
+      const page = scroller(canvasElement);
+      const filters = await column(canvasElement, 'Filters');
+      for (const way of stops) {
+        for (const top of way) {
+          // By a wheel: the browser keeps a reader's own place differently from a script's.
+          await realPointer().wheel({ x: 700, y: 400 }, top - page.scrollTop);
+          await still(page);
+        }
+        const filter = noSnow(canvasElement);
+        const was = filter.getBoundingClientRect().top;
+        const head = filters.getBoundingClientRect().top;
+        await expect(head).toBeLessThan(page.getBoundingClientRect().top - 20);
+        await realPointer().press(filter);
+        const until = performance.now() + 700;
+        let [least, most] = [was, was];
+        while (performance.now() < until) {
+          const at = filter.getBoundingClientRect().top;
+          [least, most] = [Math.min(least, at), Math.max(most, at)];
+          await new Promise(requestAnimationFrame);
+        }
+        await expect(most - least, `${size[0]} wide, from ${way.join(', ')}`).toBeLessThan(1);
+      }
+    }
+  };
+
+const filtered = (to: Listed): Story => ({
+  args: {} as never,
+  render: () => inWindow(<Filtered to={to} />),
+  play: staysUnderThePointer([1600]),
+});
+
+/** Its head, out of view with the page at its top, comes back to a reader who goes on scrolling up. */
+export const HeadComesBackAtTheTop: Story = {
+  args: {} as never,
+  render: () => inWindow(<Page wanted initial={WEATHER} feed={LONG_FEED} />),
+  play: async ({ canvasElement }) => {
+    await laptopScreen(1280, 600);
+    const page = scroller(canvasElement);
+    const filters = await column(canvasElement, 'Filters');
+    const top = page.getBoundingClientRect().top;
+    const head = () => Math.round(filters.getBoundingClientRect().top - top);
+    const filter = noSnow(canvasElement);
+    /** The page at its top, put there by a list that started over, and the filters at their end. */
+    const startOver = async () => {
+      await realPointer().wheel({ x: 700, y: 400 }, 1600);
+      await still(page);
+      movePage(page, 0);
+      await frame();
+      await expect(page.scrollTop).toBe(0);
+      await expect(head()).toBeLessThan(-100);
+      return head();
+    };
+    let was = await startOver();
+    await realPointer().wheel({ x: 700, y: 400 }, -60);
+    await waitFor(() => expect(head()).toBe(was + 60));
+    await realPointer().wheel({ x: 100, y: 300 }, -2000);
+    await waitFor(() => expect(head()).toBe(0));
+    // It goes down and comes back with the page as ever, from wherever it was left.
+    was = await startOver();
+    await realPointer().wheel({ x: 700, y: 400 }, -100);
+    await waitFor(() => expect(head()).toBe(was + 100));
+    await realPointer().wheel({ x: 700, y: 400 }, 40);
+    await waitFor(() => expect(head()).toBe(was + 60));
+    // The page's own keys, and what the keyboard's focus reaches over the top.
+    await startOver();
+    await realPointer().press(within(canvasElement).getByText(/^A report missing a detail/));
+    await realKeyboard().press('{Home}');
+    await waitFor(() => expect(head()).toBe(0));
+    await startOver();
+    filter.focus({ preventScroll: true });
+    within(canvasElement).getByRole('button', { name: 'Clear all' }).focus();
+    await waitFor(() => expect(head()).toBeGreaterThanOrEqual(-40));
+  },
+};
+
+/** The same by a finger, on a tablet. */
+export const HeadComesBackToAFinger: Story = {
+  args: {} as never,
+  render: HeadComesBackAtTheTop.render,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(1024, 600);
+    const page = scroller(canvasElement);
+    const filters = await column(canvasElement, 'Filters');
+    const top = page.getBoundingClientRect().top;
+    const head = () => Math.round(filters.getBoundingClientRect().top - top);
+    page.scrollTop = 1600;
+    await frame();
+    await frame();
+    movePage(page, 0);
+    const was = head();
+    await expect(was).toBeLessThan(-100);
+    await realFinger()(fingerPath({ x: 600, y: 200 }, { x: 600, y: 290 }), { over: 300 });
+    await waitFor(() => expect(head()).toBeGreaterThan(was + 40));
+    await realFinger()(fingerPath({ x: 600, y: 100 }, { x: 600, y: 580 }), { over: 300 });
+    await realFinger()(fingerPath({ x: 600, y: 100 }, { x: 600, y: 580 }), { over: 300 });
+    await waitFor(() => expect(head()).toBe(0));
+  },
+};
+
+/** A filter pressed far down the page is still under the pointer, whatever the list does because of it. */
+export const FilterStaysWithFewer: Story = filtered('fewer');
+export const FilterStaysWithNone: Story = filtered('none');
+export const FilterStaysWhileLoading: Story = filtered('loading');
+export const FilterStaysWithMore: Story = filtered('more');
 
 /** The keys that scroll a page scroll this one once it's been pressed, and never while you type. */
 export const Keys: Story = {

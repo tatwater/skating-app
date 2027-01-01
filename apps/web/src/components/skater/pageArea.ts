@@ -28,6 +28,22 @@ export function usePageArea(): PageArea | null {
   return useContext(PageAreaContext);
 }
 
+/** A line, where a wheel counts in lines (Firefox, with a mouse): about one of the app's own. */
+const WHEEL_LINE_PX = 20;
+
+/** How many px one of a wheel's own units is, over this page. */
+export const wheelUnit = (event: WheelEvent, page: HTMLElement): number =>
+  [1, WHEEL_LINE_PX, page.clientHeight][event.deltaMode] ?? 1;
+
+/** Sent to a scroller that was moved by the page and not by its reader, who hasn't turned either way. */
+export const PAGE_MOVED = 'page-moved';
+
+/** Puts the page at `top`, for a list that starts over or a column's own place: what's beside it stays. */
+export function movePage(page: HTMLElement, top: number): void {
+  page.scrollTop = top;
+  page.dispatchEvent(new CustomEvent(PAGE_MOVED));
+}
+
 /** The frame's half. A place belongs to the page that named it, and goes with it. */
 export function usePageAreaState(
   scroller: RefObject<HTMLElement | null>,

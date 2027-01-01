@@ -5,7 +5,7 @@ import { pageScrollName } from '@/lib/pageScroll';
 import { cn } from '@/lib/utils';
 
 import { blockingModalOpen } from './chrome';
-import { PageAreaProvider, usePageAreaState } from './pageArea';
+import { PageAreaProvider, usePageAreaState, wheelUnit } from './pageArea';
 
 /**
  * The shell's layout, props only: the top bar over the page in one grid, the page filling the rest
@@ -104,9 +104,6 @@ export function SkaterFrame({
   );
 }
 
-/** A line, where a wheel counts in lines (Firefox, with a mouse): about one of the app's own. */
-const WHEEL_LINE_PX = 20;
-
 /**
  * A wheel over what sits beside the page moves the page. Never under something modal: an open report
  * leaves the top bar lit, and the page beneath it stays where it is. A zoom (Ctrl) isn't a scroll.
@@ -119,8 +116,7 @@ function useWheelBeside(scroller: RefObject<HTMLElement | null>): void {
       if (!(event.target instanceof Element) || !event.target.closest('[data-scrolls-page]'))
         return;
       if (blockingModalOpen()) return;
-      const unit = [1, WHEEL_LINE_PX, page.clientHeight][event.deltaMode] ?? 1;
-      page.scrollTop += event.deltaY * unit;
+      page.scrollTop += event.deltaY * wheelUnit(event, page);
     };
     window.addEventListener('wheel', onWheel, { passive: true });
     return () => window.removeEventListener('wheel', onWheel);
