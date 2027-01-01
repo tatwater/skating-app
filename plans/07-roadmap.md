@@ -521,7 +521,7 @@ its freeze-up scrubbed, on both clients.*
 #### Data runs
 - **2026-08-21 — Workstream 0:** 262 hike-in legs re-routed, 254 lines recovered; 30 approaches that were never walks (up to 99 km) demoted
 - **2026-08-26 — winter 2025-26 season cut:** 14,149 objects in R2, index published; the only season archived
-- **2027-01-01 — two infrared pictures and a corrected snow index (D750):** built; the re-cut of winter 2026-27's 2,086 optical passes follows the merge
+- **2027-01-01 — two infrared pictures and a corrected snow index (D750):** built; the re-cut of winter 2026-27's optical passes (2,086 at scoping, more daily) follows the merge
 
 #### Deferred
 - ⚪ **PR 4 — phenology (derived, dark)** and **PR 5 — the charts and the freeze-up notification** — both want the nine-season backfill, a deliberate separate spend

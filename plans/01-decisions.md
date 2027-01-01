@@ -18279,7 +18279,8 @@ Copernicus Browser and send each other links to it.
   neither of the others can show.
 - **Neither finds black ice.** Clear ice and open water are both near black in every band Sentinel-2 has. The line
   under each picture starts with that.
-- **This season's passes are cut again** to have them, 2,086 of them. Earlier winters keep true color and radar, and
+- **This season's passes are cut again** to have them: every one in the bucket once the new
+  cutter is pinned (2,086 on 2027-01-01, more each day). Earlier winters keep true color and radar, and
   are offered only those.
 
 **The rest is the builder's calls, which the founder can change:**
