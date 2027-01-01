@@ -8,7 +8,6 @@ import {
   countTicks,
   dayLabel,
   dayTitle,
-  emailOnlyWords,
   foldResolveBuckets,
   hourTicks,
   instantLabel,
@@ -241,14 +240,6 @@ describe('words', () => {
     expect(perThousand(9, 6120)).toBe('1.47');
     expect(perThousand(0, 3900)).toBe('0');
     expect(perThousand(3, 0)).toBe('0');
-  });
-
-  it('says how many have only email', () => {
-    const at = (emailOnly: number, people: number) =>
-      emailOnlyWords({ people, emailOnly, google: 0, apple: 0, passkey: 0, phone: 0 });
-    expect(at(1_204, 3_800)).toBe('1,204 of 3,800 accounts have only email.');
-    expect(at(1, 38)).toBe('1 of 38 accounts has only email.');
-    expect(at(0, 1)).toBe('0 of 1 account has only email.');
   });
 
   it('writes a share of everyone, and never rounds somebody away', () => {

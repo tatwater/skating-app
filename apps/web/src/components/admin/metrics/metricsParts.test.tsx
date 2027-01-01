@@ -192,22 +192,19 @@ describe('Showing up', () => {
       />,
     );
     const at = (key: string) => container.querySelector<HTMLElement>(`[data-key="${key}"]`);
-    // Everyone can be emailed a code; who has nothing else is the line's.
-    expect(at('email')?.textContent).toBe('Email OTP40100%');
+    expect(at('emailOnly')?.textContent).toBe('Email only2050%');
     expect(at('google')?.textContent).toBe('Google1845%');
     expect(at('google')?.querySelector<HTMLElement>('[data-slot="ways-in-bar"]')?.style.width).toBe(
       '45%',
     );
     expect(at('apple')?.textContent).toBe('Apple00%');
-    expect(
-      screen.getByText(/^20 of 40 accounts have only email\. .*connected, not what was used/),
-    ).toBeTruthy();
+    expect(screen.getByText(/What 40 accounts have connected, not what was used\./)).toBeTruthy();
     rerender(
       <WaysToSignIn
         counts={{ people: 1, emailOnly: 1, google: 0, apple: 0, passkey: 0, phone: 0 }}
       />,
     );
-    expect(screen.getByText(/^1 of 1 account has only email\./)).toBeTruthy();
+    expect(screen.getByText(/What 1 account has connected/)).toBeTruthy();
     // Nobody at all: no bar, and no division by nobody.
     rerender(
       <WaysToSignIn

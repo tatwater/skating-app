@@ -1,5 +1,11 @@
 import type { Doc } from '@skating/convex/dataModel';
-import { HOUR_BUCKETS, OBSERVED_FROM, type ObservedFrom, type SignInCounts } from '@skating/core';
+import {
+  HOUR_BUCKETS,
+  OBSERVED_FROM,
+  type ObservedFrom,
+  type SignInCounts,
+  type SignInGroup,
+} from '@skating/core';
 
 import { calendarDayMonth, calendarWeekdayDayMonth, dayMonth } from '../shell/timeWords';
 import { contributorsSplitSub } from './eachDayWords';
@@ -384,30 +390,14 @@ export type ShowingUpData = {
   signInMethods?: { counts: SignInCounts; readAt: number } | null | undefined;
 };
 
-/**
- * The rows of *Ways to sign in*, each a count of everyone who can use it, so they overlap. An emailed
- * code is every account's (each keeps an email), so it counts everyone; who has only that is said in
- * the line under the rows.
- */
-export const SIGN_IN_ROWS: readonly {
-  key: string;
-  label: string;
-  count: (c: SignInCounts) => number;
-}[] = [
-  { key: 'email', label: 'Email OTP', count: (c) => c.people },
-  { key: 'google', label: 'Google', count: (c) => c.google },
-  { key: 'apple', label: 'Apple', count: (c) => c.apple },
-  { key: 'passkey', label: 'Passkey', count: (c) => c.passkey },
-  { key: 'phone', label: 'Phone', count: (c) => c.phone },
-];
-
-/** "19 of 38 accounts have only email." */
-export function emailOnlyWords({ emailOnly, people }: SignInCounts): string {
-  const f = (n: number) => n.toLocaleString('en-US');
-  return people === 1
-    ? `${f(emailOnly)} of 1 account has only email.`
-    : `${f(emailOnly)} of ${f(people)} accounts ${emailOnly === 1 ? 'has' : 'have'} only email.`;
-}
+/** Each group's name on *Ways to sign in*. */
+export const SIGN_IN_LABELS: Record<SignInGroup, string> = {
+  emailOnly: 'Email only',
+  google: 'Google',
+  apple: 'Apple',
+  passkey: 'Passkey',
+  phone: 'Phone',
+};
 
 /** A group's share of everyone, as a whole percent ("under 1%" and "over 99%" rather than a false 0 or 100). */
 export function shareOf(n: number, people: number): string {
