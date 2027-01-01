@@ -36,7 +36,7 @@ const TAGS: { rows: ReadingRow[]; more?: number; side?: ReadingSide }[] = [
   { rows: [row('D', '~3″')] },
   { rows: [row('E', '3″ told')] },
   { rows: [row('G', '1.5″', true), row('F', '5″')] },
-  { rows: [row('H', '2 pokes', true), row('I', '4″'), row('J', 'Held that day')], more: 2 },
+  { rows: [row('H', '2 pokes', true), row('I', '4″'), row('J', 'No figure')], more: 2 },
   { rows: [row('K', 'Didn’t hold', true)], side: 'below' },
   { rows: [row('L', '6″')], side: 'right' },
   { rows: [row('M', '6″')], side: 'left' },

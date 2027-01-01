@@ -33,7 +33,8 @@ export interface ReadingMark {
 /**
  * What a reading's mark says, in the reader's units; `null` for one that carries nothing. A poke test says its
  * pokes, which are what was found, and a spot that gave way says so beside any figure. That one held is never
- * said beside a figure: it was one person on one day, which the line has and a mark doesn't (D3, D659).
+ * said: it was one person on one day, which the line has and a mark has no room for, and "held" on a map reads
+ * as ice that holds (D3, D659).
  */
 export function readingMark(reading: ThicknessReading, units: Units = 'us'): ReadingMark | null {
   const { method, pokeCount, supportable } = reading;
@@ -57,12 +58,6 @@ export function readingMark(reading: ThicknessReading, units: Units = 'us'): Rea
     return { text: supportable === false ? `${found}, didn’t hold` : found, said, thin };
   }
   if (supportable === undefined) return null;
-  const text = supportable
-    ? told
-      ? 'Told it held'
-      : 'Held that day'
-    : told
-      ? 'Told it didn’t hold'
-      : 'Didn’t hold';
+  const text = supportable ? 'No figure' : told ? 'Told it didn’t hold' : 'Didn’t hold';
   return { text, said: text, thin };
 }

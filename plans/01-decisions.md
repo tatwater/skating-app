@@ -17703,8 +17703,8 @@ that hasn't. It's on the report's map over its lake, and on the picture over Lat
   there's a map.
 - **What it says**: *4″*, *2–4″*, *3″+* for at least, *~3″* for a guess, *3″ told* for somebody else's, and a poke test's pokes
   without the inches guessed beside them. A spot that gave way says *didn't hold* beside any figure.
-- **That it held isn't said beside a figure**: that was one person on one day (D659), and the line says so. With nothing else to
-  say it's *Held that day*.
+- **That it held is never on a plate**: that was one person on one day (D659), and *held* alone, on a map, would read as ice
+  that holds (D3). The line says whom and when. With nothing else to say, the plate has *No figure*.
 - **The warning's color is the thin-ice warning's own rule** (D502), so the two never disagree: 2″ or less, one or two pokes,
   or a spot that gave way.
 - **A landmark picked by name is a place in words**, and isn't drawn: nobody drilled at its label. Nor is a bay, a side, or the

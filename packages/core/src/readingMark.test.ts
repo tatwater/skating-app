@@ -66,21 +66,21 @@ describe('what its mark says', () => {
     expect(said(inches(4, { method: 'poke' }))).toBe('~4″');
   });
 
-  it('says a spot gave way beside any figure, and that it held only where that’s all there is', () => {
+  it('says a spot gave way beside any figure, and never that one held', () => {
     expect(said(inches(4, { supportable: false }))).toBe('4″, didn’t hold');
     expect(said(inches(4, { supportable: true }))).toBe('4″');
     expect(said({ method: 'measured', supportable: false })).toBe('Didn’t hold');
-    expect(said({ method: 'measured', supportable: true })).toBe('Held that day');
-    expect(said({ method: 'told', supportable: true })).toBe('Told it held');
+    expect(said({ method: 'measured', supportable: true })).toBe('No figure');
+    expect(said({ method: 'told', supportable: true })).toBe('No figure');
     expect(said({ method: 'told', supportable: false })).toBe('Told it didn’t hold');
     expect(readingMark({ method: 'measured' })).toBeNull();
   });
 
-  it('says it in full to whoever hears it, and still not that it held beside a figure', () => {
+  it('says it in full to whoever hears it, and still not that it held', () => {
     expect(readingMark(inches(3, { method: 'estimated' }))?.said).toBe('3″ (estimated)');
     expect(readingMark(inches(4, { supportable: true }))?.said).toBe('4″ (measured)');
     expect(readingMark(inches(4, { supportable: false }))?.said).toBe('4″ (measured), didn’t hold');
-    expect(readingMark({ method: 'measured', supportable: true })?.said).toBe('Held that day');
+    expect(readingMark({ method: 'measured', supportable: true })?.said).toBe('No figure');
   });
 
   it('is thin by the warning’s own rule', () => {
