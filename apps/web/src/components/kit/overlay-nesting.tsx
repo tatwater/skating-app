@@ -21,9 +21,9 @@ import {
  * up for it did so its own way: a top bar stayed lit, and a press on the sheet reached nothing.
  *
  * Each root provides itself, so this follows the same nesting Base UI's own context does, portals
- * included.
+ * included. A `card` is a dialog as wide as a column of the page (the lake's `InsetCard`).
  */
-type OverlayKind = 'dialog' | 'sheet' | 'drawer';
+type OverlayKind = 'dialog' | 'sheet' | 'drawer' | 'card';
 
 interface Layer {
   self: OverlayKind | null;

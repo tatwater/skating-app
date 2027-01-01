@@ -308,7 +308,7 @@ export function InsetCard({
         }}
       >
         {/* What a card asks (flag, delete) dims whatever the card is in. */}
-        <OverlayRoot kind={phone ? 'drawer' : 'dialog'}>
+        <OverlayRoot kind={phone ? 'drawer' : 'card'}>
           <Carried to={place} onHeard={sheet.content.onHeard}>
             {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears focus bubble up from the fields inside. */}
             <div
