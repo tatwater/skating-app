@@ -122,7 +122,30 @@ async function world() {
       read: async () => (await mod.as.query(api.inbox.item, { ref: `flag:${flagId}` })).item,
     };
   };
-  return { t, mod, author, filer, lake, report, flagOn };
+  /** Reports of one post whose words are the post's, as the sheet's main box keeps them. */
+  const written = async (
+    over: Partial<Doc<'posts'>>,
+    reports: Partial<Doc<'reports'>>[] = [{ notes: undefined }],
+  ) => {
+    const reportIds: Id<'reports'>[] = [];
+    for (const r of reports) reportIds.push(await report(r));
+    const postId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('posts', {
+        authorId: author.id,
+        reportIds,
+        photoIds: [],
+        latestSkateEndTime: NOW,
+        moderationStatus: 'visible',
+        createdAt: NOW,
+        updatedAt: NOW,
+        ...over,
+      });
+      for (const r of reportIds) await ctx.db.patch(r, { postId: id });
+      return id;
+    });
+    return { postId, reportIds, first: reportIds[0] as Id<'reports'> };
+  };
+  return { t, mod, author, filer, lake, report, written, flagOn };
 }
 
 /** The flag item's target, asserting it exists. */
@@ -207,6 +230,110 @@ describe('a flag on a report', () => {
     const t = targetOf(await (await w.flagOn('report', r)).read());
     if (t.targetType !== 'report') throw new Error('report');
     expect(t.report.corroborations).toEqual({ count: 2, capped: false });
+  });
+});
+
+describe('a report whose words are its post’s (the sheet’s main box)', () => {
+  const WORDS = 'Gray ice to the island, and a wet edge';
+  const labels = async (w: Awaited<ReturnType<typeof world>>) =>
+    (await w.mod.as.query(api.inbox.listPage, { lane: 'contentFlags', pageSize: 10 })).rows.map(
+      (r) => (r.kind === 'flag' ? r.target.summary : null),
+    );
+
+  test('the flag page and the list say them, and the list never calls it only an ice report', async () => {
+    const w = await world();
+    const { first } = await w.written({ body: WORDS });
+    const t = targetOf(await (await w.flagOn('report', first)).read());
+    if (t.targetType !== 'report') throw new Error('report');
+    expect(t.summary).toBe(WORDS);
+    expect(t.report.notes).toBeNull();
+    expect(t.postWords).toEqual({ title: null, body: WORDS, reports: 1 });
+    expect(await labels(w)).toEqual([WORDS]);
+  });
+
+  test('of several reports, the words are said to be the whole post’s, beside the report’s own', async () => {
+    const w = await world();
+    const { reportIds } = await w.written({ title: 'Two lakes', body: WORDS }, [
+      { notes: undefined },
+      { notes: 'Only this one' },
+    ]);
+    const [bare, own] = reportIds as [Id<'reports'>, Id<'reports'>];
+    const t = targetOf(await (await w.flagOn('report', bare)).read());
+    expect(t).toMatchObject({
+      summary: `From its post: ${WORDS}`,
+      postTitle: 'Two lakes',
+      postWords: { body: WORDS, reports: 2 },
+    });
+    expect(targetOf(await (await w.flagOn('report', own)).read())).toMatchObject({
+      summary: 'Only this one',
+      report: { notes: 'Only this one' },
+      postWords: { body: WORDS, reports: 2 },
+    });
+  });
+
+  test('a comment on it is headed by them; with none on either it is an ice report', async () => {
+    const w = await world();
+    const head = async (reportId: Id<'reports'>) => {
+      const comment = await w.t.run((ctx) =>
+        ctx.db.insert('comments', {
+          reportId,
+          authorId: w.author.id,
+          body: 'You were on 2 inches',
+          source: 'native',
+          moderationStatus: 'visible',
+          createdAt: NOW,
+        }),
+      );
+      const c = targetOf(await (await w.flagOn('comment', comment)).read());
+      return c.targetType === 'comment' ? c.comment.on.head : null;
+    };
+    expect(await head((await w.written({ body: WORDS })).first)).toBe(WORDS);
+    const { first: bare } = await w.written({});
+    expect(await head(bare)).toBe('Ice report');
+    const t = targetOf(await (await w.flagOn('report', bare)).read());
+    expect(t.summary).toBe('Ice report');
+    expect('postWords' in t).toBe(false);
+  });
+
+  test('either one down, they are kept from a viewer without content.read and shown to one with it', async () => {
+    const w = await world();
+    const reportDown = await w.written({ body: WORDS }, [
+      { notes: undefined, moderationStatus: 'hidden' },
+    ]);
+    const postDown = await w.written({ body: WORDS, moderationStatus: 'hidden' });
+    for (const { first } of [reportDown, postDown]) {
+      const { flagId } = await w.flagOn('report', first);
+      const read = (canReadContent: boolean) =>
+        w.t.run(async (ctx) => {
+          const member = await ctx.db
+            .query('inboxItemMembers')
+            .withIndex('by_source', (q) =>
+              q.eq('sourceTable', 'contentFlags').eq('sourceId', flagId),
+            )
+            .first();
+          const item = (await ctx.db.get(member?.itemId as Id<'inboxItems'>)) as Doc<'inboxItems'>;
+          const r = new InboxReader(ctx, new ReadBudget(), NOW, w.mod.id, canReadContent);
+          return JSON.stringify([await rowLabel(r, item), await itemView(r, item)]);
+        });
+      expect(await read(false)).not.toContain(WORDS);
+      expect(await read(true)).toContain(WORDS);
+    }
+  });
+
+  test('the old queue, and what was reported around it, say them too', async () => {
+    const w = await world();
+    const { first } = await w.written({ body: WORDS });
+    const other = await w.written({ title: 'Earlier that day' }, [
+      { notes: undefined, skateEndTime: NOW - 7_200_000 },
+    ]);
+    await w.flagOn('report', first);
+    const queue = await w.mod.as.query(api.moderation.listFlags, {});
+    expect(queue.standard.map((f) => f.target.summary)).toEqual([WORDS]);
+    const around = await w.mod.as.query(api.inbox.aroundIt, { reportId: first });
+    expect(around?.flagged.postWords).toEqual({ title: null, body: WORDS, reports: 1 });
+    expect(around?.reports.map((r) => [r.reportId, r.postWords])).toEqual([
+      [other.first, { title: 'Earlier that day', body: null, reports: 1 }],
+    ]);
   });
 });
 

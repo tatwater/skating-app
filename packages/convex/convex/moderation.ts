@@ -100,6 +100,7 @@ import {
 } from './lib/recordRules';
 import { clearFailure } from './lib/recurringWork';
 import { mirrorReportSubAreas } from './lib/reportSubAreas';
+import { hasOwnWords, type PostWords, postWordsOf, reportLine } from './lib/reportWords';
 import { isSeedProfile } from './lib/seedPeople';
 import { signedOut } from './lib/signedIn';
 import { type UndoState, undoState, undoStates } from './lib/undo';
@@ -814,6 +815,11 @@ export type OwnTakedown = {
   /** What they wrote, while it is hidden; `null` once it is removed, or where they wrote nothing. */
   title: string | null;
   notes: string | null;
+  /**
+   * What they wrote in the report's main box, which is kept for its whole post (`lib/reportWords`), and how
+   * many reports that is; absent when there is nothing, or nothing they still have.
+   */
+  post?: PostWords;
   lake: string | null;
   skateEndTime: number;
 };
@@ -836,9 +842,11 @@ export const ownReportTakedown = query({
     const post = report.postId === undefined ? null : await ctx.db.get(report.postId);
     const body = await ctx.db.get(report.waterBodyId);
     const hidden = status === 'hidden';
+    const words = hidden && post?.moderationStatus !== 'removed' ? postWordsOf(post) : null;
     return {
       status,
-      title: (hidden && post?.moderationStatus !== 'removed' && post?.title) || null,
+      title: words?.title ?? null,
+      ...(words !== null ? { post: words } : {}),
       notes: (hidden && report.notes) || null,
       lake: body?.name ?? null,
       skateEndTime: report.skateEndTime,
@@ -1747,7 +1755,7 @@ type FlagTargetSummary = Omit<FlagTarget, 'exists' | 'author'> & {
 };
 type FlagTargetReader = (ctx: QueryCtx, rawId: string) => Promise<FlagTargetSummary | null>;
 
-/** Normalize against the right table and read at most one target; formatting needs no DB access. */
+/** Normalize against the right table and read one target; formatting needs no DB access. */
 function flagTargetFrom<Table extends TableNames>(
   table: Table,
   summarize: (doc: Doc<Table>) => FlagTargetSummary,
@@ -1759,12 +1767,21 @@ function flagTargetFrom<Table extends TableNames>(
   };
 }
 
-const FLAG_TARGET_READERS = {
-  report: flagTargetFrom('reports', (doc) => ({
+/** A report's words are its own or its post's (`lib/reportWords`): the one target that reads a second row. */
+const reportFlagTarget: FlagTargetReader = async (ctx, rawId) => {
+  const id = ctx.db.normalizeId('reports', rawId);
+  const doc = id ? await ctx.db.get(id) : null;
+  if (!doc) return null;
+  const post = hasOwnWords(doc) || !doc.postId ? null : await ctx.db.get(doc.postId);
+  return {
     author: doc.authorId,
-    summary: snippet(doc.notes) || 'Ice report',
+    summary: snippet(reportLine(doc, post)) || 'Ice report',
     moderationStatus: doc.moderationStatus,
-  })),
+  };
+};
+
+const FLAG_TARGET_READERS = {
+  report: reportFlagTarget,
   post: flagTargetFrom('posts', (doc) => ({
     author: doc.authorId,
     summary: doc.title || snippet(doc.body) || 'Post',
@@ -1803,7 +1820,7 @@ const FLAG_TARGET_READERS = {
 } satisfies Record<FlagTargetKind, FlagTargetReader>;
 
 /**
- * Resolve a flag's target for queue triage (D37): at most one target read and one profile read.
+ * Resolve a flag's target for queue triage (D37): its target (a report's post too), and one profile read.
  */
 async function resolveFlagTarget(
   ctx: QueryCtx,

@@ -403,6 +403,38 @@ describe('the writer’s own page for it', () => {
     ).toBeNull();
   });
 
+  test('their copy holds what they typed in the main box, which is the whole post’s, until it is removed', async () => {
+    const w = await world();
+    const reportId = await seedReport(w.t, w.writer.id);
+    const beside = await seedReport(w.t, w.writer.id);
+    const postId = await w.t.run(async (ctx) => {
+      const id = await ctx.db.insert('posts', {
+        authorId: w.writer.id,
+        title: 'Two lakes',
+        body: 'Gray ice to the island',
+        reportIds: [reportId, beside],
+        photoIds: [],
+        latestSkateEndTime: Date.now(),
+        moderationStatus: 'visible',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      for (const r of [reportId, beside]) await ctx.db.patch(r, { postId: id });
+      return id;
+    });
+    const mine = () => w.writer.as.query(api.moderation.ownReportTakedown, { reportId });
+    await w.set('report', reportId, 'hidden');
+    const post = { title: 'Two lakes', body: 'Gray ice to the island', reports: 2 };
+    expect(await mine()).toMatchObject({ title: 'Two lakes', post });
+    // Its post removed while it is only hidden: the post's words are no longer theirs to read back.
+    await w.t.run((ctx) => ctx.db.patch(postId, { moderationStatus: 'removed' }));
+    expect(await mine()).toMatchObject({ status: 'hidden', title: null });
+    expect(await mine()).not.toHaveProperty('post');
+    await w.t.run((ctx) => ctx.db.patch(postId, { moderationStatus: 'visible' }));
+    await w.set('report', reportId, 'removed');
+    expect(await mine()).not.toHaveProperty('post');
+  });
+
   test('their hidden comments under the thread, and nobody else’s', async () => {
     const w = await world();
     const reportId = await seedReport(w.t, w.other.id);

@@ -877,7 +877,7 @@ describe('a reason at the cap (D261)', () => {
 
 describe('the pane’s words, its "If overturned" date, what comes back, and presence', () => {
   test('the pane carries its words as the rows do, and what a restore brings back', async () => {
-    const { t, rob, kate, matt, report, comment, set } = await setup();
+    const { t, rob, kate, matt, report, post, comment, set } = await setup();
     const r = await report(rob.id, { notes: 'Thin at the inlet' });
     await set('report', r, 'hidden', 'unsafe');
     // One still up; one hidden on its own; one a departed author's emptied shell — only the first
@@ -916,6 +916,36 @@ describe('the pane’s words, its "If overturned" date, what comes back, and pre
       comments: { count: 1, capped: false },
       ratings: { count: 2, capped: false },
     });
+    // What it says was typed in the main box: its Post's, on every list and in the pane.
+    const { postId, reportIds } = await post(2);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(postId, { body: 'Gray ice to the island' });
+      await ctx.db.patch(reportIds[0] as Id<'reports'>, { notes: undefined });
+    });
+    const written = { title: 'Opening weekend on Mascoma', body: 'Gray ice to the island' };
+    for (const id of reportIds) await set('report', id, 'hidden', 'unsafe');
+    const listed = new Map(
+      (await standingOf(matt.as, rob.id)).rows.map((x) => [x.targetId, x.content]),
+    );
+    const contents = await Promise.all(
+      reportIds.map((targetId) =>
+        matt.as.query(api.contentRecord.item, { targetType: 'report', targetId }),
+      ),
+    );
+    expect(listed.get(reportIds[0] as string)).toMatchObject({
+      text: null,
+      post: { ...written, reports: 2 },
+    });
+    // One with words of its own shows those on a list, and both in its pane.
+    expect(listed.get(reportIds[1] as string)).not.toHaveProperty('post');
+    expect(contents.map((x) => [x?.content?.text ?? null, x?.content?.post])).toEqual([
+      [null, { ...written, reports: 2 }],
+      ['Thin at the inlet', { ...written, reports: 2 }],
+    ]);
+    for (const id of reportIds) await set('report', id, 'visible');
+    expect(
+      (await reversedOf(matt.as, rob.id)).rows.find((x) => x.targetId === reportIds[0])?.content,
+    ).toMatchObject({ post: { body: 'Gray ice to the island' } });
     // Nothing comes back with a comment.
     const c = await comment(await report(kate.id));
     const cpane = await matt.as.query(api.contentRecord.item, {

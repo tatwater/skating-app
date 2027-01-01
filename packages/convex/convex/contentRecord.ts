@@ -58,10 +58,12 @@ import {
   namesOf,
   newPageCache,
   type Position,
+  postIdOf,
   RECORD_PAGE,
   RECORD_PAGE_ROWS,
   type RecordContentDoc,
   readNames,
+  readPosts,
   readReports,
   reportIdOf,
   takeAfter,
@@ -501,7 +503,12 @@ export async function standingPage(
       kept: keptOf(decision),
       content:
         target && !erasedComment
-          ? withThumb(contentOf(verdict.targetType, target), verdict.targetType, target, thumbs)
+          ? withThumb(
+              contentOf(verdict.targetType, target, l.post),
+              verdict.targetType,
+              target,
+              thumbs,
+            )
           : null,
       authorDeletedAt: target ? withdrawnAt(verdict.targetType, target) : null,
       ...placeOf(l, verdict.targetType, names),
@@ -605,7 +612,12 @@ export async function reversedPage(
       content:
         target === null || erasedComment
           ? null
-          : withThumb(contentOf(verdict.targetType, target), verdict.targetType, target, thumbs),
+          : withThumb(
+              contentOf(verdict.targetType, target, l.post),
+              verdict.targetType,
+              target,
+              thumbs,
+            ),
       authorDeletedAt: target ? withdrawnAt(verdict.targetType, target) : null,
       ...placeOf(l, verdict.targetType, names),
       can: rowLevers(viewer, l, false),
@@ -670,12 +682,19 @@ export async function deletedPage(
   // Each row: its item, the Report a comment or a Post names its body through (once a page), then
   // the names — the first row whole before the rest. A row whose item doesn't read as withdrawn (a
   // writer's slip; never expected) moves the cursor on and shows nothing.
-  type Loaded = { row: Withdrawal; doc: RecordContentDoc | null; report: Doc<'reports'> | null };
+  type Loaded = {
+    row: Withdrawal;
+    doc: RecordContentDoc | null;
+    report: Doc<'reports'> | null;
+    post: Doc<'posts'> | null;
+  };
   const cache = newPageCache();
   const listed = (l: { row: Withdrawal; doc: RecordContentDoc | null }) =>
     l.doc !== null && isListedWithdrawal(l.row.targetType, l.doc);
   const reportOfRow = (l: { row: Withdrawal; doc: RecordContentDoc | null }) =>
     listed(l) ? reportIdOf(l.row.targetType, l.doc) : null;
+  const postOfRow = (l: { row: Withdrawal; doc: RecordContentDoc | null }) =>
+    listed(l) ? postIdOf(l.row.targetType, l.doc) : null;
   const bodyOfRow = (l: Loaded) => (listed(l) ? [bodyIdOf(l.row.targetType, l.doc, l.report)] : []);
   const personOfRow = (l: Loaded) =>
     listed(l) && l.row.targetType === 'comment' ? [l.report?.authorId] : [];
@@ -695,13 +714,17 @@ export async function deletedPage(
       ),
     );
     const missed = await readReports(ctx, reads, docs.map(reportOfRow), cache);
+    const unread = await readPosts(ctx, reads, docs.map(postOfRow), cache);
     const reached: Loaded[] = [];
     for (const l of docs) {
       const reportId = reportOfRow(l);
+      const postId = postOfRow(l);
       if (reportId !== null && missed.has(reportId)) break;
+      if (postId !== null && unread.has(postId)) break;
       reached.push({
         ...l,
         report: reportId !== null ? (cache.reports.get(reportId) ?? null) : null,
+        post: postId !== null ? (cache.posts.get(postId) ?? null) : null,
       });
     }
     const names = await readNames(
@@ -730,7 +753,7 @@ export async function deletedPage(
         deletedAt: l.row.withdrawnAt,
         /** When it is due to be erased; `null` while something holds it or no clock is set yet. */
         eraseAt: (doc as { eraseAt?: number }).eraseAt ?? null,
-        content: contentOf(kind, doc),
+        content: contentOf(kind, doc, l.post),
         ...placeOf({ target: doc, report: l.report }, kind, names),
         can: recordLevers(viewer, recordFactsOf(kind, doc, null)),
       },
@@ -1281,8 +1304,14 @@ export async function itemPane(
     const reportId =
       reportIdOf(targetType, target) ??
       (targetType === 'photo' ? ((target as Doc<'photos'> | null)?.reportId ?? null) : null);
-    const [report, erase] = await Promise.all([
+    // A Report's Post, for what was written for the whole of it: read whatever the Report says itself.
+    const wordsPostId =
+      targetType === 'report' ? (target as Doc<'reports'> | null)?.postId : undefined;
+    const [report, wordsPost, erase] = await Promise.all([
       reportId !== null ? reads.one('report', () => ctx.db.get(reportId)) : Promise.resolve(null),
+      wordsPostId !== undefined
+        ? reads.measured('post', () => ctx.db.get(wordsPostId)).then((p) => p ?? null)
+        : Promise.resolve(null),
       target === null
         ? reads.measured('moderationAction', () =>
             ctx.db
@@ -1375,7 +1404,7 @@ export async function itemPane(
       content:
         target === null || erasedComment
           ? null
-          : withThumb(contentOf(targetType, target), targetType, target, thumbs),
+          : withThumb(contentOf(targetType, target, wordsPost), targetType, target, thumbs),
       /**
        * When it would be erased if its standing decision were overturned now — what the overturn
        * itself would return; `null` when nothing stands, it isn't withdrawn, or something else
