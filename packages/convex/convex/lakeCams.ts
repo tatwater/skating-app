@@ -126,19 +126,19 @@ export const listForBody = query({
 export const listMarks = query({
   args: {},
   handler: async (ctx): Promise<LakeCamMark[]> => {
-    const shown = new Map<Id<'waterBodies'>, boolean>();
     const marks: LakeCamMark[] = [];
     for (const camera of await allCams(ctx)) {
       const { _id, waterBodyId, name } = camera;
       const { pin, facing } = shownPlacement(camera);
       if (pin === null || waterBodyId === undefined) continue;
       const mark = cameraMark(rightsOf(camera));
-      if (mark === 'hidden') continue;
-      if (!shown.has(waterBodyId)) shown.set(waterBodyId, await showsCams(ctx, waterBodyId));
-      if (shown.get(waterBodyId) !== true) continue;
-      marks.push({ _id, waterBodyId, name, pin, facing, mark });
+      if (mark !== 'hidden') marks.push({ _id, waterBodyId, name, pin, facing, mark });
     }
-    return marks;
+    // Each lake once, all asked together: a full table is hundreds of lakes.
+    const lakes = [...new Set(marks.map((mark) => mark.waterBodyId))];
+    const shown = await Promise.all(lakes.map((id) => showsCams(ctx, id)));
+    const showing = new Set(lakes.filter((_, i) => shown[i]));
+    return marks.filter((mark) => showing.has(mark.waterBodyId));
   },
 });
 
