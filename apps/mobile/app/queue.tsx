@@ -26,7 +26,7 @@ import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Badge } from '../src/components/detailUi';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
 import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
-import { isDraftFlushing } from '../src/lib/flushService';
+import { isDraftFlushing, onDraftFlushing } from '../src/lib/flushService';
 import { doorHref } from '../src/lib/sheetDoors';
 
 /**
@@ -53,6 +53,7 @@ export default function QueueScreen() {
   useFocusEffect(
     useCallback(() => {
       refresh();
+      return onDraftFlushing(refresh);
     }, [refresh]),
   );
   const queued = drafts.filter((d) => !isHeldDraft(d));
