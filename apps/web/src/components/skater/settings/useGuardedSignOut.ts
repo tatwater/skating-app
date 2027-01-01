@@ -1,7 +1,7 @@
 import type { PostDraft, PostSheet } from '@skating/core';
 import { useCallback, useRef, useState } from 'react';
 
-import { anythingSending } from '@/lib/sends';
+import { anythingSending, useAnythingSending } from '@/lib/sends';
 import { useSignOut } from '@/lib/sheetOwner';
 import { readStoredSheet, useSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { noWayToSignOut } from '@/lib/startAfresh';
@@ -41,7 +41,9 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
   const sheet = useSheet();
   const attempt = useSheetAttempt();
   const [draft, setDraft] = useState<SignOutRisk | null>(null);
-  const [waiting, setWaiting] = useState(false);
+  // As it is now: what was waiting can go through while they're being asked.
+  const waiting = useAnythingSending();
+  if (draft !== null && 'waiting' in draft && !waiting) setDraft(null);
   /** An ask of the other tabs is out: a second press waits for it, never asks twice. */
   const asking = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -64,7 +66,6 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
       void out();
       return;
     }
-    setWaiting(anythingSending());
     const found = currentDraft(sheet, attempt);
     if (found !== null) {
       setDraft(found);
@@ -74,10 +75,8 @@ export function useGuardedSignOut({ onFailed }: { onFailed?: () => void } = {}):
     asking.current = true;
     void askOtherTabs().then((answer) => {
       asking.current = false;
-      const unsent = anythingSending();
-      setWaiting(unsent);
       if (answer !== 'none') setDraft({ elsewhere: answer });
-      else if (unsent) setDraft({ waiting: true });
+      else if (anythingSending()) setDraft({ waiting: true });
       else void out();
     });
   }, [sheet, attempt, out]);

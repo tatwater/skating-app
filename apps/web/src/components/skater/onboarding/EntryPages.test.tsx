@@ -92,6 +92,7 @@ import {
   useEntryStore,
 } from '@/lib/entryHold';
 
+import { sending } from '@/lib/sends';
 import { resetGeocoderSession } from '../settings/geocoder';
 import {
   KnowBeforeYouGoPage,
@@ -529,7 +530,22 @@ describe('/know-before-you-go', () => {
     expect(screen.queryByText('3 of 5')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Not now — sign out' }));
     expect(m.capture).toHaveBeenCalledWith('season_check_signed_out');
-    expect(m.signOut).toHaveBeenCalledOnce();
+    await waitFor(() => expect(m.signOut).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ['the questions', KnowBeforeYouGoPage],
+    ['the terms', TermsPage],
+  ])('asks before signing out of %s with something unsent', async (_, Page) => {
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { ...LIVE, knowBeforeYouGoAt: undefined });
+    let arrive = () => {};
+    void sending('comment', new Promise<void>((done) => (arrive = done)));
+    render(<Page />);
+    await user.click(screen.getAllByRole('button', { name: /^Sign out/ })[0] as HTMLElement);
+    expect(await screen.findByText('Sign out before it’s sent?')).toBeInTheDocument();
+    expect(m.signOut).not.toHaveBeenCalled();
+    await act(async () => arrive());
   });
 
   it('stops on a blocking update screen when the server doesn’t know its words, and offers a reload', async () => {
