@@ -12,7 +12,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc } from './_generated/dataModel';
 import { mutation } from './_generated/server';
 import { fileFlag } from './contentFlags';
-import { CAMERA_REASONS } from './lib/enums';
+import { CAMERA_OWNER_WANTS, CAMERA_REASONS } from './lib/enums';
 import { rightsOf } from './lib/lakeCams/rows';
 import { mapRowFor } from './lib/mapRows';
 import { fileTicket } from './lib/supportFiling';
@@ -47,7 +47,7 @@ export const itsMyCamera = mutation({
     /** Anything else they'd like us to know. May be empty. */
     message: v.string(),
     /** `link_only`: the picture goes and the link to their page stays. `nothing`: both go. */
-    wants: literals(['link_only', 'nothing'] as const),
+    wants: literals(CAMERA_OWNER_WANTS),
     /** Where to answer them. Absent or blank: their account's own address. */
     replyTo: v.optional(v.string()),
   },
@@ -64,7 +64,7 @@ export const itsMyCamera = mutation({
     return await fileTicket(ctx, identity.subject, {
       category: 'other',
       body: askBody(camera, lake?.name ?? null, wants, message),
-      lakeCamId: cameraId,
+      lakeCam: { id: cameraId, wants },
       ...(replyTo !== undefined ? { replyTo } : {}),
     });
   },

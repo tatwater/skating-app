@@ -95,6 +95,7 @@ const clockOf = (asked: number | undefined) => callerNow(asked, Date.now(), MINU
  */
 export type InboxVerb =
   | 'dismiss'
+  | 'fixed'
   | 'hide'
   | 'remove'
   | 'restore'
@@ -636,6 +637,14 @@ export type TicketView = {
   repliedAt: number | null;
   /** Kept for a legal reason (B06, D458): the hold and its note, to staff; `null` with none. */
   legalHold: TicketHoldView | null;
+  /**
+   * The lake cam it's about (B10), or `null`. `wants` is what its owner asked for from the camera itself;
+   * `null` where staff picked it, and may pick again. The camera may have been deleted since.
+   */
+  camera: {
+    cameraId: Id<'lakeCams'>;
+    wants: NonNullable<Doc<'supportTickets'>['lakeCamWants']> | null;
+  } | null;
 };
 
 /**
@@ -1086,6 +1095,8 @@ export type InboxRowView = RowBase &
         bouncedAt: number | null;
         /** Kept for a legal reason (B06, D458): the row's chip. Read from the ticket row. */
         legalHold: boolean;
+        /** From a lake cam's owner (B10): the row's chip. */
+        cameraOwner: boolean;
       }
   );
 

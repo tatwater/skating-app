@@ -188,6 +188,7 @@ export function capabilitiesFor(
 ): Capability[] {
   switch (verb) {
     case 'dismiss':
+    case 'fixed':
       return ['inbox.flag'];
     case 'hide':
     case 'remove':
@@ -341,13 +342,9 @@ export function verbsOf(
 ): InboxVerb[] {
   switch (item.kind as InboxItemKind) {
     case 'flag': {
-      if (
-        facts.targetType === 'user' ||
-        facts.targetType === 'waterbody' ||
-        facts.targetType === 'lakeCam'
-      ) {
-        return ['dismiss'];
-      }
+      if (facts.targetType === 'user' || facts.targetType === 'waterbody') return ['dismiss'];
+      // What puts a camera right is a write of its own (`lakeCamsStaff`), so its flags are closed after.
+      if (facts.targetType === 'lakeCam') return ['dismiss', 'fixed'];
       if (facts.targetType === 'accessAlert') return ['dismiss', 'pin', 'unpin', 'retract'];
       const down = facts.targetStatus === 'hidden' || facts.targetStatus === 'removed';
       return down ? ['dismiss', 'restore'] : ['dismiss', 'hide', 'remove'];
@@ -418,7 +415,7 @@ const CONTENT_TARGETS: ReadonlySet<string> = new Set([
 
 /** The verbs each kind of item has at all, whatever its state. */
 const KIND_VERBS: Record<InboxItemKind, ReadonlySet<InboxVerb>> = {
-  flag: new Set(['dismiss', 'hide', 'remove', 'restore', 'pin', 'unpin', 'retract']),
+  flag: new Set(['dismiss', 'fixed', 'hide', 'remove', 'restore', 'pin', 'unpin', 'retract']),
   // `dismiss` too: the old flags page's one-flag resolution (`moderation.resolveFlag`) asks it of any
   // flag's item, an access report's included; the Access handler itself draws only the rulings.
   access: new Set(['ruleClosed', 'ruleAccessible', 'clearRuling', 'dismiss']),
@@ -464,6 +461,7 @@ export function choiceRefusal(
   ) {
     return NOT_A_CHOICE_REFUSAL;
   }
+  if (verb === 'fixed' && facts.targetType !== 'lakeCam') return NOT_A_CHOICE_REFUSAL;
   return null;
 }
 

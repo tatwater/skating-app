@@ -149,11 +149,15 @@ export function liveReads(ctx: QueryCtx): InboxReads {
 
 // ── The facts a source gives ───────────────────────────────────────────────────────────────────
 
-/** A flag's lane: an unsafe report is Safety; a body's no-public-access report is Access; else Content. */
+/**
+ * A flag's lane: an unsafe report is Safety; a body's no-public-access report is Access; else Content.
+ * A camera that shows somebody's home is Safety too (B10): we're putting it on the web as staff read
+ * the flag, so it goes ahead of every other ask.
+ */
 export function flagLane(
   f: Pick<Doc<'contentFlags'>, 'reason' | 'targetType'>,
 ): 'safety' | 'accessReports' | 'contentFlags' {
-  if (f.reason === 'unsafe_false_report') return 'safety';
+  if (f.reason === 'unsafe_false_report' || f.reason === 'shows_a_home') return 'safety';
   if (f.reason === 'no_public_access' && f.targetType === 'waterbody') return 'accessReports';
   return 'contentFlags';
 }

@@ -1488,6 +1488,7 @@ export async function rowLabel(
         repliedAt: t ? repliedAt(t) : null,
         bouncedAt: t ? bouncedAt(t) : null,
         legalHold: t?.legalHold !== undefined,
+        cameraOwner: t?.lakeCamId !== undefined,
         // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
         email:
           t && ticketOrigin(t) === 'email'
@@ -1841,6 +1842,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         newAnswerAt: newAnswerAt(t),
         repliedAt: repliedAt(t),
         legalHold: await ticketHoldOf(r, t),
+        camera:
+          t.lakeCamId === undefined
+            ? null
+            : { cameraId: t.lakeCamId, wants: t.lakeCamWants ?? null },
       };
       // The side's matched account (D480), required as the filer is and read before the thread, so
       // a long thread can never leave the side saying no account while the hint above names one.

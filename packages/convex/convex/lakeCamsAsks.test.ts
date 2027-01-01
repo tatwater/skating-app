@@ -21,12 +21,15 @@ import type { Doc, Id } from './_generated/dataModel';
 import { FLAGGING_RESTRICTED, NOT_A_REASON_FOR_IT, NOTHING_TO_FLAG } from './contentFlags';
 import { CAMERA_ALREADY_GONE } from './lakeCamsAsks';
 import { CAMERA_REASONS } from './lib/enums';
+import { fileMember, ticketSource } from './lib/inboxItems';
+import { NOT_A_CHOICE_REFUSAL } from './lib/inboxRules';
 import { deleteCamera } from './lib/lakeCams/rows';
 import { syncMapRowOfBody } from './lib/mapRows';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { NOT_AN_ADDRESS, OUR_OWN_ADDRESS } from './lib/supportFiling';
 import { eraseTicketsOf, exportTicketsOf, replyAddressOf } from './lib/supportThread';
 import schema from './schema';
+import { OWNER_NAMED_CAMERA } from './support';
 import { mergeBodyInto } from './waterBodies';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -172,11 +175,15 @@ describe('a flag on a camera', () => {
     // Filed under its lake, as a flag on anything else there is.
     const items = await t.run((ctx) => ctx.db.query('inboxItems').collect());
     expect(items).toMatchObject([{ waterBodyId }]);
-    const { rows } = await admin.as.query(api.inbox.listPage, {
-      lane: 'contentFlags',
-      pageSize: 10,
-    });
-    expect(rows).toMatchObject([{ kind: 'flag', memberCount: 1 }]);
+    // Somebody's home goes ahead of everything else staff are asked; any other reason waits its turn.
+    await ana.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'wrong_place' });
+    for (const [lane, reason] of [
+      ['safety', 'shows_a_home'],
+      ['contentFlags', 'wrong_place'],
+    ] as const) {
+      const { rows } = await admin.as.query(api.inbox.listPage, { lane, pageSize: 10 });
+      expect(rows).toMatchObject([{ kind: 'flag', reasons: [reason], memberCount: 1 }]);
+    }
     const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
     expect(item).toMatchObject({
       target: {
@@ -188,11 +195,56 @@ describe('a flag on a camera', () => {
       can: { dismiss: null },
     });
     // No content of a skater's to hide, so nothing to hide it with.
-    expect(Object.keys((item as { can: object }).can)).toEqual(['dismiss']);
+    expect(Object.keys((item as { can: object }).can)).toEqual(['dismiss', 'fixed']);
     // The camera gone meanwhile, the question stays readable.
     await t.run((ctx) => deleteCamera(ctx, cameraId, admin.id, NOW));
     const after = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
     expect(after.item).toMatchObject({ target: { targetType: 'lakeCam', exists: false } });
+  });
+
+  test('put right, its flags close as handled, and one undo opens them again', async () => {
+    const { t, ana, admin, cameraId, row } = await world();
+    const say = (who: typeof ana) =>
+      who.as.mutation(api.lakeCamsAsks.flag, { cameraId, reason: 'points_another_way' });
+    const flags = [await say(ana), await say(await person(t, 'ben'))];
+    const other = await ana.as.mutation(api.lakeCamsAsks.flag, {
+      cameraId,
+      reason: 'shows_a_home',
+    });
+    const itemId = async (id: Id<'contentFlags'>) => {
+      const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${id}` });
+      return (item as { itemId: Id<'inboxItems'> }).itemId;
+    };
+    const pressed = { itemId: await itemId(flags[0] as Id<'contentFlags'>) };
+    await expect(ana.as.mutation(api.inboxWrites.fixedFlags, pressed)).rejects.toThrow(
+      'Requires moderator role',
+    );
+    const done = await admin.as.mutation(api.inboxWrites.fixedFlags, pressed);
+    expect(done).toMatchObject({ flagsClosed: 2, undoable: true });
+    for (const id of flags) expect(await row(id)).toMatchObject({ status: 'actioned' });
+    // The home is another question, and nobody has answered it.
+    expect(await row(other)).toMatchObject({ status: 'open' });
+    await expect(admin.as.mutation(api.inboxWrites.fixedFlags, pressed)).rejects.toThrow(
+      'This has already been decided.',
+    );
+    await admin.as.mutation(api.undo.run, { actionId: done.actionId });
+    for (const id of flags) expect(await row(id)).toMatchObject({ status: 'open' });
+  });
+
+  test('only a camera’s flags are closed as fixed', async () => {
+    const { t, ana, admin, waterBodyId } = await world();
+    const flagId = await ana.as.mutation(api.contentFlags.flag, {
+      targetType: 'waterbody',
+      targetId: waterBodyId,
+      reason: 'other',
+    });
+    const { item } = await admin.as.query(api.inbox.item, { ref: `flag:${flagId}` });
+    const { itemId, can } = item as { itemId: Id<'inboxItems'>; can: object };
+    expect(Object.keys(can)).toEqual(['dismiss']);
+    await expect(admin.as.mutation(api.inboxWrites.fixedFlags, { itemId })).rejects.toThrow(
+      NOT_A_CHOICE_REFUSAL,
+    );
+    expect(await t.run((ctx) => ctx.db.get(flagId))).toMatchObject({ status: 'open' });
   });
 
   test('a camera staff remove closes every flag on it as handled, for good; an owner’s ask stays open', async () => {
@@ -445,6 +497,87 @@ describe('“It’s my camera”', () => {
         null,
       ),
     ).toBe('a@b.example');
+  });
+});
+
+describe('a ticket’s camera, as staff work it', () => {
+  const byEmail = (t: T) =>
+    t.run(async (ctx) => {
+      const id = await ctx.db.insert('supportTickets', {
+        category: 'other',
+        body: 'We run the camera at the resort. Please take it down.',
+        status: 'open',
+        origin: 'email',
+        fromEmail: 'desk@resort.example',
+        createdAt: NOW,
+      });
+      await fileMember(ctx, ticketSource(id), { now: NOW });
+      return id;
+    });
+  const read = async (who: { as: ReturnType<T['withIdentity']> }, id: Id<'supportTickets'>) => {
+    const { item } = await who.as.query(api.inbox.item, { ref: `ticket:${id}` });
+    const { rows } = await who.as.query(api.inbox.listPage, { lane: 'support', pageSize: 10 });
+    return {
+      camera: (item as { ticket: { camera: unknown } }).ticket.camera,
+      owner: (rows[0] as { cameraOwner: boolean }).cameraOwner,
+    };
+  };
+
+  test('an owner’s ask from the app arrives with its camera, and what they’d like done', async () => {
+    const { admin, cameraId, mine } = await world();
+    const ticketId = await mine({ wants: 'nothing' });
+    expect(await read(admin, ticketId)).toEqual({
+      camera: { cameraId, wants: 'nothing' },
+      owner: true,
+    });
+    // They said which one, so staff don't say otherwise.
+    await expect(
+      admin.as.mutation(api.support.setCamera, { ticketId, cameraId: null }),
+    ).rejects.toThrow(OWNER_NAMED_CAMERA);
+  });
+
+  test('staff pick the camera for one that came by email, change it, and say there is none', async () => {
+    const { t, ana, cameraId, waterBodyId } = await world();
+    const mod = await person(t, 'mod', { role: 'moderator' });
+    const ticketId = await byEmail(t);
+    expect(await read(mod, ticketId)).toEqual({ camera: null, owner: false });
+    const pick = (to: Id<'lakeCams'> | null, who = mod) =>
+      who.as.mutation(api.support.setCamera, { ticketId, cameraId: to });
+    await expect(pick(cameraId, ana)).rejects.toThrow('Requires moderator role');
+    await pick(cameraId);
+    await pick(cameraId);
+    expect(await read(mod, ticketId)).toEqual({ camera: { cameraId, wants: null }, owner: true });
+    const gone = await addCamera(t, waterBodyId, { name: 'The other one' });
+    await t.run((ctx) => ctx.db.delete(gone));
+    await expect(pick(gone)).rejects.toThrow('That camera has been deleted.');
+    await pick(null);
+    expect(await read(mod, ticketId)).toEqual({ camera: null, owner: false });
+    // One line of the record for each change, saying nothing of who wrote in.
+    const audit = await t.run((ctx) => ctx.db.query('moderationActions').collect());
+    expect(audit.map((a) => [a.action, a.metadata])).toEqual([
+      ['set_ticket_camera', { cameraId, reasonDefaulted: true }],
+      ['set_ticket_camera', { cameraId: null, reasonDefaulted: true }],
+    ]);
+    expect(JSON.stringify(await t.run((ctx) => ctx.db.get(cameraId)))).not.toContain('desk@');
+  });
+
+  test('not on a conversation that’s resolved, going or gone', async () => {
+    const { t, admin, cameraId } = await world();
+    const ticketId = await byEmail(t);
+    const pick = () => admin.as.mutation(api.support.setCamera, { ticketId, cameraId });
+    await admin.as.mutation(api.support.resolve, { ticketId });
+    await expect(pick()).rejects.toThrow('This has already been decided.');
+    await t.run((ctx) => ctx.db.patch(ticketId, { erasingAt: NOW }));
+    await expect(pick()).rejects.toThrow();
+    await t.run((ctx) => ctx.db.delete(ticketId));
+    await expect(pick()).rejects.toThrow();
+  });
+
+  test('a camera deleted since is still named, so staff know there was one', async () => {
+    const { t, admin, cameraId, mine } = await world();
+    const ticketId = await mine();
+    await t.run((ctx) => deleteCamera(ctx, cameraId, admin.id, NOW));
+    expect((await read(admin, ticketId)).camera).toEqual({ cameraId, wants: 'link_only' });
   });
 });
 

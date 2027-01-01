@@ -37,6 +37,7 @@ const VERBS: InboxVerb[] = [
   'restore',
   'unpin',
   'retract',
+  'fixed',
   'ruleClosed',
   'ruleAccessible',
   'clearRuling',
