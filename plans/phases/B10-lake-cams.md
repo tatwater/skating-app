@@ -372,7 +372,7 @@ changes.
 | `itsMyCamera` | `cameraId`, `message` (may be empty), `wants: 'link_only' \| 'nothing'`, `replyTo?` | `supportTickets`, with a new optional `lakeCamId` and `replyToEmail` |
 | `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
 | `checkLink` (an action) | `waterBodyId`, `address` | Nothing. What the form says of a link before it's sent |
-| `suggestion` (staff) | `requestId` | Nothing. A `SuggestionView`: the link, where the skater put it, what YouTube said, what we have `onFile` |
+| `suggestion` (staff) | `requestId` | Nothing. A `SuggestionView`: the link, where the skater put it, what YouTube said, what we have `onFile`. Where the newest ask has no pin, another open ask's for the same camera, by its `requestId` |
 | `lookAgain` (staff, an action) | `requestId` | YouTube's answer about the link, fetched again |
 | `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }` and what every Inbox decision answers. Placed by the staff member, `person` |
 
@@ -771,7 +771,13 @@ One look by a person stays: does the picture show the lake, and not somebody's y
   play here (it goes up as a link to its channel), and a page (a link). Anything else opens the camera form,
   filled in. A picture always does: somebody has to have read its site's `robots.txt`.
 - **A camera we have is found even on another lake,** and *Show me* goes there. A page or a channel counts
-  only on the same lake, since one can hold several.
+  only on the same lake, since one can hold several. So does a link to a stream's channel, for a stream
+  that can't play here.
+- **The form is a question asked of a lake's cameras** (`act=cams&ask=suggest`), and has their place while
+  it's open, since the pin needs the map. Closing it goes back to the camera or the list it was opened
+  from, or to the lake where there are none.
+- **Two people can send in the same camera.** Staff read the newest ask, with the pin of whoever placed
+  one, and can leave out a pin that's wrong.
 
 ## §8 — The whole-map switch
 

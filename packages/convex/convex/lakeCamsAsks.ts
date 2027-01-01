@@ -186,7 +186,12 @@ function youTubeCall(): YouTubeCall | null {
 async function askAbout(ctx: ActionCtx, videoId: string): Promise<SuggestedStream | null> {
   const call = youTubeCall();
   if (call === null) return null;
-  await ctx.runMutation(internal.lakeCamsChecker.countYouTube, { now: Date.now() });
+  // As the checker's: a lost count never stops the look.
+  try {
+    await ctx.runMutation(internal.lakeCamsChecker.countYouTube, { now: Date.now() });
+  } catch (err) {
+    console.warn('lake cams: a YouTube unit went uncounted', err);
+  }
   const got = await liveAmong(call, [videoId]);
   if (!got.ok) return null;
   const [stream] = got.found;
@@ -234,7 +239,12 @@ export const startCheck = internalMutation({
 });
 
 export const recognizeStream = internalQuery({
-  args: { waterBodyId: v.id('waterBodies'), channelId: v.string(), title: v.string() },
+  args: {
+    waterBodyId: v.id('waterBodies'),
+    channelId: v.string(),
+    title: v.string(),
+    embeddable: v.boolean(),
+  },
   handler: async (ctx, { waterBodyId, ...stream }): Promise<Recognized | null> =>
     recognize(ctx, stream, (await lakeShown(ctx, waterBodyId))._id, Date.now()),
 });
@@ -259,6 +269,7 @@ export const checkLink = action({
             waterBodyId: args.waterBodyId,
             channelId,
             title,
+            embeddable: stream.embeddable === true,
           });
     return have ?? { did: 'new', looks: stream.embeddable === true ? 'plays' : 'link_only' };
   },
@@ -386,14 +397,20 @@ export const forgetLookUp = internalMutation({
   },
 });
 
-async function lookUpVideo(ctx: ActionCtx, requestId: Id<'waterBodyRequests'>): Promise<boolean> {
+/** Ask YouTube about a request's video and keep the answer, or why there's none. */
+async function lookUpVideo(
+  ctx: ActionCtx,
+  requestId: Id<'waterBodyRequests'>,
+): Promise<'kept' | 'nothing_to_ask' | 'no_key' | 'no_answer'> {
   const videoId: string | null = await ctx.runQuery(internal.lakeCamsAsks.videoToLookUp, {
     requestId,
   });
-  const youTube = videoId === null ? null : await askAbout(ctx, videoId);
-  if (youTube === null) return false;
+  if (videoId === null) return 'nothing_to_ask';
+  if (youTubeCall() === null) return 'no_key';
+  const youTube = await askAbout(ctx, videoId);
+  if (youTube === null) return 'no_answer';
   await ctx.runMutation(internal.lakeCamsAsks.keepLookUp, { requestId, youTube });
-  return true;
+  return 'kept';
 }
 
 export const lookUp = internalAction({
@@ -412,14 +429,19 @@ export const assertMayLook = internalMutation({
   },
 });
 
+const NO_LOOK = {
+  nothing_to_ask: 'Somebody has answered this one already.',
+  no_key: 'YouTube isn’t set up here, so there’s nothing to ask.',
+  no_answer: 'YouTube didn’t answer. Try again in a minute.',
+} as const;
+
 /** Staff: ask YouTube about it again. A stream that was live when it was sent in may not be now. */
 export const lookAgain = action({
   args: { requestId: v.id('waterBodyRequests') },
   handler: async (ctx, { requestId }): Promise<null> => {
     await ctx.runMutation(internal.lakeCamsAsks.assertMayLook, {});
-    if (!(await lookUpVideo(ctx, requestId))) {
-      throw new ConvexError('YouTube didn’t answer. Try again in a minute.');
-    }
+    const got = await lookUpVideo(ctx, requestId);
+    if (got !== 'kept') throw new ConvexError(NO_LOOK[got]);
     return null;
   },
 });
@@ -435,10 +457,35 @@ export interface SuggestionView {
   /** What a YouTube link names; `null` for any other. Only a `video` can be looked up. */
   youTubeLink: 'video' | 'channel' | 'handle' | 'legacy' | null;
   name: string | null;
-  /** Where the skater put it; `null` where they left that to us. */
-  placed: { point: { lat: number; lng: number }; bearingDeg?: number; widthDeg?: number } | null;
+  /**
+   * Where a skater put it, and which ask says so: this one, or the newest other ask for the same camera
+   * that does. `null` where they all left that to us.
+   */
+  placed: {
+    requestId: Id<'waterBodyRequests'>;
+    point: { lat: number; lng: number };
+    bearingDeg?: number;
+    widthDeg?: number;
+  } | null;
   youTube: SuggestedStream | null;
   onFile: OnFile[];
+}
+
+/** The ask that says where it is: this one, or another still open for the same camera. */
+async function placedAsk(ctx: QueryCtx, request: Doc<'waterBodyRequests'>) {
+  if (request.camera?.point !== undefined) return request;
+  const others = await ctx.db
+    .query('waterBodyRequests')
+    .withIndex('by_water_body_name', (q) =>
+      q
+        .eq('waterBodyId', request.waterBodyId)
+        .eq('kind', 'suggest_camera')
+        .eq('status', 'open')
+        .eq('nameKey', request.nameKey),
+    )
+    .order('desc')
+    .take(QUEUE_CAP);
+  return others.find((r) => r.camera?.point !== undefined) ?? null;
 }
 
 export const suggestion = query({
@@ -447,7 +494,9 @@ export const suggestion = query({
     await requireCapability(ctx, 'body.read');
     const request = await ctx.db.get(requestId);
     if (!request?.camera || request.waterBodyId === undefined) return null;
-    const { address, name, point, bearingDeg, widthDeg, youTube } = request.camera;
+    const { address, name, youTube } = request.camera;
+    const placer = await placedAsk(ctx, request);
+    const { point, bearingDeg, widthDeg } = placer?.camera ?? {};
     const stream = streamHeld(youTube, Date.now());
     return {
       requestId,
@@ -456,9 +505,10 @@ export const suggestion = query({
       youTubeLink: parseYouTubeAddress(address)?.names ?? null,
       name: name ?? null,
       placed:
-        point === undefined
+        placer === null || point === undefined
           ? null
           : {
+              requestId: placer._id,
               point,
               ...(bearingDeg !== undefined ? { bearingDeg } : {}),
               ...(widthDeg !== undefined ? { widthDeg } : {}),
@@ -501,7 +551,8 @@ export const approveSuggestion = mutation({
     const cameraId = await addCamera(
       ctx,
       actor,
-      { waterBodyId: request.waterBodyId, ...fields },
+      // The lake is the request's, which is the one its senders are told about.
+      { ...fields, waterBodyId: request.waterBodyId },
       placement,
     );
     const added = await ctx.db

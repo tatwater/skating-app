@@ -11,7 +11,14 @@ import type { RequestItem } from '../handlers/Request/requestModel';
 import { LANES } from '../list/inboxFixtures';
 import type { InboxItemView } from '../list/inboxTypes';
 import { harness as h, installInboxRouteMocks, must, resetHarness } from '../testing/routeHarness';
-import { LIVE, PAGE, REQUEST_ID, SUGGEST_NOW, SUGGESTED_ITEM } from './suggestionFixtures';
+import {
+  LIVE,
+  PAGE,
+  REQUEST_ID,
+  SUGGEST_NOW,
+  SUGGESTED_ITEM,
+  SUGGESTED_TWICE,
+} from './suggestionFixtures';
 import type { Suggestion } from './suggestionModel';
 
 /**
@@ -72,18 +79,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+const page = () => (
+  <Toaster>
+    <UndoProvider server={{ latestOwn: async () => null, run: async () => {} }}>
+      <Route />
+    </UndoProvider>
+  </Toaster>
+);
 const open = (suggestion: Suggestion | null | undefined, item: RequestItem = SUGGESTED_ITEM) => {
   h.search = { lane: 'requests', item: item.itemId };
   h.answers['inbox:item'] = () => ({ item: item as InboxItemView, pending: false });
   h.answers['lakeCamsAsks:suggestion'] = () => suggestion;
-  return render(
-    <Toaster>
-      <UndoProvider server={{ latestOwn: async () => null, run: async () => {} }}>
-        <Route />
-      </UndoProvider>
-    </Toaster>,
-    { wrapper: KeysProvider },
-  );
+  return render(page(), { wrapper: KeysProvider });
 };
 const pane = () =>
   must(document.querySelector<HTMLElement>('[data-pane="detail"]'), 'the inspector');
@@ -147,6 +154,55 @@ describe('a suggested camera', () => {
     expect(sent(ADD)[0]).toMatchObject({ name: 'Shore Road beach' });
     expect(sent(ADD)[0]).not.toHaveProperty('placement');
     expect(within(pane()).getByRole('textbox', { name: /^Name/ })).toHaveValue('Shore Road beach');
+  });
+
+  it('added from the form and taken back, it’s the request again', async () => {
+    const { rerender } = open(PAGE);
+    press('Change what goes up');
+    await within(pane()).findByRole('textbox', { name: /^Name/ });
+    press(/^Add/);
+    await waitFor(() => expect(sent(ADD)).toHaveLength(1));
+    await waitFor(() =>
+      expect(within(pane()).queryByRole('button', { name: 'Back to the request' })).toBeNull(),
+    );
+    rerender(page());
+    expect(pane()).toHaveTextContent('What we checked');
+  });
+
+  it('somebody else sending the same link takes nothing from the form, or from a moved pin', async () => {
+    const { rerender } = open(LIVE);
+    press('Leave out the direction');
+    press('Change what goes up');
+    const name = await within(pane()).findByRole('textbox', { name: /^Name/ });
+    fireEvent.change(name, { target: { value: 'Shore Road beach' } });
+    const newer = 'rq_newer' as typeof REQUEST_ID;
+    const [kate, luc] = SUGGESTED_TWICE.asks;
+    const item: RequestItem = {
+      ...SUGGESTED_TWICE,
+      primaryRequestId: newer,
+      asks: [{ ...must(luc, 'the newer ask'), requestId: newer }, must(kate, 'the first ask')],
+    };
+    h.answers['inbox:item'] = () => ({ item: item as InboxItemView, pending: false });
+    for (const answer of [undefined, { ...LIVE, requestId: newer }]) {
+      h.answers['lakeCamsAsks:suggestion'] = () => answer;
+      rerender(page());
+      expect(within(pane()).getByRole('textbox', { name: /^Name/ })).toHaveValue(
+        'Shore Road beach',
+      );
+    }
+    press(/^Add/);
+    await waitFor(() => expect(sent(ADD)).toHaveLength(1));
+    expect(sent(ADD)[0]).toMatchObject({ requestId: newer, name: 'Shore Road beach' });
+    expect(sent(ADD)[0]?.placement).toEqual({ point: LIVE.placed?.point });
+  });
+
+  it('a pin that’s wrong can be left out, and nothing is sent of it', async () => {
+    open(LIVE);
+    press('Leave out the spot');
+    expect(within(pane()).queryByRole('button', { name: 'Leave out the spot' })).toBeNull();
+    press(/^Approve/);
+    await waitFor(() => expect(sent(ADD)).toHaveLength(1));
+    expect(sent(ADD)[0]).not.toHaveProperty('placement');
   });
 
   it('declining sends the note they’ll read', async () => {

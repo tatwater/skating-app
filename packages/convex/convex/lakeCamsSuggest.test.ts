@@ -13,6 +13,17 @@ import {
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+const counting = vi.hoisted(() => ({ fails: false }));
+vi.mock('./lib/apiMeter', async (load) => {
+  const real = await load<typeof import('./lib/apiMeter')>();
+  return {
+    ...real,
+    recordApiCall: (...args: Parameters<typeof real.recordApiCall>) =>
+      counting.fails ? Promise.reject(new Error('conflict')) : real.recordApiCall(...args),
+  };
+});
+
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { APPROVED_BY_ADDING, WITHDRAWN_BY_ASKER } from './corpusRequests';
@@ -284,6 +295,9 @@ describe('one we have', () => {
     const page = { pageUrl: PAGE, pageKey: 'library.example/webcam' };
     const elsewhere = await camera(w.t, { ...page, waterBodyId: w.other });
     expect(await w.check(PAGE)).toEqual({ did: 'new', looks: 'page' });
+    // One kept on no lake may be of another on that page: staff see it's on file, and it stops nobody.
+    await w.t.run((ctx) => ctx.db.patch(elsewhere, { waterBodyId: undefined }));
+    expect(await w.check(PAGE)).toEqual({ did: 'new', looks: 'page' });
     await w.t.run((ctx) => ctx.db.patch(elsewhere, { waterBodyId: w.mirror }));
     expect(await both(w, PAGE)).toMatchObject({ did: 'have_it', cameraId: elsewhere, off: false });
 
@@ -316,6 +330,35 @@ describe('one we have', () => {
     // One a skater can find is told of first.
     const shown = await camera(w.t, { ...still, waterBodyId: w.mirror, name: 'Again' });
     expect(await both(w, url)).toMatchObject({ did: 'have_it', cameraId: shown });
+  });
+});
+
+describe('a stream that went up as a link to its channel', () => {
+  const channel = { pageUrl: `https://www.youtube.com/channel/${CHANNEL}` };
+  const row = { ...channel, pageKey: `youtube:channel/${CHANNEL}` };
+
+  test('is one we have when it’s sent again, while it can’t play here', async () => {
+    const w = await world();
+    const cameraId = await camera(w.t, { ...row, waterBodyId: w.mirror });
+    youTube([live({ embeddable: false })]);
+    expect(await w.check(WATCH)).toMatchObject({ did: 'have_it', cameraId });
+    // One that can play is more than the link we have, and another lake's channel link may be another stream.
+    youTube([live()]);
+    expect(await w.check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
+    await w.t.run((ctx) => ctx.db.patch(cameraId, { waterBodyId: w.other }));
+    youTube([live({ embeddable: false })]);
+    expect(await w.check(WATCH)).toEqual({ did: 'new', looks: 'link_only' });
+  });
+
+  test('is on file for staff, whichever lake it’s on', async () => {
+    const w = await world();
+    const cameraId = await camera(w.t, { ...row, waterBodyId: w.other });
+    youTube([live()]);
+    await w.send(WATCH);
+    await w.lookUps();
+    const requestId = (await w.requests())[0]?._id as Id<'waterBodyRequests'>;
+    const read = await w.mod.as.query(api.lakeCamsAsks.suggestion, { requestId });
+    expect(read?.onFile).toMatchObject([{ cameraId, waterBodyId: w.other }]);
   });
 });
 
@@ -505,6 +548,26 @@ describe('what YouTube said of it', () => {
     await expect(ana.as.query(api.lakeCamsAsks.suggestion, { requestId })).rejects.toThrow();
   });
 
+  test('staff are told why there’s nothing to ask, and a lost count doesn’t stop the look', async () => {
+    const { send, requests, mod, ana, check } = await world();
+    youTube([live()]);
+    await send(WATCH);
+    const requestId = (await requests())[0]?._id as Id<'waterBodyRequests'>;
+    const again = () => mod.as.action(api.lakeCamsAsks.lookAgain, { requestId });
+    vi.stubEnv('YOUTUBE_API_KEY', '');
+    await expect(again()).rejects.toThrow('isn’t set up here');
+    vi.stubEnv('YOUTUBE_API_KEY', 'not-a-real-key');
+    await ana.as.mutation(api.corpusRequests.retract, { requestId });
+    await expect(again()).rejects.toThrow('answered this one already');
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    counting.fails = true;
+    expect(await check(WATCH)).toEqual({ did: 'new', looks: 'plays' });
+    expect(warn).toHaveBeenCalled();
+    counting.fails = false;
+    warn.mockRestore();
+  });
+
   test('isn’t in the copy of their data a skater takes away', async () => {
     const { t, send, lookUps, ana } = await world();
     youTube([live()]);
@@ -602,6 +665,29 @@ describe('staff’s answer', () => {
     expect((await cams()).map((c) => c.source.kind)).toEqual(['youtube', 'link']);
   });
 
+  test('a pin one of them placed is read, whoever asked last', async () => {
+    const { mod, send, ana, ben, requests } = await world();
+    const point = { lat: 44.51, lng: -73.02 };
+    await send(PAGE, { point, bearingDeg: 90 });
+    await send(PAGE, {}, ben);
+    const [first, last] = await requests();
+    const read = () =>
+      mod.as.query(api.lakeCamsAsks.suggestion, {
+        requestId: last?._id as Id<'waterBodyRequests'>,
+      });
+    expect((await read())?.placed).toEqual({ requestId: first?._id, point, bearingDeg: 90 });
+    await ana.as.mutation(api.corpusRequests.retract, {
+      requestId: first?._id as Id<'waterBodyRequests'>,
+    });
+    expect((await read())?.placed).toBeNull();
+  });
+
+  test('it goes up on the lake it was asked for, whatever else is sent', async () => {
+    const { approve, cams, mirror, other } = await sent();
+    await approve({ waterBodyId: other });
+    expect((await cams()).map((c) => c.waterBodyId)).toEqual([mirror]);
+  });
+
   test('one whose site forbids it goes up as a link, and never a picture', async () => {
     const { t, approve, mirror } = await sent();
     await approve({
@@ -670,6 +756,7 @@ describe('staff’s answer', () => {
       });
     });
     expect((await read())?.placed).toEqual({
+      requestId,
       point: { lat: 44.5, lng: -73 },
       bearingDeg: 5,
       widthDeg: 50,

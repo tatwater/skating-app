@@ -33,17 +33,24 @@ export type HaveIt = {
 export type Recognized = HaveIt | { did: 'known' };
 
 /** What a link says of a camera: the address itself, or the stream YouTube says is behind it. */
-type Clue = { address: string } | { channelId: string; title: string };
+type Clue = { address: string } | { channelId: string; title: string; embeddable: boolean };
+
+const channelKey = (channelId: string) => `youtube:channel/${channelId}`;
 
 /** The cameras a clue could be. A page or a channel can hold several, so those count only on this lake. */
 async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Promise<Camera[]> {
   const cams = await allCams(ctx);
   if (!('address' in clue)) {
     return cams.filter(
-      ({ source }) =>
-        source.kind === 'youtube' &&
-        source.channelId === clue.channelId &&
-        isCamerasStream(source, clue.title),
+      ({ source, pageKey, waterBodyId }) =>
+        (source.kind === 'youtube' &&
+          source.channelId === clue.channelId &&
+          isCamerasStream(source, clue.title)) ||
+        // One that can't play here went up as a link to its channel, and would again.
+        (!clue.embeddable &&
+          source.kind === 'link' &&
+          waterBodyId === here &&
+          pageKey === channelKey(clue.channelId)),
     );
   }
   const key = addressKey(clue.address);
@@ -56,7 +63,7 @@ async function matches(ctx: QueryCtx, clue: Clue, here: Id<'waterBodies'>): Prom
   }
   const near = cams.filter(
     (c) =>
-      (c.waterBodyId === here || c.waterBodyId === undefined) &&
+      c.waterBodyId === here &&
       (c.pageKey === key ||
         (named?.names === 'channel' &&
           c.source.kind === 'youtube' &&
@@ -119,9 +126,9 @@ export async function onFile(
     .query('lakeCams')
     .withIndex('by_page_key', (q) => q.eq('pageKey', key))
     .take(ON_FILE_READ);
-  const channel = `youtube:channel/${channelId}`;
+  const channel = channelId === undefined ? null : channelKey(channelId);
   const byChannel =
-    channelId === undefined
+    channel === null
       ? []
       : await ctx.db
           .query('lakeCams')
@@ -130,7 +137,14 @@ export async function onFile(
             q.gte('sourceKey', channel).lt('sourceKey', `${channel}$`),
           )
           .take(ON_FILE_READ);
-  const all = new Map([...byKey, ...byChannel, ...byPage].map((c) => [c._id, c]));
+  const byChannelPage =
+    channel === null || channel === key
+      ? []
+      : await ctx.db
+          .query('lakeCams')
+          .withIndex('by_page_key', (q) => q.eq('pageKey', channel))
+          .take(ON_FILE_READ);
+  const all = new Map([...byKey, ...byChannel, ...byPage, ...byChannelPage].map((c) => [c._id, c]));
   return [...all.values()].map((c) => ({
     cameraId: c._id,
     name: c.name,

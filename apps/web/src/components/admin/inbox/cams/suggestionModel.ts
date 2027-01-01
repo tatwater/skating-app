@@ -136,10 +136,15 @@ export function tellsWords(
     : `The ${n}${item.memberCountIsFloor ? '+' : ''} people who sent it in`;
 }
 
-/** What the skater did on the map. */
-export function placedByWords(s: Pick<Suggestion, 'placed'>, asker: string | null): string {
+/** What one of the people who sent it in did on the map, or `null` where that's nobody's pin we show. */
+export function placedByWords(
+  s: Pick<Suggestion, 'placed' | 'requestId'>,
+  ask: Pick<RequestItem['asks'][number], 'requestId' | 'asker'>,
+): string | null {
+  const asker = shownName(ask.asker);
   const who = asker === null ? 'They' : firstName(asker);
-  if (s.placed === null) return `${who} left the spot to us`;
+  if (s.placed === null) return ask.requestId === s.requestId ? `${who} left the spot to us` : null;
+  if (ask.requestId !== s.placed.requestId) return null;
   return s.placed.bearingDeg === undefined
     ? `${who} placed the pin`
     : `${who} placed the pin and turned it`;

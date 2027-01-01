@@ -13,9 +13,8 @@ import { Turning } from '../../cams/placing/PlacingView';
 import { type LakeOutline, placeFrame } from '../../cams/placing/placeFrame';
 import type { Placement } from '../../cams/placing/placing';
 import { listTotalOf } from '../blocks/listCut';
-import { shownName } from '../blocks/shownName';
 import { AskList } from '../handlers/asks/AskList';
-import { primaryAsk, type RequestItem, refusalNote } from '../handlers/Request/requestModel';
+import { type RequestItem, refusalNote } from '../handlers/Request/requestModel';
 import { acres } from '../list/inboxModel';
 import {
   approvingRows,
@@ -48,6 +47,9 @@ export interface SuggestedCamViewProps {
   renderMap: (props: CamPlaceMapProps) => ReactNode;
   player?: ((videoId: string) => ReactNode) | undefined;
 }
+
+/** A pin that's wrong, and nobody knows where it goes. The map says it can be pressed instead. */
+const NO_PLACE: Placement = { point: null, bearingDeg: null, widthDeg: null };
 
 const KICK = 'text-kick leading-snug font-semibold tracking-kick uppercase text-fg3';
 
@@ -140,7 +142,12 @@ export function SuggestedCamView({
           )}
         </div>
         {onPlace !== undefined && shown.point !== null && (
-          <Turning shown={shown} onChange={onPlace} disabled={false} />
+          <div className="flex min-w-0 flex-wrap items-end gap-x-(--space-5) gap-y-(--space-3)">
+            <Turning shown={shown} onChange={onPlace} disabled={false} />
+            <Button size="sm" onClick={() => onPlace(NO_PLACE)}>
+              Leave out the spot
+            </Button>
+          </div>
         )}
       </div>
       <div className="grid min-w-0 grid-cols-1 gap-x-(--space-7) gap-y-(--space-6) @[44rem]:grid-cols-2">
@@ -149,11 +156,7 @@ export function SuggestedCamView({
             asks={item.asks}
             now={now}
             total={listTotalOf(item, item.asksCut)}
-            rowMeta={(ask) =>
-              ask.requestId === primaryAsk(item)?.requestId
-                ? placedByWords(suggestion, shownName(ask.asker))
-                : null
-            }
+            rowMeta={(ask) => placedByWords(suggestion, ask)}
           />
         </Section>
         <Section title="What we checked">

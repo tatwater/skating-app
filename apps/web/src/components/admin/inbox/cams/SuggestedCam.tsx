@@ -25,7 +25,13 @@ import {
 } from '../handlers/Request/useRequestWrites';
 import type { InboxHandlerProps } from '../inspector/handlerRegistry';
 import { SuggestedCamView } from './SuggestedCamView';
-import { placementAsked, placementToSend, suggestedDraft, unsettled } from './suggestionModel';
+import {
+  placementAsked,
+  placementToSend,
+  type Suggestion,
+  suggestedDraft,
+  unsettled,
+} from './suggestionModel';
 
 /** The request handler for a suggested camera: its own read and lake, and *Approve* adds the camera. */
 export function SuggestedCam({
@@ -49,12 +55,18 @@ export function SuggestedCam({
     return got?.available ? embedOutline(got.body.polygon) : null;
   }, [lake]);
 
-  // What this person moved or is editing is this request's, and starts over with another.
+  // What this person moved or is editing is this item's. Somebody else sending the same link makes theirs
+  // the newest ask, and the read starts over: what was held is shown until it's in, or the form would go.
+  const { itemId } = item;
   const [moved, setMoved] = useState<{ of: string; to: Placement } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const last = useRef<{ of: string; held: Suggestion | null } | null>(null);
+  const latest = loaded(suggestion);
+  if (latest !== undefined) last.current = { of: itemId, held: latest };
   const [adding, setAdding] = useState(false);
-  const held = loaded(suggestion) ?? null;
-  const shown = held === null ? null : moved?.of === requestId ? moved.to : placementAsked(held);
+  const held = last.current?.of === itemId ? last.current.held : null;
+  const waiting = suggestion === undefined && last.current?.of !== itemId;
+  const shown = held === null ? null : moved?.of === itemId ? moved.to : placementAsked(held);
   const draft = held === null ? null : suggestedDraft(held, item.body?.name ?? 'Lake', now);
 
   const sending = useRef<Omit<Parameters<typeof approveSuggestion>[0], 'requestId'> | null>(null);
@@ -84,12 +96,12 @@ export function SuggestedCam({
     if (w.kind !== 'approve') return write(w);
     if (draft === null) return false;
     if (unsettled(draft) === null) return add(draft);
-    setEditing(requestId);
+    setEditing(itemId);
     return false;
   };
 
   const open = locked === null && item.can.approve === null;
-  const form = open && editing === requestId && draft !== null;
+  const form = open && editing === itemId && draft !== null;
   return (
     <InspectorFrame
       locked={locked}
@@ -111,11 +123,11 @@ export function SuggestedCam({
         )
       }
     >
-      {isFailed(suggestion) || isFailed(lake) ? (
+      {isFailed(lake) || (isFailed(suggestion) && last.current?.of !== itemId) ? (
         <ReadNote reads={[suggestion, lake]} className="px-gutter pt-(--space-4)">
           This suggestion couldn’t be read.
         </ReadNote>
-      ) : suggestion === undefined || (lakeId !== null && lake === undefined) ? (
+      ) : waiting || (lakeId !== null && lake === undefined) ? (
         <SkeletonBlock aria-label="Loading the suggestion" className="m-gutter h-[24rem]" />
       ) : held === null || shown === null || draft === null ? (
         <p className="m-0 px-gutter pt-(--space-5) text-row text-fg2">
@@ -132,14 +144,15 @@ export function SuggestedCam({
             onBack={() => setEditing(null)}
             onSave={async (chosen) => {
               setAdding(true);
-              await add(chosen);
+              // Added, so an undo comes back to the request and not to this.
+              if (await add(chosen)) setEditing(null);
               setAdding(false);
             }}
           />
         </div>
       ) : (
         <SuggestedCamView
-          key={requestId}
+          key={itemId}
           item={item}
           suggestion={held}
           lake={shore}
@@ -150,8 +163,8 @@ export function SuggestedCam({
             <CamPlaceMap {...props} mode={resolvedTheme === 'light' ? 'light' : 'dark'} />
           )}
           {...(open && {
-            onPlace: (to: Placement) => setMoved({ of: requestId, to }),
-            onEdit: () => setEditing(requestId),
+            onPlace: (to: Placement) => setMoved({ of: itemId, to }),
+            onEdit: () => setEditing(itemId),
           })}
           {...(open &&
             held.youTubeLink === 'video' && {

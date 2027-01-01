@@ -68,7 +68,12 @@ export const LIVE: Suggestion = {
   address: 'https://www.youtube.com/watch?v=abcdefghijk',
   youTubeLink: 'video',
   name: null,
-  placed: { point: { lat: 43.6241, lng: -72.1358 }, bearingDeg: 250, widthDeg: 70 },
+  placed: {
+    requestId: REQUEST_ID,
+    point: { lat: 43.6241, lng: -72.1358 },
+    bearingDeg: 250,
+    widthDeg: 70,
+  },
   youTube: {
     live: true,
     embeddable: true,

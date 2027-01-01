@@ -7,6 +7,7 @@ import {
   LIVE,
   SUGGEST_NOW as NOW,
   PAGE,
+  REQUEST_ID,
   SUGGESTED_ITEM,
   SUGGESTED_TWICE,
 } from './suggestionFixtures';
@@ -24,6 +25,7 @@ import {
   unsettled,
 } from './suggestionModel';
 
+type Ask = (typeof SUGGESTED_TWICE)['asks'][number];
 const LAKE = 'Mascoma Lake';
 const CHANNEL = 'https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv';
 const youTube = (over: Partial<NonNullable<Suggestion['youTube']>>): Suggestion => ({
@@ -149,13 +151,24 @@ describe('what each answer does', () => {
 describe('where they put it', () => {
   it('says what they did, and sends only what there is', () => {
     const pin = { point: { lat: 1, lng: 2 } };
-    expect(placedByWords(LIVE, 'Kate Donovan')).toBe('Kate placed the pin and turned it');
-    expect(placedByWords({ placed: pin }, 'Kate Donovan')).toBe('Kate placed the pin');
-    expect(placedByWords(PAGE, null)).toBe('They left the spot to us');
+    const placed = { ...pin, requestId: REQUEST_ID };
+    const [kate, luc] = SUGGESTED_TWICE.asks as [Ask, Ask];
+    expect(placedByWords(LIVE, kate)).toBe('Kate placed the pin and turned it');
+    expect(placedByWords({ ...LIVE, placed }, kate)).toBe('Kate placed the pin');
+    expect(placedByWords(PAGE, { ...kate, asker: null })).toBe('They left the spot to us');
+    // The pin that's shown is said of whoever put it there, and of nobody else.
+    expect(placedByWords(LIVE, luc)).toBeNull();
+    expect(placedByWords(PAGE, luc)).toBeNull();
+    const lucs = { ...LIVE, placed: { ...placed, requestId: luc.requestId } };
+    expect(placedByWords(lucs, luc)).toBe('Luc placed the pin');
+    expect(placedByWords(lucs, kate)).toBeNull();
     expect(placementToSend(placementAsked(PAGE))).toBeUndefined();
-    expect(placementToSend(placementAsked({ placed: pin }))).toEqual(pin);
-    expect(placementToSend(placementAsked(LIVE))).toEqual(LIVE.placed);
-    expect(placementAsked({ placed: { ...pin, bearingDeg: 90 } })).toEqual({
+    expect(placementToSend(placementAsked({ placed }))).toEqual(pin);
+    expect(placementToSend(placementAsked(LIVE))).toEqual({
+      ...LIVE.placed,
+      requestId: undefined,
+    });
+    expect(placementAsked({ placed: { ...placed, bearingDeg: 90 } })).toEqual({
       ...pin,
       bearingDeg: 90,
       widthDeg: DEFAULT_VIEW_WIDTH_DEG,

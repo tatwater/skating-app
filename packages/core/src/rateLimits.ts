@@ -402,7 +402,7 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
   comment: (when) => `You've commented a lot this hour. You can comment again ${when}.`,
   flag: (when) => `You've flagged a lot today. You can flag again ${when}.`,
   dataExport: (when) => `You can ask for one export a day. The next one can start ${when}.`,
-  corpusRequest: (when) => `You've asked for a lot of water today. You can ask again ${when}.`,
+  corpusRequest: (when) => `You've sent in a lot of requests today. You can send more ${when}.`,
   googlePhotosPick: (when) =>
     `You've opened Google Photos a lot today. You can open it again ${when}.`,
   googlePhotosFetch: (when) =>
