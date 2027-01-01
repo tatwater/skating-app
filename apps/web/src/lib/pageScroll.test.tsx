@@ -7,6 +7,7 @@ import {
   Outlet,
   RouterProvider,
   useNavigate,
+  useRouter,
   useRouterState,
 } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -81,6 +82,34 @@ function ReportAtItsAddress() {
   );
 }
 
+/** Latest with reports over it, each open at `?report=`, closed by the step back it was opened by. */
+function Reports() {
+  const router = useRouter();
+  const id = useRouterState({ select: (s) => (s.location.search as { report?: string }).report });
+  return (
+    <LatestFrame
+      filters="Filters"
+      aside="Wanted"
+      feed={['r1', 'r2'].map((each) => (
+        <button key={each} type="button" data-panel-trigger={`report:${each}`} />
+      ))}
+      report={
+        id ? (
+          <PanelDrawer
+            key={id}
+            label="Report"
+            backTo="Latest"
+            returnKey={`report:${id}`}
+            onClose={() => router.history.back()}
+          >
+            {`Report ${id}`}
+          </PanelDrawer>
+        ) : undefined
+      }
+    />
+  );
+}
+
 /** A page that says which of its columns is up only once it has drawn, as Latest does on a phone. */
 let showColumn = (_: string) => {};
 function Columns() {
@@ -112,6 +141,7 @@ function app() {
       page('/about', () => <p>About</p>),
       page('/listing', Listing),
       page('/opened', ReportAtItsAddress),
+      page('/reports', Reports),
       page('/columns', Columns),
       // A card on its own address, with the page it was opened from drawn again behind it.
       page('/report', () => (
@@ -160,6 +190,7 @@ beforeEach(async () => {
   arrived = true;
   sessionStorage.clear();
   vi.stubGlobal('scrollTo', vi.fn());
+  Element.prototype.scrollIntoView = () => {};
   current = app();
   render(<RouterProvider router={current.router as never} />);
   await waitFor(() => expect(feed()).not.toBeNull());
@@ -226,6 +257,79 @@ describe('a page’s place', () => {
     expect(main().scrollTop).toBe(0);
     await act(async () => showColumn('wanted'));
     await waitFor(() => expect(main().scrollTop).toBe(300));
+  });
+
+  describe('in a report over Latest', () => {
+    const body = () => document.querySelector<HTMLElement>('[data-slot="panel-drawer-body"]');
+    /** As Latest opens one: the page under it stays where it is. */
+    const openReport = async (id: string, options: object = {}) => {
+      await act(async () =>
+        current.router.navigate({
+          to: '/reports',
+          search: { report: id },
+          resetScroll: false,
+          ...options,
+        } as never),
+      );
+      await screen.findByText(`Report ${id}`);
+    };
+    /** Open, scroll, close, and it slides away; then open `next`, which starts at its top. */
+    const readThenOpen = async (next: string) => {
+      await go('/reports');
+      await openReport('r1');
+      scroll(body(), 480);
+      let gone = () => {};
+      const finished = new Promise<void>((done) => {
+        gone = done;
+      });
+      Element.prototype.getAnimations = () => [
+        { finished, pending: false, playState: 'running' } as never,
+      ];
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
+      await waitFor(() => expect(current.router.state.location.search).toEqual({}));
+      await waitFor(() => expect(current.router.state.status).toBe('idle'));
+      expect(body()).not.toBeNull();
+      Element.prototype.getAnimations = () => [];
+      await act(async () => gone());
+      await waitFor(() => expect(body()).toBeNull());
+      await openReport(next);
+      expect(body()?.scrollTop).toBe(0);
+    };
+    const had = Element.prototype.getAnimations;
+    afterEach(() => {
+      Element.prototype.getAnimations = had;
+    });
+
+    it.each([
+      ['another’s', 'r2'],
+      ['the same one’s, as it was last read', 'r1'],
+    ])('is never %s: Back finds the one that was left at its top', async (_, next) => {
+      await readThenOpen(next);
+      await go('/about');
+      await step(-1);
+      await screen.findByText(`Report ${next}`);
+      expect(body()?.scrollTop).toBe(0);
+    });
+
+    it('is where this one was left, on Back', async () => {
+      await readThenOpen('r2');
+      scroll(body(), 200);
+      await go('/about');
+      await step(-1);
+      await screen.findByText('Report r2');
+      await waitFor(() => expect(body()?.scrollTop).toBe(200));
+    });
+
+    it('is kept when its entry was replaced, or another made, while it was open', async () => {
+      await readThenOpen('r2');
+      await openReport('r2', { replace: true });
+      await openReport('r2', { state: { overlayEntry: 'chrome' } });
+      scroll(body(), 200);
+      await go('/about');
+      await step(-1);
+      await screen.findByText('Report r2');
+      await waitFor(() => expect(body()?.scrollTop).toBe(200));
+    });
   });
 
   describe('once a report closes', () => {

@@ -59,7 +59,13 @@ export const panelRouter = {
   useRouter: () => router,
   useCanGoBack: () => panelFakes.canGoBack,
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
-    select({ location: { ...fakes.location, state: panelFakes.state } }),
+    select({
+      location: {
+        ...fakes.location,
+        href: fakes.location.pathname + fakes.location.searchStr,
+        state: panelFakes.state ?? {},
+      },
+    }),
   Link: ({
     to,
     params,

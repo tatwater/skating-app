@@ -90,6 +90,11 @@ export function usePanelOver(): string | null {
   return over;
 }
 
+/** The history entry we're at: the router's own name for it, the same again on Back, and new for every step on. */
+export function useEntryKey(): string {
+  return useRouterState({ select: ({ location }) => location.state.__TSR_key ?? location.href });
+}
+
 /** How many steps back the lake's page is, or 0 if the door wasn't on it. */
 function stepsToLake(state: unknown): number {
   if (panelSourceOf(state) === 'water_body') return 1;
