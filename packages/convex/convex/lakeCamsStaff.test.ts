@@ -389,6 +389,7 @@ describe('edit', () => {
         recent: [],
         changes: [NOW - DAY],
         usualIntervalMs: HOUR,
+        storing: [NOW - 60_000],
       });
       await ctx.db.insert('lakeCamTroubles', {
         cameraId: id,
@@ -406,6 +407,9 @@ describe('edit', () => {
       openTroubles: 0,
       troubles: [{ trouble: 'stuck', endedAt: JUST_NOW }],
     });
+    // Its note of a file being stored stays, so one a cut-off run left is still found.
+    const checks = await t.run((ctx) => ctx.db.query('lakeCamChecks').collect());
+    expect(checks).toMatchObject([{ storing: [NOW - 60_000], changes: [], recent: [] }]);
     // And its undo starts from nothing again.
     await undo(t, as, id);
     expect((await read(t, id)).source).toEqual(STILL);
@@ -1297,6 +1301,32 @@ describe('one camera', () => {
   const get = (as: As, cameraId: Cam) => as.query(api.lakeCamsStaff.get, { cameraId });
   const LOOK = { at: NOW - 60_000, ok: true };
 
+  test('a picture of no known age is staff’s to see and not a skater’s; one taken down is nobody’s', async () => {
+    const { t, body, as } = await start();
+    const id = await put(t, camera(body));
+    expect((await get(as, id))?.storedPicture).toBeNull();
+    const fileId = await t.run((ctx) => ctx.storage.store(new Blob(['a picture'])));
+    await t.run((ctx) => keepPicture(ctx, id, { fileId, changedAt: undefined }));
+    expect(await get(as, id)).toMatchObject({
+      shows: { as: 'off', lastSeenAt: null },
+      storedPicture: { url: expect.any(String), ageKnown: false },
+    });
+    await picture(t, id);
+    expect(await get(as, id)).toMatchObject({
+      shows: { as: 'picture' },
+      storedPicture: { ageKnown: true },
+    });
+    // Even with its file still in storage, a "no" on the row is enough.
+    await t.run((ctx) => ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW } }));
+    expect((await get(as, id))?.storedPicture).toBeNull();
+    await t.run((ctx) => ctx.db.patch(id, { ownerNo: undefined }));
+    await as.mutation(api.lakeCamsStaff.takeDown, { cameraId: id, how: 'asked' });
+    expect((await get(as, id))?.storedPicture).toBeNull();
+    // Undone, it has none until the next look.
+    await undo(t, as, id);
+    expect((await get(as, id))?.storedPicture).toBeNull();
+  });
+
   test('a picture camera: its looks, spells, uptime, and when it may be checked', async () => {
     const { t, body, as, mod } = await start();
     const placed = { from: 'person' as const, byUserId: mod, at: NOW };
@@ -1336,6 +1366,7 @@ describe('one camera', () => {
       recent: [LOOK],
       usualIntervalMs: HOUR,
       lastSeenAt: NOW - HOUR,
+      checking: true,
       visitedAt: NOW - 60_000,
       nextAt: NOW - 60_000 + HOUR,
       troubles: [

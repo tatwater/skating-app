@@ -48,6 +48,7 @@ export type TransformName =
   | 'scrubFounderProfile'
   | 'dropSummaryBackfillRun'
   | 'resetOpenJobCursor'
+  | 'clearCameraOn'
   | 'clearUncarriedRefs';
 
 /** When a row rule or a transform applies: at the seed only, or at the seed and every refresh. */
@@ -410,6 +411,7 @@ export const TABLE_RULINGS = {
     profileFields: ['decidedByUserId', 'lakeSetByUserId'],
   }),
   lakeCams: carry('the cameras staff placed and ruled on, and the launch list (B10)', {
+    transform: { name: 'clearCameraOn', on: 'both' },
     profileFields: [
       'addedByUserId',
       'ownerNo.recordedByUserId',

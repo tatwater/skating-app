@@ -207,6 +207,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   'corpusRequests.ts#reresolve': staff,
   'inboxWrites.ts#restoreAndDismiss': staff,
   'inboxWrites.ts#takeDown': staff,
+  'lakeCamsChecker.ts#checkNow': staff,
   'machineryHealth.ts#runNow': staff,
   'machineryImagery.ts#pollNow': staff,
   'machineryImagery.ts#retryFailed': staff,

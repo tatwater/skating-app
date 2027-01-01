@@ -60,3 +60,21 @@ export const CAMERA_TROUBLES = [
   'unclear_match',
 ] as const;
 export type CameraTrouble = (typeof CAMERA_TROUBLES)[number];
+
+/** Why a look at a picture camera got no picture, for staff. */
+export const LOOK_FAILURES = [
+  'no_answer',
+  'timed_out',
+  /** It answered with an error. */
+  'refused',
+  /** Its address, or where that sent us, is one we never ask: private, local, or not on the web. */
+  'bad_address',
+  'certificate',
+  'too_big',
+  /** It sent something that isn't a picture, or one the cleaner won't keep. */
+  'not_a_picture',
+  'tiny_file',
+  /** Its feed says it's off, or has nothing for it. */
+  'feed_says_off',
+] as const;
+export type LookFailure = (typeof LOOK_FAILURES)[number];

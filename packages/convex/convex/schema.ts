@@ -4786,8 +4786,15 @@ export default defineSchema({
         bytes: v.number(),
         width: v.optional(v.number()),
         height: v.optional(v.number()),
+        /** The `cameraSourceKey` it came from: another address's picture dates nothing here. */
+        from: v.optional(v.string()),
       }),
     ),
+    /**
+     * When each picture still being stored was begun: its file carries this camera and this time
+     * (`lib/lakeCams/files.ts`), so one left behind by a run that was cut off is found and deleted.
+     */
+    storing: v.optional(v.array(v.number())),
     /** Where the address now leads, when it has moved. */
     movedTo: v.optional(v.string()),
     certificateEndsAt: v.optional(v.number()),
@@ -6047,6 +6054,12 @@ export default defineSchema({
     verdict: literals(RATING_VERDICTS),
     /** The automatic flag this thumbs-down was counted on, so taking it back takes the count too (D665). */
     countedFlagId: v.optional(v.id('contentFlags')),
+    /**
+     * A thumbs-down given across a block (D730): its rater's own, and in no count of the thing or its
+     * author's (`lib/reputation`'s `countThumbs`). Never on a helpful one, never changed by a block made or
+     * lifted later, and never sent to a client.
+     */
+    uncounted: v.optional(v.literal(true)),
     createdAt: v.number(),
   })
     // Tally a target's thumbs (helpful/unhelpful counts, auto_low_quality routing).

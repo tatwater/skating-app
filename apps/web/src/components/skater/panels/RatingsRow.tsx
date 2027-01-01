@@ -141,8 +141,8 @@ export function RatingsRow({
   // Not this row's own: closed with the report and opened again, the press is still on its way.
   const what = `rating:${targetType}:${targetId}`;
   const pending = useSending(what);
-  // The server doesn't take a thumbs-down on somebody you blocked, so it isn't offered (D647). One
-  // from before the block still shows as yours.
+  // A thumbs-down on somebody you blocked isn't counted, so it isn't offered (D647, D730). One you gave
+  // before the block, or on the phone, still shows as yours.
   const offersUnhelpful =
     withUnhelpful !== false && (summary?.blockedByYou !== true || summary.mine === 'unhelpful');
 

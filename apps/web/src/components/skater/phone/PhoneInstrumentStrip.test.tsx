@@ -1,6 +1,7 @@
 import type { ObservedFrom, SheetReport } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import type { SheetBody } from '../sheet/useSheetBody';
 import { PhoneInstrumentStrip, whenLine } from './PhoneInstrumentStrip';
@@ -115,6 +116,7 @@ describe('PhoneInstrumentStrip', () => {
     name: 'Mascoma Lake',
     timeZone: NH,
     silhouette: { bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 }, rings: [] },
+    bays: [],
     sunAt: () => null,
   } as unknown as SheetBody;
 
@@ -179,6 +181,86 @@ describe('PhoneInstrumentStrip', () => {
     expect(line()).toBe('Enfield and Lebanon, NH');
     rerender(shown({ place, bays: [], bayId: 's' }));
     expect(line()).toBe('Enfield and Lebanon, NH');
+  });
+
+  describe('the bay they found the lake by', () => {
+    const square = (w: number, s: number, side: number) => ({
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [w, s],
+          [w, s + side],
+          [w + side, s + side],
+          [w + side, s],
+          [w, s],
+        ],
+      ],
+    });
+    const lake = {
+      ...body,
+      polygon: square(0, 0, 1),
+      silhouette: {
+        bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+        rings: square(0, 0, 1).coordinates,
+      },
+      bays: [
+        {
+          id: 'north',
+          name: 'North Bay',
+          bbox: { minLat: 0.8, minLng: 0, maxLat: 1, maxLng: 0.2 },
+        },
+      ],
+    } as unknown as SheetBody;
+    const drawn = (of: SheetBody, r = report()) => {
+      const { container, unmount } = render(
+        <PhoneInstrumentStrip report={r} body={of} inert={false} />,
+      );
+      const d = container
+        .querySelector('svg[aria-label="Where on the lake"] path')
+        ?.getAttribute('d');
+      unmount();
+      return d;
+    };
+
+    it('is what the little map opens on, its shore drawn past the edges of the picture', () => {
+      const whole = drawn(lake);
+      const bay = drawn({ ...lake, bayId: 'north' });
+      const numbers = (d: string | null | undefined) => (d?.match(/-?[\d.]+/g) ?? []).map(Number);
+      expect(Math.max(...numbers(whole))).toBeLessThanOrEqual(82);
+      expect(Math.max(...numbers(bay))).toBeGreaterThan(82);
+    });
+
+    it('is named under the lake whenever the map is on it, picked or come from', () => {
+      const line = () => document.querySelector('[data-slot="lake-place"]')?.textContent;
+      const place = { where: 'Enfield and Lebanon', states: 'NH' };
+      const of = { ...lake, waterBodyId: 'mascoma', place } as SheetBody;
+      const whole = drawn(of);
+      const show = (b: SheetBody) =>
+        render(<PhoneInstrumentStrip report={report()} body={b} inert={false} />);
+      const picked = { ...of, bayId: 'north' };
+      expect(drawn(picked)).not.toBe(whole);
+      const { unmount } = show(picked);
+      expect(line()).toBe('North Bay · Enfield and Lebanon, NH');
+      unmount();
+      // From the bay's own page, with nothing picked in the sheet's search.
+      const { specs } = useSkaterMapStore.getState();
+      const view = { focus: { bodyId: 'mascoma', subAreaId: 'north' } } as typeof specs.view;
+      useSkaterMapStore.setState({ specs: { ...specs, view } });
+      const from = drawn(of);
+      const shown = show(of);
+      const said = line();
+      shown.unmount();
+      useSkaterMapStore.setState({ specs });
+      expect(from).toBe(drawn(picked));
+      expect(said).toBe('North Bay · Enfield and Lebanon, NH');
+    });
+
+    it('gives way to the whole lake for a track, which may leave it, and for one it doesn’t know', () => {
+      const whole = drawn(lake);
+      const track = { ...report(), activityId: 'a1' } as SheetReport;
+      expect(drawn({ ...lake, bayId: 'north' }, track)).toBe(whole);
+      expect(drawn({ ...lake, bayId: 'gone' })).toBe(whole);
+    });
   });
 
   it('falls back to "This lake"', () => {

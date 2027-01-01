@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { camsHoldingLake, HOLDING_CAMS_READ } from './lib/lakeCams/rows';
+import { syncMapRowOfBody } from './lib/mapRows';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -184,6 +185,11 @@ describe('the July pass', () => {
     const dormant = { since: 5, reason: 'inactive' as const };
     const asleep = await lake(t, 'asleep', { dormant });
     const removed = await lake(t, 'removed', { removedAt: 5, removalReason: 'other' });
+    await t.run(async (ctx) => {
+      for (const id of [asleep, removed]) {
+        await syncMapRowOfBody(ctx, (await ctx.db.get(id)) as Doc<'waterBodies'>);
+      }
+    });
     const added = await t.mutation(internal.lakeCamsLoad.addMissing, {
       cameras: [asleep, removed].map((waterBodyId, i) => ({
         key: `marina-${i}`,

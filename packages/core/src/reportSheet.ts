@@ -457,6 +457,8 @@ export type SheetAction =
       key: string;
       where?: Where;
     }
+  /** *Skip*: a chip's place is as it was when its question opened, `was` being the chip as it stood then. */
+  | { type: 'putPlaceBack'; field: LocatedFieldKey; was: SheetChip<unknown> }
   | { type: 'setScalar'; key: keyof ReportSheetState['scalars']; value: unknown }
   /** How long they were out, with the start it comes to beside the end there is. */
   | { type: 'giveLength'; startMs: number; ms: number }
@@ -616,6 +618,33 @@ function placed(
     return withPlace(chip, words === undefined ? where : { words, ...where });
   });
   return inPlaceOf(chips, chip, back);
+}
+
+/**
+ * The chips with this one's place as it was. Its question may still have been open (`askWhere`), and the whole
+ * lake may have put others aside: both are as they were too. What came on the sheet meanwhile stays.
+ */
+function placedBack(
+  chips: readonly PlacedChip[],
+  was: PlacedChip,
+  seen: boolean,
+): readonly PlacedChip[] {
+  const now = chips.find((c) => c.key === was.key);
+  // Nothing was pressed, or what was pressed took the chip itself off.
+  if (now === was || now === undefined) return chips;
+  return placed(chips, was.key, was.value.where, seen).map((c) => {
+    if (c.key !== was.key) return c;
+    const back = withPlace(c, was.value.where);
+    const aside = was.setAside && [
+      ...was.setAside,
+      ...(c.setAside ?? []).filter((one) => !was.setAside?.some((had) => had.key === one.key)),
+    ];
+    return {
+      ...back,
+      ...(was.askWhere ? { askWhere: true as const } : {}),
+      ...(aside ? { setAside: aside } : {}),
+    };
+  });
 }
 
 /** `chips` with these where `chip` was, and nothing else under their keys. */
@@ -780,6 +809,15 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       return withField(state, action.field, (field) => {
         const next = placed(field.chips, action.key, action.where, action.field === 'sightings');
         return { ...field, chips: next, touched: true } as typeof field;
+      });
+
+    case 'putPlaceBack':
+      return withField(state, action.field, (field) => {
+        const was = action.was as PlacedChip;
+        const next = placedBack(field.chips, was, action.field === 'sightings');
+        return next === field.chips
+          ? field
+          : ({ ...field, chips: next, touched: true } as typeof field);
       });
 
     case 'setScalar': {

@@ -16,6 +16,7 @@ import {
   cameraStanding,
   cameraUptime,
   hasUncheckedPlacement,
+  isBeingChecked,
   isChecked,
   MAX_LAKE_CAMS,
   needsALook,
@@ -393,6 +394,11 @@ export const listForBody = query({
 export interface StaffCam extends StaffCamRow {
   /** The whole row, with who says so for each part of its place. */
   camera: Doc<'lakeCams'>;
+  /**
+   * The picture we hold, for placing the camera by, also where skaters are shown nothing because its age
+   * isn't known (`ageKnown: false`) or it's too old. Never one we may not show: those are deleted.
+   */
+  storedPicture: { url: string; ageKnown: boolean } | null;
   /** The newest looks, newest last. Empty for YouTube, which keeps no history. */
   recent: Doc<'lakeCamChecks'>['recent'];
   /** Its spells of trouble, newest first. */
@@ -403,6 +409,8 @@ export interface StaffCam extends StaffCamRow {
   lastSeenAt: number | null;
   /** When its owner's server was last visited. */
   visitedAt: number | null;
+  /** A look is waiting its turn or under way. What it finds is on the row once this is `false`. */
+  checking: boolean;
   /** Whether we ever check it: never a link, or one we may not show. */
   canCheck: boolean;
   /** When it may next be checked; `null` is now, where `canCheck`. */
@@ -440,6 +448,7 @@ export const get = query({
     return {
       ...row,
       camera,
+      storedPicture: await storedPicture(ctx, camera, state),
       recent: youTube ? [] : (checks?.recent ?? []),
       troubles: spells
         .filter((s) => !youTube || s.endedAt === undefined)
@@ -452,6 +461,7 @@ export const get = query({
       usualIntervalMs: youTube ? null : (checks?.usualIntervalMs ?? null),
       lastSeenAt: seen.length > 0 ? Math.min(now, Math.max(...seen)) : null,
       visitedAt: checks?.visitedAt ?? null,
+      checking: canCheck && isBeingChecked(checks, now),
       canCheck,
       nextAt: canCheck ? (await visitTogether(ctx, camera, now)).nextAt : null,
       uptime:
@@ -467,6 +477,17 @@ export const get = query({
     };
   },
 });
+
+async function storedPicture(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  state: Doc<'lakeCamStates'> | null,
+): Promise<StaffCam['storedPicture']> {
+  if (state?.pictureFileId === undefined || cameraStanding(rightsOf(camera)) !== 'play')
+    return null;
+  const url = await ctx.storage.getUrl(state.pictureFileId);
+  return url === null ? null : { url, ageKnown: state.changedAt !== undefined };
+}
 
 async function peopleOn(ctx: QueryCtx, camera: Doc<'lakeCams'>): Promise<StaffCam['people']> {
   const { pin, direction, width, ownerNo, hidden, saidOff, addedByUserId } = camera;

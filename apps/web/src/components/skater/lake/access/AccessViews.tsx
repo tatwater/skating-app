@@ -747,7 +747,7 @@ export function ParkingRow({
   container,
 }: {
   name: string;
-  line: string;
+  line: string | null;
   /** The live alerts, already connected. */
   alerts?: ReactNode;
   directions: PutInCardModel['directions'];
@@ -759,7 +759,7 @@ export function ParkingRow({
       className="flex flex-col gap-(--space-2) border-0 border-b border-solid border-line py-(--space-3) last:border-b-0"
     >
       <span className="text-row font-medium text-fg">{name}</span>
-      <span className="text-assist text-fg2">{line}</span>
+      {line !== null && <span className="text-assist text-fg2">{line}</span>}
       {alerts}
       <DirectionsLink directions={directions} onOpen={onDirections} container={container} />
     </li>

@@ -4,6 +4,7 @@ import {
   ACCIDENT_COMMENT_NOTE,
   CONFLICTING_LABEL,
   CONFLICTING_WHY,
+  can,
   conditionsSourceLine,
   describeSightings,
   describeSnow,
@@ -25,8 +26,8 @@ import {
   shownAudience,
   shownQuality,
   shownThinIceContext,
+  thicknessCountLine,
   thicknessReadingLine,
-  thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
@@ -71,7 +72,14 @@ import { WeatherStrip } from './WeatherStrip';
  * the persistent map via `useMapSelection`. Every stored value renders **imperial** (D25) via the
  * shared `@skating/core` formatters.
  */
-export function ReportDetail({ reportId }: { reportId: string }) {
+export function ReportDetail({
+  reportId,
+  askedCm,
+}: {
+  reportId: string;
+  /** The thickness the list it's opened over is asked for, so a converted figure here is the one its card had. */
+  askedCm?: number | undefined;
+}) {
   const units = useUnits();
   const router = useRouter();
   const report = useQuery(
@@ -195,6 +203,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const markedBy = markedByFor(author, {
     own: isOwn,
     blocked: authorBlocked,
+    staff: can(me?.role, 'content.read', me ?? {}),
     ready: me !== undefined && authors !== undefined && (!me || blockedIds !== undefined),
   });
   // Whom a spot held, and when. The readings wait for it, so no name changes as they're read.
@@ -216,7 +225,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const thinIce = reportThinIce(thinIceOf(report.iceThickness), around, markedBy);
   const audience = shownAudience(report);
   const quality = shownQuality(report);
-  const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
+  const testedLine = thicknessCountLine(report.iceThickness, report.bayNames);
   const contextLine = thinIceContextLine(
     shownThinIceContext(thinIceContextOf(report), report.observedFrom),
     {
@@ -384,6 +393,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 units,
                 undefined,
                 held,
+                askedCm,
               );
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.
@@ -525,7 +535,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         </Text>
       ) : null}
 
-      {/* Thumbs (D50): counts visible to all; rating enabled for a signed-in non-author. */}
+      {/* Thumbs (D50): how many found it helpful is for everyone; rating enabled for a signed-in non-author. */}
       <Separator />
       <ThumbControl
         targetType="report"

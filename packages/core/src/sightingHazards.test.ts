@@ -537,6 +537,32 @@ describe('describeSightings', () => {
     expect(describeSightings({ sightings: [...seen, at('open', 'N')] })).toEqual(plain);
   });
 
+  it('counts the spots one line is for, and never says two are one', () => {
+    const spot = (lat: number, radiusMeters = 75) => ({
+      type: 'open' as const,
+      where: { subAreaId: 'bay1', point: { coord: { lat, lng: -73 }, radiusMeters } },
+    });
+    const names = { bay1: 'Mill Cove' };
+    expect(describeSightings({ sightings: [spot(44)] }, names)).toEqual([
+      'Open water, Mill Cove, at one spot',
+    ]);
+    expect(describeSightings({ sightings: [spot(44), spot(44.1), spot(44)] }, names)).toEqual([
+      'Open water, Mill Cove, at 2 spots',
+    ]);
+    // A card has no bay names, and a mark made bigger is another thing to say.
+    expect(describeSightings({ sightings: [spot(44), spot(44.1), spot(44.2, 400)] })).toEqual([
+      'Open water, at 2 spots',
+      'Open water, in one area',
+    ]);
+    // One moved on the map since isn't counted among those that are where they were put.
+    expect(
+      describeSightings({
+        sightings: [spot(44), spot(44.1)],
+        movedSightings: [sightingKey(spot(44))],
+      }),
+    ).toEqual(['Open water, part of the lake', 'Open water, at one spot']);
+  });
+
   it('is told from a hazard somebody wrote on, by what it says where nothing else does', () => {
     expect(hazardWordsNow('Seen, not skated: Still open, north end')).toBe(
       'Seen, not skated: Open water, north end',

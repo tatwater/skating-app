@@ -66,6 +66,9 @@ function placedOf(value: Provenance) {
     : { from: 'guess' as const, confidence: value.confidence, note: value.reason };
 }
 
+const rulesOut = (source: CameraSource) =>
+  source.type === 'picture' && source.robotsDisallowed === true;
+
 /** One camera as the loader sends it. An absent field is left out, never sent as `undefined`. */
 export function rowOf(camera: Camera, waterBodyId: string) {
   const { source, permission, position, direction, width, lastSeen } = camera;
@@ -108,9 +111,11 @@ export function rowOf(camera: Camera, waterBodyId: string) {
     ...(every !== undefined ? { checkEveryMs: every * MINUTE_MS } : {}),
     ...(camera.confirm !== undefined ? { toConfirm: camera.confirm } : {}),
     ...(camera.notes !== undefined ? { notes: camera.notes } : {}),
-    // Nothing of ours looks at a link's camera, so its row has to say it's dark. The checker finds
-    // the others for itself.
-    ...(camera.standing === 'off' && camera.kind === 'link' ? { off: true } : {}),
+    // Nothing of ours looks at a link's camera, nor at a picture its site rules out, so the row has to
+    // say it's dark. The checker finds the others for itself.
+    ...(camera.standing === 'off' && (camera.kind === 'link' || rulesOut(source))
+      ? { off: true }
+      : {}),
     ...(typeof lastSeen === 'string' ? { lastSeenOn: lastSeen } : {}),
   };
 }

@@ -56,6 +56,16 @@ function sourceRefusal(source: CameraSource): string | null {
     : 'The camera’s id is missing.';
 }
 
+/** A source as it's stored: our words for a stream in order, and no stray spaces round an id. */
+function tidied(source: CameraSource): CameraSource {
+  if (source.kind === 'link') return source;
+  if (source.kind === 'youtube') return { ...source, matchWords: streamWords(source.matchWords) };
+  if (source.from === 'address') return { ...source, url: source.url.trim() };
+  return source.from === 'usgs'
+    ? { ...source, cameraId: source.cameraId.trim() }
+    : { ...source, netId: source.netId.trim(), id: source.id.trim() };
+}
+
 /**
  * A camera's own fields as they may be stored, with the keys it's recognized by, or why they may not
  * be. Says nothing of its lake's room ({@link camRoomRefusal}) or of another row with its key.
@@ -80,17 +90,15 @@ export function readCamera<F extends CameraFields>(
   if ((fields.permission?.evidence?.length ?? 0) > MAX_CAMERA_NOTE_CHARS) {
     return refuse(`What lets us show it is over ${MAX_CAMERA_NOTE_CHARS} characters.`);
   }
+  fields.source = tidied(fields.source);
   const bad = sourceRefusal(fields.source);
   if (bad !== null) return refuse(bad);
-  if (fields.source.kind === 'youtube') {
-    fields.source = { ...fields.source, matchWords: streamWords(fields.source.matchWords) };
-  }
   const sourceKey = cameraSourceKey(fields.source) ?? undefined;
   const pageKey = (fields.pageUrl && addressKey(fields.pageUrl)) || undefined;
   return { ok: true, fields: { ...fields, sourceKey, pageKey } };
 }
 
-/** A placement as it may be stored, or `null` when a number in it isn't one. */
+/** A placement as it may be stored, or `null` when a number in it isn't one or a note is too long. */
 export function readPlacement({
   pin,
   direction,
@@ -100,6 +108,10 @@ export function readPlacement({
   const widthDeg = width && normalizeWidth(width.widthDeg);
   if (bearingDeg === null || widthDeg === null) return null;
   if (pin && !(Math.abs(pin.point.lat) <= 90 && Math.abs(pin.point.lng) <= 180)) return null;
+  const notes = [pin, direction, width].flatMap((part) =>
+    part && 'note' in part.placed ? (part.placed.note ?? []) : [],
+  );
+  if (notes.some((note) => note.length > MAX_CAMERA_NOTE_CHARS)) return null;
   return {
     ...(pin ? { pin } : {}),
     ...(direction && bearingDeg !== undefined ? { direction: { ...direction, bearingDeg } } : {}),

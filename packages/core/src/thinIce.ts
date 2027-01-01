@@ -98,7 +98,11 @@ const GAVE_WAY_SHORT = 'didn’t hold';
 const TOLD = ` (${THICKNESS_METHOD_LABELS.told})`;
 const TOLD_SHORT = ', secondhand';
 
-/** How the thinnest figure reads: `1.5″`, `under 2″` for a range from zero, `at least 1″`, `1–3″`. */
+/**
+ * How the thinnest figure reads: `1.5″`, `at least 1″`, `1–3″`. One with only a top is what its author said: *up to
+ * ½″* where they typed it in the box for *at most*, since it may be that much, and *under 2″* from the quick row or
+ * from a report written as *under*, neither of which has anything typed beside it.
+ */
 function figureWords(figure: ThinFigure, units: Units): string {
   const { valueCm, minCm, maxCm, asTyped } = figure;
   const one = (cm: number, text: string | undefined) =>
@@ -109,7 +113,8 @@ function figureWords(figure: ThinFigure, units: Units): string {
   if (valueCm === undefined && minCm === 0 && maxCm !== undefined) {
     const top = one(maxCm, asTyped?.high);
     // A converted top can carry a word of its own: *just over 2″*, *under 1 cm*.
-    return top.startsWith('under ') ? top : `${top.startsWith('just ') ? 'up to' : 'under'} ${top}`;
+    if (top.startsWith('under ')) return top;
+    return `${asTyped !== undefined || top.startsWith('just ') ? 'up to' : 'under'} ${top}`;
   }
   if (valueCm === undefined && maxCm === undefined && minCm !== undefined) {
     const floor = one(minCm, asTyped?.low);
@@ -126,23 +131,19 @@ const figureFound = (figure: ThinFigure, units: Units): string =>
 export const thinFound = ({ found, figure }: ThinIce, units: Units = 'us'): string =>
   figure ? figureFound(figure, units) : found;
 
-/**
- * Does this report carry the thin-ice warning, and what did its author find? `null` when it doesn't,
- * which says nothing about the ice (D3). The thinnest figure leads, then the fewest pokes, then the
- * spot that didn't hold.
- */
-export function thinIceOf(iceThickness: Readings): ThinIce | null {
-  const readings = iceThickness?.readings ?? [];
+/** The thinnest of each kind that a warning can be of. */
+function thinnestOf(readings: readonly ThicknessReading[]) {
   let thinnest: { reading: ThicknessReading; inches: number } | undefined;
-  let pokes: number | undefined;
+  let poked: { reading: ThicknessReading; pokes: number } | undefined;
   // Of two that say the same, the author's own is the one named.
-  let gaveWay: 'own' | 'told' | undefined;
+  let gaveWay: ThicknessReading | undefined;
   for (const reading of readings) {
-    const told = reading.method === 'told';
-    if (reading.supportable === false && gaveWay !== 'own') gaveWay = told ? 'told' : 'own';
+    if (reading.supportable === false && (gaveWay === undefined || gaveWay.method === 'told'))
+      gaveWay = reading;
     // A poke test's inches are a guess; its count is what was found, so its guess never leads.
     if (fewPokes(reading)) {
-      pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
+      const pokes = reading.pokeCount as number;
+      if (poked === undefined || pokes < poked.pokes) poked = { reading, pokes };
       continue;
     }
     const inches = lowestInches(reading);
@@ -154,6 +155,27 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
       if (closer) thinnest = { reading, inches };
     }
   }
+  return { thinnest, poked, gaveWay };
+}
+
+/**
+ * The one reading the warning is of, in the order it's said: the thinnest figure, then the fewest pokes,
+ * then the spot that didn't hold. `undefined` where there's no warning.
+ */
+export function warnedReading(iceThickness: Readings): ThicknessReading | undefined {
+  const { thinnest, poked, gaveWay } = thinnestOf(iceThickness?.readings ?? []);
+  return thinnest?.reading ?? poked?.reading ?? gaveWay;
+}
+
+/**
+ * Does this report carry the thin-ice warning, and what did its author find? `null` when it doesn't,
+ * which says nothing about the ice (D3). The thinnest figure leads, then the fewest pokes, then the
+ * spot that didn't hold.
+ */
+export function thinIceOf(iceThickness: Readings): ThinIce | null {
+  const readings = iceThickness?.readings ?? [];
+  const { thinnest, poked, gaveWay } = thinnestOf(readings);
+  const pokes = poked?.pokes;
   if (thinnest === undefined && pokes === undefined && gaveWay === undefined) return null;
   const figure = thinnest && thinFigureOf(thinnest.reading);
   const found =
@@ -163,7 +185,7 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
         ? pokes === 0
           ? 'through without a poke'
           : `through in ${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
-        : `${GAVE_WAY}${gaveWay === 'told' ? TOLD : ''}`;
+        : `${GAVE_WAY}${gaveWay?.method === 'told' ? TOLD : ''}`;
   // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
   const underTwo =
     pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES);
@@ -427,14 +449,12 @@ export function thinIceContextLine(
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-// ── How much was tested ─────────────────────────────────────────────────────────────────────────
+// ── One reading ─────────────────────────────────────────────────────────────────────────
 
 /**
- * One reading in words, with where it was: `1.5″ (measured), held Noreen on Dec 23, north end`. A spot marked only
- * *held* or *didn't hold* is nothing without its place, so one that can't be named still says how much
- * of the lake it speaks for: a tapped point is `measured once` or `one record`, anything wider is part of the
- * lake. `null` for
- * a reading that carries nothing.
+ * One reading in words, with where it was: `1.5″ (measured), held Noreen on Dec 23, north end`. Anything wider than a
+ * tap that can't be named is part of the lake. It never says how few there were: what stands under the readings
+ * does (`thicknessCountLine`), once, for all of them. `null` for a reading that carries nothing.
  */
 export function thicknessReadingLine(
   reading: ThicknessReading & { where?: Where },
@@ -442,60 +462,15 @@ export function thicknessReadingLine(
   units: Units = 'us',
   axisDeg?: LakeAxis,
   held?: HeldWords,
+  askedCm?: number,
 ): string | null {
-  const words = formatThicknessReading(reading, units, held);
+  const words = formatThicknessReading(reading, units, held, askedCm);
   if (words === null || reading.where === undefined) return words;
   const place = describeWhere(reading.where, bayNames, axisDeg);
   if (place) return `${words}, ${place}`;
-  if (reading.where.point !== undefined) {
-    const measured = ` (${THICKNESS_METHOD_LABELS.measured})`;
-    return words.includes(measured)
-      ? words.replace(measured, ` (${MEASURED_ONCE})`)
-      : `${words}, one record`;
-  }
-  return whereCoversBody(reading.where) ? words : `${words}, part of the lake`;
-}
-
-/** How little one figure rests on, as it's said of it wherever it's read. */
-export const MEASURED_ONCE = 'measured once';
-
-/** The most places the line names before it only counts them. */
-const PLACES_NAMED = 2;
-
-/**
- * How many readings a report's thickness rests on and where they were taken: `1 reading, near the
- * boat ramp`, `4 readings, 3 places`, `2 readings, everywhere they tested`. It says how little a
- * figure may stand for, so it never adds them up into a claim about the lake (D3). `null` with none.
- */
-export function thicknessTestedLine(
-  iceThickness:
-    | {
-        readings: readonly { where?: Where; method?: ThicknessMethod }[];
-        scope?: 'everywhere_tested' | 'at_spot';
-      }
-    | undefined,
-  bayNames?: Readonly<Record<string, string>>,
-): string | null {
-  const readings = iceThickness?.readings ?? [];
-  if (readings.length === 0) return null;
-  const count = `${readings.length} ${readings.length === 1 ? 'reading' : 'readings'}`;
-  const places = readings.map((r) => (r.where ? describeWhere(r.where, bayNames) : ''));
-  if (places.every((p) => p !== '')) {
-    const distinct = [...new Set(places)];
-    return distinct.length <= PLACES_NAMED
-      ? `${count}, ${distinct.join(' and ')}`
-      : `${count}, ${distinct.length} places`;
-  }
-  // Some readings carry no place in words, so the author's scope is the most that can be said.
-  if (places.some((p) => p !== '')) return count;
-  if (iceThickness?.scope === 'at_spot') {
-    if (readings.length > 1) return `${count}, all in one place`;
-    return readings[0]?.method === 'measured' ? 'Measured once' : 'One record';
-  }
-  // Where the author tested says nothing of a figure somebody else gave them.
-  if (iceThickness?.scope === 'everywhere_tested' && !readings.some((r) => r.method === 'told'))
-    return `${count}, everywhere they tested`;
-  return count;
+  return reading.where.point !== undefined || whereCoversBody(reading.where)
+    ? words
+    : `${words}, part of the lake`;
 }
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────

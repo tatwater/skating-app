@@ -847,6 +847,7 @@ describe('the seed, end to end', () => {
       {
         reports: 1,
         hazards: 1,
+        lakeCams: 0,
         bounties: 1,
         bodyFeatures: 0,
         putIns: 1,

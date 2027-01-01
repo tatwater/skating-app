@@ -14,6 +14,7 @@ import {
   THIN_ICE_TITLE,
   type ThicknessReading,
   type ThinIce,
+  thicknessCountLine,
   thicknessReadingLine,
   thinFigureNudge,
   thinIceOf,
@@ -93,6 +94,7 @@ function ReadIn({ units }: { units: Units }) {
     ...REPORT_THIN,
     thinIce: thinIceOf({ readings: TYPED }),
     thickness: TYPED.map((r) => thicknessReadingLine(r, undefined, units) ?? ''),
+    thicknessTested: thicknessCountLine({ readings: TYPED }),
     conditions: formatConditions(
       { airTempC: -9, windSpeedKph: 14, windDir: 'NW', source: 'user' },
       units,
@@ -122,7 +124,7 @@ export const ReadInInches: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const banner = await within(quad).findByRole('note');
       await expect(banner).toHaveTextContent(/^Thin ice reported: 1\.5″\./);
-      for (const line of ['1.5″ (measured)', '3 1/4″ (measured)', '3–4″ (estimated)'])
+      for (const line of ['1.5″ (measured)', '3 1/4″ (measured)', 'about 3–4″ (estimated)'])
         await expect(within(quad).getByText(line)).toBeInTheDocument();
       await expect(within(quad).getByText('16°F')).toBeInTheDocument();
     }
@@ -135,7 +137,7 @@ export const ReadInCentimeters: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const banner = await within(quad).findByRole('note');
       await expect(banner).toHaveTextContent(/^Thin ice reported: 4 cm\./);
-      for (const line of ['4 cm (measured)', '8 cm (measured)', '8–10 cm (estimated)'])
+      for (const line of ['4 cm (measured)', '8 cm (measured)', 'about 8–10 cm (estimated)'])
         await expect(within(quad).getByText(line)).toBeInTheDocument();
       await expect(within(quad).getByText('-9°C')).toBeInTheDocument();
     }

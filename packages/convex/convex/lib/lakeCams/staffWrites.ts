@@ -278,7 +278,8 @@ async function endTroubles(ctx: MutationCtx, camera: Camera, now: number): Promi
 
 /**
  * What was learned of the old source says nothing of the new one, and would date the new one's first
- * picture by the old one's last. When its owner was last visited is kept: that promise still holds.
+ * picture by the old one's last. When its owner was last visited is kept: that promise still holds. So
+ * is `storing`, which finds a file a cut-off run left.
  */
 async function forgetChecks(ctx: MutationCtx, cameraId: Id<'lakeCams'>): Promise<void> {
   const checks = await checksOf(ctx, cameraId);
@@ -286,6 +287,7 @@ async function forgetChecks(ctx: MutationCtx, cameraId: Id<'lakeCams'>): Promise
   await ctx.db.replace(checks._id, {
     cameraId,
     ...(checks.visitedAt !== undefined ? { visitedAt: checks.visitedAt } : {}),
+    ...(checks.storing !== undefined ? { storing: checks.storing } : {}),
     failuresInARow: 0,
     recent: [],
     changes: [],

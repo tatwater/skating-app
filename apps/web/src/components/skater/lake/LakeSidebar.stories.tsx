@@ -12,9 +12,10 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { JUNCTION_TOLERANCE_PX, resolvePx } from '../../kit/measure';
 import { Section } from '../../kit/section-slug';
-import { must } from '../../kit/storyKit';
+import { must, phoneScreen, realKeyboard } from '../../kit/storyKit';
 import { MASCOMA_RINGS, NEARBY_RINGS, type Ring } from '../map/mapStoryData';
 import { CARD_KATE_BLOCKED, CARD_PAT, CARD_SARAH } from '../panels/panelFixtures';
+import { restoreFocus } from '../panels/panelNavigation';
 import { type Mode, SkaterPair } from '../storySupport';
 import { IceHistoryView, LinksView, PublicAccessView, TermList } from './AboutTab';
 import { ActionPane } from './ActionPane';
@@ -676,6 +677,35 @@ export const AlertsScrollAway: Story = {
     viewport.scrollTop = 0;
     await waitFor(() => expect(near(top(alerts), under)).toBe(true));
     await expect(within(alerts).getByRole('button', { name: 'Read all 5 alerts' })).toBeVisible();
+  },
+};
+
+/**
+ * The column takes the focus when a hazard closes and its row is gone, and draws no ring for it: nobody
+ * went there. Somebody who reaches it with Tab, to scroll it with the arrows, sees where they are.
+ */
+export const ARingOnlyWhenTabbedTo: Story = {
+  name: 'The column’s ring is for Tab',
+  tags: ['!dev'],
+  render: () => (
+    <div className="h-[20rem]">
+      <LakeSidebar
+        label="Mascoma Lake"
+        body={<p className="m-0 h-[60rem] text-body text-fg1">Nothing here to press.</p>}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen();
+    const column = slot(canvasElement, 'lake-sidebar');
+    await realKeyboard().press('{Tab}');
+    await waitFor(() => expect(column).toHaveFocus());
+    await expect(getComputedStyle(column).outlineStyle).not.toBe('none');
+    column.blur();
+    restoreFocus({ opener: null, key: 'hazard:gone' });
+    await waitFor(() => expect(column).toHaveFocus());
+    await expect(column.matches(':focus-visible')).toBe(true);
+    await expect(getComputedStyle(column).outlineStyle).toBe('none');
   },
 };
 

@@ -21,6 +21,8 @@ import {
   freshnessLabel,
   givenAnswerNote,
   hazardDayRefusal,
+  hazardReportedBy,
+  hazardReporter,
   hazardTags,
   hazardTypeLabel,
   healingBadge,
@@ -675,6 +677,29 @@ describe('whose the last sighting is, where nobody stands behind it', () => {
   });
 });
 
+describe('hazardReportedBy', () => {
+  const people = { p1: { displayName: 'Noreen' } };
+  it('names the reporter, or says it was a skater, and nothing before it’s known which', () => {
+    const reader = { _id: 'p9' };
+    expect(hazardReportedBy('p1', reader, people)).toBe('Noreen');
+    expect(hazardReportedBy('p1', reader, undefined)).toBeUndefined();
+    expect(hazardReportedBy('p2', reader, people)).toBe('a skater');
+    expect(hazardReportedBy(undefined, reader, undefined)).toBe('a skater');
+    expect(hazardReportedBy(undefined, null, undefined)).toBe('a skater');
+    expect(hazardReportedBy(undefined, undefined, undefined)).toBeUndefined();
+  });
+
+  it('reads to somebody leaving, on their own, as it does to everybody else', () => {
+    const left = { p1: { displayName: 'Deleted skater', deleted: true as const } };
+    expect(hazardReportedBy('p1', { _id: 'p1' }, left)).toBe('a skater');
+    expect(hazardReporter('p1', { _id: 'p1' }, left)).toBeUndefined();
+    // Staff are sent what's left of the name, and read it.
+    expect(hazardReportedBy('p1', { _id: 'staff' }, left)).toBe('Deleted skater');
+    expect(hazardReporter('p1', { _id: 'p1' }, people)).toBe(people.p1);
+    expect(hazardReporter(undefined, null, undefined)).toBeUndefined();
+  });
+});
+
 describe('evidenceClause', () => {
   const type = 'open_water' as const;
   it('is nothing for one person’s report, so the page says nobody else has', () => {
@@ -707,7 +732,10 @@ describe('evidenceClause', () => {
       'marked by 2 skaters · confirmed by Sam K.',
     );
     expect(evidenceClause(['Alex R.'], h)).toBe(counted);
-    expect(evidenceClause(['Alex R.'], h, [undefined, 'Pat B.'])).toBe(counted);
+    // Somebody who marked it isn't named, and so isn't among the confirmers named either (D730).
+    expect(evidenceClause(['Sam K.'], h, [undefined, 'Pat B.'])).toBe(
+      'marked by 2 skaters · confirmed by Sam K.',
+    );
     expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Jo', 'Pat B.'])).toBe(counted);
   });
 

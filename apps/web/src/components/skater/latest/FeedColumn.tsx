@@ -9,6 +9,7 @@ import {
   type LatestGroup,
   LOAD_MORE,
   LOAD_MORE_NONE,
+  NOT_LOADED_HEADING,
   type PostCardData,
   reportsIn,
   seasonOf,
@@ -41,7 +42,12 @@ export interface FeedColumnProps {
   onMoreInGroup?: (key: FilterGroup) => void;
   /** The group that last asked for a page. */
   loadingGroup?: FilterGroup | undefined;
-  /** How many reports the thickness left out, said at the top (D676). */
+  /** In groups, the posts that came without their reports (D705), which are in none: after the last. */
+  notLoaded?: readonly PostCardData[];
+  onTryAgain?: (postId: string) => void;
+  /** The post being asked for again. */
+  retryingIds?: readonly string[] | undefined;
+  /** What the list leaves out or couldn't load, said at the top (D676, D705). */
   leftOut?: string | null;
   /** A drive time is picked with no home set: what that does here, and the way to setting one (D677). */
   noHome?: { line: string; onSet: () => void } | undefined;
@@ -50,7 +56,7 @@ export interface FeedColumnProps {
   now: number;
   /** Over the feed: the search's result line, or whose reports these are. */
   header?: ReactNode;
-  /** `usePaginatedQuery`'s paging. */
+  /** The pages' (`usePagesThatFit`). */
   canLoadMore: boolean;
   loadingMore: boolean;
   onLoadMore: () => void;
@@ -154,9 +160,17 @@ function Rows({
   onOpenReport,
   selectedReportId,
   onOpenLake,
+  onTryAgain,
+  retryingIds = [],
 }: Pick<
   FeedColumnProps,
-  'now' | 'reportHref' | 'onOpenReport' | 'selectedReportId' | 'onOpenLake'
+  | 'now'
+  | 'reportHref'
+  | 'onOpenReport'
+  | 'selectedReportId'
+  | 'onOpenLake'
+  | 'onTryAgain'
+  | 'retryingIds'
 > & {
   rows: readonly LatestRow[];
   /** Nothing is listed after these: the last one carries no rule. */
@@ -172,6 +186,8 @@ function Rows({
         onOpenReport={onOpenReport}
         selectedReportId={selectedReportId}
         last={endsList && i === rows.length - 1}
+        onTryAgain={onTryAgain}
+        retrying={retryingIds.includes(row.data.postId)}
       />
     ) : (
       <WeatherMatchCard
@@ -194,6 +210,7 @@ function Groups({
   ...props
 }: FeedColumnProps & { groups: readonly LatestGroup[] }): ReactNode {
   const { canLoadMore, loadingMore, onMoreInGroup, loadingGroup, leftOut = null, noneFor } = props;
+  const { notLoaded = [] } = props;
   const list = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLSpanElement>(null);
   const said = useFromTheTop(top, { warned: warningsInGroups(groups), leftOut });
@@ -205,7 +222,7 @@ function Groups({
         ? `[data-panel-trigger="${CSS.escape(panelTriggerKey('report', reportId))}"]`
         : `[data-group="${waiting.key}"]`;
     const target = list.current?.querySelector<HTMLElement>(at);
-    target?.scrollIntoView({ block: 'center' });
+    if (target) showPost(target);
     target?.focus({ preventScroll: true });
   };
   return (
@@ -234,7 +251,11 @@ function Groups({
         const loading = loadingMore && loadingGroup === key;
         return (
           <Section key={key} title={label} wraps className="gap-(--space-8)">
-            <Rows {...props} rows={rows} endsList={g === groups.length - 1} />
+            <Rows
+              {...props}
+              rows={rows}
+              endsList={g === groups.length - 1 && notLoaded.length === 0}
+            />
             {rows.length === 0 && (
               <p data-slot="latest-group-empty" className="m-0 text-assist text-fg2">
                 {canLoadMore || loadingMore || held.length > 0
@@ -274,8 +295,32 @@ function Groups({
           </Section>
         );
       })}
+      {notLoaded.length > 0 && (
+        <Section title={NOT_LOADED_HEADING} wraps className="gap-(--space-8)">
+          <Rows {...props} rows={notLoaded.map((data) => ({ kind: 'report', data }))} endsList />
+        </Section>
+      )}
     </div>
   );
+}
+
+/**
+ * Brings a report into view with the whole post it's in, whose it is at its head: one taller than the view
+ * starts at its top, clear of what sticks there. Down a long post the report itself is what's shown.
+ */
+function showPost(report: HTMLElement): void {
+  const post = report.closest<HTMLElement>('[data-slot="feed-card"]');
+  const view = report.closest('[data-slot="skater-page"]');
+  if (post === null || view === null) {
+    report.scrollIntoView({ block: 'center' });
+    return;
+  }
+  const bar = Number.parseFloat(getComputedStyle(view).scrollPaddingTop) || 0;
+  const fits = post.offsetHeight <= view.clientHeight - bar;
+  post.scrollIntoView({ block: fits ? 'center' : 'start' });
+  const { top, height } = report.getBoundingClientRect();
+  if (top + height / 2 > view.getBoundingClientRect().bottom)
+    report.scrollIntoView({ block: 'center' });
 }
 
 /** What a reader of the first reports should know of the rest: the warnings further down, and what isn't there. */

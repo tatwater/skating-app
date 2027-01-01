@@ -363,6 +363,14 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'daily', hourUTC: 6, minuteUTC: 35 },
     {},
   ],
+  // New in B10: the lake cams' checker, and the sweep of what YouTube told us.
+  ['check lake cams', 'lakeCamsChecker:checkDue', { type: 'interval', minutes: 5 }, {}],
+  [
+    'erase old youtube data',
+    'lakeCamsChecker:eraseOldYouTube',
+    { type: 'daily', hourUTC: 10, minuteUTC: 35 },
+    {},
+  ],
   // New with the backbone (D347): its retention sweep.
   ['prune cron records', 'cronRunJobs:prune', { type: 'daily', hourUTC: 10, minuteUTC: 50 }, {}],
 ];
@@ -382,8 +390,8 @@ const FREQUENT = [
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 60 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(60);
+  test('the same 62 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(62);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });
@@ -473,6 +481,7 @@ describe('what each entry carries', () => {
       'refresh sign-in methods',
       'compute body geometry facts',
       'retry parked body geometry',
+      'check lake cams',
     ]);
   });
 });

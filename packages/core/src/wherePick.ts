@@ -7,7 +7,12 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import { offeredSectors, type SilhouetteData } from './bodySilhouette';
+import {
+  type LngLat,
+  offeredSectors,
+  type SilhouetteData,
+  silhouetteRings,
+} from './bodySilhouette';
 import {
   type BBox,
   distanceToShorelineMeters,
@@ -17,7 +22,7 @@ import {
   polygonBBox,
 } from './geometry';
 import { stepSize } from './hazardDraft';
-import { outlineReachMeters, tooLongForParts } from './lakeParts';
+import { type LakeAxis, outlineReachMeters, tooLongForParts } from './lakeParts';
 import { landmarkNameKey } from './landmarks';
 import {
   LANDMARK_SNAP_M,
@@ -33,7 +38,14 @@ import { spotOnWater } from './pinPlacement';
 import { labelUnknown, landmarkPointsOf, meansLess, whereNamesPinShape } from './sightingHazards';
 import { COMPASS_SECTORS, type Sector } from './types';
 import { aboutLength, type Units } from './units';
-import { saysWholeLake, type Where, type WherePoint } from './where';
+import {
+  describeChipPlace,
+  describeWhere,
+  saysWholeLake,
+  WHERE_SPOT_RADIUS_M,
+  type Where,
+  type WherePoint,
+} from './where';
 
 /** A bay as the question wants it. */
 export interface WhereBay {
@@ -144,9 +156,6 @@ export function pressBay(
 export const patchWords = (where: Where | undefined, words: string): Where | undefined =>
   patchWhere(where, { words: words.trim() === '' ? undefined : words });
 
-/** A tapped spot's first size, in meters about it (A05b): "about here", not a survey. */
-export const WHERE_SPOT_RADIUS_M = 75;
-
 /**
  * The sizes a spot steps through. A hazard drawn by hand stops at 400 m, past which it's drawn as an area;
  * this one has only its size to say "all along there" with, so it goes on to the most a `where` may be.
@@ -229,13 +238,13 @@ const boxAbout = ({ lat, lng }: LatLng, meters: number): BBox =>
   expandBBox({ minLat: lat, maxLat: lat, minLng: lng, maxLng: lng }, meters);
 
 /**
- * The stretch of a long lake a question's answer is on, for a map to go to: a landmark with all the water
- * that's near it, a bay, or round a spot that's marked. `null` with none of them, or on a lake short enough to
- * show whole.
+ * The stretch of a lake a question's answer is on, for a map to go to: a bay, and on a long lake a landmark with
+ * all the water that's near it, or round a spot that's marked. `null` with none of them: a lake short enough to
+ * show whole has those in sight already.
  */
 export function placeBox(lake: WhereLake | null, where: Where | undefined): BBox | null {
-  if (!asksForPlace(lake) || !lake?.polygon) return null;
-  const point = where?.point;
+  if (!lake?.polygon) return null;
+  const point = asksForPlace(lake) ? where?.point : undefined;
   if (point?.byName === true)
     return boxAbout(point.coord, landmarkKeepMeters(outlineReachMeters(lake.polygon)));
   if (point !== undefined)
@@ -331,6 +340,14 @@ export function searchPlaces(
   };
 }
 
+/** What a search says when it finds nothing, over the two ways to say it all the same. */
+export const NO_PLACE_BY_THAT_NAME =
+  'We don’t have a place by that name. Point to it on the map, or say it in your words.';
+
+/** Under the box a marked spot is named in, before anything's typed: who sees the name first. */
+export const SPOT_NAME_HINT =
+  'If you name it, a moderator checks the name before other people see it on the map. Or say where it was in your own words, below.';
+
 /**
  * Has someone named a place for open water or skim ice, and not said which water? A landmark's name stands
  * on land, so it puts nothing on the map by itself (`landmarkChosenByName`); a bay or a part beside it does.
@@ -364,4 +381,105 @@ export function waterMeant(
   if (!waterUnmarked(where, lake) && !meansLess(where, ground)) return null;
   if (where.point !== undefined) return `the water you mean by ${where.point.name ?? 'that name'}`;
   return `the water you mean in ${bayOf(lake, where.subAreaId)?.name ?? 'that bay'}`;
+}
+
+/** An answer's place, and nothing else it says: neither how much of it, nor all of the lake. */
+export function placeOnly(where: Where | undefined): Where | undefined {
+  return where === undefined ? undefined : patchWhere(where, { extent: undefined });
+}
+
+/** Is it the same place, whatever else each says of it? */
+export const samePlaceSaid = (a: Where | undefined, b: Where | undefined): boolean =>
+  a !== undefined &&
+  b !== undefined &&
+  a.subAreaId === b.subAreaId &&
+  a.sector === b.sector &&
+  sameSpot(a.point, b.point) &&
+  a.words === b.words;
+
+/** Has a place been picked, whatever else was said? Words by themselves put it nowhere. */
+const pickedAny = (where: Where | undefined): boolean =>
+  where?.subAreaId !== undefined || where?.sector !== undefined || where?.point !== undefined;
+
+const sameSpot = (a: WherePoint | undefined, b: WherePoint | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && samePlace(a.coord, b.coord));
+
+/**
+ * Did this press put one place where another was? A part for a part, a bay for a bay, a spot for a part. Not a
+ * place let go of, nor one said more closely: a part of the bay chosen, or the water off the landmark.
+ */
+export function placeSwapped(before: Where | undefined, after: Where | undefined): boolean {
+  if (before === undefined || after === undefined) return false;
+  const [was, is] = [before.point, after.point];
+  // A landmark asked for by name is where to look, and its spot is the same answer, closer.
+  const closer = was?.byName === true && is !== undefined && is.byName !== true;
+  const spotMoved = !closer && !sameSpot(was, is);
+  const lost =
+    (before.subAreaId !== undefined && before.subAreaId !== after.subAreaId) ||
+    (before.sector !== undefined && before.sector !== after.sector) ||
+    (was !== undefined && spotMoved);
+  const gained =
+    (after.subAreaId !== undefined && before.subAreaId !== after.subAreaId) ||
+    (after.sector !== undefined && before.sector !== after.sector) ||
+    (is !== undefined && spotMoved);
+  return lost && gained;
+}
+
+/** The place an answer had before the last press put another there, or `null`. Kept while the new one stands. */
+export function placeBefore(
+  before: Where | undefined,
+  after: Where | undefined,
+  earlier: Where | null = null,
+): Where | null {
+  if (placeSwapped(before, after)) return before ?? null;
+  return pickedAny(after) ? earlier : null;
+}
+
+/** What's in the line an answer goes in, with nothing said yet. */
+export const NO_PLACE_YET = 'Nothing picked yet';
+
+/** The answer as it stands, in words: a mark is said to be one, and a place with no name is part of the lake. */
+export function answerSoFar(
+  where: Where | undefined,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string {
+  if (where === undefined) return NO_PLACE_YET;
+  if (saysWholeLake(where)) return 'The whole lake';
+  const words = describeChipPlace(where, bayNames, axisDeg) || 'part of the lake';
+  return `${words[0]?.toUpperCase()}${words.slice(1)}`;
+}
+
+/** The bay an answer is in, as the ring to light on a small drawing of the lake. */
+export function bayRingOf(
+  lake: Pick<WhereLake, 'bays'> | null,
+  where: Where | undefined,
+): LngLat[] | undefined {
+  const shape = bayOf(lake, where?.subAreaId)?.polygon;
+  return shape && silhouetteRings(shape).rings[0];
+}
+
+/** What a card says once one place has taken another's: which it was, and that both can be said. */
+export function movedFromWords(
+  was: Where,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string {
+  return `Moved from ${placeCalled(was, bayNames, axisDeg)}. Want both?`;
+}
+
+/** An answer's place by the closest thing said of it, to go in a sentence: "the north end of Mill Cove". */
+function placeCalled(
+  { point, sector, subAreaId }: Where,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string {
+  if (point !== undefined) return point.name ?? 'the other spot';
+  const bay = subAreaId === undefined ? undefined : (bayNames?.[subAreaId] ?? 'that bay');
+  if (sector === undefined) return bay ?? 'the other place';
+  const part = { sector, ...(subAreaId !== undefined ? { subAreaId } : {}) };
+  const words = describeWhere(part, undefined, axisDeg);
+  // "Near shore" is said without one: it's along all of it.
+  const named = sector === 'near_shore' ? words : words.startsWith('the ') ? words : `the ${words}`;
+  return bay === undefined ? named : `${named} of ${bay}`;
 }

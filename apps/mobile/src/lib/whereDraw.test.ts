@@ -88,6 +88,32 @@ describe('what the map opens with', () => {
     expect(whereAskWords(anywhere, draftForWhere(ask))).toBe('Tap the spot on the lake.');
   });
 
+  it('goes to the bay they chose, on a lake short enough to show whole too', () => {
+    const square = (west: number, south: number, size: number): Polygon => ({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [west, south],
+          [west + size, south],
+          [west + size, south + size],
+          [west, south + size],
+          [west, south],
+        ],
+      ],
+    });
+    const pond = square(-73, 44, 0.05);
+    const cove = { id: 'cove', name: 'Mill Cove', polygon: square(-73, 44, 0.01) };
+    const small = { ...lake, polygon: pond, silhouette: silhouetteRings(pond), bays: [cove] };
+    const ask = askOf({ where: { subAreaId: 'cove' }, lake: small });
+    expect(focusForWhere(ask)?.bounds).toEqual({
+      minLat: 44,
+      maxLat: 44.01,
+      minLng: -73,
+      maxLng: -72.99,
+    });
+    expect(focusForWhere(askOf({ where: { sector: 'N' }, lake: small }))).toBeNull();
+  });
+
   it('the spot already marked, at its size', () => {
     const where: Where = { point: { coord: { lat: 44.3, lng: -72.9 }, radiusMeters: 400 } };
     expect(draftForWhere(askOf({ where }))).toEqual(spot(44.3, -72.9, 400));

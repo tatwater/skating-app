@@ -154,6 +154,15 @@ export async function takeBackHelpful(
   await bumpReputation(ctx, authorId, -award.delta);
 }
 
+/** One thing's thumbs, added up. One given across a block counts for nothing (D730). */
+export function countThumbs(
+  ratings: readonly Pick<Doc<'reportRatings'>, 'verdict' | 'uncounted'>[],
+): { helpful: number; unhelpful: number } {
+  const counted = ratings.filter((r) => !r.uncounted);
+  const helpful = counted.filter((r) => r.verdict === 'helpful').length;
+  return { helpful, unhelpful: counted.length - helpful };
+}
+
 /** Helpful / unhelpful thumb counts for one polymorphic rating target (reports + hazards, decision 4). */
 export async function tallyThumbs(
   ctx: QueryCtx,
@@ -167,13 +176,7 @@ export async function tallyThumbs(
     THUMB_TALLY_CAP,
     `tallyThumbs(${targetType}:${targetId})`,
   );
-  let helpful = 0;
-  let unhelpful = 0;
-  for (const r of ratings) {
-    if (r.verdict === 'helpful') helpful++;
-    else unhelpful++;
-  }
-  return { helpful, unhelpful };
+  return countThumbs(ratings);
 }
 
 /**
@@ -263,6 +266,7 @@ export async function computeBadgeStats(
     USER_HISTORY_CAP,
     `computeBadgeStats.ratingsGiven(${userId})`,
   );
+  // What they did themselves, so one that isn't in a hazard's count is in this as any is (D730).
   for (const rt of myRatings) {
     if (rt.targetType !== 'hazard') continue;
     const hid = ctx.db.normalizeId('hazards', rt.targetId);
