@@ -16,6 +16,21 @@ it('names a placed thickness in the reader’s units, and leaves out what has no
   expect(said('us')).toEqual(['4″', 'Thickness']);
 });
 
+it('leaves out a spot that only held, for somebody who wasn’t on the ice (D728)', () => {
+  const where = { point: { coord: { lat: 43.6, lng: -72.1 } } };
+  const held = [
+    {
+      type: 'select',
+      field: 'thickness',
+      key: 'a',
+      value: { method: 'estimated', supportable: true, where },
+    },
+    { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+  ] as Parameters<typeof sheetReducer>[1][];
+  expect(placedSpots(held.slice(0, 1).reduce(sheetReducer, emptySheet(0)), 'us')).toHaveLength(1);
+  expect(placedSpots(held.reduce(sheetReducer, emptySheet(0)), 'us')).toEqual([]);
+});
+
 it('leaves out a sighting whose hazard has been moved since: the map has that where it is', () => {
   const seen = (type: 'open' | 'frozen') =>
     ({

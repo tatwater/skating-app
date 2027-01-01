@@ -214,6 +214,29 @@ describe('the B03 card fields (§11)', () => {
     expect(alone?.thicknessFound).toBeUndefined();
   });
 
+  test('from off the ice a card has what was measured, and no spot for having held them (D728)', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'author');
+    const body = await seedBody(t);
+    const held = { method: 'estimated' as const, supportable: true };
+    const four = { valueCm: 10.16, method: 'measured' as const, supportable: true };
+    await seedReport(t, author.id, body, {
+      observedFrom: 'shore',
+      iceThickness: { readings: [four, held], scope: 'everywhere_tested' },
+    });
+    await seedReport(t, author.id, body, {
+      skateEndTime: T0 - 1,
+      observedFrom: 'shore',
+      iceThickness: { readings: [held] },
+    });
+    const [both, alone] = await cardsFor(t.withIdentity(READER), body);
+    expect(both?.thicknessFound).toEqual([
+      { method: 'measured', count: 1, figure: { valueCm: 10.16 } },
+    ]);
+    expect(alone?.thicknessFound).toBeUndefined();
+    expect(alone?.thickness).toBeUndefined();
+  });
+
   test("a blocked author's comments aren't counted for the viewer who can't see them", async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'author');

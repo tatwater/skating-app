@@ -217,13 +217,16 @@ describe('an edit to a Report already past a cap (B07)', () => {
     const as = t.withIdentity(ME);
     const { reportIds } = await as.mutation(api.posts.create, { reports: [report(lake)] });
     const reportId = reportIds[0] as Id<'reports'>;
+    /** Each with its place: of several with none a report keeps one (D724). */
+    const at = (over: { note?: string } = {}) => ({
+      type: 'glass' as const,
+      where: { sector: 'N' as const },
+      ...over,
+    });
     // Written before the caps: more places, a longer chip note and more photos than one may carry.
-    const glass = (n: number) => Array.from({ length: n }, () => ({ type: 'glass' as const }));
+    const glass = (n: number) => Array.from({ length: n }, () => at());
     const longNote = 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS + 20);
-    const over = [
-      ...glass(REPORT_MAX_CHIPS_PER_FIELD + 2),
-      { type: 'glass' as const, note: longNote },
-    ];
+    const over = [...glass(REPORT_MAX_CHIPS_PER_FIELD + 2), at({ note: longNote })];
     await t.run(async (ctx) => {
       await ctx.db.patch(reportId, {
         surfaceTags: over,
@@ -239,13 +242,13 @@ describe('an edit to a Report already past a cap (B07)', () => {
       ...edit,
       surfaceTags: [
         ...glass(REPORT_MAX_CHIPS_PER_FIELD + 2),
-        { type: 'glass', note: 'z'.repeat(longNote.length) },
+        at({ note: 'z'.repeat(longNote.length) }),
       ],
       photoIds: kept,
     });
     // Grown, in any one list or the note: refused, in the count or length it may keep.
     await expect(
-      as.mutation(api.reports.update, { ...edit, surfaceTags: [...over, { type: 'glass' }] }),
+      as.mutation(api.reports.update, { ...edit, surfaceTags: [...over, at()] }),
     ).rejects.toThrow(`keep it to ${REPORT_MAX_CHIPS_PER_FIELD + 3} or fewer`);
     await expect(as.mutation(api.reports.update, { ...edit, photoIds: photos })).rejects.toThrow(
       `keep it to ${REPORT_MAX_PHOTOS + 2} or fewer`,
@@ -253,10 +256,7 @@ describe('an edit to a Report already past a cap (B07)', () => {
     await expect(
       as.mutation(api.reports.update, {
         ...edit,
-        surfaceTags: [
-          ...glass(REPORT_MAX_CHIPS_PER_FIELD + 2),
-          { type: 'glass', note: `${longNote}y` },
-        ],
+        surfaceTags: [...glass(REPORT_MAX_CHIPS_PER_FIELD + 2), at({ note: `${longNote}y` })],
       }),
     ).rejects.toThrow(`shorten it to ${longNote.length} or fewer`);
     // Cut down: through, and then the cap is the cap again.

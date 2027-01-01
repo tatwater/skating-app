@@ -142,6 +142,7 @@ describe('InstrumentOverlay', () => {
   const whereMode = (where: Where | undefined, onChange = vi.fn()): ConsoleMode => ({
     kind: 'where',
     label: 'Snow covered',
+    question: 'Where was it snow-covered?',
     where,
     onChange,
   });
@@ -330,6 +331,47 @@ describe('InstrumentOverlay', () => {
       false,
       false,
     ]);
+  });
+
+  it('nor is the name of the place being picked over the words of one that’s there', () => {
+    const { container } = render(
+      <InstrumentOverlay
+        map={overlayMap()}
+        mode={{
+          kind: 'where',
+          label: 'Black ice',
+          question: 'Where else was the black ice?',
+          where: {
+            point: {
+              coord: { lat: 43.8, lng: -72.7 },
+              radiusMeters: 75,
+              name: 'Pasquaney Bay',
+            },
+          },
+          onChange: () => {},
+        }}
+        silhouette={null}
+        marks={{
+          ...NO_MARKS,
+          spots: [
+            {
+              id: 'ice:0',
+              said: 'Black ice',
+              point: { coord: { lat: 43.8, lng: -72.69 }, radiusMeters: 75, name: 'Hornet Cove' },
+            },
+          ],
+        }}
+      />,
+    );
+    const text = (words: string) =>
+      [...container.querySelectorAll('[data-slot="instrument-point"] text')].find(
+        (t) => t.textContent === words,
+      );
+    // The one being picked keeps the right of its spot, and the other's words end short of it.
+    const [there, picking] = [text('Black ice, Hornet Cove'), text('Pasquaney Bay')];
+    expect(picking).not.toHaveAttribute('text-anchor');
+    expect(there).toHaveAttribute('text-anchor', 'end');
+    expect(Number(there?.getAttribute('x'))).toBeLessThan(Number(picking?.getAttribute('x')));
   });
 
   const PINS = [
@@ -733,7 +775,13 @@ describe('the where mode frames the lake inside the ring', () => {
     const { unmount } = render(
       <InstrumentOverlay
         map={map}
-        mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+        mode={{
+          kind: 'where',
+          label: 'Glass',
+          question: 'Where was it like glass?',
+          where: undefined,
+          onChange: vi.fn(),
+        }}
         silhouette={SILHOUETTE}
         marks={NO_MARKS}
       />,
@@ -771,7 +819,13 @@ describe('the where mode frames the lake inside the ring', () => {
     const { unmount } = render(
       <InstrumentOverlay
         map={map}
-        mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+        mode={{
+          kind: 'where',
+          label: 'Glass',
+          question: 'Where was it like glass?',
+          where: undefined,
+          onChange: vi.fn(),
+        }}
         silhouette={SILHOUETTE}
         marks={NO_MARKS}
       />,
@@ -817,7 +871,13 @@ describe('the where mode frames the lake inside the ring', () => {
     const { unmount } = render(
       <InstrumentOverlay
         map={map}
-        mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+        mode={{
+          kind: 'where',
+          label: 'Glass',
+          question: 'Where was it like glass?',
+          where: undefined,
+          onChange: vi.fn(),
+        }}
         silhouette={SILHOUETTE}
         marks={NO_MARKS}
         headRoom={200}
@@ -846,7 +906,13 @@ describe('the where mode frames the lake inside the ring', () => {
     const { unmount } = render(
       <InstrumentOverlay
         map={map}
-        mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+        mode={{
+          kind: 'where',
+          label: 'Glass',
+          question: 'Where was it like glass?',
+          where: undefined,
+          onChange: vi.fn(),
+        }}
         silhouette={SILHOUETTE}
         marks={NO_MARKS}
       />,
@@ -862,7 +928,13 @@ describe('the where mode frames the lake inside the ring', () => {
       const { container, unmount } = render(
         <InstrumentOverlay
           map={{ ...overlayMap(), getZoom: () => 12, jumpTo: vi.fn() }}
-          mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+          mode={{
+            kind: 'where',
+            label: 'Glass',
+            question: 'Where was it like glass?',
+            where: undefined,
+            onChange: vi.fn(),
+          }}
           silhouette={SILHOUETTE}
           marks={marks}
         />,

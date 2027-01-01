@@ -81,7 +81,13 @@ describe('snapPin', () => {
 describe('pickOnInstrument', () => {
   const where = (w: Where | undefined) => {
     const onChange = vi.fn();
-    const mode: ConsoleMode = { kind: 'where', label: 'Snow covered', where: w, onChange };
+    const mode: ConsoleMode = {
+      kind: 'where',
+      label: 'Snow covered',
+      question: 'Where was it snow-covered?',
+      where: w,
+      onChange,
+    };
     return { mode, onChange };
   };
   const onRefuse = vi.fn();

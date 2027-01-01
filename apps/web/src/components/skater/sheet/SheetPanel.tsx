@@ -77,7 +77,8 @@ export function SheetPanel({
       </CollapsiblePrimitive.Trigger>
       {/* Kept mounted while folded: a panel's own effects (the pinned minute, the bundle prompt's
         candidates) are the sheet's, and must run whether or not the author has opened it. */}
-      <CollapsibleContent keepMounted>
+      {/* Clipped and not hidden, which would make a scroller of it: an open question's head couldn't stay up. */}
+      <CollapsibleContent keepMounted className="overflow-clip">
         <div className="flex flex-col gap-(--space-2_5) pt-0.5 pb-(--space-4_5)">{children}</div>
       </CollapsibleContent>
     </Collapsible>
@@ -144,17 +145,25 @@ export function SubLabel({ children, tip }: { children: ReactNode; tip?: string 
   );
 }
 
-/** A question asked in place (where, put-in): the open card with its Done. Ice: the map is the input. */
+/**
+ * A question asked in place (where, put-in): the open card with its Done. Ice: the map is the input.
+ *
+ * Its head stays up while any of it is on the screen: on a phone the answers are longer than the screen is, and
+ * what's being asked, *Skip* and *Done* were off the top of it by the time one had been given.
+ */
 export function QuestionBlock({
   title,
   onDone,
   extra,
+  top,
   children,
   ...box
 }: {
   title: string;
   onDone: () => void;
   extra?: ReactNode;
+  /** Where it starts, which its head isn't once the rest has gone by under it. */
+  top?: Ref<HTMLSpanElement>;
   children: ReactNode;
   /** For one that comes into view as it opens (`useComesIntoView`). */
   ref?: Ref<HTMLDivElement>;
@@ -163,13 +172,16 @@ export function QuestionBlock({
   return (
     <div
       {...box}
-      className="flex flex-col gap-(--space-2_5) border border-solid border-acc bg-acc-wash p-(--space-3_5)"
+      className="relative flex flex-col gap-(--space-2) border border-solid border-acc bg-bg bg-linear-to-r from-acc-wash to-acc-wash p-(--space-3_5) pt-0"
     >
-      <div className="flex items-center gap-(--space-2_5)">
-        <span className="text-kick leading-none font-semibold tracking-head text-fg uppercase">
+      <span ref={top} aria-hidden className="absolute -top-px left-0 h-px w-px" />
+      <div
+        data-slot="question-head"
+        className="sticky top-0 z-(--z-raised) -mx-(--space-3_5) flex items-center gap-(--space-2_5) bg-bg bg-linear-to-r from-acc-wash to-acc-wash px-(--space-3_5) pt-(--space-3) pb-(--space-2)"
+      >
+        <span className="min-w-0 flex-1 text-kick leading-snug font-semibold tracking-head text-fg uppercase [text-wrap:balance]">
           {title}
         </span>
-        <span className="flex-1" />
         {extra}
         <button
           type="button"
