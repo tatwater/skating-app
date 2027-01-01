@@ -17082,6 +17082,9 @@ thin ice from the lake's page and then wrote their report left readers of the re
   has no figure and never gets one. A reading is said first when there is one. It changes nothing else: not who the report
   is for, its alerts, or whether it's recommended.
 - **Nobody is named across a block, or once their account is gone** (D32). The hazard is there all the same.
+- **One the report only answered about says whose sighting its day is**: *Seen Monday by Noreen*, as the hazard's own page
+  does, or *First seen Monday by another skater* where they can't be named. Without it the day read as the report author's.
+- **Over the ones marked apart it's *Marked by*** when nothing else is listed above them: "also" would follow nothing.
 
 - **What couldn't be read is said**, never taken for none (D3). A hazard drawn 5 km wide is stored with all the shore it
   covers, so one read has a limit of weight, far past any real lake's. Past it a card says *May have hazards*, or *May have
@@ -17137,7 +17140,7 @@ the lake was open to people. It's **Open water** everywhere it's written or read
 before this are stored with the old words and read with the new ones (`hazardWordsNow`), in the staff console too where it
 shows a report's answers; what it shows of the hazard itself is as stored.
 
-**Not settled:** a whole lake seen with no ice reads the same two words as one hole does.
+A whole lake seen with no ice read the same two words as one hole does, until D695.
 
 ## D659 — *Held* says whom and when (B03; amends D195, D502)
 
@@ -17633,7 +17636,39 @@ or nothing at all.
 
 ---
 
-*D695 to D699 are held for §8.49 of [`phase-B03`](./phases/B03-skater-web.md), open water on the whole lake: built and in review.*
+## D695 — Open water can be the whole lake, said outright (B03; amends D193, D210, D658)
+
+**Decided (2027-01-01, the founder):** "I agree, the whole lake should be an option." A lake with no ice at all, seen from the
+shore, read *From shore · Open water*, the same as a frozen lake with one hole in it. *Where was the open water?* now has
+**The whole lake** among its answers, on the web and the phone, and a reader sees **Open water, the whole lake** wherever that
+report says what was seen: the report, the cards, the group email, the sheet and the staff console.
+
+- **It's stored as the extent `whole` with nothing beside it**, which the server already took. The schema is as it was, and an
+  app from before this reads it as *Open water*.
+- **Open water only.** Everything else is still spelled by absence (D193): *Black ice* with no place is the whole lake, and
+  nobody is asked. *Skim ice* and *Frozen over* don't say it, even where it was stored.
+- **Open water with no place says just that.** It's never taken for the whole lake, and no old report was changed. A report
+  whose author had written that the whole lake was open may already have it stored, from the reading of their words (D196).
+  That one says so now, since its author did.
+- **It's all there is to see.** Saying it puts aside every other place said of open water, and *Skim ice*, *Frozen over* and
+  *Snow-covered*, wherever they were. The sheet says so when there was something. Nothing is lost by it: pressed again, they're
+  all as they were, and with some other place said instead the others are back, and the words typed for this one.
+- **What they said last stands.** *Skim ice*, *Frozen over* or *Snow-covered* pressed after it takes it off: open water has the
+  place it had before, or one still to say. Read out of their writing together (D196), it's the whole lake that isn't taken.
+- **The two together are refused**, in words that say to take one off. No app before this one offered the whole lake, so no older
+  phone sends the pair in good faith.
+- **From the ice it isn't offered, or taken** (D210): somebody out on the lake says which part they saw. Said first and the
+  vantage changed after, it no longer looks chosen, and *where* is to answer again.
+- **It's no hazard on the map**, which needs a place, and the sheet says so.
+- **Changed to this in an edit, the hazards of the open water and skim ice said before stay on the map**, where any other
+  answer's goes with it. Somebody who says there's no ice anywhere hasn't said the water they found first isn't there. They're
+  still listed in the report, and its author can take them off. Said there again later, it's the same hazard and not a second
+  one; with the answer changed again or taken off, what it doesn't say goes as any answer's does. Held this way until the
+  founder rules.
+- **The other questions are left alone.** A thickness, a kind of ice, snow or a drawn hazard can be on the same report: candled
+  ice blown up on a shore is there with the whole lake open. Whether any of them should be refused is with the founder.
+
+**Related:** D3, D193, D196, D210, D658, [`phase-B03`](./phases/B03-skater-web.md) §8.49.
 
 ---
 
@@ -17658,8 +17693,17 @@ open report covered the one notice that said why.
   sign-out: after a longer gap it sent everything as nobody, and the server refused it. Once a page has had a sign-in, only
   Clerk's own word ends it (nobody signed in, the session over, the person refused), and anything else is asked again: with
   no way to it Clerk has no one error to go by. Before that it doesn't wait: the sign-in's own failure screen says so.
-  **Not yet: that it never goes out as anybody else.** What one person left waiting can still go out as whoever signs in
-  next on that page, as before this. That comes next, by itself.
+- **It never goes out as anybody else, nor as nobody: when whoever was signed in leaves, the page starts afresh.** That's
+  their own *Sign out*, a session ended elsewhere, a person Clerk refuses, or somebody else signing in from another tab; every
+  time, and not only with something waiting. First Convex is told nothing more about who's there, then its connection is closed
+  for good, then the page is loaded again, which clears everything else of theirs. They land where they did before. Should the
+  load not come, the page shows nothing but why, and a button. Waiting for the next write to matter, or clearing things one by
+  one, was tried and left gaps.
+  - **Clerk saying nothing for a moment isn't a leaving.** The page holds still until it answers. Signing in loads nothing.
+  - **A page can't load over and over**: three times in ten minutes by itself, and then only when it's pressed.
+  - ***Sign out* asks first** when something they sent hasn't gone: "Something you sent hasn't gone through yet. If you sign out
+    now, it won't be sent."
+  - **With no way to Clerk, *Sign out* says "You're still signed in".** It had hung on a blank page.
 - **Refused when it arrives** (the thing deleted, the person blocked, a daily limit), a toast says so.
 - **The flag form says when it can't check** whether they've flagged this already, and can still be sent. A blank one says
   that they haven't.

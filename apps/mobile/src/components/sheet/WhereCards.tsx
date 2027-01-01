@@ -36,6 +36,8 @@ export interface WhereCard {
   unanswered?: boolean;
   /** Open water or skim ice, so what's marked is a hazard of this type. */
   hazardType?: HazardType;
+  /** Is *The whole lake* one of the answers (core `whereCardsFor`)? */
+  offersWholeLake?: boolean;
   onChange: (where: Where | undefined) => void;
   /** Say it of one more place — returns the new card's id (core `whereCardsFor`). */
   onAnotherPlace?: () => string;
@@ -208,6 +210,7 @@ export function WhereCards({
           onChange={change}
           onOpenMap={openMap}
           marksWater={marksWater}
+          offersWholeLake={active.offersWholeLake === true}
           letGo={letGo?.name ?? null}
           instrument
           placing={placing}

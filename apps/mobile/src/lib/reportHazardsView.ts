@@ -38,7 +38,7 @@ export interface ReportHazardRow {
 
 export interface ReportHazardsView {
   filed: ReportHazardRow[];
-  /** Over `also`: "Also marked by Noreen". */
+  /** Over `also`: "Also marked by Noreen", or "Marked by Noreen" with none filed above it. */
   alsoLabel: string;
   also: ReportHazardRow[];
   /** "4 more known hazards on Lake Morey". `null` with none, which is never said (D3). */
@@ -82,7 +82,7 @@ export function reportHazardsView(
   };
   return {
     filed: filed.map(row),
-    alsoLabel: alsoMarkedLabel(by),
+    alsoLabel: alsoMarkedLabel(by, { first: filed.length === 0 }),
     also: also.map(row),
     // Thousands of ponds have no name, stored empty.
     others: failed

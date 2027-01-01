@@ -3138,7 +3138,44 @@ was refused.
 
 ### 8.49 Open water on the whole lake (2027-01-01)
 
-*Built, and in review.*
+A lake with no ice at all, seen from the shore, read the same as a frozen one with a hole in it. Web, the phone app, core and
+the server; no new field, nothing to run. Decision: D695.
+
+| | Before | Now |
+| --- | --- | --- |
+| ***Where was the open water?*** | a part, a bay, a spot, or *Mostly* at the most | *The whole lake* as well, for somebody who wasn't on the ice |
+| **What a reader sees** | *Open water* | *Open water, the whole lake*, on the report, its cards, the group email, and for staff |
+| **Other places said of open water**, *Skim ice*, *Frozen over* and *Snow-covered* | | step aside, the sheet says so, and they're back if it's pressed again |
+| **One of those said after it** | | takes it off |
+| **Sent together by anything but the form** | taken | refused, in words |
+| **Open water with no place** | *Open water* | the same: never taken for the whole lake |
+| **Seen from the shore, then changed to *On the ice*** | | it no longer looks chosen, and where is to answer |
+| **A spot changed to it in an edit** | | the spot's hazard stays on the map until its author takes it off or the answer changes again |
+
+Two small things about an opened report's hazards went with it (D655):
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard the report only answered about** | *Seen Monday*, which read as the report author's | *Seen Monday by Noreen*, or *First seen Monday by another skater* |
+| **The author's other marks, with nothing above them** | *Also marked by* | *Marked by* |
+
+The phone app's report doesn't list the hazards it answered about, so the first is the web's alone.
+
+**What the review found.** Said on the second of two places, the *Open water* chip looked unpressed, and a press on it added
+another answer. A spot said again after the whole lake would have put a second hazard over the first. Words typed beside a
+place in a bay could have taken its hazard down and put another up. All are fixed.
+
+**What a browser found** (2027-01-01), on a laptop and at a phone's size: the whole lake could stand beside *Frozen over* and
+*Snow-covered*; a screen reader heard *Open water* alone; *All placed. Change one* read oddly with one lake to change; changed to
+*On the ice*, it still looked pressed; and the folded line on a phone was cut before it. All are fixed.
+
+**What it left.** Somebody who changes a spot to the whole lake reads that it goes "not on the map", and nothing there says the
+spot's own hazard stays; it's in the report's list of hazards. A kind of ice, a thickness or snow can still be on a report that
+says the whole lake is open.
+
+**With the founder:** whether that hazard should go instead, the line under the form, and those other answers.
+
+**Not tried:** a real phone, or larger text on one.
 
 ### 8.50 With no signal (2027-01-01)
 
@@ -3151,6 +3188,9 @@ From reading reports in a browser on a bad connection. Web only; nothing stored,
 | **A comment, its delete, a flag, a rating or a hazard answer sent with no signal** | spun, or sat there | says it's waiting, and that Gli has to stay open for it |
 | **The signal back after more than a minute** | what had waited was refused: "You're signed out" | it goes out as the person who sent it |
 | **A reload or a closed tab with one waiting** | lost it without a word | the browser asks first |
+| **Signing out with one waiting** | it could go out as the next person to sign in there | *Sign out* asks first, and it goes out as nobody else |
+| **Signed out, from here or elsewhere, or somebody else signed in** | the page went on with what the last one had left in it | it loads again, where they'd have landed anyway |
+| ***Sign out* with no way to Clerk** | hung on an empty page | "You're still signed in" |
 | ***Try again* with no network** | did nothing | "Still no signal" |
 | **A flag or a comment's delete on its way** | *Cancel*, which didn't | *Close* |
 | **The flag form opened with no signal** | blank, flagged already or not | says it can't check whether you've flagged it |
@@ -3165,6 +3205,22 @@ One that thinks it has (one bar, a hotel's Wi-Fi) gets a plain `Error` with no c
 sign-in page in place of an answer is a `SyntaxError`. So the app doesn't list those. It lists what a no looks like: no
 token, or an answer of Clerk's in the 400s that isn't about the moment (408, 425, 429, a captcha).
 
+**Whoever comes next.** One person sends something offline for five minutes, the signal returns, they sign out and somebody else
+signs in. Holding on to the sign-in for longer (above) made an old fault worse: on main what had waited was mostly refused as
+nobody's by then, and here up to 22 times in 30 it ran as the next person. Now 0 of 30 as them and 0 as nobody, in each of twelve ways
+it can go (three ways of leaving, four timings), with Convex's real client and the page never loading again, which is the
+worst of it. `waitingWrites.test.tsx` holds that.
+
+**How a leaving is told from a hiccup**, tried with clerk-js 6.44 itself. It says nothing (`isLoaded` false) only while it signs
+out or moves to another session. Waking up, coming back to the tab and renewing a token say the same person again. A session ended
+elsewhere goes straight to nobody, before the token's own 401. So nothing said is a hold, somebody else or nobody is a
+leaving, and *Sign out* itself closes the connection at the press. Clerk is asked, its cookies are gone and the other tabs are told
+before the page loads.
+
+Convex's client has no public way to close the connection without breaking what's still drawn, so `lib/startAfresh` closes the
+one beneath it (`sync`), which its types leave out. If a later version moved it, the other half would still hold: Convex never
+hears of the next person. The tests would say so.
+
 **Clerk out of reach, with everything else there.** A page just opened says the sign-in didn't work and offers *Try again*, as
 before: at once if Clerk refuses, and only after some eleven minutes of Clerk's own tries if it's out of reach. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,
 and what they send waits and says so, until Clerk is back, and for up to a minute more, which is Clerk's longest wait between tries. Convex's server takes each call and hangs up, which used to read
@@ -3173,9 +3229,13 @@ is one again, though something sent during the gap is slow to be answered.
 
 **What it left.**
 
-- **What one person left waiting can go out as whoever signs in next on that page**, or as nobody, when they sign out with it
-  unsent. It was so before, and it comes next, by itself: what goes with the one who leaves (the connection, what the map
-  has read, the browser's own question) is best settled together.
+- *Sign out* pressed with the browser offline ends, for Clerk, as though it had worked, though it never heard. The page waits
+  for a network, loads, and they're signed in again. So it was before, at the next load.
+- *Sign out* asks the other tabs about a draft, and not about something they've sent that's waiting.
+- A session ended elsewhere takes what's waiting with it, and nobody's asked: there's nobody left to send it as. A new report's
+  draft stays on the device for its author, as before. An edit, and a half-written comment, were in the page's memory and go,
+  as before.
+- A line that opens and never answers reads as a connection after three seconds. Before this it did at once.
 - A signal that comes back for a few seconds, renews the sign-in and goes again before Convex's server has heard of it: after
   another minute Convex keeps offering the one that has run out, and nothing goes until the page is reloaded. That's
   Convex's client, and was so before. The line under what's waiting keeps saying that it hasn't gone.

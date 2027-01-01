@@ -77,7 +77,7 @@ import {
   type ThicknessScope,
 } from './types';
 import { seenMoment, seenOffIce } from './whenSeen';
-import { validateWhere, type Where, whereCoversBody } from './where';
+import { isWholeLakeOpen, validateWhere, type Where, whereCoversBody } from './where';
 
 /** A skate-end time more than this far past `now` is treated as implausibly future and rejected. */
 export const SKATE_TIME_FUTURE_TOLERANCE_MS = 60 * 60 * 1000;
@@ -406,6 +406,7 @@ function errorSentence(
   if (field === 'sightings' && message === SIGHTING_FROM_ICE_MESSAGE) return sentence(message);
   if (field === 'sightings' && message === SIGHTING_NEEDS_VANTAGE)
     return SIGHTING_NEEDS_VANTAGE_WORDS;
+  if (message === WHOLE_LAKE_ALONE_MESSAGE) return message;
   if (field.endsWith('.where.words'))
     return 'The words you gave for a place are too long. Shorten them.';
   const part = PART_WORDS[field.split(/[.[]/)[0] as string] ?? 'this report';
@@ -596,6 +597,14 @@ export function sightingAllowedFrom(
 /** Why a sighting was refused — the words the validator and the sheet both use. */
 export const SIGHTING_FROM_ICE_MESSAGE =
   "from the ice, a sighting says which part of the lake you saw but didn't skate";
+
+/**
+ * Why open water on the whole lake was refused beside anything else seen there (D695): ice or snow, or one
+ * place of the same water. The sheet lets go of one as the other is said, and no app before it offered the
+ * whole lake, so this is for a report from anything else.
+ */
+export const WHOLE_LAKE_ALONE_MESSAGE =
+  'You said the whole lake was open water, and something else you saw there too. Take one of them off.';
 
 function validateConditions(
   conditions: ReportConditionsInput,
@@ -817,6 +826,8 @@ export function validateReportInput(
     });
     break;
   }
+  if (seenOffIce(input.observedFrom) && sightings.length > 1 && sightings.some(isWholeLakeOpen))
+    errors.push({ field: 'sightings', message: WHOLE_LAKE_ALONE_MESSAGE });
 
   const iceTypes = validateChips(
     input.iceTypes ?? [],
