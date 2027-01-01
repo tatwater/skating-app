@@ -60,6 +60,8 @@ export interface HazardFlowResult {
   seenAt?: number;
   /** Their own answer to when, for one that wasn't in a report. */
   seen?: SeenAnswer;
+  /** The photos that went up with it, and the row each one has. */
+  photos?: readonly { file: File; photoId: string }[];
 }
 
 export interface HazardFlowProps {
@@ -308,6 +310,15 @@ export function HazardFlow({
           type,
           ...(seenAt !== undefined ? { seenAt } : {}),
           ...(asksWhen && current.seen !== undefined ? { seen: current.seen } : {}),
+          // In the order they were given: a limit leaves off the last of them, never one between.
+          ...(photoIds.length > 0
+            ? {
+                photos: photoIds.map((photoId, i) => ({
+                  file: photoFiles[i] as File,
+                  photoId: String(photoId),
+                })),
+              }
+            : {}),
         },
         current.draftId,
       );

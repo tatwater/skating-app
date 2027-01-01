@@ -107,6 +107,15 @@ describe('saveSheetEdit — a photo row made by an earlier save (D478)', () => {
     });
   });
 
+  it('sends the line under a photo with it', async () => {
+    await saveSheetEdit(edit({ caption: ' The  seam ' }), NOW);
+    expect(wire.calls.find((c) => c.name === 'photos:create')?.args).toMatchObject({
+      placeOnMap: true,
+      coord: pin,
+      caption: 'The seam',
+    });
+  });
+
   it('leaves the old row alone when the update fails, so the live Report never names a deleted photo', async () => {
     wire.fail.add('reports:update');
     await expect(

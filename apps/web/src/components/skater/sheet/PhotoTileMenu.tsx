@@ -8,6 +8,7 @@ import {
 import {
   dropPhoto,
   freshnessRefusal,
+  isOnHazard,
   movePhotoToReport,
   placePhotoByHand,
   reportEndMs,
@@ -47,8 +48,8 @@ function clock(ms: number): string {
  * row per Report, numbered as its tab, with its times — then *Place it on the lake* (the instrument
  * takes the click, or on a phone the map opened over the sheet; a placed photo moves the same way), *Take it off the map* for a placed one (it
  * stays on the Report, unplaced, and nothing automatic places it again), *This is a hazard…* (the
- * hazard sheet stacks over the report with this photo in it; filed, the photo goes with the hazard
- * and leaves the report), and *Leave it out*. The Post model has no cover photo, so there is no
+ * hazard sheet stacks over the report with this photo in it; filed, the photo is on both, and the item
+ * says so), and *Leave it out*. The Post model has no cover photo, so there is no
  * "set as cover" here (a model change, not a menu one).
  */
 export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotProps) {
@@ -70,6 +71,8 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
   // would be refused with nothing on the sheet to put right.
   const hereEnd = here === undefined ? undefined : reportEndMs(here);
   const tooOld = hereEnd !== undefined && freshnessRefusal(hereEnd, Date.now()) === 'too_old';
+
+  const onHazard = isOnHazard(here, photo);
 
   const moveTo = (to: string) =>
     updateSheet((p) => movePhotoToReport(p, photo.id, to, sheetCandidates(p, outlines)));
@@ -98,8 +101,6 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
     const blob = sheetPhotoBlob(photo.fullUri);
     const files = blob ? [blob] : [];
     capture('hazard_flow_started', { entry: 'report_sheet' });
-    // The photo leaves the report only once the hazard is filed with it; a hazard left unfiled
-    // leaves the photo where it was.
     setHazard({ waterBodyId: lake, reportId, files });
   };
 
@@ -170,11 +171,11 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
           {tooOld ? null : (
             <DropdownMenuItem
               data-attr="photo-tile-hazard"
-              disabled={reportId === null || lake === undefined}
+              disabled={reportId === null || lake === undefined || onHazard}
               icon={<FontAwesomeIcon icon={faTriangleExclamation} />}
               onClick={asHazard}
             >
-              This is a hazard…
+              {onHazard ? 'It’s on your hazard too' : 'This is a hazard…'}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem
@@ -193,7 +194,6 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
           reportId={hazard.reportId}
           container={container}
           seedPhotos={hazard.files}
-          onFiled={leaveOut}
           onClose={() => setHazard(null)}
         />
       ) : null}

@@ -483,7 +483,8 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     fakes.mutations.set('hazards:create', create);
     fakes.mutations.set('photos:create', createPhoto);
     fakes.mutations.set('photos:generateUploadUrl', vi.fn().mockResolvedValue('https://upload'));
-    mount();
+    const onDone = vi.fn();
+    mount({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     capture(43.63, -72.15);
     const file = new File(['x'], 'ridge.jpg', { type: 'image/jpeg' });
@@ -503,6 +504,10 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
       purpose: 'hazard',
     });
     expect(create.mock.calls[0]?.[0]).toMatchObject({ photoIds: ['p1'] });
+    // Which file became which row, for a report the photo is on too.
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(onDone.mock.lastCall?.[0]).toMatchObject({ photos: [{ photoId: 'p1' }] });
+    expect(onDone.mock.lastCall?.[0].photos[0].file).toBe(file);
     expect(fakes.capture).toHaveBeenCalledWith(
       'hazard_reported',
       expect.objectContaining({ photo_count: 1 }),

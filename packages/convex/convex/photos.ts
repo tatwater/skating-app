@@ -5,7 +5,7 @@
  * `placeOnMap`, so a client bug can never leak a location.
  */
 
-import { isMinor, isValidCoord, PHOTO_CAPTION_MAX_CHARS, tooLongMessage } from '@skating/core';
+import { isMinor, isValidCoord } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -43,6 +43,7 @@ import {
   releaseFile,
   retryDoomed,
 } from './lib/photoFiles';
+import { captionToStore, photoOnSomething } from './lib/photoOnBoth';
 import { deletePhotoAndBlobs } from './lib/photoOrphans';
 import { ROTATION_RETRY_MS } from './lib/photoRotation';
 import { withdrawHeldPhoto } from './lib/photoWithdraw';
@@ -112,10 +113,9 @@ export const create = mutation({
       throw new ConvexError('Minors cannot post');
     }
     // Capped at the write, so a photo row has a known worst case for every read of it.
-    const captionTooLong = tooLongMessage('The caption', args.caption, PHOTO_CAPTION_MAX_CHARS);
-    if (captionTooLong !== null) throw new ConvexError(captionTooLong);
+    const caption = captionToStore(args.caption);
     // How long the caption is, for the cap's record (counts only).
-    await recordTextLength(ctx, 'photo_caption', args.caption);
+    await recordTextLength(ctx, 'photo_caption', caption);
     // D42: retain a coord ONLY on placeOnMap opt-in — server-side, so a client bug can't leak it.
     const coord = args.placeOnMap ? args.coord : undefined;
     // Range-check before storing (the `latLng` validator checks types, not geographic bounds).
@@ -139,7 +139,7 @@ export const create = mutation({
       storageId: args.storageId,
       thumbStorageId: args.thumbStorageId,
       uploaderId: profile._id,
-      ...(args.caption !== undefined ? { caption: args.caption } : {}),
+      ...(caption !== undefined ? { caption } : {}),
       ...(args.takenAt !== undefined ? { takenAt: args.takenAt } : {}),
       ...(coord !== undefined ? { coord } : {}),
       placeOnMap: args.placeOnMap,
@@ -148,6 +148,49 @@ export const create = mutation({
       moderationStatus: 'visible',
       createdAt: Date.now(),
     });
+  },
+});
+
+/**
+ * **Put a photo its hazard has on the report too** ("Keep it on both"): the hazard's own row, made ready
+ * for a report that is about to name it. The caller's own photo only, and one no report has yet; what it
+ * says on a report that is up is changed by editing that report, where the edit is on record.
+ *
+ * Its uploads counted under the hazard photos' limit (B07-2), so here it is counted as the ordinary photo
+ * it becomes, once: the hazard is on the map already, and nothing here can hold it back (D3). The
+ * location rule is `create`'s (D42). One that is held (moderated, or under a flag) goes on as it stands,
+ * with nothing said of it changed, and hidden there as on the hazard.
+ *
+ * `false` when the row is gone, for the app to send the photo again.
+ */
+export const putOnReport = mutation({
+  args: {
+    photoId: v.id('photos'),
+    placeOnMap: v.boolean(),
+    coord: v.optional(latLng),
+    caption: v.optional(v.string()),
+  },
+  handler: async (ctx, { photoId, placeOnMap, coord: at, caption: text }): Promise<boolean> => {
+    const profile = await requireContributor(ctx);
+    if (isMinor(profile.dateOfBirth, Date.now())) throw new ConvexError('Minors cannot post');
+    const photo = await ctx.db.get(photoId);
+    if (!photo || photo.purgedAt !== undefined || photo.erasedAt !== undefined) return false;
+    if (photo.uploaderId !== profile._id) throw new ConvexError('Not your photo');
+    // On one already: a save that landed with its answer lost.
+    if (photo.reportId !== undefined) return true;
+    const coord = placeOnMap ? at : undefined;
+    if (coord !== undefined && !isValidCoord(coord)) {
+      throw new ConvexError('Photo coordinate is out of range');
+    }
+    const caption = captionToStore(text);
+    if (photo.purpose === 'hazard') await takeLimit(ctx, profile, 'photoUpload', 2);
+    if (await photoHeld(ctx, photo)) {
+      await ctx.db.patch(photoId, { purpose: undefined });
+      return true;
+    }
+    if (caption !== photo.caption) await recordTextLength(ctx, 'photo_caption', caption);
+    await ctx.db.patch(photoId, { purpose: undefined, placeOnMap, coord, caption });
+    return true;
   },
 });
 
@@ -161,8 +204,8 @@ export const create = mutation({
  * uploader's delete **withdraws** it: down at once (removed, whatever it was), the 30-day purge clock
  * started (an earlier one kept), the verdict kept, and an `author_delete` row naming them — final, as
  * every author's deletion is: no restore brings it back. The purge (`photoPurge`) deletes its bytes on
- * the clock and keeps the row as a tombstone. An unheld photo is deleted at once, row and blobs,
- * exactly as before.
+ * the clock and keeps the row as a tombstone. An unheld photo is deleted at once, row and blobs, unless
+ * a report, a hazard or an access point has it: it is taken off there, never from under it.
  *
  * Shares `lib/photoOrphans`' delete with the background paths (PR #29 review): a blob that is
  * genuinely still there keeps its row, the only thing the orphan sweep could ever find it by.
@@ -178,6 +221,7 @@ export const remove = mutation({
       await withdrawHeldPhoto(ctx, profile, photo, Date.now());
       return { outcome: 'withdrawn' };
     }
+    if (await photoOnSomething(ctx, photo)) return { outcome: 'kept' };
     const result = await deletePhotoAndBlobs(ctx, photo);
     return { outcome: result === 'deleted' ? 'deleted' : 'kept' };
   },
@@ -185,7 +229,8 @@ export const remove = mutation({
 
 /**
  * What the uploader's delete did: `deleted` (row and blobs), `withdrawn` (held: hidden, on the purge
- * clock), `kept` (a blob outlived the delete, so the row stays for the sweep to retry), `gone`.
+ * clock), `kept` (something shows it, or a blob outlived the delete and the row stays for the sweep to
+ * retry), `gone`.
  */
 export type PhotoRemoveOutcome = 'deleted' | 'withdrawn' | 'kept' | 'gone';
 
@@ -266,6 +311,9 @@ export const getUrls = query({
  * archived (community-healed) hazard's photos stay readable, because seeing what a spot looked like
  * when it was open is exactly the kind of evidence the next skater benefits from, and archiving is a
  * lifecycle verdict rather than a moderation one (D3).
+ *
+ * **Never where a photo was taken, nor what was written under it**: one that is on a report too has the
+ * report's place and words, and the report's own rules say who sees those (`getUrls`).
  */
 export const getHazardUrls = query({
   args: {
@@ -274,7 +322,13 @@ export const getHazardUrls = query({
   handler: async (ctx, { hazardId }) => {
     const hazard = await ctx.db.get(hazardId);
     if (hazard?.moderationStatus !== 'visible') return [];
-    return resolvePhotoUrls(ctx, hazard.photoIds);
+    const photos = await resolvePhotoUrls(ctx, hazard.photoIds);
+    return photos.map(({ photoId, url, thumbUrl }) => ({
+      photoId,
+      url,
+      thumbUrl,
+      placeOnMap: false,
+    }));
   },
 });
 

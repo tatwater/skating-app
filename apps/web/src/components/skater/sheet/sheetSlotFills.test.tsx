@@ -31,6 +31,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastManager } from '@/components/kit/toast';
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { endGpxRunsFor, gpxDrafts, resetGpxRunsForTests } from '@/lib/gpxRuns';
+import { addSheetPhoto } from '@/lib/sheetPhotos';
 import * as sheetStore from '@/lib/sheetStore';
 import {
   bindSheetOwner,
@@ -477,14 +478,12 @@ describe('StackedHazard (5.10.1)', () => {
     const reportId = post.reports[0]?.id as string;
     setSheet(post);
     const onClose = vi.fn();
-    const onFiled = vi.fn();
     render(
       <StackedHazard
         waterBodyId="mascoma"
         reportId={reportId}
         container={null}
         onClose={onClose}
-        onFiled={onFiled}
       />,
     );
     await screen.findByRole('dialog');
@@ -496,21 +495,16 @@ describe('StackedHazard (5.10.1)', () => {
     let sheet: PostSheet | null = null;
     render(<SheetProbe onSheet={(p) => (sheet = p)} />);
     expect((sheet as PostSheet | null)?.reports[0]?.sheet.scalars.hazardIds).toEqual([]);
-    expect(onFiled).not.toHaveBeenCalled();
     act(() => done({ outcome: 'filed', hazardId: 'h1' }, { open: true }));
     act(() => carryHazard(reportId, 'h1'));
     render(<SheetProbe onSheet={(p) => (sheet = p)} />);
     expect((sheet as PostSheet | null)?.reports[0]?.sheet.scalars.hazardIds).toEqual(['h1']);
     expect((sheet as PostSheet | null)?.reports[0]?.hazardsChanged).toBe(true);
-    expect(onFiled).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
-    // Filed, and the sheet stays to ask who got across it: what a filing takes with it (a photo's own
-    // tile, which is what opened this) goes only when the sheet does.
+    // Filed, and the sheet stays to ask who got across it.
     act(() => done({ outcome: 'filed', hazardId: 'h1', type: 'pressure_ridge' }, { open: true }));
-    expect(onFiled).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: 'No, I’m done' }));
-    expect(onFiled).toHaveBeenCalledTimes(2);
     expect(onClose).toHaveBeenCalledTimes(3);
     // A Post that lands after the skater left still rides on the report, but closes nothing: the
     // opener may have shown another hazard sheet since.
@@ -1990,23 +1984,72 @@ describe('PhotoTileMenu', () => {
     expect((sheet as PostSheet | null)?.reports[0]?.photos).toEqual([]);
   });
 
-  it('opens a hazard over the report with the photo; filed, the photo goes with it', async () => {
-    mount(twoLakesWithPhoto());
+  it('opens a hazard over the report with the photo; filed, the one photo is on both', async () => {
+    const file = new File(['x'], 'ridge.jpg', { type: 'image/jpeg' });
+    const photo = await addSheetPhoto(file);
+    const other = await addSheetPhoto(new File(['y'], 'else.jpg', { type: 'image/jpeg' }));
+    const post = twoLakesWithPhoto();
+    mount({
+      ...post,
+      reports: post.reports.map((r, i) =>
+        i === 0 ? { ...r, photos: [{ ...photo, caption: 'The seam' }, other] } : r,
+      ),
+    });
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'This is a hazard…' }));
     expect(fakes.capture).toHaveBeenCalledWith('hazard_flow_started', { entry: 'report_sheet' });
     await screen.findByRole('dialog', { name: 'Report a hazard' });
     expect(h.flow).toMatchObject({ waterBodyId: 'mascoma', stacked: true });
+    // The file it was opened with, and one added in the hazard sheet that the report never had.
+    const own = new File(['z'], 'own.jpg', { type: 'image/jpeg' });
     act(() =>
       ((h.flow as Record<string, unknown>).onDone as (r: unknown, how: unknown) => void)(
-        { outcome: 'filed', hazardId: 'hz' },
+        {
+          outcome: 'filed',
+          hazardId: 'hz',
+          photos: [
+            { file, photoId: 'row-1' },
+            { file: own, photoId: 'row-2' },
+          ],
+        },
         { open: true },
       ),
     );
-    let sheet: PostSheet | null = null;
-    render(<SheetProbe onSheet={(p) => (sheet = p)} />);
-    expect((sheet as PostSheet | null)?.reports[0]?.photos).toEqual([]);
-    expect((sheet as PostSheet | null)?.reports[0]?.sheet.scalars.hazardIds).toEqual(['hz']);
+    const report = getSheet()?.reports[0] as SheetReport;
+    expect(report.sheet.scalars.hazardIds).toEqual(['hz']);
+    expect(report.photos.map((p) => [p.id, p.photoId, p.hazardId, p.caption])).toEqual([
+      [photo.id, 'row-1', 'hz', 'The seam'],
+      [other.id, undefined, undefined, undefined],
+    ]);
+  });
+
+  it('says a photo is on a hazard already, and doesn’t offer it again', async () => {
+    const post = twoLakesWithPhoto();
+    const withHazard = (hazardIds: string[]): PostSheet => ({
+      ...post,
+      reports: post.reports.map((r, i) =>
+        i === 0
+          ? {
+              ...r,
+              sheet: { ...r.sheet, scalars: { ...r.sheet.scalars, hazardIds } },
+              photos: r.photos.map((p) => ({ ...p, photoId: 'row-1', hazardId: 'hz' })),
+            }
+          : r,
+      ),
+    });
+    const { unmount } = mount(withHazard(['hz']));
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    expect(
+      await screen.findByRole('menuitem', { name: 'It’s on your hazard too' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    unmount();
+    // Its hazard taken back since: it can be one again.
+    mount(withHazard([]));
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    expect(await screen.findByRole('menuitem', { name: 'This is a hazard…' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('is the bare trigger with no sheet open', () => {

@@ -23,6 +23,16 @@ export const ACCESS_LINE_MAX_CHARS = 280;
 const ROOM_SAID_WITHIN = 40;
 /** A photo's caption. */
 export const PHOTO_CAPTION_MAX_CHARS = 500;
+
+/**
+ * A photo's caption as it is stored: one line, with nothing around it and no line breaks or runs of
+ * spaces in it. `undefined` when nothing was said, so an emptied box stores no caption at all. The
+ * apps and the server both clean by this, so what the box holds and what a reader sees agree.
+ */
+export function cleanCaption(text: string | null | undefined): string | undefined {
+  const line = text?.replace(/\s+/g, ' ').trim() ?? '';
+  return line === '' ? undefined : line;
+}
 /** The note a person adds to a flag. */
 export const FLAG_NOTE_MAX_CHARS = 1_000;
 /** An offline write's retry key: the apps send a UUID, about 36 characters. */

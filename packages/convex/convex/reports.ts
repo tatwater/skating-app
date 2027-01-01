@@ -80,6 +80,7 @@ import {
   shownPhotoIds,
   syncReportPhotoLinks,
 } from './lib/photoAccess';
+import { photoCaptionsOf, saveCaptions, takeOffHazards } from './lib/photoOnBoth';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
 import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
@@ -698,6 +699,13 @@ export const update = mutation({
     reportId: v.id('reports'),
     ...reportContent,
     /**
+     * The words under its photos that this edit changes, `null` to clear one. A photo not named here
+     * keeps what it says; one the report no longer has is passed over.
+     */
+    photoCaptions: v.optional(
+      v.array(v.object({ photoId: v.id('photos'), caption: v.union(v.string(), v.null()) })),
+    ),
+    /**
      * The words of the Post this Report belongs to, edited in the same transaction (A10-3): the
      * sheet's *Save changes* is one edit, so a refusal of either half — a Post taken down since,
      * a title past its bound — lands neither, and the history never holds half of it.
@@ -820,10 +828,15 @@ export const update = mutation({
     // same transaction, so the history and the row can never disagree about the order of events.
     await recordRevision(
       ctx,
-      { targetType: 'report', targetId: args.reportId, snapshot: reportSnapshotOf(existing) },
+      {
+        targetType: 'report',
+        targetId: args.reportId,
+        snapshot: reportSnapshotOf(existing, await photoCaptionsOf(ctx, existing.photoIds)),
+      },
       profile._id,
       now,
     );
+    await saveCaptions(ctx, photoIds, args.photoCaptions ?? [], now);
 
     const weather = editedWeather(existing, n);
     const has = (sightings: typeof n.sightings, key: string) =>
@@ -901,6 +914,14 @@ export const update = mutation({
     // The list is replaced wholesale, so the back-links follow it both ways (A10 / D186), and the
     // Post's album is the union over its members, so it follows too.
     await syncReportPhotoLinks(ctx, args.reportId, existing.photoIds, photoIds);
+    // A photo taken off it comes off the hazard it was filed on too.
+    const stays = new Set(photoIds);
+    await takeOffHazards(
+      ctx,
+      profile,
+      existing.photoIds.filter((id) => !stays.has(id)),
+      now,
+    );
     if (existing.postId !== undefined) {
       await syncPostPhotos(ctx, existing.postId, { reportId: args.reportId, photoIds });
     }

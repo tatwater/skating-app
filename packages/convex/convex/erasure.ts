@@ -66,6 +66,7 @@ import {
 import { deleteShare } from './lib/groupShares';
 import { flagSource, leaveMember, requestSource } from './lib/inboxItems';
 import { chainedLease, handOn, LEASE_ARG, LEASE_READS, VERDICTS_DONE } from './lib/peopleRuns';
+import { forgetReportWords } from './lib/photoOnBoth';
 import { deletePhotoAndBlobs } from './lib/photoOrphans';
 import { postSearchText } from './lib/postSync';
 import {
@@ -1074,7 +1075,11 @@ export const settleStep = internalMutation({
       );
       const used = new Set<string>(hazards.flatMap((row) => row.photoIds));
       const remaining = photoIds.filter((id) => !used.has(id));
-      kept += photoIds.length - remaining.length;
+      const onHazard = photoIds.filter((id) => used.has(id));
+      kept += onHazard.length;
+      if (onHazard.length > 0) {
+        await ctx.scheduler.runAfter(0, internal.erasure.forgetOffReport, { photoIds: onHazard });
+      }
       const readTo = hazards.at(-1)?._creationTime ?? after;
       const position = readTo !== undefined ? { after: readTo } : {};
       if (remaining.length === 0) {
@@ -1660,6 +1665,28 @@ async function eraseReport(
   }
   return true;
 }
+
+/**
+ * Photos a settlement kept because a hazard has them, and no report does: what the report said of them
+ * goes. In a job of its own, at most `SETTLE_CHUNK_IDS` photos, since the settlement's budget is spent on
+ * finding who uses them; what one transaction's budget doesn't reach goes to the next.
+ */
+export const forgetOffReport = internalMutation({
+  args: { photoIds: v.array(v.id('photos')) },
+  handler: async (ctx, { photoIds }) => {
+    const reads = new ReadBudget();
+    for (const [i, id] of photoIds.entries()) {
+      if (i > 0 && !reads.affordsRead('photo')) {
+        await ctx.scheduler.runAfter(0, internal.erasure.forgetOffReport, {
+          photoIds: photoIds.slice(i),
+        });
+        return;
+      }
+      const photo = await reads.one('photo', () => ctx.db.get(id));
+      if (photo) await forgetReportWords(ctx, photo);
+    }
+  },
+});
 
 /**
  * A Post loses an erased member: it drops the id and re-derives its album, sort key (over the visible

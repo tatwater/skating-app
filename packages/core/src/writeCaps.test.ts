@@ -1,8 +1,10 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   ACCESS_ALERT_NOTE_MAX_CHARS,
   ACCESS_LINE_MAX_CHARS,
   addToFlagNote,
+  cleanCaption,
   FLAG_NOTE_MAX_CHARS,
   flagNoteRoom,
   IDEMPOTENCY_KEY_MAX_CHARS,
@@ -102,5 +104,24 @@ describe('addToFlagNote — flagging the same thing for the same reason again (D
       expect(addToFlagNote(held, 'x'.repeat(room)).kind).toBe('added');
       expect(addToFlagNote(held, 'x'.repeat(room + 1)).kind).toBe('full');
     }
+  });
+});
+
+describe('a photo’s caption', () => {
+  it('is one line, with nothing around it', () => {
+    expect(cleanCaption('  The crack,\n\n by   the inlet\t')).toBe('The crack, by the inlet');
+    for (const nothing of ['', '  \n ', null, undefined]) {
+      expect(cleanCaption(nothing)).toBeUndefined();
+    }
+  });
+  it('once clean stays as it is, and is never longer than what was typed', () => {
+    fc.assert(
+      fc.property(fc.string({ unit: 'grapheme' }), (typed) => {
+        const clean = cleanCaption(typed);
+        expect(cleanCaption(clean)).toBe(clean);
+        expect((clean ?? '').length).toBeLessThanOrEqual(typed.length);
+        expect(clean ?? '').not.toMatch(/\n|^\s|\s$/);
+      }),
+    );
   });
 });

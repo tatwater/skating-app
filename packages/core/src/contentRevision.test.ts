@@ -336,3 +336,29 @@ describe('touchedAClaim', () => {
     expect(touchedAClaim(thickness)).toBe(true);
   });
 });
+
+it('shows a moderator what an edit changed under the photos, word for word', () => {
+  const before = {
+    photoIds: ['a', 'b'],
+    photoCaptions: [{ photoId: 'a', caption: 'thin_ice here' }],
+  };
+  const after = {
+    photoIds: ['a', 'b'],
+    photoCaptions: [
+      { photoId: 'a', caption: 'Good ice' },
+      { photoId: 'b', caption: 'The ridge' },
+    ],
+  };
+  expect(diffContentBlocks(before, after)).toEqual([
+    {
+      field: 'photoCaptions',
+      label: 'Under the photos',
+      before: '“thin_ice here”',
+      after: '“Good ice”, “The ridge”',
+      claim: false,
+    },
+  ]);
+  expect(diffContentBlocks({ photoIds: ['a'] }, { photoIds: ['a'] })).toEqual([]);
+  expect(describeRevisionValue('photoCaptions', [])).toBeNull();
+  expect(describeRevisionValue('photoCaptions', 'odd')).toBeNull();
+});

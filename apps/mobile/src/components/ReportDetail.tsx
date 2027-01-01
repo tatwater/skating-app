@@ -468,8 +468,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       {photos && photos.length > 0 ? (
         <Section label="Photos">
           <XStack gap="2" flexWrap="wrap">
-            {photos.map((photo) =>
-              photo.thumbUrl ? (
+            {photos.map((photo) => {
+              if (!photo.thumbUrl) return null;
+              const picture = (
                 <Pressable
                   key={photo.photoId}
                   onPress={() => {
@@ -483,8 +484,19 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                     accessibilityLabel={photo.caption ?? 'Report photo'}
                   />
                 </Pressable>
-              ) : null,
-            )}
+              );
+              // One with something said of it has a row to itself, its words beside it.
+              return photo.caption === undefined ? (
+                picture
+              ) : (
+                <XStack key={photo.photoId} gap="3" width="100%" alignItems="center">
+                  {picture}
+                  <Paragraph flex={1} color="foreground">
+                    {photo.caption}
+                  </Paragraph>
+                </XStack>
+              );
+            })}
           </XStack>
         </Section>
       ) : null}

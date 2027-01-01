@@ -1,6 +1,7 @@
-import { reportEndMs, sheetReducer, updateReport } from '@skating/core';
-import { useEffect, useRef, useState } from 'react';
-import { updateSheet, useSheet } from '@/lib/sheetStore';
+import { photosOnHazard, reportEndMs, sheetReducer, updateReport } from '@skating/core';
+import { useRef, useState } from 'react';
+import { sheetPhotoBlob } from '@/lib/sheetPhotos';
+import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { HazardSheetFrame } from './HazardSheetFrame';
 import { useSheetLayer } from './sheetLayers';
@@ -33,6 +34,25 @@ export function carryHazard(reportId: string, hazardId: string): void {
 }
 
 /**
+ * The sheet's photos that went up with a hazard stay on the Report, as the same photos: one row each, on
+ * both. The hazard took its copy of the file the sheet holds, and that is how each is known here.
+ */
+export function carryPhotos(
+  hazardId: string,
+  photos: readonly { file: File; photoId: string }[],
+): void {
+  const sheet = getSheet();
+  if (sheet === null) return;
+  const rows = new Map<string, string>();
+  for (const photo of [...sheet.reports.flatMap((r) => r.photos), ...(sheet.photos ?? [])]) {
+    const file = sheetPhotoBlob(photo.fullUri);
+    const filed = photos.find((p) => p.file === file);
+    if (filed !== undefined) rows.set(photo.id, filed.photoId);
+  }
+  if (rows.size > 0) updateSheet((p) => photosOnHazard(p, hazardId, rows));
+}
+
+/**
  * *Confirm that one*, said while drawing in a report: the answer *Did you see any of these?* takes, so it
  * is shown there, can be changed there, and is dated by the report when it goes.
  */
@@ -60,12 +80,9 @@ export function StackedHazard({
   container,
   onClose,
   seedPhotos,
-  onFiled,
 }: StackedHazardSlotProps & {
   /** Photos the hazard starts with (a report photo's *This is a hazard…*). */
   seedPhotos?: readonly File[];
-  /** The hazard was filed — after it rides on the Report, before the sheet closes. */
-  onFiled?: () => void;
 }) {
   // A hazard left half told keeps its photos: the one it is opened with again is already on it.
   const [seeds] = useState(() => {
@@ -84,24 +101,9 @@ export function StackedHazard({
   // Back shuts the sheet from outside the flow, which then can't know it was left: a Post still on its
   // way would come back saying the sheet is open.
   const goneBack = useRef(false);
-  // Filed, with the sheet still up to ask who crossed it. What follows a filing can take this sheet's own
-  // opener off the page (the photo's tile), so it waits for the sheet to go, whichever way it goes.
-  const owed = useRef(false);
-  const filed = useRef(onFiled);
-  filed.current = onFiled;
-  const settle = useRef(() => {
-    if (!owed.current) return;
-    owed.current = false;
-    filed.current?.();
-  });
-  useEffect(() => settle.current, []);
-  const close = () => {
-    settle.current();
-    onClose();
-  };
   useSheetLayer(() => {
     goneBack.current = true;
-    close();
+    onClose();
   });
   return (
     <HazardSheetFrame
@@ -109,17 +111,15 @@ export function StackedHazard({
       {...(report?.bayId !== undefined ? { subAreaId: report.bayId } : {})}
       stacked
       container={container}
-      onClose={close}
-      onDone={(result, { open, asking }) => {
+      onClose={onClose}
+      onDone={(result, { open }) => {
         if (result.outcome === 'filed') {
           carryHazard(reportId, result.hazardId);
-          owed.current = true;
-          // Gone before it landed, there's nobody left to ask.
-          if (!asking || goneBack.current) settle.current();
+          if (result.photos !== undefined) carryPhotos(result.hazardId, result.photos);
         }
         // A Post that lands after the skater left has nothing of its own to close; closing here
         // would shut whatever hazard sheet the opener has shown since.
-        if (open && !goneBack.current) close();
+        if (open && !goneBack.current) onClose();
       }}
       {...(seeds !== undefined ? { seedPhotos: seeds } : {})}
       {...(seenAt !== undefined ? { seenAt } : {})}

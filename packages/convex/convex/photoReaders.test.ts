@@ -182,10 +182,10 @@ const clientOf = (t: T, v: Viewer) => (v === 'anonymous' ? t : t.withIdentity({ 
 const readerOf = (t: T, v: Viewer) =>
   t.withIdentity({ subject: v === 'anonymous' ? 'no-profile' : v });
 
-/** Each skater-facing reader as one function: the photos it returns, by caption (= status). */
+/** Each skater-facing reader as one function: the photos it returns. */
 const READERS: Record<
   string,
-  (w: W, v: Viewer) => Promise<{ caption?: string; url: string | null }[]>
+  (w: W, v: Viewer) => Promise<{ photoId: Id<'photos'>; url: string | null }[]>
 > = {
   getUrls: (w, v) => readerOf(w.t, v).query(api.photos.getUrls, { reportId: w.reportId }),
   getHazardUrls: (w, v) =>
@@ -206,7 +206,7 @@ describe('the privacy table: reader × viewer × status', () => {
         const got = await read(w, viewer);
         for (const status of STATUS_KEYS) {
           cells++;
-          const hit = got.find((p) => p.caption === status);
+          const hit = got.find((p) => p.photoId === w.byStatus[status]);
           const label = `${name} · ${viewer} · ${status}`;
           if (SHOWN.has(status)) {
             expect(hit, label).toBeDefined();
@@ -221,6 +221,18 @@ describe('the privacy table: reader × viewer × status', () => {
       }
     }
     expect(cells).toBe(3 * 4 * 5);
+  });
+
+  test('a hazard gives neither where a photo was taken nor what the report says under it', async () => {
+    const w = (await world()) as W;
+    for (const viewer of VIEWERS) {
+      for (const photo of await clientOf(w.t, viewer).query(api.photos.getHazardUrls, {
+        hazardId: w.hazardId,
+      })) {
+        expect(Object.keys(photo).sort()).toEqual(['photoId', 'placeOnMap', 'thumbUrl', 'url']);
+        expect(photo.placeOnMap).toBe(false);
+      }
+    }
   });
 
   test('the feed’s thumbnails: visible photos only, for every viewer', async () => {

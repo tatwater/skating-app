@@ -69,6 +69,7 @@ const FIELDS: { key: string; label: string; claim: boolean }[] = [
   { key: 'parkingAreaId', label: 'Parking lot', claim: false },
   { key: 'showPutIn', label: 'Put-in shown', claim: false },
   { key: 'photoIds', label: 'Photos', claim: false },
+  { key: 'photoCaptions', label: 'Under the photos', claim: false },
   // A hazard's drawing (D543): where a warning stands is a claim about the ice.
   { key: 'geometry', label: 'Where it is', claim: true },
   { key: 'geometryKind', label: 'Drawn as', claim: true },
@@ -203,6 +204,11 @@ export function describeRevisionValue(
   if (field === 'photoIds') {
     const list = Array.isArray(value) ? value : [];
     return list.length === 0 ? null : `${list.length} photo${list.length === 1 ? '' : 's'}`;
+  }
+  if (field === 'photoCaptions') {
+    // Theirs, word for word, each told from the next by its quotes.
+    const said = (Array.isArray(value) ? value : []) as { caption: string }[];
+    return said.length === 0 ? null : said.map(({ caption }) => `“${caption}”`).join(', ');
   }
   if (field === 'geometry') return describeDrawing(value);
   if (field === 'geometryKind') return DRAWN_AS[String(value)] ?? String(value);

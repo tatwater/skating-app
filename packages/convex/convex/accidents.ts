@@ -42,6 +42,7 @@ import { getCurrentProfile, requireCapability, requireContributor } from './lib/
 import { resolveSurvivor } from './lib/bodies';
 import { type BodyInfo, bodyInfoFor, type FeedCardCaches, toFeedCard } from './lib/feedCards';
 import { lakeTimeZone } from './lib/lakeTimeZone';
+import { photoCaptionsOf } from './lib/photoOnBoth';
 import { PINS_READ } from './lib/reportPins';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
@@ -252,7 +253,11 @@ export const setRescue = mutation({
     const now = Date.now();
     await recordRevision(
       ctx,
-      { targetType: 'report', targetId: reportId, snapshot: reportSnapshotOf(report) },
+      {
+        targetType: 'report',
+        targetId: reportId,
+        snapshot: reportSnapshotOf(report, await photoCaptionsOf(ctx, report.photoIds)),
+      },
       profile._id,
       now,
     );

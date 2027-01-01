@@ -923,6 +923,76 @@ describe('saveSheetEditOnWeb', () => {
     expect(refused.find('photos:remove')).toHaveLength(0);
   });
 
+  describe('the words under its photos, and one that is on a hazard too', () => {
+    const edit = (over: Partial<PostSheet['reports'][number]>): PostSheet => {
+      const base = filled();
+      const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+      return {
+        ...base,
+        mode: { kind: 'edit', reportId: 'rep-1' },
+        reports: [{ ...first, keptPhotoIds: [], photos: [], ...over }],
+      };
+    };
+    const onHazard: DraftPhoto = {
+      id: 'p1',
+      fullUri: 'p1:full',
+      thumbUri: 'p1:thumb',
+      placeOnMap: false,
+      caption: ' The  seam ',
+      photoId: 'row-1',
+      hazardId: 'hz',
+    };
+
+    it('sends only what the edit changed to say', async () => {
+      const { client, find } = recorder();
+      await saveSheetEditOnWeb(client, edit({ keptPhotoIds: ['a', 'b'] }));
+      await saveSheetEditOnWeb(
+        client,
+        edit({ keptPhotoIds: ['a', 'b'], keptCaptions: { a: ' New  words ', b: null, gone: 'x' } }),
+      );
+      const [same, changed] = find('reports:update');
+      expect(same?.args).not.toHaveProperty('photoCaptions');
+      expect(changed?.args.photoCaptions).toEqual([
+        { photoId: 'a', caption: 'New words' },
+        { photoId: 'b', caption: null },
+      ]);
+    });
+
+    it('a new photo goes up with its line', async () => {
+      blobs.set('p1:full', new File([''], 'a.jpg'));
+      blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
+      const { client, find } = recorder();
+      const { photoId: _row, hazardId: _hazard, ...fresh } = onHazard;
+      await saveSheetEditOnWeb(client, edit({ photos: [fresh] }));
+      expect(find('photos:create')[0]?.args).toMatchObject({ caption: 'The seam' });
+    });
+
+    it('puts the hazard’s own photo on the report, and uploads nothing', async () => {
+      const { client, find } = recorder({ 'photos:putOnReport': () => true });
+      await saveSheetEditOnWeb(client, edit({ photos: [onHazard] }));
+      expect(find('photos:putOnReport')[0]?.args).toEqual({
+        photoId: 'row-1',
+        placeOnMap: false,
+        caption: 'The seam',
+      });
+      expect(find('photos:create')).toHaveLength(0);
+      expect(find('photos:remove')).toHaveLength(0);
+      expect(find('reports:update')[0]?.args).toMatchObject({
+        photoIds: ['row-1'],
+        photoCaptions: [{ photoId: 'row-1', caption: 'The seam' }],
+      });
+    });
+
+    it('sends the photo again when the hazard’s row is gone, and deletes nothing', async () => {
+      blobs.set('p1:full', new File([''], 'a.jpg'));
+      blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
+      const { client, find } = recorder({ 'photos:putOnReport': () => false });
+      await saveSheetEditOnWeb(client, edit({ photos: [onHazard] }));
+      expect(find('reports:update')[0]?.args.photoIds).toEqual(['photo-1']);
+      expect(find('photos:remove')).toHaveLength(0);
+    });
+  });
+
   it('a thumbnail refused by a limit frees the full image and goes up as the refusal (B07-2)', async () => {
     blobs.set('p1:full', new File([''], 'a.jpg'));
     blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
@@ -952,6 +1022,41 @@ describe('saveSheetEditOnWeb', () => {
     await vi.waitFor(() => expect(find('photos:removeBlob')).toHaveLength(1));
     expect(find('photos:create')).toHaveLength(0);
     expect(find('reports:update')).toHaveLength(0);
+  });
+});
+
+describe('postSheetOnWeb — one photo on the report and its hazard', () => {
+  it('files the Post with the hazard’s own row, its line on it', async () => {
+    const base = filled();
+    const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+    const post: PostSheet = {
+      ...base,
+      reports: [
+        {
+          ...first,
+          photos: [
+            {
+              id: 'p1',
+              fullUri: 'p1:full',
+              thumbUri: 'p1:thumb',
+              placeOnMap: false,
+              caption: 'The seam',
+              photoId: 'row-1',
+              hazardId: 'hz',
+            },
+          ],
+        },
+      ],
+    };
+    const { client, find } = recorder({ 'photos:putOnReport': () => true });
+    await postSheetOnWeb(client, post, NOW);
+    expect(find('photos:putOnReport')[0]?.args).toEqual({
+      photoId: 'row-1',
+      placeOnMap: false,
+      caption: 'The seam',
+    });
+    expect(find('photos:generateUploadUrl')).toHaveLength(0);
+    expect(JSON.stringify(find('posts:create')[0]?.args)).toContain('"photoIds":["row-1"]');
   });
 });
 

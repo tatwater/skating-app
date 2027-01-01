@@ -71,8 +71,9 @@ import {
   placementTrack,
   placeOnReportLake,
   takenOffTheMap,
+  withoutRow,
 } from './trackPlacement';
-import { ACCESS_LINE_MAX_CHARS } from './writeCaps';
+import { ACCESS_LINE_MAX_CHARS, cleanCaption } from './writeCaps';
 
 /** One Report on the sheet: its chips (core) and what rides beside them on this device. */
 export interface SheetReport {
@@ -91,6 +92,11 @@ export interface SheetReport {
   photos: DraftPhoto[];
   /** An edit's already-attached photos, kept unless the author removes one (A06f). */
   keptPhotoIds: string[];
+  /**
+   * The words under an edit's kept photos that the author has changed, by photo id, as typed: `null` for
+   * one they cleared. A photo that says what it always did isn't here, so there is nothing of it to save.
+   */
+  keptCaptions?: Record<string, string | null>;
   /** The **local** recording this Report describes (Phase 08), when opened from a finished skate. */
   trackDraftId?: string;
   /** A **server** activity (A06f): an unreported skate, or a draft's resolved track. */
@@ -1073,6 +1079,81 @@ export function sendPhotoToAccess(
 export function dropPhoto(post: PostSheet, photoId: string): PostSheet {
   if (!findPhoto(post, photoId)) return post;
   return { ...withoutPhoto(post, photoId), dirty: true };
+}
+
+/** What the author wrote under a photo of this sheet's, as typed. */
+export function captionPhoto(post: PostSheet, photoId: string, text: string): PostSheet {
+  const say = (photos: readonly DraftPhoto[]) =>
+    photos.map((p) => {
+      if (p.id !== photoId) return p;
+      const { caption: _was, ...rest } = p;
+      return text === '' ? rest : { ...rest, caption: text };
+    });
+  const found = findPhoto(post, photoId);
+  if (!found || (found.photo.caption ?? '') === text) return post;
+  return found.reportId === null
+    ? { ...post, photos: say(post.photos ?? []), dirty: true }
+    : updateReport(post, found.reportId, (r) => ({ ...r, photos: say(r.photos) }));
+}
+
+/** The same for a photo already on the published Report: `was` is what it says there now. */
+export function captionKeptPhoto(
+  post: PostSheet,
+  reportId: string,
+  photoId: string,
+  text: string,
+  was: string | undefined,
+): PostSheet {
+  return updateReport(post, reportId, (r) => {
+    const { [photoId]: _said, ...others } = r.keptCaptions ?? {};
+    const same = text === (was ?? '');
+    return {
+      ...r,
+      keptCaptions: same
+        ? others
+        : { ...others, [photoId]: cleanCaption(text) === undefined ? null : text },
+    };
+  });
+}
+
+/** The captions an edit changed, as the server takes them: of photos still on it, `null` to clear one. */
+export function keptCaptionsToSave(
+  report: SheetReport,
+): { photoId: string; caption: string | null }[] {
+  return Object.entries(report.keptCaptions ?? {})
+    .filter(([photoId]) => report.keptPhotoIds.includes(photoId))
+    .map(([photoId, text]) => ({ photoId, caption: cleanCaption(text) ?? null }));
+}
+
+/**
+ * A hazard was filed with these photos of the sheet's: `rows` is the row each one has there, by its id
+ * here. They stay on the Report, which takes the same rows when it's posted (`DraftPhoto.hazardId`).
+ */
+export function photosOnHazard(
+  post: PostSheet,
+  hazardId: string,
+  rows: ReadonlyMap<string, string>,
+): PostSheet {
+  const on = (photos: readonly DraftPhoto[]) =>
+    photos.map((p) => {
+      const photoId = rows.get(p.id);
+      return photoId === undefined ? p : { ...withoutRow(p), photoId, hazardId };
+    });
+  return {
+    ...post,
+    reports: post.reports.map((r) =>
+      r.photos.some((p) => rows.has(p.id)) ? { ...r, photos: on(r.photos) } : r,
+    ),
+    ...(post.photos !== undefined ? { photos: on(post.photos) } : {}),
+  };
+}
+
+/** Is this photo on a hazard that is still this Report's? One taken back leaves the photo free again. */
+export function isOnHazard(report: SheetReport | undefined, photo: DraftPhoto): boolean {
+  return (
+    photo.hazardId !== undefined &&
+    (report?.sheet.scalars.hazardIds.includes(photo.hazardId) ?? false)
+  );
 }
 
 /**

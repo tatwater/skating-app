@@ -18,6 +18,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
+import { photoCaptionsOf } from './lib/photoOnBoth';
 import { hazardSnapshotOf, postSnapshotOf, reportSnapshotOf } from './lib/revisions';
 import { literals } from './lib/validators';
 
@@ -94,7 +95,10 @@ async function liveBlock(
   const report = await ctx.db.get(targetId as Id<'reports'>);
   if (!report) return null;
   return {
-    snapshot: reportSnapshotOf(report) as Record<string, unknown>,
+    snapshot: reportSnapshotOf(report, await photoCaptionsOf(ctx, report.photoIds)) as Record<
+      string,
+      unknown
+    >,
     ...(report.editedAt !== undefined ? { editedAt: report.editedAt } : {}),
   };
 }

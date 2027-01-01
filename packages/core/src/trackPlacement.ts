@@ -18,6 +18,7 @@ import { photoUploadCoord } from './photo';
 import { type AssignCandidate, onWater, placeOnLake } from './photoAssignment';
 import { placementInstant } from './photoTime';
 import { clipTrackEnds } from './track';
+import { cleanCaption } from './writeCaps';
 
 /** What this device holds of a Report's lake and track — each piece may be missing. */
 export interface PlacementKnown {
@@ -246,30 +247,44 @@ export function sendablePlacement(
 
 /**
  * What a photo row was created with (D42, D478): the placement and coordinate `photos.create`
- * stored, as the device sent them. A checkpoint beside the row's id (`DraftPhoto.rowPlacement`).
+ * stored, as the device sent them, and the caption. A checkpoint beside the row's id
+ * (`DraftPhoto.rowPlacement`).
  */
 export interface RowPlacement {
   placeOnMap: boolean;
   coord?: LatLng;
+  caption?: string;
 }
 
-/** The row a photo would be created with now: `sendablePlacement`'s answer, through the D42 gate. */
-export function rowPlacementOf(sent: { placeOnMap: boolean; coord?: LatLng }): RowPlacement {
+/**
+ * The row a photo would be created with now: `sendablePlacement`'s answer, through the D42 gate, and
+ * what its author wrote under it, cleaned.
+ */
+export function rowPlacementOf(
+  sent: { placeOnMap: boolean; coord?: LatLng },
+  typed?: string,
+): RowPlacement {
   const coord = photoUploadCoord(sent.placeOnMap, sent.coord);
-  return { placeOnMap: sent.placeOnMap, ...(coord !== undefined ? { coord } : {}) };
+  const caption = cleanCaption(typed);
+  return {
+    placeOnMap: sent.placeOnMap,
+    ...(coord !== undefined ? { coord } : {}),
+    ...(caption !== undefined ? { caption } : {}),
+  };
 }
 
 /**
  * Whether the photo's row, made by an attempt that didn't post, still says what an upload built now
- * would (D478): the same placement and the same coordinate, to the bit. A row whose placement isn't
- * recorded (`rowPlacement`, written beside the id since A10-10) is taken not to, so it is never
- * reused on trust.
+ * would (D478): the same placement, the same caption, and the same coordinate, to the bit. A row whose
+ * placement isn't recorded (`rowPlacement`, written beside the id since A10-10) is taken not to, so it
+ * is never reused on trust.
  */
 export function rowStillSays(p: DraftPhoto, now: RowPlacement): boolean {
   const row = p.rowPlacement;
   if (p.photoId === undefined || row === undefined) return false;
   return (
     row.placeOnMap === now.placeOnMap &&
+    row.caption === now.caption &&
     row.coord?.lat === now.coord?.lat &&
     row.coord?.lng === now.coord?.lng
   );
@@ -278,7 +293,8 @@ export function rowStillSays(p: DraftPhoto, now: RowPlacement): boolean {
 /**
  * The photo with its row and both uploads forgotten (D478), to be uploaded again: a row's
  * coordinate can't be changed, and its files belong to it, so a row that no longer says what the
- * sheet does is replaced whole, never sent.
+ * sheet does is replaced whole, never sent. The hazard whose row it was goes with it (`hazardId`): the
+ * one sent next is the report's alone.
  */
 export function withoutRow(p: DraftPhoto): DraftPhoto {
   const {
@@ -286,6 +302,7 @@ export function withoutRow(p: DraftPhoto): DraftPhoto {
     rowPlacement: _placed,
     fullStorageId: _full,
     thumbStorageId: _thumb,
+    hazardId: _hazard,
     ...rest
   } = p;
   return rest;
@@ -294,10 +311,12 @@ export function withoutRow(p: DraftPhoto): DraftPhoto {
 /**
  * The photo as the sheet holds it now, with what an earlier attempt already uploaded for it (its
  * files, its row and what the row says, and a launch photo's settlement) — never the earlier
- * attempt's placement, which the person may have changed since (D478).
+ * attempt's placement or words, which the person may have changed since (D478). A photo filed on a
+ * hazard since the attempt keeps that hazard's row, so the report and the hazard have the one photo.
  */
 export function withUploadsOf(current: DraftPhoto, prior: DraftPhoto | undefined): DraftPhoto {
   if (prior === undefined) return current;
+  if (current.hazardId !== undefined && prior.photoId !== current.photoId) return current;
   return {
     ...current,
     ...(prior.fullStorageId !== undefined ? { fullStorageId: prior.fullStorageId } : {}),

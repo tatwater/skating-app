@@ -9,11 +9,13 @@ import {
   updateReport,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapModeBar } from '@/components/kit/map-controls';
-import { must, phoneScreen, settled } from '@/components/kit/storyKit';
+import { laptopScreen, must, phoneScreen, settled } from '@/components/kit/storyKit';
+import { setSheet, useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { HazardFlowView } from '../actions/HazardFlowView';
 import { applyMapClick, chooseDrawKind, chooseType, startDraft } from '../actions/hazardFlowModel';
@@ -30,7 +32,7 @@ import { RemoveLakeDialog } from './RemoveLakeDialog';
 import { LeaveDialog, SheetFoot, SheetTop } from './ReportSheet';
 import { SectionMeter } from './SectionMeter';
 import { SheetPanel } from './SheetPanel';
-import { PhotoTile, type Tile } from './SheetWords';
+import { PhotoTile, SheetWords, type Tile } from './SheetWords';
 import { SHEET_CLIP, SHEET_COLUMN, SHEET_FRAME } from './sheetFrame';
 import { refusalMessage } from './sheetModel';
 import { SheetSlotsProvider } from './sheetSlots';
@@ -75,6 +77,14 @@ async function reachable(el: HTMLElement) {
 }
 const noSideways = () =>
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+/** Nobody signed in, so the strip's one read (an edit's kept photos) never runs. */
+const NO_BACKEND = new ConvexReactClient('https://no-backend.convex.cloud');
+const signedOut = () => ({
+  isLoading: true,
+  isAuthenticated: false,
+  fetchAccessToken: async () => null,
+});
 
 const LAKES = [
   'Mascoma Lake',
@@ -1091,6 +1101,94 @@ export const RemovingAPhotoWithAMouse: Story = {
     await expect(remove.getBoundingClientRect().width).toBe(16);
   },
 };
+
+/** Six photos, each with its line: one still empty, one with more to say than a line holds. */
+const SIX = [
+  'The seam, looking north',
+  '',
+  'Where the snow starts, past the second point and all the way along to the inlet',
+  'Our tracks',
+  '',
+  'Launch',
+].map((caption, i) => ({
+  id: `ph${i}`,
+  fullUri: '',
+  thumbUri: '',
+  placeOnMap: i % 2 === 0,
+  caption,
+}));
+
+function SixPhotos() {
+  const post = useSheet();
+  const report = post?.reports[0];
+  if (post === null || report === undefined) return null;
+  return (
+    <div className="max-w-[29.25rem] p-(--space-4)">
+      <SheetWords
+        post={post}
+        ordered={post.reports}
+        editing={false}
+        activeReport={report}
+        timeZone="UTC"
+      />
+    </div>
+  );
+}
+
+/**
+ * The line under every photo, at the widths in use: the boxes line up under their photos, none is wider
+ * than its own, and one with more to say grows without moving the photos beside it.
+ */
+const sixPhotos = (size: readonly [number, number], perRow: number): Story => ({
+  beforeEach: () => {
+    const post = openPostSheet(
+      'body',
+      { waterBodyId: 'b1', bodyName: 'Mascoma Lake' },
+      NOW,
+      () => 'r0',
+    );
+    setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, photos: SIX })) });
+    return () => setSheet(null);
+  },
+  render: () => (
+    <ConvexProviderWithAuth client={NO_BACKEND} useAuth={signedOut}>
+      <SixPhotos />
+    </ConvexProviderWithAuth>
+  ),
+  play: async ({ canvasElement }) => {
+    if (size[0] < 768) await phoneScreen(...size);
+    else await laptopScreen(...size);
+    await document.fonts.ready;
+    const tiles = [...canvasElement.querySelectorAll('[data-slot="photo-tile"]')];
+    const boxes = within(canvasElement).getAllByRole('textbox', { name: /^A line about photo/ });
+    await expect(tiles).toHaveLength(6);
+    await expect(boxes).toHaveLength(6);
+    await waitFor(() => {
+      const tops = tiles.map((t) => Math.round(t.getBoundingClientRect().top));
+      expect(tops.filter((top) => top === tops[0])).toHaveLength(perRow);
+    });
+    for (const [i, box] of boxes.entries()) {
+      const [line, tile] = [box.getBoundingClientRect(), must(tiles[i]).getBoundingClientRect()];
+      await expect(line.top).toBeGreaterThanOrEqual(tile.bottom - 1);
+      await expect(line.left).toBeGreaterThanOrEqual(tile.left - 1);
+      await expect(line.right).toBeLessThanOrEqual(tile.right + 1);
+    }
+    // One line high while empty; the long one shows all it says.
+    const height = (i: number) => must(boxes[i]).getBoundingClientRect().height;
+    await expect(height(1)).toBeLessThan(40);
+    await expect(height(1)).toBeCloseTo(height(3), 0);
+    await expect(height(2)).toBeGreaterThan(height(1));
+    await expect(must(boxes[2]).scrollHeight).toBeLessThanOrEqual(must(boxes[2]).clientHeight + 1);
+    await noSideways();
+    // Typed in, it is that photo's.
+    await userEvent.type(must(boxes[1]), 'Ridge');
+    await expect(boxes[1]).toHaveValue('Ridge');
+  },
+});
+export const SixPhotosOnAPhone = sixPhotos([390, 844], 3);
+export const SixPhotosOnAnAndroid = sixPhotos([360, 740], 3);
+export const SixPhotosOnASmallPhone = sixPhotos([320, 568], 3);
+export const SixPhotosOnADesk = sixPhotos([1440, 900], 4);
 
 /** *Quick start*: the search is up where it can be used at once, and Tab meets the cards as they're seen. */
 export const QuickStart: Story = {

@@ -1903,7 +1903,7 @@ describe("a photo is erased only when nothing of its uploader's still uses it", 
     expect(after?.lastErrorClass).toBeUndefined();
   });
 
-  test('one a surviving hazard shows stays, whole, and in the export', async () => {
+  test('one a surviving hazard shows stays, in the export too, without what the report said of it', async () => {
     const { t, author, waterBodyId } = await setup();
     const { reportId, photoId } = await withPhotoOn(t, author.id, waterBodyId);
     const hazardId = await seedHazard(t, author.id, waterBodyId);
@@ -1913,9 +1913,9 @@ describe("a photo is erased only when nothing of its uploader's still uses it", 
     await sweep(t);
     expect(await get(t, reportId)).toBeNull();
     const photo = await get(t, photoId);
-    expect(photo).toMatchObject({ caption: 'the inlet 0' });
-    expect(photo?.erasedAt).toBeUndefined();
-    expect(photo?.reportId).toBeUndefined();
+    expect(photo).toMatchObject({ moderationStatus: 'visible', placeOnMap: false });
+    for (const field of ['caption', 'coord', 'erasedAt', 'reportId'])
+      expect(photo).not.toHaveProperty(field);
     expect(
       await t.run((ctx) => ctx.storage.getUrl(photo?.storageId as Id<'_storage'>)),
     ).not.toBeNull();
@@ -1953,9 +1953,11 @@ describe("a photo is erased only when nothing of its uploader's still uses it", 
       expect((await get(t, photoId))?.erasedAt).toBeUndefined();
     }
     await settleAll(t);
-    // Used by nothing: gone, blobs and all. Used by the hazard: kept, untouched.
+    // Used by nothing: gone, blobs and all. Used by the hazard: kept, without the report's words for it.
     expect(await get(t, photoId)).toBeNull();
-    expect(await get(t, shared)).toMatchObject({ caption: 'the inlet 0' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await get(t, shared)).toMatchObject({ moderationStatus: 'visible' });
+    expect(await get(t, shared)).not.toHaveProperty('caption');
     expect((await get(t, shared))?.erasedAt).toBeUndefined();
   });
 

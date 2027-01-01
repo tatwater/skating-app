@@ -134,6 +134,14 @@ export interface DraftPhoto {
    * stays off. Dropped whenever the photo is placed or taken off. Never sent.
    */
   unplacedByApp?: true;
+  /** What its author wrote under it, as typed: cleaned as it goes (`cleanCaption`). */
+  caption?: string;
+  /**
+   * The hazard it was also filed on, from this sheet (the photo's *This is a hazard…*): `photoId` is then
+   * that hazard's row, and the one row goes on the report too (`reuseHazardPhoto`). So a row that no longer
+   * says what the sheet does is set right, never deleted: a hazard on the map has it.
+   */
+  hazardId?: string;
   /** A Post-pool photo the author sent to the put-in or the lot instead of a Report (A10-7): filed as an access photo after the Post lands. */
   attachTo?: AccessPhotoTarget;
   /**
@@ -903,7 +911,14 @@ export interface PostFlushEffects {
     thumbStorageId: string;
     placeOnMap: boolean;
     coord?: LatLng;
+    caption?: string;
   }): Promise<string>;
+  /**
+   * Put a photo a hazard already has on the report too (`photos.putOnReport`): its one row, saying what
+   * the sheet says of it. `false` when the row is gone (the hazard was taken back), so the photo is sent
+   * again as its own. Absent, where no photo ever carries a hazard's row.
+   */
+  reuseHazardPhoto?(input: { photoId: string } & RowPlacement): Promise<boolean>;
   /**
    * Resolve a local track-draft id to its server `gpsActivities` id (Phase 08), flushing the track
    * first if it hasn't landed yet. Returns `null` when the track can't be sent — the report then goes
@@ -1005,8 +1020,13 @@ export function postFilesHazard(
   );
 }
 
-/** What a launch photo's row says: never placed, no coordinate (A10-7). */
-const LAUNCH_ROW: RowPlacement = { placeOnMap: false };
+/** What a launch photo's row says: never placed, no coordinate (A10-7), and the author's words for it. */
+const launchRowOf = (p: DraftPhoto): RowPlacement =>
+  rowPlacementOf({ placeOnMap: false }, p.caption);
+
+/** No row of it is ready for the report: not uploaded, or still only the hazard's it was filed on. */
+const notOnReportYet = (p: DraftPhoto): boolean =>
+  p.photoId === undefined || (p.hazardId !== undefined && p.rowPlacement === undefined);
 
 function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): DraftPhoto[] {
   return photos.map((p) => (p.id === updated.id ? updated : p));
@@ -1282,18 +1302,38 @@ export async function flushPost(
               hides,
               sendNeedsPlacementKnown(p, hides) ? placementKnownOf(r) : undefined,
             ),
+            p.caption,
           );
         // A row an attempt made before the create was sent goes with the Post only while it still
         // says what the sheet does: moved, taken off the map, the put-in hidden, the lake or the
         // track changed since, and it is uploaded again with what it says now, never sent as it was.
         if (p.photoId !== undefined && !createSent && !rowStillSays(p, now())) {
           const stale = p.photoId;
-          p = withoutRow(p);
-          r = { ...r, photos: replacePhoto(r.photos, p) };
-          await saveReport(r);
-          await effects.removePhotoRow?.(stale).catch(() => {});
+          if (p.hazardId === undefined) {
+            p = withoutRow(p);
+            r = { ...r, photos: replacePhoto(r.photos, p) };
+            await saveReport(r);
+            await effects.removePhotoRow?.(stale).catch(() => {});
+          } else if (leftOutIds.size > 0) {
+            leftOutIds.add(p.id);
+            continue;
+          } else {
+            // A hazard has this one. It goes on the report as the sheet has it now, or, when it went
+            // with its hazard since, is sent again as any photo is.
+            try {
+              const row = now();
+              const there = (await effects.reuseHazardPhoto?.({ photoId: stale, ...row })) ?? false;
+              p = there ? { ...p, rowPlacement: row } : withoutRow(p);
+              r = { ...r, photos: replacePhoto(r.photos, p) };
+              await saveReport(r);
+            } catch (error) {
+              if (!holdsHazard || limitRefusalIn(error) === null) throw error;
+              leftOutIds.add(p.id);
+              continue;
+            }
+          }
         }
-        if (p.photoId === undefined && (createSent || leftOutIds.size > 0)) {
+        if (notOnReportYet(p) && (createSent || leftOutIds.size > 0)) {
           // The create went without it, or a limit refused one already (the rest would be refused
           // too): left out, and the draft keeps it in case the create waits after all.
           leftOutIds.add(p.id);
@@ -1320,8 +1360,7 @@ export async function flushPost(
             const photoId = await effects.createPhotoRow({
               storageId: fullStorageId,
               thumbStorageId,
-              placeOnMap: rowPlacement.placeOnMap,
-              coord: rowPlacement.coord,
+              ...rowPlacement,
             });
             p = { ...p, photoId, rowPlacement };
             r = { ...r, photos: replacePhoto(r.photos, p) };
@@ -1417,10 +1456,16 @@ export async function flushPost(
     // same save that records the Post forgets them, so no later step or retry can name a file
     // that is gone (one `uploadPhoto` would otherwise skip, and a photo row would point at).
     const freed: string[] = [];
+    let forgot = false;
     const reports = d.reports.map((r) => ({
       ...r,
       photos: r.photos.map((p) => {
-        if (!leftOutIds.has(p.id) || p.photoId !== undefined) return p;
+        if (!leftOutIds.has(p.id)) return p;
+        if (p.photoId !== undefined) {
+          // A hazard's own photo that didn't get on the report: it stays the hazard's.
+          forgot = true;
+          return withoutRow(p);
+        }
         if (p.fullStorageId === undefined && p.thumbStorageId === undefined) return p;
         if (p.fullStorageId !== undefined) freed.push(p.fullStorageId);
         if (p.thumbStorageId !== undefined) freed.push(p.thumbStorageId);
@@ -1428,7 +1473,7 @@ export async function flushPost(
         return kept;
       }),
     }));
-    await save({ postId, reportIds, ...(freed.length > 0 ? { reports } : {}) });
+    await save({ postId, reportIds, ...(freed.length > 0 || forgot ? { reports } : {}) });
     for (const id of freed) await effects.removeBlob?.(id).catch(() => {});
     /** The pool's photos a limit left out (step 8): the Post is live, so they don't fail it. */
     let poolLeftOut = 0;
@@ -1490,8 +1535,11 @@ export async function flushPost(
         // and one nothing attaches is the orphan sweep's. A row recorded as placed was made for a
         // Report before the create went out, and a sent Post takes no change, so nothing attached
         // it: deleted.
-        if (p.photoId !== undefined && !rowStillSays(p, LAUNCH_ROW)) {
-          const stale = p.rowPlacement !== undefined ? p.photoId : undefined;
+        // Nor is one a hazard has deleted: the launch's is sent as its own.
+        const launchRow = launchRowOf(p);
+        if (p.photoId !== undefined && !rowStillSays(p, launchRow)) {
+          const stale =
+            p.rowPlacement !== undefined && p.hazardId === undefined ? p.photoId : undefined;
           p = withoutRow(p);
           await savePool();
           if (stale !== undefined) await effects.removePhotoRow?.(stale).catch(() => {});
@@ -1514,9 +1562,9 @@ export async function flushPost(
             const photoId = await effects.createPhotoRow({
               storageId: fullStorageId,
               thumbStorageId,
-              placeOnMap: false,
+              ...launchRow,
             });
-            p = { ...p, photoId, rowPlacement: LAUNCH_ROW };
+            p = { ...p, photoId, rowPlacement: launchRow };
             await savePool();
           }
           try {

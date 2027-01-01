@@ -1,13 +1,16 @@
 import {
   type DraftPhoto,
   dayStartOf,
+  dropPhoto,
   emptySheet,
   endTimeRow,
   endTimesOverTheDay,
   freshnessRefusal,
   LOCATE_GIVE_UP_MS,
   openPostSheet,
+  PHOTO_CAPTION_MAX_CHARS,
   type PostSheet,
+  roomLeft,
   type SheetReport,
   SKATE_WINDOW_WORDS,
   sectionSummary,
@@ -20,14 +23,20 @@ import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setSheet, useSheet } from '@/lib/sheetStore';
+import { getSheet, setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { UnitsProvider } from '@/lib/units';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
 import { EndTimePanel } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
-import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
+import {
+  CAPTION_HINT,
+  REMOVE_PHOTO_HINT,
+  SheetWords,
+  TRACK_PLACED_HINT,
+  titleHint,
+} from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
@@ -2406,12 +2415,75 @@ describe('SheetWords — the rest of the strip', () => {
       expect(document.querySelectorAll('[data-slot="photo-tile"]')).toHaveLength(1),
     );
     // Still there, after the tiles and the add button.
-    const strip = document.querySelector('[data-slot="photo-strip"]') as HTMLElement;
+    const add = screen.getByRole('button', { name: 'Add photos' });
     const google = screen.getByRole('button', { name: 'From Google Photos' });
-    const kids = [...strip.children];
-    expect(kids.indexOf(google)).toBeGreaterThan(
-      kids.indexOf(screen.getByRole('button', { name: 'Add photos' })),
-    );
+    expect(add.compareDocumentPosition(google)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('has a line under every photo from the start, and what’s typed stays with its photo', () => {
+    const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint);
+    const photo = (id: string) => ({ id, fullUri: '', thumbUri: '', placeOnMap: false });
+    setSheet({
+      ...post,
+      photos: [photo('loose')],
+      reports: post.reports.map((r) => ({ ...r, photos: [photo('a'), photo('b')] })),
+    });
+    render(<Connected />);
+    const boxes = () => screen.getAllByPlaceholderText<HTMLTextAreaElement>(CAPTION_HINT);
+    expect(boxes().map((b) => [b.getAttribute('aria-label'), b.value])).toEqual([
+      ['A line about photo 1', ''],
+      ['A line about photo 2', ''],
+      ['A line about photo 3', ''],
+    ]);
+    fireEvent.change(boxes()[1] as HTMLElement, {
+      target: { value: 'The seam,\n  looking north' },
+    });
+    fireEvent.change(boxes()[2] as HTMLElement, { target: { value: 'Whose?' } });
+    expect(getSheet()?.reports[0]?.photos.map((p) => p.caption)).toEqual([
+      undefined,
+      'The seam, looking north',
+    ]);
+    expect(getSheet()?.photos?.[0]?.caption).toBe('Whose?');
+    // The first goes: the words stay with the photo they're about.
+    act(() => updateSheet((p) => dropPhoto(p, 'a')));
+    expect(boxes().map((b) => b.value)).toEqual(['The seam, looking north', 'Whose?']);
+    // Near the cap it says how much room is left.
+    const room = () => roomLeft(boxes()[0]?.value ?? '', PHOTO_CAPTION_MAX_CHARS)?.words;
+    expect(room()).toBeUndefined();
+    fireEvent.change(boxes()[0] as HTMLElement, {
+      target: { value: 'x'.repeat(PHOTO_CAPTION_MAX_CHARS) },
+    });
+    expect(screen.getByText(room() as string)).toBeInTheDocument();
+  });
+
+  it('in an edit, a photo that’s up shows its line and takes another; one withheld has no box', () => {
+    const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint);
+    const first = post.reports[0];
+    if (first === undefined) throw new Error('no report');
+    const edit = {
+      ...post,
+      mode: { kind: 'edit' as const, reportId: first.id },
+      reports: [{ ...first, keptPhotoIds: ['said', 'bare', 'down'] }],
+    };
+    setSheet(edit);
+    const { rerender } = render(<Connected editing />);
+    // Still being read: nothing to type over yet.
+    expect(screen.queryByPlaceholderText(CAPTION_HINT)).toBeNull();
+    h.queries.set('photos:getUrls', [
+      { photoId: 'said', thumbUrl: 'https://t/1.jpg', caption: 'Before' },
+      { photoId: 'bare', thumbUrl: 'https://t/2.jpg' },
+    ]);
+    rerender(<Connected editing key="read" />);
+    const boxes = () => screen.getAllByPlaceholderText<HTMLTextAreaElement>(CAPTION_HINT);
+    expect(boxes().map((b) => b.value)).toEqual(['Before', '']);
+    fireEvent.change(boxes()[0] as HTMLElement, { target: { value: '' } });
+    expect(boxes()[0]?.value).toBe('');
+    expect(getSheet()?.reports[0]?.keptCaptions).toEqual({ said: null });
+    fireEvent.change(boxes()[0] as HTMLElement, { target: { value: 'After' } });
+    expect(getSheet()?.reports[0]?.keptCaptions).toEqual({ said: 'After' });
+    // Typed back to what it said: nothing is changed.
+    fireEvent.change(boxes()[0] as HTMLElement, { target: { value: 'Before' } });
+    expect(getSheet()?.reports[0]?.keptCaptions ?? {}).toEqual({});
   });
 
   it('ignores a pick with no images in it', async () => {

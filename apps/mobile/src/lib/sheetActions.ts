@@ -192,6 +192,7 @@ async function uploadPhoto(
         trackDraftId: report.trackDraftId,
       }),
     ),
+    photo.caption,
   );
   let p = photo;
   if (p.photoId !== undefined) {
@@ -215,8 +216,7 @@ async function uploadPhoto(
   const photoId = await convex.mutation(api.photos.create, {
     storageId: storageId as Id<'_storage'>,
     thumbStorageId: thumbStorageId as Id<'_storage'>,
-    placeOnMap: row.placeOnMap,
-    ...(row.coord !== undefined ? { coord: row.coord } : {}),
+    ...row,
   });
   checkpoint((q) => ({ ...q, photoId, rowPlacement: row }));
   return photoId;

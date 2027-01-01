@@ -9,11 +9,15 @@ import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  captionKeptPhoto,
+  captionPhoto,
   type DraftPhoto,
   dropPhoto,
+  PHOTO_CAPTION_MAX_CHARS,
   POST_TITLE_MAX_CHARS,
   type PostSheet,
   reportEndMs,
+  roomLeft,
   type SheetReport,
   sheetReducer,
   updateReport,
@@ -162,6 +166,8 @@ export interface Tile {
    * with nothing to press.
    */
   withheld: boolean;
+  /** What it says under it. Absent for a tile with no box: one withheld, or still being read. */
+  caption?: string;
 }
 
 function PhotoStrip({
@@ -208,6 +214,9 @@ function PhotoStrip({
           kept: true,
           // Only once the read has answered: while it loads, every kept tile waits blank.
           withheld: keptUrls !== undefined && found === undefined,
+          ...(found !== undefined
+            ? { caption: captionOn(r.keptCaptions, id) ?? found.caption ?? '' }
+            : {}),
         };
       }),
       ...r.photos.map((photo) => ({
@@ -217,6 +226,7 @@ function PhotoStrip({
         preview: sheetPhotoPreview(photo.id),
         kept: false,
         withheld: false,
+        caption: photo.caption ?? '',
       })),
     ]),
     ...(post.photos ?? []).map((photo) => ({
@@ -226,8 +236,22 @@ function PhotoStrip({
       preview: sheetPhotoPreview(photo.id),
       kept: false,
       withheld: false,
+      caption: photo.caption ?? '',
     })),
   ];
+
+  const say = (tile: Tile, text: string) =>
+    updateSheet((p) =>
+      tile.kept
+        ? captionKeptPhoto(
+            p,
+            tile.reportId ?? activeReport.id,
+            tile.photo.id,
+            text,
+            keptUrls?.find((k) => k.photoId === tile.photo.id)?.caption,
+          )
+        : captionPhoto(p, tile.photo.id, text),
+    );
 
   const remove = (tile: Tile) => {
     if (tile.kept) {
@@ -248,21 +272,25 @@ function PhotoStrip({
 
   return (
     <div className="flex flex-col gap-(--space-2)">
-      <div data-slot="photo-strip" className="flex flex-wrap items-center gap-(--space-1_5)">
-        {tiles.map((tile) => (
-          <PhotoTile
-            key={tile.photo.id}
-            tile={tile}
-            many={many}
-            editing={editing}
-            onRemove={() => remove(tile)}
-            menu={
-              photoTileMenu !== undefined && !tile.kept
-                ? (trigger) =>
-                    photoTileMenu({ photo: tile.photo, reportId: tile.reportId, trigger })
-                : null
-            }
-          />
+      <div data-slot="photo-strip" className={PHOTO_GRID}>
+        {tiles.map((tile, i) => (
+          <div key={tile.photo.id} className="flex min-w-0 flex-col">
+            <PhotoTile
+              tile={tile}
+              many={many}
+              editing={editing}
+              onRemove={() => remove(tile)}
+              menu={
+                photoTileMenu !== undefined && !tile.kept
+                  ? (trigger) =>
+                      photoTileMenu({ photo: tile.photo, reportId: tile.reportId, trigger })
+                  : null
+              }
+            />
+            {tile.caption !== undefined ? (
+              <PhotoCaption n={i + 1} text={tile.caption} onSay={(text) => say(tile, text)} />
+            ) : null}
+          </div>
         ))}
         <button
           type="button"
@@ -270,16 +298,10 @@ function PhotoStrip({
           data-attr="sheet-add-photos"
           disabled={busy}
           onClick={() => inputRef.current?.click()}
-          className="flex size-15.5 cursor-pointer items-center justify-center rounded-control border border-dashed border-line2 bg-transparent text-fg2 outline-none hover:text-fg focus-visible:shadow-focus disabled:cursor-progress"
+          className="flex aspect-4/3 w-full cursor-pointer items-center justify-center rounded-control border border-dashed border-line2 bg-transparent text-fg2 outline-none hover:text-fg focus-visible:shadow-focus disabled:cursor-progress"
         >
           <FontAwesomeIcon icon={faPlus} />
         </button>
-        {!editing && googlePhotos !== undefined
-          ? googlePhotos({
-              disabled: busy,
-              onPhotos: (drafts) => addSheetPhotos(drafts, outlines),
-            })
-          : null}
         <input
           ref={inputRef}
           type="file"
@@ -293,6 +315,14 @@ function PhotoStrip({
           }}
         />
       </div>
+      {!editing && googlePhotos !== undefined ? (
+        <div className="flex flex-wrap items-center gap-(--space-1_5) empty:hidden">
+          {googlePhotos({
+            disabled: busy,
+            onPhotos: (drafts) => addSheetPhotos(drafts, outlines),
+          })}
+        </div>
+      ) : null}
       {phone && editing && tiles.some((t) => t.kept && !t.withheld) ? (
         <p className="m-0 text-assist text-fg3">{REMOVE_PHOTO_HINT}</p>
       ) : null}
@@ -324,6 +354,56 @@ export const REMOVE_PHOTO_HINT = 'A photo you remove isn’t shown with the repo
 const WITHHELD = 'Not shown';
 const WITHHELD_LABEL = 'A photo that isn’t shown with this report; it stays with it';
 
+/** Three to a row on any phone, four on a desktop's sheet: wide enough for a few words under each. */
+export const PHOTO_GRID =
+  'grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] items-start gap-(--space-1_5) gap-y-(--space-2_5)';
+
+/** What an edit changed a kept photo to say, `''` for one cleared; absent while it's as it was. */
+function captionOn(said: SheetReport['keptCaptions'], photoId: string): string | undefined {
+  const text = said?.[photoId];
+  return text === null ? '' : text;
+}
+
+/** In the box until something is written there. */
+export const CAPTION_HINT = 'What’s this?';
+
+/**
+ * The line under a photo: there from the start, one line high until what's written needs more. A caption is
+ * one line of words, so Enter and a pasted line break are spaces.
+ */
+export function PhotoCaption({
+  n,
+  text,
+  onSay,
+}: {
+  n: number;
+  text: string;
+  onSay: (text: string) => void;
+}) {
+  const room = roomLeft(text, PHOTO_CAPTION_MAX_CHARS);
+  return (
+    <>
+      <Textarea
+        variant="underline"
+        grows
+        rows={1}
+        aria-label={`A line about photo ${n}`}
+        data-attr="sheet-photo-caption"
+        placeholder={CAPTION_HINT}
+        maxLength={PHOTO_CAPTION_MAX_CHARS}
+        className="min-h-[calc(1lh+2*var(--space-1))] py-(--space-1) text-assist"
+        value={text}
+        onChange={(e) => onSay(e.target.value.replace(/\s*\n\s*/g, ' '))}
+      />
+      {room !== null ? (
+        <p role="status" className="m-0 text-assist text-fg2">
+          {room.words}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /** Exported for its story: what shows on a tile without a hover is only true in a browser. */
 export function PhotoTile({
   tile,
@@ -349,7 +429,7 @@ export function PhotoTile({
       data-slot="photo-tile"
       data-unassigned={unassigned ? '' : undefined}
       className={cn(
-        'group/tile relative size-15.5 overflow-hidden rounded-control border border-solid bg-raise',
+        'group/tile relative aspect-4/3 w-full overflow-hidden rounded-control border border-solid bg-raise',
         unassigned ? 'border-warn' : 'border-line',
       )}
     >

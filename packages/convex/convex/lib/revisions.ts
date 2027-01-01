@@ -43,7 +43,10 @@ export type ReportSnapshot = Pick<
   | 'notes'
   | 'showPutIn'
   | 'photoIds'
->;
+> & {
+  /** What it said under its photos, in their order; absent when it said nothing. */
+  photoCaptions?: readonly { photoId: Id<'photos'>; caption: string }[];
+};
 
 const REPORT_CONTENT_KEYS = [
   'point',
@@ -66,15 +69,22 @@ const REPORT_CONTENT_KEYS = [
   'notes',
   'showPutIn',
   'photoIds',
-] as const satisfies readonly (keyof ReportSnapshot)[];
+] as const satisfies readonly (keyof ReportSnapshot & keyof Doc<'reports'>)[];
 
-/** The content block of a Report row, `undefined` fields dropped so the snapshot is exactly what was set. */
-export function reportSnapshotOf(report: Doc<'reports'>): ReportSnapshot {
+/**
+ * The content block of a Report row, `undefined` fields dropped so the snapshot is exactly what was set,
+ * with the words under its photos, which are on the photos' own rows (`photoCaptionsOf`).
+ */
+export function reportSnapshotOf(
+  report: Doc<'reports'>,
+  photoCaptions: NonNullable<ReportSnapshot['photoCaptions']>,
+): ReportSnapshot {
   const out: Partial<ReportSnapshot> = {};
   for (const key of REPORT_CONTENT_KEYS) {
     const value = report[key];
     if (value !== undefined) (out as Record<string, unknown>)[key] = value;
   }
+  if (photoCaptions.length > 0) out.photoCaptions = photoCaptions;
   return out as ReportSnapshot;
 }
 

@@ -28,6 +28,7 @@ import {
   flushErrorMessage,
   flushPost,
   hazardAnswers,
+  keptCaptionsToSave,
   type LimitRefusal,
   limitRefusalIn,
   type PostDraft,
@@ -305,13 +306,21 @@ function webEffects(
       thumbStorageId: string;
       placeOnMap: boolean;
       coord?: { lat: number; lng: number };
+      caption?: string;
     }) =>
       convex.mutation(api.photos.create, {
         storageId: input.storageId as Id<'_storage'>,
         thumbStorageId: input.thumbStorageId as Id<'_storage'>,
         placeOnMap: input.placeOnMap,
         ...(input.coord !== undefined ? { coord: input.coord } : {}),
+        ...(input.caption !== undefined ? { caption: input.caption } : {}),
       }),
+    // One filed on a hazard from this sheet: the one photo, on both.
+    reuseHazardPhoto: async ({
+      photoId,
+      ...row
+    }: Parameters<NonNullable<PostFlushEffects['reuseHazardPhoto']>>[0]) =>
+      convex.mutation(api.photos.putOnReport, { photoId: photoId as Id<'photos'>, ...row }),
     // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
     fileSightingPins: async ({
       waterBodyId,
@@ -432,6 +441,7 @@ export async function saveSheetEditOnWeb(
   if (!report) throw new Error('Nothing to save');
   try {
     const uploaded: Id<'photos'>[] = [];
+    const photoCaptions = keptCaptionsToSave(report);
     // Rows an earlier save made that no longer say what their photo does: deleted only once the
     // update that replaces them has landed, since one may be on the live Report already (an
     // earlier save that landed with its answer lost). Left alone if the update fails; a row no
@@ -450,6 +460,7 @@ export async function saveSheetEditOnWeb(
             trackDraftId: report.trackDraftId,
           }),
         ),
+        photo.caption,
       );
       if (photo.photoId !== undefined) {
         // A row reused only while it still says what the photo does now; else a fresh one.
@@ -457,7 +468,19 @@ export async function saveSheetEditOnWeb(
           uploaded.push(photo.photoId as Id<'photos'>);
           continue;
         }
-        stale.push(photo.photoId as Id<'photos'>);
+        if (photo.hazardId === undefined) stale.push(photo.photoId as Id<'photos'>);
+        // A hazard has it: that row goes on the report too, unless it went with its hazard since.
+        else if (
+          await convex.mutation(api.photos.putOnReport, {
+            photoId: photo.photoId as Id<'photos'>,
+            ...row,
+          })
+        ) {
+          uploaded.push(photo.photoId as Id<'photos'>);
+          // Said again with the edit, for one an earlier save whose answer was lost put on already.
+          photoCaptions.push({ photoId: photo.photoId, caption: row.caption ?? null });
+          continue;
+        }
       }
       const upload = async (uri: string) => {
         const blob = sheetPhotoBlob(uri);
@@ -481,8 +504,7 @@ export async function saveSheetEditOnWeb(
         await convex.mutation(api.photos.create, {
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
-          placeOnMap: row.placeOnMap,
-          ...(row.coord !== undefined ? { coord: row.coord } : {}),
+          ...row,
         }),
       );
     }
@@ -497,6 +519,14 @@ export async function saveSheetEditOnWeb(
       ...content,
       reportId,
       photoIds: [...(report.keptPhotoIds as Id<'photos'>[]), ...uploaded],
+      ...(photoCaptions.length > 0
+        ? {
+            photoCaptions: photoCaptions.map(({ photoId, caption }) => ({
+              photoId: photoId as Id<'photos'>,
+              caption,
+            })),
+          }
+        : {}),
       ...(attachHazardIds.length > 0
         ? { attachHazardIds: attachHazardIds as Id<'hazards'>[] }
         : {}),
