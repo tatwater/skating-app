@@ -1,9 +1,9 @@
 import { type HazardType, type HazardVerdict, sheetAnswerLabel } from '@skating/core';
 
 /**
- * What a delete confirmation says about a skater's own post (Ma281, B07 §7.1): the report's and the
- * comment's alike, one sentence for both, and the same promise `PRIVACY.md` makes ("Deleting one
- * thing you posted"). The app's curly apostrophes; the words are the founder's.
+ * What a delete confirmation says about a skater's own report (Ma281, B07 §7.1): the same promise
+ * `PRIVACY.md` makes ("Deleting one thing you posted"). The app's curly apostrophes; the words are the
+ * founder's, here and for a comment.
  */
 export const DELETE_OWN_POST_WORDS =
   'It comes off the lake and the feed now, and you can’t bring it back. We erase it for good after 30 days. If it’s been flagged or a moderator stepped in, we keep it until that’s settled.';
@@ -60,3 +60,7 @@ export function staysUpWords({ access, hazards, answers }: LeftUp): string[] {
 }
 
 export const DELETE_COMMENT_TITLE = 'Delete this comment?';
+
+/** A comment is on its report and nowhere else, and what was said under it isn't its author's to take. */
+export const DELETE_COMMENT_WORDS =
+  'It comes off the report now, and you can’t bring it back. Replies to it stay.';

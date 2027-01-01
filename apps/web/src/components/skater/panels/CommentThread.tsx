@@ -26,7 +26,7 @@ import { SectionSlug } from '../../kit/section-slug';
 import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { PersonName } from '../../PersonName';
-import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from './deleteWords';
+import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
 import { ageLabel } from './panelTime';
 import { writeError } from './RatingsRow';
 import { type UnsentComments, useOwnComments } from './unsentComments';
@@ -466,7 +466,7 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
       <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{DELETE_COMMENT_TITLE}</AlertDialogTitle>
-          <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
+          <AlertDialogDescription>{DELETE_COMMENT_WORDS}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel />

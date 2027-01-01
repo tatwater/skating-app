@@ -22,7 +22,6 @@ vi.mock('@/lib/analytics', async (load) => ({
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { Comments } from './Comments';
 import { type CommentNodeData, CommentThreadView, DeleteComment } from './CommentThread';
-import { DELETE_OWN_POST_WORDS } from './deleteWords';
 
 // The armed action's dots ask jsdom for Web Animations.
 polyfillAnimate();
@@ -366,12 +365,14 @@ describe('Comments', () => {
 describe('DeleteComment', () => {
   beforeEach(() => m.toast.mockReset());
 
-  it('asks first, in the words a report’s delete uses, and Cancel keeps the comment', async () => {
+  it('asks first, in the founder’s words, and Cancel keeps the comment', async () => {
     const onDelete = vi.fn(() => Promise.resolve());
     render(<DeleteComment onDelete={onDelete} />);
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' });
-    expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    expect(dialog).toHaveTextContent(
+      'It comes off the report now, and you can’t bring it back. Replies to it stay.',
+    );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(onDelete).not.toHaveBeenCalled();

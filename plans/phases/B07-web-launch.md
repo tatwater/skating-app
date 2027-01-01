@@ -1429,7 +1429,8 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
 - **Ma281's web words:** the report delete confirmation, and a new confirmation on a comment's
   *Delete* titled "Delete this comment?", both saying: "It comes off the lake and the feed now, and
   you can't bring it back. We erase it for good after 30 days. If it's been flagged or a moderator
-  stepped in, we keep it until that's settled." `PRIVACY.md` already says it (#264).
+  stepped in, we keep it until that's settled." `PRIVACY.md` already says it (#264). A comment's has
+  had words of its own since 2027-01-01 (D666).
 - **Clerk's sign-up challenge** needs no code change (checked 2026-12-14, again 2026-12-20). The
   report-only Content-Security-Policy B07-3 added (`lib/securityHeaders.ts`) already allows what
   the challenge needs, and any enforcing one must keep it: `script-src` the Clerk Frontend
