@@ -16,12 +16,12 @@
 import { freshnessRefusal } from './endTimeChips';
 import type { LatLng } from './geometry';
 import {
-  FUTURE_REPORT_MESSAGE,
+  futureReportMessage,
   type MinimumSetReport,
   minimumSetGaps,
   minimumSetMessage,
   type ReportInput,
-  STALE_REPORT_MESSAGE,
+  staleReportMessage,
   type ThicknessReadingInput,
 } from './report';
 import {
@@ -553,8 +553,8 @@ export function formCreateRefusal(
   now: number,
 ): string | null {
   const refusal = freshnessRefusal(report.skateEndTime, now);
-  if (refusal === 'too_old') return STALE_REPORT_MESSAGE;
-  if (refusal === 'in_future') return FUTURE_REPORT_MESSAGE;
+  if (refusal === 'too_old') return staleReportMessage(report.observedFrom);
+  if (refusal === 'in_future') return futureReportMessage(report.observedFrom);
   const gaps = minimumSetGaps(report, hazardCount);
-  return gaps.length > 0 ? minimumSetMessage(gaps) : null;
+  return gaps.length > 0 ? minimumSetMessage(gaps, report.observedFrom) : null;
 }

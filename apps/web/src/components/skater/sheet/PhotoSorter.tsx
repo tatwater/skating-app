@@ -8,6 +8,7 @@ import {
 } from '@skating/core';
 import { useConvex } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from '@/components/kit/toast';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { lakeZones } from '@/lib/lakeZones';
 import { updateSheet } from '@/lib/sheetStore';
@@ -26,6 +27,7 @@ import {
   sortNote,
   sortPhotosIntoTabs,
 } from './photoSort';
+import { photosNoRoomWords } from './postLimit';
 
 /** Photos a hundred meters apart are one lookup: the lake under them is the same. */
 export function coordKey(c: LatLng): string {
@@ -54,6 +56,11 @@ function saySorted(
     const sorted = sortedOnto(after, tabs);
     sayMoved({ kind: 'words', draftId: after.draftId, homeId: '', words, sorted });
   }
+}
+
+/** Photos the Post had no room to open another report for (`postLimit`), all of them in the pool. */
+function sayNoRoom(count: number): void {
+  if (count > 0) toast({ title: photosNoRoomWords(count), tone: 'warn' });
 }
 
 /**
@@ -214,15 +221,16 @@ export function PhotoSorter({
           zones: lakeZones(),
         });
         if (out === null) return current;
+        sayNoRoom(out.noRoom);
         if (waiting) first ??= out.firstReportId;
         // One lake's photos over several days are all this Report's to have; three lakes' aren't.
-        const oneLake = new Set(tabs.map((t) => t.waterBodyId)).size === 1;
+        const oneLake = new Set(out.laid.map((t) => t.waterBodyId)).size === 1;
         saySorted(
           current,
           out.post,
           open !== undefined && (!waiting || oneLake) ? activeId : null,
           {
-            tabs,
+            tabs: out.laid,
             added: answered.length,
             timeZone,
           },

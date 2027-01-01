@@ -6189,6 +6189,8 @@ its own decay and its own card for a 9% case that shrinks as the poster's friend
 ## D192 — End time is required, to the half hour, pinned to the minute when possible (A10)
 
 > **Amended by [D556](#d556--now-is-when-they-came-to-the-sheet-b03-amends-d192):** on the web, "now" is read again.
+> **And by [D622](#d622--a-look-from-the-shore-has-the-time-they-looked-and-no-time-off-the-ice-b03-amends-d192):** someone
+> who only looked is asked when they looked.
 
 **Decided (2026-09-18).** `skateEndTime` is filled exactly from a track when one exists. Otherwise
 the sheet offers a chip row: the **minute the sheet was opened** ("04:12 PM"), pinned and kept if
@@ -16171,6 +16173,9 @@ county in a search row (D573), and typing that county found nothing: the search 
 
 ## D575 — A search lists inactive lakes under the active ones, and a county typed reaches the inactive lakes there (B03; extends D573, D574, D605)
 
+> **Amended by [D621](#d621--a-lake-whose-whole-name-was-typed-is-never-under-one-that-only-shares-a-word-b03-amends-d575-d605):**
+> an inactive lake of the exact name typed isn't under an active one that only shares a word.
+
 **Decided 2026-12-31 (founder: keep active and inactive lakes apart in a list, "maybe just a dividing line", and make a
 county narrow the inactive ones; the rules are the builder's).** A check of D574 on dev found that 94 lakes in 100 there
 aren't on the active map (1,448 active of 25,011), and that a search listed them among the active ones, told apart only by
@@ -16606,6 +16611,48 @@ that runs out.
 **Not chosen:** more chips instead. A line that keeps being written is how we learn which chip is missing.
 
 **Related:** D70, D73, D197, D609, [`phase-B03`](./phases/B03-skater-web.md) §8.33.
+
+---
+
+## D621 — A lake whose whole name was typed is never under one that only shares a word (B03; amends D575, D605)
+
+**Decided (2026-12-31, by the builder, from a scout's run in a browser; the founder can change it):** typing a pond's
+exact name could list it last, under *Inactive lakes*, below every active lake that only had a word of it, and Enter
+took one of those. Most ponds a scout looks at aren't on the active map.
+
+- **Lakes of the name typed come first: the active ones, then the inactive ones** under *Inactive lakes*, as D575 drew
+  them. The rest follow under *Other lakes* and *Other inactive lakes*. A town or state typed beside the name doesn't
+  count as part of it.
+- **Where no inactive lake has the whole name, nothing changes** from D575.
+- **"St." is "Saint", "Mt." is "Mount" and "Ft." is "Fort"**, and "Joes" is "Joe's", in what's typed and in a lake's name.
+- **Enter takes a lake of the name typed** where there is one, active or not.
+- **Among lakes that match equally well, the ones near the post's other lakes come first** in the report sheet's search.
+  That orders only the rows the server sent, and reads nothing more.
+
+**The other way:** rank an inactive lake of the exact name over an active one of the same name. Not done: the active one
+is likelier meant, and both are in sight.
+
+**Related:** D573, D574, D575, D605, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
+
+---
+
+## D622 — A look from the shore has the time they looked, and no time off the ice (B03; amends D192)
+
+**Decided (2026-12-31; the founder confirmed the words, and that it's one time and not a range, with no skating
+words):** someone who only looked was asked "When did
+you get off the ice?", refused for "when you got off the ice", and their report told readers they'd been on it.
+
+- **From the shore or a drive-by it's "When did you look?"**; seen by someone else, "When was it seen?". One time: no
+  start and no length are asked, shown or sent.
+- **Readers are told "seen 10:25 AM"**, not "off the ice", on the report's page, and "Seen" in the history of its edits.
+  The card and the group email have the one time.
+- **What's stored is the same.** The time is the report's end, as D192 has it, and dates it the same way.
+- **An answer to "How did you see it?" that changes keeps the time.** A start given before it stays on the sheet while
+  it's open, and comes back if they change their mind.
+
+**Not decided here:** whether "How was it?" and "Who is it for?" stay required of someone who only looked.
+
+**Related:** D3, D192, D427, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
 
 ---
 

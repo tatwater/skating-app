@@ -742,6 +742,23 @@ describe('the photo pool (A10-7)', () => {
     });
   });
 
+  it('a look’s photos are judged by the time it was, not by a start given before they said so', () => {
+    const { m } = twoLakes();
+    const start = NOW - 5 * 3_600_000;
+    const begun = {
+      ...m,
+      sheet: sheetReducer(m.sheet, { type: 'setScalar', key: 'skateStartTime', value: start }),
+    };
+    expect(reportCandidate(begun, {}).startMs).toBe(start);
+    const looked = sheetReducer(begun.sheet, {
+      type: 'select',
+      field: 'observedFrom',
+      key: 'shore',
+      value: 'shore',
+    });
+    expect(reportCandidate({ ...begun, sheet: looked }, {})).not.toHaveProperty('startMs');
+  });
+
   it('re-runs the rules quietly when a lake’s outline arrives', () => {
     const { post, c } = twoLakes();
     const before = addPostPhotos(

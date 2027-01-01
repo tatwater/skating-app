@@ -10,12 +10,16 @@ import {
 } from '@/components/kit/dropdown-menu';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
+import { roomInPost } from './postLimit';
 import type { AnotherReportSlotProps } from './sheetSlots';
 
 /**
  * *Another report* (5.16/5.17): the same lake at another time, inserted after the Report it is about
  * (the tabs sort by time once it has one), or a different lake — a fresh Report on the same full
  * *Which lake?* the top bar opens. Pure over the Post, so the two adds are unit-tested.
+ *
+ * A post holds only so many: as it fills, the note beside this says how many it has (`LimitNote`), and
+ * once it's full there's no button at all.
  */
 export function addAnotherVisit(
   post: PostSheet,
@@ -60,6 +64,7 @@ export function AnotherReport({
   activeReportId,
   onAdded,
   variant = 'tab',
+  besideNote = false,
 }: AnotherReportSlotProps) {
   const post = useSheet();
   const active = post?.reports.find((r) => r.id === activeReportId);
@@ -67,13 +72,15 @@ export function AnotherReport({
   const add = (make: (p: PostSheet) => { post: PostSheet; reportId: string } | null) => {
     let added: string | null = null;
     updateSheet((p) => {
-      const made = make(p);
+      // Photos or a track may have taken the last of the room since the menu opened.
+      const made = roomInPost(p) > 0 ? make(p) : null;
       if (made === null) return p;
       added = made.reportId;
       return made.post;
     });
     if (added !== null) onAdded(added);
   };
+  if (post !== null && roomInPost(post) <= 0) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -88,7 +95,10 @@ export function AnotherReport({
         )}
       >
         <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-        {variant === 'icon' ? null : 'Another report'}
+        {variant === 'icon' ? null : (
+          // A tablet's or a small laptop's row needs the width for the note more than for the words.
+          <span className={cn(besideNote && 'max-xl:sr-only')}>Another report</span>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-82.5 max-w-(--available-width)">
         <DropdownMenuItem

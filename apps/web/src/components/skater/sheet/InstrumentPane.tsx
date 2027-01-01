@@ -7,6 +7,8 @@ import {
   type SheetReport,
   selectedValues,
   sheetReducer,
+  sheetSeenOffIce,
+  sheetSkateStart,
   startForEnd,
   timelineFraction,
   timelineModel,
@@ -23,7 +25,7 @@ import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
-import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
+import { AddTrack, INSTRUMENT_ADD_TRACK, INSTRUMENT_TRACK_ROOM } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
 import { guessedEndMs } from './endGuess';
 import { INSTRUMENT_BOX } from './InstrumentDock';
@@ -82,7 +84,8 @@ export function InstrumentPane({
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [end] = selectedValues(sheet, 'endTime');
   const endMs = end?.ms;
-  const startMs = sheet.scalars.skateStartTime;
+  const startMs = sheetSkateStart(sheet);
+  const offIce = sheetSeenOffIce(sheet);
   const gps = end?.precision === 'gps';
   const dispatch = useCallback(
     (action: Parameters<typeof sheetReducer>[1]) =>
@@ -121,13 +124,12 @@ export function InstrumentPane({
     const others = ordered.flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);
       if (e === undefined) return [];
+      const start = sheetSkateStart(r.sheet);
       return [
         {
           id: r.id,
           label: `${i + 1} · ${(r.bodyName ?? 'lake').toUpperCase()}`,
-          ...(r.sheet.scalars.skateStartTime !== undefined
-            ? { startMs: r.sheet.scalars.skateStartTime }
-            : {}),
+          ...(start !== undefined ? { startMs: start } : {}),
           endMs: e,
         },
       ];
@@ -138,11 +140,12 @@ export function InstrumentPane({
       ...(endMs !== undefined ? { endMs } : {}),
       ...(startMs !== undefined ? { startMs } : {}),
       ...(dayMs !== undefined ? { dayMs } : {}),
+      offIce,
       sun,
       others,
       ladder,
     });
-  }, [ordered, report.id, timeZone, now, endMs, startMs, dayMs, sun, ladder]);
+  }, [ordered, report.id, timeZone, now, endMs, startMs, dayMs, offIce, sun, ladder]);
 
   // The linked track, when a server activity is attached (an import, an unreported skate).
   const mine = useQuery(api.gpsActivities.listMine, report.activityId !== undefined ? {} : 'skip');
@@ -256,7 +259,7 @@ export function InstrumentPane({
         inert && 'opacity-50',
       )}
     >
-      <div className={cn('relative min-h-60 flex-1', INSTRUMENT_BOX)}>
+      <div className={cn('relative min-h-60 flex-1', INSTRUMENT_BOX, INSTRUMENT_TRACK_ROOM)}>
         {/* In the map once there is one, as a hazard's bar is: a wheel or a drag over it is the map's. */}
         {glMap !== null && !held ? <MapOverlay map={glMap}>{head}</MapOverlay> : head}
         {body?.polygon ? (
@@ -300,7 +303,8 @@ export function InstrumentPane({
           model={model}
           dim={mode !== null}
           endLocked={gps}
-          pair={lengthGiven(sheet) !== undefined}
+          offIce={offIce}
+          pair={!offIce && lengthGiven(sheet) !== undefined}
           {...(!gps
             ? {
                 onSetEnd: (ms: number) => {
@@ -313,8 +317,13 @@ export function InstrumentPane({
                   });
                   if (start !== null) dispatch(start);
                 },
-                onSetStart: (ms: number) =>
-                  dispatch({ type: 'setScalar', key: 'skateStartTime', value: ms }),
+                // A look has no start to place.
+                ...(offIce
+                  ? {}
+                  : {
+                      onSetStart: (ms: number) =>
+                        dispatch({ type: 'setScalar', key: 'skateStartTime', value: ms }),
+                    }),
               }
             : {})}
         />

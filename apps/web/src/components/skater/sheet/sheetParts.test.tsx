@@ -25,12 +25,13 @@ import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.f
 import { UnitsProvider } from '@/lib/units';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
-import { aheadWords, EndTimePanel, NOT_YET_WORDS } from './EndTimePanel';
+import { EndTimePanel } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
+import { whenWords } from './whenWords';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -786,6 +787,65 @@ describe('LakeNameSearch — the keyboard path', () => {
       type('masc ');
       press('Enter');
       expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
+    });
+  });
+
+  describe('a lake whose whole name was typed', () => {
+    const body = (id: string, name: string, more: object = {}) => ({
+      kind: 'body',
+      _id: id,
+      waterBodyId: id,
+      name,
+      type: 'lake',
+      states: ['NY'],
+      towns: ['Santa Clara'],
+      centroid: { lat: 44, lng: -74 },
+      ...more,
+    });
+    const listed = () =>
+      screen.getAllByRole('list').map((list) => [
+        list.getAttribute('aria-label') ??
+          document.getElementById(list.getAttribute('aria-labelledby') as string)?.textContent,
+        within(list)
+          .getAllByRole('button')
+          .map((b) => b.querySelector('span')?.textContent),
+      ]);
+
+    it('is over an active one that shares a word, and is what Enter picks', async () => {
+      const user = userEvent.setup();
+      h.queries.set('waterBodies:searchByName', [
+        body('b1', 'Lower Saint Regis Lake'),
+        body('b2', 'Upper Saint Regis Lake', { inactive: true }),
+        body('b3', 'Saint Regis Pond', { inactive: true }),
+      ]);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      await user.type(screen.getByRole('searchbox'), 'Upper St. Regis Lake');
+      await screen.findByRole('button', { name: /Upper Saint/ });
+      expect(listed()).toEqual([
+        ['Inactive lakes', ['Upper Saint Regis Lake']],
+        ['Other lakes', ['Lower Saint Regis Lake']],
+        ['Other inactive lakes', ['Saint Regis Pond']],
+      ]);
+      await user.keyboard('{Enter}');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({
+        waterBodyId: 'b2',
+        name: 'Upper Saint Regis Lake',
+      });
+    });
+
+    it('is the one near the post’s other lakes, of several', async () => {
+      const user = userEvent.setup();
+      h.queries.set('waterBodies:searchByName', [
+        body('far', 'Square Pond', { centroid: { lat: 41, lng: -72 } }),
+        body('near', 'Square Pond', { centroid: { lat: 44.4, lng: -74.2 } }),
+      ]);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} near={[{ lat: 44.5, lng: -74.3 }]} />);
+      await user.type(screen.getByRole('searchbox'), 'square pond');
+      await screen.findAllByRole('button', { name: /Square Pond/ });
+      await user.keyboard('{Enter}');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'near', name: 'Square Pond' });
     });
   });
 
@@ -1586,6 +1646,9 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(start()).toBeUndefined();
     expect(ends()).toEqual([threeBack]);
     expect(screen.getByText('Your start time is off, and how long with it.')).toBeInTheDocument();
+    // Said of the end it was beside, and old news once there's another.
+    setTimes(threeBack - 30 * 60_000);
+    expect(screen.queryByText('Your start time is off, and how long with it.')).toBeNull();
   });
 
   it('a length they gave goes along with every end, and a start they gave stays', () => {
@@ -1653,6 +1716,17 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     const asked = screen.getByText(/It's after dark/);
     expect(chip.compareDocumentPosition(asked)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     fireEvent.click(chip);
+    expect(screen.queryByText(/It's after dark/)).toBeNull();
+  });
+
+  it('after dark, Reset doesn’t ask again which day it was, with the day chosen above it', () => {
+    render(<Panel sunset={NOW - 3 * 3_600_000} />);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
+    setTimes(NOW - 95 * 60_000);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[0] as HTMLElement);
+    expect(screen.getByText(/^Your end time is off/)).toBeInTheDocument();
     expect(screen.queryByText(/It's after dark/)).toBeNull();
   });
 
@@ -1917,7 +1991,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     fireEvent.change(box, { target: { value: '12:08' } });
     expect(at(ends()[0])).toMatch(/12:08 PM$/);
     expect(box).toBeInvalid();
-    expect(box).toHaveAccessibleDescription(NOT_YET_WORDS);
+    expect(box).toHaveAccessibleDescription(whenWords('on_ice').notYet);
     // The minute it is, is no slip.
     fireEvent.change(box, { target: { value: '11:52' } });
     expect(at(ends()[0])).toMatch(/11:52 AM$/);
@@ -1935,10 +2009,10 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     fireEvent.change(box, { target: { value: '12:00' } });
     expect(at(ends()[0])).toMatch(/12:00 PM$/);
     expect(box).toBeValid();
-    expect(screen.getByText(aheadWords('12:00 PM'))).toBeInTheDocument();
+    expect(screen.getByText(whenWords('on_ice').ahead('12:00 PM'))).toBeInTheDocument();
     // Off the ladder it stays up with the picker closed.
     fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
-    expect(screen.getByText(aheadWords('12:00 PM'))).toBeInTheDocument();
+    expect(screen.getByText(whenWords('on_ice').ahead('12:00 PM'))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^When/ }));
     expect(screen.getByRole('button', { name: /^When/ })).not.toHaveTextContent('Not yet');
   });
@@ -2069,6 +2143,75 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(screen.queryByText(SKATE_WINDOW_WORDS.too_long)).toBeNull();
     // The end is the track's still.
     expect(ends()).toEqual([threeBack]);
+  });
+
+  describe('a look from off the ice', () => {
+    const from = (value: 'on_ice' | 'shore' | 'secondhand') =>
+      act(() => panelDispatch?.({ type: 'select', field: 'observedFrom', key: value, value }));
+
+    it('asks one time, and brings the skate’s questions back with what was in them', () => {
+      render(<Panel />);
+      setTimes(threeBack, threeBack - 90 * 60_000);
+      expect(screen.queryByText('When did you look?')).toBeNull();
+      from('shore');
+      expect(screen.getByText('When did you look?')).toBeInTheDocument();
+      expect(screen.getByText('Time')).toBeInTheDocument();
+      for (const gone of ['End', 'Started', 'How long'])
+        expect(screen.queryByText(gone)).toBeNull();
+      expect(screen.queryByRole('button', { name: '1 h 30' })).toBeNull();
+      from('secondhand');
+      expect(screen.getByText('When was it seen?')).toBeInTheDocument();
+      from('on_ice');
+      expect(screen.getByRole('button', { name: '1 h 30' })).toBeInTheDocument();
+      expect(ends()).toEqual([threeBack]);
+      expect(start()).toBe(threeBack - 90 * 60_000);
+    });
+
+    it('says nothing is wrong with a start that isn’t asked for', () => {
+      render(<Panel />);
+      setTimes(threeBack, threeBack + 60_000);
+      const when = screen.getByRole('button', { name: /^When/ });
+      fireEvent.click(when);
+      expect(when).toHaveTextContent('Check the times');
+      from('shore');
+      expect(when).not.toHaveTextContent('Check the times');
+    });
+
+    it('calls the time what it is, in every line about it', () => {
+      vi.setSystemTime(Date.UTC(2027, 0, 16, 16, 52, 20));
+      render(<Panel />);
+      from('shore');
+      fireEvent.click(screen.getByRole('button', { name: 'Another time' }));
+      const box = screen.getByLabelText('The minute you looked');
+      fireEvent.change(box, { target: { value: '15:00' } });
+      expect(box).toHaveAccessibleDescription(
+        'It isn’t that late yet. Put in the time you looked.',
+      );
+      fireEvent.change(box, { target: { value: '12:00' } });
+      expect(screen.getByText(/so change it if you looked sooner\.$/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Another time' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+      expect(screen.getByText('The time is off.')).toBeInTheDocument();
+    });
+
+    it('never says off or on the ice, whichever way it was seen', () => {
+      for (const said of ['shore', 'secondhand'] as const) {
+        const words = whenWords(said);
+        const all = [
+          words.question,
+          words.label,
+          ...Object.values(words.tip),
+          words.minute,
+          words.afterDark,
+          words.notYet,
+          words.ahead('9:00 AM'),
+          words.tooOld,
+          words.earliest('9:00 AM'),
+          words.reset,
+        ];
+        for (const line of all) expect(line).not.toMatch(/the ice|got off|come off|\bend\b/i);
+      }
+    });
   });
 
   it('an edit of an old report is not held to the week', () => {

@@ -3,6 +3,7 @@ import {
   dropPhoto,
   limitRefusal,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
   postSheetForEdit,
   removeReport,
@@ -565,6 +566,50 @@ describe('Another report', () => {
     expect(
       await screen.findByRole('menuitem', { name: /^This lake, another time/ }),
     ).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('Another report, on a post that’s filling up', () => {
+  const holding = (reports: number): PostSheet => {
+    let post = lakeSheet();
+    while (post.reports.length < reports) post = addDifferentLake(post, NOW, mint).post;
+    return post;
+  };
+  const draw = (post: PostSheet, variant?: 'icon') => {
+    setSheet(post);
+    const onAdded = vi.fn();
+    render(
+      <AnotherReport
+        activeReportId={post.reports[0]?.id as string}
+        onAdded={onAdded}
+        {...(variant !== undefined ? { variant } : {})}
+      />,
+    );
+    return onAdded;
+  };
+
+  it('says nothing of the limit itself, which the note beside it has', async () => {
+    draw(holding(POST_MAX_REPORTS - 1));
+    await userEvent.click(screen.getByRole('button', { name: 'Another report' }));
+    expect(await screen.findByRole('menu')).not.toHaveTextContent(String(POST_MAX_REPORTS));
+  });
+
+  it('is no button at all once the post is full', () => {
+    draw(holding(POST_MAX_REPORTS));
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('adds nothing when the last of the room went while its menu was open', async () => {
+    const onAdded = draw(holding(POST_MAX_REPORTS - 1));
+    await userEvent.click(screen.getByRole('button', { name: /Another report/ }));
+    const other = await screen.findByRole('menuitem', { name: /^A different lake/ });
+    // A track lands between the press and the add: the store has moved on, the menu hasn't yet.
+    let after: PostSheet | null = null;
+    updateSheet((p) => addDifferentLake(p, NOW, mint).post);
+    fireEvent.click(other);
+    render(<SheetProbe onSheet={(p) => (after = p)} />);
+    expect((after as PostSheet | null)?.reports).toHaveLength(POST_MAX_REPORTS);
+    expect(onAdded).not.toHaveBeenCalled();
   });
 });
 
@@ -2247,6 +2292,29 @@ describe('PhotoSorter', () => {
       expect(second?.sheet.waterBodyId).toBe('crystal');
       expect(second?.photos.map((p) => p.id)).toEqual(['away']);
       expect(getSheet()?.photos).toEqual([]);
+    });
+
+    it('says it of the ones still there, once some are taken off', async () => {
+      lay('search', 'hand');
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'crystal', name: 'Crystal Lake' });
+      const away = { lat: 43.9, lng: -71.5 };
+      act(() => addSheetPhotos([shot('a', away), shot('b', away)], { mascoma: POLY }));
+      await screen.findByText(
+        'Those photos were taken at Crystal Lake, so they have their own report.',
+      );
+      const post = getSheet() as PostSheet;
+      act(() =>
+        setSheet({
+          ...post,
+          reports: post.reports.map((r) => ({
+            ...r,
+            photos: r.photos.filter((p) => p.id !== 'a'),
+          })),
+        }),
+      );
+      expect(
+        screen.getByText('That photo was taken at Crystal Lake, so it has its own report.'),
+      ).toBeInTheDocument();
     });
 
     it.each(cases)('on its lake: that report, lake by $lake, time by $time', (c) => {

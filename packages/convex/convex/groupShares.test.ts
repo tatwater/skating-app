@@ -906,7 +906,9 @@ describe('someone went through the ice (D503)', () => {
     await w.t.run((ctx) =>
       ctx.db.patch(reportIds[1] as Id<'reports'>, {
         ...(accident !== undefined ? { accident } : {}),
-        ...(observedFrom !== undefined ? { observedFrom } : {}),
+        ...(observedFrom !== undefined
+          ? { observedFrom, skateStartTime: NOW - 3 * 3_600_000 }
+          : {}),
       }),
     );
     return w;
@@ -959,6 +961,8 @@ describe('someone went through the ice (D503)', () => {
     expect(claim?.email.sections[1]?.accident).toEqual(ACCIDENT);
     // Where it was seen from goes too, so the byline doesn't put someone on the ice who wasn't.
     expect(claim?.email.sections.map((s) => s.observedFrom)).toEqual([undefined, 'shore']);
+    // And a look is said to be at one time, not over the hours of a skate.
+    expect(claim?.email.sections[1]).not.toHaveProperty('start');
     expect(JSON.stringify(claim)).not.toMatch(/outcome|serious/);
     expect(logged.join('\n')).not.toMatch(/outcome:|serious|hurt/);
   });

@@ -9,6 +9,9 @@ import { useSheetSlots } from './sheetSlots';
 /** On the instrument: at the map key's end, over it. Where both don't fit, one goes above the other. */
 export const INSTRUMENT_ADD_TRACK =
   'absolute right-0 bottom-0 z-[calc(var(--z-map-control)+1)] flex min-h-7.5 flex-wrap items-end justify-end gap-(--space-2) pr-(--space-1_5)';
+/** On the box they share with the map: the map's credits stand clear of them, a key along the foot or none. */
+export const INSTRUMENT_TRACK_ROOM =
+  'has-[>[data-slot=add-track]:not(:empty)]:[&_.maplibregl-ctrl-bottom-right]:[--map-foot-room:1.875rem]';
 
 /**
  * *Add your GPS track* once a Report has its lake (board 5.1, the map key's end; board 9.8's strip on

@@ -321,7 +321,9 @@ export const Cards: Story = {
     for (const quad of pairQuads(canvasElement)) {
       const [thin, , plain] = within(quad).getAllByRole('link');
       await expect(thin).toHaveAccessibleName(/Thin ice: 1\.25″$/);
-      await expect(plain).toHaveAccessibleName(/^Report on Mascoma South, [^.]+$/);
+      await expect(plain).toHaveAccessibleName(
+        /^Report on Mascoma South, [^.]+\. Experienced only$/,
+      );
       for (const card of within(quad).getAllByRole('link')) {
         await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
       }

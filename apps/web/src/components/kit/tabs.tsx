@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils';
  * - **Two rows.** `joined` (the default): a row of boxes at their natural width sharing one edge
  *   (Overview's Home | Metrics, a filter row). `grid`: equal columns over a hairline lattice (the
  *   Body inspector's tab grid), wrapping to as many rows as it needs.
+ * - **`plain`** has the keys and the focus and no look of its own, for a row that draws its own tabs
+ *   (the report sheet's lakes, each with its number and its time).
  * - **A gap flag**: a tab can carry the amber square that says its section is missing something.
  * - **No tooltips in a tab row**, and no counts on filter tabs: a tab is a word.
  * - The row is pressable, so its outer corners take the control radius (square on the console).
@@ -21,6 +23,7 @@ const listVariants = cva('relative', {
     variant: {
       joined: 'inline-flex w-fit items-center',
       grid: 'grid grid-cols-[repeat(var(--tab-columns),minmax(0,1fr))] gap-px bg-line p-px',
+      plain: 'flex',
     },
   },
   defaultVariants: { variant: 'joined' },
@@ -102,7 +105,12 @@ function TabsTab({ className, flag, children, ...props }: TabsTabProps) {
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-tab"
-      className={cn(tabVariants({ variant }), className)}
+      className={cn(
+        variant === 'plain'
+          ? 'cursor-pointer outline-none focus-visible:shadow-focus'
+          : tabVariants({ variant }),
+        className,
+      )}
       {...props}
     >
       {children}

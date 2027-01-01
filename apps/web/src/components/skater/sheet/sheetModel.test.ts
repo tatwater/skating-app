@@ -2,11 +2,13 @@ import {
   type DraftPhoto,
   emptySheet,
   openPostSheet,
+  POST_MAX_REPORTS,
   type PostSheet,
   placeAlongTracks,
   type ReportRefusal,
   reportCandidate,
   SHEET_SECTIONS,
+  type SheetReport,
   sheetReducer,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
@@ -14,8 +16,10 @@ import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { lakeChangeWords } from './offItsLake';
 import {
   ago,
+  answersNeeded,
   defaultFold,
   gapsFor,
+  inTabOrder,
   lakeRemovalWords,
   lakesOf,
   meterCells,
@@ -30,6 +34,7 @@ import {
   savedState,
   sectionsToOpen,
   setReportBody,
+  standingRefusals,
   stillRefused,
   withLake,
   withoutNoLake,
@@ -136,9 +141,52 @@ describe('refusals', () => {
 
   it('name the lake only when the Post has several', () => {
     expect(refusalMessage(refusals, 1)).toBe('Add how it was.');
+    // More than one thing to say of one lake, and its photos, is still one lake.
     expect(refusalMessage(refusals, 2)).toBe('Mascoma Lake: Add how it was.');
     expect(refusalMessage([refusals[1] as ReportRefusal], 2)).toBe('Pick the lake.');
     expect(refusalMessage([], 1)).toBe('');
+  });
+});
+
+describe('several lakes short of an answer', () => {
+  const second: ReportRefusal = {
+    reportId: 'b',
+    bodyName: 'Goose Pond',
+    gaps: ['endTime'],
+    message: 'Add when you looked.',
+  };
+
+  it('are counted beside Post, before the first of them', () => {
+    expect(refusalMessage([...refusals, second], 3)).toBe(
+      '2 reports still need something. Mascoma Lake: Add how it was.',
+    );
+  });
+
+  it('are said in the tabs’ order, whatever order they were added in, the photos’ first', () => {
+    const tabs = [{ id: 'b' }, { id: 'a' }];
+    expect(inTabOrder([...refusals, second], tabs).map((r) => r.reportId)).toEqual([
+      '',
+      'b',
+      'a',
+      'a',
+    ]);
+  });
+
+  it('are each counted on their own tab, and one that’s only to put right is one', () => {
+    expect(answersNeeded(refusals, 'a')).toBe(3);
+    expect(answersNeeded([{ reportId: 'a', gaps: [], message: '' }], 'a')).toBe(1);
+    expect(answersNeeded(refusals, 'c')).toBe(0);
+  });
+
+  it('counts all a report with no lake yet needs, so the number never goes up as it’s answered', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'r1');
+    const needed = (p: PostSheet) => answersNeeded(standingRefusals(p, NOW), 'r1');
+    expect(needed(post)).toBe(4);
+    const onLake = {
+      ...post,
+      reports: post.reports.map((r) => ({ ...r, sheet: { ...r.sheet, waterBodyId: 'b1' } })),
+    };
+    expect(needed(onLake)).toBe(3);
   });
 });
 
@@ -348,6 +396,17 @@ describe('the lakes on a post', () => {
     const again = { ...post, reports: [...post.reports, { ...on().reports[0], id: 'again' }] };
     expect(lakesOf(again as PostSheet)).toEqual(['Mascoma Lake', 'Lake Morey']);
     expect(lakesOf(openPostSheet('page', {}, NOW, mint))).toEqual([]);
+  });
+
+  it('leaves a post with no room as it is, and still answers one waiting for its lake', () => {
+    let full = on();
+    while (full.reports.length < POST_MAX_REPORTS) full = withLake(full, morey, NOW, mint);
+    expect(withLake(full, morey, NOW, mint)).toBe(full);
+    const { waterBodyId: _id, ...sheet } = (full.reports[3] as SheetReport).sheet;
+    const reports = full.reports.map((r, i) => (i === 3 ? { ...r, sheet } : r));
+    const answered = withLake({ ...full, reports }, morey, NOW, mint);
+    expect(answered.reports).toHaveLength(POST_MAX_REPORTS);
+    expect(answered.reports[3]?.sheet.waterBodyId).toBe('b2');
   });
 
   it('puts another lake beside the ones there', () => {

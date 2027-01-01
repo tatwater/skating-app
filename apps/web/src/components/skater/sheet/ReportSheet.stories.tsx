@@ -23,14 +23,15 @@ import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { SkaterTopBarView } from '../SkaterTopBarView';
 import { pairQuads, SkaterPair, undimmed } from '../storySupport';
-import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
+import { AddTrack, INSTRUMENT_ADD_TRACK, INSTRUMENT_TRACK_ROOM } from './AddTrack';
 import { AnotherReport } from './AnotherReport';
 import { DayCalendar } from './DayCalendar';
 import { GpxImportView, seedFromTrack } from './GpxImport';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { LakeNameSearch } from './LakeNameSearch';
 import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
-import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
+import { LeaveDialog, SheetFoot, SheetTop } from './ReportSheet';
+import { SectionMeter } from './SectionMeter';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
@@ -1122,6 +1123,39 @@ export const AddATrack: Story = {
   ),
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) await addASkate(quad);
+  },
+};
+
+/** On a lake with no launch or lot there's no key along the foot, and the map's credits still stand clear. */
+export const AddATrackOverTheCredits: Story = {
+  render: () => (
+    <SkaterPair height="20rem" columns="one">
+      {() => (
+        <TrackLinks>
+          <div className={cn('relative h-60', INSTRUMENT_TRACK_ROOM)}>
+            <div className="maplibregl-map absolute inset-0 bg-panel">
+              <div data-testid="credits" className="maplibregl-ctrl-bottom-right absolute right-0">
+                <span className="block size-6 rounded-full border border-line border-solid" />
+              </div>
+            </div>
+            <AddTrack
+              report={ON_MASCOMA}
+              timeZone="America/New_York"
+              className={INSTRUMENT_ADD_TRACK}
+            />
+          </div>
+        </TrackLinks>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const link = within(quad).getByRole('button', { name: 'Add your GPS track' });
+      const credits = within(quad).getByTestId('credits');
+      await expect(credits.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        link.getBoundingClientRect().top + 1,
+      );
+    }
   },
 };
 

@@ -12,6 +12,7 @@ import {
   placePhotoByHand,
   reportEndMs,
   reportsInTimeOrder,
+  sheetSkateStart,
   unplacePhotoByHand,
 } from '@skating/core';
 import { useState } from 'react';
@@ -119,7 +120,7 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
             <DropdownMenuLabel>This photo is from</DropdownMenuLabel>
             {ordered.map((r, i) => {
               const end = reportEndMs(r);
-              const start = r.sheet.scalars.skateStartTime;
+              const start = sheetSkateStart(r.sheet);
               const on = r.id === reportId;
               return (
                 <DropdownMenuItem

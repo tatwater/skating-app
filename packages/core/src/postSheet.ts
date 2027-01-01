@@ -39,7 +39,7 @@ import { placementInstant } from './photoTime';
 import {
   type CapsHeld,
   capsHeldBy,
-  FUTURE_REPORT_MESSAGE,
+  futureReportMessage,
   type MinimumSetTerm,
   minimumSetGaps,
   minimumSetMessage,
@@ -57,6 +57,7 @@ import {
   sectionFilled,
   selectedValues,
   sheetFromReport,
+  sheetSkateStart,
   toReportInput,
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
@@ -644,14 +645,20 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
     if (post.mode.kind !== 'edit') {
       const gaps = minimumSetGaps(input, hazardCount);
       if (gaps.length > 0) {
-        out.push({ reportId: r.id, bodyName, gaps, message: minimumSetMessage(gaps) });
+        out.push({
+          reportId: r.id,
+          bodyName,
+          gaps,
+          message: minimumSetMessage(gaps, input.observedFrom),
+        });
         continue;
       }
     }
     // Each of these is about when they came off the ice, so the sheet can go there.
     const [end] = selectedValues(r.sheet, 'endTime');
     if (endNotYet(end, now)) {
-      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE });
+      const message = futureReportMessage(input.observedFrom);
+      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message });
       continue;
     }
     // The times against each other: both are under *When*, so that is where it goes.
@@ -679,7 +686,7 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         bodyName,
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
         ...(sections.length > 0 ? { sections } : {}),
-        message: reportErrorWords(validation.errors),
+        message: reportErrorWords(validation.errors, input.observedFrom),
       });
       continue;
     }
@@ -794,7 +801,7 @@ export function reportCandidate(
   },
 ): AssignCandidate {
   const end = reportEndMs(r);
-  const start = r.sheet.scalars.skateStartTime;
+  const start = sheetSkateStart(r.sheet);
   const polygon = known.polygon ?? undefined;
   const track = placementTrack(known.track, r.sheet.scalars.showPutIn === false);
   return {
@@ -925,8 +932,13 @@ export function addPostPhotos(
 /**
  * Re-run the rules over the pool — a lake's geometry arrived, a Report's window changed. Quiet: the
  * sheet's doing. Only photos with no `attachTo`; what the author sent to a launch stays there.
+ * `waits`: one that its place alone would put on that Report, and that isn't the Report's.
  */
-export function reassignPool(post: PostSheet, candidates: readonly AssignCandidate[]): PostSheet {
+export function reassignPool(
+  post: PostSheet,
+  candidates: readonly AssignCandidate[],
+  waits: (photo: DraftPhoto, report: SheetReport) => boolean = () => false,
+): PostSheet {
   const pool = post.photos ?? [];
   if (pool.length === 0) return post;
   let next = post;
@@ -934,7 +946,8 @@ export function reassignPool(post: PostSheet, candidates: readonly AssignCandida
   let moved = false;
   for (const photo of pool) {
     const to = photo.attachTo === undefined ? assignPhoto(photo, candidates) : null;
-    if (to === null) {
+    const on = to?.by === 'location' ? post.reports.find((r) => r.id === to.reportId) : undefined;
+    if (to === null || (on !== undefined && waits(photo, on))) {
       kept.push(photo);
       continue;
     }
