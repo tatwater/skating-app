@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { SUPPORT_EMAIL } from '@/lib/links';
 import { SHARE_IMAGE_ALT } from '@/lib/pageHead';
 
-import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from '../skater/panels/deleteWords';
+import {
+  DELETE_COMMENT_TITLE,
+  DELETE_COMMENT_WORDS,
+  DELETE_OWN_POST_WORDS,
+} from '../skater/panels/deleteWords';
 import * as WORDS from './publicWords';
 
 /** The two lines drawn into the share card. */
@@ -15,7 +19,7 @@ const SHARE_CARD = [
 
 /** Every sentence the public pages, the dev banner and the delete confirmations say. */
 function sentences(): string[] {
-  const out: string[] = [DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS];
+  const out: string[] = [DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS, DELETE_OWN_POST_WORDS];
   const walk = (value: unknown) => {
     if (typeof value === 'string') out.push(value);
     else if (typeof value === 'function') out.push((value as (s: string) => string)('Dec 17'));

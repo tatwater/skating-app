@@ -16826,6 +16826,10 @@ experienced could go.
 
 ---
 
+*D640 to D644 are held for §8.42 of [`phase-B03`](./phases/B03-skater-web.md), Latest scrolls as one page: built and in review.*
+
+---
+
 ## D645 — One open flag per person, thing and reason (B03; amends D32, D180)
 
 **Decided (2026-12-31, the builder's call):** a person could have one open flag on a thing, whatever it said. Somebody who
@@ -16978,3 +16982,127 @@ there is above the sheet.
 their presses, then vanished when the map moved. A map that small has no corner to spare.
 
 **Related:** [`phase-B03`](./phases/B03-skater-web.md) §1.7, §8.40.
+
+---
+
+*D655 to D664 are held for §8.44 of [`phase-B03`](./phases/B03-skater-web.md), an opened report and its lake: built and in review.*
+
+---
+
+## D665 — A rating can be taken back (B03; amends D50, D169)
+
+**Decided (the founder, 2027-01-01):** pressing a rating again takes it back: "the count, the points, and any notice not
+yet sent". Before, a second press did nothing and said nothing, and a rating could only be switched.
+
+- **What goes with it:** the public count, the author's points and any badge that rested on them, and the notice, if it
+  was still waiting its minute. Nothing can be taken back twice, by a second press or from another tab.
+- **A notice already sent stays.** Giving the same rating again doesn't send another.
+- **A bounty it fulfilled stays fulfilled**, as when the rating is switched: the author did what was asked.
+- **A flag that *Not helpful* set off stays for the moderator.** Nobody can press a question away. The number of people on
+  it goes down by one, and can't be run up by pressing on and off while it's open. Pressed again after a moderator has
+  answered, it can still ask anew, as switching from *Helpful* always could.
+- **A taken-back *Helpful* leaves nothing in the points ledger**, and neither does one switched. Each time around used to
+  add two rows, and what counts a report's corroborations stops reading at a cap, so one person pressing on and off could bury
+  them.
+- **It can be taken back after a block, or once the report is hidden or gone.** It's their own, and always was.
+- **On a bounty, *Helpful* still casts when it's already theirs**, since that's how one given earlier fulfills it.
+- **No limit is spent or given back:** ratings have none.
+- **A second press within half a second of the first one landing is the same press.** On a slow connection nothing shows
+  until then, and somebody pressing again means it.
+- **The phone app isn't changed yet.** A second press there still does nothing.
+
+**Related:** D32, D50, D169, D170, D647.
+
+---
+
+## D666 — Deleting a comment has its own words, and a deleted one says who deleted it (B03; amends D25, B07's Ma281)
+
+**Decided (the founder, 2027-01-01):** the question before deleting a comment says "It comes off the report now, and you
+can't bring it back. Replies to it stay." It had shared a report's words, which speak of the lake and the feed and not of the
+replies.
+
+- The 30 days until it's erased, and what holds it longer, are in the privacy notice and no longer in this question. A
+  report's question still says both.
+
+**Decided (the builder's call):** a comment that other people replied to keeps its place after its author deletes it, and
+read "This comment is hidden.", as if a moderator had done it. It reads "Deleted by the person who wrote it." now.
+
+- **Only that.** One a moderator hid, and one from somebody with a block between you, both still read "This comment is
+  hidden.", so neither can be told from the other.
+- **With a block between you, one they deleted reads as hidden too**, as it did before they deleted it.
+- **One a moderator hid that its author then deleted** reads as deleted. That is so, and a verdict is for staff (D248).
+
+**Related:** D25, D32, D248.
+
+---
+
+## D667 — Words being written are kept, and the second press has ten seconds (B03; amends the kit's reason dialog)
+
+**Decided (2027-01-01, the builder's call):**
+
+- **The second press of two has ten seconds, not three**, and "Press again within 10 s" has a line of its own over the
+  buttons. Three ran out while it was being read, and beside the buttons it was squeezed into four short lines. This is the
+  kit's, so the console's questions have it too.
+- **A box for words people write at length grows with them**, from two lines to 16 rem or four tenths of the window, and
+  scrolls past that (the kit's `Textarea`, `grows`): a comment, a reply, an edit, and a flag's note.
+- **A double tap on "Delete comment" is its first press only** (`apart`, half a second): it deleted at once.
+- **Posting leaves the cursor in the box**, for the next comment. Under a finger it rests beside it, or the keyboard would
+  come up over the one just posted.
+- **Edit puts the cursor after the last word**, and so does coming back by keyboard to a comment left half written. A
+  comment being edited has nothing else to press under it, and a box that closes hands the focus to the button that
+  opened it.
+- **An edit is kept like any words not sent yet** (`unsentWords.ts`): it is open again on the way back, and *Cancel* is
+  what drops it. *Reply* never closes a box with words in it. Saving an edit that changes nothing sends nothing, so the
+  comment doesn't say "edited". While one is on its way *Cancel* waits: it can't be called back, and a box opened afresh would
+  send it twice.
+- **Esc while writing is out of the words, not out of the report.** The words stay and the focus rests beside the box; the
+  next Esc closes the card. In a reply's or an edit's box with nothing new in it, Esc closes that box. From the empty box
+  under a thread it closes the report, as before.
+
+---
+
+## D668 — A flag's note is kept until it's sent (B03)
+
+**Decided (2027-01-01, the founder's yes):**
+
+- **A flag's note outlives its box**, with the reason picked for it, one for each thing flagged: a report, a comment, a
+  hazard, a person. Closing the box, by *Cancel* too, and leaving the page both keep it, because the usual reason to close
+  it is to look again at what's being flagged. A reason picked with no note is not kept.
+- It goes when it's sent, and at sign-out. Words changed while it was going out stay.
+- In memory only, and the writer's alone (`unsentWords.ts`): it may say things about a person.
+
+---
+
+## D669 — A paste that doesn't fit says so (B03)
+
+**Decided (2027-01-01, from the UX lab):**
+
+- **A comment, a reply, an edit and a flag's note count down their last 200 characters**, and when a paste is cut at the
+  limit they say by how much: "The last 500 characters didn't fit". The browser cuts it without a word. What was already
+  typed is untouched, and the line goes with the next thing typed.
+- **The count and the send button stay in view while someone writes**, in a window as short as a phone's with its keyboard
+  up (`useRoomToWrite`).
+
+---
+
+*D670 to D674 are held for §8.46 of [`phase-B03`](./phases/B03-skater-web.md), photo flags, and taking a flag back: built and in review.*
+
+---
+
+*D675 to D679 are held for §8.45 of [`phase-B03`](./phases/B03-skater-web.md), Latest's filter groups: built and in review.*
+
+---
+
+*D680 to D684 are held for §8.43 of [`phase-B03`](./phases/B03-skater-web.md), where a hazard is, in words: built and in review.*
+
+---
+
+*D685 to D689 are held for §8.47 of [`phase-B03`](./phases/B03-skater-web.md), what a moderator and a writer are told: built and in review.*
+
+---
+
+*D690 to D694 are held for §8.48 of [`phase-B03`](./phases/B03-skater-web.md), a report's own map: built and in review.*
+
+---
+
+*D695 to D699 are held for §8.49 of [`phase-B03`](./phases/B03-skater-web.md), open water on the whole lake: built and in review.*

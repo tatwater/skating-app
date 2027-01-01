@@ -1,5 +1,5 @@
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -404,4 +404,278 @@ describe('ratings.summaryForTarget', () => {
       expect((await read(t)).blockedByYou).toBe(false);
     },
   );
+});
+
+describe('ratings.takeBack (D665)', () => {
+  type T = ReturnType<typeof harness>;
+  const occurrences = async (t: T, targetId: string) =>
+    (
+      await t.run((ctx) =>
+        ctx.db
+          .query('contentFlags')
+          .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', targetId))
+          .collect(),
+      )
+    )
+      .filter((f) => f.reason === 'auto_low_quality')
+      .map((f) => [f.status, f.occurrences]);
+  const netPoints = (t: T, id: Id<'profiles'>) =>
+    t.run(async (ctx) =>
+      (
+        await ctx.db
+          .query('pointEvents')
+          .withIndex('by_user', (q) => q.eq('userId', id))
+          .collect()
+      ).reduce((sum, e) => sum + e.delta, 0),
+    );
+
+  async function scene() {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const rater = await seedUser(t, 'rater');
+    const reportId = await seedReport(author, await seedBody(t));
+    const target = { targetType: 'report' as const, targetId: reportId };
+    const summary = (who = rater) => who.as.query(api.ratings.summaryForTarget, target);
+    const rate = (who: Actor, verdict: 'helpful' | 'unhelpful') =>
+      who.as.mutation(api.ratings.rate, { ...target, verdict });
+    const takeBack = (who: Actor, verdict: 'helpful' | 'unhelpful') =>
+      who.as.mutation(api.ratings.takeBack, { ...target, verdict });
+    return { t, author, rater, reportId, summary, rate, takeBack };
+  }
+
+  test('the count, the points and a notice not yet sent all go', async () => {
+    const { t, author, rater, summary, rate, takeBack } = await scene();
+    const before = await points(t, author.id);
+    await rate(rater, 'helpful');
+    expect(await summary()).toMatchObject({ helpful: 1, mine: 'helpful' });
+    expect(await takeBack(rater, 'helpful')).toBe(true);
+    expect(await summary()).toMatchObject({ helpful: 0, unhelpful: 0, mine: null });
+    expect(await points(t, author.id)).toBe(before);
+    expect(await netPoints(t, author.id)).toBe(before);
+    expect(await flushAllDue(t)).toHaveLength(0);
+  });
+
+  test('twice, or from a tab that is behind, takes nothing more', async () => {
+    const { t, author, rater, summary, rate, takeBack } = await scene();
+    const before = await points(t, author.id);
+    await rate(rater, 'helpful');
+    await Promise.all([takeBack(rater, 'helpful'), takeBack(rater, 'helpful')]);
+    expect(await takeBack(rater, 'helpful')).toBe(false);
+    expect(await points(t, author.id)).toBe(before);
+    // The other tab still shows Helpful, and this one has said Not helpful since.
+    await rate(rater, 'unhelpful');
+    expect(await takeBack(rater, 'helpful')).toBe(false);
+    expect(await summary()).toMatchObject({ helpful: 0, unhelpful: 1, mine: 'unhelpful' });
+    expect(await points(t, author.id)).toBe(before);
+  });
+
+  test('only ever your own', async () => {
+    const { t, author, rater, summary, rate, takeBack } = await scene();
+    await rate(rater, 'helpful');
+    const had = await points(t, author.id);
+    const other = await seedUser(t, 'other');
+    expect(await takeBack(other, 'helpful')).toBe(false);
+    expect(await takeBack(author, 'helpful')).toBe(false);
+    expect(await summary()).toMatchObject({ helpful: 1 });
+    expect(await points(t, author.id)).toBe(had);
+  });
+
+  test('a notice already sent stays, and giving it again sends no second one', async () => {
+    const { t, rater, rate, takeBack } = await scene();
+    await rate(rater, 'helpful');
+    expect(await flushAllDue(t)).toHaveLength(1);
+    await takeBack(rater, 'helpful');
+    await rate(rater, 'helpful');
+    expect(await flushAllDue(t)).toHaveLength(1);
+  });
+
+  test('others in the same notice are still told of', async () => {
+    const { t, rater, rate, takeBack } = await scene();
+    const other = await seedUser(t, 'other');
+    await rate(rater, 'helpful');
+    await rate(other, 'helpful');
+    await takeBack(rater, 'helpful');
+    const notes = await flushAllDue(t);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.payload).toMatchObject({ actorIds: [other.id], count: 1 });
+  });
+
+  test('works with a block made since, and after the thing was hidden or its author left', async () => {
+    const { t, author, rater, reportId, rate, takeBack } = await scene();
+    const before = await points(t, author.id);
+    await rate(rater, 'unhelpful');
+    await t.run((ctx) =>
+      ctx.db.insert('blocks', {
+        blockerId: author.id,
+        blockedId: rater.id,
+        createdAt: Date.now(),
+      }),
+    );
+    expect(await takeBack(rater, 'unhelpful')).toBe(true);
+    // A thumbs-up still counts across a block, and still comes back.
+    await rate(rater, 'helpful');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { moderationStatus: 'removed' });
+      await ctx.db.patch(author.id, { reputationPoints: 0, status: 'deleted' });
+    });
+    expect(await takeBack(rater, 'helpful')).toBe(true);
+    expect(await points(t, author.id)).toBe(0); // never below
+    expect(await netPoints(t, author.id)).toBe(before);
+  });
+
+  test('on a hazard, the badges it had counted to are worked out again', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const rater = await seedUser(t, 'rater');
+    const waterBodyId = await seedBody(t);
+    const hazards: Id<'hazards'>[] = [];
+    for (let i = 0; i < 5; i++)
+      hazards.push(
+        await author.as.mutation(api.hazards.create, {
+          waterBodyId,
+          type: 'open_water',
+          geometryKind: 'point_radius',
+          geometry: { type: 'Point', coordinates: [0.1 + i * 0.2, 0.5] },
+          radiusMeters: 40,
+        }),
+      );
+    for (const targetId of hazards)
+      await rater.as.mutation(api.ratings.rate, {
+        targetType: 'hazard',
+        targetId,
+        verdict: 'helpful',
+      });
+    await t.run((ctx) => ctx.db.patch(rater.id, { badges: ['watchdog'] }));
+    await rater.as.mutation(api.ratings.takeBack, {
+      targetType: 'hazard',
+      targetId: hazards[0] as string,
+      verdict: 'helpful',
+    });
+    // In a write of its own, after this one.
+    await vi.waitFor(async () =>
+      expect((await t.run((ctx) => ctx.db.get(rater.id)))?.badges).toEqual([]),
+    );
+  });
+
+  test('a thumbs-down on and off can’t run up what a moderator reads, nor clear the flag', async () => {
+    const { t, reportId, rate, takeBack } = await scene();
+    const down: Actor[] = [];
+    for (const name of ['d1', 'd2', 'd3', 'd4', 'd5']) {
+      const actor = await seedUser(t, name);
+      await rate(actor, 'unhelpful');
+      down.push(actor);
+    }
+    // Filed at the third, and the two after it counted once each.
+    expect(await occurrences(t, reportId)).toEqual([['open', 3]]);
+    const [first, , filer, fourth] = down as [Actor, Actor, Actor, Actor, Actor];
+    for (const actor of [fourth, filer]) {
+      for (let i = 0; i < 3; i++) {
+        await takeBack(actor, 'unhelpful');
+        await rate(actor, 'unhelpful');
+      }
+    }
+    expect(await occurrences(t, reportId)).toEqual([['open', 3]]);
+    await takeBack(fourth, 'unhelpful');
+    expect(await occurrences(t, reportId)).toEqual([['open', 2]]);
+    for (const actor of [first, filer]) await takeBack(actor, 'unhelpful');
+    // Under the line now, and still a moderator's question: nobody presses it away.
+    expect(await occurrences(t, reportId)).toEqual([['open', 2]]);
+  });
+
+  test('on and off, or back and forth, leaves the ledger no longer than one press does', async () => {
+    const { t, author, rater, reportId, rate, takeBack } = await scene();
+    const rows = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('pointEvents')
+          .withIndex('by_ref', (q) => q.eq('refId', reportId))
+          .collect(),
+      );
+    const other = await seedUser(t, 'other');
+    await rate(other, 'helpful');
+    const before = await points(t, author.id);
+    const had = await rows();
+    for (let i = 0; i < 5; i++) {
+      await rate(rater, 'helpful');
+      await (i % 2 ? takeBack(rater, 'helpful') : rate(rater, 'unhelpful'));
+    }
+    expect(await rows()).toHaveLength(had.length);
+    expect(await points(t, author.id)).toBe(before);
+    expect(await netPoints(t, author.id)).toBe(before);
+  });
+
+  test('a thumb from before, switched once with a negative row, still comes out even', async () => {
+    const { t, author, rater, reportId, rate, takeBack } = await scene();
+    const before = await points(t, author.id);
+    await rate(rater, 'helpful');
+    await t.run(async (ctx) => {
+      for (const delta of [-5, 5])
+        await ctx.db.insert('pointEvents', {
+          userId: author.id,
+          delta,
+          reason: 'helpful_thumb',
+          refId: reportId,
+          createdAt: Date.now(),
+        });
+    });
+    await takeBack(rater, 'helpful');
+    expect(await points(t, author.id)).toBe(before);
+    expect(await netPoints(t, author.id)).toBe(before);
+    // And one whose award isn't in the ledger at all goes by a negative row.
+    await rate(rater, 'helpful');
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db
+        .query('pointEvents')
+        .withIndex('by_ref', (q) => q.eq('refId', reportId))
+        .collect())
+        await ctx.db.delete(row._id);
+    });
+    await takeBack(rater, 'helpful');
+    expect(await points(t, author.id)).toBe(before);
+  });
+
+  test('a thumbs-down from before its flag was kept with it counts once more at most', async () => {
+    const { t, reportId, rate, takeBack } = await scene();
+    const down: Actor[] = [];
+    for (const name of ['d1', 'd2', 'd3', 'd4']) {
+      const actor = await seedUser(t, name);
+      await rate(actor, 'unhelpful');
+      down.push(actor);
+    }
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('reportRatings').collect())
+        await ctx.db.patch(row._id, { countedFlagId: undefined });
+    });
+    const fourth = down[3] as Actor;
+    expect(await occurrences(t, reportId)).toEqual([['open', 2]]);
+    for (let i = 0; i < 4; i++) {
+      await takeBack(fourth, 'unhelpful');
+      await rate(fourth, 'unhelpful');
+    }
+    expect(await occurrences(t, reportId)).toEqual([['open', 3]]);
+  });
+
+  test('a fulfilled bounty stays fulfilled', async () => {
+    const { t, author, rater, reportId } = await scene();
+    const bountyId = await t.run(async (ctx) => {
+      const report = await ctx.db.get(reportId);
+      if (!report) throw new Error('unreachable');
+      return ctx.db.insert('bounties', {
+        requesterId: rater.id,
+        waterBodyId: report.waterBodyId,
+        windowHours: 48,
+        rewardPoints: 10,
+        status: 'open',
+        fulfillingReportIds: [reportId],
+        createdAt: Date.now() - 1000,
+        expiresAt: Date.now() + 86_400_000,
+      });
+    });
+    const args = { targetType: 'report' as const, targetId: reportId, verdict: 'helpful' as const };
+    await rater.as.mutation(api.ratings.rate, { ...args, bountyId });
+    expect((await t.run((ctx) => ctx.db.get(bountyId)))?.status).toBe('fulfilled');
+    await rater.as.mutation(api.ratings.takeBack, args);
+    expect((await t.run((ctx) => ctx.db.get(bountyId)))?.status).toBe('fulfilled');
+    expect((await t.run((ctx) => ctx.db.get(author.id)))?.bountyPoints).toBe(10);
+  });
 });

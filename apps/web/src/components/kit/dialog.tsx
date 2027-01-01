@@ -176,7 +176,7 @@ function DialogBody({ className, loading = false, children, ...props }: DialogBo
 }
 
 type DialogFooterProps = ComponentProps<'div'> & {
-  /** A note at the left of the foot ("Press again within 3 s"); the actions sit right. */
+  /** A note at the left of the foot ("Press again within 10 s"); the actions sit right. */
   note?: ReactNode;
   /**
    * On a phone, stack the actions full width instead of running them in a row. On by default: a
