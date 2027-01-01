@@ -1,0 +1,178 @@
+/** What a reader is told of the people behind a hazard: across a block (D32), and of a private profile (D65). */
+import { convexTest } from 'convex-test';
+import { describe, expect, test } from 'vitest';
+import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const NOTIFICATIONS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+  supportEmailReceived: false,
+};
+
+async function world(seesTheOther: 'blocked them' | 'was blocked by them' | 'no block') {
+  const t = convexTest(schema, modules);
+  const person = async (name: string, profileVisibility: 'public' | 'private' = 'public') => {
+    const id = await t.run((ctx) =>
+      ctx.db.insert('profiles', {
+        clerkUserId: name,
+        displayName: `The ${name}`,
+        username: name,
+        profileImageUrl: `https://example.test/${name}.jpg`,
+        driveTimePrefMinutes: 60,
+        profileVisibility,
+        notificationPrefs: NOTIFICATIONS,
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        reputationPoints: 0,
+        role: 'member' as const,
+        status: 'active' as const,
+        createdAt: Date.now(),
+      }),
+    );
+    return { id, as: t.withIdentity({ subject: name }) };
+  };
+  const waterBodyId = await t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      name: 'Test Pond',
+      searchText: 'Test Pond',
+      type: 'lakePond' as const,
+      source: 'osm' as const,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [0, 0],
+            [0, 1],
+            [1, 1],
+            [1, 0],
+            [0, 0],
+          ],
+        ],
+      },
+      bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+      centroid: { lat: 0.5, lng: 0.5 },
+      dedupStatus: 'clean' as const,
+      createdAt: Date.now(),
+    }),
+  );
+  const mark = (who: Awaited<ReturnType<typeof person>>) =>
+    who.as.mutation(api.hazards.create, {
+      waterBodyId,
+      type: 'open_water' as const,
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [0.5, 0.5] },
+      radiusMeters: 40,
+    });
+  const reader = await person('reader');
+  const reporter = await person('reporter');
+  const confirmer = await person('confirmer');
+  const privately = await person('privately', 'private');
+  const hazardId = await mark(reporter);
+  for (const who of [confirmer, privately]) {
+    await who.as.mutation(api.hazardConfirmations.confirm, {
+      hazardId,
+      verdict: 'still_there',
+      via: 'app_open_nearby',
+    });
+  }
+  const block = async (other: Id<'profiles'>) => {
+    if (seesTheOther === 'no block') return;
+    const [blockerId, blockedId] =
+      seesTheOther === 'blocked them' ? [reader.id, other] : [other, reader.id];
+    await t.run((ctx) => ctx.db.insert('blocks', { blockerId, blockedId, createdAt: Date.now() }));
+  };
+  await block(reporter.id);
+  await block(confirmer.id);
+  return { t, reader, reporter, confirmer, privately, hazardId, waterBodyId, mark };
+}
+
+describe.each(['blocked them', 'was blocked by them'] as const)('a reader who %s', (how) => {
+  test("the reporter's page is gone, and the hazard is there", async () => {
+    const { reader, hazardId } = await world(how);
+    expect(
+      await reader.as.query(api.profiles.getPublicProfile, { username: 'reporter' }),
+    ).toBeNull();
+    expect(await reader.as.query(api.hazards.get, { hazardId })).not.toBeNull();
+  });
+
+  test('the hazard says nothing of who reported it, and is the same hazard', async () => {
+    const { t, reader, reporter, hazardId } = await world(how);
+    const hazard = await reader.as.query(api.hazards.get, { hazardId });
+    expect(hazard).not.toHaveProperty('reporterName');
+    expect(JSON.stringify(hazard)).not.toContain(reporter.id);
+    // All of it that somebody signed out is given: a block takes a name off a warning and nothing else (D3).
+    expect(hazard).toEqual(await t.query(api.hazards.get, { hazardId }));
+  });
+
+  test('a moderator is still told whose it is', async () => {
+    const { t, reader, reporter, hazardId } = await world(how);
+    await t.run((ctx) => ctx.db.patch(reader.id, { role: 'moderator' }));
+    expect(await reader.as.query(api.hazards.get, { hazardId })).toMatchObject({
+      reporterName: 'The reporter',
+      createdByUserId: reporter.id,
+    });
+  });
+
+  test('the pins drawn as one with it keep the name back, and send no id', async () => {
+    const { t, reader, reporter, hazardId, mark } = await world(how);
+    const mine = await mark(reader);
+    const survivor = await foldTogether(t, hazardId, mine);
+    const pins = await reader.as.query(api.hazards.listClusterMembers, { hazardId: survivor });
+    expect(pins.map((pin) => pin.reporterName).sort()).toEqual(['The reader', undefined]);
+    expect(JSON.stringify(pins)).not.toContain(reporter.id);
+  });
+});
+
+describe('with no block', () => {
+  test('the hazard names its reporter, and its own reporter is told it is theirs', async () => {
+    const { reader, reporter, hazardId } = await world('no block');
+    for (const who of [reader, reporter]) {
+      expect(await who.as.query(api.hazards.get, { hazardId })).toMatchObject({
+        reporterName: 'The reporter',
+        createdByUserId: reporter.id,
+      });
+    }
+  });
+
+  test('a private confirmer is counted with no name and no id, and still finds their own answer', async () => {
+    const { reader, confirmer, privately, hazardId } = await world('no block');
+    const votes = await reader.as.query(api.hazardConfirmations.listForHazard, { hazardId });
+    expect(votes).toHaveLength(2);
+    expect(votes.find((vote) => vote.userId === confirmer.id)?.displayName).toBe('The confirmer');
+    expect(JSON.stringify(votes)).not.toContain(privately.id);
+    const theirs = await privately.as.query(api.hazardConfirmations.listForHazard, { hazardId });
+    expect(theirs.find((vote) => vote.userId === privately.id)?.verdict).toBe('still_there');
+  });
+
+  test('a list and the map say which pins are the reader’s own, and nobody else’s', async () => {
+    const { reader, reporter, hazardId, waterBodyId, mark } = await world('no block');
+    const mine = await mark(reader);
+    const whose = (rows: { _id: string; createdByUserId?: string }[]) =>
+      new Map(rows.map((row) => [row._id, row.createdByUserId]));
+    const viewport = { minLat: -90, minLng: -180, maxLat: 90, maxLng: 180 };
+    for (const [who, own, other] of [
+      [reader, mine, hazardId],
+      [reporter, hazardId, mine],
+    ] as const) {
+      const listed = await who.as.query(api.hazards.listForBody, { waterBodyId });
+      const { hazards } = await who.as.query(api.hazards.listInViewport, { viewport });
+      for (const rows of [whose(listed), whose(hazards)]) {
+        expect(rows.size).toBe(2);
+        expect(rows.get(own)).toBe(who.id);
+        expect(rows.get(other)).toBeUndefined();
+      }
+    }
+  });
+});

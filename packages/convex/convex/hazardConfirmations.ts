@@ -36,7 +36,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, query } from './_generated/server';
 import { clusterScopeFor, loadVisibleHazard, poolConsensus } from './hazards';
-import { requireContributor } from './lib/auth';
+import { getCurrentProfile, requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { ridgeGone } from './lib/crossingTies';
@@ -514,7 +514,7 @@ async function maybeFlagNeverExisted(
   });
 }
 
-/** One vote as the drawer reads it: who cast it only for a signed-in reader (B07-2). */
+/** One vote as the drawer reads it: who cast it only where they're named, and on the reader's own (D65). */
 export type ConfirmationView = Omit<
   Doc<'hazardConfirmations'>,
   'userId' | 'stillThereAt' | 'fromReport' | 'answeredAt'
@@ -573,6 +573,7 @@ export const listForHazard = query({
         .sort((a, b) => b.createdAt - a.createdAt)
         .map(({ userId, ...vote }) => ({ ...vote, isAuthor: userId === hazard.createdByUserId }));
     }
+    const viewer = await getCurrentProfile(ctx);
     const names = new Map<Id<'profiles'>, string | undefined>();
     const named = await Promise.all(
       votes
@@ -586,9 +587,12 @@ export const listForHazard = query({
             );
           }
           const displayName = names.get(vote.userId);
+          // Counted and not named is without the id too. A reader's own vote keeps theirs, which is how the
+          // page finds what they said.
+          const { userId, ...uncredited } = vote;
           return {
-            ...vote,
-            isAuthor: vote.userId === hazard.createdByUserId,
+            ...(displayName !== undefined || userId === viewer?._id ? vote : uncredited),
+            isAuthor: userId === hazard.createdByUserId,
             ...(displayName !== undefined ? { displayName } : {}),
           };
         }),

@@ -17082,6 +17082,7 @@ thin ice from the lake's page and then wrote their report left readers of the re
   has no figure and never gets one. A reading is said first when there is one. It changes nothing else: not who the report
   is for, its alerts, or whether it's recommended.
 - **Nobody is named across a block, or once their account is gone** (D32). The hazard is there all the same.
+  The same of who reported one, on the hazard's own page. Staff are still told.
 - **One the report only answered about says whose sighting its day is**: *Seen Monday by Noreen*, as the hazard's own page
   does, or *First seen Monday by another skater* where they can't be named. Without it the day read as the report author's.
 - **Over the ones marked apart it's *Marked by*** when nothing else is listed above them: "also" would follow nothing.
