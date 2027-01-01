@@ -112,8 +112,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const loading = usePanelLoadingSpec();
   const { source, behind } = usePanelDoor(loading.focus);
   const fromMap = source === 'map' || source === 'water_body';
-  // Opened from a report on this lake, whose map this is: it's left as it is, and only goes to a mark that
-  // can't be seen (`reveal`).
+  // Opened from a report on this lake, whose map this is: it's left as it is. Beside a column, from here or from
+  // the lake's own list, it goes only to a mark that can't be seen (`reveal`).
   const fromReport =
     source === undefined && bodyId !== undefined && loading.focus?.bodyId === bodyId;
   const fit = useMemo(
@@ -145,11 +145,11 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             hazardId,
             ...(subAreaId !== undefined ? { subAreaId } : {}),
             ...(framed ? (fit !== undefined ? { fit } : {}) : { fit: loading.fit }),
-            // From the map or the lake's own list, the camera stays as they have it (board 2.1). Not on a phone,
-            // where the card's sheet comes up over the mark just pressed, and may grow after it's framed.
-            reveal: framed && (phone || !fromMap),
+            // The camera stays as they have it (board 2.1) unless the mark can't be seen there (D650). One pressed on
+            // the map was, but a phone's card comes up over it, and may grow after it's framed.
+            reveal: framed && (phone || source !== 'map'),
           }),
-    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading, fromMap, phone],
+    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading, source, phone],
   );
   useMapSpec(spec);
   usePanelViewed('hazard_viewed', hazardId);

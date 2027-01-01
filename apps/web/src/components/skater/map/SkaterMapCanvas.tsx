@@ -833,7 +833,7 @@ export default function SkaterMapCanvas() {
     const frame = containerRef.current?.closest('[data-slot="map-frame-map"]') ?? null;
     return boxesIn(frame, MAPS_OWN).concat(reserved());
   }, [containerRef, boxesIn, reserved]);
-  // A hazard opened from a report or a link, off the map as it stands or under something: the map goes to it,
+  // A hazard opened from a report, the lake's own list or a link, off the map as it stands or under something: the map goes to it,
   // once whatever frame the page asked for is in. In plain view already, nothing moves. Asked again where a
   // phone's sheet grows over it, as its card comes in; never once somebody has moved the map themselves.
   const openedHazard = spec.focus?.reveal ? (spec.focus.hazardId ?? null) : null;

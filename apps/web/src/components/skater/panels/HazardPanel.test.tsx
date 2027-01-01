@@ -388,8 +388,9 @@ describe('HazardPanel', () => {
 
     it.each([
       [undefined, true],
+      ['water_body', true],
+      // Pressed on the map, it was seen to be pressed.
       ['map', false],
-      ['water_body', false],
     ])('beside a column, opened by %s: %s', async (from, asked) => {
       expect(await openFrom(from)).toBe(asked);
     });

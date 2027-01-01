@@ -82,7 +82,7 @@ export interface MapFocus {
   subAreaId?: string;
   /** The hazard an inset card is open on: brackets on its mark, the others recede (board 2.1). */
   hazardId?: string;
-  /** That hazard was opened from a report or a link: where its mark can't be seen, the map goes to it, once. */
+  /** That hazard was opened from off the map (a report, the lake's list, a link): where its mark can't be seen, the map goes to it, once. */
   reveal?: true;
 }
 
@@ -293,8 +293,7 @@ export function panelLoadingSpec(held: MapSpec | null, holdFit: boolean): MapSpe
 /**
  * `/report|hazard|bounty/$id`: an inset card over its lake's sidebar (rows 2). Same map as the lake,
  * and the fit has the lake's own key, so opening a card from the lake doesn't move the camera. A
- * hazard opened from a report or a link does where its mark can't be seen, and only as far as that takes
- * (`reveal`). A card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
+ * hazard's does where its mark can't be seen, and only as far as that takes (`reveal`). A card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
  * scrims the rest of the lake exactly as the lake's `?sub=` does, under the same key.
  */
 export function panelMapSpec(

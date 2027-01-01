@@ -33,10 +33,10 @@ import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './MapOverlay';
 import { fitPaddingFor, middleOver } from './mapCover';
-import { MARK_FACE } from './showOnMap';
 import type { HazardMarkModel } from './mapDerive';
 import { pressOpened } from './openedPress';
 import type { PhotoPinModel } from './photoPins';
+import { MARK_FACE } from './showOnMap';
 
 /**
  * What lies over the map, over a real MapLibre: a plain ground with no tiles, and MapLibre's own

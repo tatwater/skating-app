@@ -2,8 +2,8 @@ import { render, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
-  FIT_PADDING,
   coveredFoot,
+  FIT_PADDING,
   fitPaddingFor,
   useCoverMapFoot,
   useCoversMapFoot,
