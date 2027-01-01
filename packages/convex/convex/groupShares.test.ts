@@ -825,7 +825,7 @@ describe('a report on thin ice (D502)', () => {
       expect(count(part, 'Thin ice reported: 1.5″.')).toBe(1);
       // By the first name its links use, and the day.
       expect(part).toMatch(/1\.5″ \(measured\), held Pat on [A-Z][a-z]{2} \d{1,2}, Loon Cove/);
-      expect(part).toContain('1 reading, Loon Cove');
+      expect(count(part, 'Measured once')).toBe(1);
       expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
     }
     expect(mail.text.indexOf('Thin ice reported')).toBeLessThan(mail.text.indexOf('02 · MASCOMA'));

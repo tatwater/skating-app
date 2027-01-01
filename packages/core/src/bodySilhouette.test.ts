@@ -9,6 +9,7 @@ import {
   ringToPath,
   SILHOUETTE_MAX_POINTS,
   sectorHighlightPath,
+  silhouetteAround,
   silhouettePath,
   silhouetteProjection,
   silhouetteRings,
@@ -71,6 +72,77 @@ describe('silhouetteRings — the outline at card scale (A10 §12.3)', () => {
     expect(out.length).toBeLessThan(line.length);
     expect(out[0]).toEqual(line[0]);
     expect(out[out.length - 1]).toEqual(line[line.length - 1]);
+  });
+});
+
+describe('silhouetteAround — one part of a lake', () => {
+  // A lake a hundred kilometers long, its two shores in and out every few hundred meters.
+  const shore = Array.from({ length: 400 }, (_, i) => [i % 2 === 0 ? 0 : 0.002, 43 + i / 400]);
+  const long = {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        ...shore.map(([x, lat]) => [-73 + (x as number), lat as number]),
+        ...[...shore].reverse().map(([x, lat]) => [-72.95 - (x as number), lat as number]),
+        [-73, 43],
+      ],
+    ],
+  };
+  const whole = silhouetteRings(long);
+
+  it('has the shore of that part at its own detail, in the same budget', () => {
+    const { bbox } = whole;
+    const tall = bbox.maxLat - bbox.minLat;
+    const view = {
+      ...bbox,
+      minLat: bbox.minLat + tall * 0.45,
+      maxLat: bbox.minLat + tall * 0.5,
+    };
+    const inView = (rings: [number, number][][]) =>
+      rings.flat().filter(([, lat]) => lat > view.minLat && lat < view.maxLat).length;
+    const part = silhouetteAround(long, view);
+    expect(part.bbox).toEqual(view);
+    expect(inView(part.rings)).toBeGreaterThan(inView(whole.rings));
+    expect(part.rings.flat().length).toBeLessThanOrEqual(240);
+  });
+
+  it('draws the same water where the picture shows, whatever part is asked for', () => {
+    const share = fc.double({ min: 0.02, max: 1, noNaN: true });
+    const at = fc.double({ min: -0.01, max: 0.95, noNaN: true });
+    const [w0, s0, e0, n0] = [-73, 44, -72.99, 44.01];
+    fc.assert(
+      fc.property(at, at, share, share, (x, y, w, h) => {
+        const view = {
+          minLng: w0 + x * (e0 - w0),
+          minLat: s0 + y * (n0 - s0),
+          maxLng: w0 + (x + w) * (e0 - w0),
+          maxLat: s0 + (y + h) * (n0 - s0),
+        };
+        const { rings } = silhouetteAround(SQUARE, view);
+        const lngs = rings.flat().map(([lng]) => lng);
+        const lats = rings.flat().map(([, lat]) => lat);
+        // Each side of the square is where it was if it's in the picture, and past its edge if not.
+        const side = (got: number, was: number, lo: number, hi: number) => {
+          if (was >= lo && was <= hi) expect(got).toBeCloseTo(was, 9);
+          else expect(got < lo || got > hi).toBe(true);
+        };
+        side(Math.min(...lngs), w0, view.minLng, view.maxLng);
+        side(Math.max(...lngs), e0, view.minLng, view.maxLng);
+        side(Math.min(...lats), s0, view.minLat, view.maxLat);
+        side(Math.max(...lats), n0, view.minLat, view.maxLat);
+      }),
+    );
+  });
+
+  it('has nothing of a part that’s off the lake', () => {
+    const { bbox } = whole;
+    const off = {
+      ...bbox,
+      minLat: bbox.maxLat + 5,
+      maxLat: bbox.maxLat + 5.01,
+      maxLng: bbox.minLng + 0.01,
+    };
+    expect(silhouetteAround(long, off).rings).toEqual([]);
   });
 });
 

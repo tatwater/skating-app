@@ -3323,6 +3323,59 @@ little in the phone app. Nothing stored is rewritten, and nothing to run. Decisi
 - **A list says what it was in order of when it was first looked at**, and keeps saying it: a launch chosen since brings its
   lots in after the ones that were there (D612), so they still start with the bay's.
 
+### 8.52 Cards and Latest (2027-01-01)
+
+What §8.39, §8.44 and §8.45 left about a report's card, and two things pressed in a browser that did nothing. Web, server, the
+group's email, and a little in the phone app. Nothing stored changes, and nothing to run. Decisions: D704, D705, D715, D716.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A card with the thin-ice warning** | the warning alone | the warning, then "1.5–4″ · 3 measurements" in gray (D704) |
+| **A card on a phone** | its badges and chips in the column beside the lake's shape, broken over two lines | under it, over the card's width, 8 px from the screen |
+| **A page of very large posts** | nothing loaded | loads a few at a time (D705) |
+| **A post that can't be read** | took its page with it | its name, its lakes, a link, "didn't load", *Try again* |
+| **A card's title and words** | did nothing | open its report (D716) |
+| **A phone's little map over the form, with a bay picked or its page behind** | the whole lake | the bay, named in the line beside it (D713) |
+
+**How a thickness is said (D715).**
+
+| Where | Before | Now |
+| --- | --- | --- |
+| a report's reading, and its line in the group's email | 3″ (estimated) | about 3″ (estimated) |
+| | 3″ (poke test) | about 3″ (poke test) |
+| under the readings | 1 reading · 3 readings | Measured once · Estimated · 3 measurements · 1 measurement, 1 estimate |
+| the same in the email | only with thin ice | always |
+| a filter's line | 4 in (estimated), and 2 in | About 4 in (estimated), and 2 in |
+| a report opened from a card that says "just under 8 cm" | 8 cm | just under 8 cm |
+| the warning, of "at most ½" (card, report, email, phone) | under ½″ | up to ½″ |
+| the card's own chip | 3″ · measured once | the same |
+
+**Measured on a throwaway local backend** (2027-01-01, localhost only), against 4,096 reads and 1 s of the function's own time. A
+report costs 8 reads and one for each photo, and one more under a thickness filter. Two hazards were marked by each.
+
+| Posts on the page | Before: the most that loaded | Now |
+| --- | --- | --- |
+| one report, a few photos | 20 | 20 |
+| twenty reports, 3 photos each | 17 (16 filtered), so a page of 20 failed | the first 5 in 0.3 s, and all 25 of 25 |
+| ten reports at their largest | 16 | 5 at a time, 0.35 s each, 20 of 20 |
+| twenty reports at their largest | 8, and one run in four timed out at 7 | 2 at a time, 0.35 s each, 12 of 12 |
+| the same, each with a 4,000-point track | 4, and 5 on some runs | 2 at a time, 0.6 s each, 6 of 6 |
+
+A page sent back for being too much costs about 0.04 s. No post measured needed the card that says it didn't load: the largest
+one there can be reads alone in 0.33 s.
+
+**What the build found.**
+- **A full page of everyday trips of twenty lakes had stopped loading**, not only the largest ones. Cards came to read hazards in
+  §8.44 and §8.45, and that took the last of the room.
+- **Fewer reads a report isn't a small change**: 15 of its 23 are photos, each with a row of its own.
+- **Asking again for a page of a live list can lose a post**, where a newer one has come in at its top. A page asked for again
+  says where it ends, as well as where it starts. Checked on the same backend: twelve of the largest posts sent back and cut in
+  two until they fit came to five pages, with each post in one of them.
+
+**What it left.**
+- The card's chip and the report's own line say "0–½″" of an "at most ½". Only the warning says "up to".
+- The phone app's card opens from its block alone, and shows no thickness without a warning or a filter (on B04's list).
+
 **With the founder:** the questions are in the pull request.
 
 **Not tried:** any of it in a signed-in app or on a phone.
@@ -3330,7 +3383,7 @@ little in the phone app. Nothing stored is rewritten, and nothing to run. Decisi
 ### 8.53 Moderators read the whole report (2027-01-01)
 
 What checking §8.47 in a browser found. Web, server and phone app; an optional field and an index on comments, nothing to run.
-Decisions: D706, D707, D708. §8.52 is held for work being built or in review.
+Decisions: D706, D707, D708.
 
 | | Before | Now |
 | --- | --- | --- |
@@ -3428,8 +3481,8 @@ stored, nothing on the server, nothing to run. Decisions: D720, D721, D722, D723
   the map waiting for the second.
 - **The cards' row of names ran off the side** of a phone with four or more. It wraps now.
 - **The box for somebody's own words opened under everything else.** It opens where its chip was.
-- **The sentence about thickness in the group's email is about every reading at once**, so it leaves "at one spot" out: several
-  holes in a bay aren't one.
+- **A thickness marked in a bay says it once**: "3″ (measured), Mill Cove, at one spot", with "Measured once" under it. A spot that
+  only held, or didn't, has no "One spot" under it where its own line has said so (D715).
 
 **The phone app has all of it but one.** Its little lake can't be zoomed, so a bay that's picked is lit there, and the real
 map goes to it when it's opened. It says what moved in the answer's own line, with *Keep both* in place of *+ Another place*: nothing there

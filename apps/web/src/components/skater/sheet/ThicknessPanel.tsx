@@ -462,7 +462,9 @@ export function readingFigure(reading: ThicknessReadingInput, units: Units = 'us
   const { supportable: _word, ...figure } = reading;
   const text = formatThicknessReading(figure, units);
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
-  return text?.endsWith(method) ? text.slice(0, -method.length) : text;
+  return text?.endsWith(method)
+    ? text.slice(0, -method.length).replace(/(^|, )about /, '$1')
+    : text;
 }
 
 /** The closed chip: what was picked, in words, or the way to pick it. */

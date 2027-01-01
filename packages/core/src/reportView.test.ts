@@ -50,7 +50,7 @@ describe('formatThicknessReading', () => {
   it('formats a min–max range in inches with the method', () => {
     expect(
       formatThicknessReading({ minCm: inchesToCm(2), maxCm: inchesToCm(4), method: 'estimated' }),
-    ).toBe('2–4″ (estimated)');
+    ).toBe('about 2–4″ (estimated)');
   });
 
   it('prefers the single value when (defensively) both value and range are present', () => {
@@ -66,7 +66,7 @@ describe('formatThicknessReading', () => {
 
   it('formats a lower bound as “4″+” (D195)', () => {
     expect(formatThicknessReading({ minCm: inchesToCm(4), method: 'estimated' })).toBe(
-      '4″+ (estimated)',
+      'about 4″+ (estimated)',
     );
   });
 
@@ -90,7 +90,7 @@ describe('formatThicknessReading', () => {
         minCm: inchesToCm(3),
         maxCm: inchesToCm(4),
       }),
-    ).toBe('3 pokes, 3–4″ (poke test)');
+    ).toBe('3 pokes, about 3–4″ (poke test)');
   });
 
   it('says whether it held the skater, on its own when that is all there is', () => {

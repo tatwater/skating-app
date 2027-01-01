@@ -53,7 +53,7 @@ export function latestSections(
   });
 }
 
-/** `usePaginatedQuery`'s status, as the feed reads it. */
+/** The paging's status, as the feed reads it. */
 export type PageStatus = 'LoadingFirstPage' | 'CanLoadMore' | 'LoadingMore' | 'Exhausted';
 
 /**

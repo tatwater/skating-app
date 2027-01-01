@@ -20,6 +20,7 @@ import {
   trackMiles,
 } from './groupShare';
 import { possessive } from './profile';
+import type { ThicknessReadingInput } from './report';
 import { sightingKey } from './sightingHazards';
 import type { Where } from './where';
 
@@ -277,7 +278,7 @@ describe('a report on thin ice', () => {
       label: 'Thickness',
       value:
         '1.5″ (measured), held Noreen on Dec 23, north end\nDidn’t hold Noreen on Dec 23, Loon Cove',
-      sub: '2 readings, north end and Loon Cove',
+      sub: '1 measurement, 1 spot',
     });
     expect(facts[1]?.value).toBe('Stayed near shore · with others · had ice claws');
   });
@@ -297,11 +298,11 @@ describe('a report on thin ice', () => {
       thinIceContext: {},
     });
     expect(facts).toEqual([
-      { label: 'Thickness', value: '2 pokes (poke test)', sub: 'One record' },
+      { label: 'Thickness', value: '2 pokes (poke test)', sub: 'One poke test' },
     ]);
   });
 
-  test('with no thin ice, neither how much was tested nor the approach is said', () => {
+  test('with no thin ice, how little it rests on is said as well, and the approach isn’t', () => {
     expect(
       groupShareFacts({
         iceThickness: {
@@ -311,7 +312,28 @@ describe('a report on thin ice', () => {
         // Kept without a thin reading only when someone went through (D542), and the email still says nothing.
         thinIceContext: { gear: ['ice_claws'] },
       }),
-    ).toEqual([{ label: 'Thickness', value: '5″ (measured)' }]);
+    ).toEqual([
+      {
+        label: 'Thickness',
+        value: '5″ (measured)',
+        sub: '1 measurement, everywhere they tested',
+      },
+    ]);
+  });
+
+  test('a reading marked in a bay is at one spot of it, said once', () => {
+    const where = {
+      subAreaId: 'bay1',
+      point: { coord: { lat: 44, lng: -72 }, radiusMeters: 75 },
+    };
+    const fact = (reading: ThicknessReadingInput) =>
+      groupShareFacts({ iceThickness: { readings: [reading] } }, { bay1: 'Mill Cove' });
+    expect(fact({ valueCm: 7.62, method: 'measured', where })).toEqual([
+      { label: 'Thickness', value: '3″ (measured), Mill Cove, at one spot', sub: 'Measured once' },
+    ]);
+    expect(fact({ method: 'estimated', supportable: false, where })).toEqual([
+      { label: 'Thickness', value: 'Didn’t hold, Mill Cove, at one spot' },
+    ]);
   });
 
   test('a range at one end of the lake says which end, thin or not', () => {
@@ -328,7 +350,11 @@ describe('a report on thin ice', () => {
         { bay1: 'Loon Cove' },
       ),
     ).toEqual([
-      { label: 'Thickness', value: '3–4″ (measured), south end\n4″+ (estimated), Loon Cove' },
+      {
+        label: 'Thickness',
+        value: '3–4″ (measured), south end\nabout 4″+ (estimated), Loon Cove',
+        sub: '1 measurement, 1 estimate',
+      },
     ]);
   });
 });

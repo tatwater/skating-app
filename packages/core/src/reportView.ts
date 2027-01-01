@@ -61,12 +61,23 @@ export interface ThicknessReading {
 }
 
 /**
+ * A figure nobody measured is *about* that wherever it's read: a guess, or a pole's. One that's *just over* or
+ * *under* a number is hedged already.
+ */
+export const guessed = (method: ThicknessMethod, figure: string): string =>
+  (method === 'estimated' || method === 'poke') && !/^(?:just|under) /.test(figure)
+    ? `about ${figure}`
+    : figure;
+
+/**
  * Format a thickness reading in the reader's units with its measurement method, e.g. `4″ (measured)`,
- * `2–4″ (estimated)`, `4″+ (estimated)` for a lower bound, or `5 pokes, 3–4″ (poke test)` — a poke
- * reading leads with its count, because the count is the reading and the figure is the skater's
- * guess beside it (D195). *Held* / *didn't hold* is appended as what happened to the skater, never our
+ * `about 2–4″ (estimated)`, `about 4″+ (estimated)` for a lower bound, or `5 pokes, about 3–4″ (poke test)`:
+ * a poke reading leads with its count, because the count is the reading and the figure is the
+ * skater's guess beside it (D195). A guess says *about* here as it does on a card ({@link guessed}).
+ * *Held* / *didn't hold* is appended as what happened to the skater, never our
  * word for the ice (D3), and stands alone for a spot marked with no figure (D502). A reader is told whom and
- * when (`held`, D659); the sheet, which is its author's, and a moderator's diff leave it out. Returns `null`
+ * when (`held`, D659); the sheet, which is its author's, and a moderator's diff leave it out. `askedCm` is a
+ * filter's figure the reader has beside it (`formatThickness`). Returns `null`
  * for a reading that carries nothing (the core validator forbids that, but the display layer never assumes
  * clean input).
  */
@@ -74,13 +85,14 @@ export function formatThicknessReading(
   reading: ThicknessReading,
   units: Units = 'us',
   held?: HeldWords,
+  askedCm?: number,
 ): string | null {
-  const figure = formatThickness(reading, units);
+  const figure = formatThickness(reading, units, askedCm);
   const parts: string[] = [];
   if (reading.method === 'poke' && reading.pokeCount !== undefined) {
     parts.push(`${reading.pokeCount} ${reading.pokeCount === 1 ? 'poke' : 'pokes'}`);
   }
-  if (figure !== null) parts.push(figure);
+  if (figure !== null) parts.push(guessed(reading.method, figure));
   if (parts.length === 0) {
     const spot = heldVerdict(reading, held);
     if (spot === null) return null;

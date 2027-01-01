@@ -1,7 +1,7 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import { nearestOn } from './crossings';
 import { type DrawnShore, drawnExtent, drawnShore } from './drawnSize';
-import { type BBox, haversineMeters, type LatLng } from './geometry';
+import { type BBox, bearingDegrees, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
@@ -238,19 +238,46 @@ export function placeWords(
 
 /** Nearer the middle of several than this share of the way out to the furthest is no way from it at all. */
 const MIDDLE_ONE_SHARE = 0.25;
+/** From one of three, the other two at least this far round from each other, and it stands between them. */
+const BETWEEN_DEG = 120;
+/**
+ * Nearer one of them than this (about what a phone's own place can be out by), or than this share of the way
+ * to the other, it's one of a pair, and not in the middle of anything.
+ */
+const PAIR_M = 10;
+const PAIR_SHARE = 0.25;
+
+/** Of three, the one between the other two, also in a row that bends, and whether it's one of a pair. */
+function betweenTwo<T extends { coord: LatLng }>(alike: readonly T[]) {
+  if (alike.length !== 3) return undefined;
+  for (const one of alike) {
+    const [a, b] = alike.filter((other) => other !== one).map((other) => other.coord);
+    if (a === undefined || b === undefined) continue;
+    const round = Math.abs(bearingDegrees(one.coord, a) - bearingDegrees(one.coord, b)) % 360;
+    if (Math.min(round, 360 - round) < BETWEEN_DEG) continue;
+    const far = [haversineMeters(one.coord, a), haversineMeters(one.coord, b)];
+    const near = Math.min(...far);
+    return { one, paired: near < Math.max(PAIR_M, Math.max(...far) * PAIR_SHARE) };
+  }
+  return undefined;
+}
 
 /**
  * Which of several that are said alike: "the north one" while each lies its own way from their middle, one
- * among them being "the middle one", else its place among them, north to south ("2 of 4"). `one` is one of
- * `alike`, itself and not a copy.
+ * among them, or between the other two and some way from both, being "the middle one", else its place among
+ * them, north to south ("2 of 4"). `one` is one of `alike`, itself and not a copy.
  */
 export function whichOfAlike<T extends { coord: LatLng }>(one: T, alike: readonly T[]): string {
   const mean = (of: (p: T) => number) => alike.reduce((sum, p) => sum + of(p), 0) / alike.length;
   const middle = { lat: mean((p) => p.coord.lat), lng: mean((p) => p.coord.lng) };
   const out = Math.max(...alike.map((p) => haversineMeters(middle, p.coord)));
+  const between = betweenTwo(alike);
   const way = (p: T) =>
-    haversineMeters(middle, p.coord) < out * MIDDLE_ONE_SHARE ? 'middle' : wayFrom(middle, p.coord);
-  if (new Set(alike.map(way)).size === alike.length) return `the ${way(one)} one`;
+    p === between?.one || haversineMeters(middle, p.coord) < out * MIDDLE_ONE_SHARE
+      ? 'middle'
+      : wayFrom(middle, p.coord);
+  if (!between?.paired && new Set(alike.map(way)).size === alike.length)
+    return `the ${way(one)} one`;
   const order = [...alike].sort((a, b) => b.coord.lat - a.coord.lat || a.coord.lng - b.coord.lng);
   return `${order.indexOf(one) + 1} of ${alike.length}`;
 }
