@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ANALYTICS_ENUMS, type PanelViewSource, useAnalytics } from '@/lib/analytics';
+import { PAGE_TAKEN } from '@/lib/pageScroll';
 import { useChromeStore } from '@/stores/chromeStore';
 
 /**
@@ -261,6 +262,7 @@ function focusEl(el: HTMLElement): void {
   const top = view.top + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
   const row = el.getBoundingClientRect();
   if (row.bottom <= top || row.top >= view.bottom) {
+    scroller.dispatchEvent(new CustomEvent(PAGE_TAKEN));
     el.scrollIntoView({ block: 'nearest' });
   }
 }

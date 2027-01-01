@@ -31,6 +31,13 @@ export const SETTLED_MS = 1500;
 /** The skater's hand on the page: from here on its place is theirs. */
 const HANDS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
+/**
+ * Sent to a scroller about to go to something the skater is to find in it (`focusEl`, once a report
+ * closes). As good as their hand, on a page already at its place: put back there, it would leave the
+ * focus on a card nobody can see. One still filling isn't there yet, and goes on to it.
+ */
+export const PAGE_TAKEN = 'page-taken';
+
 /** Each named scroller's place, on one entry. */
 type Places = ReadonlyMap<string, number>;
 
@@ -92,6 +99,10 @@ export function keepPagePlaces(router: AnyRouter): () => void {
       place();
     });
     const onHand = () => release();
+    const onTaken = ({ target }: Event) => {
+      if (target instanceof HTMLElement && target.scrollTop === places.get(nameOf(target)))
+        release();
+    };
     release = () => {
       release = () => {};
       holding = new Map();
@@ -99,10 +110,12 @@ export function keepPagePlaces(router: AnyRouter): () => void {
       clearTimeout(giveUp);
       clearTimeout(settled);
       for (const hand of HANDS) window.removeEventListener(hand, onHand, true);
+      window.removeEventListener(PAGE_TAKEN, onTaken, true);
     };
     for (const hand of HANDS) {
       window.addEventListener(hand, onHand, { capture: true, passive: true });
     }
+    window.addEventListener(PAGE_TAKEN, onTaken, true);
     // A scroller's new name too: a page says which of its lists is showing once it has drawn.
     filling.observe(document.body, { childList: true, subtree: true, attributeFilter: [NAME] });
     place();
