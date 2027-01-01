@@ -528,6 +528,26 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
+    // One with no name is told by where it is, once that's known.
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: [],
+      parkedAt: { id: 'lot1', name: null },
+    });
+    const waiting = renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/Parked/)).toBeNull();
+    waiting.unmount();
+    fakes.queries.set('landmarks:listForBody', [
+      { id: 'l1', name: 'Shakoma Beach', point: { lat: 43.6, lng: -72.1 } },
+    ]);
+    fakes.queries.set('accessPoints:accessForBody', {
+      putIns: [],
+      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
+    });
+    const unnamed = renderPanel();
+    await screen.findByText('Parked at the lot near Shakoma Beach');
+    unnamed.unmount();
     // Where they got on comes first; kept to themselves, it says who that leaves.
     fakes.queries.set('accessAlerts:forReport', {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],

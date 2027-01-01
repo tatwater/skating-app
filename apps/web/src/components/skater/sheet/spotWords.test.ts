@@ -1,6 +1,6 @@
 import { sectorFrame } from '@skating/core';
 import { describe, expect, it } from 'vitest';
-import { pinWords, spotWords } from './spotWords';
+import { lotSpot, pinWords, spotWords } from './spotWords';
 import type { SheetBody } from './useSheetBody';
 
 const SQUARE = {
@@ -96,5 +96,35 @@ describe('pinWords', () => {
     // Two on the very same spot are still two chips.
     expect(new Set(words([near(0, 0), near(0, 0)])).size).toBe(2);
     expect(new Set(words(row)).size).toBe(4);
+  });
+});
+
+describe('lotSpot', () => {
+  const lot = (id: string, coord: { lat: number; lng: number }, name?: string) => ({
+    id,
+    coord,
+    name,
+  });
+
+  it('tells a lot with no name by the words it was picked by', () => {
+    const lots = [
+      lot('n', NORTH),
+      lot('b1', { lat: BEACH.lat + 0.001, lng: BEACH.lng }),
+      lot('b2', { lat: BEACH.lat - 0.001, lng: BEACH.lng }),
+      lot('church', NORTH, 'Church lot'),
+    ];
+    const pins = lots.map((l) => ({ name: l.name ?? 'Parking', coord: l.coord }));
+    for (const [at, l] of lots.slice(0, 3).entries())
+      expect(`Parking · ${lotSpot(l.id, lots, body)}`).toBe(
+        pinWords(pins[at] as never, pins, body),
+      );
+    expect(lotSpot('b2', lots, body)).toBe('near Shakoma Beach, the south one');
+  });
+
+  it('says nothing of one that isn’t there, has a name, or before the lake is known', () => {
+    const lots = [lot('n', NORTH), lot('church', NORTH, 'Church lot')];
+    expect(lotSpot('n', lots, body)).toBe('toward the north');
+    for (const id of ['church', 'gone']) expect(lotSpot(id, lots, body)).toBeNull();
+    expect(lotSpot('n', lots, null)).toBeNull();
   });
 });
