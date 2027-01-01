@@ -53,7 +53,11 @@ export function useRoomToWrite<E extends HTMLElement = HTMLDivElement>(max: numb
   };
 }
 
-/** Scrolls what `el` is in just far enough for its bottom edge, and never the other way. */
+/**
+ * Scrolls what `el` is in just far enough for its bottom edge, and never the other way. In a window
+ * shorter than the box, someone changing its first line would have that scrolled away at each key: unless
+ * they're at the end of the words, it stops at the top edge.
+ */
 function keepEndInView(el: HTMLElement) {
   let pane = el.parentElement;
   while (pane !== null && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) {
@@ -62,11 +66,12 @@ function keepEndInView(el: HTMLElement) {
   if (pane === null) return;
   // A phone's keyboard can lie over the page without the page being any shorter.
   const screen = window.visualViewport;
-  const floor = Math.min(
-    pane.getBoundingClientRect().bottom,
-    screen ? screen.offsetTop + screen.height : window.innerHeight,
-  );
-  const under = el.getBoundingClientRect().bottom + ROOM_UNDER_PX - floor;
+  const { top, bottom } = pane.getBoundingClientRect();
+  const floor = Math.min(bottom, screen ? screen.offsetTop + screen.height : window.innerHeight);
+  const box = el.getBoundingClientRect();
+  const words = el.querySelector('textarea');
+  const atEnd = words === null || words.selectionEnd === words.value.length;
+  const under = Math.min(box.bottom + ROOM_UNDER_PX - floor, atEnd ? Infinity : box.top - top);
   if (under > 0) pane.scrollTop += under;
 }
 

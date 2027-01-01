@@ -429,7 +429,7 @@ function Compose({
     });
   useCardEscape(typing && (box.unsaved || onClose !== undefined), () => {
     setTyping(false);
-    if (box.unsaved) root.current?.focus({ preventScroll: true });
+    if (box.unsaved || box.sending) root.current?.focus({ preventScroll: true });
     else cancel();
   });
 
@@ -440,7 +440,8 @@ function Compose({
     try {
       await onSubmit(box.body.trim());
       box.onSent(box.body);
-      close();
+      // Back in the box already, they're writing the next one: it's theirs to stay in.
+      if (onClose !== undefined || document.activeElement !== field.current) close();
     } catch (error) {
       // The words stay either way. A refusal is a toast, in the server's own (D268); the line under the
       // box is for one that never got an answer.
@@ -502,7 +503,8 @@ function Compose({
           {submitLabel}
         </Button>
         {onClose !== undefined && (
-          <Button size="sm" variant="bare" onClick={cancel}>
+          // What's on its way can't be called back, and a box opened afresh would send it twice.
+          <Button size="sm" variant="bare" disabled={box.sending} onClick={cancel}>
             Cancel
           </Button>
         )}

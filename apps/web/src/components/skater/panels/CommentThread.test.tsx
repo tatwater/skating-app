@@ -594,6 +594,39 @@ describe('Comments', () => {
       await waitFor(() => expect(box()).toHaveValue(''));
     });
 
+    it('leaves someone writing the next one where they are when it lands', async () => {
+      const landed = pending();
+      fakes.mutations.set(
+        'comments:create',
+        vi.fn(() => landed.promise),
+      );
+      render(thread());
+      await userEvent.type(box(), 'Nice.');
+      await userEvent.click(submitOf(box(), 'Post'));
+      await userEvent.type(box(), ' And');
+      await act(async () => landed.resolve());
+      expect(box()).toHaveFocus();
+      await userEvent.keyboard(' one more');
+      expect(box()).toHaveValue('Nice. And one more');
+    });
+
+    it('a reply on its way can’t be canceled, and opened again to send twice', async () => {
+      const landed = pending();
+      const create = vi.fn(() => landed.promise);
+      fakes.mutations.set('comments:create', create);
+      fakes.queries.set('comments:listByReport', NODES);
+      render(thread());
+      await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
+      const field = () => screen.getByRole('textbox', { name: 'Write a reply' });
+      await userEvent.type(field(), 'Same here.');
+      await userEvent.click(submitOf(field(), 'Reply'));
+      await userEvent.click(submitOf(field(), 'Cancel'));
+      expect(field()).toHaveValue('Same here.');
+      await act(async () => landed.resolve());
+      expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+      expect(create).toHaveBeenCalledOnce();
+    });
+
     it('stays when it couldn’t be posted, and lands on nobody after a sign-out', async () => {
       const refused = pending();
       const late = pending();

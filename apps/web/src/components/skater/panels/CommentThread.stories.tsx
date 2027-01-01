@@ -11,8 +11,8 @@ import { StoryRouter } from './storyRouter';
 import { commentsUnder, type UnsentByPlace } from './unsentComments';
 
 /**
- * Writing under a report, in its card: where the cursor goes, what Esc closes, and what stays still
- * while someone else writes too. With the browser's own keys and finger, so these run as tests only.
+ * Writing under a report, in its card: where the cursor goes, what Esc closes, and what stays in view.
+ * With the browser's own keys and finger, so these run as tests only.
  */
 const meta = {
   title: 'Skater/Panels/Comments',
@@ -244,5 +244,29 @@ export const LongPasteInAShortWindow: Story = {
       reachable(within(dialog).getByText(/^The last [\d,]+ characters didn’t fit$/));
       reachable(within(dialog).getByRole('button', { name: 'Send' }));
     });
+  },
+};
+
+/** A window shorter than the box, as a phone on its side: a change to its first line stays in sight. */
+export const FirstLineInATinyWindow: Story = {
+  render: () => <Report held={'Still steaming at the bridge. '.repeat(40)} />,
+  play: async () => {
+    await phoneScreen(390, 480);
+    await sheetUp();
+    const box = body.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+    await userEvent.click(box);
+    // The keyboard comes up, and leaves less than the box takes.
+    await phoneScreen(390, 250);
+    box.style.minHeight = '240px';
+    let pane = must(box.parentElement);
+    while (!/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = must(pane.parentElement);
+    box.setSelectionRange(0, 0);
+    box.scrollTop = 0;
+    pane.scrollTop += box.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+    await realKeyboard().press('Is it? ');
+    await expect(box.value.startsWith('Is it? Still')).toBe(true);
+    await expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      pane.getBoundingClientRect().top - 1,
+    );
   },
 };
