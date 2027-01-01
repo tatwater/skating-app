@@ -18,6 +18,7 @@ import type {
   AuthorBlockData,
   BodyRefData,
   CommentSubjectData,
+  FlagTarget,
   HazardSubjectData,
   PostSubjectData,
   ReportSubjectData,
@@ -512,6 +513,22 @@ export function BodySubject({
         title={body.name}
       />
       {summary.trim() !== '' && summary !== body.name && <SubjectText>{summary}</SubjectText>}
+    </SubjectRow>
+  );
+}
+
+/** A lake cam: its name and its lake. Whose it is and what it shows are its own page's. */
+export function CameraSubject({
+  camera,
+}: {
+  camera: Extract<FlagTarget, { targetType: 'lakeCam'; exists: true }>['camera'];
+}) {
+  return (
+    <SubjectRow data-subject="lakeCam">
+      <SubjectTitle
+        kicker={[W.cameraKicker, camera.body?.name].filter(Boolean).join(' · ')}
+        title={camera.name}
+      />
     </SubjectRow>
   );
 }

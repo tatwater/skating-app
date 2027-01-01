@@ -403,6 +403,7 @@ describe('ReportPanel', () => {
 
     it('shows the report when what’s around it can’t be read, and never as if the lake had no more', async () => {
       seed({
+        observedFrom: 'on_ice',
         iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
       });
       fakes.queries.set('waterBodies:timeZone', 'America/New_York');
@@ -1002,6 +1003,7 @@ describe('ReportPanel', () => {
 
   it('says whom a spot held and when: “you” to its author, no name across a block, and nothing early', async () => {
     seed({
+      observedFrom: 'on_ice',
       iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
     });
     const viewer = (id: string) =>
@@ -1034,10 +1036,31 @@ describe('ReportPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('from off the ice shows what they measured, and nothing about it holding anyone (D728)', async () => {
+    fakes.queries.set('profiles:current', null);
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    for (const observedFrom of ['shore', 'secondhand']) {
+      // As a report from before the rule has it.
+      seed({
+        observedFrom,
+        iceThickness: {
+          readings: [{ valueCm: 3.81, method: 'measured', supportable: true }],
+          scope: 'everywhere_tested',
+        },
+      });
+      const shown = renderPanel();
+      expect(await screen.findByText('1.5″ (measured)')).toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+      expect(screen.queryByText(/held|everywhere/i)).toBeNull();
+      shown.unmount();
+    }
+  });
+
   it('tells the day it held them by the server’s clock, never the reader’s, where the lake’s isn’t known', async () => {
     // 3 AM UTC on the 24th: still the 23rd at the lake, and in the group email.
     seed({
       skateEndTime: Date.UTC(2025, 11, 24, 3),
+      observedFrom: 'on_ice',
       iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
     });
     fakes.queries.set('profiles:current', null);
@@ -1460,6 +1483,37 @@ describe('ReportPanel', () => {
     expect(drawn()[0]?.properties).toMatchObject({ letter: 'A', text: '4″' });
     unmount();
     expect(drawn()).toEqual([]);
+  });
+
+  it('has no mark for a spot that only held, said from shore, and no word of holding on another’s', async () => {
+    seed({
+      observedFrom: 'shore',
+      iceThickness: {
+        scope: 'everywhere_tested',
+        readings: [
+          {
+            valueCm: 12.7,
+            method: 'measured',
+            supportable: true,
+            coord: { lat: 43.6095, lng: -72.1262 },
+          },
+          { supportable: true, method: 'estimated', coord: { lat: 43.611, lng: -72.13 } },
+        ],
+      },
+    });
+    const drawn = () =>
+      useSkaterMapStore.getState().specs.view?.overlays.readings?.data.features ?? [];
+    render(
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>,
+    );
+    await waitFor(() => expect(drawn()).toHaveLength(1));
+    expect(drawn()[0]?.properties).toMatchObject({
+      letter: 'A',
+      text: '5″',
+      said: '5″ (measured)',
+    });
   });
 
   describe('the map’s key', () => {
@@ -2158,6 +2212,32 @@ describe('its map as a picture, over Latest', () => {
     expect(within(placed).getByRole('img', { name: 'A on the map' })).toBeInTheDocument();
     expect(placed).not.toHaveTextContent('not placed');
     await waitFor(async () => expect(await picture()).toHaveAccessibleName(/1 thickness reading/));
+  });
+
+  it('has no letter, mark or count for a spot that only held, said from shore', async () => {
+    withLake({
+      observedFrom: 'shore',
+      iceThickness: {
+        scope: 'everywhere_tested',
+        readings: [
+          {
+            valueCm: 12.7,
+            method: 'measured',
+            supportable: true,
+            coord: { lat: 43.6095, lng: -72.1262 },
+          },
+          { supportable: true, method: 'estimated', coord: { lat: 43.611, lng: -72.13 } },
+        ],
+      },
+    });
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(link).toHaveAccessibleName(/, 1 thickness reading[,.]/));
+    expect(link.querySelectorAll('[data-slot="reading-dot"]')).toHaveLength(1);
+    expect(
+      screen.getAllByRole('img', { name: /^[A-Z] on the map$/ }).map((el) => el.textContent),
+    ).toEqual(['A']);
+    expect(screen.queryByText(/held/i)).toBeNull();
   });
 
   it('says a reading the same on its plate as on its line, under a filter that asked for more', async () => {

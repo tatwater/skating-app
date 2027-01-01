@@ -40,7 +40,7 @@ export interface MapInteractions {
 }
 
 /** The dock's controls this view shows (boards 1.1, 1.2, 3.16). Return-to-region isn't one: it follows the camera. */
-export const DOCK_CONTROLS = ['zoom', 'layers', 'locate', 'imagery', 'legend'] as const;
+export const DOCK_CONTROLS = ['zoom', 'layers', 'locate', 'imagery', 'cams', 'legend'] as const;
 export type DockControl = (typeof DOCK_CONTROLS)[number];
 export type DockControls = Readonly<Record<DockControl, boolean>>;
 
@@ -55,6 +55,11 @@ export type MapFit =
       bodyId: string;
       /** Frame this bay of it, once it's known to be one; the lake, if it turns out not to be. */
       subAreaId?: string;
+      /**
+       * Only if the map isn't on it already, and never again as a phone's sheet grows or goes: where
+       * somebody has the lake is where it stays (its cameras).
+       */
+      keep?: true;
     }
   | { kind: 'bounds'; key: string; bounds: [[number, number], [number, number]] }
   | { kind: 'point'; key: string; lng: number; lat: number; zoom?: number }
@@ -84,6 +89,11 @@ export interface MapFocus {
   hazardId?: string;
   /** That hazard was opened from off the map (a report, the lake's list, a link): where its mark can't be seen, the map goes to it, once. */
   reveal?: true;
+  /**
+   * The camera that's open: brackets on its mark, and the way it looks drawn larger. The map slides just
+   * far enough to show both, once, at the zoom it has (`camPan`).
+   */
+  camId?: string;
 }
 
 /** Geometry a view draws for itself. Compared by `key`, because comparing GeoJSON per render isn't free. */
@@ -183,6 +193,7 @@ const NO_DOCK: DockControls = {
   layers: false,
   locate: false,
   imagery: false,
+  cams: false,
   legend: false,
 };
 
@@ -241,7 +252,7 @@ export function askedBay({ focus, fit }: MapSpec): string | null {
 }
 
 /** A lake's frame, or one of its bays'. */
-export function bodyFit(bodyId: string, subAreaId?: string): MapFit {
+export function bodyFit(bodyId: string, subAreaId?: string): MapFit & { kind: 'body' } {
   return { kind: 'body', bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) };
 }
 
@@ -265,7 +276,31 @@ export function lakeMapSpec(
     overlays: { samples },
     interactions: { requestLake: true },
     fit: bodyFit(bodyId, asked),
-    dock: { zoom: true, layers: true, imagery: true, legend: true },
+    dock: { zoom: true, layers: true, imagery: true, cams: true, legend: true },
+  });
+}
+
+/**
+ * While a lake's cameras are open: the lake as it was, in the lake's own frame, so neither opening them,
+ * going from one to the next nor closing them moves the zoom. `camId` is the one that's open, and `asked`
+ * the bay the link names, as `lakeMapSpec` takes it.
+ */
+export function camsMapSpec(
+  bodyId: string,
+  subAreaId?: string,
+  camId?: string,
+  asked: string | undefined = subAreaId,
+): MapSpec {
+  return defineMapSpec({
+    id: 'cams',
+    focus: {
+      bodyId,
+      ...(subAreaId !== undefined ? { subAreaId } : {}),
+      ...(camId !== undefined ? { camId } : {}),
+    },
+    layers: ALL_LAYERS,
+    fit: { ...bodyFit(bodyId, asked), keep: true },
+    dock: { zoom: true, layers: true },
   });
 }
 
@@ -367,7 +402,7 @@ export function panelMapSpec(
     trackKey: track === null ? null : trackKey,
     hazardWords,
     countsHazards,
-    dock: { zoom: true, layers: true, imagery: true, legend: true },
+    dock: { zoom: true, layers: true, imagery: true, cams: true, legend: true },
   });
 }
 
@@ -455,7 +490,8 @@ function sameFocus(a: MapFocus | null, b: MapFocus | null): boolean {
     a?.bodyId === b?.bodyId &&
     a?.subAreaId === b?.subAreaId &&
     a?.hazardId === b?.hazardId &&
-    a?.reveal === b?.reveal
+    a?.reveal === b?.reveal &&
+    a?.camId === b?.camId
   );
 }
 

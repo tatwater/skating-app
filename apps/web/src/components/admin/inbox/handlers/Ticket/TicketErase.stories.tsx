@@ -194,7 +194,7 @@ export const EraseAddress: Story = {
     const address = await waitFor(() => must(slot(dialog, 'ticket-erase-address')));
     await waitFor(() => {
       expect(address).toHaveAccessibleName(
-        /^Also erase the 2 other conversations from this address/,
+        /^Also erase the 2 other conversations with this address/,
       );
       expect(address).not.toBeChecked();
       expect(dialog).toHaveTextContent('1 is still open. 1 is an appeal we’re keeping.');
@@ -210,7 +210,7 @@ export const EraseAddress: Story = {
       expect(slot(dialog, 'alert-dialog-again')).toBeNull();
       expect(
         within(dialog).getByRole('heading', {
-          name: 'Erase all 3 conversations from this address for good?',
+          name: 'Erase all 3 conversations with this address for good?',
         }),
       ).toBeVisible();
       expect(must(slot(dialog, 'ticket-erase-confirm-open'))).toHaveAccessibleName(
@@ -403,7 +403,7 @@ export const EraseUnconfirmedSender: Story = {
         within(dialog).getByRole('heading', { name: 'Erase this conversation for good?' }),
       ).toBeVisible();
       expect(must(slot(dialog, 'ticket-erase-unconfirmed'))).toHaveTextContent(
-        'We couldn’t confirm who sent this, so only this conversation can go, not the others from this address.',
+        'We couldn’t confirm who sent this, so only this conversation can go, not the others with this address.',
       );
       expect(slot(dialog, 'ticket-erase-address')).toBeNull();
     });
@@ -430,7 +430,7 @@ export const EraseCapped: Story = {
     const address = await waitFor(() => must(slot(dialog, 'ticket-erase-address')));
     await waitFor(() => {
       expect(address).toHaveAccessibleName(
-        /^Also erase the 50\+ other conversations from this address/,
+        /^Also erase the 50\+ other conversations with this address/,
       );
       expect(dialog).toHaveTextContent(
         'Past the first 50 we haven’t checked, so you’ll confirm both below.',
@@ -440,7 +440,7 @@ export const EraseCapped: Story = {
     await waitFor(() =>
       expect(
         within(dialog).getByRole('heading', {
-          name: 'Erase all 50+ conversations from this address for good?',
+          name: 'Erase all 50+ conversations with this address for good?',
         }),
       ).toBeVisible(),
     );

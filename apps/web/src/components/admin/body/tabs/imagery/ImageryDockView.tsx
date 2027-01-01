@@ -9,7 +9,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { cn } from '@/lib/utils';
 
-import { BAND_WORD, isShown, type PassRow, seenWords } from './imageryModel';
+import { BAND_WORD, isShown, noPassWords, type PassRow, seenWords } from './imageryModel';
 
 /**
  * Board 5.4.6's dock, at the map's foot over the symbol key: the passes as notches on one rail,
@@ -82,12 +82,11 @@ export function ImageryDockView({
       {...props}
     >
       {rows.length > 0 && <PassScrubber rows={rows} selected={selected} onSelect={onSelect} />}
-      <div className="flex items-center justify-between gap-(--space-3)">
+      {/* Wraps: five bands and a long caption don't fit one line of a narrow map. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-(--space-3) gap-y-(--space-1_5)">
         <span data-slot="dock-caption" className="flex min-w-0 flex-col gap-[0.2em]">
           {row === undefined ? (
-            <span className="text-assist text-fg2">
-              No satellite passes over this body this winter
-            </span>
+            <span className="text-assist text-fg2">{noPassWords(band)}</span>
           ) : (
             <>
               <span className="text-row leading-(--lead-snug) text-fg2">

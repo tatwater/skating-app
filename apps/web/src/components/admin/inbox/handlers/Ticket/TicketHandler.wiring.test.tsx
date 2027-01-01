@@ -502,11 +502,11 @@ describe('a ticket, through the route and the view', () => {
     expect(action).toBeDisabled();
     fireEvent.click(
       within(confirm).getByRole('checkbox', {
-        name: /^Also erase the 2 other conversations from this address/,
+        name: /^Also erase the 2 other conversations with this address/,
       }),
     );
     expect(
-      within(confirm).getByText('Erase all 3 conversations from this address for good?'),
+      within(confirm).getByText('Erase all 3 conversations with this address for good?'),
     ).toBeVisible();
     fireEvent.click(within(confirm).getByRole('checkbox', { name: /may still be open/ }));
     expect(action).toBeDisabled();
@@ -613,7 +613,7 @@ describe('a ticket, through the route and the view', () => {
     await waitFor(() =>
       expect(
         within(confirm).getByText(
-          'We couldn’t confirm who sent this, so only this conversation can go, not the others from this address.',
+          'We couldn’t confirm who sent this, so only this conversation can go, not the others with this address.',
         ),
       ).toBeVisible(),
     );

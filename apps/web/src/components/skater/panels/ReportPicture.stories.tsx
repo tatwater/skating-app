@@ -383,7 +383,7 @@ export const NoneKnownOnAPhone: Story = {
         'No known hazards on this lake.',
         'That does not mean the ice is safe.',
       ]);
-      await expectNotBySafe(line);
+      await expectNotBySafe(line, true);
     }
   },
 };

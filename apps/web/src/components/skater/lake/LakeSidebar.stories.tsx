@@ -386,7 +386,7 @@ export const NoKnownHazards: Story = {
   ),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    const words = q.getByText(NO_KNOWN_HAZARDS);
+    const words = must(q.getByText(NO_KNOWN_HAZARDS).closest('p'));
     await expect(words).toBeVisible();
     // At the phones' widths too, less the page's sides.
     for (const phone of [320, 360, 390]) {

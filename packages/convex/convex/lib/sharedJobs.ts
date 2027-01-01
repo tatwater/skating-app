@@ -35,6 +35,7 @@ export const PRODUCTION_ONLY_JOBS = [
   'retry parked body geometry',
   'repair body geometry drift',
   'find bodies missing geometry',
+  'check lake cams',
 ] as const;
 export type ProductionOnlyJob = (typeof PRODUCTION_ONLY_JOBS)[number];
 

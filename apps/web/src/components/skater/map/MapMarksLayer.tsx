@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react';
 import { MapHoverPlate } from '@/components/kit/map-controls';
-import { HazardMark, MARK_BOX, PhotoPin, PutInMark } from '@/components/kit/map-marks';
+import { CamMark, HazardMark, MARK_BOX, PhotoPin, PutInMark } from '@/components/kit/map-marks';
 import {
   type LabelPlacement,
   LOCKUP_INSET,
@@ -20,6 +20,7 @@ import {
 } from '@/lib/lakeLabelLayout';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
+import { type CamMarkModel, camMarkWords } from './camMarks';
 import { hazardCalled, hazardName, hazardsAround, hazardsHere, LOOK_CLOSER } from './HazardChooser';
 import {
   type PlacedMark,
@@ -64,6 +65,9 @@ import { MARK_FACE, onceStill, showOnMap } from './showOnMap';
  * closer where they aren't together (`spread`). The marks of the rest are still here, unseen: what's focused
  * stays the same element as the map zooms.
  *
+ * **A lake's cameras are marks to press too**, under every hazard: where a finger could have meant either,
+ * it's the hazard's.
+ *
  * **A report's photos are pins to press**, under every hazard and put-in: a press on a hazard, or near one and
  * not on a photo, is the hazard's (D3).
  *
@@ -96,6 +100,12 @@ export interface MapMarksLayerProps {
   map: ProjectingMap;
   labels: readonly LakeLabelModel[];
   putIns: readonly PutInMarkModel[];
+  /** The open lake's cameras, one mark to a spot. */
+  cams?: readonly CamMarkModel[];
+  /** The camera that's open: brackets on the mark it's in. */
+  openCamId?: string | null;
+  /** Opens a camera, or the list of those on one spot. */
+  onOpenCams?: ((ids: readonly string[]) => void) | undefined;
   hazards: readonly HazardMarkModel[];
   selectedHazardId?: string | null;
   onOpenHazard: (hazardId: string) => void;
@@ -137,6 +147,7 @@ const HALF = MARK_BOX / 2;
 const NOTHING_OVER = (): readonly Rect[] => [];
 const NO_PHOTOS: readonly PhotoPinModel[] = [];
 const NO_READINGS: readonly ReadingModel[] = [];
+const NO_CAMS: readonly CamMarkModel[] = [];
 /** Two pins nearer than this are in one place to whoever presses them. */
 const SAME_SPOT_PX = 4;
 /** What's drawn of one mark for several, px from its point: the second edge behind it, or the ring around it. */
@@ -180,11 +191,16 @@ const putInKey = (id: string) => `p:${id}`;
 const hazardKey = (id: string) => `h:${id}`;
 const isHazard = (key: string) => key.startsWith(hazardKey(''));
 const photoKey = (id: string) => `f:${id}`;
+const camKey = (id: string) => `c:${id}`;
+const isCam = (key: string) => key.startsWith(camKey(''));
 const isPhoto = (key: string) => key.startsWith(photoKey(''));
 
 /** A finger's room around a mark, so a near miss is the mark's and not the lake's. */
 export const FINGER_ROOM =
   "pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']";
+
+/** How far a finger's room reaches from a mark's middle, px: its box, and `FINGER_ROOM`'s 10. */
+const FINGER_REACH = HALF + 10;
 
 /** The hovered hazard over imagery: faint enough to see the ice through, still there. */
 const PEEK = 'opacity-35';
@@ -212,6 +228,9 @@ export function MapMarksLayer({
   map,
   labels,
   putIns,
+  cams = NO_CAMS,
+  openCamId = null,
+  onOpenCams,
   hazards,
   selectedHazardId = null,
   onOpenHazard,
@@ -282,6 +301,12 @@ export function MapMarksLayer({
       if (onHazard) return onHazard;
       let mark = own;
       for (const key of keys) if (!isPhoto(key) && away(key) < away(mark)) mark = key;
+      // A camera beside a hazard takes only what lands on the camera itself: a finger that could have
+      // meant either meant the warning (D3).
+      if (isCam(mark) && !isOn(mark)) {
+        const hazard = nearest(keys.filter(isHazard));
+        if (hazard !== undefined && away(hazard) <= FINGER_REACH) mark = hazard;
+      }
       const pin = nearest(keys.filter(isPhoto));
       const at = pin && centers.current.get(pin);
       if (pin === undefined || !at) return mark;
@@ -554,6 +579,15 @@ export function MapMarksLayer({
       onOpenPhoto?.(photo.id, pin);
       return;
     }
+    const cam = cams.find(({ id }) => camKey(id) === key);
+    if (cam) {
+      // The plate that opens can slide the map, or lie where the mark was: a second press is for neither.
+      if (byKey) forgetPress();
+      else pressOpened(event, () => inWindow(map, [cam.lng, cam.lat]));
+      hidePlate();
+      onOpenCams?.(cam.cams.map(({ id }) => id));
+      return;
+    }
     const m = putIns.find((putIn) => putInKey(putIn.id) === key);
     if (!m) return;
     // A second press of the same pin: by finger, or by a key, which has no pointer to hold it.
@@ -577,9 +611,9 @@ export function MapMarksLayer({
     () =>
       [
         ...placeHazards((at) => map.project(at), hazards, selectedHazardId),
-        ...putIns.map(({ lng, lat }) => map.project([lng, lat])),
+        ...[...putIns, ...cams].map(({ lng, lat }) => map.project([lng, lat])),
       ].map((at) => boxAround(at, MARK_FACE)),
-    [map, hazards, selectedHazardId, putIns],
+    [map, hazards, selectedHazardId, putIns, cams],
   );
 
   /** And what they're drawn over, for them to leave it to be seen. */
@@ -599,6 +633,7 @@ export function MapMarksLayer({
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
     };
     for (const m of putIns) place(putInKey(m.id), map.project([m.lng, m.lat]));
+    for (const cam of cams) place(camKey(cam.id), map.project([cam.lng, cam.lat]));
     for (const photo of photos) place(photoKey(photo.id), map.project([photo.lng, photo.lat]));
     const placedHazards: PlacedMark[] = placeHazards(
       (lngLat) => map.project(lngLat),
@@ -655,6 +690,7 @@ export function MapMarksLayer({
     map,
     labels,
     putIns,
+    cams,
     photos,
     placedReadings,
     hazards,
@@ -676,6 +712,14 @@ export function MapMarksLayer({
     setHover(null);
     wentIn.current = true;
   }, [within]);
+
+  // The same for a camera whose mark has joined another's, which took its button with it.
+  const lostCam = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const own = cams.find((mark) => mark.cams.some(({ id }) => id === lostCam.current));
+    lostCam.current = null;
+    if (own) markNodes.current.get(camKey(own.id))?.focus({ preventScroll: true });
+  }, [cams]);
 
   // Measure after every render that changed the set, then lay out; and again once the fonts land
   // (a lockup measured in the fallback face is the wrong width — the mock's Review 4 note).
@@ -712,6 +756,15 @@ export function MapMarksLayer({
       if (node) store.set(key, node as HTMLDivElement);
       else store.delete(key);
     };
+
+  /** A camera's node, noting one that goes while it has the focus: React lets go of it before it's out of the page. */
+  const camRef = (id: string) => (node: HTMLElement | null) => {
+    const held = markNodes.current.get(camKey(id));
+    if (node) {
+      if (lostCam.current === id) lostCam.current = null;
+    } else if (held !== undefined && held === document.activeElement) lostCam.current = id;
+    ref(markNodes.current, camKey(id))(node);
+  };
 
   // All of a hazard's words at once: its small print over what it stood for before a zoom was the old mark's.
   // One that's off the map has none, and no plate.
@@ -820,6 +873,45 @@ export function MapMarksLayer({
             {...mark}
           >
             <PutInMark />
+          </button>
+        );
+      })}
+      {/* Over the put-ins, and under every hazard, which each have a layer of their own above this. */}
+      {cams.map((mark) => {
+        const key = camKey(mark.id);
+        const { title, body } = camMarkWords(mark);
+        const point = () => showPlate(key, title, body);
+        const open = mark.cams.some(({ id }) => id === openCamId);
+        return (
+          <button
+            key={mark.id}
+            ref={camRef(mark.id)}
+            type="button"
+            data-slot="cam"
+            data-pin={mark.id}
+            data-attr="map-cam"
+            aria-label={`${title}: ${body.replace(/ · (Off|All off)$/, (_, off) => `, ${off.toLowerCase()}`)}`}
+            aria-current={open ? 'true' : undefined}
+            onMouseDown={(e) => keepFocus(key, e)}
+            onClick={(e) => press(key, e)}
+            onPointerEnter={(e) => {
+              if (e.pointerType !== 'touch') come(key, e, point);
+            }}
+            onPointerMove={(e) => moveOn(key, e, point)}
+            onPointerLeave={(e) => {
+              if (e.pointerType !== 'touch') leave(e);
+            }}
+            onFocus={() => {
+              showFocused(key);
+              if (focusedByKey()) point();
+            }}
+            onBlur={hidePlate}
+            className={cn(
+              'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
+              FINGER_ROOM,
+            )}
+          >
+            <CamMark off={mark.off} count={mark.cams.length} highlight={open} />
           </button>
         );
       })}

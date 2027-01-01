@@ -9,7 +9,7 @@ const pieces = (text: string) => text.split(/[ \n]/);
 
 describe('words that say something isn’t safe', () => {
   const whys = KNOW_BEFORE_YOU_GO.questions.map(({ why }) => why).filter((why) => /safe/.test(why));
-  it.each([
+  it.each<readonly [text: string, whole: string]>([
     [NO_KNOWN_HAZARDS, 'not mean the ice is safe'],
     [NO_KNOWN_HAZARDS_SHORT, 'not mean the ice is safe.'],
     [NO_ALERT_IS_NOT_ALL_CLEAR, 'not mean the ice is safe'],

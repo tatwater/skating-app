@@ -30,7 +30,14 @@ describe('ConsoleModeProvider', () => {
     render(at(true));
     const onExit = vi.fn(() => ctx.disarm('where'));
     act(() =>
-      ctx.setMode({ kind: 'where', label: 'Open', where: undefined, onChange: () => {}, onExit }),
+      ctx.setMode({
+        kind: 'where',
+        label: 'Open',
+        question: 'Where was it?',
+        where: undefined,
+        onChange: () => {},
+        onExit,
+      }),
     );
     act(() => ctx.look('h1', 'Pressure ridge'));
     expect(onExit).toHaveBeenCalledOnce();

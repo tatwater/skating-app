@@ -89,6 +89,8 @@ COPY cut-granule.sh /usr/local/bin/cut-granule
 # stamped into `/data/cut.log` and uploaded to `r2:$R2_BUCKET/$CUT_LOG_KEY` every 20 s and at exit,
 # with the rclone and awk already in the image. Not made executable: it is only ever sourced.
 COPY cut-log.sh /usr/local/bin/cut-log.sh
+COPY reflectance.sh /usr/local/bin/reflectance.sh
+COPY reflectance-rgb.py /usr/local/bin/reflectance-rgb.py
 COPY zonal-clear.py /usr/local/bin/zonal-clear.py
 # Not a script: the SCL class -> color mapping, read by `gdaldem color-relief` at cut time.
 COPY scl-palette.txt /usr/local/share/scl-palette.txt
@@ -106,7 +108,7 @@ COPY sar-render.py /usr/local/bin/sar-render.py
 COPY sar-geocode.py /usr/local/bin/sar-geocode.py
 COPY sar-deshift.py /usr/local/bin/sar-deshift.py
 RUN chmod +x /usr/local/bin/cut-granule /usr/local/bin/zonal-clear.py \
-      /usr/local/bin/zonal-ndsi.py \
+      /usr/local/bin/zonal-ndsi.py /usr/local/bin/reflectance-rgb.py \
       /usr/local/bin/tiles-to-mbtiles.py /usr/local/bin/sar-cal-lut.py \
       /usr/local/bin/sar-noise-lut.py \
       /usr/local/bin/sar-zonal.py /usr/local/bin/sar-render.py \

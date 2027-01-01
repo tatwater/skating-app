@@ -50,6 +50,8 @@ describe('frameSourceLabel', () => {
     expect(frameSourceLabel('visual')).toBe('Sentinel-2 true color');
     expect(frameSourceLabel('vh')).toBe('Sentinel-1 radar (VH)');
     expect(frameSourceLabel('scl')).toBe('Sentinel-2 scene classification');
+    expect(frameSourceLabel('falsecolor')).toBe('Sentinel-2 false color');
+    expect(frameSourceLabel('shortwave')).toBe('Sentinel-2 shortwave infrared');
   });
 
   it('falls back to the raw band rather than inventing a name', () => {
@@ -178,6 +180,15 @@ describe('frameSourceHint — how to read the band', () => {
   it('names optical’s mirror-image ambiguity', () => {
     // Snow, ice and cloud are all simply white — which is the entire reason NDSI exists.
     expect(frameSourceHint('visual')).toMatch(/snow, ice or cloud/);
+  });
+
+  it('⚠ leads both infrared pictures with black ice and open water looking alike', () => {
+    // The colors look like an answer, and the one thing they can't separate is the dangerous one.
+    for (const band of ['falsecolor', 'shortwave']) {
+      expect(frameSourceHint(band)).toMatch(/^Open water and clear ice are both near black/);
+    }
+    expect(frameSourceHint('falsecolor')).toMatch(/snow or cloud/);
+    expect(frameSourceHint('shortwave')).toMatch(/cloud can look turquoise too/);
   });
 
   it('says nothing at all about a band it has nothing short and true to say about', () => {

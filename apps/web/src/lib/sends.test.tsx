@@ -35,6 +35,25 @@ describe('what somebody has sent', () => {
     expect([result.current, anythingSending()]).toEqual([false, false]);
   });
 
+  it('the browser asks before the page goes while it’s waiting, whatever is on the page, and not after', async () => {
+    const leaving = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leaving()).toBe(false);
+    const [one, two] = [held(), held()];
+    const sent = [sending('comment', one.answer), sending('flag', two.answer)];
+    expect(leaving()).toBe(true);
+    one.land();
+    await sent[0];
+    expect(leaving()).toBe(true);
+    // The page that goes as its own write lands (a watch being connected) isn't asked.
+    two.land();
+    await sent[1];
+    expect(leaving()).toBe(false);
+  });
+
   it('is told apart by what it was', async () => {
     const one = held();
     const { result } = renderHook(() => useSending('rating:report:2'));

@@ -50,6 +50,17 @@ describe('the toast', () => {
     });
     expect(second).toMatchObject({ id: first?.id, description: STILL_SIGNED_IN.after });
   });
+
+  it('"no connection to sign you out" goes when there’s one again, and the other stays', () => {
+    const close = vi.spyOn(toastManager, 'close');
+    const back = () => window.dispatchEvent(new Event('online'));
+    sayStillSignedIn('after');
+    back();
+    expect(close).not.toHaveBeenCalled();
+    sayStillSignedIn('offline');
+    back();
+    expect(close).toHaveBeenCalledExactlyOnceWith('still-signed-in');
+  });
 });
 
 describe('a sign-out in another tab', () => {

@@ -457,9 +457,9 @@ export function drawnLines(el: Element): string[] {
 
 /**
  * No line these words are drawn on has a "safe" without its "not", at the usual size of text and at twice it (D3),
- * and none of them runs off its side.
+ * and none of them runs off its side, nor off the screen where it's a phone's.
  */
-export async function expectNotBySafe(el: HTMLElement): Promise<void> {
+export async function expectNotBySafe(el: HTMLElement, onPhone = false): Promise<void> {
   const root = document.documentElement;
   try {
     for (const size of ['', '200%']) {
@@ -470,6 +470,7 @@ export async function expectNotBySafe(el: HTMLElement): Promise<void> {
       const { left, right } = el.getBoundingClientRect();
       for (const box of [...el.querySelectorAll('*')].map((part) => part.getBoundingClientRect()))
         await expect(box.left >= left - 1 && box.right <= right + 1).toBe(true);
+      if (onPhone) await expect(left >= 0 && right <= window.innerWidth).toBe(true);
       await expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth + 1);
     }
   } finally {

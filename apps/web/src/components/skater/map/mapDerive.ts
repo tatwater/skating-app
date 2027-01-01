@@ -398,12 +398,14 @@ export const HAZARD_KEY_KIND: Readonly<Record<HazardTone, MapKeyKind>> = {
  */
 export function skaterMapKeyKinds(shown: {
   putIns: boolean;
+  cams?: boolean;
   hazards: readonly Pick<HazardMarkModel, 'tone'>[];
   tracks: boolean;
   track?: boolean;
 }): MapKeyKind[] {
   const kinds = new Set<MapKeyKind>();
   if (shown.putIns) kinds.add('putIn');
+  if (shown.cams) kinds.add('cam');
   for (const h of shown.hazards) kinds.add(HAZARD_KEY_KIND[h.tone]);
   if (shown.tracks) kinds.add('trackMarks');
   if (shown.track) kinds.add('track');

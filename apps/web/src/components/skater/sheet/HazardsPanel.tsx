@@ -31,6 +31,7 @@ import { flushSync } from 'react-dom';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
+import { KeptWhole } from '@/components/kit/sentences';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
@@ -361,7 +362,9 @@ export function HazardsPanel({
       ) : body && body.hazards.length === 0 && body.loading !== true ? (
         // An empty list is where silence would read as an all-clear (D3): the shared sentence says
         // what it means — nobody has reported one — and what it doesn't.
-        <SheetHint>{unbroken(NO_KNOWN_HAZARDS)}</SheetHint>
+        <SheetHint>
+          <KeptWhole>{unbroken(NO_KNOWN_HAZARDS)}</KeptWhole>
+        </SheetHint>
       ) : null}
       {/* Outside the list, so a second press on it lands on none of the rows it brings in. */}
       {offered.length > 0 && listed.more > 0 ? (

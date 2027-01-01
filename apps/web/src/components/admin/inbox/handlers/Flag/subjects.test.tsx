@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { POST_ITEM, ROB_REPORT } from './flagFixtures';
 import type { PostSubjectData } from './flagTypes';
-import { PostSubject, ReportCore } from './subjects';
+import { CameraSubject, PostSubject, ReportCore } from './subjects';
 
 afterEach(cleanup);
 
@@ -42,5 +42,16 @@ describe('“No notes on this report”', () => {
     render(<ReportCore report={{ ...bare, wordsHeld: true }} safety={false} wordsAbove />);
     expect(screen.queryByText(NONE)).toBeNull();
     expect(screen.getByText(/shown only to staff who can read hidden content/)).toBeInTheDocument();
+  });
+});
+
+describe('a lake cam', () => {
+  it('is named, with its lake where it has one', () => {
+    const camera = { cameraId: 'cam' as never, name: 'The resort' };
+    const { rerender } = render(<CameraSubject camera={{ ...camera, body: ROB_REPORT.body }} />);
+    expect(screen.getByText('The resort')).toBeInTheDocument();
+    expect(screen.getByText(`Lake cam · ${ROB_REPORT.body.name}`)).toBeInTheDocument();
+    rerender(<CameraSubject camera={{ ...camera, body: null }} />);
+    expect(screen.getByText('Lake cam')).toBeInTheDocument();
   });
 });

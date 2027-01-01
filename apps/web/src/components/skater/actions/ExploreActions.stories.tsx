@@ -26,10 +26,16 @@ import {
   stopPlacing,
 } from './hazardFlowModel';
 import { ImageryView } from './ImageryPane';
-import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
+import {
+  ARCHIVE_BAND,
+  buildImageryAxis,
+  type ImageryUrlBand,
+  selectedStopFor,
+} from './imageryTicks';
 import { RequestLakeView } from './RequestLakeView';
 import { ReshapeFlowView } from './ReshapeFlowView';
 import { type CrossingsAfter, NO_CROSSINGS, NOTHING_CHANGED } from './reshapeModel';
+import { SnowIndexCardView } from './SnowIndexCard';
 import { useDrawing } from './useDrawing';
 import { WhenSeen } from './WhenSeen';
 
@@ -120,6 +126,10 @@ const USABLE_TC = [1, 4, 9, 12, 13, 18, 22, 27, 31, 36, 40, 41, 47, 55, 58];
 const TC = Array.from({ length: 62 }, (_, d) => d)
   .filter((d) => USABLE_TC.includes(d) || d % 3 === 0 || d % 5 === 1)
   .map((d) => pass(d, USABLE_TC.includes(d), 'visual'));
+/** The same passes in another picture: one granule yields them all. */
+const asBand =
+  (band: string) =>
+  (stop: TimelineStop): TimelineStop => ({ ...stop, frame: { ...stop.frame, band } });
 const VH = [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60].map((d) => pass(d, true, 'vh'));
 
 // ── Frames ────────────────────────────────────────────────────────────────────────────────────
@@ -684,10 +694,10 @@ export const RequestALake: Story = {
 
 // ── Imagery (3.14 / 3.15) ─────────────────────────────────────────────────────────────────────
 
-function ImageryStory({ band }: { band: ImageryUrlBand }) {
-  const stops = band === 'tc' ? TC : VH;
+function ImageryStory({ band, staff }: { band: ImageryUrlBand; staff?: ReactNode }) {
+  const stops = band === 'vh' ? VH : band === 'tc' ? TC : TC.map(asBand(ARCHIVE_BAND[band]));
   const [selected, setSelected] = useState(
-    selectedStopFor(stops, band === 'tc' ? '2026-12-22' : undefined),
+    selectedStopFor(stops, band === 'vh' ? undefined : '2026-12-22'),
   );
   return (
     <SidebarFrame label="Mascoma Lake">
@@ -698,6 +708,7 @@ function ImageryStory({ band }: { band: ImageryUrlBand }) {
           state={{ kind: 'ready', axis: buildImageryAxis(stops, band), stops, selected }}
           onBand={fn()}
           onSelect={setSelected}
+          staff={staff}
         />
       </ActionPane>
     </SidebarFrame>
@@ -717,6 +728,57 @@ export const ImageryTrueColor: Story = {
     await expect(slider.getAttribute('aria-valuetext')).not.toBe(before);
     await userEvent.keyboard('{End}');
     await expect(must(quad.querySelector('[data-slot="imagery-thumb"]'))).toBeInTheDocument();
+  },
+};
+
+/** False color: the same passes as true color, near-infrared shown as red. */
+export const ImageryFalseColor: Story = {
+  render: () => pair(() => <ImageryStory band="fc" />),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    await expect(within(quad).getByText(/Sentinel-2 false color/)).toBeVisible();
+    // Four buttons on one row, none of them cut off.
+    const buttons = ['True color', 'False color', 'Shortwave', 'Radar'].map((name) =>
+      within(quad).getByRole('button', { name }),
+    );
+    const pane = must(quad.querySelector<HTMLElement>('[data-slot="imagery-pane"]'));
+    // The sidebar's width, then a small phone's drawer: 360 px less its margins.
+    for (const width of ['', '328px']) {
+      pane.style.width = width;
+      await expect(new Set(buttons.map((b) => b.offsetTop)).size).toBe(1);
+      for (const b of buttons) await expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth);
+    }
+    pane.style.width = '';
+  },
+};
+
+/** Shortwave infrared: snow turquoise, most cloud white. */
+export const ImageryShortwave: Story = {
+  render: () => pair(() => <ImageryStory band="sw" />),
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(darkQuad(canvasElement)).getByText(/Sentinel-2 shortwave infrared/),
+    ).toBeVisible();
+  },
+};
+
+/** What staff also see: the pass's snow index, in the dashed card. Northwood Lake, 17 December 2026. */
+export const ImagerySnowIndex: Story = {
+  render: () =>
+    pair(() => (
+      <ImageryStory
+        band="sw"
+        staff={
+          <SnowIndexCardView
+            reading={{ kind: 'measured', mean: -0.0384, pixels: 23640, snowPct: 0.12, seenPct: 1 }}
+          />
+        }
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    const card = within(darkQuad(canvasElement)).getByRole('region', { name: 'Snow index (NDSI)' });
+    await expect(card).toHaveTextContent('−0.04');
+    await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
   },
 };
 

@@ -51,6 +51,7 @@ export const EveryKind: Story = {
     await expect(items.map((i) => i.textContent)).toEqual([
       'Put-in',
       'Lot',
+      'Lake cam',
       'Island',
       'Beach',
       'Bridge',

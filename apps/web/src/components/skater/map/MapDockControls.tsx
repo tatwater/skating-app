@@ -4,6 +4,7 @@ import {
   faLocationCrosshairs,
   faLock,
   faSatellite,
+  faVideo,
 } from '@fortawesome/sharp-light-svg-icons';
 import { tracksLayerLine } from '@skating/core';
 import type { ReactNode } from 'react';
@@ -216,6 +217,9 @@ function MapLayersMenu({
   );
 }
 
+/** The `data-panel-trigger` of the button that opens a lake's cameras, where focus goes back to. */
+export const LAKE_CAMS_KEY = 'lake-cams';
+
 /** The key lies under every mark (`map-marks` is `z-[1]`): none is hidden by it, or has its press taken (D3). */
 const UNDER_THE_MARKS = 'relative z-0';
 
@@ -232,6 +236,9 @@ export interface MapDockControlsProps {
   locating?: boolean;
   /** Absent: the view has no imagery flow to open, so the button doesn't show. */
   onOpenImagery?: () => void;
+  /** How many cameras the open lake has: with none, or nothing to open them, no button. */
+  camCount?: number;
+  onOpenCams?: () => void;
   /** Whether the depth legend has anything to explain: contours are on screen. */
   depthShown: boolean;
   /**
@@ -257,6 +264,8 @@ function MapDockControls({
   onLocate,
   locating = false,
   onOpenImagery,
+  camCount = 0,
+  onOpenCams,
   depthShown,
   depthBands,
   trackKey = null,
@@ -271,6 +280,23 @@ function MapDockControls({
   // On a phone the depths are in the key along the map's foot (`DepthKeyEntry`), and nothing says whose track it
   // is: the report's card does. What's said of hazards is said there too, since the map looks as empty.
   const phone = useIsPhone();
+  const cams = controls.cams && onOpenCams !== undefined && camCount > 0;
+  const camsButton = cams && (
+    <Button
+      variant="outline"
+      size="sm"
+      data-attr="lake-cams-open"
+      data-panel-trigger={LAKE_CAMS_KEY}
+      className="relative z-(--z-map-control) bg-map-plate text-fg1 max-md:min-h-btn"
+      onClick={() => onOpenCams()}
+    >
+      <FontAwesomeIcon icon={faVideo} />
+      Lake cams
+      <span className="font-(family-name:--family-mono) text-mono-sm tracking-normal text-fg2">
+        {camCount}
+      </span>
+    </Button>
+  );
   const legend = controls.legend && depthShown && !phone;
   const track = phone ? null : trackKey;
 
@@ -299,7 +325,13 @@ function MapDockControls({
           />
         )}
       </div>
-      {(imagery || legend || track !== null || hazardWords !== null) && (
+      {phone && camsButton && (
+        // The map's foot is under the lake's sheet, which has the imagery; the cameras go at the top.
+        <div data-slot="map-cams" className="absolute top-4 left-4 z-(--z-map-control)">
+          {camsButton}
+        </div>
+      )}
+      {(imagery || (cams && !phone) || legend || track !== null || hazardWords !== null) && (
         <div
           data-slot="map-foot-controls"
           className={cn(
@@ -322,7 +354,7 @@ function MapDockControls({
                 'flex w-max max-w-[16rem] flex-col border border-solid border-line bg-plate',
                 // On a phone it's the words alone, as wide as the credits' button beside them leaves, and so no
                 // more than two lines over what the map was framed on.
-                'max-md:max-w-[calc(100vw-4.75rem)]',
+                'max-md:max-w-[calc(100vw-1rem-60px)]',
               )}
             >
               {track !== null && (
@@ -336,6 +368,8 @@ function MapDockControls({
                   data-slot="map-hazard-words"
                   className={cn(
                     'm-0 px-3 py-2.5 text-assist leading-snug text-fg1 max-md:px-2.5 max-md:py-1.5',
+                    // No bigger than keeps a "not … safe" on one line of that, with text at twice its size.
+                    'max-md:text-[length:min(var(--type-assist),calc((100vw-2.25rem-60px)/11.3))]',
                     legend && RULED,
                   )}
                 >
@@ -347,20 +381,25 @@ function MapDockControls({
           ) : (
             legend && <DepthLegend bands={depthBands} className={UNDER_THE_MARKS} />
           )}
-          {imagery && (
-            <Button
-              variant="outline"
-              size="sm"
-              // On a phone the lake's drawer has this, and the map keeps its foot for the lake.
-              className="relative z-(--z-map-control) bg-map-plate text-fg1 max-md:hidden"
-              onClick={() => {
-                capture('imagery_opened', { band: 'tc' });
-                onOpenImagery?.();
-              }}
-            >
-              <FontAwesomeIcon icon={faSatellite} />
-              Latest imagery
-            </Button>
+          {(imagery || (cams && !phone)) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {imagery && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  // On a phone the lake's drawer has this, and the map keeps its foot for the lake.
+                  className="relative z-(--z-map-control) bg-map-plate text-fg1 max-md:hidden"
+                  onClick={() => {
+                    capture('imagery_opened', { band: 'tc' });
+                    onOpenImagery?.();
+                  }}
+                >
+                  <FontAwesomeIcon icon={faSatellite} />
+                  Latest imagery
+                </Button>
+              )}
+              {!phone && camsButton}
+            </div>
           )}
         </div>
       )}

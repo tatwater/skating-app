@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useAuth: () => ({ isLoaded: true, isSignedIn: true }),
+  useClerk: () => ({ loaded: true }),
 }));
 vi.mock('convex/react', () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0]) =>

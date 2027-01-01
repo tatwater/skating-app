@@ -19,7 +19,7 @@ const { MapDockControls } = await import('./MapDockControls');
 const { personNameClass } = await import('@/components/PersonName');
 type Props = React.ComponentProps<typeof MapDockControls>;
 
-const ALL = { zoom: true, layers: true, locate: true, imagery: true, legend: true };
+const ALL = { zoom: true, layers: true, locate: true, imagery: true, cams: true, legend: true };
 
 function dock(over: Partial<Props> = {}) {
   const props: Props = {
@@ -48,7 +48,16 @@ beforeEach(() => {
 
 describe('MapDockControls', () => {
   it('shows only the controls the view asks for', () => {
-    dock({ controls: { zoom: true, layers: false, locate: false, imagery: false, legend: false } });
+    dock({
+      controls: {
+        zoom: true,
+        layers: false,
+        locate: false,
+        imagery: false,
+        cams: false,
+        legend: false,
+      },
+    });
     expect(screen.getByRole('button', { name: 'Zoom in' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Map layers' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Your location' })).toBeNull();
@@ -68,6 +77,27 @@ describe('MapDockControls', () => {
     expect(props.onLocate).toHaveBeenCalledOnce();
     expect(props.onOpenImagery).toHaveBeenCalledOnce();
     expect(capture).toHaveBeenCalledWith('imagery_opened', { band: 'tc' });
+  });
+
+  it('has the lake’s cameras, how many, and nothing new for a lake with none', async () => {
+    const onOpenCams = vi.fn();
+    const view = dock({ camCount: 3, onOpenCams });
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Lake cams.*3/ }));
+    expect(onOpenCams).toHaveBeenCalledOnce();
+    // An open isn't one of our analytics events: the server counts it.
+    expect(capture).not.toHaveBeenCalled();
+    cleanup();
+    dock({ ...view, camCount: 0 });
+    expect(screen.queryByRole('button', { name: /Lake cams/ })).toBeNull();
+    cleanup();
+    dock({ camCount: 3 });
+    expect(screen.queryByRole('button', { name: /Lake cams/ })).toBeNull();
+  });
+
+  it('keeps the cameras’ button on a phone, where the imagery’s is the lake’s own', () => {
+    phone.is = true;
+    dock({ camCount: 1, onOpenCams: vi.fn() });
+    expect(screen.getByRole('button', { name: /^Lake cams.*1/ })).toBeInTheDocument();
   });
 
   it('rests a zoom button at the end of its range', () => {

@@ -273,7 +273,14 @@ describe('defineMapSpec', () => {
       hazardWords: null,
       countsHazards: false,
       mode: null,
-      dock: { zoom: false, layers: false, locate: false, imagery: false, legend: false },
+      dock: {
+        zoom: false,
+        layers: false,
+        locate: false,
+        imagery: false,
+        cams: false,
+        legend: false,
+      },
     });
   });
 

@@ -139,6 +139,14 @@ describe('each rule', () => {
       'needs the words',
     ],
     [
+      'an off stream with no words and nothing to say why',
+      'winnisquam-marine-1',
+      (c) => {
+        c.notes = ' ';
+      },
+      'its notes must say why',
+    ],
+    [
       'match words in capitals',
       YT,
       (c) => {

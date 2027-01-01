@@ -34,7 +34,7 @@ import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
 import { toastServerRefusal } from '../../../lib/limitToast';
-import { sending, useSending } from '../../../lib/sends';
+import { sending, useSendingOneOf } from '../../../lib/sends';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
@@ -66,6 +66,8 @@ export const VERDICT_EVENT: Readonly<Record<HazardVerdict, VerdictEvent>> = {
   fully_healed: 'fully_healed',
   never_existed: 'never_was',
 };
+
+const VERDICTS = Object.keys(VERDICT_EVENT) as HazardVerdict[];
 
 /**
  * `/hazard/$id` (boards 2.1–2.3): the hazard as an inset card over its lake. Reads the hazard, its
@@ -100,8 +102,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const units = useUnits();
   const confirm = useMutation(api.hazardConfirmations.confirm);
   // Not this panel's own: closed and opened again, the answer is still on its way.
-  const answering = `hazard:${hazardId}`;
-  const confirming = useSending(answering);
+  const answering = (verdict: HazardVerdict) => `hazard:${hazardId}:${verdict}`;
+  const onItsWay = useSendingOneOf(VERDICTS.map(answering));
+  const confirming = VERDICTS.find((verdict) => answering(verdict) === onItsWay) ?? null;
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // Taken back here, it's off the map before the server's answer is in and this page has closed.
   const [takingBack, setTakingBack] = useState(false);
@@ -318,7 +321,10 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const onVerdict = async (verdict: HazardVerdict) => {
     setConfirmError(null);
     try {
-      await sending(answering, confirm({ hazardId: hid, verdict, via: 'app_open_nearby' }));
+      await sending(
+        answering(verdict),
+        confirm({ hazardId: hid, verdict, via: 'app_open_nearby' }),
+      );
       analytics.capture('hazard_verdict_submitted', { verdict: VERDICT_EVENT[verdict] });
     } catch (err) {
       // Web has no offline queue: a vote that didn't land must say so, or the skater walks away

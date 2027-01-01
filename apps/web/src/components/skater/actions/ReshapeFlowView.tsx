@@ -6,7 +6,7 @@ import { Note } from '@/components/kit/note';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { cn } from '@/lib/utils';
 import type { HazardDrawKind } from '@/stores/hazardDraftStore';
-
+import { StillWaiting } from '../StillWaiting';
 import { useSheetPhone } from '../sheet/sheetLayout';
 import { useHoldStill } from '../sheet/useHoldStill';
 import { INK_PRIMARY } from '../styles';
@@ -117,13 +117,15 @@ export function ReshapeFlowView({
           {!drawing && said.far !== undefined && <Note tone="warn">{said.far}</Note>}
           {!drawing && said.ashore !== undefined && <Note tone="warn">{said.ashore}</Note>}
         </div>
+        <StillWaiting waiting={saving} className="basis-full" />
         {drawing ? (
           <DrawingButtons {...where} />
         ) : (
           <>
             <FootLine id={heldId} blocker={blocker} />
-            <Button data-attr="hazard-reshape-cancel" disabled={saving} onClick={onCancel}>
-              Cancel
+            <Button data-attr="hazard-reshape-cancel" onClick={onCancel}>
+              {/* Nothing calls it back once it's sent. */}
+              {saving ? 'Close' : 'Cancel'}
             </Button>
             {blocker !== null ? (
               <Tooltip>

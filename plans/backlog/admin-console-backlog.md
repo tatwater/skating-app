@@ -578,7 +578,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 |---|---|---|---|---|
 | Bo5 | Two same-named, same-kind towns in one county would read alike | County label shipped in #138; the same-county case has no known instance; a dev count is a nicety | S | `dev-counts` |
 | Bo8 | The namesake check could read a small mirror table of boundary names instead of polygons | Main problem fixed in #143 (one read per name per run); the mirror table is an optimization | M |  |
-| Bo39 | Ownership / public-land data so border calls come from data | Blocked on choosing a parcel or protected-area source | L |  |
+| Bo39 | Ownership / public-land data so border calls come from data | Sources listed, none chosen: [`features/shore-access-from-land-records.md`](../features/shore-access-from-land-records.md) | L |  |
 
 ### Pre-Season Pass (3)
 

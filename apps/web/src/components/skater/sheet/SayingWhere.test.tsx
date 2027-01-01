@@ -7,7 +7,6 @@ import {
   type SheetAction,
   type SheetLandmark,
   SIGHTING_LABELS,
-  SIGHTING_WHERE_QUESTIONS,
   type Sighting,
   SPOT_NAME_HINT,
   sheetReducer,
@@ -93,13 +92,9 @@ function Cards({
   sheet = state;
   const [active, setActive] = useState<string | null>(null);
   const [open, setOpen] = useState(true);
-  const labels =
-    field === 'sightings'
-      ? {
-          label: (t: string) => SIGHTING_LABELS[t as Sighting],
-          question: (t: string) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
-        }
-      : { label: humanizeEnum };
+  const labels = {
+    label: field === 'sightings' ? (t: string) => SIGHTING_LABELS[t as Sighting] : humanizeEnum,
+  };
   return (
     <ConsoleModeProvider>
       <MapProbe />
@@ -155,7 +150,7 @@ describe('Skip (D721)', () => {
     press('Skip');
     expect(wheres('iceTypes')).toEqual([{ sector: 'N' }, undefined]);
     // And on to the next card, as ever.
-    expect(screen.getByText('Where is the snow ice?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the snow ice?')).toBeInTheDocument();
   });
 
   it('Done and the tabs keep what was pressed', () => {
@@ -175,6 +170,44 @@ describe('Skip (D721)', () => {
   });
 });
 
+describe('Done, with more to answer (D724)', () => {
+  it('goes on to the next one still to answer, round to one skipped, and then closes', () => {
+    render(<Cards field="iceTypes" said={[ice('black_ice'), ice('snow_ice'), ice('gray_ice')]} />);
+    press('Skip');
+    press('North end');
+    press('Done');
+    expect(screen.getByText('Where was the gray ice?')).toBeInTheDocument();
+    press('East side');
+    press('Done');
+    expect(screen.getByText('Where was the black ice?')).toBeInTheDocument();
+    press('South end');
+    press('Done');
+    expect(screen.queryByRole('group', { name: 'Where on the lake' })).toBeNull();
+  });
+
+  it('pressed past the last with one left unanswered, it closes: nobody has to say', () => {
+    render(<Cards field="iceTypes" said={[ice('black_ice'), ice('snow_ice')]} />);
+    press('Done');
+    expect(screen.getByText('Where was the snow ice?')).toBeInTheDocument();
+    press('Done');
+    expect(screen.queryByRole('group', { name: 'Where on the lake' })).toBeNull();
+    expect(wheres('iceTypes')).toEqual([undefined, undefined]);
+  });
+
+  it('a second place left empty goes with it, and was never one of the count', () => {
+    render(<Cards field="iceTypes" said={[ice('black_ice'), ice('snow_ice', { sector: 'E' })]} />);
+    press('North end');
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    press('+ Another place');
+    expect(screen.getByText('Where else was the black ice?')).toBeInTheDocument();
+    expect(tabs()).toHaveLength(3);
+    expect(screen.queryByText(/\d of \d/)).toBeNull();
+    press('Done');
+    expect(wheres('iceTypes')).toEqual([{ sector: 'N' }, { sector: 'E' }]);
+    expect(screen.queryByRole('group', { name: 'Where on the lake' })).toBeNull();
+  });
+});
+
 describe('a second place (D722)', () => {
   it('says what the press took the place of, and keeps both in one more', () => {
     render(<Cards field="iceTypes" said={[ice('black_ice')]} />);
@@ -187,6 +220,20 @@ describe('a second place (D722)', () => {
     expect(wheres('iceTypes')).toEqual([{ sector: 'N' }, { sector: 'S' }]);
     expect(screen.queryByText(/Want both/)).toBeNull();
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Black ice (2)');
+  });
+
+  it('of a measurement, taken in the one place, it says so and offers no second', () => {
+    render(
+      <WherePicker
+        measures
+        body={LAKE}
+        where={{ sector: 'S' }}
+        took={{ where: { sector: 'E' } }}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByText('Moved from the east side.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep both' })).toBeNull();
   });
 
   it('a place let go of was no swap, and a new one after it isn’t either', () => {
@@ -294,6 +341,20 @@ describe('the order things are asked in (D720)', () => {
     render(<WherePicker measures body={LAKE} where={{ extent: 'mostly' }} onChange={() => {}} />);
     expect(screen.getByRole('button', { name: 'Mostly', pressed: true })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'In patches' })).toBeNull();
+  });
+});
+
+describe('what to do next', () => {
+  it('is said where the answer will be while a press on the lake is waited for', () => {
+    const at = (props: object) => (
+      <WherePicker body={LAKE} onChange={() => {}} placing onPlacing={() => {}} {...props} />
+    );
+    const { rerender } = render(at({}));
+    expect(answer()).toHaveTextContent('Click the water where you mean.');
+    rerender(at({ where: { sector: 'N' } }));
+    expect(answer()).toHaveTextContent('North end');
+    rerender(at({ placing: false }));
+    expect(answer()).toHaveTextContent('Nothing picked yet');
   });
 });
 

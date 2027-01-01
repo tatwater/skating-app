@@ -129,7 +129,7 @@ export const IceWordsByKeyboard: Story = {
   play: async ({ canvasElement }) => {
     const q = within(canvasElement);
     const word = await q.findByRole('button', { name: 'Shell ice' });
-    (await q.findByRole('button', { name: 'Candled ice, patches' })).focus();
+    (await q.findByRole('button', { name: 'Candled ice, in patches' })).focus();
     await userEvent.tab();
     await expect(word).toHaveFocus();
     await userEvent.keyboard('{Enter}');
@@ -151,7 +151,7 @@ export const IceWordsOnAPhone: Story = {
   ),
   play: async () => {
     await phoneScreen(360, 800);
-    await tap('Candled ice, patches', /like a bundle of candles/);
+    await tap('Candled ice, in patches', /like a bundle of candles/);
     const words = [...document.querySelectorAll<HTMLElement>('[data-attr="ice-word"]')];
     await expect(words).toHaveLength(5);
     for (const word of words) {

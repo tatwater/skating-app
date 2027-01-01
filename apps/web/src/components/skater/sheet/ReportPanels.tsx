@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  answersElsewhere,
   deselectEveryPlace,
   formatSnow,
   humanizeEnum,
@@ -22,7 +23,6 @@ import {
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_LABELS,
   SIGHTING_NEEDS_VANTAGE_WORDS,
-  SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
   SKATE_QUALITY_LABELS,
@@ -338,10 +338,7 @@ export function ObservedFromPanel({
     sheet,
     'sightings',
     dispatch,
-    {
-      label: (t) => SIGHTING_LABELS[t as Sighting],
-      question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
-    },
+    { label: (t) => SIGHTING_LABELS[t as Sighting] },
     body,
   );
   const openOn = (id: string) => {
@@ -350,7 +347,10 @@ export function ObservedFromPanel({
     setChose(null);
   };
   const activeKey = asking ? (activeCard ?? cards[0]?.id ?? null) : null;
-  const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
+  const units = useUnits();
+  const refused = selectedValues(sheet, 'sightings').some(
+    (c) => !sightingAllowedFrom(from, c.where),
+  );
   // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
   const unsaid = from === undefined && seen.length > 0;
   const takenOff = sheetTakenOffByVantage(sheet);
@@ -436,6 +436,7 @@ export function ObservedFromPanel({
             onClose={() => setAsking(false)}
             activeId={activeKey}
             onActivate={setActiveCard}
+            elsewhere={asking ? answersElsewhere(sheet, ['sightings'], body, units) : []}
           />
           {/* Under the cards, all of it: what an answer brings up or takes away moves nothing they
               are about to press. The hint is last, as one of the answers takes it away. */}
@@ -607,6 +608,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
     setChose(null);
   };
   const activeKey = asking ? (activeCard ?? cards[0]?.id ?? null) : null;
+  const units = useUnits();
   const whereMark = (field: 'iceTypes' | 'surfaceTags') => (key: string) => (
     <WhereMark text={whereMarkText(sheet, field, key, body)} />
   );
@@ -706,6 +708,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
         onClose={() => setAsking(false)}
         activeId={activeKey}
         onActivate={setActiveCard}
+        elsewhere={asking ? answersElsewhere(sheet, ['iceTypes', 'surfaceTags'], body, units) : []}
       />
     </SheetPanel>
   );

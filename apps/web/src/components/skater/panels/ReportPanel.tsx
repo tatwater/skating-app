@@ -27,6 +27,7 @@ import {
   seenOffIce,
   shownAudience,
   shownQuality,
+  shownThickness,
   shownThinIceContext,
   sightingsTakenBack,
   thicknessCountLine,
@@ -144,7 +145,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
   // An accident's time (D503) and the day a spot held them (D659) are told on the lake's clock, and only
   // a report with one asks for it.
-  const saysHeld = !!report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
+  // What it may say of thickness: the list, its letters and both maps are all of this, and never of more (D728).
+  const thickness = useMemo(() => (report ? shownThickness(report) : undefined), [report]);
+  const saysHeld = !!thickness?.readings.some((r) => r.supportable !== undefined);
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
     report && (report.accident !== undefined || saysHeld)
@@ -210,8 +213,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
   const askedCm = host?.askedCm;
   const readings = useMemo(
-    () => placedReadings(report?.iceThickness?.readings, units, askedCm),
-    [report, units, askedCm],
+    () => placedReadings(thickness?.readings, units, askedCm),
+    [thickness, units, askedCm],
   );
   const readings$ = useMemo(() => readingsOverlay(reportId, readings), [reportId, readings]);
   // Over Latest there's no map, and the report has a picture of it instead.
@@ -554,7 +557,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     { own: isOwn, units, place: { frame: sides } },
   );
   const takenBack = isOwn ? sightingsTakenBack(report) : [];
-  const thin = thinIceOf(report.iceThickness);
+  const thin = thinIceOf(thickness);
   // One with no name is *this lake* in a sentence, as the phone has it.
   const named = (body?.available && body.body.name) || 'this lake';
   // Counted only once everything this report lists is in, or the number would drop as it's read.
@@ -666,14 +669,20 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     iceTypes: report.iceTypes.map((chip) => wordChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => wordChip(chip, report.bayNames)),
     thinIce: thin ?? (around?.thinIceMarked && markedBy !== null ? { markedBy } : null),
-    thickness: (saysHeld && held === undefined
-      ? []
-      : (report.iceThickness?.readings ?? [])
-    ).flatMap((reading, i) => {
-      const words = thicknessReadingLine(reading, report.bayNames, units, undefined, held, askedCm);
-      return words ? [{ words, ...(mapUp ? { mark: readings[i] ?? null } : {}) }] : [];
-    }),
-    thicknessTested: thicknessCountLine(report.iceThickness, report.bayNames),
+    thickness: (saysHeld && held === undefined ? [] : (thickness?.readings ?? [])).flatMap(
+      (reading, i) => {
+        const words = thicknessReadingLine(
+          reading,
+          report.bayNames,
+          units,
+          undefined,
+          held,
+          askedCm,
+        );
+        return words ? [{ words, ...(mapUp ? { mark: readings[i] ?? null } : {}) }] : [];
+      },
+    ),
+    thicknessTested: thicknessCountLine(thickness, report.bayNames),
     thinIceContext: thinIceContextLine(
       shownThinIceContext(report.thinIceContext, report.observedFrom),
       {

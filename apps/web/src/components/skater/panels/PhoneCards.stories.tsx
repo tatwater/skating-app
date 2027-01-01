@@ -203,7 +203,14 @@ function Controls({ hazardWords }: { hazardWords: string | null }) {
     <div className="absolute inset-0" style={{ '--map-foot-room': `${cover}px` } as CSSProperties}>
       <MapCredits credits={[OSM_ATTRIBUTION]} open={false} />
       <MapDockControls
-        controls={{ zoom: true, layers: true, locate: false, imagery: false, legend: true }}
+        controls={{
+          zoom: true,
+          layers: true,
+          locate: false,
+          imagery: false,
+          cams: false,
+          legend: true,
+        }}
         onZoomIn={fn()}
         onZoomOut={fn()}
         onLocate={fn()}
@@ -248,7 +255,7 @@ const noneOnIt = (width: number, height: number, data: ReportPanelData, said: st
     await expect(plate.left).toBeGreaterThanOrEqual(0);
     await expect(plate.bottom).toBeLessThan(sheet.getBoundingClientRect().top);
     await expect(plate.right).toBeLessThan(credits.left);
-    if (/safe/.test(said)) await expectNotBySafe(words);
+    if (/safe/.test(said)) await expectNotBySafe(words, true);
   },
 });
 

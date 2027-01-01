@@ -1,4 +1,5 @@
 import {
+  addSpotWords,
   type FeedCardData,
   formatConditions,
   inchesToCm,
@@ -34,7 +35,6 @@ import { BOARD_NOW, CARD_PAT, CARD_THIN, POST_ANA, REPORT_THIN } from '../panels
 import { type ReportPanelData, ReportPanelView } from '../panels/ReportPanelView';
 import { StoryRouter } from '../panels/storyRouter';
 import { SheetShare } from '../sheet/SheetShare';
-import { ADD_SPOT } from '../sheet/ThicknessPanel';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { ThinIceBanner } from './ThinIceBanner';
 import { ThinIceSheet } from './thinIceStoryParts';
@@ -535,7 +535,7 @@ export const SheetSpotAndNudges: Story = {
       const q = within(quad);
       await expect(q.getByText(thinFigureNudge({ valueCm: inchesToCm(1.5) }))).toBeVisible();
       await expect(q.getByText(promiseNudge('good to go tomorrow'))).toBeVisible();
-      await userEvent.click(q.getByRole('button', { name: ADD_SPOT }));
+      await userEvent.click(q.getByRole('button', { name: addSpotWords(undefined) ?? '' }));
       await expect(q.getByText('Where was that?')).toBeVisible();
     }
   },

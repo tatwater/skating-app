@@ -197,11 +197,43 @@ export function FreezeUpScrubber({
     ) : null;
   }
 
+  const bandRow =
+    bands.length > 1 ? (
+      <XStack gap="2" flexWrap="wrap">
+        {bands.map((option) => (
+          <Text
+            key={option}
+            fontSize="1"
+            paddingHorizontal="2"
+            paddingVertical="1"
+            borderRadius="2"
+            borderWidth={1}
+            borderColor={option === band ? 'primary' : 'border'}
+            color={option === band ? 'primary' : 'foregroundMuted'}
+            onPress={() => onBandChange(option)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: option === band }}
+            accessibilityLabel={frameSourceLabel(option)}
+          >
+            {frameSourceLabel(option)}
+          </Text>
+        ))}
+      </XStack>
+    ) : null;
+
+  // ⚠ **The bands stay, or this is a dead end.** They come from the season, not the lake, so a band can
+  // be offered that none of this lake's passes has (a season partly cut again, D750) — and the choice
+  // outlives the lake, so without them every lake after it would be stuck on the same empty band.
   if (stops.length === 0) {
     return (
-      <Text color="foregroundMuted" fontSize="2">
-        No satellite passes recorded over this lake this season.
-      </Text>
+      <YStack gap="2">
+        <Text color="foregroundMuted" fontSize="2">
+          {band === 'visual'
+            ? 'No satellite passes recorded over this lake this season.'
+            : `No ${frameSourceLabel(band)} pictures of this lake this season.`}
+        </Text>
+        {bandRow}
+      </YStack>
     );
   }
 
@@ -333,28 +365,7 @@ export function FreezeUpScrubber({
         </Text>
       ) : null}
 
-      {bands.length > 1 ? (
-        <XStack gap="2" flexWrap="wrap">
-          {bands.map((option) => (
-            <Text
-              key={option}
-              fontSize="1"
-              paddingHorizontal="2"
-              paddingVertical="1"
-              borderRadius="2"
-              borderWidth={1}
-              borderColor={option === band ? 'primary' : 'border'}
-              color={option === band ? 'primary' : 'foregroundMuted'}
-              onPress={() => onBandChange(option)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: option === band }}
-              accessibilityLabel={frameSourceLabel(option)}
-            >
-              {frameSourceLabel(option)}
-            </Text>
-          ))}
-        </XStack>
-      ) : null}
+      {bandRow}
 
       {/* ⚠ **How to read the band, which the band's own name does not say** — web's note carries the
           argument. Rendered whether or not the toggle is: a season with one band still leaves a

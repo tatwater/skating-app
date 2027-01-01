@@ -101,6 +101,8 @@ function onBodyPath(type: string, id: string, bodyId: string): string {
       return `${body}?${lit('bay')}`;
     case 'bodyLandmark':
       return `${body}?tab=places&${lit('landmark')}`;
+    case 'lakeCam':
+      return body;
     default:
       return `${body}?tab=access`;
   }
@@ -182,6 +184,7 @@ function auditPath(
     case 'parkingArea':
     case 'accessAlert':
     case 'bodyLandmark':
+    case 'lakeCam':
       return bodyId === undefined ? null : onBodyPath(type, id, bodyId);
     default:
       return null;

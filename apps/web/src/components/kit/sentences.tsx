@@ -1,5 +1,5 @@
 import { unbroken } from '@skating/core';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 /**
  * A few words over a map, each sentence starting its own line where they don't all fit on one, and never broken
@@ -17,6 +17,18 @@ function Sentences({ children }: { children: string }) {
 }
 
 /**
+ * Words with an unbreakable "not … safe", in a column of their own: no bigger than keeps that whole in it, where
+ * somebody has the text at twice its size on a small phone. At the usual size it changes nothing.
+ */
+function KeptWhole({ children }: { children: ReactNode }) {
+  return (
+    <span className="@container block">
+      <span className="block text-[length:min(1em,8.8cqi)]">{children}</span>
+    </span>
+  );
+}
+
+/**
  * Prose with a "never … safe" too long to be unbreakable at any size: it starts its own line before it breaks, and
  * only where even that hasn't the room does it take two.
  */
@@ -31,4 +43,4 @@ function NeverSafe({ children }: { children: string }) {
   );
 }
 
-export { NeverSafe, Sentences };
+export { KeptWhole, NeverSafe, Sentences };

@@ -10,7 +10,7 @@ import {
 import { useConvex, useConvexAuth } from 'convex/react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isConfigured } from './env';
-import { refuse, signedInHere, staysTheirs } from './startAfresh';
+import { hadToken, nextChance, refuse, signedInHere, staysTheirs } from './startAfresh';
 
 /**
  * Whether Convex accepted the Clerk sign-in, for the gate (core's `readConvexSignIn`, which says why
@@ -75,8 +75,6 @@ function useAttemptKey(auth: ClerkAuth): string | null {
   return auth.isLoaded && auth.isSignedIn ? `${auth.sessionId}#${tries}` : null;
 }
 
-/** How long before Clerk is asked again for a token it couldn't fetch, if the browser says nothing. */
-const ASK_AGAIN_MS = 10_000;
 /** Clerk's answers that are about the moment, not the person: too slow, too early, too many. */
 const NOT_NOW = new Set([408, 425, 429]);
 
@@ -90,19 +88,6 @@ function clerkSaidNo(error: unknown): boolean {
   const { status, errors } = error;
   const answered = status >= 400 && status < 500 && !NOT_NOW.has(status) && errors.length > 0;
   return answered && errors[0]?.code !== 'requires_captcha';
-}
-
-/** The browser finding a network again, or `ASK_AGAIN_MS`: it can be wrong about having none. */
-function nextChance(): Promise<void> {
-  return new Promise((resolve) => {
-    const go = () => {
-      clearTimeout(timer);
-      window.removeEventListener('online', go);
-      resolve();
-    };
-    const timer = setTimeout(go, ASK_AGAIN_MS);
-    window.addEventListener('online', go);
-  });
 }
 
 /** Whose token it is. Clerk hands out the current person's, even to an ask the last one left behind. */
@@ -125,12 +110,16 @@ function isFor(token: string, userId: string | null | undefined): boolean {
  * afresh (`lib/startAfresh`); this goes on asking until it does.
  */
 async function tokenOnceHeard(ask: () => Promise<string | null>): Promise<string> {
+  // Twice running, as it still lists them as signed in: one no can be a slip of its own.
+  let noes = 0;
   for (;;) {
     try {
       const token = await ask();
       if (token !== null) return token;
+      noes = 0;
     } catch (error) {
-      if (clerkSaidNo(error)) refuse();
+      noes = clerkSaidNo(error) ? noes + 1 : 0;
+      if (noes > 1) refuse();
     }
     await nextChance();
   }
@@ -155,21 +144,29 @@ export function useAuthForConvex(): ClerkAuth {
   // Loading and signed out together: the provider resets to "loading" and asks for no token yet,
   // so the next render — Clerk's real answer — asks for exactly one.
   // On the fresh render too: Convex's provider keeps the first `getToken` it sees of a session.
-  const heard = useRef<string | null>(null);
+  const mine = useRef({ had: false, gone: false });
+  useEffect(() => {
+    mine.current.gone = false;
+    return () => {
+      mine.current.gone = true;
+    };
+  }, []);
   const answer: ClerkAuth = {
     ...auth,
     getToken: async (options) => {
       const ask = () => auth.getToken(options);
       const asked = `${auth.sessionId}#${attempt}`;
-      const again = heard.current === asked;
+      const { had, gone } = mine.current;
+      // A client that a crash left to finish by itself isn't part of a new attempt.
+      const again = hadToken(asked) || (had && gone);
       const theirs = async () => {
         const token = await ask();
         return token !== null && isFor(token, auth.userId) ? token : null;
       };
       const token = await (again ? tokenOnceHeard(theirs) : theirs());
       if (token === null || !auth.userId) return token;
-      heard.current = asked;
-      signedInHere(auth.userId);
+      mine.current.had = true;
+      signedInHere(auth.userId, asked);
       return token;
     },
   };
