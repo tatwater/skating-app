@@ -1,0 +1,470 @@
+import {
+  MAX_LAKE_CAMS,
+  MAX_LAKE_CAMS_PER_BODY,
+  MIN_CHECK_EVERY_MS,
+  VIDEO_TRUST_MS,
+  YOUTUBE_KEEP_MS,
+} from '@skating/core';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { camRoomRefusal, claimVisit, dropPicture, keepPicture, stateOf } from './lib/lakeCams/rows';
+import { syncMapRowOfBody } from './lib/mapRows';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const NOW = Date.UTC(2027, 0, 1, 17);
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PIN = { lat: 44.5, lng: -73 };
+const VIEWPORT = { minLat: 44, minLng: -74, maxLat: 45, maxLng: -72 };
+const VIDEO_ID = 'jB4Iwn2GJS4';
+const CHANNEL_ID = `UC${'a'.repeat(22)}`;
+const RAW_ADDRESS = 'http://10-raw.example/cam.jpg';
+
+const lake = (t: T) =>
+  t.run(async (ctx) => {
+    const id = await ctx.db.insert('waterBodies', {
+      name: 'Lake Morey',
+      searchText: 'Lake Morey',
+      type: 'lakePond',
+      source: 'osm',
+      polygon: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-73.1, 44.4],
+            [-72.9, 44.4],
+            [-72.9, 44.6],
+            [-73.1, 44.6],
+            [-73.1, 44.4],
+          ],
+        ],
+      },
+      bbox: { minLat: 44.4, minLng: -73.1, maxLat: 44.6, maxLng: -72.9 },
+      centroid: PIN,
+      dedupStatus: 'clean',
+      createdAt: NOW,
+    });
+    await syncMapRowOfBody(ctx, (await ctx.db.get(id)) as Doc<'waterBodies'>);
+    return id;
+  });
+
+const staff = (t: T) =>
+  t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: 'staff',
+      displayName: 'Staff Person',
+      username: 'staff',
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public',
+      notificationPrefs: {
+        activityDetected: true,
+        bountyRequest: true,
+        hazardConfirmation: true,
+        bountyAnswered: true,
+        reportRated: true,
+        reportCommented: true,
+        contentFlagResolved: true,
+        favoriteReport: true,
+        nearbyReportDigest: false,
+        greatReportNearby: false,
+        moderatorDecision: false,
+        supportEmailReceived: false,
+      },
+      dateOfBirth: 0,
+      reputationPoints: 0,
+      role: 'admin',
+      status: 'active',
+      createdAt: NOW,
+    }),
+  );
+
+type Row = Omit<Doc<'lakeCams'>, '_id' | '_creationTime'>;
+const STILL: Row['source'] = { kind: 'still', from: 'address', url: RAW_ADDRESS };
+const YOUTUBE: Row['source'] = { kind: 'youtube', channelId: CHANNEL_ID, titleMatch: 'secret' };
+/** A picture camera that may be shown, its pin and direction published. */
+const camera = (waterBodyId: Id<'waterBodies'>, extra: Partial<Row> = {}): Row => ({
+  waterBodyId,
+  name: 'The resort',
+  source: STILL,
+  pageUrl: 'https://resort.example/webcam',
+  permission: { basis: 'none_found_against', lookedAt: NOW },
+  pin: { point: PIN, placed: { from: 'published' } },
+  facing: { bearingDeg: 90, widthDeg: 60, placed: { from: 'published' } },
+  createdAt: NOW,
+  updatedAt: NOW,
+  ...extra,
+});
+const add = (t: T, row: Row) => t.run((ctx) => ctx.db.insert('lakeCams', row));
+const file = (t: T, text = 'a picture') => t.run((ctx) => ctx.storage.store(new Blob([text])));
+const fileIsThere = (t: T, id: Id<'_storage'>) =>
+  t.run(async (ctx) => (await ctx.storage.getUrl(id)) !== null);
+const put = async (t: T, cameraId: Id<'lakeCams'>, changedAt = NOW - HOUR) => {
+  const fileId = await file(t);
+  expect(await t.run((ctx) => keepPicture(ctx, cameraId, { fileId, changedAt }))).toBe(true);
+  return fileId;
+};
+const list = (t: T, waterBodyId: Id<'waterBodies'>) =>
+  t.query(api.lakeCams.listForBody, { waterBodyId });
+const marks = (t: T, viewport = VIEWPORT) => t.query(api.lakeCams.listInViewport, { viewport });
+
+describe('a lake’s cameras, as a skater reads them', () => {
+  test('a picture with its age, a live video, and a link', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const still = await add(t, camera(waterBodyId, { name: 'A', credit: 'The resort' }));
+    await put(t, still, NOW - 7 * HOUR);
+    const live = await add(t, camera(waterBodyId, { name: 'B', source: YOUTUBE }));
+    await t.run((ctx) =>
+      ctx.db.insert('lakeCamStates', {
+        cameraId: live,
+        video: { videoId: VIDEO_ID, title: 'secret title', fetchedAt: NOW },
+        confirmedAt: NOW,
+      }),
+    );
+    await add(t, camera(waterBodyId, { name: 'C', source: { kind: 'link' } }));
+    const { cams, servedAt } = await list(t, waterBodyId);
+    expect(servedAt).toBeGreaterThanOrEqual(NOW);
+    expect(cams.map((c) => c.shows)).toEqual([
+      { as: 'picture', url: expect.any(String), changedAt: NOW - 7 * HOUR, age: 'last' },
+      { as: 'video', videoId: VIDEO_ID, confirmedAt: NOW },
+      { as: 'link', url: 'https://resort.example/webcam' },
+    ]);
+    expect(cams[0]).toMatchObject({ credit: 'The resort', kind: 'still', pin: PIN, place: null });
+  });
+
+  test('carry no staff field, no “no” and no raw address', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const who = await staff(t);
+    const by = { from: 'person' as const, byUserId: who, at: 77_777 };
+    await add(
+      t,
+      camera(waterBodyId, {
+        ownerNo: { how: 'asked', at: 88_888, recordedByUserId: who, note: 'secret note' },
+        addedByUserId: who,
+        sourceKey: 'secret key',
+        pageKey: 'secret page key',
+        checkEveryMs: 99_999,
+        pin: { point: PIN, placed: by },
+        facing: { bearingDeg: 90, widthDeg: 60, placed: by },
+      }),
+    );
+    await add(t, camera(waterBodyId, { source: YOUTUBE }));
+    const listed = await list(t, waterBodyId);
+    const marked = await marks(t);
+    expect(listed.cams).toHaveLength(2);
+    expect(marked).toHaveLength(2);
+    const sent = JSON.stringify([listed, marked]);
+    for (const not of [
+      ...['secret', who, CHANNEL_ID, '10-raw', 'asked', 'ownerNo', 'placed', 'permission'],
+      ...['77777', '88888', '99999', 'sourceKey', 'lookedAt'],
+    ]) {
+      expect(sent, not).not.toContain(not);
+    }
+    expect(Object.keys(listed.cams[0] ?? {}).sort()).toEqual(
+      [
+        ...['_id', 'credit', 'facing', 'kind', 'name', 'ownerName', 'pageUrl', 'pin', 'place'],
+        ...['shows', 'waterBodyId'],
+      ].sort(),
+    );
+  });
+
+  test('never show a guess: on the lake’s page with no mark, and no wedge from a guessed direction', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const guess = { from: 'guess' as const };
+    await add(t, camera(waterBodyId, { name: 'A', pin: { point: PIN, placed: guess } }));
+    await add(
+      t,
+      camera(waterBodyId, {
+        name: 'B',
+        facing: { bearingDeg: 12, widthDeg: 60, placed: guess },
+      }),
+    );
+    await add(t, camera(waterBodyId, { name: 'C', pin: undefined }));
+    const { cams } = await list(t, waterBodyId);
+    expect(cams.map((c) => [c.name, c.pin, c.facing])).toEqual([
+      ['A', null, null],
+      ['B', PIN, null],
+      ['C', null, null],
+    ]);
+    expect((await marks(t)).map((m) => [m.name, m.facing])).toEqual([['B', null]]);
+  });
+
+  test('a taken-down camera is a link, though its picture and file are still on the row', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const id = await add(t, camera(waterBodyId, { onSince: NOW }));
+    await put(t, id);
+    const who = await staff(t);
+    await t.run((ctx) =>
+      ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW, recordedByUserId: who } }),
+    );
+    expect((await list(t, waterBodyId)).cams[0]?.shows).toEqual({
+      as: 'link',
+      url: 'https://resort.example/webcam',
+    });
+    expect((await marks(t))[0]?.mark).toBe('link');
+  });
+
+  test('a hidden camera, one on no lake and one on a removed lake are nowhere', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const who = await staff(t);
+    await add(
+      t,
+      camera(waterBodyId, { hidden: { reason: 'shows_a_home', at: NOW, byUserId: who } }),
+    );
+    await add(t, camera(waterBodyId, { waterBodyId: undefined }));
+    expect((await list(t, waterBodyId)).cams).toEqual([]);
+    expect(await marks(t)).toEqual([]);
+
+    const gone = await lake(t);
+    const kept = await add(t, camera(gone));
+    expect(await marks(t)).toHaveLength(1);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(gone, { removedAt: NOW, removedByUserId: who });
+      await syncMapRowOfBody(ctx, (await ctx.db.get(gone)) as Doc<'waterBodies'>);
+    });
+    expect((await list(t, gone)).cams).toEqual([]);
+    expect(await marks(t)).toEqual([]);
+    // The row waits with its lake, for when that's put back.
+    expect(await t.run((ctx) => ctx.db.get(kept))).toMatchObject({ waterBodyId: gone });
+  });
+
+  test('dark ones stay, last, with when they were seen; an old video id isn’t played', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    await add(t, camera(waterBodyId, { name: 'A never seen' }));
+    const stale = await add(t, camera(waterBodyId, { name: 'B ended', source: YOUTUBE }));
+    const erase = await add(t, camera(waterBodyId, { name: 'C overdue', source: YOUTUBE }));
+    await t.run(async (ctx) => {
+      const seen = NOW - VIDEO_TRUST_MS;
+      const video = { videoId: VIDEO_ID, fetchedAt: seen };
+      await ctx.db.insert('lakeCamStates', { cameraId: stale, video, confirmedAt: seen });
+      await ctx.db.insert('lakeCamStates', {
+        cameraId: erase,
+        video: { ...video, fetchedAt: NOW - YOUTUBE_KEEP_MS },
+        confirmedAt: NOW,
+      });
+    });
+    await add(t, camera(waterBodyId, { name: 'Z link', source: { kind: 'link' } }));
+    expect((await list(t, waterBodyId)).cams.map((c) => [c.name, c.shows])).toEqual([
+      ['Z link', { as: 'link', url: 'https://resort.example/webcam' }],
+      ['A never seen', { as: 'off', lastSeenAt: null }],
+      ['B ended', { as: 'off', lastSeenAt: NOW - VIDEO_TRUST_MS }],
+      ['C overdue', { as: 'off', lastSeenAt: NOW }],
+    ]);
+  });
+
+  test('a picture three days old isn’t sent', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    await put(t, await add(t, camera(waterBodyId)), NOW - 3 * DAY);
+    expect((await list(t, waterBodyId)).cams[0]?.shows).toEqual({
+      as: 'off',
+      lastSeenAt: NOW - 3 * DAY,
+    });
+  });
+});
+
+describe('the map’s marks', () => {
+  test('only those standing in the viewport, on or off by the row', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    await add(t, camera(waterBodyId, { name: 'on', onSince: NOW }));
+    await add(t, camera(waterBodyId, { name: 'off' }));
+    await add(
+      t,
+      camera(waterBodyId, {
+        name: 'elsewhere',
+        pin: { point: { lat: 10, lng: 10 }, placed: { from: 'published' } },
+      }),
+    );
+    expect((await marks(t)).map((m) => [m.name, m.mark])).toEqual([
+      ['on', 'on'],
+      ['off', 'off'],
+    ]);
+  });
+});
+
+describe('opens', () => {
+  const opens = (t: T) => t.run((ctx) => ctx.db.query('lakeCamOpens').collect());
+
+  test('are a count by UTC day, with nobody in it', async () => {
+    const t = harness();
+    const cameraId = await add(t, camera(await lake(t)));
+    const me = t.withIdentity({ subject: 'somebody' });
+    await me.mutation(api.lakeCams.countOpen, { cameraId });
+    await me.mutation(api.lakeCams.countOpen, { cameraId });
+    vi.setSystemTime(NOW + DAY);
+    await me.mutation(api.lakeCams.countOpen, { cameraId });
+    const rows = await opens(t);
+    expect(rows.map(({ _id, _creationTime, ...row }) => row)).toEqual([
+      { cameraId, day: Date.UTC(2027, 0, 1), count: 2 },
+      { cameraId, day: Date.UTC(2027, 0, 2), count: 1 },
+    ]);
+  });
+
+  test('a signed-out caller, a hidden camera and a missing one count nothing, without a word', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const cameraId = await add(t, camera(waterBodyId));
+    const who = await staff(t);
+    const hidden = await add(
+      t,
+      camera(waterBodyId, { hidden: { reason: 'gone_for_good', at: NOW, byUserId: who } }),
+    );
+    const missing = await add(t, camera(waterBodyId));
+    await t.run((ctx) => ctx.db.delete(missing));
+    await t.mutation(api.lakeCams.countOpen, { cameraId });
+    const me = t.withIdentity({ subject: 'somebody' });
+    await me.mutation(api.lakeCams.countOpen, { cameraId: hidden });
+    await me.mutation(api.lakeCams.countOpen, { cameraId: missing });
+    expect(await opens(t)).toEqual([]);
+  });
+});
+
+describe('the kept picture', () => {
+  test('a new one replaces the last, whose file is deleted', async () => {
+    const t = harness();
+    const id = await add(t, camera(await lake(t)));
+    const first = await put(t, id);
+    const second = await put(t, id, NOW);
+    expect(await fileIsThere(t, first)).toBe(false);
+    expect(await fileIsThere(t, second)).toBe(true);
+    expect(await t.run((ctx) => stateOf(ctx, id))).toMatchObject({
+      pictureFileId: second,
+      changedAt: NOW,
+    });
+  });
+
+  test('one fetched while its camera was taken down is deleted, not kept', async () => {
+    const t = harness();
+    const id = await add(t, camera(await lake(t)));
+    const fileId = await file(t);
+    const who = await staff(t);
+    await t.run((ctx) =>
+      ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW, recordedByUserId: who } }),
+    );
+    expect(await t.run((ctx) => keepPicture(ctx, id, { fileId, changedAt: NOW }))).toBe(false);
+    expect(await fileIsThere(t, fileId)).toBe(false);
+    expect(await t.run((ctx) => stateOf(ctx, id))).toBeNull();
+  });
+
+  test('a takedown deletes the file and what YouTube told us, and keeps when it was last seen', async () => {
+    const t = harness();
+    const id = await add(t, camera(await lake(t)));
+    expect(await t.run((ctx) => dropPicture(ctx, id))).toBe(true);
+    const fileId = await put(t, id, NOW - HOUR);
+    await t.run(async (ctx) => {
+      const state = await stateOf(ctx, id);
+      if (state === null) throw new Error('no state');
+      await ctx.db.patch(state._id, {
+        video: { videoId: VIDEO_ID, fetchedAt: NOW },
+        channel: { name: 'A channel', fetchedAt: NOW },
+      });
+    });
+    expect(await t.run((ctx) => dropPicture(ctx, id))).toBe(true);
+    expect(await fileIsThere(t, fileId)).toBe(false);
+    const state = await t.run((ctx) => stateOf(ctx, id));
+    const { _id, _creationTime, ...left } = state as Doc<'lakeCamStates'>;
+    expect(left).toEqual({ cameraId: id, lastSeenAt: NOW - HOUR });
+  });
+
+  test('a file storage won’t delete is owed: nobody is served it, and the next try takes it', async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const id = await add(t, camera(waterBodyId));
+    const stuck = await put(t, id);
+    const refusing = (ctx: Parameters<typeof dropPicture>[0]) =>
+      ({
+        ...ctx,
+        db: ctx.db,
+        storage: {
+          ...ctx.storage,
+          delete: () => Promise.reject(new Error('storage is down')),
+        },
+      }) as typeof ctx;
+    expect(await t.run((ctx) => dropPicture(refusing(ctx), id))).toBe(false);
+    expect(await t.run((ctx) => stateOf(ctx, id))).toMatchObject({ filesOwed: [stuck] });
+    expect((await list(t, waterBodyId)).cams[0]?.shows).toMatchObject({ as: 'off' });
+    expect(await t.run((ctx) => dropPicture(ctx, id))).toBe(true);
+    expect(await fileIsThere(t, stuck)).toBe(false);
+    expect((await t.run((ctx) => stateOf(ctx, id)))?.filesOwed).toBeUndefined();
+
+    // A picture we may not keep and can't delete fails the write, rather than being lost track of.
+    const who = await staff(t);
+    const orphan = await file(t);
+    await t.run((ctx) =>
+      ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW, recordedByUserId: who } }),
+    );
+    await expect(
+      t.run((ctx) => keepPicture(refusing(ctx), id, { fileId: orphan })),
+    ).rejects.toThrow(/could not be deleted/);
+  });
+});
+
+describe('a visit to an owner', () => {
+  test('is one an interval, whoever asks, by the camera’s own interval', async () => {
+    const t = harness();
+    const id = await add(t, camera(await lake(t), { checkEveryMs: MIN_CHECK_EVERY_MS }));
+    const claim = (now: number) => t.run((ctx) => claimVisit(ctx, id, now));
+    const next = NOW + MIN_CHECK_EVERY_MS;
+    expect(await claim(NOW)).toEqual({ go: true });
+    expect(await claim(next - 1)).toEqual({ go: false, nextAt: next });
+    expect(await claim(next)).toEqual({ go: true });
+    expect(await claim(next)).toMatchObject({ go: false });
+  });
+
+  test('is never made for a camera we may not show', async () => {
+    const t = harness();
+    const who = await staff(t);
+    const id = await add(
+      t,
+      camera(await lake(t), { ownerNo: { how: 'terms', at: NOW, recordedByUserId: who } }),
+    );
+    expect(await t.run((ctx) => claimVisit(ctx, id, NOW))).toEqual({ go: false, nextAt: null });
+    await t.run((ctx) => ctx.db.delete(id));
+    expect(await t.run((ctx) => claimVisit(ctx, id, NOW))).toEqual({ go: false, nextAt: null });
+  });
+});
+
+describe('room for a camera', () => {
+  test(`${MAX_LAKE_CAMS_PER_BODY} to a lake, staff-only ones too, and moving one within it is free`, async () => {
+    const t = harness();
+    const waterBodyId = await lake(t);
+    const refusal = (moving?: Id<'lakeCams'>) =>
+      t.run((ctx) => camRoomRefusal(ctx, waterBodyId, moving));
+    const one = await add(t, camera(waterBodyId));
+    for (let i = 2; i < MAX_LAKE_CAMS_PER_BODY; i++) await add(t, camera(waterBodyId));
+    expect(await refusal()).toBeNull();
+    await add(t, camera(waterBodyId));
+    expect(await refusal()).toMatch(/This lake already has 24/);
+    expect(await refusal(one)).toBeNull();
+    expect(await t.run((ctx) => camRoomRefusal(ctx, undefined))).toBeNull();
+  });
+
+  test(`${MAX_LAKE_CAMS} in all, those on no lake too`, async () => {
+    const t = harness();
+    await t.run(async (ctx) => {
+      const row = { name: 'x', source: { kind: 'link' as const }, createdAt: 0, updatedAt: 0 };
+      for (let i = 0; i < MAX_LAKE_CAMS; i++) await ctx.db.insert('lakeCams', row);
+    });
+    expect(await t.run((ctx) => camRoomRefusal(ctx, undefined))).toMatch(/already 500 cameras/);
+  });
+});
