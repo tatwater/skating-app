@@ -1,7 +1,7 @@
 import { emptySheet, type SheetReport, sheetReducer } from '@skating/core';
 import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LakeTabs, topWords } from './LakeTabs';
+import { LakeTabs, openOf, topWords } from './LakeTabs';
 
 const NOW = new Date(2027, 0, 20, 12, 0).getTime();
 const at = (day: number, hour: number) => new Date(2027, 0, day, hour, 0).getTime();
@@ -63,14 +63,14 @@ describe('what a tab says of its time', () => {
 });
 
 describe('the words at the head', () => {
-  const words = (phone: boolean, editing: boolean, of: number) =>
-    topWords({ phone, editing, at: 1, of });
   it('count the reports once there’s more than one, and say it’s an edit', () => {
-    expect(words(false, false, 1)).toBe('New report');
-    expect(words(true, true, 1)).toBe('Editing a post');
-    expect(words(false, false, 10)).toBe('Report 1 of 10');
-    expect(words(true, false, 10)).toBe('10 reports');
-    expect(words(false, true, 3)).toBe('Editing 1 of 3');
-    expect(words(true, true, 3)).toBe('Editing 3 reports');
+    expect(topWords({ editing: false, of: 1 })).toBe('New report');
+    expect(topWords({ editing: true, of: 1 })).toBe('Editing a post');
+    expect(topWords({ editing: false, of: 10 })).toBe('10 reports');
+    expect(topWords({ editing: true, of: 3 })).toBe('Editing 3 reports');
+  });
+  it('say which one is open on a desk, in two lines', () => {
+    expect(openOf(false, 1, 10)).toEqual(['Report', '1 of 10']);
+    expect(openOf(true, 1, 3)).toEqual(['Editing', '1 of 3']);
   });
 });

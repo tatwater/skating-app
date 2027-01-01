@@ -33,23 +33,18 @@ import { answersNeeded, gapsFor, lakeIsTracks } from './sheetModel';
 /** From this many lakes there's a list of them all: two are both in sight, or a swipe apart. */
 export const LAKES_LISTED_FROM = 3;
 
-/** The words at the head of the sheet's top: how many reports, once there's more than one. */
-export function topWords({
-  phone,
-  editing,
-  at,
-  of,
-}: {
-  phone: boolean;
-  editing: boolean;
-  at: number;
-  of: number;
-}): string {
+/** The words at the head of a phone's sheet, and of one report's: how many there are, once it's more than one. */
+export function topWords({ editing, of }: { editing: boolean; of: number }): string {
   if (of < 2) return editing ? 'Editing a post' : 'New report';
   // A phone says which one is open in the strip under the tabs.
-  if (phone) return editing ? `Editing ${of} reports` : `${of} reports`;
-  return editing ? `Editing ${at} of ${of}` : `Report ${at} of ${of}`;
+  return editing ? `Editing ${of} reports` : `${of} reports`;
 }
+
+/** Which of them is open, at the head of a desk's: two short lines, so the tabs have the width. */
+export const openOf = (editing: boolean, at: number, of: number): [string, string] => [
+  editing ? 'Editing' : 'Report',
+  `${at} of ${of}`,
+];
 
 interface LakesProps {
   phone: boolean;
@@ -386,21 +381,33 @@ function AnswersNeeded({ count, refused }: { count: number; refused: boolean }) 
   );
 }
 
-/** How many reports a post has of those it can, in two short lines (`limitNote`). */
-export function LimitNote({
-  note: [count, of],
+/** Two short lines in the bar, one over the other: which report is open, or how many of those a post holds. */
+export function TwoLines({
+  slot,
+  lines: [first, second],
+  className,
 }: {
-  note: NonNullable<ReturnType<typeof limitNote>>;
+  slot: string;
+  lines: readonly [string, string];
+  className?: string;
 }) {
   return (
     <span
-      data-slot="limit-note"
-      className="flex flex-col gap-(--space-1) text-left text-assist leading-none font-regular tracking-normal whitespace-nowrap text-fg2 normal-case"
+      data-slot={slot}
+      className={cn(
+        'flex flex-col gap-(--space-1) text-left text-assist leading-none font-regular tracking-normal whitespace-nowrap text-fg2 normal-case',
+        className,
+      )}
     >
-      <span className="font-semibold text-fg1">{count}</span> <span>{of}</span>
+      <span className="font-semibold text-fg1">{first}</span> <span>{second}</span>
     </span>
   );
 }
+
+/** How many reports a post has of those it can (`limitNote`). */
+export const LimitNote = ({ note }: { note: NonNullable<ReturnType<typeof limitNote>> }) => (
+  <TwoLines slot="limit-note" lines={note} />
+);
 
 /**
  * *All lakes*: every lake in the post, in the tabs' order, with when it's about and what it still needs.
