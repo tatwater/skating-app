@@ -838,6 +838,13 @@ async function aTrackComesIn(canvas: HTMLElement, by: 'mouse' | 'finger') {
   await expect(new Set(says())).toEqual(
     new Set(['', 'you were in it', 'you were right by it', '80 ft off']),
   );
+  // Each within its own side of the row, however long what the hazard is, and where, comes to be.
+  for (const line of canvas.querySelectorAll('[data-slot="track-says"]')) {
+    const words = document.createRange();
+    words.selectNodeContents(line);
+    const over = line.getBoundingClientRect().left - words.getBoundingClientRect().left;
+    if (line.textContent !== '') await expect(over).toBeLessThan(0.5);
+  }
   await still();
   const all = names();
   change(({ activityId: _, ...r }) => r);
