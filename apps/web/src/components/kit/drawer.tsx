@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils';
 
 import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 import { COVERED, OverlayRoot, useCovered } from './overlay-nesting';
-import { useSettledPresses } from './settled-presses';
+import { useOpeningPress, useSettledPresses } from './settled-presses';
 import {
   SheetBody,
   type SheetBodyProps,
@@ -62,7 +62,7 @@ type DrawerProps = Omit<DrawerPrimitive.Root.Props, 'swipeDirection'> & OverlayB
 
 /** The root. A bottom sheet, so it always swipes down to dismiss. */
 function Drawer(props: DrawerProps) {
-  const { root, scope } = useOverlayBack(props);
+  const { root, scope } = useOverlayBack(useOpeningPress(props));
   const { snapPoints, open, ...rest } = root;
   const [mounted, setMounted] = useState(false);
   useLayoutEffect(() => setMounted(true), []);

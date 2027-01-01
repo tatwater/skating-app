@@ -7,7 +7,9 @@ import {
   laptopScreen,
   must,
   phoneScreen,
+  realFinger,
   realKeyboard,
+  realPair,
   realPointer,
   settled,
 } from '../../kit/storyKit';
@@ -394,6 +396,64 @@ export const ReportSlidesOnAPhone: Story = {
   args: {} as never,
   render: ReportSlides.render,
   play: slides(() => phoneScreen(390, 844)),
+};
+
+/** Where a press lands on a card's own words, clear of its links and its buttons. */
+const onCard = (card: HTMLElement) => {
+  const box = card.getBoundingClientRect();
+  return { x: box.left + 24, y: box.top + 24 };
+};
+
+const middleOf = (el: Element) => {
+  const box = el.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+};
+
+const pressedTwice =
+  (screen: () => Promise<void>, by: 'finger' | 'mouse'): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    await screen();
+    const page = scroller(canvasElement);
+    for (const apart of [60, 120, 200, 320]) {
+      const at = onCard(openCard(canvasElement));
+      await realPair()(at, { by, apart });
+      await waitFor(() => expect(sheet(canvasElement), `${apart} ms`).not.toBeNull());
+      await settled(must(sheet(canvasElement)));
+      // Long enough for a close to have shown itself.
+      await new Promise((done) => setTimeout(done, 600));
+      const up = must(sheet(canvasElement));
+      await expect(up, `${apart} ms`).not.toHaveAttribute('inert');
+      // Once it's there, a press on the scrim closes it, or on its way back where it fills the screen.
+      const scrim = up.getBoundingClientRect().left > 20;
+      const out = scrim
+        ? { x: 8, y: page.clientHeight - 20 }
+        : middleOf(within(up).getByRole('button', { name: /^Back to/ }));
+      if (by === 'finger') await realFinger()([out]);
+      else await realPointer().press(must(document.elementFromPoint(out.x, out.y)));
+      await waitFor(() => expect(sheet(canvasElement), `${apart} ms`).toBeNull());
+    }
+    // A key needs no wait: it can't have been the press that opened it.
+    openCard(canvasElement).click();
+    await waitFor(() => expect(sheet(canvasElement)).not.toBeNull());
+    await realKeyboard().press('{Escape}');
+    await waitFor(() => expect(sheet(canvasElement)).toBeNull());
+  };
+
+/** A double tap opens the report and leaves it open: its second tap lands on the scrim, and is nothing. */
+export const DoubleTapOpens: Story = {
+  args: {} as never,
+  render: () => inWindow(<ReportHarness feed={LONG_FEED} />),
+  play: pressedTwice(() => phoneScreen(390, 844), 'finger'),
+};
+export const DoubleTapOpensOnATablet: Story = {
+  args: {} as never,
+  render: DoubleTapOpens.render,
+  play: pressedTwice(() => phoneScreen(820, 1100), 'finger'),
+};
+export const DoubleClickOpens: Story = {
+  args: {} as never,
+  render: DoubleTapOpens.render,
+  play: pressedTwice(() => laptopScreen(1280, 700), 'mouse'),
 };
 
 /** Opened again while it's still leaving: it turns round and comes back. */

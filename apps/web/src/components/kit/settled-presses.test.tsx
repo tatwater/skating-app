@@ -1,7 +1,7 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SETTLED_MS, useSettledPresses } from './settled-presses';
+import { SETTLED_MS, useOpeningPress, useSettledPresses } from './settled-presses';
 
 function Sheet({ late = false, onPress }: { late?: boolean; onPress: () => void }) {
   const settled = useSettledPresses();
@@ -90,5 +90,97 @@ describe('useSettledPresses', () => {
     // Enter on a button is a click with no press before it.
     fireEvent.click(screen.getByText('first'));
     expect(onPress).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('useSettledPresses, counted from the whole', () => {
+  it('lets a press reach what came later, and keeps the container’s own ref', async () => {
+    const onPress = vi.fn();
+    const own = { current: null as HTMLElement | null };
+    const released = vi.fn();
+    const called = vi.fn(() => released);
+    function Dialog({ late = false, called: fnRef = false }) {
+      const settled = useSettledPresses({ whole: true, ref: fnRef ? called : own });
+      return (
+        <div ref={settled}>
+          {late && (
+            <button type="button" onClick={onPress}>
+              late
+            </button>
+          )}
+        </div>
+      );
+    }
+    const { container, rerender, unmount } = render(<Dialog />);
+    expect(own.current).toBe(container.firstChild);
+    await later(SETTLED_MS + 1);
+    rerender(<Dialog late />);
+    await later(20);
+    press('late', 'touch');
+    expect(onPress).toHaveBeenCalledOnce();
+    rerender(<Dialog late called />);
+    expect(own.current).toBeNull();
+    expect(called).toHaveBeenCalledWith(container.firstChild);
+    unmount();
+    expect(released).toHaveBeenCalledOnce();
+  });
+});
+
+describe('useOpeningPress', () => {
+  const close = (reason: string, detail: number) => {
+    const details = {
+      reason,
+      event: new MouseEvent('click', { detail }),
+      cancel: vi.fn(),
+    };
+    return details;
+  };
+  const opened = () => {
+    const onOpenChange = vi.fn();
+    const { result, rerender } = renderHook(({ open }) => useOpeningPress({ open, onOpenChange }), {
+      initialProps: { open: false },
+    });
+    rerender({ open: true });
+    const ask = (details: ReturnType<typeof close>) => {
+      onOpenChange.mockClear();
+      result.current.onOpenChange?.(false, details);
+      // A press that isn't heard is canceled, or the dialog would close itself.
+      expect(details.cancel).toHaveBeenCalledTimes(onOpenChange.mock.calls.length ? 0 : 1);
+      return onOpenChange.mock.calls.length === 1;
+    };
+    return { ask, onOpenChange, result };
+  };
+
+  it('takes no finger’s press until it has been there a moment', async () => {
+    const { ask } = opened();
+    await later(120);
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(ask(close('outside-press', 1))).toBe(false);
+    expect(ask(close('close-press', 1))).toBe(false);
+    // Held until long after: it still came down with the opening.
+    await later(SETTLED_MS);
+    expect(ask(close('outside-press', 1))).toBe(false);
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(ask(close('outside-press', 1))).toBe(true);
+  });
+
+  it('takes a mouse’s press at once, but not a double click’s second', async () => {
+    const { ask } = opened();
+    fireEvent.pointerDown(document.body, { pointerType: 'mouse' });
+    await later(80);
+    expect(ask(close('outside-press', 2))).toBe(false);
+    expect(ask(close('outside-press', 1))).toBe(true);
+    await later(1000);
+    expect(ask(close('outside-press', 2))).toBe(true);
+  });
+
+  it('takes a key at once, on Close or anywhere', () => {
+    const { ask, result, onOpenChange } = opened();
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+    expect(ask(close('escape-key', 0))).toBe(true);
+    expect(ask(close('close-press', 0))).toBe(true);
+    // Opening is passed on as it is.
+    result.current.onOpenChange?.(true, close('trigger-press', 1));
+    expect(onOpenChange).toHaveBeenLastCalledWith(true, expect.anything());
   });
 });

@@ -4,11 +4,12 @@ import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import type * as React from 'react';
 import { useOverlayBack } from '@/components/kit/overlay-back';
 import { OverlayRoot, useNestedScrim } from '@/components/kit/overlay-nesting';
+import { useOpeningPress } from '@/components/kit/settled-presses';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 function Dialog(props: DialogPrimitive.Root.Props) {
-  const { root, scope } = useOverlayBack(props);
+  const { root, scope } = useOverlayBack(useOpeningPress(props));
   return scope(
     <OverlayRoot kind="dialog">
       <DialogPrimitive.Root data-slot="dialog" {...root} />

@@ -5,7 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { cn } from '@/lib/utils';
 
-import { laptopScreen, must, phoneScreen } from '../../kit/storyKit';
+import { laptopScreen, must, phoneScreen, realFinger, realPair } from '../../kit/storyKit';
 import { LatestFrame } from '../latest/LatestFrame';
 import { SkaterFrame } from '../SkaterFrame';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
@@ -344,3 +344,46 @@ export const ThinIceInAShortWindow: Story = long({ laptop: [1280, 620] });
 export const ThinIceOverLatest: Story = question('thinIce', { over: 'latest' });
 export const ThinIceOverLatestInAShortWindow: Story = long({ over: 'latest', laptop: [1280, 620] });
 export const ThinIceOverLatestOnAPhone: Story = long({ over: 'latest', phone: [390, 664] });
+
+/** A question asked by a double tap is still there to answer: the second tap answers nothing. */
+const askedTwice = (key: keyof typeof QUESTIONS, by: 'finger' | 'mouse', where: Where): Story => {
+  const story = question(key, where);
+  return {
+    ...story,
+    play: async () => {
+      if (where.phone) await phoneScreen(...where.phone);
+      if (where.laptop) await laptopScreen(...where.laptop);
+      const card = await waitFor(() =>
+        must(document.querySelector<HTMLElement>('[data-slot="panel-drawer"]')),
+      );
+      const ask = await within(card).findByRole('button', { name: QUESTIONS[key].press });
+      // The card has to have been there a moment itself, before a finger can press in it.
+      await new Promise((done) => setTimeout(done, 700));
+      for (const apart of [80, 200]) {
+        const at = ask.getBoundingClientRect();
+        await realPair()({ x: at.left + at.width / 2, y: at.top + at.height / 2 }, { by, apart });
+        await waitFor(() => must(asked()));
+        await new Promise((done) => setTimeout(done, 700));
+        await expect(asked(), `${apart} ms`).toBeVisible();
+        // The same press a moment later is a person's own, and closes it.
+        const out = { x: 8, y: window.innerHeight - 8 };
+        if (by === 'finger') await realFinger()([out]);
+        else await userEvent.click(must(document.elementFromPoint(out.x, out.y)));
+        await waitFor(() => expect(asked(), `${apart} ms`).toBeNull());
+        await expect(card).toBeVisible();
+      }
+    },
+  };
+};
+export const DoubleTapAsksOnAPhone: Story = askedTwice('thinIce', 'finger', {
+  over: 'latest',
+  phone: [390, 844],
+});
+export const DoubleTapFlagsOnAPhone: Story = askedTwice('flag', 'finger', {
+  over: 'latest',
+  phone: [390, 844],
+});
+export const DoubleClickAsks: Story = askedTwice('thinIce', 'mouse', {
+  over: 'latest',
+  laptop: [1280, 700],
+});
