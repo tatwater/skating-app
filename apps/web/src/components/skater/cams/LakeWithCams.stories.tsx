@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
+import { getFunctionName } from 'convex/server';
+import { useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { useChromeStore } from '@/stores/chromeStore';
@@ -18,7 +20,8 @@ import { MapStill, type StillView, zoomOf } from '../map/mapStill';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { StoryRouter } from '../panels/storyRouter';
 import { PhoneLakeSheet } from '../phone/PhoneLakeDrawer';
-import { CamAsk } from './CamAsk';
+import { FlagCard } from './asks/FlagCard';
+import { OwnerCard } from './asks/OwnerCard';
 import { CamsPane } from './CamsPane';
 import { camera, changed, HOUR, LAST, LIVE, MANY, OFF, OLD, OUTLINE, STILL } from './camFixtures';
 import { CAMS_CLOSED, camsEdit } from './camsNav';
@@ -56,12 +59,35 @@ const HAZARD = {
 
 const hazardOpened = fn();
 
+/** Answers the two reads a form makes, and takes what it sends: no network behind it. */
+const client = {
+  setAuth: (_: unknown, onChange: (signedIn: boolean) => void) => onChange(true),
+  clearAuth: () => {},
+  mutation: async () => null,
+  watchQuery: (query: Parameters<typeof getFunctionName>[0]) => ({
+    onUpdate: () => () => {},
+    journal: () => undefined,
+    localQueryResult: () =>
+      getFunctionName(query) === 'contentFlags:mine' ? NOTHING_SENT : MASCOMA,
+  }),
+} as unknown as ConvexReactClient;
+const NOTHING_SENT: unknown[] = [];
+const MASCOMA = { available: true, body: { name: 'Mascoma Lake' } };
+const signedIn = () => ({
+  isLoading: false,
+  isAuthenticated: true,
+  fetchAccessToken: async () => 'token',
+});
+
 function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: string; mode: Mode }) {
   const phone = useIsPhone();
   const [search, setSearch] = useState(at);
   const [float, setFloat] = useState<HTMLElement | null>(null);
   const params = new URLSearchParams(search);
   const open = params.get('act') === 'cams';
+  const asked = params.get('ask');
+  const last = useRef<'wrong' | 'mine'>(undefined);
+  if (asked === 'wrong' || asked === 'mine') last.current = asked;
   const opened = openCams({ cams: agedCams(cams, BOARD_NOON), now: BOARD_NOON }, open, {
     cam: params.get('cam') ?? undefined,
     spot: params.get('spot') ?? undefined,
@@ -92,17 +118,24 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
   const onOpenCams = (ids?: readonly string[]) => go(nav.with(camsEdit(ids)));
   const close = () => go(nav.with(CAMS_CLOSED));
   const pane = open && (
-    <CamsPane open={opened} lakeName="Mascoma Lake" polygon={OUTLINE} nav={nav} onClose={close} />
-  );
-  const asked = params.get('ask');
-  const question = opened.cam && (asked === 'wrong' || asked === 'mine') && (
-    <CamAsk
-      kind={asked}
-      cam={opened.cam}
+    <CamsPane
+      open={opened}
       lakeName="Mascoma Lake"
-      onClose={() => go(nav.with({ ask: null }))}
+      polygon={OUTLINE}
+      nav={nav}
+      asked={last.current}
+      onClose={close}
     />
   );
+  // The forms under `CamAsk`, each told what it would read from the account.
+  const closeAsk = () => go(nav.with({ ask: null }));
+  const form = opened.cam && { cam: opened.cam, onDone: closeAsk, onClose: closeAsk };
+  const question =
+    form && asked === 'wrong' ? (
+      <FlagCard {...form} onMine={() => go(nav.with({ ask: 'mine' }))} />
+    ) : form && asked === 'mine' ? (
+      <OwnerCard {...form} accountAddress="frontdesk@example.com" />
+    ) : null;
   const lake = (
     <LakeSidebar
       label="Mascoma Lake"
@@ -125,68 +158,70 @@ function Lake({ cams, at = '', mode }: { cams: readonly LakeCamView[]; at?: stri
     />
   );
   return (
-    <StoryRouter>
-      <div className="fixed inset-0 flex overflow-hidden bg-bg [--overlay-top:0px]">
-        {!phone && (
-          <div className="relative z-1 w-(--size-sidebar) shrink-0 border-r border-solid border-line">
-            {lake}
-            {question}
+    <ConvexProviderWithAuth client={client} useAuth={signedIn}>
+      <StoryRouter>
+        <div className="fixed inset-0 flex overflow-hidden bg-bg [--overlay-top:0px]">
+          {!phone && <div className="w-(--size-sidebar) shrink-0">{lake}</div>}
+          <div className="relative isolate min-w-0 flex-1">
+            <MapStill
+              mode={mode}
+              view={view}
+              water={[{ rings: MASCOMA_RINGS, selected: true }]}
+              overlays={{
+                camViews: camViewFeatures(marks, camZoom(zoomOf(view)), opened.cam?._id ?? null),
+              }}
+            >
+              {(map) => (
+                <>
+                  <MapMarksLayer
+                    map={map}
+                    labels={[]}
+                    putIns={[]}
+                    hazards={[HAZARD]}
+                    cams={marks}
+                    openCamId={opened.cam?._id ?? null}
+                    onOpenCams={onOpenCams}
+                    onOpenHazard={hazardOpened}
+                    onChooseHazard={fn()}
+                  />
+                  <MapDockControls
+                    controls={{
+                      ...(open ? camsMapSpec('mascoma') : lakeMapSpec('mascoma')).dock,
+                      legend: false,
+                    }}
+                    onZoomIn={fn()}
+                    onZoomOut={fn()}
+                    onLocate={fn()}
+                    onReturnToRegion={fn()}
+                    onOpenImagery={fn()}
+                    camCount={cams.length}
+                    onOpenCams={() => onOpenCams()}
+                    depthShown={false}
+                    lakeName="Mascoma Lake"
+                    contourCredit={null}
+                  />
+                </>
+              )}
+            </MapStill>
+            <div ref={setFloat} className="pointer-events-none absolute inset-0 z-2" />
           </div>
-        )}
-        <div className="relative isolate min-w-0 flex-1">
-          <MapStill
-            mode={mode}
-            view={view}
-            water={[{ rings: MASCOMA_RINGS, selected: true }]}
-            overlays={{
-              camViews: camViewFeatures(marks, camZoom(zoomOf(view)), opened.cam?._id ?? null),
-            }}
+          {/* Where the page draws its views: over the map on a phone, as `MapFrame` has it. */}
+          <div
+            data-slot="map-frame-view"
+            className="contents max-md:pointer-events-none max-md:absolute max-md:inset-0 max-md:z-(--z-raised) max-md:block max-md:*:pointer-events-auto"
           >
-            {(map) => (
-              <>
-                <MapMarksLayer
-                  map={map}
-                  labels={[]}
-                  putIns={[]}
-                  hazards={[HAZARD]}
-                  cams={marks}
-                  openCamId={opened.cam?._id ?? null}
-                  onOpenCams={onOpenCams}
-                  onOpenHazard={hazardOpened}
-                  onChooseHazard={fn()}
-                />
-                <MapDockControls
-                  controls={{
-                    ...(open ? camsMapSpec('mascoma') : lakeMapSpec('mascoma')).dock,
-                    legend: false,
-                  }}
-                  onZoomIn={fn()}
-                  onZoomOut={fn()}
-                  onLocate={fn()}
-                  onReturnToRegion={fn()}
-                  onOpenImagery={fn()}
-                  camCount={cams.length}
-                  onOpenCams={() => onOpenCams()}
-                  depthShown={false}
-                  lakeName="Mascoma Lake"
-                  contourCredit={null}
-                />
-              </>
+            {question}
+            {phone && question ? null : phone ? (
+              <PhoneLakeSheet label={open ? 'Lake cams' : 'Mascoma Lake'} onClose={close}>
+                {pane || lake}
+              </PhoneLakeSheet>
+            ) : (
+              <MapFloatContext.Provider value={float}>{pane}</MapFloatContext.Provider>
             )}
-          </MapStill>
-          <div ref={setFloat} className="pointer-events-none absolute inset-0 z-2" />
+          </div>
         </div>
-        {phone && question ? (
-          question
-        ) : phone ? (
-          <PhoneLakeSheet label={open ? 'Lake cams' : 'Mascoma Lake'} onClose={close}>
-            {pane || lake}
-          </PhoneLakeSheet>
-        ) : (
-          <MapFloatContext.Provider value={float}>{pane}</MapFloatContext.Provider>
-        )}
-      </div>
-    </StoryRouter>
+      </StoryRouter>
+    </ConvexProviderWithAuth>
   );
 }
 
@@ -274,5 +309,87 @@ export const PhoneSheet: Story = {
     });
     const picture = within(canvasElement.ownerDocument.body).getByRole('img', { name: /Shaker/ });
     await expect(picture.getBoundingClientRect().top).toBeLessThan(600);
+  },
+};
+
+const theForm = () =>
+  waitFor(async () => {
+    const form = must(
+      document.querySelector<HTMLElement>(
+        '[data-slot="inset-card"], [data-slot="phone-lake-drawer"]:has([data-slot="phone-card"])',
+      ),
+    );
+    await settled(form);
+    return form;
+  });
+const onTop = (el: HTMLElement) => {
+  const box = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  expect(el.contains(hit), el.textContent ?? '').toBe(true);
+};
+const ALL = { ...lakeStory([STILL], 'act=cams&cam=cam1'), tags: ['!dev'] } satisfies Story;
+
+/** Camera, form and large picture at once on a desktop: each is pressed where it's seen, and each Esc closes one. */
+export const FormBesideTheCamera: Story = {
+  ...ALL,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(1440, 900);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole('button', { name: 'It’s my camera' }));
+    const form = await theForm();
+    const send = within(form).getByRole('button', { name: 'Ask us to take it down' });
+    await waitFor(() => onTop(send));
+    // The camera stays whole beside it.
+    onTop(page.getByRole('button', { name: 'Full screen' }));
+    await userEvent.click(page.getByRole('button', { name: 'Full screen' }));
+    const large = await page.findByRole('dialog', { name: 'Shaker Landing' });
+    await settled(large);
+    await waitFor(() => onTop(within(large).getByRole('img')));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.queryByRole('dialog', { name: 'Shaker Landing' })).toBeNull());
+    await expect(form).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(form.isConnected).toBe(false));
+    // Where it was: on the plate, on the last thing pressed there.
+    await expect(page.getByRole('button', { name: 'Full screen' })).toHaveFocus();
+  },
+};
+
+/** In a short window the plate is narrow: the site's address is cut short, and never runs over the camera's name. */
+export const NarrowPlate: Story = {
+  ...lakeStory([STILL], 'act=cams&cam=cam1'),
+  tags: ['!dev'],
+  play: async ({ canvasElement }) => {
+    await phoneScreen(844, 390);
+    const page = within(canvasElement.ownerDocument.body);
+    const words = await page.findByText('shakerlanding.example');
+    const link = words.closest('a') as HTMLElement;
+    const name = page.getByRole('heading', { name: 'Shaker Landing' });
+    await waitFor(() => {
+      const [text, box] = [words.getBoundingClientRect(), link.getBoundingClientRect()];
+      expect(text.left).toBeGreaterThanOrEqual(box.left);
+      expect(text.right).toBeLessThanOrEqual(box.right);
+      expect(box.left).toBeGreaterThanOrEqual(name.getBoundingClientRect().right);
+    });
+  },
+};
+
+/** On a phone the form is the sheet, whole and reachable, and the camera comes back with the focus on what was pressed. */
+export const FormOnAPhone: Story = {
+  ...ALL,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    useChromeStore.setState({ phoneDrawerSnap: 'half' });
+    const page = within(canvasElement.ownerDocument.body);
+    const ask = await page.findByRole('button', { name: 'It’s my camera' });
+    ask.scrollIntoView({ block: 'nearest' });
+    await userEvent.click(ask);
+    const form = await theForm();
+    await expect(page.queryByRole('region', { name: 'Lake cams' })).toBeNull();
+    await waitFor(() =>
+      onTop(within(form).getByRole('button', { name: 'Ask us to take it down' })),
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.getByRole('button', { name: 'It’s my camera' })).toHaveFocus());
   },
 };

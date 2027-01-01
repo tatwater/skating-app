@@ -9,7 +9,7 @@ import { MapFloat } from '../map/MapFloat';
 import { restoreFocus } from '../panels/panelNavigation';
 import type { LakeOutline } from './CamDrawing';
 import { CamList } from './CamList';
-import { CamsHead, CamViewer } from './CamViewer';
+import { type CamAskKind, CamsHead, CamViewer } from './CamViewer';
 import { camsEdit } from './camsNav';
 import type { OpenCams } from './useOpenCams';
 
@@ -19,6 +19,8 @@ export interface CamsPaneProps {
   /** The lake's shape, for the drawing that stands in for a picture. */
   polygon: unknown;
   nav: PageNav;
+  /** What was last asked about the open one. */
+  asked?: CamAskKind | undefined;
   onClose: () => void;
 }
 
@@ -33,7 +35,7 @@ function outlineOf(geometry: unknown): LakeOutline | null {
  */
 export function CamsPane(props: CamsPaneProps) {
   const phone = useIsPhone();
-  const { open } = props;
+  const { open, asked } = props;
   const section = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -46,6 +48,10 @@ export function CamsPane(props: CamsPaneProps) {
   const showing = open.cam?._id ?? 'list';
   // biome-ignore lint/correctness/useExhaustiveDependencies: what's shown changing is the cue.
   useEffect(() => {
+    // Come back from a question on a phone: the form puts the focus on the button that asked it.
+    const returned = !entered.current && asked !== undefined;
+    entered.current = entered.current || returned;
+    if (returned) return;
     const lost = document.activeElement === null || document.activeElement === document.body;
     if (!entered.current || lost) section.current?.focus({ preventScroll: true });
     entered.current = true;
@@ -90,6 +96,7 @@ function Shown({
   lakeName,
   polygon,
   nav,
+  asked,
   onClose,
   phone,
 }: CamsPaneProps & { phone: boolean }) {
@@ -125,6 +132,7 @@ function Shown({
         {...(cams.length > 1
           ? { place: { index, total: cams.length, onStep: step, onList: toList } }
           : {})}
+        asked={asked}
         onAsk={(ask) => nav.push(nav.with({ cam: cam._id, ask }))}
         onClose={onClose}
       />

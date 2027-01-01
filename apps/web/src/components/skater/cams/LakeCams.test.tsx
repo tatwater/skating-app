@@ -17,20 +17,9 @@ vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
-// The forms are another build's: what's pinned here is what they're handed, and what they can do.
-vi.mock('./asks/CamFlagForm', () => ({
-  CamFlagForm: ({ cam, onDone }: { cam: { name: string }; onDone: () => void }) => (
-    <button type="button" onClick={onDone}>
-      Flag {cam.name}
-    </button>
-  ),
-}));
-vi.mock('./asks/CamOwnerForm', () => ({
-  CamOwnerForm: ({ cam, onClose }: { cam: { name: string }; onClose: () => void }) => (
-    <button type="button" onClick={onClose}>
-      Claim {cam.name}
-    </button>
-  ),
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useAuth: () => fakes.auth,
+  useUser: () => ({ user: { primaryEmailAddress: { emailAddress: 'me@example.org' } } }),
 }));
 
 import { LakePage } from '../lake/LakePage';
@@ -65,6 +54,7 @@ const onAPhone = () => {
 
 beforeEach(() => {
   resetFakes();
+  Element.prototype.scrollIntoView ??= () => {};
   Element.prototype.getAnimations ??= () => [];
   Element.prototype.animate ??= (() => ({
     cancel: () => {},
@@ -140,6 +130,8 @@ const later = (ms: number) =>
     vi.setSystemTime(BOARD_NOON + ms);
     vi.advanceTimersByTime(MINUTE);
   });
+/** The form that's open. */
+const question = () => document.querySelector('[data-slot="inset-card"], [data-slot="phone-card"]');
 const player = () => document.querySelector('iframe');
 
 describe('a live camera', () => {
@@ -343,7 +335,10 @@ describe('a camera taken down while it’s open', () => {
     serve([STILL]);
     again();
     expect(player()).toBeNull();
-    expect(screen.queryByText('Flag Sunset Cam')).toBeNull();
+    expect(question()).toBeNull();
+    // And the address lets go of it, so it isn't there again if the camera comes back.
+    expect(fakes.location.searchStr).toBe('?act=cams&cam=cam2');
+    expect(pane()).toHaveFocus();
     expect(within(pane()).getByRole('status')).toHaveTextContent(
       'We don’t show this camera any more.',
     );
@@ -442,29 +437,39 @@ describe('the page around them', () => {
     expect(screen.queryByRole('region', { name: 'Lake cams' })).toBeNull();
   });
 
-  it('asks what’s wrong beside the camera, which stays as it was, and isn’t counted again', () => {
+  it('asks what’s wrong beside the camera, which stays as it was, and isn’t counted again', async () => {
     open([LIVE]);
     press('Watch live');
     const playing = player();
     press(/Something’s wrong/);
     expect(fakes.push).toHaveBeenLastCalledWith('/water/mascoma?act=cams&cam=cam2&ask=wrong');
-    expect(screen.getByRole('dialog', { name: 'Something’s wrong' })).toBeInTheDocument();
+    // Over the lake's own sidebar, and nothing it's in is shut off with what it covers.
+    expect(question()?.closest('[data-slot="lake-sidebar"]')).not.toBeNull();
+    expect(question()?.closest('[inert]')).toBeNull();
     expect(player()).toBe(playing);
-    fireEvent.click(screen.getByRole('button', { name: 'Flag Sunset Cam' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getAllByRole('radio')[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await act(async () => {});
+    expect(question()).toBeNull();
     expect(player()).toBe(playing);
     expect(answerCount()).toBe(1);
   });
 
-  it('asks whose it is, and Esc closes the question and not the camera', () => {
+  it('asks whose it is; each Esc closes one thing, and the focus goes back to its button', () => {
     open([STILL]);
     press('It’s my camera');
-    expect(screen.getByRole('button', { name: 'Claim Shaker Landing' })).toBeInTheDocument();
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(pane()).toBeInTheDocument();
+    expect(question()).not.toBeNull();
+    // A picture opened large over the form is the first to go.
+    press('Full screen');
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Shaker Landing' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Shaker Landing' })).toBeNull();
+    expect(question()).not.toBeNull();
+    fireEvent.keyDown(question() as Element, { key: 'Escape' });
+    expect(question()).toBeNull();
     act(() => void vi.advanceTimersByTime(100));
     expect(inPane('It’s my camera')).toHaveFocus();
+    fireEvent.keyDown(pane(), { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Lake cams' })).toBeNull();
   });
 
   it('on a phone is what the lake’s sheet holds, and a question takes its place, not the player’s top', () => {
@@ -475,12 +480,26 @@ describe('the page around them', () => {
     expect(within(pane()).queryByRole('button', { name: 'Close lake cams' })).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Close/ })).toHaveLength(1);
     press('Watch live');
-    press(/Something’s wrong/);
+    press('It’s my camera');
     expect(player()).toBeNull();
-    expect(screen.getByRole('button', { name: 'Flag Sunset Cam' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Flag Sunset Cam' }));
-    expect(pane()).toBeInTheDocument();
+    expect(question()).not.toBeNull();
+    // The frames in which the camera that went looks for somewhere to leave the focus.
+    act(() => void vi.advanceTimersByTime(100));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    act(() => void vi.advanceTimersByTime(100));
+    expect(question()).toBeNull();
+    // A new button, in a sheet that came back, and still the one that was pressed.
+    expect(inPane('It’s my camera')).toHaveFocus();
     expect(answerCount()).toBe(1);
+  });
+
+  it('opened again after a question, moves into the plate as it did the first time', () => {
+    const { go } = open([STILL]);
+    press(/Something’s wrong/);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    press('Close lake cams');
+    go('/water/mascoma?act=cams');
+    expect(pane()).toHaveFocus();
   });
 
   it('says it’s loading until the cameras are in', () => {

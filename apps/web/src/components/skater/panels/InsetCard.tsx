@@ -69,7 +69,7 @@ export function useCardEscape(active: boolean, handler: () => void): void {
  * one is up, its fade out included, the whole column rises over the page, and the question's scrim
  * with it, which covers the window (`overlay-nesting`). So does a photo opened large.
  */
-export const QUESTION_OVER_PAGE = 'has-[[role$=dialog][data-nested]]:z-(--z-sheet)';
+const QUESTION_OVER_PAGE = 'has-[[role$=dialog][data-nested]]:z-(--z-sheet)';
 
 /**
  * The lake sidebar's position (`--size-sidebar`, 29.5 rem): what the card sits over. `behind` is

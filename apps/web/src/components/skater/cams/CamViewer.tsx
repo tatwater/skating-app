@@ -38,8 +38,8 @@ import type { LakeCamView } from './useLakeCams';
 
 export type CamAskKind = 'wrong' | 'mine';
 
-/** The `data-panel-trigger` each question's button carries, where the focus comes back to. */
-export const camAskKey = (kind: CamAskKind) => `cam-ask-${kind}`;
+/** The `data-panel-trigger` of the button that asked: where the forms put the focus back. */
+export const camAskKey = (cameraId: string) => `cam:${cameraId}`;
 
 /** The row over whatever the cameras' plate shows. On a phone its × is the sheet's, beside it. */
 export function CamsHead({
@@ -152,6 +152,8 @@ export interface CamViewerProps {
   /** Which of the lake's cameras this is, when it has several. */
   place?: { index: number; total: number; onStep: (by: -1 | 1) => void; onList: () => void };
   onAsk: (kind: CamAskKind) => void;
+  /** The one last asked, whose button takes the focus back as its form closes. */
+  asked?: CamAskKind | undefined;
   onClose: () => void;
 }
 
@@ -162,16 +164,17 @@ export function CamViewer({
   phone = false,
   place,
   onAsk,
+  asked = 'wrong',
   onClose,
 }: CamViewerProps) {
   const { shows } = cam;
   // Each is for one thing only, by its address: the next camera, a new stream and a new picture start over.
-  const [asked, setAsked] = useState<string | null>(null);
+  const [watching, setWatching] = useState<string | null>(null);
   const [broken, setBroken] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const player = useRef<HTMLDivElement>(null);
   const streamKey = shows.as === 'video' ? `${cam._id} ${shows.videoId}` : null;
-  const playing = streamKey !== null && asked === streamKey;
+  const playing = streamKey !== null && watching === streamKey;
   const picture = shows.as === 'picture' && broken !== shows.url ? shows : null;
   const credit = creditWords(cam);
   const where = whereWords(cam, !playing);
@@ -236,7 +239,7 @@ export function CamViewer({
                 variant="primary"
                 className={INK_PRIMARY}
                 data-attr="cams-watch"
-                onClick={() => setAsked(streamKey)}
+                onClick={() => setWatching(streamKey)}
               >
                 <FontAwesomeIcon icon={faPlay} aria-hidden="true" />
                 Watch live
@@ -302,11 +305,19 @@ export function CamViewer({
         </div>
 
         <div className="flex min-h-13.5 shrink-0 flex-wrap items-center gap-x-(--space-5) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-4) py-(--space-2_5) max-md:px-(--space-5)">
-          <AskButton kind="wrong" onAsk={onAsk}>
+          <AskButton
+            kind="wrong"
+            onAsk={onAsk}
+            {...(asked === 'wrong' ? { returnKey: camAskKey(cam._id) } : {})}
+          >
             <FontAwesomeIcon icon={faFlag} aria-hidden="true" />
             Something’s wrong
           </AskButton>
-          <AskButton kind="mine" onAsk={onAsk}>
+          <AskButton
+            kind="mine"
+            onAsk={onAsk}
+            {...(asked === 'mine' ? { returnKey: camAskKey(cam._id) } : {})}
+          >
             It’s my camera
           </AskButton>
         </div>
@@ -327,10 +338,12 @@ export function CamViewer({
 
 function AskButton({
   kind,
+  returnKey,
   onAsk,
   children,
 }: {
   kind: CamAskKind;
+  returnKey?: string;
   onAsk: (kind: CamAskKind) => void;
   children: ReactNode;
 }) {
@@ -339,7 +352,7 @@ function AskButton({
       variant="bare"
       size="sm"
       data-attr={`cams-ask-${kind}`}
-      data-panel-trigger={camAskKey(kind)}
+      data-panel-trigger={returnKey}
       onClick={() => onAsk(kind)}
       className="text-fg2 last:ms-auto max-md:min-h-11"
     >
@@ -369,7 +382,11 @@ function SiteLink({
       role="link"
       data-attr="cams-site"
       aria-label={iconOnly ? `${site} (opens in a new tab)` : undefined}
-      className={cn('min-w-0 max-w-full', primary && INK_PRIMARY, !primary && 'max-w-1/2')}
+      className={cn(
+        'min-w-0 max-w-full *:data-[slot=label]:min-w-0 *:data-[slot=label]:flex-nowrap',
+        primary && INK_PRIMARY,
+        !primary && 'max-w-1/2 shrink',
+      )}
       render={<a href={url} target="_blank" rel="noopener noreferrer" />}
     >
       {!iconOnly && <span className="truncate">{children ?? site}</span>}
