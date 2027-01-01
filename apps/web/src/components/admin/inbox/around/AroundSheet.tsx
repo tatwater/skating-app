@@ -25,7 +25,7 @@ import { cn } from '@/lib/utils';
 
 import { claimChips } from '../handlers/Flag/flagModel';
 import { AROUND_WORDS as W } from '../handlers/Flag/flagWords';
-import { ClaimChips, type Retry } from '../handlers/Flag/parts';
+import { ClaimChips, ReportWords, type Retry } from '../handlers/Flag/parts';
 import type { AroundState } from './AroundLine';
 import {
   type AroundDay,
@@ -264,9 +264,7 @@ function AroundRowView({ row, safety }: { row: AroundRow; safety: boolean }) {
             </Badge>
           )}
         </div>
-        {report.notes !== null && report.notes.trim() !== '' && (
-          <p className="m-0 text-row leading-body text-fg1">{report.notes}</p>
-        )}
+        <ReportWords notes={report.notes} post={report.postWords ?? null} />
         <div className="pe-(--space-10)">
           <ClaimChips chips={claimChips(report.claims, safety && row.isThis)} />
         </div>

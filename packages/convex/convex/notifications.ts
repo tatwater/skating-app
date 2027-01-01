@@ -83,6 +83,7 @@ import {
   settleByteCost,
   settleReadCost,
   settleTrigger,
+  tellOwedComments as tellOwed,
 } from './lib/notificationQueue';
 import { resolveNotifications } from './lib/notificationResolve';
 import { DOC_MAX, traced } from './lib/readBudget';
@@ -857,6 +858,16 @@ export const flushBatch = internalMutation({
   },
   handler: (ctx, args): Promise<FlushResult> =>
     asItem(args.only ?? 'batch', () => flushRows(ctx, args)),
+});
+
+/** What a report's comments' authors are owed, told now that it is back (`lib/notificationQueue`). */
+export const tellOwedComments = internalMutation({
+  args: { reportId: v.id('reports') },
+  handler: async (ctx, { reportId }): Promise<void> => {
+    if (await tellOwed(ctx, reportId, Date.now())) {
+      await ctx.scheduler.runAfter(0, internal.notifications.tellOwedComments, { reportId });
+    }
+  },
 });
 
 /**

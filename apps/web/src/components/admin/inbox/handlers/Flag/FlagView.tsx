@@ -221,7 +221,13 @@ export function FlagBodyView({
         subject = (
           <ReportSubject
             report={target.report}
-            postTitle={target.postTitle}
+            postWords={
+              target.postWords ??
+              // A server from before it sent the words still says the title.
+              (target.postTitle !== undefined
+                ? { title: target.postTitle, body: null, several: false }
+                : null)
+            }
             open={target.moderationStatus === 'visible' && target.withdrawnAt === null}
             {...(hazardsOf !== undefined && { hazards: hazardsOf(target.report.reportId) })}
             safety={safety}
