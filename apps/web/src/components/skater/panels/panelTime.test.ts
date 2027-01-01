@@ -10,6 +10,7 @@ import {
   daysBetween,
   expiresLabel,
   hazardWhen,
+  hazardWhenBy,
   lastSeenDay,
   sinceLabel,
   skateWhen,
@@ -57,6 +58,18 @@ describe('panelTime', () => {
     // The same day, however far apart: one day is enough.
     expect(seen(at(14, 9), at(14, 20))).toBe('Reported Thursday');
     expect(seen(at(16, 9), at(16, 9))).toBe('Reported today');
+  });
+
+  it('says whose sighting it was, and that it was somebody’s where they can’t be named', () => {
+    const later = { firstReportedAt: at(14, 15), createdAt: at(16, 9) };
+    expect(hazardWhenBy(later, now)).toBe('Seen Thursday, posted today');
+    expect(hazardWhenBy(later, now, { name: 'Noreen' })).toBe(
+      'Seen Thursday, posted today by Noreen',
+    );
+    expect(hazardWhenBy(later, now, { own: true })).toBe('Seen Thursday, posted today by you');
+    expect(hazardWhenBy(later, now, { name: null })).toBe('First seen Thursday by another skater');
+    const today = { firstReportedAt: at(16, 9), createdAt: at(16, 9) };
+    expect(hazardWhenBy(today, now, { name: 'Noreen' })).toBe('Reported today by Noreen');
   });
 
   it('says the day a hazard was last seen only when that’s a later one', () => {

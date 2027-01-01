@@ -4,11 +4,16 @@
  * answers are `hazardConfirmations`' rows and stay its to write.
  */
 
-import { saysStillPresent } from '@skating/core';
+import { type MarkedBy, saysStillPresent } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
-import { isUserVisibleHazard, type ListedHazard, listedHazard } from './hazards';
+import {
+  hazardReporterNames,
+  isUserVisibleHazard,
+  type ListedHazard,
+  listedHazard,
+} from './hazards';
 import { getCurrentProfile } from './lib/auth';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { answerKeys, REPORT_ANSWERS_READ } from './lib/hazardVotes';
@@ -26,6 +31,11 @@ export interface AnsweredHazard extends ListedHazard {
    * this report said, and isn't to be told as if it did. Absent on one that stands.
    */
   againAt?: number;
+  /**
+   * Whose sighting its day is, when that isn't the report's author: on their report it would read as
+   * theirs (D655). Nobody is named whom this reader has a block with, or whose account is gone.
+   */
+  seenBy?: MarkedBy;
 }
 
 /** The answers a report holds now: one its author has since given again elsewhere is no longer this report's. */
@@ -84,7 +94,8 @@ export const inReport = query({
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return [];
-    const own = (await getCurrentProfile(ctx))?._id === report.authorId;
+    const viewerId = (await getCurrentProfile(ctx))?._id;
+    const own = viewerId === report.authorId;
     if (!own && (await ctx.db.get(report.authorId))?.profileVisibility !== 'public') return [];
     const now = Date.now();
     const landmarks = new Map<
@@ -92,6 +103,14 @@ export const inReport = query({
       Awaited<ReturnType<typeof liveLandmarksForBody>>
     >();
     const answered = new Map<Id<'hazards'>, AnsweredHazard>();
+    let nameOf: Awaited<ReturnType<typeof hazardReporterNames>> | undefined;
+    const seenBy = async (reporter: Id<'profiles'>): Promise<MarkedBy | undefined> => {
+      if (reporter === report.authorId) return undefined;
+      if (reporter === viewerId) return { own: true };
+      // Most reports answered nothing, and need nobody's blocks.
+      nameOf ??= await hazardReporterNames(ctx, viewerId);
+      return { name: await nameOf(reporter) };
+    };
     const add = async (
       { hazardId, verdict }: Pick<Doc<'hazardConfirmations'>, 'hazardId' | 'verdict'>,
       /** The row that holds this answer, when it still does. */
@@ -114,9 +133,11 @@ export const inReport = query({
         near = await liveLandmarksForBody(ctx, hazard.waterBodyId);
         landmarks.set(hazard.waterBodyId, near);
       }
+      const by = await seenBy(hazard.createdByUserId);
       answered.set(hazard._id, {
         ...(await listedHazard(ctx, hazard, near, now)),
         verdict,
+        ...(by !== undefined ? { seenBy: by } : {}),
         ...(since !== undefined ? { againAt: since.createdAt } : {}),
       });
     };

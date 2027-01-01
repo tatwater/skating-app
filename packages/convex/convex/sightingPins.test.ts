@@ -1,4 +1,4 @@
-import { describeSightings } from '@skating/core';
+import { describeSightings, WHOLE_LAKE_ALONE_MESSAGE } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -229,6 +229,119 @@ describe('an answer taken off in an edit', () => {
     expect(await t.run((ctx) => ctx.db.get(hidden._id))).toMatchObject({
       moderationStatus: 'hidden',
     });
+  });
+});
+
+describe('open water on the whole lake (D695)', () => {
+  const ASHORE = { ...PLAIN, observedFrom: 'shore' as const };
+  const whole = { type: 'open' as const, where: { extent: 'whole' as const } };
+
+  test('is kept as it was said, by a report and by an edit of it, and puts nothing on the map', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = await post(author, lake, { ...ASHORE, sightings: [whole] });
+    expect((await reportOf(t, reportId)).sightings).toEqual([whole]);
+    await edit(author, reportId, { ...ASHORE, sightings: [whole] });
+    const report = await reportOf(t, reportId);
+    expect(report.sightings).toEqual([whole]);
+    expect(describeSightings(report)).toEqual(['Open water, the whole lake']);
+    expect(report.hazardIdsCreated).toEqual([]);
+    expect(await onMap(reader, lake)).toEqual([]);
+  });
+
+  test('from the ice it’s refused, as every sighting of all of a lake is (D210)', async () => {
+    const { lake, author } = await world();
+    await expect(post(author, lake, { ...PLAIN, sightings: [whole] })).rejects.toThrow();
+  });
+
+  test('said in an edit in place of a spot, the spot’s own hazard stays, for its author to take off', async () => {
+    const { t, lake, author, reader } = await world();
+    const skim = { type: 'skim' as const, where: openAt(900).where };
+    const { reportId, id } = await answered(t, author, lake, {
+      ...ASHORE,
+      sightings: [openAt(0), skim],
+    });
+    expect(await onMap(reader, lake)).toHaveLength(2);
+    const up = await onMap(reader, lake);
+    // The form puts skim ice aside for the whole lake, which isn't the author taking it back.
+    await edit(author, reportId, { ...ASHORE, sightings: [whole] });
+    expect(await onMap(reader, lake)).toEqual(up);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toHaveLength(2);
+    const listed = await author.as.query(api.hazards.listForReport, { reportId });
+    expect(listed.map((h) => h.mayTakeBack)).toEqual([true, true]);
+    // And whatever else an edit says while that's the answer.
+    await edit(author, reportId, { ...ASHORE, sightings: [whole], skateEndTime: NOW - DAY });
+    expect(await onMap(reader, lake)).toEqual(up);
+    // Said there again, it's the one that's up, and not a second. The one not said again goes.
+    await edit(author, reportId, { ...ASHORE, sightings: [openAt(0)] });
+    expect(await onMap(reader, lake)).toEqual([id]);
+  });
+
+  test('once the report says neither, the spot’s hazard goes as any answer’s does', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id: drawn } = await answered(t, author, lake, {
+      ...ASHORE,
+      hazards: [lead({}, 400)],
+    });
+    const both = await onMap(reader, lake);
+    expect(both).toHaveLength(2);
+    await edit(author, reportId, { ...ASHORE, sightings: [whole] });
+    expect(await onMap(reader, lake)).toEqual(both);
+    await edit(author, reportId, { ...ASHORE, sightings: [] });
+    // The one they drew is theirs to take off.
+    expect(await onMap(reader, lake)).toEqual([drawn]);
+
+    const second = await answered(t, author, await seedLake(t, 'Second Pond'), ASHORE);
+    const pond = (await reportOf(t, second.reportId)).waterBodyId;
+    await edit(author, second.reportId, { ...ASHORE, sightings: [whole] });
+    await edit(author, second.reportId, { ...ASHORE, sightings: [openAt(500)] });
+    const up = await onMap(reader, pond);
+    expect(up).toHaveLength(1);
+    expect(up).not.toContain(second.id);
+  });
+
+  test('beside anything else seen there it’s refused, in words for its author, and nothing changes', async () => {
+    const { t, lake, author, reader } = await world();
+    const refused = { data: { code: 'invalid_report', message: WHOLE_LAKE_ALONE_MESSAGE } };
+    for (const other of [{ type: 'frozen' as const }, openAt(0)])
+      await expect(
+        post(author, lake, { ...ASHORE, sightings: [whole, other] }),
+      ).rejects.toMatchObject(refused);
+    expect(await onMap(reader, lake)).toEqual([]);
+    const { reportId, id } = await answered(t, author, lake, ASHORE);
+    await expect(
+      edit(author, reportId, { ...ASHORE, sightings: [whole, { type: 'snow_covered' }] }),
+    ).rejects.toMatchObject(refused);
+    expect((await reportOf(t, reportId)).sightings).toEqual([openAt(0)]);
+    expect(await onMap(reader, lake)).toEqual([id]);
+  });
+
+  test('said there again once its hazard has been moved, that place has a warning of its own', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake, ASHORE);
+    await edit(author, reportId, { ...ASHORE, sightings: [whole] });
+    // Moved while the report said the whole lake, as `noteMovedSighting` writes it.
+    await t.run(async (ctx) => {
+      const pin = await ctx.db.get(id);
+      await ctx.db.patch(id, { movedAt: NOW });
+      await ctx.db.patch(reportId, { movedSightings: [pin?.fromSighting as string] });
+    });
+    await edit(author, reportId, { ...ASHORE, sightings: [openAt(0)] });
+    // It says the place again, and not where a hazard was moved from.
+    expect((await reportOf(t, reportId)).movedSightings ?? []).toEqual([]);
+    const up = await onMap(reader, lake);
+    expect(up).toHaveLength(2);
+    expect(up).toContain(id);
+  });
+
+  test('a hazard drawn in the same report is the report’s own, and goes up', async () => {
+    const { t, lake, author, reader } = await world();
+    const drew = await post(author, lake, {
+      ...ASHORE,
+      sightings: [whole],
+      hazards: [lead({}, 400)],
+    });
+    const [drawn] = (await reportOf(t, drew)).hazardIdsCreated;
+    expect(await onMap(reader, lake)).toEqual([drawn]);
   });
 });
 
