@@ -56,6 +56,16 @@ describe('a report’s map over Latest', () => {
     expect(link()).toHaveAccessibleName('Open the full map of Mascoma Lake');
   });
 
+  it('tells the page when it’s the link alone, so that nothing there is said to be on a map', () => {
+    const onAlone = vi.fn();
+    const { unmount } = render(view({ hazards: undefined, onAlone }));
+    expect(onAlone).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS));
+    expect(onAlone.mock.calls).toEqual([[true]]);
+    unmount();
+    expect(onAlone).toHaveBeenLastCalledWith(false);
+  });
+
   it('stays once it’s drawn, however long it’s open', () => {
     const { rerender } = render(view({ hazards: undefined }));
     rerender(view());

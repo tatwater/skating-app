@@ -1679,6 +1679,28 @@ describe('its map as a picture, over Latest', () => {
     await waitFor(async () => expect(await picture()).toHaveAccessibleName(/1 thickness reading/));
   });
 
+  it('numbers and letters nothing once it’s the link alone, with no map left to have them', async () => {
+    withLake({
+      iceThickness: {
+        readings: [
+          { valueCm: 12.7, method: 'measured', where: { sector: 'N' } },
+          { valueCm: 3.81, method: 'measured', coord: { lat: 43.6095, lng: -72.1262 } },
+        ],
+      },
+    });
+    fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fakes.queries.set('hazards:listForBody', () => {
+      throw new Error('no');
+    });
+    overLatest();
+    expect(await screen.findByRole('button', { name: 'Open photo 1 of 3' })).toBeInTheDocument();
+    expect(await picture()).toHaveAccessibleName('Open the full map of Mascoma Lake');
+    expect(screen.getByText(/^1\.5″ \(measured\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/on the map/)).toBeNull();
+    expect(screen.queryByRole('img', { name: /on the map/ })).toBeNull();
+  });
+
   it('says nothing of where a reading is with no map beside it', async () => {
     withLake();
     fakes.queries.set('waterBodies:get', { available: false });

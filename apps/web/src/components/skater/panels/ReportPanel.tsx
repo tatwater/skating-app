@@ -207,7 +207,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     body === undefined ? undefined : body?.available ? waterOf(body.body.polygon) : null;
   // Numbered as their pins are, and only beside a map that has them: not where the map can't draw.
   const mapIsUp = useMapInstance().map !== null;
-  const mapUp = host === undefined ? mapIsUp : water != null;
+  const [pictureAlone, setPictureAlone] = useState(false);
+  const mapUp = host === undefined ? mapIsUp : water != null && !pictureAlone;
   const numbered = useMemo(() => {
     const numbers = photoNumbers(mapUp ? photos : undefined);
     return (photos ?? []).map((photo) => {
@@ -700,6 +701,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                   over={host.backTo}
                   water={water}
                   drawn={pictured}
+                  onAlone={setPictureAlone}
                 />
               ),
             }

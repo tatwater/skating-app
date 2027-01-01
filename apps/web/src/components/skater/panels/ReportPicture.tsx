@@ -54,6 +54,8 @@ export interface ReportPictureProps {
   /** Its outline: `undefined` while it's read, `null` for a lake with nothing to draw. */
   water: PictureInput['water'] | null | undefined;
   drawn: PictureDrawn | undefined;
+  /** Told `true` while it's the link alone: then the page has no map to number a photo or a reading by. */
+  onAlone?: (alone: boolean) => void;
 }
 
 /** Still not all read by now, it's the link alone: room held for what may never come is only a gap. */
@@ -91,7 +93,12 @@ function PictureLink({
   reportId,
   over,
   lake,
-}: Pick<ReportPictureProps, 'reportId' | 'over' | 'lake'>) {
+  onAlone,
+}: Pick<ReportPictureProps, 'reportId' | 'over' | 'lake' | 'onAlone'>) {
+  useEffect(() => {
+    onAlone?.(true);
+    return () => onAlone?.(false);
+  }, [onAlone]);
   return (
     <ToFullMap reportId={reportId} over={over} label={`${OPEN_MAP} of ${lake}`}>
       <span className="flex min-h-11 items-center px-(--card-pad)">
@@ -163,6 +170,7 @@ export function ReportPictureView({
   water,
   drawn,
   hazards,
+  onAlone,
 }: ReportPictureProps & { hazards: PictureInput['hazards'] | undefined }) {
   const { ref, box } = useBox();
   const picture = useMemo(
@@ -179,7 +187,10 @@ export function ReportPictureView({
     const timer = setTimeout(() => setLate(true), PICTURE_WAIT_MS);
     return () => clearTimeout(timer);
   }, [reading]);
-  if (water === null || late) return <PictureLink reportId={reportId} over={over} lake={lake} />;
+  if (water === null || late)
+    return (
+      <PictureLink reportId={reportId} over={over} lake={lake} {...(onAlone ? { onAlone } : {})} />
+    );
 
   const trackKey = picture?.track ? (drawn?.trackKey ?? null) : null;
   const foot = picture && footLine(picture);
