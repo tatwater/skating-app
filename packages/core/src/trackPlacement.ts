@@ -230,8 +230,12 @@ export function sendablePlacement(
   p: DraftPhoto,
   hidesPutIn: boolean,
   known: PlacementKnown | undefined,
-): { placeOnMap: boolean; coord?: LatLng } {
-  const kept = { placeOnMap: p.placeOnMap, ...(p.coord !== undefined ? { coord: p.coord } : {}) };
+): RowPlacement {
+  const kept: RowPlacement = {
+    placeOnMap: p.placeOnMap,
+    ...(p.coord !== undefined ? { coord: p.coord } : {}),
+    ...(p.placement === 'hand' ? { placedByHand: true as const } : {}),
+  };
   if (!hidesPutIn || p.placement !== 'track') return kept;
   // Exactly as the sheet shows it: a track placement it shows unplaced (a lake changed under it,
   // `setReportBody`) goes without a coordinate, never re-judged into one at send.
@@ -251,17 +255,24 @@ export function sendablePlacement(
 export interface RowPlacement {
   placeOnMap: boolean;
   coord?: LatLng;
+  /** The author put it there themselves, so a hidden launch never takes its spot off the map (D746). */
+  placedByHand?: true;
 }
 
 /** The row a photo would be created with now: `sendablePlacement`'s answer, through the D42 gate. */
-export function rowPlacementOf(sent: { placeOnMap: boolean; coord?: LatLng }): RowPlacement {
+export function rowPlacementOf(sent: RowPlacement): RowPlacement {
   const coord = photoUploadCoord(sent.placeOnMap, sent.coord);
-  return { placeOnMap: sent.placeOnMap, ...(coord !== undefined ? { coord } : {}) };
+  return {
+    placeOnMap: sent.placeOnMap,
+    ...(coord !== undefined ? { coord } : {}),
+    ...(coord !== undefined && sent.placedByHand ? { placedByHand: true as const } : {}),
+  };
 }
 
 /**
  * Whether the photo's row, made by an attempt that didn't post, still says what an upload built now
- * would (D478): the same placement and the same coordinate, to the bit. A row whose placement isn't
+ * would (D478): the same placement, the same coordinate to the bit, and the same word on who put it
+ * there. A row whose placement isn't
  * recorded (`rowPlacement`, written beside the id since A10-10) is taken not to, so it is never
  * reused on trust.
  */
@@ -271,7 +282,8 @@ export function rowStillSays(p: DraftPhoto, now: RowPlacement): boolean {
   return (
     row.placeOnMap === now.placeOnMap &&
     row.coord?.lat === now.coord?.lat &&
-    row.coord?.lng === now.coord?.lng
+    row.coord?.lng === now.coord?.lng &&
+    row.placedByHand === now.placedByHand
   );
 }
 

@@ -1,0 +1,413 @@
+/**
+ * **A photo near a hidden launch keeps its spot for its author and staff alone** (D746), at every place
+ * the server hands a report's photos out. The distance and the "who placed it" rule are
+ * `packages/core/src/photo.ts`'s, held there by properties of their own; this is who gets what.
+ */
+import { convexTest } from 'convex-test';
+import fc from 'fast-check';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+const T0 = Date.UTC(2026, 11, 2, 12);
+const harness = () => convexTest(schema, modules);
+type T = ReturnType<typeof harness>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(T0);
+});
+afterEach(() => vi.useRealTimers());
+
+const NOTIF_PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+  supportEmailReceived: false,
+};
+
+type Coord = { lat: number; lng: number };
+const LAUNCH: Coord = { lat: 44.5, lng: -72.5 };
+/** Meters east and north of the launch, near enough at this size. */
+const from = (east: number, north = 0): Coord => ({
+  lat: LAUNCH.lat + north / 111_195,
+  lng: LAUNCH.lng + east / (111_195 * Math.cos((LAUNCH.lat * Math.PI) / 180)),
+});
+const TRACK_END = from(3_000);
+
+async function person(t: T, subject: string, role: Doc<'profiles'>['role'] = 'member') {
+  return t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      username: subject,
+      displayName: `${subject} Test-Person`,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: NOTIF_PREFS,
+      dateOfBirth: Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role,
+      status: 'active' as const,
+      createdAt: T0 - 86_400_000,
+    }),
+  );
+}
+
+async function world() {
+  const t = harness();
+  const author = await person(t, 'author');
+  await person(t, 'skater');
+  await person(t, 'mod', 'moderator');
+  await person(t, 'admin', 'admin');
+  const waterBodyId = await t.run((ctx) =>
+    ctx.db.insert('waterBodies', {
+      name: 'Lake Morey',
+      searchText: 'Lake Morey',
+      type: 'lakePond' as const,
+      source: 'osm' as const,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [-72.6, 44.4],
+            [-72.4, 44.4],
+            [-72.4, 44.6],
+            [-72.6, 44.6],
+            [-72.6, 44.4],
+          ],
+        ],
+      },
+      bbox: { minLat: 44.4, minLng: -72.6, maxLat: 44.6, maxLng: -72.4 },
+      centroid: LAUNCH,
+      dedupStatus: 'clean' as const,
+      createdAt: T0,
+    }),
+  );
+  return { t, author, waterBodyId };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+interface Spot {
+  coord?: Coord;
+  placedByHand?: boolean;
+}
+
+const addPhoto = (w: World, { coord, placedByHand }: Spot) =>
+  w.t.run(async (ctx) =>
+    ctx.db.insert('photos', {
+      moderationStatus: 'visible' as const,
+      storageId: await ctx.storage.store(new Blob(['full'])),
+      thumbStorageId: await ctx.storage.store(new Blob(['thumb'])),
+      uploaderId: w.author,
+      placeOnMap: coord !== undefined,
+      ...(coord !== undefined ? { coord } : {}),
+      ...(placedByHand ? { placedByHand: true } : {}),
+      createdAt: T0,
+    }),
+  );
+
+async function addReport(
+  w: World,
+  spots: readonly Spot[],
+  over: Partial<Doc<'reports'>> & { track?: boolean } = {},
+) {
+  const { track, ...fields } = over;
+  const photoIds = await Promise.all(spots.map((s) => addPhoto(w, s)));
+  const reportId = await w.t.run(async (ctx) => {
+    const activityId = track
+      ? await ctx.db.insert('gpsActivities', {
+          userId: w.author,
+          provider: 'native' as const,
+          providerActivityId: 'skate',
+          sportType: 'IceSkate',
+          startTime: T0,
+          detectedAt: T0,
+          promptState: 'converted' as const,
+          path: {
+            type: 'LineString' as const,
+            coordinates: [LAUNCH, from(1_500, 900), TRACK_END].map((p) => [p.lng, p.lat]),
+          },
+        })
+      : undefined;
+    return ctx.db.insert('reports', {
+      authorId: w.author,
+      waterBodyId: w.waterBodyId,
+      point: LAUNCH,
+      pointPlaced: true,
+      showPutIn: false,
+      skateEndTime: T0,
+      reportTime: T0,
+      source: 'native' as const,
+      iceTypes: [],
+      surfaceTags: [],
+      photoIds,
+      moderationStatus: 'visible' as const,
+      hazardIdsCreated: [],
+      createdAt: T0,
+      updatedAt: T0,
+      ...(activityId !== undefined ? { activityId } : {}),
+      ...fields,
+    });
+  });
+  return { reportId, photoIds };
+}
+
+const see = (w: World, subject: string, reportId: Id<'reports'>) =>
+  w.t.withIdentity({ subject }).query(api.photos.getUrls, { reportId });
+
+const OTHERS = ['skater', 'no-profile'];
+const PRIVILEGED = ['author', 'mod', 'admin'];
+
+describe('a report that hides where its author got on', () => {
+  test('a photo the app placed near the launch comes without its spot, as if it was never placed', async () => {
+    const w = await world();
+    const { reportId, photoIds } = await addReport(w, [
+      { coord: from(100) },
+      { coord: from(400) },
+      { coord: from(100), placedByHand: true },
+      {},
+    ]);
+    for (const subject of OTHERS) {
+      const [near, far, byHand, never] = await see(w, subject, reportId);
+      expect(near?.photoId).toBe(photoIds[0]);
+      expect(near?.url).toEqual(expect.any(String));
+      expect(far).toMatchObject({ coord: from(400), placeOnMap: true });
+      expect(byHand).toMatchObject({ coord: from(100), placeOnMap: true });
+      // Nothing tells the one kept back from the one that never had a spot.
+      const shape = (p: typeof near) => ({ ...p, photoId: 0, url: 0, thumbUrl: 0 });
+      expect(shape(near)).toEqual(shape(never));
+      expect(near).not.toHaveProperty('coord');
+    }
+    for (const subject of PRIVILEGED) {
+      const [near] = await see(w, subject, reportId);
+      expect(near).toMatchObject({ coord: from(100), placeOnMap: true });
+    }
+  });
+
+  test('both ends of its track count, the launch being the lake’s default or not', async () => {
+    const w = await world();
+    const near = { lat: TRACK_END.lat, lng: TRACK_END.lng - 0.001 };
+    const { reportId } = await addReport(w, [{ coord: near }, { coord: from(50) }], {
+      track: true,
+      pointPlaced: undefined,
+    });
+    const got = await see(w, 'skater', reportId);
+    expect(got.map((p) => p.placeOnMap)).toEqual([false, false]);
+  });
+
+  test('the launch it was matched to counts as well as where the track began along the shore', async () => {
+    const w = await world();
+    const putInId = await w.t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: w.waterBodyId,
+        coord: from(-120),
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      }),
+    );
+    const spots = [{ coord: from(-160) }, { coord: from(-300) }];
+    for (const pointPlaced of [true, undefined]) {
+      const { reportId } = await addReport(w, spots, { putInId, pointPlaced });
+      const got = await see(w, 'skater', reportId);
+      expect(got.map((p) => p.placeOnMap)).toEqual([false, true]);
+    }
+  });
+
+  test('a track gone with its account takes none of the cover with it: only a hand-placed spot is left', async () => {
+    const w = await world();
+    const spots = [
+      { coord: TRACK_END },
+      { coord: from(1_000) },
+      { coord: TRACK_END, placedByHand: true },
+    ];
+    const { reportId } = await addReport(w, spots, { source: 'activity' });
+    expect((await see(w, 'skater', reportId)).map((p) => p.placeOnMap)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect((await see(w, 'mod', reportId)).map((p) => p.placeOnMap)).toEqual([true, true, true]);
+    // With the launch shown there was nothing to cover, and every photo stays where it was (D485).
+    const open = await addReport(w, spots, { source: 'activity', showPutIn: undefined });
+    expect((await see(w, 'skater', open.reportId)).every((p) => p.placeOnMap)).toBe(true);
+  });
+
+  test('with no launch placed and no track, nobody got on at the lake’s middle: the spot stays', async () => {
+    const w = await world();
+    const { reportId } = await addReport(w, [{ coord: from(50) }], { pointPlaced: undefined });
+    expect((await see(w, 'skater', reportId))[0]).toMatchObject({ coord: from(50) });
+  });
+
+  test('a report that shows its launch keeps every spot', async () => {
+    const w = await world();
+    for (const showPutIn of [true, undefined]) {
+      const { reportId } = await addReport(w, [{ coord: from(10) }], { showPutIn });
+      expect((await see(w, 'skater', reportId))[0]).toMatchObject({ coord: from(10) });
+    }
+  });
+
+  test('property: nothing the app placed within 150 m gets out with its spot; the author and staff get all', async () => {
+    const meters = fc.integer({ min: -600, max: 600 });
+    const spot = fc.record({
+      east: meters,
+      north: meters,
+      atEnd: fc.boolean(),
+      placedByHand: fc.boolean(),
+    });
+    await fc.assert(
+      fc.asyncProperty(fc.array(spot, { minLength: 1, maxLength: 8 }), async (drawn) => {
+        const w = await world();
+        const spots = drawn.map((d) => ({
+          coord: from(d.east + (d.atEnd ? 3_000 : 0), d.north),
+          placedByHand: d.placedByHand,
+        }));
+        const { reportId } = await addReport(w, spots, { track: true });
+        for (const subject of OTHERS) {
+          const got = await see(w, subject, reportId);
+          drawn.forEach((d, i) => {
+            const away = Math.hypot(d.east, d.north);
+            if (Math.abs(away - 150) < 2) return; // the two ways of measuring may differ here
+            const shown = d.placedByHand || away > 150;
+            expect(got[i]?.placeOnMap).toBe(shown);
+            expect(got[i]?.coord).toEqual(shown ? spots[i]?.coord : undefined);
+          });
+        }
+        for (const subject of PRIVILEGED) {
+          const got = await see(w, subject, reportId);
+          expect(got.map((p) => p.coord)).toEqual(spots.map((s) => s.coord));
+        }
+      }),
+      { numRuns: 12 },
+    );
+  });
+});
+
+describe('who placed it, from the phone or the browser to the row', () => {
+  const upload = async (w: World, sent: Spot & { placeOnMap: boolean }) => {
+    const as = w.t.withIdentity({ subject: 'author' });
+    await as.mutation(api.photos.generateUploadUrl, {});
+    await as.mutation(api.photos.generateUploadUrl, {});
+    const [storageId, thumbStorageId] = await w.t.run((ctx) =>
+      Promise.all([ctx.storage.store(new Blob(['full'])), ctx.storage.store(new Blob(['thumb']))]),
+    );
+    const id = await as.mutation(api.photos.create, { storageId, thumbStorageId, ...sent });
+    return w.t.run((ctx) => ctx.db.get(id));
+  };
+
+  test('kept only when it was sent, and only beside a spot', async () => {
+    const w = await world();
+    const coord = from(50);
+    expect(await upload(w, { placeOnMap: true, coord, placedByHand: true })).toMatchObject({
+      coord,
+      placedByHand: true,
+    });
+    for (const sent of [
+      { placeOnMap: true, coord },
+      { placeOnMap: true, coord, placedByHand: false },
+      { placeOnMap: true, placedByHand: true },
+      { placeOnMap: false, coord, placedByHand: true },
+    ]) {
+      expect(await upload(w, sent)).not.toHaveProperty('placedByHand');
+    }
+  });
+
+  test('hiding the launch in an edit takes the spot off for others, and marks nothing', async () => {
+    const w = await world();
+    const { reportId, photoIds } = await addReport(w, [{ coord: from(50) }], {
+      showPutIn: undefined,
+    });
+    const edit = (showPutIn?: false) =>
+      w.t.withIdentity({ subject: 'author' }).mutation(api.reports.update, {
+        reportId,
+        point: LAUNCH,
+        photoIds,
+        skateEndTime: T0,
+        iceTypes: [{ type: 'black_ice' as const }],
+        surfaceTags: [],
+        ...(showPutIn === false ? { showPutIn } : {}),
+      });
+    await edit(false);
+    expect((await see(w, 'skater', reportId))[0]?.placeOnMap).toBe(false);
+    expect((await see(w, 'author', reportId))[0]).toMatchObject({ coord: from(50) });
+    // The row is as it was: shown again, it's back.
+    const row = await w.t.run((ctx) => ctx.db.get(photoIds[0] as Id<'photos'>));
+    expect(row).toMatchObject({ coord: from(50), placeOnMap: true });
+    expect(row).not.toHaveProperty('placedByHand');
+    await edit();
+    expect((await see(w, 'skater', reportId))[0]).toMatchObject({ coord: from(50) });
+  });
+});
+
+describe('the same photo on something with a place of its own', () => {
+  test('a hazard or a launch never hands out its photo’s spot; the hazard’s own place is unchanged', async () => {
+    const w = await world();
+    const { photoIds } = await addReport(w, [{ coord: from(50) }]);
+    const photoId = photoIds[0] as Id<'photos'>;
+    // The hazard's own copies of a report's photos, rows made whole: one the app placed, one by hand.
+    const copies = [
+      await addPhoto(w, { coord: from(50) }),
+      await addPhoto(w, { coord: from(50), placedByHand: true }),
+    ];
+    const { hazardId, putInId } = await w.t.run(async (ctx) => {
+      const putInId = await ctx.db.insert('putIns', {
+        waterBodyId: w.waterBodyId,
+        coord: LAUNCH,
+        source: 'derived' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      });
+      await ctx.db.insert('accessPhotos', {
+        targetType: 'put_in' as const,
+        putInId,
+        photoId,
+        uploaderId: w.author,
+        createdAt: T0,
+      });
+      const hazardId = await ctx.db.insert('hazards', {
+        waterBodyId: w.waterBodyId,
+        type: 'open_water' as const,
+        geometryKind: 'point_radius' as const,
+        geometry: { type: 'Point' as const, coordinates: [LAUNCH.lng, LAUNCH.lat] },
+        radiusMeters: 40,
+        bbox: { minLat: 44.49, minLng: -72.51, maxLat: 44.51, maxLng: -72.49 },
+        status: 'active' as const,
+        moderationStatus: 'visible' as const,
+        healingState: 'none' as const,
+        confirmCount: 0,
+        goneCount: 0,
+        snowHidden: false,
+        photoIds: [photoId, ...copies],
+        createdByUserId: w.author,
+        createdAt: T0,
+        firstReportedAt: T0,
+        lastConfirmedAt: T0,
+      });
+      return { hazardId, putInId };
+    });
+    const skater = w.t.withIdentity({ subject: 'skater' });
+    const onHazard = await skater.query(api.photos.getHazardUrls, { hazardId });
+    const onLaunch = await skater.query(api.accessPoints.listPhotos, {
+      targetType: 'put_in',
+      putInId,
+    });
+    expect(onHazard).toHaveLength(3);
+    for (const photo of [...onHazard, ...onLaunch]) {
+      expect(photo?.url).toEqual(expect.any(String));
+      expect(photo?.placeOnMap).toBe(false);
+      expect(photo).not.toHaveProperty('coord');
+    }
+    const hazard = await skater.query(api.hazards.get, { hazardId });
+    expect(JSON.stringify(hazard)).toContain(String(LAUNCH.lng));
+  });
+});

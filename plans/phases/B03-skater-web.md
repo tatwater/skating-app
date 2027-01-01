@@ -3539,6 +3539,45 @@ the field, optional, and keeps `countThumbs`, or the marked ones would be counte
 
 **Not tried:** a real phone.
 
+### 8.60 Photos near a hidden launch (2027-01-01)
+
+For a report that hides where its author got on. Web, phone app and server; one optional field on a photo, and nothing to
+run. Decision: D746.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A photo the app placed within 150 m of the launch, or of either end of the track** | on the report's map, where it was taken | in the report, with no spot on the map |
+| **The same photo, for its author and staff** | on the map | on the map |
+| **One the author put there by hand** | on the map | on the map |
+| **The map in an email to a group** | as the report's | as the report's: no pin for that photo, its thumbnail still there |
+| **The words by *Show where I got on the ice*, and the privacy notice** | the exact spot and the track | and a photo taken near either |
+| **A photo on such a report once a watch's track has gone with its author's account** | on the map | on the map only if they put it there by hand |
+
+**One way out.** `servedReportPhotos` (`lib/reportVisibility.ts`) is how a report's photos leave the server, for the report's page and
+for the group email. It asks `photoSpotWithheld` in core of each. `resolvePhotoUrls` won't run without being told which places are
+hidden, so a new reader has to answer too. Latest, a profile and a lake's page send pictures and no spots, and search sends neither.
+
+**Where it's measured from.** Where the report puts the launch, which for a recorded skate is the track's first point; where the
+lake's list has the launch it was matched to; and the track's two ends.
+
+**Photos on a hazard or a launch.** They are uploaded apart from the report's, by both apps, and never had a spot. The server would
+have sent one if a row had it. It sends none with them now, whatever a row says, so a hazard's own copy of a report's photo shows
+nothing the report's holds back. A hazard's own place is as public as it was.
+
+**Who placed it.** `photos.placedByHand`, only ever `true`, and only beside a spot. An edit of a report can take a posted photo off but
+not move one, so an edit marks only the photos it adds.
+
+**What the review found.** The matched launch wasn't measured from, and deleting an account would have shown the spots a watch's
+track had held back. Both are fixed.
+
+**What it left.**
+
+- With no launch picked and no track, the report's point is the lake's own, where nobody got on. Nothing is measured from it, and
+  the photos keep their spots.
+- The author isn't told, on the report or in the sheet, which of their photos others see without a spot.
+
+**Not tried:** a signed-in app, or a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

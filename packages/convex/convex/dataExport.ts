@@ -457,6 +457,7 @@ export const collect = internalQuery({
         takenAt: p.takenAt,
         coord: p.coord,
         placeOnMap: p.placeOnMap,
+        placedByHand: p.placedByHand,
         createdAt: p.createdAt,
         moderationStatus: p.moderationStatus,
         purgedAt: p.purgedAt,

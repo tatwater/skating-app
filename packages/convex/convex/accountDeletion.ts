@@ -1163,6 +1163,7 @@ async function erasePhotos(
       takenAt: undefined,
       coord: undefined,
       placeOnMap: false,
+      placedByHand: undefined,
     });
     kept++;
   }

@@ -8,6 +8,7 @@
  * makes that easy to get right, and easy to audit.
  */
 
+import { type HiddenPlaces, photoSpotWithheld } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
@@ -238,10 +239,16 @@ export interface ResolvedPhoto {
  *
  * A URL is `null` when its stored file is missing (deleted / never finalized / purged), so callers
  * must guard it rather than assume a serving URL. Missing photo rows are skipped.
+ *
+ * `hidden` settles each photo's **spot**, so every caller has to say: the places the report hides
+ * (`[]` for none), or `'no_spots'` for photos that belong to a thing with a place of its own, a hazard
+ * or a launch. A spot withheld (`photoSpotWithheld`, D746) reads as a photo that was never placed. A
+ * report's photos come through `reportVisibility.servedReportPhotos`, which knows what to pass.
  */
 export async function resolvePhotoUrls(
   ctx: QueryCtx,
   photoIds: readonly Id<'photos'>[],
+  hidden: HiddenPlaces | 'no_spots',
 ): Promise<ResolvedPhoto[]> {
   const results: ResolvedPhoto[] = [];
   for (const photoId of photoIds) {
@@ -257,13 +264,14 @@ export async function resolvePhotoUrls(
             ctx.storage.getUrl(photo.storageId as Id<'_storage'>),
             ctx.storage.getUrl(photo.thumbStorageId as Id<'_storage'>),
           ]);
+    const placed = hidden !== 'no_spots' && !photoSpotWithheld(photo, hidden);
     results.push({
       photoId,
       url,
       thumbUrl,
       ...(photo.caption !== undefined ? { caption: photo.caption } : {}),
-      ...(photo.coord !== undefined ? { coord: photo.coord } : {}),
-      placeOnMap: photo.placeOnMap,
+      ...(placed && photo.coord !== undefined ? { coord: photo.coord } : {}),
+      placeOnMap: placed && photo.placeOnMap,
     });
   }
   return results;

@@ -17,7 +17,7 @@ import {
   query,
 } from './_generated/server';
 import { failedAttempt, MAX_ATTEMPTS } from './lib/attempts';
-import { requireContributor, requireProfile } from './lib/auth';
+import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { grantUpload, spendUploadGrants, takeLimit } from './lib/limits';
 import {
   BLOB_NOT_FOUND,
@@ -48,7 +48,7 @@ import { ROTATION_RETRY_MS } from './lib/photoRotation';
 import { withdrawHeldPhoto } from './lib/photoWithdraw';
 import { errorClassOf } from './lib/readBudget';
 import { clearFailure, mirrorFailure } from './lib/recurringWork';
-import { getViewableReport } from './lib/reportVisibility';
+import { getViewableReport, servedReportPhotos } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { deleteStoredBlob } from './lib/storageBlobs';
 import { recordTextLength } from './lib/textLengths';
@@ -98,6 +98,8 @@ export const create = mutation({
     takenAt: v.optional(v.number()),
     coord: v.optional(latLng),
     placeOnMap: v.boolean(),
+    /** The author put it there themselves (D746). Absent, the app placed it. Kept only with a `coord`. */
+    placedByHand: v.optional(v.boolean()),
     /**
      * `hazard` (B07-2): made from uploads granted for a hazard, so it goes only on a hazard. Absent,
      * an ordinary photo, which spends two of the person's ordinary upload grants.
@@ -143,6 +145,7 @@ export const create = mutation({
       ...(args.takenAt !== undefined ? { takenAt: args.takenAt } : {}),
       ...(coord !== undefined ? { coord } : {}),
       placeOnMap: args.placeOnMap,
+      ...(coord !== undefined && args.placedByHand ? { placedByHand: true } : {}),
       ...(args.purpose === 'hazard' ? { purpose: 'hazard' as const } : {}),
       // Stamped at birth (B01-5e), so the rollout's count of rows lacking it reaches zero and stays.
       moderationStatus: 'visible',
@@ -238,7 +241,8 @@ export const removeBlob = mutation({
  * **Visibility (D13/D42):** URL/coord resolution is gated on the *same* decision as the report
  * query — we serve only the photos referenced by a report the current viewer may see. A caller who
  * once held a photo id therefore can't keep reading media (or its GPS coord) after losing report
- * access; an unviewable or missing report yields `[]`.
+ * access; an unviewable or missing report yields `[]`. Near a hidden launch a photo may come without
+ * its spot (`servedReportPhotos`, D746).
  *
  * A URL is `null` if its stored file is missing (deleted/never-finalized), so callers must guard it
  * (never assume a serving URL). Missing photo rows are skipped.
@@ -254,7 +258,7 @@ export const getUrls = query({
     // A photo that isn't visible is never returned, to anyone: its URL, caption and slot (B01-5e).
     // Staff see a down photo through the Inbox item and the record sheet (thumbnail), and its full
     // image only through `inbox.photoReveal`.
-    return resolvePhotoUrls(ctx, report.photoIds);
+    return servedReportPhotos(ctx, report, await getCurrentProfile(ctx));
   },
 });
 
@@ -274,7 +278,7 @@ export const getHazardUrls = query({
   handler: async (ctx, { hazardId }) => {
     const hazard = await ctx.db.get(hazardId);
     if (hazard?.moderationStatus !== 'visible') return [];
-    return resolvePhotoUrls(ctx, hazard.photoIds);
+    return resolvePhotoUrls(ctx, hazard.photoIds, 'no_spots');
   },
 });
 

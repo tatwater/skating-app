@@ -396,6 +396,9 @@ ours. What stays and what goes:
   feed card's silhouette, a group share's map and the bay stamp all read a missing track as none.
 - **Its photos stay where they were placed**, a photo the track placed included: the position was
   the photo's own `coord` from the moment it was posted, and nothing draws a photo from the track.
+  On a report that hides where its author got on, other readers get a place only for the photos the
+  author put on the map by hand (D746): what the track's ends held back can't be told once it's gone,
+  so closing an account never shows a spot that was hidden while it was open.
 - **Its pin and bays stay too** (the founder, 2026-12-21). A report filed from a track took its
   `point` from the track's first fix (`pointPlaced: true`) and its `subAreaIds` from the track's
   points when it was filed; both are fields of the report, and the stage leaves them as they are.

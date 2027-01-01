@@ -1168,6 +1168,7 @@ export const listPhotos = query({
     const resolved = await resolvePhotoUrls(
       ctx,
       rows.map((r) => r.photoId),
+      'no_spots',
     );
     // Joined by photo id, never by position (B01-5e): the resolver skips a photo that isn't visible
     // or is gone, so the i-th result is not the i-th row — and *Detach* must name the right one.

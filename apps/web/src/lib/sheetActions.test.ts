@@ -334,7 +334,10 @@ describe('postSheetOnWeb', () => {
     });
     const refused = await postSheetOnWeb(failing.client, sheetWith(pinned), NOW);
     expect(refused.kind).toBe('refused');
-    expect(failing.find('photos:create')[0]?.args).toMatchObject({ placeOnMap: true });
+    expect(failing.find('photos:create')[0]?.args).toMatchObject({
+      placeOnMap: true,
+      placedByHand: true,
+    });
     const draft = refused.kind === 'refused' ? refused.draft : null;
     expect(draft?.reports[0]?.photos[0]?.photoId).toBe('photo-1');
 
@@ -349,6 +352,7 @@ describe('postSheetOnWeb', () => {
     const created = retry.find('photos:create').map((c) => c.args);
     expect(created[0]).toMatchObject({ placeOnMap: false });
     expect(created[0]).not.toHaveProperty('coord');
+    expect(created[0]).not.toHaveProperty('placedByHand');
     expect(retry.find('photos:remove').map((c) => c.args.photoId)).toEqual(['photo-1']);
     const reports = retry.find('posts:create')[0]?.args.reports as Record<string, unknown>[];
     expect(reports[0]?.photoIds).not.toContain('photo-1');
@@ -888,13 +892,24 @@ describe('saveSheetEditOnWeb', () => {
       thumbUri: 'p1:thumb',
       coord: pin,
       photoId: 'photo-old',
-      rowPlacement: { placeOnMap: true, coord: pin },
+      rowPlacement: { placeOnMap: true, coord: pin, placedByHand: true as const },
     };
     // Still placed where its row says: reused.
     const same = recorder();
     await saveSheetEditOnWeb(same.client, edit({ ...row, placeOnMap: true, placement: 'hand' }));
     expect(same.find('photos:create')).toHaveLength(0);
     expect(same.find('reports:update')[0]?.args.photoIds).toEqual(['photo-old']);
+    // The app's row, and the person has put it there themselves since: a fresh one that says so, so a
+    // hidden launch never takes it off the map (D746).
+    const mine = recorder();
+    const apps = { ...row, rowPlacement: { placeOnMap: true, coord: pin } };
+    await saveSheetEditOnWeb(mine.client, edit({ ...apps, placeOnMap: true, placement: 'hand' }));
+    expect(mine.find('photos:create')[0]?.args).toMatchObject({ coord: pin, placedByHand: true });
+    // The app's own placing says nothing of the kind.
+    const own = recorder();
+    await saveSheetEditOnWeb(own.client, edit({ ...row, placeOnMap: true }));
+    expect(own.find('photos:create')[0]?.args).toMatchObject({ coord: pin, placeOnMap: true });
+    expect(own.find('photos:create')[0]?.args).not.toHaveProperty('placedByHand');
     // Taken off the map since: a fresh row with no coordinate, and the old one deleted.
     const off = recorder();
     await saveSheetEditOnWeb(off.client, edit({ ...row, placeOnMap: false, placement: 'off' }));

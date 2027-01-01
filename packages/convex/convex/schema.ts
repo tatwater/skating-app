@@ -6112,6 +6112,13 @@ export default defineSchema({
     coord: v.optional(latLng), // preserved only if placeOnMap == true (D42)
     placeOnMap: v.boolean(), // opt-in: pin at coord vs. report-only (D42)
     /**
+     * The author put this photo at `coord` themselves, so it keeps its spot near a hidden launch
+     * (D746). Only ever `true`, and only beside a `coord`. **Absent: the app placed it, or nobody can
+     * say** (a row from before the field, or from a phone that hasn't updated), and both are treated
+     * as placed by the app.
+     */
+    placedByHand: v.optional(v.boolean()),
+    /**
      * The Report this photo documents (A10 / D186) — the back-link beside `posts.photoIds`, so a
      * body page shows its photos without loading the Post. Set by `posts.create` and kept by the
      * one photo writer (`lib/postSync.ts`). Absent on a hazard or access photo, and on

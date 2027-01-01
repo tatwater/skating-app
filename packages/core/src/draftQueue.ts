@@ -903,6 +903,8 @@ export interface PostFlushEffects {
     thumbStorageId: string;
     placeOnMap: boolean;
     coord?: LatLng;
+    /** The author put it there themselves (D746); absent, the app did. */
+    placedByHand?: true;
   }): Promise<string>;
   /**
    * Resolve a local track-draft id to its server `gpsActivities` id (Phase 08), flushing the track
@@ -1322,6 +1324,7 @@ export async function flushPost(
               thumbStorageId,
               placeOnMap: rowPlacement.placeOnMap,
               coord: rowPlacement.coord,
+              ...(rowPlacement.placedByHand ? { placedByHand: true as const } : {}),
             });
             p = { ...p, photoId, rowPlacement };
             r = { ...r, photos: replacePhoto(r.photos, p) };

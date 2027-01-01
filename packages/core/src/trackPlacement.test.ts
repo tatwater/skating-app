@@ -198,7 +198,11 @@ describe('sendablePlacement — what an upload may carry', () => {
     const e = placed('e', T + 40_000);
     expect(sendablePlacement(e, false, undefined)).toEqual({ placeOnMap: true, coord: e.coord });
     const hand = { ...e, placement: 'hand' as const };
-    expect(sendablePlacement(hand, true, undefined)).toEqual({ placeOnMap: true, coord: e.coord });
+    expect(sendablePlacement(hand, true, undefined)).toEqual({
+      placeOnMap: true,
+      coord: e.coord,
+      placedByHand: true,
+    });
     const bare = photo('b');
     expect(sendablePlacement(bare, true, undefined)).toEqual({ placeOnMap: false });
   });
@@ -488,6 +492,7 @@ describe('a row an unsent attempt made never carries an old placement into the P
             rows.set(id, {
               placeOnMap: input.placeOnMap,
               ...(input.placeOnMap && input.coord !== undefined ? { coord: input.coord } : {}),
+              ...(input.placedByHand ? { placedByHand: true as const } : {}),
             });
             return id;
           },
@@ -743,6 +748,31 @@ describe('what a photo row says, and what is kept of one across attempts (D478)'
       rowStillSays({ ...row, rowPlacement: undefined }, { placeOnMap: true, coord: pin }),
     ).toBe(false);
     expect(rowStillSays(photo('none'), { placeOnMap: false })).toBe(false);
+  });
+
+  it('carries who placed it, only beside a spot, and a row without that word is made again (D746)', () => {
+    const byHand = { placeOnMap: true, coord: pin, placedByHand: true as const };
+    const sent = (p: DraftPhoto, hides: boolean) =>
+      rowPlacementOf(sendablePlacement(p, hides, undefined));
+    for (const hides of [true, false]) {
+      expect(sent(placedByHandAt(photo('p'), pin), hides)).toEqual(byHand);
+      // Put back on the map where it was taken: their call, as a tap on the lake is.
+      expect(sent(placedByHandAt(photo('p', { coord: pin })), hides)).toEqual(byHand);
+      // Its own location, placed by the app; and one taken off again.
+      expect(sent(photo('p', { coord: pin, placeOnMap: true }), hides)).toEqual({
+        placeOnMap: true,
+        coord: pin,
+      });
+      expect(sent(takenOffTheMap(placedByHandAt(photo('p'), pin)), hides)).toEqual({
+        placeOnMap: false,
+      });
+    }
+    // On the map by the app first, then put at that very spot by hand: the old row doesn't say so.
+    expect(rowStillSays(row, byHand)).toBe(false);
+    expect(rowStillSays({ ...row, rowPlacement: byHand }, byHand)).toBe(true);
+    expect(rowStillSays({ ...row, rowPlacement: byHand }, { placeOnMap: true, coord: pin })).toBe(
+      false,
+    );
   });
 
   it('forgets a row with its files; keeps an attempt’s uploads beside the sheet’s placement', () => {

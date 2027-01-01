@@ -70,8 +70,8 @@ import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
 import { lakeClock } from './lakeTimeZone';
 import { OPEN_FLAG_STATUSES } from './openFlags';
-import { resolvePhotoUrls } from './photoAccess';
 import { photoNamesFile } from './photoFiles';
+import { servedReportPhotos } from './reportVisibility';
 import { deleteStoredBlob } from './storageBlobs';
 import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
 
@@ -512,7 +512,11 @@ async function sectionFor(
     if (photo?.moderationStatus !== 'visible') continue;
     if (await hasOpenFlag(ctx, 'photo', photo._id)) return 'flagged';
   }
-  const photos = (await resolvePhotoUrls(ctx, report.photoIds)).filter((p) => p.thumbUrl !== null);
+  const activity = report.activityId !== undefined ? await ctx.db.get(report.activityId) : null;
+  // The email goes to everyone, so near a hidden launch a photo is listed with no pin (D746).
+  const photos = (await servedReportPhotos(ctx, report, null, activity)).filter(
+    (p) => p.thumbUrl !== null,
+  );
   const pins: ShareMapPhoto[] = [];
   photos.forEach((p, i) => {
     if (p.placeOnMap && p.coord) pins.push({ at: [p.coord.lng, p.coord.lat], n: i + 1 });
@@ -521,18 +525,15 @@ async function sectionFor(
   // A watch maker's skate is credited while its track exists (B09 §6.2, §6.3): in the map's plate,
   // and on the byline.
   let credit: ShareMapCredit | null = null;
-  if (report.activityId !== undefined) {
-    const activity = await ctx.db.get(report.activityId);
-    if (activity?.path?.type === 'LineString') {
-      const line = activity.path as unknown as LineString;
-      const kept = shown ? line : clipPathEnds(line, PUT_IN_CLIP_M);
-      if (kept) track = kept.coordinates.map((p) => [p[0] as number, p[1] as number] as LngLat);
-      if (isWatchMaker(activity.provider)) {
-        credit = {
-          maker: activity.provider,
-          ...(activity.deviceModel !== undefined ? { model: activity.deviceModel } : {}),
-        };
-      }
+  if (activity?.path?.type === 'LineString') {
+    const line = activity.path as unknown as LineString;
+    const kept = shown ? line : clipPathEnds(line, PUT_IN_CLIP_M);
+    if (kept) track = kept.coordinates.map((p) => [p[0] as number, p[1] as number] as LngLat);
+    if (isWatchMaker(activity.provider)) {
+      credit = {
+        maker: activity.provider,
+        ...(activity.deviceModel !== undefined ? { model: activity.deviceModel } : {}),
+      };
     }
   }
   const creditWords = credit ? deviceCredit(credit.maker, credit.model) : null;

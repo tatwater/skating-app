@@ -1130,6 +1130,7 @@ export const settleStep = internalMutation({
             takenAt: undefined,
             coord: undefined,
             placeOnMap: false,
+            placedByHand: undefined,
             erasedAt: now,
           });
         });

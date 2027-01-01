@@ -24,6 +24,14 @@ describe('the copy', () => {
     expect(SHOW_PUT_IN_EXPLAINER).toMatch(/still names the water body/);
   });
 
+  it('says what becomes of a photo near it, and that one they placed stays', () => {
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(
+      /near the put-in you picked, or near either end of that path/,
+    );
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/doesn't show other people where it was/);
+    expect(SHOW_PUT_IN_EXPLAINER).toMatch(/unless you put it on the map yourself/);
+  });
+
   it('says it is remembered only where it is: posting a new report, not changing one', () => {
     expect(showPutInExplainer(false)).toContain(SHOW_PUT_IN_REMEMBERED);
     expect(showPutInExplainer(true)).not.toContain('Remembered');

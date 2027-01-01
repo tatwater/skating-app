@@ -752,6 +752,9 @@ posture around collecting minors' birthdates is flagged for the ToS/legal review
   removes no protection early and is immaterial.
 
 ## D42 — Photo EXIF stripping + opt-in geotag placement
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** Near a hidden launch, a photo the app placed has no spot for
+> anybody but its author and staff.
+
 **Decided.** **Strip all EXIF on upload by default**, with **two fields deliberately
 preserved when the user opts in**: capture **timestamp** and **GPS lat/lng**. Tying a
 photo to *when* during a session and *where on the water body* it was taken is genuinely
@@ -1418,6 +1421,9 @@ possible gap; it is intended. A reading's coordinate is a fact about the ice, pl
 on purpose, and *"that information is too useful to everyone else to hide; if the user didn't want
 to share, they wouldn't include it."* The opt-out is about where the skater came from, not about
 what they measured.
+
+**Extended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58)
+(2027-01-01).** A photo the app placed within the same 150 m has no spot for other people either.
 
 ## D59 — Unified report freshness: the report is the unit of decay (Phase 08)
 > **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** A path's weight on the tracks layer is its own
@@ -13956,6 +13962,8 @@ without Clerk's link.
 sign-in, so the list holds them and a sign-in by a code to that same inbox sends no email.
 
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
+> **Amended by [D746](#d746--near-a-hidden-launch-a-photo-the-app-placed-has-no-spot-for-other-people-b03-amends-d42-extends-d58) (2027-01-01).** On a report that hid where its author got on, only the
+> photos they placed by hand keep their place for other people once the track is gone.
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
 
@@ -18251,3 +18259,32 @@ source gives it.
 - **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
 
 **Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.
+
+---
+
+## D746 — Near a hidden launch, a photo the app placed has no spot for other people (B03; amends D42, extends D58)
+
+**Decided (2027-01-01, the founder).** A report that hides where its author got on keeps the launch off the map and trims the
+track. A photo the app had put on the map from the photo's own location still showed where it was taken, however near the launch.
+
+- **Within 150 m of the launch, such a photo has no spot for anybody but its author and staff.** It's still in the report, and reads
+  as any photo that was never on the map. It's the distance the track is trimmed by (D58), and there is one number for both.
+- **One the author put there themselves stays.** The sheet knows which those are, and says so now when it sends the photo. A photo
+  they took off the map and put back counts as theirs.
+- **Photos already posted can't say, and neither can an app that hasn't been updated.** They count as placed by the app, so some
+  older photos placed by hand lose their spot too. Adding the photo to the report again and placing it brings it back.
+- **The ends of the track count as the launch does** (the builder's call), as they do when the track is trimmed. So does the
+  launch on the lake's list that the author picked, which can be a way along the shore from the track's first point.
+- **When a track goes with its author's account, its ends go too** (D485). On a report that hid its launch, only the photos placed
+  by hand keep their spot for others after that (the builder's call; the founder can change it). Closing an account would
+  otherwise have shown a spot that was hidden while it was open. On a report that showed its launch, every photo stays, as D485 has it.
+- **With no launch picked and no track there is nowhere to measure from**, so the spots stay, and the words by the switch say
+  what it covers.
+- **It's decided when a report is read, and nothing is erased.** It goes for reports already posted, and for a launch hidden in
+  a later edit; showing the launch again brings the spots back. An email to a group already sent stays as it went.
+- **Thickness readings keep theirs** (D58), and a hazard its own place: somebody put each of those on the map to be seen.
+- **A photo on a hazard has no spot for any reader**, whoever placed it and whether or not a launch is hidden. That goes for a
+  report's photo kept on its hazard too, with a row of its own there. Nothing ever drew one: the hazard is on the map, and its
+  photos are inside it. So the hazard's copy can't show what the report's holds back. A launch's or a lot's photos are the same.
+
+**Related:** D42, D58, D478, D485, [`phase-B03`](./phases/B03-skater-web.md) §8.60.

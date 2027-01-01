@@ -11,10 +11,12 @@
  * concern the read paths annotate, not a gate). `loadBlockSets` below is the single source of both sets.
  */
 
-import { accidentForReaders, canViewReport, isLeaving } from '@skating/core';
+import { accidentForReaders, canViewReport, hiddenLaunchPlaces, isLeaving } from '@skating/core';
+import type { LineString } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { hasCapability } from './auth';
+import { type ResolvedPhoto, resolvePhotoUrls } from './photoAccess';
 import { defaultSampleAnchor } from './sampling';
 
 /** A viewer's two block sets. Only `byViewer` may ever be *shown*: nobody is told who blocked them. */
@@ -162,6 +164,49 @@ export async function redactPutIn(
   if (body === null) return rest;
   // Only getting there: a thickness reading's `coord` stays, by founder call (D58 amendment, 2026-11-07).
   return { ...rest, point: defaultSampleAnchor(body) };
+}
+
+/**
+ * **A report's photos as anyone may be handed them**: the one way out of the server for a report's
+ * photos and where each was (D746). With `showPutIn === false`, everyone but the author and staff gets
+ * a photo the app placed near the launch, or near either end of the track, without its spot. It comes
+ * as any photo that was never placed, so nothing says one was kept back. A `null` viewer is someone who
+ * may see nothing more: a reader with no account, or an email.
+ *
+ * The launch is measured from both where the report puts it and where the lake has it: a track's first
+ * point can be a way along the shore from the launch it was matched to. A `point` nobody placed is the
+ * lake's default, where nobody got on, so it isn't one. Once a track has gone with its author's account
+ * (D485) there are no ends to measure from, and only what the author placed by hand keeps its spot:
+ * closing an account never shows a spot that was held back while it was open.
+ */
+export async function servedReportPhotos(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  viewer: Pick<Doc<'profiles'>, '_id' | 'role'> | null,
+  /** The report's track when the caller already holds it, so its ends cost no second read. */
+  loadedTrack?: Doc<'gpsActivities'> | null,
+): Promise<ResolvedPhoto[]> {
+  if (report.showPutIn !== false || canSeePutIn(viewer, report)) {
+    return resolvePhotoUrls(ctx, report.photoIds, []);
+  }
+  const track =
+    loadedTrack !== undefined
+      ? loadedTrack
+      : report.activityId !== undefined
+        ? await ctx.db.get(report.activityId)
+        : null;
+  if (track === null && report.source === 'activity') {
+    return resolvePhotoUrls(ctx, report.photoIds, 'track_gone');
+  }
+  const launch = report.putInId !== undefined ? await ctx.db.get(report.putInId) : null;
+  return resolvePhotoUrls(
+    ctx,
+    report.photoIds,
+    hiddenLaunchPlaces(
+      [report.pointPlaced === true ? report.point : undefined, launch?.coord],
+      track?.path?.type === 'LineString' ? (track.path as LineString) : undefined,
+    ),
+  );
 }
 
 /**
