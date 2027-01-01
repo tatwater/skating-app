@@ -796,6 +796,7 @@ export const update = mutation({
     );
 
     const weather = editedWeather(existing, n);
+    const stillSaid = (key: string) => n.sightings?.some((s) => sightingKey(s) === key) ?? false;
     await ctx.db.patch(args.reportId, {
       point,
       pointPlaced: pointPlaced ? true : undefined,
@@ -814,9 +815,8 @@ export const update = mutation({
       observedFrom: n.observedFrom,
       sightings: n.sightings,
       // One taken off, or put somewhere else, is another answer if it's ever given again.
-      movedSightings: existing.movedSightings?.filter((key) =>
-        n.sightings?.some((s) => sightingKey(s) === key),
-      ),
+      movedSightings: existing.movedSightings?.filter(stillSaid),
+      movedThenTakenBack: existing.movedThenTakenBack?.filter(stillSaid),
       iceTypes: n.iceTypes,
       surfaceTags: n.surfaceTags,
       skateQuality: n.skateQuality,

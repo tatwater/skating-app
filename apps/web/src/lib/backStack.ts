@@ -14,7 +14,8 @@ import { flushSync } from 'react-dom';
  * the entry is held is made to come out as if it weren't there:
  * - **A new page** takes the entry's place, so Back from it is the page the overlay was over.
  * - **A changed address** (`replace`) reaches the page's own entry once the held one is gone.
- * - **`history.back()`** goes past it.
+ * - **`history.back()`** goes past it. That's the whole of the way back: what closes as it goes, a question
+ *   answered *Delete*, asks for no step of its own, which would be a page further.
  *
  * It's stepped off, never pushed again after a Back: Chrome on Android skips an entry a page adds
  * without being touched since, and the next Back would leave the page.
@@ -117,8 +118,11 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
   const waiting: Array<() => void> = [];
   /** Taken down (`destroy`): what closes after that isn't ours to follow. */
   let done = false;
-  /** The app itself is going back, rather than the person: not a press to close anything. */
-  let leaving = false;
+  /**
+   * The timer that runs while the app itself is going back, rather than the person: not a press to close
+   * anything, and it takes the held entry with it. One the browser never answers is given up on.
+   */
+  let leaving: number | null = null;
   /** The page is changing: what's open is mostly on its way out with it, so nothing is held yet. */
   let changing = false;
   /**
@@ -137,6 +141,16 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     window.clearTimeout(departing);
     departing = null;
     settleSoon();
+  }
+
+  function setLeaving(going: boolean): void {
+    window.clearTimeout(leaving ?? undefined);
+    leaving = null;
+    if (!going) return;
+    leaving = window.setTimeout(() => {
+      leaving = null;
+      settleSoon();
+    }, LOST_MS);
   }
 
   function take(
@@ -200,7 +214,7 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     router.history.flush();
     if (step !== null || changing) return;
     if (layers.length === 0) {
-      if (held !== null && departing === null) stepOff(held.key);
+      if (held !== null && departing === null && leaving === null) stepOff(held.key);
       return;
     }
     if (held !== null) return;
@@ -237,8 +251,8 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     const place = placeOf(state);
     const from = at;
     at = place;
-    const app = leaving;
-    leaving = false;
+    const app = leaving !== null;
+    setLeaving(false);
     /** Ours alone: the router is where it was. */
     const swallow = () => event.stopImmediatePropagation();
     // Moving about in here is staying, unless it's a step from before.
@@ -337,7 +351,7 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     // The page's own entry is owed the address it changed to, before it's one to go back to.
     if (step === null && held !== null && carry !== null) stepOff(held.key);
     if (wait(() => history.pushState(state, title, url))) return;
-    leaving = false;
+    setLeaving(false);
     changing = layers.length > 0;
     outer[held === null ? 'pushState' : 'replaceState'].call(history, plain(state), title, url);
     held = null;
@@ -357,7 +371,7 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
 
   history.go = (delta = 0) => {
     if (wait(() => history.go(delta))) return;
-    leaving = delta < 0;
+    setLeaving(delta < 0);
     outer.go.call(history, held !== null && delta < 0 ? delta - 1 : delta);
   };
   history.back = () => history.go(-1);
@@ -393,6 +407,7 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
       window.removeEventListener('pageshow', stay);
       Object.assign(history, outer);
       window.clearTimeout(departing ?? undefined);
+      window.clearTimeout(leaving ?? undefined);
       window.clearTimeout(step?.lost);
       stop();
     },

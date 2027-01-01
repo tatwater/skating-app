@@ -41,7 +41,7 @@ import type { PartitionSector } from './lakeParts';
 import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
-import type { HazardType, Sighting } from './types';
+import { HAZARD_TYPE_LABELS, type HazardType, type Sighting } from './types';
 import { describeSighting, type Where } from './where';
 
 /**
@@ -114,6 +114,10 @@ export function sightingKey(sighting: { type: Sighting; where?: Where }): string
 export const MOVED_SIGHTING_HINT =
   'You’ve moved a hazard this put on the map. Your report says where it is now, not where you first put it.';
 
+/** The same, of one they then took off the map as well. */
+export const TAKEN_BACK_SIGHTING_HINT =
+  'You moved a hazard this put on the map, and then took it off. Your report doesn’t say where it was.';
+
 /**
  * A report's sightings in words, each once, with where each was. **One whose hazard its author has moved since
  * says only that it's part of the lake** (D615): where it is now is the hazard's to say, and where it was
@@ -133,6 +137,42 @@ export function describeSightings(
       ),
     ),
   ];
+}
+
+/** How a hazard made from an answer describes itself: with the answer, which is nothing anybody wrote. */
+const FROM_AN_ANSWER = 'Seen, not skated: ';
+export const answerPinWords = (answer: string): string => `${FROM_AN_ANSWER}${answer}`;
+
+/**
+ * What a person wrote on a hazard, if they did. One made from an answer before pins were told apart
+ * (`fromSighting`) is known by its words.
+ */
+export const wroteOnHazard = (pin: {
+  description?: string;
+  fromSighting?: string;
+}): string | undefined =>
+  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER)
+    ? undefined
+    : pin.description || undefined;
+
+/**
+ * What a report tells its author of a hazard they moved, and then took back: about the marker, never the ice
+ * (D3). Nobody else is told of the move (D624): all that matters to them is where a hazard is now.
+ */
+export const MOVED_THEN_TAKEN_BACK = 'You moved this one, and then took it off the map';
+
+/** The ones of those a report has, each once, by what its hazard was. */
+export function sightingsTakenBack(
+  report: Parameters<typeof sightingsOf>[0] & { movedThenTakenBack?: readonly string[] },
+): { key: string; label: string }[] {
+  const gone = new Set(report.movedThenTakenBack);
+  const found = new Map<string, { key: string; label: string }>();
+  for (const sighting of sightingsOf(report)) {
+    const [key, type] = [sightingKey(sighting), SIGHTING_HAZARD_TYPE[sighting.type]];
+    if (gone.has(key) && type !== undefined)
+      found.set(key, { key, label: HAZARD_TYPE_LABELS[type] });
+  }
+  return [...found.values()];
 }
 
 /** A value with every object's keys in order, and the absent ones left out. */

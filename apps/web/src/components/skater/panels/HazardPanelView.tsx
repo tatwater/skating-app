@@ -211,7 +211,9 @@ export function HazardPanelView({
         <CardNote key={note}>{note}</CardNote>
       ))}
       {data.description !== undefined && data.description !== '' && (
-        <p className="m-0 text-body leading-body text-fg1 [text-wrap:pretty]">{data.description}</p>
+        <p className="m-0 whitespace-pre-wrap text-body leading-body text-fg1 [text-wrap:pretty]">
+          {data.description}
+        </p>
       )}
       {weather}
       <CardPhotos photos={data.photos} by={data.reporter?.displayName} data-attr="hazard-photo" />

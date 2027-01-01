@@ -58,6 +58,7 @@ import {
   sheetThinIce,
   sightingAllowedFrom,
   sightingsMakePins,
+  TAKEN_BACK_SIGHTING_HINT,
   updateReport,
   whereCardsFor,
   whereMarkText,
@@ -89,7 +90,7 @@ import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
 import { useComesIntoView } from './useComesIntoView';
 import { useHoldStill } from './useHoldStill';
-import { useMovedSightings } from './useMovedSightings';
+import { useMovedSightings, useTakenBackSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
 import { type WhereCard, WhereCards } from './WhereCards';
 import { WritingNudges } from './WritingNudges';
@@ -309,6 +310,8 @@ export function ObservedFromPanel({
   const notYet = useComesIntoView(line, chose, { stays: true });
   const seen = selectedChips(sheet, 'sightings');
   const moved = useMovedSightings();
+  const gone = useTakenBackSightings();
+  const seenKeys = seen.map((c) => sheetSightingKey(c.value));
   // The ones they've said are hazards already up go on the map as nothing new.
   const upAlready = new Set<string | null>(saidSame(sheet).map((s) => s.sighting));
   const cards: WhereCard[] = whereCardsFor(sheet, 'sightings', dispatch, {
@@ -417,8 +420,11 @@ export function ObservedFromPanel({
           ) ? (
             <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
           ) : null}
-          {seen.some((c) => moved.has(sheetSightingKey(c.value))) ? (
+          {seenKeys.some((key) => moved.has(key) && !gone.has(key)) ? (
             <SheetHint>{MOVED_SIGHTING_HINT}</SheetHint>
+          ) : null}
+          {seenKeys.some((key) => gone.has(key)) ? (
+            <SheetHint>{TAKEN_BACK_SIGHTING_HINT}</SheetHint>
           ) : null}
         </>
       ) : null}
