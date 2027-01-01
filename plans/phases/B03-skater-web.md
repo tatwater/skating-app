@@ -2693,7 +2693,7 @@ One flag more, and the merge is refused before it writes.
 reason only, and one that starts with an automatic flag doesn't name who flagged it later; both are in the item once it's
 opened. The phone app's half is on [the running list](./B04-skater-contributions.md#the-running-list).
 
-**With the founder:** what somebody who was blocked should see when they press *Not helpful* (D647).
+**With the founder:** what somebody who was blocked should see when they press *Not helpful* (D647). Answered: §8.59.
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
@@ -3468,13 +3468,31 @@ run. Decision: D719.
 | **The other's confirmation of a hazard**, on its page | counted, not named | counted, not named |
 | **The same, on the other's report** | not listed | not listed |
 | **The other's comments, profile and notices** | left out | left out, with no word of why |
-| ***Not helpful* on the other's report** | not offered on the web (D647) | as D647 has it |
+| ***Not helpful* on the other's report** | not offered on the web (D647) | theirs, and not counted (D730, §8.59) |
 
 **What was looked at.** Every place the web app, the phone app, the server, the emails and a person's own data export read a block.
 A profile across a block reads like one that isn't there, and so do search and Latest's skater filter. A comment left out
 reads like one a moderator hid. A comment is never refused over a block. The export lists only the people its owner blocked.
 
-**What it left.** What somebody who was blocked should see on pressing *Not helpful* is still D647's open question.
+**Not tried:** a real phone.
+
+### 8.59 "By a skater", and a thumbs-down that isn't counted (2027-01-01)
+
+The founder's two answers to what §8.55 left open. Web, phone and server. One optional field is added to a rating, and there's
+nothing to run. Decision: D730.
+
+| | What the page says |
+| --- | --- |
+| **A hazard's reporter**, across a block, after a deletion, or signed out | "Reported Monday by a skater" |
+| ***Not helpful* across a block** | theirs, as on any report; in nobody's count |
+| **"Also marked by"**, to staff who blocked the author | the author's name, as on the hazard's own page |
+
+**What was looked at.** Every read of `reportRatings`: the two tallies and the trend go through `countThumbs`, which leaves these out;
+the restore's count and the rater's own badge leave them out themselves; cards, notices and the two metrics read *Helpful* alone, which
+never has the mark. Every place that says who reported a hazard: its page, the pins drawn as one with it, and its answers go by one rule.
+Lists and the map name nobody. A report's own list still says "First seen Monday by another skater".
+
+**What it left.** The words on deleting an account say hazards stay under "Deleted skater". A hazard's page now says "a skater".
 
 **Not tried:** a real phone.
 

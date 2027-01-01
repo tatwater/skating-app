@@ -24,6 +24,7 @@ import {
   isPassageMarker,
   seasonOf,
   stalenessCaveat,
+  UNNAMED_REPORTER,
   verdictHelp,
   verdictLabel,
 } from '@skating/core';
@@ -175,9 +176,11 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
 
   const passage = isPassageMarker(hazard.type);
   const archived = hazard.status !== 'active';
-  // No author on a signed-out read (B07-2): no reporter line, and never anyone's own.
+  // Nobody named for this reader, and never anyone's own: signed out (B07-2), or D730's reasons, which the page
+  // doesn't tell apart. Nothing is said until it's known, so no name takes the place of "a skater".
   const authorId = hazard.createdByUserId;
   const reporter = authorId !== undefined ? reporters?.[authorId] : undefined;
+  const reporterKnown = authorId === undefined ? me !== undefined : reporters !== undefined;
   const isOwn = authorId !== undefined && me?._id === authorId;
 
   async function cast(verdict: HazardVerdict) {
@@ -279,6 +282,10 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
             by {reporter.displayName}
           </Text>
         </XStack>
+      ) : reporterKnown ? (
+        <Text color="foreground" fontSize={13}>
+          by {UNNAMED_REPORTER}
+        </Text>
       ) : null}
 
       <Paragraph color="foregroundMuted" fontSize={13}>

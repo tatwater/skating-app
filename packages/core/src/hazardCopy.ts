@@ -470,6 +470,12 @@ export function evidenceClause(
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
+/**
+ * Who a hazard's page says it's by where its reporter isn't named to this reader: "Reported Monday by a
+ * skater". One answer for every reason there is, so it gives none of them (D730).
+ */
+export const UNNAMED_REPORTER = 'a skater';
+
 /** Whether somebody besides its reporter has seen it, and if theirs is the newest sighting of it. */
 export type SeenByAnother = 'last' | 'before';
 

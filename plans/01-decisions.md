@@ -16968,10 +16968,9 @@ a possible grudge. The button was there all the same, and a press did nothing an
 - **Whoever did the blocking doesn't see the button** on the web. They know there's a block, so it tells them
   nothing new. The phone app still shows it.
 - **One they gave before the block still shows as theirs.** *Helpful* is there as before, and counts.
-- **Whoever was blocked still sees it, and a press still does nothing.** Words there would be how they find out. What they
-  should see is an open question.
+- **Whoever was blocked still sees it**, and a press is theirs, as on any report (D730).
 
-**Related:** D32, D50.
+**Related:** D32, D50, D730.
 
 ## D648 — Staff see which ways to sign in an account has, and how many people have each (B01; extends D475)
 
@@ -17949,3 +17948,26 @@ a confirmer across a block without naming them.
 - **No report or hazard is hidden by a block** (D3), no answer stops counting, and no count changes.
 
 **Related:** D3, D32, D647, D674.
+
+---
+
+## D730 — A hazard is by "a skater", and a thumbs-down across a block is kept and not counted (B03; amends D647, D719)
+
+**Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open.
+
+- **A hazard whose reporter isn't named says "Reported Monday by a skater"**, on its page on the web and the phone. It's the same
+  across a block either way, for a deleted account (asked for or done) and signed out. The server sends the same in every one,
+  with no id, for the pins drawn as one with it too. Staff who read content get the name, or what a deletion left of it.
+- ***Not helpful* from somebody the author blocked is theirs, as on any report.** It's stored with a mark (`uncounted`) and is in
+  nobody's count: not the tally, a report's freshness, the author's points or badges, a notice, the automatic flag, the
+  trend staff read, or the rater's own badges. The mark is never sent, and isn't in the person's own copy of their data;
+  the answer is. Deleting an account leaves it where the person's other ratings stay.
+- **It takes an earlier *Helpful* away**, as it does anywhere. *Helpful* counts as it always did.
+- **The same goes for whoever did the blocking**, who is offered it on the phone alone (D647).
+
+**The builder's calls (the founder can change them):**
+- **Whether it counts is settled when it's pressed.** One from before a block stays counted, and one from during it stays
+  uncounted once the block is lifted, until it's given again.
+- **"A skater" when signed out too**, where the page named nobody.
+
+**Related:** D3, D32, D50, D62, D647, D665, D719.

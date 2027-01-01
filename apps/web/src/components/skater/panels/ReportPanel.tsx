@@ -5,6 +5,7 @@ import {
   ACCIDENT_MARK,
   accidentHereLine,
   alsoMarkedLabel,
+  can,
   conditionsSourceLine,
   describeSightings,
   describeSnow,
@@ -319,13 +320,16 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow, units) : null;
   // Whose marks those are. Held until it's known, so no name comes or goes as it's read. Nobody the
-  // reader blocked is named, or who has left: the hazard's own page doesn't name them either (D32).
+  // reader blocked is named, or who has left: the hazard's own page doesn't name them either (D32). Staff are
+  // told whoever they've blocked, as they are there (D37).
+  const staff = can(me?.role, 'content.read', me ?? {});
+  const nameable = author === null || author.deleted || (authorBlocked && !staff) ? null : author;
   const markedBy: MarkedBy | null =
     me === undefined || authors === undefined || (me && blockedIds === undefined)
       ? null
       : isOwn
         ? { own: true }
-        : { name: author === null || author.deleted || authorBlocked ? null : author.displayName };
+        : { name: nameable?.displayName ?? null };
   const timeZone = lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   // `undefined` until it's known whom and when: then the readings wait for it, as the hazards do.
   const held =
@@ -333,7 +337,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       ? undefined
       : heldWords(report, {
           own: isOwn,
-          author: author === null || author.deleted || authorBlocked ? null : author,
+          author: nameable,
           // A lake whose own isn't known yet is told by the server's, as in the group email: never by the
           // reader's, or one skate would be on two days.
           timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,

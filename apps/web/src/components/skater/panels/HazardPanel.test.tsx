@@ -383,6 +383,29 @@ describe('HazardPanel', () => {
     });
   });
 
+  it('says it’s by a skater where nobody is named, signed in or out, and only once that’s known', async () => {
+    const { createdByUserId: _who, ...unnamed } = HAZARD;
+    for (const me of [fakes.queries.get('profiles:current') ?? { _id: 'u9' }, null]) {
+      seed();
+      fakes.queries.set('hazards:get', unnamed);
+      fakes.queries.set('profiles:current', me);
+      const { unmount } = renderPanel();
+      expect(await screen.findByText(/ by a skater · last seen yesterday/)).toBeInTheDocument();
+      unmount();
+    }
+    // Still being read: who's reading, or whose it is.
+    fakes.queries.delete('profiles:current');
+    const early = renderPanel();
+    await screen.findByText(/last seen yesterday/);
+    expect(screen.queryByText(/by a skater/)).toBeNull();
+    early.unmount();
+    seed();
+    fakes.queries.delete('profiles:publicByIds');
+    renderPanel();
+    await screen.findByText(/last seen yesterday/);
+    expect(screen.queryByText(/by a skater/)).toBeNull();
+  });
+
   it('on a phone, frames its lake from a link, and only moves to the mark from the map', async () => {
     const restore = stubPhone();
     try {
