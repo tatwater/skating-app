@@ -1049,7 +1049,7 @@ describe('the season rollover', () => {
     expect(dry).toMatchObject({
       demoted: 3,
       retained: 2,
-      retainedBy: { activity: 0, curated: 0, favorited: 0, put_in: 2 },
+      retainedBy: { activity: 0, curated: 0, favorited: 0, put_in: 2, lake_cam: 0 },
     });
     await t.action(internal.standing.runStandingRollover, { season: SEASON, apply: true });
     for (const id of [official, mapped]) {
@@ -1089,7 +1089,7 @@ describe('the season rollover', () => {
       demoted: 1,
       retained: 3,
       // The favorite outranks the put-in, so `put_in` counts only the body nothing else kept.
-      retainedBy: { activity: 0, curated: 1, favorited: 1, put_in: 1 },
+      retainedBy: { activity: 0, curated: 1, favorited: 1, put_in: 1, lake_cam: 0 },
     });
     const [run] = await t.run((ctx) => ctx.db.query('importRuns').collect());
     expect(run?.counts).toEqual(

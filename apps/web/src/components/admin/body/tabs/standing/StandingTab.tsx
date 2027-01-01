@@ -23,7 +23,7 @@ import type { RetentionFacts } from './standingModel';
 /**
  * Body › Standing, wired: the body's standing from `waterBodies.get`, what keeps it active from
  * `standing.retentionForBody` — the newest use by the rollover's own rule, the map boost and when
- * it was set, favorites (counted to 1,000, a floor past that) and saved put-ins (D245) — and the
+ * it was set, favorites (counted to 1,000, a floor past that), saved put-ins (D245) and lake cams (D740) — and the
  * three writes the old editor's Standing card made: `standing.setStanding` (`body.standing`),
  * `waterBodies.remove` and `waterBodies.restore` (`body.remove`), each announced to the shell's
  * Undo, which offers the server's undo when there is one.
@@ -47,6 +47,9 @@ export function retentionFacts(r: Retention): RetentionFacts {
     savedPutIns: r.savedPutIns,
     savedPutInsCapped: r.savedPutInsCapped,
     putInKeeps: r.putInKeeps,
+    lakeCams: r.lakeCams,
+    lakeCamsCapped: r.lakeCamsCapped,
+    lakeCamKeeps: r.lakeCamKeeps,
   };
 }
 
@@ -56,6 +59,8 @@ const NOT_RECORDED: RetentionFacts = {
   favorites: null,
   savedPutIns: null,
   putInKeeps: null,
+  lakeCams: null,
+  lakeCamKeeps: null,
 };
 
 /**

@@ -2236,6 +2236,9 @@ collision rather than inferring it from a count.
 
 ## D70 — Water-body profile content is derived or third-party, never hand-maintained (A06c/A06d)
 
+> **Amended by [D741](#d741--staff-add-lake-cameras-by-hand-because-a-machine-checks-each-one-b10-amends-d70) (2027-01-01, founder, B10).** A second exception: staff add lake cameras by hand.
+> A machine checks each one many times a day, and the camera says so itself when it goes dark.
+
 **Decided (2026-07-30; founder call at A06c scoping.)** Every field in the expanded water body profile must come
 from geometry we already store, an ETL source, a user report, or a URL template. **Hand-written per-body
 prose and hand-maintained per-body notes are out of scope.**
@@ -2708,6 +2711,9 @@ layers menu, and the board is the newer founder call, so depth contours are now 
 skater map (default on; imagery still supersedes depth while it shows). What does NOT move: hazards
 have no switch anywhere — the row is drawn locked on, the store has no hazards toggle, and a stale
 stored value is ignored (D3).
+
+**Amended 2027-01-01 (founder, B10):** the layers menu gains a *Lake cams* switch too ([D737](#d737--cameras-live-on-the-lakes-page-and-behind-a-map-switch-with-no-gallery-for-now-b10-amends-d81)). Hazards
+still have none.
 
 **Related:** [D82](#d82--bathymetry-is-context-not-counsel-a06b), [D84](#d84--satellite-imagery-is-two-tiers-with-different-jobs-a06e),
 [`phase-A06b`](./phases/A06b-bathymetry-layer.md), [`phase-A06e`](./phases/A06e-satellite-imagery.md).
@@ -6174,6 +6180,9 @@ opposite, "safe." Suitability phrases appear in 3% of reports — real, small, a
 
 ## D191 — `observedFrom` is provenance the reader sees; relay is not a kind (A10)
 
+> **Amended by [D734](#d734--a-camera-changes-nothing-else-in-the-app-and-seeing-one-isnt-being-there-b10-amends-d191) (2027-01-01, founder, B10).** A webcam no longer counts as seeing the lake from the
+> shore. The shore means being there in person. Reports already filed stay as they are.
+
 > **Amended by [D555](#d555--a-question-nobody-answered-is-stored-unanswered-b03-amends-d191):** nothing is filled in for them.
 
 **Decided (2026-09-18).** Every Report carries `observedFrom: on_ice | shore | secondhand`,
@@ -7871,6 +7880,10 @@ be sampled at whatever hour CI happens to run.
 **Related:** D3, D237, D243.
 
 ## D245 — A saved put-in keeps a body active through the standing rollover (B01 review)
+
+> **Amended by [D740](#d740--a-lake-cam-keeps-its-lake-active-too-b10-amends-d245-d734) (2027-01-01, founder, B10).** A lake
+> cam keeps its lake active too. It's tallied after a put-in, so `retainedBy.put_in` is now the bodies a put-in
+> kept and nothing before it did; some of them may have a camera as well.
 
 *Minted on the `fix/standing-putins-summary-sweep` branch as D228; renumbered on porting into B01,
 because D228–D231 belong to Phase B02.*
@@ -18053,6 +18066,199 @@ is all of it. One marked on the lake by itself was "part of the lake".
 - **It's the same whoever did the blocking.** Whoever did is offered the button on the phone alone (D647).
 
 **Related:** D3, D32, D50, D62, D647, D665, D719.
+
+---
+
+## D731 — A camera is shown unless its owner says no, and comes down when they ask (B10)
+
+**Decided (2027-01-01, the founder).** Only an explicit "no" stops us showing a camera: its owner's word, or
+terms that forbid it. Silence doesn't.
+
+- **All 37 cameras on the launch list show in full at launch,** including the nine pictures with no terms found
+  against them, because the takedown ships at the same time.
+- **The lawyer isn't a gate.** Legal advice comes later, in one batch with the other open questions.
+- **A camera we may not show is still listed,** as a link that opens its owner's site in a new tab. That
+  covers a "no" we found and one that comes later.
+- **The way to ask ships with the first cameras:** a *Camera owners* section on the support page, and *It's my
+  camera* on the flag in the app. Both reach the Inbox's Support lane.
+- **The picture comes down first, and staff check who asked after.** A wrong takedown costs one picture for a
+  day.
+- **The "no" stays on the camera's row.** No suggestion, edit or check brings the picture back without the
+  owner's yes.
+- **One exception to the link:** staff hide a camera completely when its owner doesn't want the link either,
+  or it shows somebody's home.
+
+**What it risks:** a picture belongs to its owner even when nothing forbids copying it, and we choose the
+pictures. A takedown lowers that risk and doesn't remove it. The founder accepts that for launch. The
+question for the lawyer is in L21.
+
+**Related:** D48, D428, D434, L21, [`phase-B10`](./phases/B10-lake-cams.md) §5.
+
+---
+
+## D732 — A camera that goes dark stays listed, marked off (B10)
+
+**Decided (2027-01-01, the founder).** Only its picture goes. People can see we know about it, so nobody
+sends it again.
+
+- **The same goes for one that was already dark when we found it,** as long as it looks at a lake.
+- **The checker keeps trying,** and it comes back by itself. Only staff remove one for good.
+- **A camera with no lake in view is kept for staff only,** with the reason, so a suggestion of it is
+  recognized.
+
+**Related:** D741, [`phase-B10`](./phases/B10-lake-cams.md) §2.4.
+
+---
+
+## D733 — A camera's picture always shows its age: amber at six hours, red at a day, gone at three days (B10)
+
+**Decided (2027-01-01, the founder,** who said two or three days for the last; three is the governor's pick).
+Somebody could drive to a lake because of an old picture of good ice.
+
+- **The age is when the picture last changed,** as we saw it. Sources' own times were wrong by up to 17
+  minutes, and one camera has sent the same picture since June 2026.
+- **It sits under the picture, never on it.**
+- **After three days the page says when the camera was last seen,** and shows no picture.
+- **YouTube's poster is never shown as the lake.** Many are old photos.
+
+**Related:** D3, D732, [`phase-B10`](./phases/B10-lake-cams.md) §1.3, §2.3.
+
+---
+
+## D734 — A camera changes nothing else in the app, and seeing one isn't being there (B10; amends D191)
+
+**Decided (2027-01-01, the founder's leaning on reports;** the rest is the governor's, from D3).
+
+- **The app doesn't ask for reports made from a webcam.** Once a camera is in the app, everyone can look for
+  themselves. D191 counted one as a report from the shore. The shore choice now says it means being there in
+  person, and so does marking a hazard.
+- **It's wording, not a refusal.** We can't tell when somebody looked at a camera instead. Email already read
+  into reports under the old rule stays as it is.
+- **The app never reads a picture for ice.** No label, no score. An idea that does needs its own ruling (L6).
+- **A camera moves no hazard's age, no lake's rank and no report.** The one thing it does change: it keeps its
+  lake active through the July rollover ([D740](#d740--a-lake-cam-keeps-its-lake-active-too-b10-amends-d245-d734), the same day).
+
+**Related:** D3, D191, D555, L6, [`phase-B10`](./phases/B10-lake-cams.md) §1.3.
+
+---
+
+## D735 — Skaters suggest cameras, and staff need little more than *Approve* (B10)
+
+**Decided (2027-01-01, the founder).** The skater pastes a link, and can drop the pin and turn the wedge. It
+lands in the Inbox with the other requests, and they hear back.
+
+- **Staff look for a "no" first.** Without one, *Approve* shows the camera. With one, it goes up as a link.
+- **Our server looks up YouTube addresses only.** It never opens another address a stranger typed.
+- **Both forms, this and the takedown, open as the inset card** a report opens in, so the map stays put.
+
+**Related:** D289, D731, [`phase-B10`](./phases/B10-lake-cams.md) §7.
+
+---
+
+## D736 — Machinery watches every camera as if it were a job (B10)
+
+**Decided (2027-01-01, the founder).** A *Lake cams* page in the console's Machinery has a row for each camera,
+those needing a look first.
+
+- **Late is judged by each camera's own pace.** What skaters see keeps to D733's times.
+- **Opens are counted by day, never by whom,** from our own table.
+
+**Related:** D356, D357, D733, [`phase-B10`](./phases/B10-lake-cams.md) §6.
+
+---
+
+## D737 — Cameras live on the lake's page and behind a map switch, with no gallery for now (B10; amends D81)
+
+**Decided (2027-01-01, the founder).** The lake's page comes first. The open lake's cameras are marked on the
+map, each with a wedge for the way it points. A *Lake cams* switch in the layers menu marks them everywhere.
+
+- **Hazard marks stay on top and always win a tap** (D3).
+- **Browsing by camera waits** for an Explore that filters, rather than a page of its own.
+- **D146 stands.** It is about satellite imagery, which still shows one lake at a time. The switch adds marks
+  and no pictures. The rule it bends is D81's one switch.
+
+**Related:** D3, D81, D146, [`phase-B10`](./phases/B10-lake-cams.md) §3, §8.
+
+---
+
+## D738 — We keep a camera's newest picture in Convex, and deleting it is the takedown (B10)
+
+**Decided (2027-01-01, the governor).** The plan had a Cloudflare Worker and R2. Instead a Convex action fetches
+the picture, cleans it with core's `imageClean` (D449), and keeps only the newest in Convex file storage.
+
+**Why:** no new service, credential or cache to purge, and the cleaner is shared infrastructure already.
+Skaters' phones still never reach a marina's server or a state's.
+
+- **What it costs:** picture bytes count against Convex's file bandwidth, which R2 doesn't charge for. So each
+  camera is checked no faster than it changes, and a picture is stored only when it changed.
+- **What deleting doesn't reach:** a browser that already loaded the picture may keep it up to 30 days. That's
+  Convex's header, as with reports' photos.
+
+**Related:** D449, D731, [`phase-B10`](./phases/B10-lake-cams.md) §2.2.
+
+---
+
+## D739 — We guess each camera's place first, and skaters see no mark until it's checked (B10)
+
+**Decided (2027-01-01; the founder asked for the first guess, the governor made the rule about skaters).** We
+make a first guess at every camera's pin and direction, and the founder checks each one in the console.
+
+- **A guess is stored as a guess.** The row says whether its place was guessed, confirmed by a person, or
+  published by its feed.
+- **Skaters see no mark and no wedge for a guess,** only once a person has confirmed it or a feed published it.
+- **The camera still shows on its lake's page.** Only the map waits.
+
+**Why:** nothing but a person checks a direction (D741), and a wrong wedge tells a skater they're looking at ice
+they aren't.
+
+**Related:** D3, D741, D737, [`phase-B10`](./phases/B10-lake-cams.md) §3.2, §4.
+
+---
+
+## D740 — A lake cam keeps its lake active too (B10; amends D245, D734)
+
+**Decided (2027-01-01, founder):** *"Can we change our rule so a known (and not deactivated) webcam holds a lake
+open between seasons too? … having a cam should keep the lake the cam is attached to."* The July rollover now
+keeps an active lake with a lake cam, as it keeps one with a saved put-in.
+
+- **Any camera skaters can find there counts,** links included, and even one that's dark when July comes. Many
+  are switched off for the summer.
+- **These don't:** one its owner had taken down, one staff hid, one deleted, and one that hasn't worked for a
+  year or was never seen working. We can't check a link's camera ourselves, so a link counts until staff say
+  it's off, and then for a year from when it last worked.
+- **One that's only a link because its owner's terms forbid showing it counts.** Nobody had it taken down, and
+  skaters can still open it.
+- **It only keeps an active lake active.** Adding a camera doesn't wake an inactive lake, or bring back one
+  staff removed. That's less than a put-in does: placing one wakes an inactive lake (D177).
+- **A lake is judged by the cameras it has now,** so one that's moved or merged counts for its new lake only.
+
+**Where it is:** core's `cameraHoldsLake`, one function, with the year in `lakeCams/settings.ts` (366 days, so a
+camera working on one 1 July still counts on the next). The July pass, its dry run and the console all ask it.
+The year is counted back from 1 July whatever day they ask, so the dry run and the pass agree: a camera whose
+year runs out in spring isn't shown as keeping its lake, and one whose year runs out mid-pass still does.
+The tally's new reason, `lake_cam`, comes last: its count is the lakes only a camera kept.
+
+**This is the one exception to D734,** where a camera changes nothing else in the app.
+
+**Related:** D177, D245, D732, D734, [`phase-B10`](./phases/B10-lake-cams.md) §1.3,
+[`docs/corpus-lifecycle.md`](../docs/corpus-lifecycle.md).
+
+---
+
+## D741 — Staff add lake cameras by hand, because a machine checks each one (B10; amends D70)
+
+**Decided (2027-01-01, the founder).** Lake cameras are rows that staff add in the console: the address, a
+pin, and the direction it points. That is hand-kept content about a water body, which D70 rules out.
+
+**Why it's allowed here:** what D70 fears is text nobody can tell has gone stale. A camera is checked many
+times a day, and the page says so when it goes dark. The direction is the one part nothing checks, and no
+source gives it.
+
+- **A person looks at every picture before it goes in.** Nothing is added automatically from a feed or a
+  directory. A road camera 15 m from a lake can show only the road.
+- **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
+
+**Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.
 
 ---
 

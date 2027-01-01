@@ -49,6 +49,7 @@ export const MERGE_WORDS = {
     bounties: 'Bounties',
     bodyFeatures: 'Features',
     putIns: 'Put-ins',
+    lakeCams: 'Lake cams',
     favorites: 'Favorites',
     requests: 'Requests',
     placeNames: 'Place names',

@@ -987,6 +987,14 @@ async function everyKind(busyRows = 0) {
       status: 'visible',
       createdAt: NOW,
     });
+    await ctx.db.insert('lakeCams', {
+      waterBodyId: loser,
+      name: 'The marina',
+      source: { kind: 'link' },
+      pageUrl: 'https://marina.example/cam',
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
     // One person favorites the drawing only; another favorites both (dropped, not moved).
     await ctx.db.insert('waterBodyFavorites', {
       userId: skater.id,
@@ -1088,6 +1096,7 @@ async function everyKind(busyRows = 0) {
     bounties: moved('bounties'),
     bodyFeatures: moved('bodyFeatures'),
     putIns: moved('putIns'),
+    lakeCams: moved('lakeCams'),
     favorites: moved('waterBodyFavorites'),
     requests: moved('waterBodyRequests'),
     placeNames: moved('corpusPlaceNames'),

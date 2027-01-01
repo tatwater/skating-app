@@ -40,6 +40,13 @@ describe('rules at their edges', () => {
     ).toBe(true);
   });
 
+  test('a camera doesn’t cross as on: what it shows stays behind', () => {
+    const camera = { name: 'The resort', onSince: 5 };
+    expect(TRANSFORMS.clearCameraOn(camera)).toBe('changed');
+    expect(camera).toEqual({ name: 'The resort' });
+    expect(TRANSFORMS.clearCameraOn(camera)).toBe('same');
+  });
+
   test('a put-in never carries the report it came from, and loses only a dropped bay', () => {
     const ctx = { droppedBays: new Set(['bay']) } as never;
     const hidden = { source: 'derived', status: 'hidden', originReportId: 'r', subAreaId: 'keep' };
