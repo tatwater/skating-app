@@ -3226,6 +3226,25 @@ a made-up lake with a 12,000-point outline, 70 islands and 120 hazards. It opens
   them the test site's own bar). The bar over the card and the actions under it take 120 px between them, and only making those
   smaller for every sheet, or cutting the title, would show it in the order the founder picked.
 
+**What the second review and the last look found** (2027-01-01):
+
+- **On a small map two figures stood at each other's spots.** Each was in the clear, as near its own as there was room, and nothing
+  asked whose dot it was beside. The rule is in D691 now, and a test holds it for layouts at random. Plates no longer share for want of
+  room, which put one reading's figure at another's spot by design.
+- ***No known hazards* could stand over a spring or a gas hole.** Neither map read what the lake is known for (D53). Both do.
+- **One photo taken far away made the lake a speck**, since the closest frame around it was as huge as the lake's. What's too far off
+  is left out first (`reachOf`).
+- **Pressing a hazard from a report that had gone in to its part flew out to the whole lake, and so did closing the report.** Neither
+  does beside a column. Over a phone's sheet each page still frames its own, since the sheet's height is part of it.
+- **The full map was blank with nothing said while it loaded, or said the sentence over an empty field.** It says it's loading until the
+  lake is on it.
+- **On a phone its key said only *Track*** where a launch had been kept back. It has the whole title now.
+- **Where a report's weather came from is behind an (i) by its heading**, on the web and in the phone app, in the founder's words:
+  *Weather from Open-Meteo*, or *Given by the skater.*
+- **Left: a tall lake is small in the picture.** In a phone's 168 px strip one twice as tall as it's wide is about 70 px across. Going in to
+  what the report drew would make the one that was looked at only a fifth bigger, since it lists hazards at both ends, and would put
+  some known hazards outside it. A strip half as tall again for a lake like that would make it half as big again.
+
 **Not tried:** a real phone.
 
 ### 8.49 Open water on the whole lake (2027-01-01)

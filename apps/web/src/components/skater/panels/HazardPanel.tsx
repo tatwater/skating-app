@@ -122,17 +122,19 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const fromMap = source === 'map' || source === 'water_body';
   // Opened from a report on this lake, whose map this is: it's left as it is. Beside a column, from here or from
   // the lake's own list, it goes only to a mark that can't be seen (`reveal`).
-  const fromReport =
-    source === undefined && bodyId !== undefined && loading.focus?.bodyId === bodyId;
+  const onThisLake = bodyId !== undefined && loading.focus?.bodyId === bodyId;
+  const fromReport = source === undefined && onThisLake;
+  // A report may have gone in to its part of the lake (`partOfLake`): that frame is kept, by a pin of its too.
+  const heldFrame = onThisLake && loading.fit?.kind === 'bounds' ? loading.fit : undefined;
   const fit = useMemo(
     () =>
       strayFit ??
       (!phone
-        ? undefined
+        ? heldFrame
         : fromReport
           ? null
           : hazardCardFit(`hazard:${hazardId}`, hazardBbox, bodyBbox, fromMap)),
-    [strayFit, phone, hazardId, hazardBbox, bodyBbox, fromMap, fromReport],
+    [strayFit, phone, heldFrame, hazardId, hazardBbox, bodyBbox, fromMap, fromReport],
   );
   // **The camera waits for both reads — the camera, and nothing else.** `bodyId` alone is not
   // enough to frame on: it arrives with the hazard, one round trip before the lake does, and

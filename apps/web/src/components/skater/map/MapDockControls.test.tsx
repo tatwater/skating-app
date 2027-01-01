@@ -140,7 +140,7 @@ describe('MapDockControls', () => {
   });
 
   describe('with no hazard on an open report’s map', () => {
-    const WORDS = 'No known hazards. That does not mean the ice is safe.';
+    const WORDS = 'No known hazards on this lake. That does not mean the ice is safe.';
     const card = () => document.querySelector<HTMLElement>('[data-slot="map-legend"]');
     const parts = () => [...(card()?.children ?? [])].map((el) => el.getAttribute('data-slot'));
 

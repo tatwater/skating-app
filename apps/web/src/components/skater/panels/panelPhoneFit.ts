@@ -19,11 +19,39 @@ import type { MapFit, MapOverlay } from '../map/mapSpec';
 /** The least a frame spans, degrees of latitude: about half a mile, so one pin isn't a blank zoom. */
 const LEAST_SPAN = 0.008;
 
-/** The box around everything the overlays draw; `null` when they draw nothing. */
-export function overlaysBox(...overlays: readonly (MapOverlay | null)[]): BBox | null {
+/** The least that counts as near a lake, degrees: a pond's road and its lot are. */
+const LEAST_REACH = 0.02;
+
+/**
+ * As far from a lake as something can be and still belong on a map of it: the lake's own length away. A photo
+ * taken at home, or a track that began there, would leave the lake a speck.
+ */
+export function reachOf(lake: BBox): BBox {
+  const far = Math.max(lake.maxLat - lake.minLat, lake.maxLng - lake.minLng, LEAST_REACH);
+  return {
+    minLat: lake.minLat - far,
+    maxLat: lake.maxLat + far,
+    minLng: lake.minLng - far,
+    maxLng: lake.maxLng + far,
+  };
+}
+
+export const isWithin = (box: BBox, { lng, lat }: { lng: number; lat: number }): boolean =>
+  lng >= box.minLng && lng <= box.maxLng && lat >= box.minLat && lat <= box.maxLat;
+
+/**
+ * The box around everything the overlays draw near `lake`; `null` when they draw nothing there. With no lake to go
+ * by, everything.
+ */
+export function overlaysBox(
+  lake: BBox | null | undefined,
+  ...overlays: readonly (MapOverlay | null)[]
+): BBox | null {
+  const reach = lake ? reachOf(lake) : null;
   let box: BBox | null = null;
   const add = ([lng, lat]: readonly number[]) => {
     if (lng === undefined || lat === undefined) return;
+    if (reach !== null && !isWithin(reach, { lng, lat })) return;
     box =
       box === null
         ? { minLng: lng, maxLng: lng, minLat: lat, maxLat: lat }

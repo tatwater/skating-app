@@ -45,6 +45,7 @@ import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { useLakeSides } from '../lake/useLakeSides';
 import { pinLinkState } from '../panels/panelNavigation';
+import { footLine, LOADING_MAP } from '../panels/pictureModel';
 import { DepthKeyEntry } from './DepthLegend';
 import { HazardChooser } from './HazardChooser';
 import { standsFor, wayIn } from './hazardCrowds';
@@ -53,6 +54,7 @@ import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
 import { coveredFoot, fitPaddingFor, middleOver, useMapCover } from './mapCover';
 import {
+  hazardsInView,
   hitProperty,
   isUnlistedWater,
   labelAt,
@@ -462,6 +464,8 @@ export default function SkaterMapCanvas() {
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
   const movedByHand = useRef(false);
+  /** Beside a column, where somebody had the map on a lake's page before a card took it in to its part: that page's again after. */
+  const leftAt = useRef<{ fit: string; center: [number, number]; zoom: number } | null>(null);
   /** The map last sent to a frame, which it may still be on its way to. */
   const framing = useRef<maplibregl.Map | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
@@ -530,6 +534,7 @@ export default function SkaterMapCanvas() {
         case 'id':
         case 'trackKey':
         case 'hazardWords':
+        case 'countsHazards':
         case 'mode':
         case 'dock':
           // Read straight off the spec by the React tree below.
@@ -556,10 +561,23 @@ export default function SkaterMapCanvas() {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
         const bay = bayOnLake(pendingFit.subAreaId);
         if (bay === undefined) return;
-        map.fitBounds(boundsForBody((bay ?? focusBody).bbox), { padding, animate });
+        const back = leftAt.current;
+        leftAt.current = null;
+        if (cover === 0 && back?.fit === fitKey(bodyFit(focusBody._id, bay?._id)))
+          map.flyTo({ center: back.center, zoom: back.zoom, animate });
+        else map.fitBounds(boundsForBody((bay ?? focusBody).bbox), { padding, animate });
         break;
       }
       case 'bounds':
+        // One card after another leaves it be. Not over a phone's sheet, whose height was part of it, nor on its
+        // way somewhere, which is nowhere anybody left it.
+        if (cover > 0 || lastFitKey.current?.startsWith('body:')) {
+          const { lng, lat } = map.getCenter();
+          leftAt.current =
+            cover > 0 || lastFitKey.current === null || map.isMoving()
+              ? null
+              : { fit: lastFitKey.current, center: [lng, lat], zoom: map.getZoom() };
+        }
         map.fitBounds(pendingFit.bounds, { padding, animate });
         break;
       case 'point':
@@ -856,6 +874,40 @@ export default function SkaterMapCanvas() {
     });
   }, [openedHazard, data.hazardMarks, pendingFit, liveMap, covers, cover]);
 
+  // How many of the open lake's hazards there are while none can be seen, for a report whose map went in to a part
+  // of it with none. Asked of where the map has stopped, and again wherever it's moved to.
+  const [unseen, setUnseen] = useState(0);
+  const { hazardFeatures, hazardMarks } = data;
+  const countsHazards = spec.countsHazards;
+  const lakeId = focusBody?._id;
+  useEffect(() => {
+    const map = liveMap();
+    const marks = countsHazards ? hazardMarks.filter((m) => m.bodyId === lakeId) : [];
+    if (!map || marks.length === 0) return setUnseen(0);
+    const look = () => {
+      const { clientWidth: width, clientHeight: height } = map.getContainer();
+      const from = map.unproject([0, 0]);
+      const to = map.unproject([width, Math.max(0, height - cover)]);
+      const view = { minLng: from.lng, maxLng: to.lng, minLat: to.lat, maxLat: from.lat };
+      const all = marks.reduce((n, mark) => n + (mark.memberIds?.length ?? 1), 0);
+      setUnseen(hazardsInView(marks, hazardFeatures, view) ? 0 : all);
+    };
+    map.on('moveend', look);
+    const callOff = pendingFit || aboutToFit.current ? undefined : onceStill(map, look);
+    return () => {
+      map.off('moveend', look);
+      callOff?.();
+    };
+  }, [countsHazards, hazardMarks, hazardFeatures, lakeId, pendingFit, liveMap, cover]);
+
+  // Whether the open lake has been drawn, by its id. Once is enough: off the edge of the map it isn't loading.
+  const [drawnLake, setDrawnLake] = useState<string | null>(null);
+  const lakeDrawn = drawnLake !== null && drawnLake === lakeId;
+  useEffect(() => {
+    if (lakeId === undefined || !loaded) return;
+    if (data.water.features.some((f) => f.properties?._id === lakeId)) setDrawnLake(lakeId);
+  }, [data.water, lakeId, loaded]);
+
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
   // community tracks' marks, and one report's own track.
   const putInsShown = spec.layers.putIns && data.putInMarks.length > 0;
@@ -936,6 +988,8 @@ export default function SkaterMapCanvas() {
         {map && loaded && spec.visible && (
           <MapKey
             kinds={keyKinds}
+            // Whose it is, and that its ends are hidden: beside a column the card over the map says so.
+            track={phone ? spec.trackKey?.title : undefined}
             // Along itself under one finger, where it's longer than the map; never the page's pinch.
             className="touch-pan-x bottom-[var(--map-cover,0px)]"
           >
@@ -984,7 +1038,13 @@ export default function SkaterMapCanvas() {
             depthShown={depthDrawn}
             depthBands={bands}
             trackKey={spec.trackKey}
-            hazardWords={spec.hazardWords}
+            hazardWords={
+              // Nothing is said of a lake's hazards over an empty field with no lake on it.
+              countsHazards && !lakeDrawn
+                ? LOADING_MAP
+                : (spec.hazardWords ??
+                  footLine({ shown: 0, outside: unseen, unsure: false }, 'view'))
+            }
             onReturnToRegion={() =>
               byButton((map) =>
                 map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 }),

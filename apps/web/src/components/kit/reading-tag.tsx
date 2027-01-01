@@ -17,6 +17,8 @@ const READING_STEM = 13;
 const READING_ROW = 15;
 /** The dot, with its halo, px across. */
 const DOT = 9;
+/** One with its letter in it, px: as small as that can be read. */
+const READING_LETTER = 14;
 
 interface ReadingRow {
   /** The letter the report's own line for it has: "A". */
@@ -138,6 +140,32 @@ function ReadingDot({ thin, className, ...props }: ComponentProps<'span'> & { th
   );
 }
 
+/**
+ * The spot of a reading with no room near it for a plate: its letter, which the report's own line for it has too.
+ * Several at one hole have theirs together.
+ */
+function ReadingLetterDot({
+  letters,
+  thin,
+  className,
+  ...props
+}: Omit<ComponentProps<'span'>, 'children'> & { letters: readonly string[]; thin: boolean }) {
+  return (
+    <span data-slot="reading-letter-dot" className={cn('block size-0', className)} {...props}>
+      <b
+        aria-hidden="true"
+        className={cn(
+          'absolute flex w-max -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full px-0.5 text-[9px] leading-none font-semibold text-bg ring-1 ring-(--map-ground)',
+          thin ? 'bg-warn' : 'bg-fg',
+        )}
+        style={{ height: READING_LETTER, minWidth: READING_LETTER }}
+      >
+        {letters.join('')}
+      </b>
+    </span>
+  );
+}
+
 /** The same letter beside the reading's line in the report. */
 function ReadingLetter({ letter, thin }: Pick<ReadingRow, 'letter' | 'thin'>) {
   return (
@@ -157,11 +185,13 @@ function ReadingLetter({ letter, thin }: Pick<ReadingRow, 'letter' | 'thin'>) {
 
 export {
   moreText,
+  READING_LETTER,
   READING_ROW,
   READING_STEM,
   type ReadingAt,
   ReadingDot,
   ReadingLetter,
+  ReadingLetterDot,
   type ReadingRow,
   ReadingStem,
   ReadingTag,

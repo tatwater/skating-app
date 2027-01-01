@@ -17678,13 +17678,17 @@ report's track with its credit, and its photos by number.
 - **Hazards are the lake's own map's, by its rules**: the same read, fading, marks for a crowd, and the one someone went
   through picked out. One outside the picture is counted on it.
 - **It frames what the report drew, or the lake** when it drew nothing, or when the lake would still be at least a third as big.
-  It always has some of the lake in it: where a photo was taken too far off for that, it's the whole lake.
+  It always has some of the lake in it: where a photo was taken too far off for that, it's the whole lake. What's farther from
+  the lake than the lake is long, like a photo taken at home, is in neither map's frame, and its number isn't on the photo.
 - **The thin-ice warning comes before it**, a little apart, so the two don't read as one thing.
 - **It says *Hazards known now***, since they aren't the report's day's.
-- **With none known, it says what the lake's page does**: *No known hazards. That does not mean the ice is safe.* An empty map
+- **With none known, it says what the lake's page does**: *No known hazards on this lake. That does not mean the ice is safe.* An empty map
   under *Good* could look clear (D3). Where some are outside the picture, or there may be more, it says that instead, never both.
 - **It never says so under a report that tells of one itself.** Open water on the whole lake makes no mark (D695), and a hazard it
   lists may have gone. Then it's *This report has hazards that aren't on the map.* A plate in the warning's color says it by itself.
+- **Nor on a lake with something it's known for** (D53), which is known, though nobody reported it. It's drawn, quietly, as the
+  lake's map has it, and the line is *Weak every season: spring / current, gas hole*, or how many spots where there are three kinds or
+  more. Where those can't be read it's *There may be known hazards*.
 - **It says *Part of the lake* where it is**, or its edge could pass for the lake's.
 - **Its room is kept from the start, and it's drawn once all of it is known**: a lake drawn before its hazards would look clear.
   Until then it says *Loading the map and its hazards…* there and in its name.
@@ -17698,18 +17702,20 @@ report's track with its credit, and its photos by number.
   along its foot, so neither looks complete. Without the lake's own read there's the link alone.
 - **The watch is named once, beside whoever skated it** (*by Pat Lacasse via Garmin fēnix 8*), in view together with the picture.
   Where nobody is named, it's there on its own, over when they skated (*Recorded on Garmin fēnix 8*). A phone's full map has no key
-  for the track, so the card is all that names it there. A wider one's key names it too, as before. Who may see a track is the
+  with the watch in it, so the card is all that names it there. A wider one's key names it too, as before. Who may see a track is the
   server's to say.
 - **A track whose put-in was kept back says *ends hidden* beside its name**, or it would pass for the whole skate (D58). So does the full
-  map's key.
+  map's key, which on a phone is the one along its foot.
 - **The full map goes to the same part of a big lake**, where it used to fit the whole of it at a desktop's width and hide the
   report under put-ins. On a lake the picture shows whole, it's framed as the lake's own page is, and opening a report from there
-  doesn't move it. On a phone it always goes to what the report drew, and to the hazards it lists.
+  doesn't move it. On a phone it always goes to what the report drew, and to the hazards it lists. Beside a column, a hazard opened
+  from it keeps that frame, and closing the report goes back to the view its lake was left at.
 - **The full map says the same words on hazards**, in its key, and over the report's sheet on a phone: with none known, or with some
   that only the report tells of. One rule words both (`noneLine`), from everything the report lists under *Hazards*, whatever has
-  become of it since.
+  become of it since. Gone in to a part with none of the lake's hazards in view, it counts them: *4 known hazards are outside this
+  view*, until one is. Until the lake is drawn it says *Loading the map and its hazards…*, and nothing of any hazard.
 - **Back from the full map**, the report is where it was read to, and a key goes on from the picture.
-- **Not on it:** put-ins, depth, place names, and what the lake is known for year to year. The full map has them.
+- **Not on it:** put-ins, depth and place names. The full map has them.
 
 **Related:** D3, D6, D651, D655, D656, [`phase-B03`](./phases/B03-skater-web.md) §8.48.
 
@@ -17730,13 +17736,17 @@ that hasn't. It's on the report's map over its lake, and on the picture over Lat
   or a spot that gave way.
 - **A landmark picked by name is a place in words**, and isn't drawn: nobody drilled at its label. Nor is a bay, a side, or the
   author's own words.
-- **Several at one spot share a plate**, a row each, from the lowest figure up, and so do any there's no room to part. Past four rows
-  the rest are counted, and it says how many of those are thin.
+- **Several at one spot share a plate**, a row each, from the lowest figure up. Past four rows the rest are counted, and it says how
+  many of those are thin.
+- **A plate is never nearer another reading's spot than its own**, where its figure would be read as that one's. With no clear place
+  that keeps to it, or only one far off, a reading has its letter on its dot and no figure, and the report's list explains it: a
+  figure at the wrong spot is worse than none. Only the thinnest always has its plate. Where it can't help being nearer another's
+  spot, that one has a letter and no figure.
 - **It takes no press.** A hazard has every press on it. Anywhere else a press on a plate does nothing, like one beside a
   photo's pin, so that the report isn't put away by it.
 - **No plate goes under a hazard, and no hazard under a plate.** Each is as near its spot as there's a clear place for it, on a
   stem as long as that takes, and off the photos' numbers where there's room. The stems run under the plates, so none goes
-  through a figure. One that would be far off shares the nearest's plate instead, but never a thin one: the warning is about it.
+  through a figure.
 - **One near a launch its author hid is drawn like any other**: D58 keeps a reading's spot, whatever becomes of the put-in.
 
 **Related:** D3, D502, D659, [`phase-B03`](./phases/B03-skater-web.md) §8.48.

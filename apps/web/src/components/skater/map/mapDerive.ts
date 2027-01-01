@@ -6,12 +6,15 @@
 
 import {
   type BBox,
+  bboxIntersects,
+  clipFootprintToBody,
   type HazardShape,
   type HazardToTell,
   type HazardType,
   healingBadge,
   isPassageMarker,
   type MapRow,
+  polygonBBox,
   representativePoint,
   type Units,
   walkDistance,
@@ -276,6 +279,43 @@ export interface HazardMarkRow extends HazardStory {
   clippedFootprint?: unknown;
   radiusMeters?: number;
 }
+
+/** Whether any of `marks` can be seen in `view`: its mark, or some of the ice it was drawn over. */
+export function hazardsInView(
+  marks: readonly Pick<HazardMarkModel, 'id' | 'lng' | 'lat'>[],
+  shapes: GeoJSON.FeatureCollection,
+  view: BBox,
+): boolean {
+  if (marks.some(({ lng, lat }) => bboxIntersects(boxAt(lng, lat), view))) return true;
+  const ids = new Set(marks.map(({ id }) => id));
+  const pane: GeoJSON.Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [view.minLng, view.minLat],
+        [view.maxLng, view.minLat],
+        [view.maxLng, view.maxLat],
+        [view.minLng, view.maxLat],
+        [view.minLng, view.minLat],
+      ],
+    ],
+  };
+  return shapes.features.some(({ geometry, properties }) => {
+    if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') return false;
+    if (!ids.has(String(properties?.hazardId))) return false;
+    // With none of it in, as with all of it, there's no cut: and all of it in has its mark in too.
+    return (
+      bboxIntersects(polygonBBox(geometry), view) && clipFootprintToBody(geometry, pane) !== null
+    );
+  });
+}
+
+const boxAt = (lng: number, lat: number): BBox => ({
+  minLng: lng,
+  maxLng: lng,
+  minLat: lat,
+  maxLat: lat,
+});
 
 /**
  * One mark per drawn footprint, at a point on it — so a cluster of duplicates (D80) gets one mark,

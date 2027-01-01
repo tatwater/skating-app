@@ -77,6 +77,24 @@ type Told = Pick<ReportPanelData, 'hazards' | 'takenBack' | 'thinIce'>;
 /** A report that tells of no hazard. */
 export const NOTHING_TOLD: ReportTold = { report: {}, listed: [], thinIceMarked: false };
 
+/** A spring and the narrows by the bridge, which the lake has every season. */
+export const PICTURE_FEATURES: PictureInput['features'] = [
+  {
+    _id: 'f1',
+    type: 'spring_current',
+    geometryKind: 'point_radius',
+    geometry: { type: 'Point', coordinates: [-72.171, 43.6425] },
+    radiusMeters: 180,
+  },
+  {
+    _id: 'f2',
+    type: 'bridge_narrows',
+    geometryKind: 'point_radius',
+    geometry: { type: 'Point', coordinates: [-72.1567, 43.6338] },
+    radiusMeters: 140,
+  },
+];
+
 /** What the report on a card tells of, by its own list, as its page has it from the same rows. */
 export const toldBy = ({ hazards, takenBack, thinIce }: Told): ReportTold => ({
   report: {},
@@ -86,13 +104,21 @@ export const toldBy = ({ hazards, takenBack, thinIce }: Told): ReportTold => ({
 
 /** What a report's full map says with this many hazards on it: by the page's own rule, never typed into a story. */
 export const wordsOver = (data: Told, shown: number): string | null =>
-  noneLine({ shown, outside: 0, unsure: false, told: toldBy(data), readings: { dots: [] } });
+  noneLine({
+    shown,
+    outside: 0,
+    unsure: false,
+    told: toldBy(data),
+    features: { types: [] },
+    readings: { dots: [] },
+  });
 
 export const PICTURE_DRAWN: PictureDrawn = {
   track: trackOverlay('r1', { path: { type: 'LineString', coordinates: ring(MASCOMA_TRACK) } }),
   photos: photosOverlay('r1', PICTURE_PHOTOS),
   trackKey: { title: 'Pat’s track' },
   told: NOTHING_TOLD,
+  features: [],
 };
 
 const at = (lng: number, lat: number) => ({ point: { coord: { lat, lng }, radiusMeters: 20 } });
@@ -116,6 +142,7 @@ export const PICTURE_INPUT: PictureInput = {
   track: PICTURE_DRAWN.track,
   photos: PICTURE_DRAWN.photos,
   told: NOTHING_TOLD,
+  features: [],
   width: 500,
   height: 208,
 };
@@ -140,7 +167,7 @@ function crowded(
   hazards: readonly LngLat[][],
   readings: readonly (readonly [inches: number, spot: Square])[],
   photos: readonly Square[],
-): Omit<PictureInput, 'width' | 'height' | 'told'> {
+): Omit<PictureInput, 'width' | 'height' | 'told' | 'features'> {
   return {
     water: { type: 'Polygon', coordinates: [[...ring(lake), ring(lake)[0] as number[]]] },
     hazards: hazards.map((points, i) => pictureHazard(`h${i}`, points)),
@@ -169,7 +196,7 @@ function crowded(
   };
 }
 
-/** Two made-up lakes with many marks close together: a hazard is beside, or on, nearly every reading. */
+/** Made-up lakes with many marks close together: a hazard is beside, or on, nearly every reading. */
 export const CROWDED_LAKES = {
   narrow: crowded(
     box(-25, -250, 100, 110),
@@ -216,6 +243,31 @@ export const CROWDED_LAKES = {
     [
       [26, 47],
       [38, 57],
+    ],
+  ),
+  // Taller than it's wide, so it's small in a phone's strip, with hazards on and beside where two were measured.
+  tall: crowded(
+    box(0, 0, 60, 104),
+    [
+      box(49, 20, 51, 22),
+      box(46, 12, 49, 15),
+      box(51, 13, 53, 15),
+      box(20, 48, 23, 51),
+      box(26, 70, 30, 72),
+      box(9, 86, 11, 88),
+      box(15, 65, 17, 67),
+      box(31, 37, 32, 38),
+    ],
+    [
+      [3.5, [26, 30]],
+      [3, [33, 54]],
+      [3.25, [21, 43]],
+      [3, [44, 16]],
+    ],
+    [
+      [9, 50],
+      [42, 55],
+      [40, 62],
     ],
   ),
 } as const;

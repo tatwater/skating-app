@@ -16,14 +16,8 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
-import { NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
-import {
-  HAZARDS_NOW,
-  LOADING_MAP,
-  NO_SIGNAL,
-  PICTURE_WAIT_MS,
-  ReportPictureView,
-} from './ReportPicture';
+import { LOADING_MAP, NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
+import { HAZARDS_NOW, NO_SIGNAL, PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
 
 const view = (over: Partial<Parameters<typeof ReportPictureView>[0]> = {}) => (
@@ -110,7 +104,7 @@ describe('a report’s map over Latest', () => {
     expect(link()).toHaveTextContent(NO_KNOWN_HAZARDS_SHORT);
     expect(link()).not.toHaveTextContent(HAZARDS_NOW);
     expect(link()).toHaveAccessibleName(
-      /\. No known hazards\. That does not mean the ice is safe\. Open the full map$/,
+      /\. No known hazards on this lake\. That does not mean the ice is safe\. Open the full map$/,
     );
     // There may be some after all, and then that's what it says.
     rerender(view({ hazards: [], drawn: { ...PICTURE_DRAWN, unsure: true } }));

@@ -1,5 +1,6 @@
 import {
   moreText,
+  READING_LETTER,
   READING_ROW,
   READING_STEM,
   type ReadingAt,
@@ -57,6 +58,8 @@ export interface PlacedTag {
   /** Its middle, from the spot. */
   at: ReadingAt;
   box: Box;
+  /** It has no plate: there's only its dot, with its letter in it, or theirs. */
+  lettered?: true;
 }
 
 /** The most readings one plate lists before it counts the rest. */
@@ -70,10 +73,15 @@ const GAP = 2;
 const ONE_SPOT_PX = 6;
 /** How far its near edge may be from its spot, px, nearest first: as near as it's in the clear. */
 const REACHES = [READING_STEM, 22, 32, 44, 58, 74, 92, 112, 136, 164, 200, 250, 320] as const;
-/** Farther than this, one that isn't thin shares another's plate: a map of long stems can't be read. */
+/** Farther than this, one that isn't thin has its letter alone: a map of long stems can't be read. */
 const FAR_PX = 74;
 /** What it is to lie on a photo or another reading's spot, or for its stem to cross one or a plate, in px of reach. */
 const ON_ANOTHER_PX = 15;
+/** How much nearer a plate has to be to its own spot than to any other, px. */
+const NEARER_PX = 2;
+/** For the thinnest, which has a plate wherever that is: nearer another's spot is the last thing but unreadable. */
+const ASTRAY_PX = 2_000;
+const UNREAD_PX = 50_000;
 /** Each way from its spot, in the order they're tried: over, under and beside it, and then between those. */
 const WAYS: readonly ReadingAt[] = [-90, 90, 0, 180]
   .concat([-45, -135, 45, 135], [-67.5, -112.5, 67.5, 112.5, -22.5, -157.5, 22.5, 157.5])
@@ -142,11 +150,28 @@ export interface AroundReadings {
   size?: { width: number; height: number };
 }
 
+/** How far `box` is from `at`, px: nothing where it's over it. */
+const fromBox = ({ left, right, top, bottom }: Box, { x, y }: Point) =>
+  Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom));
+
+/** The dot of a group with no plate, which has its letter in it. */
+function letteredDot({ all, at }: Group): PlacedTag {
+  const half = (READING_LETTER + (all.length - 1) * LETTER_PX) / 2;
+  const box = { left: at.x - half, right: at.x + half, ...upright(at.y, READING_LETTER / 2) };
+  const id = (all[0] as ReadingModel).letter;
+  return { id, ...at, rows: all, more: 0, moreThin: 0, at: { x: 0, y: 0 }, box, lettered: true };
+}
+
+const upright = (y: number, half: number) => ({ top: y - half, bottom: y + half });
+
 /**
  * The plates for these readings as the map is now, each as near its spot as it's out from under what's drawn
- * over it, on a stem. Those at one hole share a plate at any zoom, a row each, and so do any there's no room
- * near enough to part, so none is ever hidden under another. A plate's spot is its first reading's, and the
- * thinnest is always first, as near as there's room but however far that is: it's the one the report's warning is about.
+ * over it, on a stem. Those at one hole share a plate at any zoom, a row each.
+ *
+ * **A plate is never nearer another reading's spot than its own**, where its figure would be read as that one's.
+ * One with no clear place that keeps to it has its letter on its dot instead, which the report's list explains:
+ * a figure at the wrong spot is worse than none. Only the thinnest always has its plate, since it's the one the
+ * report's warning is about; where it can't keep to that, the dots it's nearer have no figure, and their letters.
  */
 export function placeReadings(
   project: (lngLat: [number, number]) => Point,
@@ -155,57 +180,62 @@ export function placeReadings(
 ): PlacedTag[] {
   const first = [...readings].sort(thinnestFirst);
   const spots = first.map(({ lng, lat }) => project([lng, lat]));
-  const groups: Group[] = [];
+  const groups: (Group & { spots: Point[] })[] = [];
   first.forEach((reading, i) => {
     const at = spots[i] as Point;
     const here = groups.find((g) => Math.hypot(g.at.x - at.x, g.at.y - at.y) < ONE_SPOT_PX);
-    if (here) here.all.push(reading);
-    else groups.push({ all: [reading], at });
+    if (here) {
+      here.all.push(reading);
+      here.spots.push(at);
+    } else groups.push({ all: [reading], at, spots: [at] });
   });
   const leaveSeen = [...avoid, ...spots.map((at) => boxAround(at, ONE_SPOT_PX / 2))];
+  const on = (others: readonly Box[], box: Box) => others.filter((o) => overlap(o, box)).length;
   const spills = ({ left, right, top, bottom }: Box) =>
     size !== undefined && (left < 0 || top < 0 || right > size.width || bottom > size.height);
-  // Every turn but the last joins two, so it ends.
-  for (;;) {
-    const placed: PlacedTag[] = [];
-    const joined = groups.some((group, i) => {
-      const plateAt = plateOf(group);
-      const on = (others: readonly Box[], { box }: PlacedTag) =>
-        others.filter((other) => overlap(other, box)).length;
-      const thin = group.all[0]?.thin === true;
-      let best: PlacedTag | null = null;
-      let least = Number.POSITIVE_INFINITY;
-      // Only the first has none to go in with: where there's no clear spot at all, it's in the least bad one.
-      const anywhere = i === 0;
-      for (const reach of REACHES) {
-        if (reach >= least || (reach > FAR_PX && !thin && !anywhere)) break;
-        for (const way of WAYS) {
-          const tag = plateAt(way, reach);
-          if (placed.some((t) => overlap(t.box, tag.box))) continue;
-          const bad = on(clearOf, tag) + (spills(tag.box) ? 100 : 0);
-          if (bad > 0 && !anywhere) continue;
-          const crossed = [...avoid, ...placed.map((t) => t.box)].filter((b) => crosses(tag, b));
-          const others = on(leaveSeen, tag) + crossed.length;
-          const cost = reach + others * ON_ANOTHER_PX + bad * 1000;
-          if (cost < least) {
-            best = tag;
-            least = cost;
-          }
+  const placed: PlacedTag[] = [];
+  const lettered: typeof groups = [];
+  groups.forEach((group, i) => {
+    const plateAt = plateOf(group);
+    const others = groups.filter((g) => g !== group);
+    /** The groups with a spot this plate would be read as the figure of. */
+    const mistaken = ({ box }: PlacedTag) => {
+      const own = fromBox(box, group.at) + NEARER_PX;
+      return others.filter((g) => g.spots.some((at) => fromBox(box, at) <= own));
+    };
+    // The thinnest: where there's no clear place at all, it's in the least bad one.
+    const anywhere = i === 0;
+    if (lettered.includes(group)) return;
+    const farthest = anywhere || group.all[0]?.thin === true ? Number.MAX_VALUE : FAR_PX;
+    let best: PlacedTag | null = null;
+    let least = Number.POSITIVE_INFINITY;
+    for (const reach of REACHES) {
+      if (reach >= least || reach > farthest) break;
+      for (const way of WAYS) {
+        const tag = plateAt(way, reach);
+        if (placed.some((t) => overlap(t.box, tag.box))) continue;
+        const bad = on(clearOf, tag.box) + (spills(tag.box) ? 100 : 0);
+        const astray = mistaken(tag).length;
+        if (bad + astray > 0 && !anywhere) continue;
+        const crossed = [...avoid, ...placed.map((t) => t.box)].filter((b) => crosses(tag, b));
+        const over = on(leaveSeen, tag.box) + crossed.length;
+        const cost = reach + over * ON_ANOTHER_PX + astray * ASTRAY_PX + bad * UNREAD_PX;
+        if (cost < least) {
+          best = tag;
+          least = cost;
         }
       }
-      if (best !== null) {
-        placed.push(best);
-        return false;
-      }
-      // Nowhere near is clear: it goes in with the nearest.
-      const away = (g: Group) => Math.hypot(g.at.x - group.at.x, g.at.y - group.at.y);
-      const near = groups.slice(0, i).reduce((a, b) => (away(b) < away(a) ? b : a));
-      near.all = first.filter((r) => near.all.includes(r) || group.all.includes(r));
-      groups.splice(i, 1);
-      return true;
-    });
-    if (!joined) return placed;
-  }
+    }
+    if (best === null) lettered.push(group);
+    else {
+      placed.push(best);
+      lettered.push(...mistaken(best));
+    }
+  });
+  // A figure before a letter: these have only the room that's left.
+  for (const dot of lettered.map(letteredDot))
+    if (on([...clearOf, ...placed.map((t) => t.box)], dot.box) === 0) placed.push(dot);
+  return placed;
 }
 
 /** Is this press on one of them, or as near its spot as `slop`? */

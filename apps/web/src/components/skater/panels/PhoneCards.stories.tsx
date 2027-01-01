@@ -44,7 +44,7 @@ type Story = StoryObj<typeof meta>;
 const track = trackOverlay('r1', {
   path: { type: 'LineString', coordinates: MASCOMA_TRACK as never },
 });
-const fit = cardFit('report:r1', overlaysBox(track));
+const fit = cardFit('report:r1', overlaysBox(null, track));
 
 /**
  * The map as the card's own fit frames it. MapLibre centers a fit's bounds in what its padding

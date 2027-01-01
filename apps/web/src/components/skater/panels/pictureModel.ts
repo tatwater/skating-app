@@ -1,5 +1,7 @@
 import {
   type BBox,
+  BODY_FEATURE_TYPE_LABELS,
+  type BodyFeatureType,
   bboxIntersects,
   clipFootprintToBody,
   type HazardFreshness,
@@ -20,8 +22,10 @@ import {
 
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
+  bodyFeaturesToFeatureCollection,
   FRESHNESS_FILL_OPACITY,
   hazardsToFeatureCollection,
+  type MappableBodyFeature,
   type MappableHazard,
   PROVISIONAL_OPACITY_SCALE,
 } from '@/lib/hazardMap';
@@ -31,7 +35,7 @@ import { type HazardMarkRow, hazardMarksFrom } from '../map/mapDerive';
 import type { MapOverlay } from '../map/mapSpec';
 import { photoPinsOf } from '../map/photoPins';
 import { boxAround, type PlacedTag, placeReadings, readingsOf } from '../map/readingSpots';
-import { overlaysBox } from './panelPhoneFit';
+import { overlaysBox, reachOf } from './panelPhoneFit';
 import { type ReportTold, tellsOfHazards } from './reportHazards';
 
 /**
@@ -65,12 +69,14 @@ export interface PictureInput {
   unsure?: boolean;
   /** What the report says of hazards, some of which may have no mark, like open water on the whole lake. */
   told: ReportTold;
+  /** What the lake is known for every season (D53): no hazard anyone reported, and never nothing. */
+  features: readonly MappableBodyFeature[];
   width: number;
   height: number;
 }
 
 /** What its frame is worked out from: nothing in words. */
-type Framing = Omit<PictureInput, 'told'>;
+type Framing = Omit<PictureInput, 'told' | 'features'>;
 
 interface At {
   x: number;
@@ -121,6 +127,8 @@ export interface Picture {
   unsure: boolean;
   /** What the report itself says of them. */
   told: ReportTold;
+  /** What the lake is known for every season: the ice there, as shapes, and the kinds. */
+  features: { paths: string[]; types: string[] };
   /** Some of the lake is outside it. */
   partOfLake: boolean;
 }
@@ -148,13 +156,20 @@ const around = (a: BBox, b: BBox): BBox => ({
   maxLng: Math.max(a.maxLng, b.maxLng),
 });
 
-/** `box`, and the hazards the report lists in it. */
+/** `box`, and the hazards the report lists in it: the ones near the lake, as of what it drew (`reachOf`). */
 export const withListed = (
   box: BBox,
   hazards: PictureInput['hazards'],
   listed: PictureInput['listed'],
+  lake: BBox | null | undefined,
 ): BBox =>
-  hazards.reduce((all, { _id, bbox }) => (bbox && listed?.has(_id) ? around(all, bbox) : all), box);
+  hazards.reduce(
+    (all, { _id, bbox }) =>
+      bbox && listed?.has(_id) && (!lake || bboxIntersects(bbox, reachOf(lake)))
+        ? around(all, bbox)
+        : all,
+    box,
+  );
 
 function grown(box: BBox): BBox {
   const lat = Math.max(0, LEAST_SPAN - (box.maxLat - box.minLat)) / 2;
@@ -187,10 +202,10 @@ function framed(input: Framing): { box: BBox; close: boolean } {
   const { water, hazards, track, photos, readings = null, spot = null, listed } = input;
   const { width, height } = input;
   const lake = polygonBBox(water);
-  const drawn = overlaysBox(track, photos, readings, spot);
+  const drawn = overlaysBox(lake, track, photos, readings, spot);
   // Hazards alone don't make a frame: the lake is what says where they are.
   if (drawn === null) return { box: lake, close: false };
-  const own = withListed(drawn, hazards, listed);
+  const own = withListed(drawn, hazards, listed, lake);
   const close = grown(own);
   const whole = around(lake, own);
   const shown = (box: BBox) => silhouetteProjection(box, width, height, EDGE_PX);
@@ -333,6 +348,12 @@ function drawOver(input: PictureInput, foot: number): Picture {
     outside: input.hazards.length - shown,
     unsure: input.unsure === true,
     told: input.told,
+    features: {
+      paths: bodyFeaturesToFeatureCollection(input.features).features.map(({ geometry }) =>
+        ringsToPath(ringsOf(geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon), p),
+      ),
+      types: input.features.map(({ type }) => type),
+    },
     partOfLake:
       lake.minLng < view.minLng ||
       lake.maxLng > view.maxLng ||
@@ -362,41 +383,62 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 
 /**
  * "2 more known hazards are outside this picture", or `null` when it has them all. Where there may be others it
- * never reads as all of them: "2+ more", or that there may be.
+ * never reads as all of them: "2+ more", or that there may be. A map that moves has a `view`, and no picture.
  */
-export function footLine({
-  shown,
-  outside,
-  unsure,
-}: Pick<Picture, 'shown' | 'outside' | 'unsure'>): string | null {
+export function footLine(
+  { shown, outside, unsure }: Pick<Picture, 'shown' | 'outside' | 'unsure'>,
+  of: 'picture' | 'view' = 'picture',
+): string | null {
   const more = shown > 0 ? 'more ' : '';
   if (outside <= 0) return unsure ? `There may be ${more}known hazards` : null;
   const are = outside === 1 && !unsure ? 'hazard is' : 'hazards are';
-  return `${outside}${unsure ? '+' : ''} ${more}known ${are} outside this picture`;
+  return `${outside}${unsure ? '+' : ''} ${more}known ${are} outside this ${of}`;
 }
+
+/** Until all of it is read: an empty map with nothing said over it would look like a lake with no hazards. */
+export const LOADING_MAP = 'Loading the map and its hazards…';
 
 /** Under a picture with no hazard on it, where the report has one: none is never what's known then. */
 export const NOT_ON_THE_MAP = 'This report has hazards that aren’t on the map.';
+
+/** What a lake is known for, where no hazard is up: "Weak every season: spring / current, gas hole". */
+export function featuresLine(types: readonly string[]): string | null {
+  if (types.length === 0) return null;
+  const kinds = [...new Set(types)].flatMap((type) =>
+    type !== 'other' && type in BODY_FEATURE_TYPE_LABELS
+      ? [BODY_FEATURE_TYPE_LABELS[type as BodyFeatureType].toLowerCase()]
+      : [],
+  );
+  const spots = counted(types.length, 'spot', 'spots');
+  // Three kinds or more, or one with no name, are on the lake's page.
+  const named = kinds.length > 0 && kinds.length <= 2 && !types.includes('other');
+  return `Weak every season: ${named ? kinds.join(', ') : `${spots} on this lake`}`;
+}
 
 /**
  * Under a picture with no hazard on it: an empty one under *Good* would look like a clear lake. Never where some
  * are outside it or there may be more, which the line on the picture says ({@link footLine}), nor beside a plate in
  * the warning's color, which says what was found.
  *
- * Both of a report's maps say this, its small one and its full one. What the report tells of isn't optional: a
- * caller without it can't say that none is known.
+ * Both of a report's maps say this, its small one and its full one. What the report tells of and what the lake is
+ * known for aren't optional: a caller without them can't say that none is known.
  */
 export const noneLine = ({
   shown,
   outside,
   unsure,
   told,
+  features,
   readings,
 }: Pick<Picture, 'shown' | 'outside' | 'unsure' | 'told'> & {
+  /** The lake's own, by kind: with any of them it isn't so that nothing is known. */
+  features: Pick<Picture['features'], 'types'>;
   readings: { dots: readonly Pick<PictureDot, 'thin'>[] };
 }): string | null => {
   if (shown > 0 || outside > 0 || unsure) return null;
   if (tellsOfHazards(told)) return NOT_ON_THE_MAP;
+  const known = featuresLine(features.types);
+  if (known !== null) return known;
   return readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
 };
 
@@ -420,6 +462,11 @@ export function pictureWords(
       ? [counted(picture.readings.dots.length, 'thickness reading', 'thickness readings')]
       : []),
     ...(picture.track !== null && trackTitle !== null ? [trackTitle] : []),
+    // Where the line under it doesn't say so.
+    ...(picture.features.types.length > 0 &&
+    noneLine(picture) !== featuresLine(picture.features.types)
+      ? [`${counted(picture.features.types.length, 'spot', 'spots')} weak every season`]
+      : []),
   ];
   const foot = footLine(picture) ?? noneLine(picture)?.replace(/\.$/, '');
   return [

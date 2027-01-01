@@ -26,6 +26,10 @@ const SIZE = { width: 400, height: 200 };
 const meet = (a: Box, b: Box) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+/** How far a box is from a spot. */
+const from = (box: Box, { x, y }: { x: number; y: number }) =>
+  Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
+
 describe('a report’s readings on its map', () => {
   it('each has its own plate where there’s room', () => {
     const tags = placeReadings(flat, [reading('A', 100, 100), reading('B', 200, 100)]);
@@ -124,37 +128,81 @@ describe('a report’s readings on its map', () => {
     expect(past?.at.y).toBeGreaterThan(0);
   });
 
-  it('shares the nearest’s plate before its own is far off, unless it’s thin', () => {
-    // Nothing for a long way round B but hazards.
+  /** Nothing for a long way round B but hazards. */
+  const walled = () => {
     const clearOf: Box[] = [];
     for (let x = 100; x <= 300; x += 18)
-      for (let y = 0; y <= 200; y += 18) clearOf.push(boxAround({ x, y }, 10));
-    const tags = (thin: boolean) =>
-      placeReadings(flat, [reading('A', 90, 100), reading('B', 200, 100, { thin })], {
-        clearOf,
-        size: SIZE,
-      });
-    expect(tags(false).map(({ rows }) => rows.length)).toEqual([2]);
-    expect(tags(true).map(({ rows }) => rows.length)).toEqual([1, 1]);
-    const box = tags(true).find(({ id }) => id === 'B')?.box;
-    expect(box && (box.right < 90 || box.left > 308)).toBe(true);
+      for (let y = 0; y <= 200; y += 18)
+        if (Math.max(Math.abs(x - 200), Math.abs(y - 100)) > 19)
+          clearOf.push(boxAround({ x, y }, 10));
+    return clearOf;
+  };
+
+  it('has its letter on its dot before its plate is far off, and never another’s plate', () => {
+    const [a, b, ...rest] = placeReadings(flat, [reading('A', 90, 100), reading('B', 200, 100)], {
+      clearOf: walled(),
+      size: SIZE,
+    });
+    expect(rest).toEqual([]);
+    expect(a?.rows.map(({ letter }) => letter)).toEqual(['A']);
+    expect(a?.lettered).toBeUndefined();
+    expect(b).toMatchObject({ id: 'B', x: 200, y: 100, at: { x: 0, y: 0 }, lettered: true });
+    // Its figure is there to be heard, and its dot to be pressed.
+    expect(b && tagWords(b)).toBe('Thickness reading B: 4″ (measured)');
+    expect(onReading(b ? [b] : [], { x: 203, y: 100 }, 0)).toBe(true);
   });
 
-  it('never counts a second thin one into the first’s plate, however far its own has to be', () => {
-    const clearOf: Box[] = [];
-    for (let x = 100; x <= 300; x += 18)
-      for (let y = 0; y <= 200; y += 18) clearOf.push(boxAround({ x, y }, 10));
-    const plates = (thin: boolean) =>
-      placeReadings(
-        flat,
-        [
-          reading('A', 90, 100, { thin: true, inches: 1 }),
-          reading('B', 200, 100, { thin, inches: 2 }),
-        ],
-        { clearOf, size: SIZE },
-      ).map(({ rows }) => rows.map(({ letter }) => letter));
-    expect(plates(true)).toEqual([['A'], ['B']]);
-    expect(plates(false)).toEqual([['A', 'B']]);
+  it('puts the letters of several at one hole together', () => {
+    const two = [
+      reading('A', 20, 20, { inches: 3 }),
+      reading('B', 200, 100),
+      reading('C', 201, 100),
+    ];
+    const [, both] = placeReadings(flat, two, { clearOf: walled(), size: SIZE });
+    expect(both).toMatchObject({ lettered: true, more: 0 });
+    expect(both?.rows.map(({ letter }) => letter)).toEqual(['B', 'C']);
+  });
+
+  it('has a thin one’s figure farther off, where that’s still nearest its own spot', () => {
+    const tags = (spots: ReadingModel[]) =>
+      placeReadings(flat, spots, { clearOf: walled(), size: SIZE });
+    const thin = reading('B', 200, 100, { thin: true, inches: 1 });
+    // The thinnest always.
+    const [first] = tags([reading('A', 90, 100), thin]);
+    expect(first).toMatchObject({ id: 'B' });
+    expect(first?.lettered).toBeUndefined();
+    expect(first && (first.box.right < 90 || first.box.left > 308)).toBe(true);
+    // And a second, until it would be read as another's.
+    const second = (...others: ReadingModel[]) =>
+      tags([reading('D', 20, 20, { thin: true, inches: 0.5 }), thin, ...others]).find(
+        ({ id }) => id === 'B',
+      )?.lettered;
+    expect(second()).toBeUndefined();
+    expect(second(reading('E', 330, 100), reading('F', 70, 100))).toBe(true);
+  });
+
+  it('gives the thinnest its plate even beside another’s spot, which then has a letter and no figure', () => {
+    const around = [0, 45, 90, 135, 180, 225, 270, 315].map((deg, i) =>
+      reading(
+        'BCDEFGHI'[i] as string,
+        200 + 12 * Math.cos((deg * Math.PI) / 180),
+        100 + 12 * Math.sin((deg * Math.PI) / 180),
+      ),
+    );
+    const [first, ...rest] = placeReadings(flat, [
+      reading('A', 200, 100, { thin: true, inches: 1 }),
+      ...around,
+    ]);
+    expect(first).toMatchObject({ id: 'A' });
+    expect(first?.lettered).toBeUndefined();
+    const nearer = around.filter(
+      (r) => first && from(first.box, flat([r.lng, r.lat])) <= from(first.box, first),
+    );
+    expect(nearer.length).toBeGreaterThan(0);
+    for (const { letter } of nearer)
+      expect(rest.find(({ rows }) => rows.some((r) => r.letter === letter))?.lettered ?? true).toBe(
+        true,
+      );
   });
 
   it('stays whole at a picture’s edges, even under a hazard there', () => {
@@ -171,39 +219,66 @@ describe('a report’s readings on its map', () => {
     }
   });
 
-  it('loses none, and puts no plate over another or under a hazard, however they lie', () => {
-    const at = fc.record({
-      x: fc.integer({ min: 0, max: 400 }),
-      y: fc.integer({ min: 0, max: 200 }),
-      thin: fc.boolean(),
-    });
+  it('puts no plate nearer another’s spot, over another or under a hazard, however they lie', () => {
+    const at = (width: number, height: number) =>
+      fc.record({
+        x: fc.integer({ min: 0, max: width }),
+        y: fc.integer({ min: 0, max: height }),
+        inches: fc.integer({ min: 1, max: 8 }),
+      });
+    // Anywhere, and as close together as on a lake drawn small.
+    const layout = fc.constantFrom([400, 200], [70, 135], [30, 30]).chain(([w = 0, h = 0]) =>
+      fc.record({
+        spots: fc.array(at(w, h), { minLength: 1, maxLength: 12 }),
+        over: fc.array(at(w, h), { maxLength: 8 }),
+      }),
+    );
     fc.assert(
-      fc.property(
-        fc.array(at, { maxLength: 12 }),
-        fc.array(at, { maxLength: 8 }),
-        (spots, over) => {
-          const clearOf = over.map((h) => boxAround(h, 10));
-          const readings = spots.map(({ x, y, thin }, i) =>
-            reading(String.fromCharCode(65 + i), x, y, { thin }),
+      fc.property(layout, ({ spots, over }) => {
+        const moved = (v: { x: number; y: number }) => ({ x: v.x + 20, y: v.y + 10 });
+        const size = { width: 440, height: 220 };
+        const clearOf = over.map((h) => boxAround(moved(h), 10));
+        const readings = spots.map((spot, i) =>
+          reading(String.fromCharCode(65 + i), moved(spot).x, moved(spot).y, {
+            thin: spot.inches <= 2,
+            inches: spot.inches,
+          }),
+        );
+        const tags = placeReadings(flat, readings, { clearOf, size });
+        for (const { box } of tags) {
+          for (const other of [...tags.map((t) => t.box), ...clearOf])
+            if (other !== box) expect(meet(other, box)).toBe(false);
+          expect(box.left >= 0 && box.top >= 0).toBe(true);
+          expect(box.right <= size.width && box.bottom <= size.height).toBe(true);
+        }
+
+        // The thinnest has its figure, on a plate, whatever else there's room for.
+        const [first, ...rest] = tags;
+        expect(first?.lettered).toBeUndefined();
+        expect(first?.rows[0]?.inches).toBe(Math.min(...spots.map(({ inches }) => inches)));
+
+        const onOne = tags.flatMap(({ rows }) => rows.map(({ letter }) => letter));
+        expect(new Set(onOne).size).toBe(onOne.length);
+        const hole = (tag: (typeof tags)[number]) =>
+          readings.filter((r) => Math.hypot(r.lng - tag.x, r.lat - tag.y) < 6);
+        const nearerThanOwn = (tag: (typeof tags)[number]) =>
+          readings.filter(
+            (r) =>
+              !tag.rows.includes(r) &&
+              !(tag.more > 0 && hole(tag).includes(r)) &&
+              from(tag.box, flat([r.lng, r.lat])) <= from(tag.box, tag),
           );
-          const tags = placeReadings(flat, readings, { clearOf, size: SIZE });
-          expect(tags.reduce((n, { rows, more }) => n + rows.length + more, 0)).toBe(spots.length);
-          for (const { box } of tags) {
-            for (const other of [...tags.map((t) => t.box), ...clearOf])
-              if (other !== box) expect(meet(other, box)).toBe(false);
-            expect(box.left >= 0 && box.top >= 0).toBe(true);
-            expect(box.right <= SIZE.width && box.bottom <= SIZE.height).toBe(true);
-          }
-          // Never a thicker one on a plate that has only counted a thin one.
-          expect(
-            tags.reduce((n, t) => n + t.moreThin + t.rows.filter((r) => r.thin).length, 0),
-          ).toBe(spots.filter(({ thin }) => thin).length);
-          for (const { rows } of tags)
-            expect(rows.map(({ thin }) => thin)).toEqual(
-              rows.map(({ thin }) => thin).sort((a, b) => Number(b) - Number(a)),
-            );
-        },
-      ),
+        for (const tag of rest) if (!tag.lettered) expect(nearerThanOwn(tag)).toEqual([]);
+        // Where it can't keep to that, what it's beside has no figure for it to be taken for.
+        const figured = rest.flatMap(({ rows, lettered }) => (lettered ? [] : rows));
+        for (const near of first ? nearerThanOwn(first) : []) expect(figured).not.toContain(near);
+
+        for (const { rows } of tags)
+          expect(rows.map(({ inches }) => inches)).toEqual(
+            rows.map(({ inches }) => inches).sort((a, b) => (a ?? 0) - (b ?? 0)),
+          );
+      }),
+      { numRuns: 400 },
     );
   });
 

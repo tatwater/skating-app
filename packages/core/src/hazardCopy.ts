@@ -608,8 +608,9 @@ const NONE_KNOWN = 'No known hazards. That does not mean the ice is safe';
  */
 export const NO_KNOWN_HAZARDS = `${NONE_KNOWN} — only that nobody has reported one on this lake.`;
 
-/** The same under a small map with no hazard on it, which has a line's room (D690). */
-export const NO_KNOWN_HAZARDS_SHORT = `${NONE_KNOWN}.`;
+/** The same on a report's maps, which have a line's room (D690). It names the lake: another's hazards can be in view. */
+export const NO_KNOWN_HAZARDS_SHORT =
+  'No known hazards on this lake. That does not mean the ice is safe.';
 
 /**
  * The standing caveat under any hazard footprint. Reinforces that the shape is an approximation drawn

@@ -24,6 +24,7 @@ import { useEntryKey, usePictureLinkState } from './panelNavigation';
 import {
   drawPicture,
   footLine,
+  LOADING_MAP,
   noneLine,
   OPEN_MAP,
   PART_OF_LAKE,
@@ -69,9 +70,6 @@ export const PICTURE_WAIT_MS = 10_000;
 
 /** In its room with no signal. What's drawn stays drawn: this is for what hadn't come yet. */
 export const NO_SIGNAL = 'No connection. The map will be here when you’re back online.';
-
-/** And until it's all read: an empty map with nothing said over it would look like a lake with no hazards. */
-export const LOADING_MAP = 'Loading the map and its hazards…';
 
 /** With the lake's own hazards: the same read its page and its map draw from. */
 export function ReportPicture({
@@ -349,6 +347,19 @@ function Drawing({ picture, width, height }: { picture: Picture; width: number; 
             className="stroke-acc"
           />
         )}
+        {/* Quiet, and under every hazard, as the lake's map has it: a fact about the place, and no warning. */}
+        {picture.features.paths.map((path) => (
+          <path
+            key={path}
+            data-slot="picture-feature"
+            d={path}
+            fillRule="evenodd"
+            fillOpacity={0.22}
+            strokeWidth={EDGE}
+            strokeDasharray={`${4 * EDGE} ${2 * EDGE}`}
+            className="fill-fg3 stroke-fg3"
+          />
+        ))}
         {picture.footprints.map(({ id, path, tone, opacity, provisional }) => (
           <path
             key={id}

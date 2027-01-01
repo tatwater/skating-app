@@ -19,6 +19,7 @@ import {
   type MarkedBy,
   OBSERVED_FROM_LABELS,
   otherHazardsLine,
+  polygonBBox,
   reportStripState,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
@@ -75,9 +76,9 @@ import {
   usePanelOver,
   usePanelViewed,
 } from './panelNavigation';
-import { cardFit, overlaysBox } from './panelPhoneFit';
+import { cardFit, isWithin, overlaysBox, reachOf } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
-import { noneLine, partOfLake, withListed } from './pictureModel';
+import { footLine, LOADING_MAP, noneLine, partOfLake, withListed } from './pictureModel';
 import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
@@ -220,10 +221,17 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const mapIsUp = useMapInstance().map !== null;
   const [pictureAlone, setPictureAlone] = useState(false);
   const mapUp = host === undefined ? mapIsUp : water != null && !pictureAlone;
+  const hosted = host !== undefined;
+  // The picture leaves out a photo taken far from the lake, and so its number.
+  const reach = useMemo(
+    () => (hosted && water ? reachOf(polygonBBox(water)) : null),
+    [hosted, water],
+  );
   const numbered = useMemo(() => {
     const numbers = photoNumbers(mapUp ? photos : undefined);
     return (photos ?? []).map((photo) => {
-      const pin = numbers.get(photo.photoId);
+      const there = reach === null || (photo.coord !== undefined && isWithin(reach, photo.coord));
+      const pin = there ? numbers.get(photo.photoId) : undefined;
       const place = photoPlace(photo.coord, landmarks);
       return {
         ...photo,
@@ -231,7 +239,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         ...(place !== undefined ? { place } : {}),
       };
     });
-  }, [mapUp, photos, landmarks]);
+  }, [mapUp, photos, landmarks, reach]);
   const author = report ? (authors?.[report.authorId] ?? null) : null;
   // The map's key for the line: only once it knows whose track it is, so the author's own never reads
   // as someone else's first.
@@ -245,13 +253,18 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         });
   const credit = track?.credit;
   const trackClipped = track?.clipped === true;
-  const hosted = host !== undefined;
   // The lake's, as the map under the card draws them, for what it frames and says with none of them on it. Over
   // another page, the picture reads them itself.
   const lakeRead = useSpareRead(
     api.hazards.listForBody,
     !hosted && body?.available ? { waterBodyId: body.body._id } : 'skip',
   );
+  // And what it's known for every season, which both draw: with any, or not knowing, none isn't what's known (D3).
+  const featuresRead = useSpareRead(
+    api.bodyFeatures.listForBody,
+    body?.available ? { waterBodyId: body.body._id } : 'skip',
+  );
+  const features = answerOf(featuresRead);
   const phone = useIsPhone();
   const bodyBbox = body?.available ? body.body.bbox : undefined;
   const spot = useMemo(
@@ -286,8 +299,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     }
     // Where someone went through is in the frame too. Alone it isn't one: the lake says where it is.
     const skated =
-      overlaysBox(track$, photos$, readings$) && overlaysBox(track$, photos$, readings$, went);
-    return cardFit(`report:${reportId}`, skated ? withListed(skated, onLake, listed) : bodyBbox);
+      overlaysBox(bodyBbox, track$, photos$, readings$) &&
+      overlaysBox(bodyBbox, track$, photos$, readings$, went);
+    return cardFit(
+      `report:${reportId}`,
+      skated ? withListed(skated, onLake, listed, bodyBbox) : bodyBbox,
+    );
   }, [
     phone,
     loading.fit,
@@ -316,6 +333,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     hazards !== undefined &&
     answers !== undefined &&
     aroundRead !== undefined &&
+    featuresRead !== undefined &&
     (track === null || keyTitle !== null);
   // All that its *Hazards* lists, and what it says of the ice: one answer, for both of its maps.
   const told = useMemo<ReportTold | null>(
@@ -334,18 +352,23 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         : null,
     [report, hazards, answers, aroundRead, around, isOwn],
   );
+  // Until it's read, as if it is.
+  const lakeThere = body?.available !== false;
   // The same words over its full map as under its picture, which led here.
-  const onLake = answerOf(lakeRead);
-  const hazardWords =
-    hosted || onLake === undefined || told === null
-      ? null
-      : noneLine({
-          shown: onLake.length,
-          outside: 0,
-          unsure: aroundRead instanceof Error,
-          told,
-          readings: { dots: readingsOf(readings$) },
-        });
+  const unsure = aroundRead instanceof Error || featuresRead instanceof Error;
+  const hazardWords = useMemo(() => {
+    if (!lakeThere) return null;
+    if (lakeRead === undefined || featuresRead === undefined || told === null) return LOADING_MAP;
+    const known = {
+      shown: answerOf(lakeRead)?.length ?? 0,
+      outside: 0,
+      unsure: unsure || lakeRead instanceof Error,
+      told,
+      features: { types: (features ?? []).map(({ type }) => type) },
+      readings: { dots: readingsOf(readings$) },
+    };
+    return known.shown > 0 ? null : (footLine(known) ?? noneLine(known));
+  }, [lakeThere, lakeRead, featuresRead, features, told, unsure, readings$]);
   const pictured = useMemo<PictureDrawn | undefined>(
     () =>
       pictureKnown && told !== null
@@ -356,8 +379,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             spot: spotOverlay(reportId, spot?.coord),
             openHazardId: spot?.drawn ? spot.story.hazardId : null,
             listed,
-            unsure: aroundRead instanceof Error,
+            unsure,
             told,
+            features: features ?? [],
             trackKey: keyTitle === null ? null : { title: keyTitle },
             trackClipped,
           }
@@ -371,7 +395,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       reportId,
       spot,
       listed,
-      aroundRead,
+      unsure,
+      features,
       keyTitle,
       trackClipped,
     ],
@@ -395,6 +420,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
               readings: readings$,
               ...(fit !== undefined ? { fit } : {}),
               hazardWords,
+              countsHazards: lakeThere,
               trackKey:
                 keyTitle === null
                   ? null
@@ -413,6 +439,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       track$,
       photos$,
       readings$,
+      lakeThere,
       keyTitle,
       credit,
       trackClipped,

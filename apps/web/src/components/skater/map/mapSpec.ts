@@ -136,6 +136,8 @@ export interface MapSpec {
   trackKey: MapTrackKey | null;
   /** What the key says where the map has no hazard to show, so an empty one never looks like a clear lake (D3). */
   hazardWords: string | null;
+  /** Say how many of the lake's hazards there are while none of them is in view: the map went in to a part without. */
+  countsHazards: boolean;
   mode: MapMode | null;
   dock: DockControls;
 }
@@ -196,6 +198,7 @@ export function defineMapSpec(input: MapSpecInput): MapSpec {
     overlays: { ...NO_OVERLAYS, ...input.overlays },
     trackKey: input.trackKey ?? null,
     hazardWords: input.hazardWords ?? null,
+    countsHazards: input.countsHazards ?? false,
     mode: input.mode ?? null,
     dock: { ...NO_DOCK, ...input.dock },
   };
@@ -319,6 +322,8 @@ export function panelMapSpec(
     trackKey?: MapTrackKey | null;
     /** See {@link MapSpec.hazardWords}. */
     hazardWords?: string | null;
+    /** See {@link MapSpec.countsHazards}. */
+    countsHazards?: boolean;
     photos?: MapOverlay | null;
     readings?: MapOverlay | null;
     /**
@@ -342,6 +347,7 @@ export function panelMapSpec(
     track = null,
     trackKey = null,
     hazardWords = null,
+    countsHazards = false,
     photos = null,
     readings = null,
     fit,
@@ -360,6 +366,7 @@ export function panelMapSpec(
     // Nothing to key without a line.
     trackKey: track === null ? null : trackKey,
     hazardWords,
+    countsHazards,
     dock: { zoom: true, layers: true, imagery: true, legend: true },
   });
 }
@@ -439,6 +446,7 @@ export type MapSpecOp =
   | { kind: 'overlay'; name: MapOverlayName; overlay: MapOverlay | null }
   | { kind: 'trackKey'; trackKey: MapTrackKey | null }
   | { kind: 'hazardWords'; hazardWords: string | null }
+  | { kind: 'countsHazards'; countsHazards: boolean }
   | { kind: 'mode'; mode: MapMode | null }
   | { kind: 'dock'; control: DockControl; on: boolean };
 
@@ -501,6 +509,9 @@ export function diffMapSpec(prev: MapSpec | null, next: MapSpec): MapSpecOp[] {
   if (prev?.hazardWords !== next.hazardWords) {
     ops.push({ kind: 'hazardWords', hazardWords: next.hazardWords });
   }
+  if (prev?.countsHazards !== next.countsHazards) {
+    ops.push({ kind: 'countsHazards', countsHazards: next.countsHazards });
+  }
   if (!prev || !sameMode(prev.mode, next.mode)) ops.push({ kind: 'mode', mode: next.mode });
   for (const control of DOCK_CONTROLS) {
     if (prev?.dock[control] !== next.dock[control]) {
@@ -541,6 +552,9 @@ export function applyMapSpecOps(base: MapSpec, ops: readonly MapSpecOp[]): MapSp
         break;
       case 'hazardWords':
         spec = { ...spec, hazardWords: op.hazardWords };
+        break;
+      case 'countsHazards':
+        spec = { ...spec, countsHazards: op.countsHazards };
         break;
       case 'mode':
         spec = { ...spec, mode: op.mode };

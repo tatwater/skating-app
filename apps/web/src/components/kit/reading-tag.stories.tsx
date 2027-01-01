@@ -7,6 +7,7 @@ import {
   type ReadingAt,
   ReadingDot,
   ReadingLetter,
+  ReadingLetterDot,
   type ReadingRow,
   ReadingStem,
   ReadingTag,
@@ -20,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'A thickness reading on a map: a dot on the spot and a plate beside it, on a stem, with the letter its line in the report has, and the figure. The warning’s color is for one the thin-ice warning is for. Readings too near to tell apart share a plate, a row each. It takes no pointer, so a hazard under it gets the press.',
+          'A thickness reading on a map: a dot on the spot and a plate beside it, on a stem, with the letter its line in the report has, and the figure. The warning’s color is for one the thin-ice warning is for. Readings at one hole share a plate, a row each, and one with no room near it for a plate has its letter on its dot. It takes no pointer, so a hazard under it gets the press.',
       },
     },
   },
@@ -64,6 +65,13 @@ export const Kinds: Story = {
           <ReadingTag rows={rows} {...tag} className="absolute" />
         </span>
       ))}
+      <ReadingLetterDot role="img" aria-label="Thickness reading Q" letters={['Q']} thin={false} />
+      <ReadingLetterDot
+        role="img"
+        aria-label="Thickness readings R and S"
+        letters={['R', 'S']}
+        thin
+      />
       <HazardMark />
       <PhotoPin n={3} />
       <span className="text-assist text-fg1">

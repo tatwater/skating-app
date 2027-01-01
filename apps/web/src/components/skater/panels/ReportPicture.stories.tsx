@@ -22,6 +22,7 @@ import { REPORT_PAT, REPORT_THIN } from './panelFixtures';
 import {
   CROWDED_LAKES,
   PICTURE_DRAWN,
+  PICTURE_FEATURES,
   PICTURE_HAZARDS,
   PICTURE_READ,
   PICTURE_WATER,
@@ -29,10 +30,10 @@ import {
   spotAt,
   toldBy,
 } from './pictureFixtures';
-import { NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
+import { LOADING_MAP, NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { HAZARDS_NOW, LOADING_MAP, NO_SIGNAL, ReportPictureView } from './ReportPicture';
+import { HAZARDS_NOW, NO_SIGNAL, type PictureDrawn, ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -64,7 +65,11 @@ const PAT: ReportPanelData = {
 type Picture = Parameters<typeof ReportPictureView>[0];
 /** What the report tells of hazards is never a story's to say: it's the card's own list ({@link toldBy}). */
 type Shown = Partial<Omit<Picture, 'drawn'>> & {
-  drawn?: Omit<NonNullable<Picture['drawn']>, 'told'> | undefined;
+  drawn?:
+    | (Omit<NonNullable<Picture['drawn']>, 'told' | 'features'> & {
+        features?: PictureDrawn['features'];
+      })
+    | undefined;
 };
 
 const Foot = () => (
@@ -100,7 +105,7 @@ function Sheet(props: Shown & { data?: ReportPanelData }) {
             over="Latest"
             lake="Mascoma Lake"
             water={PICTURE_WATER}
-            drawn={drawn && { ...drawn, told: toldBy(data) }}
+            drawn={drawn && { features: [], ...drawn, told: toldBy(data) }}
             hazards={PICTURE_HAZARDS}
             {...over}
           />
@@ -300,12 +305,12 @@ function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
     play: async ({ canvasElement }) => {
       for (const quad of pairQuads(canvasElement)) {
         const picture = await pictureIn(quad);
-        await expect(within(picture).getByText(PART_OF_LAKE)).toBeVisible();
+        if (kind !== 'tall') await expect(within(picture).getByText(PART_OF_LAKE)).toBeVisible();
         const boxes = (selector: string) =>
           [...picture.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
         const plates = boxes('[data-slot="reading-tag"] > span');
         const marks = boxes('[data-slot="hazard-mark"] > rect');
-        await expect(plates.length).toBeGreaterThan(4);
+        await expect(plates.length).toBeGreaterThan(3);
         await expect(marks.length).toBeGreaterThan(2);
         for (const plate of plates)
           for (const other of [...marks, ...plates])
@@ -322,6 +327,8 @@ function crowdedLake(kind: keyof typeof CROWDED_LAKES): Story {
 }
 export const MarksClose: Story = crowdedLake('narrow');
 export const MarksCloseOnABigLake: Story = crowdedLake('broad');
+/** Small in a short strip: each figure is nearest the spot it was measured at. */
+export const MarksCloseOnATallLake: Story = crowdedLake('tall');
 
 /** No hazard known, and none in the report: an empty map under *Good* could look clear, so it says what that doesn't mean. */
 export const NoneKnown: Story = {
@@ -358,6 +365,31 @@ export const OnlyInTheReport: Story = {
       await expect(within(quad).getByText('Pressure ridge')).toBeVisible();
       await expect(within(picture).getByText(NOT_ON_THE_MAP)).toBeVisible();
       await expect(quad).not.toHaveTextContent(/No known hazards|more known hazards/);
+    }
+  },
+};
+
+/** No hazard is up, but the lake has a spring: it's drawn, quietly, and said, and never that none is known. */
+export const WeakEverySeason: Story = {
+  render: () => (
+    <SkaterPair height="48rem">
+      {() => (
+        <Open
+          data={{ ...PAT, hazards: [] }}
+          hazards={[]}
+          drawn={{ ...PICTURE_DRAWN, features: PICTURE_FEATURES }}
+        />
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(picture.querySelectorAll('[data-slot="picture-feature"]')).toHaveLength(2);
+      await expect(
+        within(picture).getByText('Weak every season: spring / current, bridge narrows'),
+      ).toBeVisible();
+      await expect(quad).not.toHaveTextContent(/No known hazards/);
     }
   },
 };

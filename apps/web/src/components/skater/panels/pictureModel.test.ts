@@ -6,6 +6,7 @@ import { type Box, boxAround } from '../map/readingSpots';
 import {
   CROWDED_LAKES,
   NOTHING_TOLD,
+  PICTURE_FEATURES,
   PICTURE_HAZARDS,
   PICTURE_INPUT,
   PICTURE_READ,
@@ -15,6 +16,7 @@ import {
 } from './pictureFixtures';
 import {
   drawPicture,
+  featuresLine,
   footLine,
   NOT_ON_THE_MAP,
   noneLine,
@@ -29,6 +31,20 @@ const meet = (a: Box, b: Box) =>
 const ALONE = { ...PICTURE_INPUT, track: null, photos: null };
 const photoAt = (lat: number, lng: number) =>
   photosOverlay('r1', [{ photoId: 'a', coord: { lat, lng }, thumbUrl: 'a' }]);
+
+describe('a photo from home', () => {
+  it('leaves the track, and the lake, as big as they’d be without it', () => {
+    const track = PICTURE_INPUT.track;
+    const home = photoAt(42, -70);
+    for (const frameOf of [pictureFrame, partOfLake]) {
+      expect(frameOf({ ...ALONE, track, photos: home })).toEqual(frameOf({ ...ALONE, track }));
+      expect(frameOf({ ...ALONE, photos: home })).toEqual(frameOf(ALONE));
+    }
+    const picture = drawPicture({ ...ALONE, track, photos: home });
+    expect(picture.photos).toEqual([]);
+    expect(picture.track).not.toBeNull();
+  });
+});
 
 describe('the frame of a report’s picture', () => {
   it('is the lake for a report that drew nothing, and never its hazards alone', () => {
@@ -152,7 +168,7 @@ describe('a report’s picture', () => {
   });
 
   it.each(
-    (['narrow', 'broad'] as const).flatMap((lake) =>
+    (['narrow', 'broad', 'tall'] as const).flatMap((lake) =>
       (
         [
           ['a phone', 390, 168],
@@ -163,7 +179,13 @@ describe('a report’s picture', () => {
   )(
     'has every figure in the clear where marks are close: a %s lake on %s',
     (lake, _, width, height) => {
-      const drew = drawPicture({ ...CROWDED_LAKES[lake], told: NOTHING_TOLD, width, height });
+      const drew = drawPicture({
+        ...CROWDED_LAKES[lake],
+        told: NOTHING_TOLD,
+        features: [],
+        width,
+        height,
+      });
       const { hazards, readings, photos } = drew;
       const marks = hazards.map((mark) => boxAround(mark, 10));
       expect(marks.length).toBeGreaterThanOrEqual(3);
@@ -176,7 +198,20 @@ describe('a report’s picture', () => {
           true,
         );
       }
+      // None without its figure, and each nearest its own spot.
       expect(readings.tags.flatMap(({ rows }) => rows)).toHaveLength(readings.dots.length);
+      for (const { rows, box, lettered } of readings.tags) {
+        expect(lettered).toBeUndefined();
+        const away = ({ x, y }: { x: number; y: number }) =>
+          Math.hypot(
+            Math.max(box.left - x, 0, x - box.right),
+            Math.max(box.top - y, 0, y - box.bottom),
+          );
+        const own = readings.dots.find(({ letter }) => letter === rows[0]?.letter);
+        for (const dot of readings.dots)
+          if (!rows.some(({ letter }) => letter === dot.letter))
+            expect(away(dot)).toBeGreaterThan(own ? away(own) : 0);
+      }
       // The one the warning is about is near its own spot.
       if (lake === 'narrow') {
         const thin = readings.tags[0];
@@ -297,7 +332,7 @@ describe('what the picture says', () => {
   it('with no hazard known, says that it doesn’t mean the ice is safe', () => {
     const empty = drawPicture({ ...ALONE, hazards: [] });
     expect(pictureWords('Lake Morey', empty, none)).toBe(
-      'Map of Lake Morey. No known hazards. That does not mean the ice is safe. Open the full map',
+      'Map of Lake Morey. No known hazards on this lake. That does not mean the ice is safe. Open the full map',
     );
     expect(noneLine({ ...empty, outside: 2 })).toBeNull();
     expect(noneLine({ ...empty, unsure: true })).toBeNull();
@@ -324,6 +359,33 @@ describe('what the picture says', () => {
     const plain = { ...told, told: NOTHING_TOLD };
     expect(noneLine({ ...plain, readings: readings(true) })).toBeNull();
     expect(noneLine({ ...plain, readings: readings(false) })).toBe(NO_KNOWN_HAZARDS_SHORT);
+  });
+
+  it('with something the lake is known for, says that, and never that nothing is known', () => {
+    const spring = drawPicture({ ...ALONE, hazards: [], features: PICTURE_FEATURES });
+    expect(spring.features.paths).toHaveLength(2);
+    expect(noneLine(spring)).toBe('Weak every season: spring / current, bridge narrows');
+    expect(pictureWords('Lake Morey', spring, none)).toBe(
+      'Map of Lake Morey. Weak every season: spring / current, bridge narrows. Open the full map',
+    );
+    // The report's own come first.
+    const told = { ...NOTHING_TOLD, listed: [{ id: 'gone' }] };
+    expect(noneLine({ ...spring, told })).toBe(NOT_ON_THE_MAP);
+    // With a hazard on it too, somebody who can't see it still hears of both.
+    const both = drawPicture({ ...ALONE, features: PICTURE_FEATURES });
+    expect(pictureWords('Lake Morey', both, none)).toBe(
+      'Map of Lake Morey: 4 hazards known now, 2 spots weak every season. Open the full map',
+    );
+  });
+
+  it('says how many there are where their kinds won’t fit a line, or one has no name', () => {
+    expect(featuresLine([])).toBeNull();
+    expect(featuresLine(['gas_hole', 'gas_hole'])).toBe('Weak every season: gas hole');
+    expect(featuresLine(['other'])).toBe('Weak every season: 1 spot on this lake');
+    expect(featuresLine(['gas_hole', 'other'])).toBe('Weak every season: 2 spots on this lake');
+    expect(featuresLine(['gas_hole', 'delta', 'reef_hole'])).toBe(
+      'Weak every season: 3 spots on this lake',
+    );
   });
 
   it('never reads as all of them where there may be others', () => {

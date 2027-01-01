@@ -1,6 +1,11 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-import { ReadingDot, ReadingStem, ReadingTag } from '@/components/kit/reading-tag';
+import {
+  ReadingDot,
+  ReadingLetterDot,
+  ReadingStem,
+  ReadingTag,
+} from '@/components/kit/reading-tag';
 
 import type { ProjectingMap } from './MapMarksLayer';
 import {
@@ -19,9 +24,10 @@ export function ReadingMarks({
   tags: readonly PlacedTag[];
   dots: readonly { letter: string; thin: boolean; x: number; y: number }[];
 }) {
+  const plated = tags.filter(({ lettered }) => !lettered);
   return (
     <>
-      {tags.map(({ id, at, rows, x, y }) => (
+      {plated.map(({ id, at, rows, x, y }) => (
         <ReadingStem
           key={id}
           data-reading={id}
@@ -41,20 +47,33 @@ export function ReadingMarks({
           <ReadingDot thin={thin} />
         </span>
       ))}
-      {tags.map((tag) => (
-        <ReadingTag
-          key={tag.id}
-          role="img"
-          aria-label={tagWords(tag)}
-          data-reading={tag.id}
-          rows={tag.rows}
-          more={tag.more}
-          moreThin={tag.moreThin}
-          at={tag.at}
-          className="absolute top-0 left-0"
-          style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
-        />
-      ))}
+      {tags.map((tag) =>
+        tag.lettered ? (
+          <ReadingLetterDot
+            key={tag.id}
+            role="img"
+            aria-label={tagWords(tag)}
+            data-reading={tag.id}
+            letters={tag.rows.map(({ letter }) => letter)}
+            thin={tag.rows[0]?.thin === true}
+            className="absolute top-0 left-0"
+            style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
+          />
+        ) : (
+          <ReadingTag
+            key={tag.id}
+            role="img"
+            aria-label={tagWords(tag)}
+            data-reading={tag.id}
+            rows={tag.rows}
+            more={tag.more}
+            moreThin={tag.moreThin}
+            at={tag.at}
+            className="absolute top-0 left-0"
+            style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
+          />
+        ),
+      )}
     </>
   );
 }
@@ -89,7 +108,7 @@ export function ReadingTags({
     });
     placedRef.current = tags;
     const nodes = [...(host.current?.querySelectorAll<HTMLElement>('[data-reading]') ?? [])];
-    // Each has two: its plate, and its stem under all of them.
+    // Each has two, its plate and its stem under all of them, or its lettered dot.
     for (const node of nodes) {
       const tag = tags.find(({ id }) => id === node.dataset.reading);
       if (tag) put(node, tag);
@@ -122,4 +141,6 @@ export function ReadingTags({
 
 /** What's on each plate and how it hangs: all that a move of the map can change but where it is. */
 const plates = (tags: readonly PlacedTag[]) =>
-  JSON.stringify(tags.map(({ rows, more, moreThin, at }) => [rows, more, moreThin, at]));
+  JSON.stringify(
+    tags.map(({ rows, more, moreThin, at, lettered }) => [rows, more, moreThin, at, lettered]),
+  );
