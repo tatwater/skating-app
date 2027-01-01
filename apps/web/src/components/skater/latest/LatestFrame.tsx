@@ -71,9 +71,11 @@ export function LatestFrame({
   const phone = useIsPhone();
   const oneColumn = midWidth || phone;
   // Phone (row 9): one column at a time; an open report goes back to its row in the feed, so the
-  // feed is the one under the drawer.
+  // feed is the one under the drawer. The columns wear it at any width: a phone turned upright again is
+  // laid out before this has heard, and a column hidden for that moment would lose the field typed in.
   const chosen = useChromeStore((s) => s.latestPhonePane);
-  const pane = open || !phone ? 'feed' : chosen;
+  const onPhone = open ? 'feed' : chosen;
+  const pane = phone ? onPhone : 'feed';
   useEffect(() => {
     if (open) useChromeStore.getState().setLatestPhonePane('feed');
   }, [open]);
@@ -100,7 +102,7 @@ export function LatestFrame({
           aria-label="Filters"
           className={cn(
             'w-(--size-latest-filters) shrink-0',
-            pane === 'filters' ? PHONE_COLUMN : 'max-md:hidden',
+            onPhone === 'filters' ? PHONE_COLUMN : 'max-md:hidden',
           )}
         >
           {side(filters)}
@@ -112,7 +114,7 @@ export function LatestFrame({
           inert={open || undefined}
           className={cn(
             'w-[40rem] min-w-0 shrink pt-(--space-7) pb-(--space-14)',
-            pane === 'feed' ? PHONE_COLUMN : 'max-md:hidden',
+            onPhone === 'feed' ? PHONE_COLUMN : 'max-md:hidden',
           )}
         >
           {oneColumn && accidents && (
@@ -137,7 +139,7 @@ export function LatestFrame({
             aria-label={phone ? 'Wanted' : 'Recommended and wanted'}
             className={cn(
               'w-[18.75rem] shrink-0 max-xl:hidden',
-              pane === 'wanted' && `max-md:block ${PHONE_COLUMN}`,
+              onPhone === 'wanted' && `max-md:block ${PHONE_COLUMN}`,
             )}
           >
             {side(

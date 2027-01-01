@@ -513,6 +513,9 @@ export const TurnedWhileTyping: Story = {
     const box = await q.findByRole<HTMLInputElement>('textbox', { name: 'Thickness at least' });
     box.focus();
     await realKeyboard().press('4');
+    // Something reads the layout before the page has heard which way up it is, as anything may.
+    const turned = new AbortController();
+    window.addEventListener('resize', () => box.getBoundingClientRect(), turned);
     for (const [width, height] of [
       [844, 390],
       [390, 844],
@@ -520,7 +523,7 @@ export const TurnedWhileTyping: Story = {
       await phoneScreen(width, height);
       await waitFor(() => expect(window.innerWidth).toBe(width));
       await frame();
-      await expect(box).toHaveFocus();
+      await expect(box, `${width}`).toHaveFocus();
       await expect(box.value).toBe('4');
       // As tall as what's in it either way, and never under the phone's bar.
       const column = must(box.closest<HTMLElement>('[data-slot="held-column-content"]'));
@@ -530,6 +533,7 @@ export const TurnedWhileTyping: Story = {
         column.offsetHeight,
       );
     }
+    turned.abort();
   },
 };
 
