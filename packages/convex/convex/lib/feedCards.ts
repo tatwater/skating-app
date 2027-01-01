@@ -239,6 +239,7 @@ export async function toFeedCard(
 ): Promise<FeedCardData> {
   if (!caches.marks) caches.marks = marksCache();
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
+  caches.marks.lakes.set(r.waterBodyId, body.doc ?? null);
   const thickness = thicknessSummaryOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
   return {

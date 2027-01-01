@@ -1051,6 +1051,7 @@ export const getDetail = query({
 
     const fulfillingReports = [];
     const marks = marksCache();
+    marks.lakes.set(bounty.waterBodyId, body);
     for (const reportId of bounty.fulfillingReportIds) {
       const report = await ctx.db.get(reportId);
       if (report?.moderationStatus !== 'visible') continue;

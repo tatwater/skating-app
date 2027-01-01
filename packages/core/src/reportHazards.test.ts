@@ -103,6 +103,12 @@ describe('otherHazardsLine', () => {
     expect(line(['a'], [], { atLeast: true })).toBe('1+ known hazards on this lake');
   });
 
+  it('isn’t silent where all it read is listed already, or nothing could be read, and there is more', () => {
+    const more = { atLeast: true, lakeName: 'Lake Morey' };
+    expect(line(['a'], ['a'], more)).toBe('More known hazards on Lake Morey');
+    expect(line([], [], more)).toBe('Known hazards on Lake Morey');
+  });
+
   it('says nothing with none: not that there are none (D3)', () => {
     expect(line([], [])).toBeNull();
     expect(line(['a'], ['a'])).toBeNull();
@@ -136,6 +142,14 @@ describe('cardHazardLabels', () => {
     expect(cardHazardLabels(['thin_ice'])).toEqual([]);
     expect(cardHazardLabels([])).toEqual([]);
     expect(cardHazardLabels()).toEqual([]);
+  });
+
+  it('says there may be more where not all of them could be read', () => {
+    expect(cardHazardLabels([], true)).toEqual(['May have hazards']);
+    expect(cardHazardLabels(['open_water'], true)).toEqual([
+      'Open water / lead',
+      'May have more hazards',
+    ]);
   });
 
   it('has a place for every kind there is, so none can go unsaid', () => {

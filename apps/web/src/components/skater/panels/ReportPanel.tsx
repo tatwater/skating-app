@@ -12,6 +12,7 @@ import {
   formatConditions,
   formatLocationLine,
   formatSeason,
+  GROUP_SHARE_TIME_ZONE,
   heldWords,
   isLeaving,
   type MarkedBy,
@@ -119,7 +120,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // What it said of hazards that were already on the map.
   const answers = useQuery(api.hazardAnswers.inReport, useSignedInArgs(found));
   // And what its lake has besides: the author's other marks that day, everybody's now, an accident (D655).
-  const around = useQuery(api.hazards.aroundReport, useSignedInArgs(found));
+  // Asked with the report and not after it, so a warning is there when the words are. It takes any id.
+  const around = useQuery(api.hazards.aroundReport, useSignedInArgs({ reportId }));
   // Only where one isn't by anything: then it's said by how far off the nearest named place is.
   const landmarks = useQuery(
     api.landmarks.listForBody,
@@ -303,7 +305,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       : heldWords(report, {
           own: isOwn,
           author: author === null || author.deleted || authorBlocked ? null : author,
-          timeZone,
+          // A lake whose own isn't known yet is told by the server's, as in the group email: never by the
+          // reader's, or one skate would be on two days.
+          timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,
           now,
         });
   const lines = reportPageHazards(

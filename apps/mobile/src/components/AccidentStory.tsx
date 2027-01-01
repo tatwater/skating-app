@@ -28,15 +28,16 @@ import { useToast } from './Toast';
 
 /** The lake's own zone for an accident's day (D503), from the phone's copy when there is no signal. */
 export function useAccidentTimeZone(waterBodyId: string | undefined): string {
+  return useLakeTimeZone(waterBodyId) ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** The lake's own, `null` for one whose isn't known, and `undefined` until that's been asked. */
+export function useLakeTimeZone(waterBodyId: string | undefined): string | null | undefined {
   const live = useQuery(
     api.waterBodies.timeZone,
     waterBodyId !== undefined ? { waterBodyId: waterBodyId as Id<'waterBodies'> } : 'skip',
   );
-  return (
-    live ??
-    (waterBodyId !== undefined ? cachedBodyTimeZone(waterBodyId) : null) ??
-    Intl.DateTimeFormat().resolvedOptions().timeZone
-  );
+  return live ?? (waterBodyId !== undefined ? cachedBodyTimeZone(waterBodyId) : null) ?? live;
 }
 
 /** The first mark on a card or a row, ahead of *Don't go* (D503). */

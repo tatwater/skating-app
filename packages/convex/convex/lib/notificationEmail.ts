@@ -13,6 +13,7 @@ import {
   ACCIDENT_MARK,
   type BountyNear,
   describeNotification,
+  MAY_HAVE_HAZARDS,
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_LABELS,
   type NotificationTarget,
@@ -97,7 +98,11 @@ const ratingWord = (q: SkateQuality | undefined): string | undefined =>
  */
 const markOf = (r: EmailReport, units: Units): { mark?: string } => {
   const thin = thinIceLabel(r, units);
-  const marks = [...(r.wentThrough ? [ACCIDENT_MARK] : []), ...(thin === null ? [] : [thin])];
+  const marks = [
+    ...(r.wentThrough ? [ACCIDENT_MARK] : []),
+    ...(thin === null ? [] : [thin]),
+    ...(r.hazardsUnread ? [MAY_HAVE_HAZARDS] : []),
+  ];
   return marks.length > 0 ? { mark: marks.join(' · ') } : {};
 };
 

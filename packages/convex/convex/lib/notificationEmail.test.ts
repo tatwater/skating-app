@@ -192,6 +192,7 @@ describe('notificationEmailContent', () => {
       { wentThrough: true as const },
       // One marked on the map alone has no figure, and is given none.
       { thinIceMarked: true as const },
+      { hazardsUnread: true as const },
     ];
     const c = must(
       notificationEmailContent(
@@ -217,6 +218,7 @@ describe('notificationEmailContent', () => {
       'Went through the ice · Thin ice: 1.5″',
       'Went through the ice',
       'Thin ice marked',
+      'May have hazards',
     ]);
     expectNoVerdict(c);
   });

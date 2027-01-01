@@ -121,12 +121,15 @@ export const HAZARD_TYPES_WORST_FIRST = [
 /** How many kinds a card names before it counts the rest. */
 export const CARD_HAZARD_NAMES = 2;
 
+/** On a row whose report's hazards couldn't all be read, in place of a silence that reads as none (D3). */
+export const MAY_HAVE_HAZARDS = 'May have hazards';
+
 /**
  * The hazards a card names: `Open water / lead`, `Pressure ridge`, and `3 more hazards`. The worst come
  * first and the rest are counted, never dropped. Thin ice is left to its own mark, which every card with it
- * wears. Empty with none, which says nothing (D3).
+ * wears. Empty with none, which says nothing (D3). `unread`: some couldn't be read.
  */
-export function cardHazardLabels(types: readonly HazardType[] = []): string[] {
+export function cardHazardLabels(types: readonly HazardType[] = [], unread = false): string[] {
   const told: readonly HazardType[] = types.filter((type) => type !== 'thin_ice');
   const kinds = HAZARD_TYPES_WORST_FIRST.filter((type) => told.includes(type));
   // One left over is named: its name takes no more room than saying there's one more.
@@ -135,6 +138,7 @@ export function cardHazardLabels(types: readonly HazardType[] = []): string[] {
   return [
     ...named.map((type) => HAZARD_TYPE_LABELS[type]),
     ...(rest > 0 ? [`${rest} more hazards`] : []),
+    ...(unread ? [told.length > 0 ? 'May have more hazards' : MAY_HAVE_HAZARDS] : []),
   ];
 }
 
@@ -159,8 +163,12 @@ export function otherHazardsLine({
 }): string | null {
   const shown = new Set(listed);
   const others = onLake.filter((id) => !shown.has(id)).length;
-  if (others === 0) return null;
+  const on = `on ${lakeName ?? 'this lake'}`;
+  if (others === 0) {
+    // All that was read is listed here already, and the lake has more.
+    return atLeast ? `${listed.length > 0 ? 'More known' : 'Known'} hazards ${on}` : null;
+  }
   const count = `${others}${atLeast ? '+' : ''}`;
   const hazards = others === 1 && !atLeast ? 'hazard' : 'hazards';
-  return `${count} ${listed.length > 0 ? 'more ' : ''}known ${hazards} on ${lakeName ?? 'this lake'}`;
+  return `${count} ${listed.length > 0 ? 'more ' : ''}known ${hazards} ${on}`;
 }

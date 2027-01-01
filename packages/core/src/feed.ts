@@ -237,6 +237,8 @@ export interface FeedCardData {
   thinIceMarked?: true;
   /** What else they marked there that day, one entry a hazard (D657). Absent for none, which says nothing. */
   hazardTypes?: HazardType[];
+  /** There may be more than those: the server stops reading at what one query can hold. */
+  hazardsUnread?: true;
   /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
   /**
@@ -647,7 +649,7 @@ export function buildFeedCardView(
     sightingLabels: describeSightings(data),
     isDontGo: data.suitability === 'dont_go',
     thinIceLabel: thinIceLabel(data, units),
-    hazardLabels: cardHazardLabels(data.hazardTypes),
+    hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     conflicting: data.conflicting === true,
     chips,

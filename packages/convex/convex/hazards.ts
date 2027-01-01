@@ -103,7 +103,17 @@ import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
 import { assertOwnedPhotos, shownPhotoIds } from './lib/photoAccess';
-import { filedPins, reportMarks, thinIceMarkedIn } from './lib/reportMarks';
+import { DOC_MAX } from './lib/readBudget';
+import {
+  charge,
+  filedPins,
+  isSpent,
+  type MarksBudget,
+  marksCache,
+  pinsWithin,
+  reportMarks,
+  thinIceMarkedIn,
+} from './lib/reportMarks';
 import { claimFolded, PINS_READ } from './lib/reportPins';
 import { getViewableReport, loadBlockedAuthorIds } from './lib/reportVisibility';
 import { takeCappedResult } from './lib/scan';
@@ -1302,7 +1312,8 @@ async function reportHazards(
   );
   for (const pin of order) {
     if (!isUserVisibleHazard(pin)) continue;
-    const live = await resolveHazardSurvivor(ctx, pin._id);
+    const live =
+      pin.mergedIntoHazardId === undefined ? pin : await resolveHazardSurvivor(ctx, pin._id);
     if (!isUserVisibleHazard(live)) continue;
     const marked = its(pin) && pin.wentThroughAt !== undefined;
     const already = listed.get(live._id);
@@ -1348,41 +1359,53 @@ export const listForReport = query({
     const reportId = ctx.db.normalizeId('reports', args.reportId);
     const report = reportId === null ? null : await getViewableReport(ctx, reportId);
     if (report === null) return [];
-    const pins = await filedPins(ctx, report);
+    const { pins } = await filedPins(ctx, report, marksCache(AROUND_BYTES).budget);
     return reportHazards(ctx, pins, (await getCurrentProfile(ctx))?._id, report._id);
   },
 });
 
 /** A lake's hazards read to count them. Past it a report says *300+*, never a number that's short. */
 const LAKE_PINS_READ = 300;
+/**
+ * What one report's page may weigh in pins (`MARKS_BYTES` says why): its own first, and its lake's with what's
+ * left. Far past any lake's, so the heaviest drawings cost a *+* and never the page.
+ */
+const AROUND_BYTES = 4 * DOC_MAX;
 
 /**
  * The pins a lake's page lists now (`listForBody`, the same rule): this season's, up, and no crossing past
- * its window. Ids alone, for a report to count the ones it doesn't show itself.
+ * its window. Ids alone, for a report to count the ones it doesn't show itself. Off the lake's active ones,
+ * so what has healed there takes no room from what hasn't.
  */
 async function onLakeNow(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'>,
   now: number,
+  budget: MarksBudget,
 ): Promise<{ ids: Id<'hazards'>[]; capped: boolean }> {
   const season = resolveSeason(undefined, seasonOf(now));
-  const rows = await ctx.db
-    .query('hazards')
-    .withIndex('by_water_body_moderation_first_reported', (q) =>
-      q
-        .eq('waterBodyId', waterBodyId)
-        .eq('moderationStatus', 'visible')
-        .gte('firstReportedAt', seasonStartMs(season))
-        .lt('firstReportedAt', seasonEndMs(season)),
-    )
-    .order('desc')
-    .take(LAKE_PINS_READ + 1);
-  const up = rows.slice(0, LAKE_PINS_READ).filter((h) => h.status === 'active');
+  const { pins, more } = await pinsWithin(
+    ctx.db
+      .query('hazards')
+      .withIndex('by_water_body_status', (q) =>
+        q
+          .eq('waterBodyId', waterBodyId)
+          .eq('status', 'active')
+          // One seen this season was put up this season too, give or take a clock.
+          .gte('_creationTime', seasonStartMs(season) - 24 * 3_600_000),
+      )
+      .order('desc'),
+    LAKE_PINS_READ,
+    budget,
+  );
+  const up = pins.filter(
+    (h) => h.moderationStatus === 'visible' && isInSeason(h.firstReportedAt, season),
+  );
   return {
     ids: drawnAmong(up, ridgeAmong(up))
       .filter((h) => !isPassageExpired(h.type, h.lastConfirmedAt, now))
       .map((h) => h._id),
-    capped: rows.length > LAKE_PINS_READ,
+    capped: more,
   };
 }
 
@@ -1417,9 +1440,10 @@ const NOTHING_AROUND: AroundReport = { also: [], thinIceMarked: false, markedToo
 /** The people besides the report's author whose pin is drawn as one with each of these. */
 async function markedTooOf(
   ctx: QueryCtx,
-  hazardIds: readonly Id<'hazards'>[],
+  hazards: readonly Doc<'hazards'>[],
   authorId: Id<'profiles'>,
   viewerId: Id<'profiles'> | undefined,
+  budget: MarksBudget,
 ): Promise<MarkedToo[]> {
   const blocked = await loadBlockedAuthorIds(ctx, viewerId ?? '');
   const names = new Map<Id<'profiles'>, string | null>();
@@ -1434,14 +1458,17 @@ async function markedTooOf(
     return name;
   };
   const out: MarkedToo[] = [];
-  for (const hazardId of hazardIds) {
-    const folded = (await foldedPins(ctx, hazardId)).filter(isUserVisibleHazard);
+  for (const live of hazards) {
+    // Names are the one thing here a reader can do without: the hazard is listed all the same.
+    if (isSpent(budget)) break;
+    const pins = await foldedPins(ctx, live._id);
+    for (const pin of pins) charge(budget, pin);
+    const folded = pins.filter(isUserVisibleHazard);
     if (folded.length === 0) continue;
-    const live = await ctx.db.get(hazardId);
-    const people = new Set([live, ...folded].flatMap((pin) => (pin ? [pin.createdByUserId] : [])));
+    const people = new Set([live, ...folded].map((pin) => pin.createdByUserId));
     people.delete(authorId);
     if (people.size === 0) continue;
-    const row: MarkedToo = { hazardId, names: [], others: 0 };
+    const row: MarkedToo = { hazardId: live._id, names: [], others: 0 };
     for (const id of people) {
       if (id === viewerId) row.you = true;
       else {
@@ -1471,20 +1498,32 @@ export const aroundReport = query({
     if (report === null) return NOTHING_AROUND;
     const now = Date.now();
     const viewerId = (await getCurrentProfile(ctx))?._id;
-    const marks = await reportMarks(ctx, report);
+    const lake = await resolveSurvivor(ctx, report.waterBodyId);
+    const cache = marksCache(AROUND_BYTES);
+    cache.lakes.set(report.waterBodyId, lake);
+    const marks = await reportMarks(ctx, report, cache);
     const also = await reportHazards(
       ctx,
       marks.also.map(({ pin }) => pin),
       viewerId,
     );
-    const lake = await resolveSurvivor(ctx, report.waterBodyId);
-    const onLake = lake === null ? { ids: [], capped: false } : await onLakeNow(ctx, lake._id, now);
+    const listed = new Map([...marks.filed, ...marks.also].map(({ live }) => [live._id, live]));
+    const markedToo = await markedTooOf(
+      ctx,
+      [...listed.values()],
+      report.authorId,
+      viewerId,
+      cache.budget,
+    );
+    const onLake =
+      lake === null
+        ? { ids: [], capped: false }
+        : await onLakeNow(ctx, lake._id, now, cache.budget);
     const accident = lake === null ? null : await accidentOnLake(ctx, lake, now, report);
-    const listed = new Set([...marks.filed, ...marks.also].map(({ live }) => live._id));
     return {
       also,
       thinIceMarked: thinIceMarkedIn(marks),
-      markedToo: await markedTooOf(ctx, [...listed], report.authorId, viewerId),
+      markedToo,
       onLake: onLake.ids,
       ...(onLake.capped ? { onLakeCapped: true as const } : {}),
       ...(accident !== null ? { accident } : {}),

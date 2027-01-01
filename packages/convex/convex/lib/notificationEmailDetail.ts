@@ -34,7 +34,7 @@ import type { QueryCtx } from '../_generated/server';
 import { townAtPoint } from '../adminAreas';
 import { publicAuthor } from './authorView';
 import { DOC_MAX, ReadBudget } from './readBudget';
-import { marksCache, rowMarks } from './reportMarks';
+import { marksCache, type RowMarks, rowMarks } from './reportMarks';
 import { isSeedProfile } from './seedPeople';
 
 /** Lakes a digest email lists; the rest are counted in its subject. */
@@ -95,6 +95,8 @@ export interface EmailReport {
   thinIce?: ThinIce;
   /** The author marked thin ice on the map (D655), which has no figure. */
   thinIceMarked?: true;
+  /** Not all its hazards could be read, so there may be some no line here says. */
+  hazardsUnread?: true;
   /** It says someone went through the ice (D503). */
   wentThrough?: true;
   /** The card's notes excerpt. */
@@ -168,8 +170,21 @@ export class DetailLoader {
   private readonly towns = new ReadBudget(EMAIL_TOWN_BYTES);
   private readonly townMemo = new Map<string, Promise<string | null>>();
   private readonly memo = new Map<string, Promise<unknown>>();
-  readonly marks = marksCache();
+  private readonly marked = new Map<string, Promise<RowMarks>>();
+  private readonly marksRead = marksCache();
   constructor(readonly ctx: QueryCtx) {}
+
+  /** The marks one report's line wears, the same whoever reads it: once for every digest that lists it. */
+  marks(r: Doc<'reports'>, lake: Doc<'waterBodies'>): Promise<RowMarks> {
+    let pending = this.marked.get(r._id);
+    if (!pending) {
+      // One joined with another since keeps its hazards there: that one is looked up.
+      if (lake.mergedIntoId === undefined) this.marksRead.lakes.set(r.waterBodyId, lake);
+      pending = rowMarks(this.ctx, r, this.marksRead);
+      this.marked.set(r._id, pending);
+    }
+    return pending;
+  }
 
   /**
    * **A lake's town and state, "Enfield, NH"**, at the point a report posted there takes its place
@@ -212,7 +227,10 @@ export class DetailLoader {
   }
 }
 
-/** What a reader is told about one report, or `null` when the feed's rules (and ours) keep it out. */
+/**
+ * What a reader is told about one report, or `null` when the feed's rules (and ours) keep it out. Its marks
+ * are a read of their own, made for the ones an email lists (`DetailLoader.marks`).
+ */
 async function emailReport(
   load: DetailLoader,
   r: Doc<'reports'>,
@@ -231,7 +249,6 @@ async function emailReport(
     ...(where !== undefined ? { where } : {}),
     at: r.skateEndTime,
     ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
-    ...(await rowMarks(load.ctx, r, load.marks)),
     ...(quote !== undefined ? { quote } : {}),
   };
 }
@@ -295,13 +312,18 @@ async function digestDetail(
     }
     // Every report the scan returned, and an author read for each one shown or skipped (at most).
     spent += scan.length + inDigest.length;
-    const shown: EmailReport[] = [];
+    const shown: { r: Doc<'reports'>; seen: EmailReport }[] = [];
     for (const r of inDigest) {
       const seen = await emailReport(load, r, reader, now, false);
-      if (seen) shown.push(seen);
+      if (seen) shown.push({ r, seen });
     }
     if (shown.length === 0) continue;
-    shown.sort((a, b) => b.at - a.at);
+    shown.sort((a, b) => b.seen.at - a.seen.at);
+    const reports: EmailReport[] = [];
+    for (const { r, seen } of shown.slice(0, DIGEST_EMAIL_REPORTS_PER_LAKE))
+      reports.push({ ...seen, ...(await load.marks(r, body)) });
+    // Its pins, its author's on the lake, and for the lake its clock's two cells.
+    spent += 2 * reports.length + 2;
     // A full scan may have stopped short of the digest's reports: then the digest's own count, which
     // a hidden or blocked report can only have raised, is the floor's best word.
     const count =
@@ -311,7 +333,7 @@ async function digestDetail(
     lakes.push({
       id: body._id,
       name: body.name,
-      reports: shown.slice(0, DIGEST_EMAIL_REPORTS_PER_LAKE),
+      reports,
       count,
     });
   }
@@ -413,16 +435,21 @@ export async function resolveEmailDetail(
     case 'bounty_answered': {
       let newest: Doc<'reports'> | null = null;
       let report: EmailReport | undefined;
+      let lake: Doc<'waterBodies'> | null = null;
       for (const id of answeringIds(row.payload).slice(-BOUNTY_ANSWER_SCAN)) {
         const r = await load.get('reports', id);
         if (!r || (newest !== null && r.createdAt <= newest.createdAt)) continue;
         // A lake taken down since takes its reports out of email, as it does the digest and feed.
-        if (!(await listedBody(load, r.waterBodyId))) continue;
+        const body = await listedBody(load, r.waterBodyId);
+        if (!body) continue;
         const seen = await emailReport(load, r, reader, now, true);
         if (!seen) continue;
         newest = r;
         report = seen;
+        lake = body;
       }
+      if (newest !== null && report !== undefined && lake !== null)
+        report = { ...report, ...(await load.marks(newest, lake)) };
       return { type: 'bounty_answered', ...(report !== undefined ? { report } : {}) };
     }
     case 'activity_detected': {

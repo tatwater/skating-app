@@ -713,6 +713,20 @@ describe('ReportPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('tells the day it held them by the server’s clock, never the reader’s, where the lake’s isn’t known', async () => {
+    // 3 AM UTC on the 24th: still the 23rd at the lake, and in the group email.
+    seed({
+      skateEndTime: Date.UTC(2025, 11, 24, 3),
+      iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
+    });
+    fakes.queries.set('profiles:current', null);
+    fakes.queries.set('waterBodies:timeZone', null);
+    renderPanel();
+    expect(
+      await screen.findByText('1.5″ (measured), held Pat on Dec 23, 2025'),
+    ).toBeInTheDocument();
+  });
+
   it('says what was found at the lot, and nothing about it when nothing was said', async () => {
     seed();
     fakes.queries.set('accessAlerts:forReport', {

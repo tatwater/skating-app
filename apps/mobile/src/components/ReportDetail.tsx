@@ -13,6 +13,7 @@ import {
   formatLocationLine,
   formatSeason,
   formatSkateTime,
+  GROUP_SHARE_TIME_ZONE,
   heldWords,
   isLeaving,
   OBSERVED_FROM_LABELS,
@@ -41,12 +42,7 @@ import { useSignedInArgs } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { useUnits } from '../lib/unitsStore';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
-import {
-  AccidentLine,
-  AccidentMark,
-  AccidentStorySection,
-  useAccidentTimeZone,
-} from './AccidentStory';
+import { AccidentLine, AccidentMark, AccidentStorySection, useLakeTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
 import { Badge, DetailLoading, ExplainedChips, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
@@ -103,7 +99,8 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   // The hazards it filed, and what its lake has besides (D655).
   const found = report ? { reportId: report._id } : 'skip';
   const filed = useQuery(api.hazards.listForReport, useSignedInArgs(found));
-  const around = useQuery(api.hazards.aroundReport, useSignedInArgs(found));
+  // Asked with the report, so a warning is there when its words are.
+  const around = useQuery(api.hazards.aroundReport, useSignedInArgs({ reportId }));
   const { setHighlightWaterBodyId, setFocus, setPhotoPins, setTrackPath } = useMapSelection();
 
   // The recorded GPS path behind this report (Phase 08), when there is one — most reports have none
@@ -144,9 +141,10 @@ export function ReportDetail({ reportId }: { reportId: string }) {
 
   // The day a spot held them is the lake's own too (D659).
   const saysHeld = report?.iceThickness?.readings.some((r) => r.supportable !== undefined);
-  const accidentZone = useAccidentTimeZone(
+  const lakeZone = useLakeTimeZone(
     report && (report.accident || saysHeld) ? report.waterBodyId : undefined,
   );
+  const accidentZone = lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
@@ -176,13 +174,14 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   });
   // Whom a spot held, and when. The readings wait for it, so no name changes as they're read.
   const held =
-    markedBy === null
+    markedBy === null || lakeZone === undefined
       ? undefined
       : heldWords(report, {
           own: isOwn,
           author:
             'name' in markedBy && markedBy.name !== null ? { displayName: markedBy.name } : null,
-          timeZone: accidentZone,
+          // A lake whose own isn't known is told by the server's, as in the group email.
+          timeZone: lakeZone ?? GROUP_SHARE_TIME_ZONE,
           now: Date.now(),
         });
   const hazards = reportHazardsView(filed, around, markedBy, { lakeName: bodyName, units });
