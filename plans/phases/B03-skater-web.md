@@ -3003,7 +3003,7 @@ Built 2027-01-01 for the web and the phone app. The server's answers gained one 
 | | Before | Now |
 | --- | --- | --- |
 | **"Thickness at least 3 in"** | reports with no thickness mixed in with those that gave one | three headings, in order (D675) |
-| **A report of 3 in, and 1.75 in by the inlet** | listed as a match, with neither figure on its card | under "Some readings under 3 in", with both (D676) |
+| **A report of 3 in, and 1.75 in by the inlet** | listed as a match, with neither figure on its card | under "Some readings are, or may be, under 3 in", with both (D676) |
 | **Load more** | one, at the end | one for each group; nothing goes in above what was read |
 | **A *Don't go* that leaves the detail out** | at its own day | in the last group, with a line at the top that goes to it |
 | **A report with no reading that reaches the figure** | left out without a word | left out, and counted at the top with how many of them warn, and of what (D676) |

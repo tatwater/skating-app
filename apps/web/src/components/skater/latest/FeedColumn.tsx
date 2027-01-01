@@ -225,7 +225,7 @@ function Groups({
       {groups.map(({ key, label, rows, held }, g) => {
         const loading = loadingMore && loadingGroup === key;
         return (
-          <Section key={key} title={label} className="gap-(--space-8)">
+          <Section key={key} title={label} wraps className="gap-(--space-8)">
             <Rows {...props} rows={rows} endsList={g === groups.length - 1} />
             {rows.length === 0 && (
               <p data-slot="latest-group-empty" className="m-0 text-assist text-fg2">

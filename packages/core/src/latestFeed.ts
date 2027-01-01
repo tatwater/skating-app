@@ -167,7 +167,7 @@ export function splitLeftOut(items: PostCardData[]): {
 }
 
 /**
- * *3 more reports are left out: no reading in them reaches 5 in. 2 of them have a warning: thin ice.*
+ * *3 more reports are left out: no reading in them is known to reach 5 in. 2 of them have a warning: thin ice.*
  * `above` is what a strip over the list shows anyway, and `listed` whether the list has any to be *more* than.
  */
 export function leftOutLine(
@@ -200,7 +200,8 @@ export function leftOutLine(
       : `${warned} of them ${warned === 1 ? 'has' : 'have'}`;
   return [
     `${count}${listed ? ' more' : ''} ${one ? 'report is' : 'reports are'} left out${exhausted ? '' : ' so far'}:`,
-    `no reading in ${one ? 'it' : 'them'} reaches ${figure}.`,
+    // *Known to*: one of *at least 3 in* may well reach 5.
+    `no reading in ${one ? 'it' : 'them'} is known to reach ${figure}.`,
     ...(among ? [`${whose} a warning: ${among.said}.`] : []),
   ].join(' ');
 }

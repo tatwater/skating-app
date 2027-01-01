@@ -11,6 +11,7 @@ import {
 } from './feedFilters';
 import {
   FILTER_GROUPS,
+  type FilterFit,
   filterFitOf,
   filterGroupHeadings,
   filterGroupOf,
@@ -20,6 +21,7 @@ import {
   warningsBelow,
 } from './filterGroups';
 import { formatThickness, thicknessFloorShown } from './thicknessShown';
+import type { IceType, SurfaceTag } from './types';
 import { inchesToCm, type Units } from './units';
 
 const inch = (n: number) => inchesToCm(n);
@@ -166,6 +168,118 @@ it('property: the first group never holds a reading that starts under the figure
   );
 });
 
+describe('no heading claims more than the readings say', () => {
+  const cm = fc.double({ min: 0.5, max: 40, noNaN: true });
+  const method = fc.constantFrom('measured' as const, 'estimated' as const, 'told' as const);
+  // Every shape a reading can be stored in: a figure, a range, *at least*, *up to*, pokes, held or not.
+  const arbReading: fc.Arbitrary<FilterableReading> = fc
+    .tuple(
+      fc.oneof(
+        fc.record({ valueCm: cm, method }),
+        fc
+          .tuple(cm, cm, method)
+          .map(([a, b, how]) => ({ minCm: Math.min(a, b), maxCm: Math.max(a, b), method: how })),
+        fc.record({ minCm: cm, method }),
+        fc.record({ minCm: fc.constant(0), maxCm: cm, method }),
+        fc.record({ method: fc.constant('poke' as const), pokeCount: fc.nat(9) }),
+        fc.record({ method: fc.constant('poke' as const), pokeCount: fc.nat(9), valueCm: cm }),
+        fc.record({ method }),
+      ),
+      fc.constantFrom(undefined, true, false),
+    )
+    .map(([r, supportable]) => (supportable === undefined ? r : { ...r, supportable }));
+  // The thinnest and the thickest the ice can have been there, by what was said and nothing else.
+  const given = (r: FilterableReading) => r.valueCm !== undefined || r.minCm !== undefined;
+  const least = (r: FilterableReading) =>
+    (r.pokeCount ?? 9) <= 2 || !given(r) ? 0 : (r.valueCm ?? r.minCm ?? 0);
+
+  it('property: of thickness, in any shape it’s given', () => {
+    fc.assert(
+      fc.property(fc.array(arbReading, { maxLength: 5 }), cm, (list, thicknessFloorCm) => {
+        const filters = { thicknessFloorCm };
+        const report = readings(...list);
+        const figured = list.filter(given);
+        if (!matchesFilters(report, filters, ctx)) {
+          // *No reading in it is known to reach it.*
+          expect(figured.every((r) => (r.valueCm ?? r.minCm ?? 0) < thicknessFloorCm)).toBe(true);
+          return;
+        }
+        const { group } = filterFitOf(report, filters);
+        // *Every thickness given is 3 in or more*
+        if (group === 'gives') {
+          expect(figured.length).toBeGreaterThan(0);
+          expect(figured.every((r) => least(r) >= thicknessFloorCm)).toBe(true);
+        }
+        // *Some readings are, or may be, under 3 in*
+        if (group === 'someUnder') expect(list.some((r) => least(r) < thicknessFloorCm)).toBe(true);
+        // *No thickness given*
+        if (group === 'leavesOut') expect(figured).toEqual([]);
+      }),
+    );
+  });
+
+  it('property: a card never says “at least”, “up to” or a range as one figure', () => {
+    fc.assert(
+      fc.property(
+        fc.array(arbReading, { minLength: 1, maxLength: 5 }),
+        cm,
+        fc.constantFrom<Units>('us', 'metric'),
+        (list, thicknessFloorCm, units) => {
+          const fit = filterFitOf(readings(...list), { thicknessFloorCm });
+          const { thinnest } = fit;
+          if (thinnest === undefined) return;
+          const said = thicknessSpreadLine({ ...fit, thickest: undefined } as FilterFit, units);
+          const { valueCm, minCm, maxCm, pokeCount } = thinnest;
+          if (pokeCount !== undefined || (valueCm ?? minCm) === undefined) return;
+          if (valueCm !== undefined) expect(said).not.toMatch(/at least|or more|up to|–| to /i);
+          else if (maxCm === undefined) expect(said).toMatch(/at least|or more/i);
+          else if (minCm === 0) expect(said).toMatch(/^(under|up to) /i);
+        },
+      ),
+    );
+  });
+
+  it('property: of several details at once', () => {
+    const arbReport = fc.record(
+      {
+        skateQuality: fc.constantFrom('poor' as const, 'good' as const, 'great' as const),
+        iceTypes: fc.constantFrom([], ['black_ice' as const], ['white_ice' as const]),
+        surfaceTags: fc.constantFrom([], ['glass' as const], ['smooth' as const]),
+        iceThickness: fc.record({ readings: fc.array(arbReading, { maxLength: 3 }) }),
+      },
+      { requiredKeys: [] },
+    );
+    const arbFilters: fc.Arbitrary<FeedFilters> = fc.record(
+      {
+        qualityFloor: fc.constant('good' as const),
+        iceTypes: fc.constant<IceType[]>(['black_ice']),
+        surfaceTags: fc.constant<SurfaceTag[]>(['glass']),
+        thicknessFloorCm: cm,
+      },
+      { requiredKeys: [] },
+    );
+    fc.assert(
+      fc.property(arbReport, arbFilters, (over, filters) => {
+        const said = report(over as Partial<FilterableReport>);
+        if (!filtersGroup(filters) || !matchesFilters(said, filters, ctx)) return;
+        const group = filterGroupOf(said, filters);
+        const figured = (said.iceThickness?.readings ?? []).filter(given);
+        const floorCm = filters.thicknessFloorCm;
+        const meets = [
+          !filters.qualityFloor || ['good', 'great'].includes(said.skateQuality ?? ''),
+          !filters.iceTypes || (said.iceTypes ?? []).includes('black_ice'),
+          !filters.surfaceTags || (said.surfaceTags ?? []).includes('glass'),
+          floorCm === undefined ||
+            (figured.length > 0 && figured.every((r) => least(r) >= floorCm)),
+        ];
+        // *Matches your filters*, and *Missing something you asked for*.
+        if (group === 'gives') expect(meets).not.toContain(false);
+        if (group === 'leavesOut') expect(meets).toContain(false);
+      }),
+    );
+  });
+});
+
 describe('the middle group’s line', () => {
   it('gives both figures and the thin one’s place', () => {
     const where = { words: 'by the inlet' };
@@ -282,6 +396,16 @@ describe('the middle group’s line', () => {
     );
   });
 
+  it('says a thickness with only a top for one, and never as if it started at nothing', () => {
+    const upTo = (n: number) => ({ minCm: 0, maxCm: inch(n), method: 'measured' as const });
+    expect(groupAt3(upTo(4))).toBe('someUnder');
+    expect(groupAt3(drilled(4), upTo(6))).toBe('someUnder');
+    expect(lineAt3(upTo(4))).toBe('Under 4 in');
+    expect(lineAt3(drilled(4), upTo(2))).toBe('4 in, and under 2 in');
+    const at8 = filterFitOf(readings(drilled(4), upTo(3)), { thicknessFloorCm: 8 });
+    expect(thicknessSpreadLine(at8, 'metric')).toBe('10 cm, and up to just under 8 cm');
+  });
+
   it('takes the thickest and the thinnest of several', () => {
     expect(lineAt3(drilled(3), drilled(2), drilled(5), drilled(1.5))).toBe('5 in, and 1.5 in');
   });
@@ -296,10 +420,12 @@ describe('filterGroupHeadings', () => {
     expect(labels({ radiusMinutes: 60 })).toEqual([]);
     expect(labels(AT_LEAST_3)).toEqual([
       'Every thickness given is 3 in or more',
-      'Some readings under 3 in',
+      'Some readings are, or may be, under 3 in',
       'No thickness given',
     ]);
-    expect(labels({ thicknessFloorCm: 8 }, 'metric')[1]).toBe('Some readings under 8 cm');
+    expect(labels({ thicknessFloorCm: 8 }, 'metric')[1]).toBe(
+      'Some readings are, or may be, under 8 cm',
+    );
     expect(labels({ qualityFloor: 'good' })).toEqual(['Rated good or better', 'No quality given']);
     expect(labels({ qualityFloor: 'great' })[0]).toBe('Rated great');
     expect(labels({ iceTypes: ['black_ice'] })).toEqual([
@@ -323,7 +449,7 @@ describe('filterGroupHeadings', () => {
     ]);
     expect(labels({ ...AT_LEAST_3, qualityFloor: 'good' })).toEqual([
       'Matches your filters',
-      'Some readings under 3 in',
+      'Some readings are, or may be, under 3 in',
       'Missing something you asked for',
     ]);
   });

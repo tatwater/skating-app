@@ -271,7 +271,7 @@ describe('what a thickness left out', () => {
 
   it('is said with how many of them warn, and of what', () => {
     expect(line([{ thinIce }, { thinIce }, {}], { exhausted: false })).toBe(
-      '3 more reports are left out so far: no reading in them reaches 5 in. 2 of them have a warning: thin ice.',
+      '3 more reports are left out so far: no reading in them is known to reach 5 in. 2 of them have a warning: thin ice.',
     );
     // A *Don't go* and somebody through the ice are left out by the same figure.
     expect(line([{ suitability: 'dont_go' }, { thinIce, wentThrough: true }, {}])).toMatch(
@@ -280,9 +280,9 @@ describe('what a thickness left out', () => {
     expect(line([{ thinIce }, {}])).toMatch(/1 of them has a warning: thin ice\.$/);
     expect(line([{ thinIce }, { thinIce }])).toMatch(/All of them have a warning: thin ice\.$/);
     expect(line([{ thinIce }])).toBe(
-      '1 more report is left out: no reading in it reaches 5 in. It has a warning: thin ice.',
+      '1 more report is left out: no reading in it is known to reach 5 in. It has a warning: thin ice.',
     );
-    expect(line([{}, {}])).toMatch(/reaches 5 in\.$/);
+    expect(line([{}, {}])).toMatch(/known to reach 5 in\.$/);
     expect(line([])).toBeNull();
     expect(line([{}], { filters: { thicknessFloorCm: 8 }, units: 'metric' })).toMatch(/8 cm\.$/);
   });
@@ -290,7 +290,7 @@ describe('what a thickness left out', () => {
   it('is no *more* with nothing in the list, and never counts one a strip above shows', () => {
     expect(line([{}, {}], { listed: false })).toMatch(/^2 reports are left out:/);
     expect(line([{ wentThrough: true }, {}], { above: new Set(['out-0']) })).toBe(
-      '1 more report is left out: no reading in it reaches 5 in.',
+      '1 more report is left out: no reading in it is known to reach 5 in.',
     );
     expect(line([{}], { above: new Set(['out-0']) })).toBeNull();
   });
@@ -343,7 +343,7 @@ describe('latestFeedGroups (D675)', () => {
   it('is one list for each heading, newest first, a favorite in its own time', () => {
     expect(groups(loaded(page1)).map((g) => g.label)).toEqual([
       'Every thickness given is 3 in or more',
-      'Some readings under 3 in',
+      'Some readings are, or may be, under 3 in',
       'No thickness given',
     ]);
     expect(drawn(loaded(page1))).toEqual([['m1', 'm2'], ['s1'], ['u1']]);

@@ -508,7 +508,7 @@ describe('LatestPage · in groups (D675)', () => {
     page();
     expect(drawn()).toEqual([
       ['Every thickness given is 3 in or more', 'thick'],
-      ['Some readings under 3 in', 'mixed'],
+      ['Some readings are, or may be, under 3 in', 'mixed'],
       ['No thickness given', 'quiet'],
     ]);
     expect(screen.getByText('3 in, and 1.75 in near the inlet')).toBeInTheDocument();
@@ -565,7 +565,7 @@ describe('LatestPage · in groups (D675)', () => {
     view.rerender(<LatestPage search={{}} />);
     expect(drawn()).toEqual([
       ['Every thickness given is 3 in or more', 'thick'],
-      ['Some readings under 3 in', 'mixed'],
+      ['Some readings are, or may be, under 3 in', 'mixed'],
       ['No thickness given', 'quiet', 'quiet two'],
     ]);
     // What came for the first group waits at its foot, and lets itself in without another read.
@@ -688,7 +688,7 @@ describe('LatestPage · in groups (D675)', () => {
     fakes.paginated = { results, status: 'Exhausted', loadMore };
     const view = page();
     const LINE =
-      '3 more reports are left out: no reading in them reaches 3 in. 2 of them have a warning: Don’t go and thin ice.';
+      '3 more reports are left out: no reading in them is known to reach 3 in. 2 of them have a warning: Don’t go and thin ice.';
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(drawn().map((g) => g.length)).toEqual([2, 2, 2]);
     expect(fakes.paginatedArgs).toContainEqual({

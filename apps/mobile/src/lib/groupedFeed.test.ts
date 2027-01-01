@@ -130,7 +130,7 @@ describe('groupedItems (D675)', () => {
     }).flatMap((i) => (i.kind === 'more' ? [[i.spoken, i.loading, i.disabled]] : []));
     expect(feet).toEqual([
       ['Load more: Every thickness given is 3 in or more', false, true],
-      ['Load more: Some readings under 3 in', false, true],
+      ['Load more: Some readings are, or may be, under 3 in', false, true],
       ['Loading: No thickness given', true, true],
     ]);
   });

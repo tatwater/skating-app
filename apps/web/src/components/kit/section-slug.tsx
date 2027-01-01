@@ -40,6 +40,8 @@ type SectionSlugProps = Omit<ComponentProps<'div'>, 'title' | 'children'> & {
   count?: SectionCount;
   /** The chip's tone: amber for a section holding a gap that waits on a person. Default gray. */
   tone?: 'default' | 'warn';
+  /** A title that says what it lists in a sentence takes a second line where it must, and is never cut. */
+  wraps?: boolean;
   /** Something at the rule's end — a legend, a link (`Enrichment →`). Ends the rule in place of the square. */
   end?: ReactNode;
   /** The heading level the chip carries. Default `h2`. */
@@ -53,6 +55,7 @@ function SectionSlug({
   count,
   end,
   tone = 'default',
+  wraps = false,
   level = 2,
   headingId,
   className,
@@ -71,9 +74,11 @@ function SectionSlug({
         data-slot="section-chip"
         data-tone={tone}
         className={cn(
-          'min-w-0 truncate rounded-container bg-fg1 text-bg',
+          'min-w-0 rounded-container bg-fg1 text-bg',
+          !wraps && 'truncate',
           tone === 'warn' && 'bg-warn',
           'text-kick leading-none font-semibold tracking-kick uppercase',
+          wraps && 'leading-[1.4] whitespace-normal',
           'pt-[0.4em] pr-[0.8em] pb-[0.3em] pl-[0.9em]',
         )}
       >
@@ -115,13 +120,23 @@ function SectionSlug({
 }
 
 type SectionProps = Omit<ComponentProps<'section'>, 'title'> &
-  Pick<SectionSlugProps, 'title' | 'count' | 'end' | 'level' | 'tone'>;
+  Pick<SectionSlugProps, 'title' | 'count' | 'end' | 'level' | 'tone' | 'wraps'>;
 
 /**
  * A titled section: the slug, then its content exactly the heading gap below the chip. The region
  * is named by its heading.
  */
-function Section({ title, count, end, level, tone, className, children, ...props }: SectionProps) {
+function Section({
+  title,
+  count,
+  end,
+  level,
+  tone,
+  wraps,
+  className,
+  children,
+  ...props
+}: SectionProps) {
   const id = useId();
   return (
     <section
@@ -136,6 +151,7 @@ function Section({ title, count, end, level, tone, className, children, ...props
         end={end}
         level={level}
         {...(tone !== undefined && { tone })}
+        {...(wraps !== undefined && { wraps })}
         headingId={id}
       />
       {children}

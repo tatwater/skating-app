@@ -483,9 +483,14 @@ const inGroups = (screen: () => Promise<void>): Story => ({
     const more = (label: string) => q.getByRole('button', { name: new RegExp(`: ${label}$`) });
     const [every, some, none] = [
       'Every thickness given is 3 in or more',
-      'Some readings under 3 in',
+      'Some readings are, or may be, under 3 in',
       'No thickness given',
     ] as const;
+    // Each heading is there to its last word, which is the figure: on a narrow phone it takes two lines.
+    for (const name of [every, some, none]) {
+      const heading = q.getByRole('heading', { name });
+      await expect(heading.scrollWidth, name).toBeLessThanOrEqual(heading.clientWidth);
+    }
 
     // The warning further down says so at the top, and its button lands on it, clear of the bars.
     await realPointer().press(await q.findByRole('button', { name: 'Show it' }));
@@ -528,7 +533,7 @@ const inGroups = (screen: () => Promise<void>): Story => ({
 
 /** In groups, under "at least 3 in": a page that comes puts nothing over what was read, in any of them. */
 export const Groups: Story = inGroups(() => laptopScreen(1280, 800));
-export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(390, 700));
+export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(360, 700));
 
 /**
  * The last page is all for the last group. The other groups have nothing more to load, and the line at the

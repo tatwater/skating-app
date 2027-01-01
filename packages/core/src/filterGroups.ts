@@ -201,7 +201,7 @@ function readingSaid(r: FilterableReading): ReadingSaid {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-/** `3 in`, `at least 2 in`, `through in 1 poke`, and whose it is when nobody measured it. */
+/** `3 in`, `at least 2 in`, `under 4 in`, `through in 1 poke`, and whose it is when nobody measured it. */
 function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined): string {
   const { pokeCount, place: _place, ...figure } = said;
   const whose = said.method === 'measured' ? '' : ` (${THICKNESS_METHOD_LABELS[said.method]})`;
@@ -209,11 +209,22 @@ function saidFigure(said: ReadingSaid, units: Units, askedCm: number | undefined
     return pokeCount === 0
       ? 'through without a poke'
       : `through in ${pokeCount} ${pokeCount === 1 ? 'poke' : 'pokes'}`;
-  const shown = formatThickness(figure, units, askedCm);
+  const { valueCm, minCm, maxCm, asTyped } = figure;
+  // One with only a top is stored from nothing, and nobody said there was none.
+  const topOnly = valueCm === undefined && minCm === 0 && maxCm !== undefined;
+  const top = asTyped?.high !== undefined ? { asTyped: { ...asTyped, low: asTyped.high } } : {};
+  const shown = formatThickness(topOnly ? { valueCm: maxCm, ...top } : figure, units, askedCm);
   if (shown === null) return `a spot that didn’t hold${said.method === 'told' ? whose : ''}`;
   const floor = /\+/.test(shown);
   const text = shown.replace('+', '').replace('″', ` ${THICKNESS_BOX_UNIT.us.short}`);
-  return `${floor ? `at least ${text}` : text}${whose}`;
+  const bound = floor
+    ? 'at least '
+    : !topOnly || text.startsWith('under ')
+      ? ''
+      : text.startsWith('just ')
+        ? 'up to '
+        : 'under ';
+  return `${bound}${text}${whose}`;
 }
 
 /** A middle-group card's line: `3 in, and 1.75 in near the inlet`. `null` on every other card. */
@@ -252,7 +263,8 @@ export function filterGroupHeadings(
       `Rated ${SKATE_QUALITY_LABELS[quality].toLowerCase()}${quality === 'great' ? '' : ' or better'}`,
       'No quality given',
     ],
-    // *Given*, since a poke count beside it, or a spot that only held, is no thickness.
+    // *Given*: a guess is taken at its figure, and a poke count beside it, or a spot that only held, is
+    // no thickness.
     thickness: [`Every thickness given is ${figure} or more`, 'No thickness given'],
     ice: [`${anyOf(filters.iceTypes ?? [])} reported`, 'No ice type given'],
     surface: [`${anyOf(filters.surfaceTags ?? [])} reported`, 'No surface given'],
@@ -263,7 +275,7 @@ export function filterGroupHeadings(
   return [
     { key: 'gives', label: gives },
     ...(asked.includes('thickness')
-      ? [{ key: 'someUnder' as const, label: `Some readings under ${figure}` }]
+      ? [{ key: 'someUnder' as const, label: `Some readings are, or may be, under ${figure}` }]
       : []),
     { key: 'leavesOut', label: leavesOut },
   ];

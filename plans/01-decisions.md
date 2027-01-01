@@ -17416,12 +17416,15 @@ index a group could be read by, so each would have read past everything in the o
 
 ## D676 — A report with a reading under the thickness asked for says both figures, and where the thin one was (B03; amends Phase 04)
 
-**Decided (the founder, 2027-01-01):** the group is "Some readings under 3 in", and a card in it reads "3 in, and 1.75 in
-by the inlet". The filter had passed a report on its thickest reading alone, and its card gave neither figure.
+**Decided (the founder, 2027-01-01):** a group between the two for some readings under 3 in, and a card in it reads "3 in, and
+1.75 in by the inlet". The filter had passed a report on its thickest reading alone, and its card gave neither figure.
+
+- **The heading is "Some readings are, or may be, under 3 in"** (the review's finding). It was "Some readings under 3 in", and
+  nobody knows that of an "at least 2 in". It's always the longer one: the pages not loaded yet can hold either.
 
 - **A reading goes in this group if it may have been under the figure**: one that was, a range that starts under it, an "at
   least" that doesn't reach it, or a spot that gave way, in a poke or two or with no figure. Under "at least 3 in", "2 to 4
-  in" and "at least 2 in" are here.
+  in", "at least 2 in" and "under 4 in" are here. A guess goes by its figure, and its card says it's one.
 - **Pokes alone are no thickness.** A report with nothing else is under "No thickness given", and its thin-ice mark stays.
   The first group is "Every thickness given is 3 in or more", which is true beside a count of pokes, or a spot that only
   held, where nobody gave one.
@@ -17433,8 +17436,8 @@ by the inlet". The filter had passed a report on its thickest reading alone, and
 - **What's shown is on the side of the figure it was put on.** 3 in is 7.62 cm, which everywhere else is 8. Under "at least
   8 cm" the card says "just under 8 cm". The stored thickness is what's compared, never the rounded one.
 - **A report with no reading that reaches the figure is still left out, and the line at the top says so**: "3 more reports
-  are left out: no reading in them reaches 5 in. 2 of them have a warning: Don't go and thin ice." Until every page is in,
-  it's "so far". One the accident strip or Recommended shows isn't counted.
+  are left out: no reading in them is known to reach 5 in. 2 of them have a warning: Don't go and thin ice." *Known to*,
+  since an "at least 3 in" among them may. Until every page is in, it's "so far". One the accident strip or Recommended shows isn't counted.
 
 **Related:** D3, D502, D675, [`phase-B03`](./phases/B03-skater-web.md) §8.45.
 
