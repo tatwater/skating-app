@@ -8,8 +8,8 @@ import type { AnyRouter } from '@tanstack/react-router';
  * to the next entry. One frame draws every page, so its scroller was always found: About opened as
  * far down as Latest had been read. A page's scroller is therefore **named for its page**
  * (`pageScrollName`): a new page has nothing to carry and starts at its top, while an overlay's
- * entry or a changed `?report=` is the same page, and keeps its place. A scroller that outlives what
- * it lists adds that to its name, and starts a new list at the top itself (`LatestFrame`'s feed).
+ * entry or a changed `?report=` is the same page, and keeps its place. A page that lists more than one
+ * thing adds which to the name, and starts a new list at the top itself (`usePagePlace`, in Latest).
  *
  * The router also restores once, as the page draws, and these pages stream in after that: Back put
  * Latest at the top of an empty column. `keepPagePlaces` holds the named scrollers to their places
@@ -19,8 +19,9 @@ import type { AnyRouter } from '@tanstack/react-router';
 /** The router's own attribute: what a scroller is known by, in place of its spot in the DOM. */
 const NAME = 'data-scroll-restoration-id';
 
-/** The frame's scroller, on the page at `pathname`. */
-export const pageScrollName = (pathname: string) => `page:${pathname}`;
+/** The frame's scroller, on the page at `pathname`, and which of its lists is showing if it has more. */
+export const pageScrollName = (pathname: string, place = '') =>
+  place === '' ? `page:${pathname}` : `page:${pathname}:${place}`;
 
 /** A page still filling after this long is left where it is: the skater is reading by now. */
 export const GIVE_UP_MS = 8000;
@@ -29,6 +30,13 @@ export const SETTLED_MS = 1500;
 
 /** The skater's hand on the page: from here on its place is theirs. */
 const HANDS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
+/**
+ * Sent to a scroller about to go to something the skater is to find in it (`focusEl`, once a report
+ * closes). As good as their hand, on a page already at its place: put back there, it would leave the
+ * focus on a card nobody can see. One still filling isn't there yet, and goes on to it.
+ */
+export const PAGE_TAKEN = 'page-taken';
 
 /** Each named scroller's place, on one entry. */
 type Places = ReadonlyMap<string, number>;
@@ -91,6 +99,10 @@ export function keepPagePlaces(router: AnyRouter): () => void {
       place();
     });
     const onHand = () => release();
+    const onTaken = ({ target }: Event) => {
+      if (target instanceof HTMLElement && target.scrollTop === places.get(nameOf(target)))
+        release();
+    };
     release = () => {
       release = () => {};
       holding = new Map();
@@ -98,11 +110,14 @@ export function keepPagePlaces(router: AnyRouter): () => void {
       clearTimeout(giveUp);
       clearTimeout(settled);
       for (const hand of HANDS) window.removeEventListener(hand, onHand, true);
+      window.removeEventListener(PAGE_TAKEN, onTaken, true);
     };
     for (const hand of HANDS) {
       window.addEventListener(hand, onHand, { capture: true, passive: true });
     }
-    filling.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener(PAGE_TAKEN, onTaken, true);
+    // A scroller's new name too: a page says which of its lists is showing once it has drawn.
+    filling.observe(document.body, { childList: true, subtree: true, attributeFilter: [NAME] });
     place();
   };
 

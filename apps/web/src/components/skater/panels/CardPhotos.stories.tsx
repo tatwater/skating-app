@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { FIVE } from '../../kit/photoFixtures';
-import { must, phoneScreen } from '../../kit/storyKit';
+import { laptopScreen, must, phoneScreen, realPair, settled } from '../../kit/storyKit';
 import { CardPhotos } from './CardPhotos';
 import type { FlagPhoto } from './FlagDialog';
 import { FlagDialogView } from './FlagDialogView';
@@ -153,6 +153,12 @@ const flags = (size?: readonly [number, number]): Story => ({
     const stage = must(document.querySelector('[data-slot="photo-viewer-stage"]'));
     const box = stage.getBoundingClientRect();
     await expect(at.bottom <= box.top || at.left >= box.right).toBe(true);
+    // In the middle of a wide window, whatever stands beside the ×, and its arrow at the edge under it.
+    if (!size) {
+      await expect(Math.abs(box.left + box.right - window.innerWidth)).toBeLessThan(2);
+      const next = photo.getByRole('button', { name: 'Next photo' }).getBoundingClientRect();
+      await expect(Math.abs(next.left - close.left)).toBeLessThan(1);
+    }
 
     for (const leave of ['esc', 'back'] as const) {
       await userEvent.click(press);
@@ -185,3 +191,49 @@ const flags = (size?: readonly [number, number]): Story => ({
 export const FlagDesk: Story = flags();
 export const FlagPhone: Story = flags([390, 844]);
 export const FlagPhoneOnItsSide: Story = flags([740, 360]);
+
+/** A double press on the question's own Cancel, or outside it, closes the question and leaves the photo. */
+const closesOnlyTheQuestion = (screen: () => Promise<void>, by: 'finger' | 'mouse'): Story => ({
+  args: {} as never,
+  tags: ['!dev'],
+  render: () => <Card />,
+  play: async () => {
+    await screen();
+    closeCard.mockClear();
+    if (by === 'finger') await fullSheet();
+    const body = within(document.body);
+    await userEvent.click(
+      await waitFor(() => body.getByRole('button', { name: /^Open photo 3 of 5/ })),
+    );
+    await waitFor(() => expect(viewer()).toContainElement(document.activeElement as HTMLElement));
+    const photo = within(must(viewer()));
+    const middle = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    };
+    // Under the scrim there: the ×, and the bare ground beside the photo, which close it.
+    const close = middle(photo.getByRole('button', { name: 'Close photo' }));
+    const stage = must(document.querySelector('[data-slot="photo-viewer-stage"]'));
+    const ground = { x: middle(stage).x, y: stage.getBoundingClientRect().top + 6 };
+    for (const where of ['cancel', 'over the ×', 'beside the photo'] as const) {
+      for (const apart of [60, 200, 400]) {
+        await userEvent.click(photo.getByRole('button', { name: 'Flag this photo' }));
+        const dialog = await body.findByRole('dialog', { name: 'Flag this photo' });
+        await settled(dialog);
+        const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+        const at = { cancel: middle(cancel), 'over the ×': close, 'beside the photo': ground };
+        await realPair()(at[where], { by, apart });
+        await waitFor(() => expect(dialog.isConnected).toBe(false));
+        // Long enough for the photo to have gone too.
+        await new Promise((done) => setTimeout(done, 300));
+        await expect(viewer(), `${where}, ${apart} ms`).toHaveAccessibleName('Photo 3 of 5');
+        await expect(closeCard).not.toHaveBeenCalled();
+      }
+    }
+  },
+});
+export const DoubleClickOnAFlag: Story = closesOnlyTheQuestion(
+  () => laptopScreen(1280, 700),
+  'mouse',
+);
+export const DoubleTapOnAFlag: Story = closesOnlyTheQuestion(() => phoneScreen(390, 844), 'finger');

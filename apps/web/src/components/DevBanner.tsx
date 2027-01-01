@@ -23,6 +23,8 @@ export function DevBanner({ refreshed }: { refreshed?: string }) {
       role="note"
       aria-label="Test site"
       data-slot="dev-banner"
+      // A wheel over it scrolls the skater's page (`SkaterFrame`), as it does over the top bar.
+      data-scrolls-page=""
       className="@container/banner relative z-(--z-raised) flex h-(--dev-banner-h,2rem) items-center gap-(--space-2) overflow-hidden whitespace-nowrap bg-warning px-bar-x font-(family-name:--family-sans) text-[0.8125rem] text-warning-foreground leading-none"
     >
       <span className="flex-none font-semibold uppercase tracking-kick">{DEV_BANNER.label}</span>

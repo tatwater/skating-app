@@ -1,8 +1,18 @@
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { Sheet, SheetContent, SheetHeader } from '../../kit/sheet';
+import { usePageArea } from '../pageArea';
 import {
   CARD_FOOT,
   CardEscapeProvider,
@@ -13,23 +23,42 @@ import {
 
 /**
  * Latest's open report (boards 4.5–4.7): the card a page hosts away from its lake, as a drawer from
- * the right over a scrim on the whole page — the kit Sheet at `md`, portaled into the page under the
- * top bar (`PanelDrawerHost`), so the bar stays lit and the page beneath stays mounted with its scroll.
+ * the right over a scrim on the whole page — the kit Sheet at `md`, portaled over the page's scroller
+ * under the top bar (`PanelDrawerHost`), so the bar stays lit and the page beneath stays mounted, where
+ * it was.
  *
  * Same contract and mechanics as the inset card (`useCardMechanics`): focus moves in on open and
  * back to the row on close, Esc disarms an armed confirm before it closes, and every close calls
  * `onClose`, which navigates (the card is a URL). A press on the scrim closes it too, since nothing
  * under the scrim is live. The head names the card (its kind, said once — `CardHead` drops its own
  * kicker in here) and goes back to the host with its Esc key.
+ *
+ * **It slides in and out on the kit sheet's own motion** (D641), though the address opens and closes
+ * it: the host keeps the card it last had until it has slid away. Nothing waits for that. The address,
+ * the page under it and focus are back the moment it's closed, and the card on its way out takes no
+ * press and changes no word. A page opened at a report's address shows it in place, as does one report
+ * opened from another.
  */
 
-/** Where a page's drawer portals: the page under its top bar. */
-const DrawerTargetContext = createContext<HTMLElement | null>(null);
+/** What a page's drawer needs of its host. */
+interface Stage {
+  /** Where it portals: over the page, under its top bar. */
+  target: HTMLElement;
+  /** Closed, and sliding out. */
+  leaving: boolean;
+  /** The next card to draw is shown where it stands, not slid in. */
+  inPlace: RefObject<boolean>;
+  /** How many drawers are drawn: with none, there's nothing to wait for on close. */
+  drawn: RefObject<number>;
+  onGone: () => void;
+}
+
+const StageContext = createContext<Stage | null>(null);
 
 /**
- * The page a drawer covers: a positioned box around it, so the scrim and the drawer sit inside —
- * beside the page, never in its layout (a flex row would count the portal as a column). `drawer`
- * is the drawer itself, rendered once the box has mounted.
+ * The page a drawer covers. In the skater frame the drawer lies over the frame's scroller, beside the
+ * page and never in it, or it would be as tall as the page and scroll away; a page on its own is its
+ * own box. `drawer` is the drawer itself, drawn once there's a box to draw it in.
  */
 export function PanelDrawerHost({
   className,
@@ -40,13 +69,37 @@ export function PanelDrawerHost({
   drawer?: ReactNode;
   children: ReactNode;
 }) {
-  const [el, setEl] = useState<HTMLElement | null>(null);
+  const area = usePageArea();
+  const [own, setOwn] = useState<HTMLElement | null>(null);
+  const target = area === null ? own : area.box;
+  const open = drawer !== undefined && drawer !== null;
+  const [up, setUp] = useState(open);
+  if (open && !up) setUp(true);
+  const last = useRef(drawer);
+  if (open) last.current = drawer;
+  const inPlace = useRef(open);
+  const drawn = useRef(0);
+  useLayoutEffect(() => {
+    if (open) return;
+    inPlace.current = false;
+    // With a question open over it (the browser's Back, which asks nobody), all of it goes at once: a
+    // question can't be left up, and answered, over a report that's closed.
+    const asking = target?.querySelector('[data-slot="panel-drawer"][data-nested-dialog-open]');
+    if (drawn.current === 0 || asking) setUp(false);
+  }, [open, target]);
+  const stage = useMemo<Stage | null>(
+    () =>
+      target === null
+        ? null
+        : { target, leaving: !open, inPlace, drawn, onGone: () => setUp(false) },
+    [target, open],
+  );
   return (
-    <div ref={setEl} data-slot="panel-drawer-host" className={cn('relative', className)}>
+    <div ref={setOwn} data-slot="panel-drawer-host" className={cn('relative', className)}>
       {children}
-      <DrawerTargetContext.Provider value={el}>
-        {el !== null && drawer}
-      </DrawerTargetContext.Provider>
+      {stage !== null && up && (
+        <StageContext.Provider value={stage}>{open ? drawer : last.current}</StageContext.Provider>
+      )}
     </div>
   );
 }
@@ -60,25 +113,56 @@ export function PanelDrawer({
   children,
   container,
 }: InsetCardProps) {
-  const host = useContext(DrawerTargetContext);
-  const { popupRef, registerEscape, onOpenChange } = useCardMechanics(onClose, returnKey);
+  const stage = useContext(StageContext);
+  const leaving = stage?.leaving === true;
+  // Base UI plays nothing for a sheet that mounts open, so one that slides in opens a beat later.
+  const [begun, setBegun] = useState(() => stage === null || stage.inPlace.current);
+  const inPlace = stage?.inPlace;
+  const drawn = stage?.drawn;
+  useLayoutEffect(() => {
+    setBegun(true);
+    if (!inPlace || !drawn) return;
+    inPlace.current = true;
+    drawn.current += 1;
+    return () => {
+      drawn.current -= 1;
+    };
+  }, [inPlace, drawn]);
+  const { popupRef, registerEscape, onOpenChange } = useCardMechanics(
+    onClose,
+    returnKey,
+    begun,
+    leaving,
+  );
+  // What it says as it leaves is what it said when it was closed: a report just deleted reads as gone.
+  const said = useRef({ backTo, label, foot, children });
+  if (!leaving) said.current = { backTo, label, foot, children };
+  const card = said.current;
   return (
-    <Sheet open ownsAddress onOpenChange={onOpenChange}>
+    <Sheet
+      open={begun && !leaving}
+      ownsAddress
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(open) => {
+        if (!open) stage?.onGone();
+      }}
+    >
       <SheetContent
         ref={popupRef}
-        container={container ?? host}
+        container={container ?? stage?.target}
         size="md"
-        aria-label={label}
+        aria-label={card.label}
         initialFocus={popupRef}
         finalFocus={false}
+        inert={leaving || undefined}
         data-slot="panel-drawer"
       >
         <SheetHeader
-          closeLabel={backTo === null ? 'Back' : `Back to ${backTo}`}
+          closeLabel={card.backTo === null ? 'Back' : `Back to ${card.backTo}`}
           className="pr-(--space-3)"
         >
           <span className="text-kick leading-none font-semibold tracking-kick whitespace-nowrap text-fg uppercase">
-            {label}
+            {card.label}
           </span>
         </SheetHeader>
         <CardInDrawerProvider value={true}>
@@ -86,18 +170,18 @@ export function PanelDrawer({
             <div
               data-slot="panel-drawer-body"
               // Report text, names and comments: never autocaptured (D240).
-              className="ph-no-capture flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--card-pad) pb-(--space-14) text-body leading-body text-fg1 [--card-pad:var(--gap-gutter)]"
+              className="ph-no-capture flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto overscroll-contain px-(--card-pad) pb-(--space-14) text-body leading-body text-fg1 [--card-pad:var(--gap-gutter)]"
             >
-              {children}
+              {card.children}
             </div>
           </CardEscapeProvider>
         </CardInDrawerProvider>
-        {foot !== undefined && (
+        {card.foot !== undefined && (
           <div
             data-slot="panel-drawer-foot"
             className={cn(CARD_FOOT, 'border-line px-gutter py-(--space-3)')}
           >
-            {foot}
+            {card.foot}
           </div>
         )}
       </SheetContent>

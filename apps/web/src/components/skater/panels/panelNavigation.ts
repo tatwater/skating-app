@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ANALYTICS_ENUMS, type PanelViewSource, useAnalytics } from '@/lib/analytics';
+import { PAGE_TAKEN } from '@/lib/pageScroll';
 import { useChromeStore } from '@/stores/chromeStore';
 
 /**
@@ -254,9 +255,14 @@ function focusEl(el: HTMLElement): void {
   // The page keeps its place: the browser would bring a row half off the edge wholly on. Only one
   // out of sight altogether is scrolled to, since focus nobody can see is lost.
   el.focus({ preventScroll: true });
-  const view = el.closest('[data-scroll-restoration-id]')?.getBoundingClientRect();
+  const scroller = el.closest('[data-scroll-restoration-id]');
+  if (scroller === null) return;
+  const view = scroller.getBoundingClientRect();
+  // Under a bar that sticks to the page's top, a row is as unseen as it is above it.
+  const top = view.top + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
   const row = el.getBoundingClientRect();
-  if (view && (row.bottom <= view.top || row.top >= view.bottom)) {
+  if (row.bottom <= top || row.top >= view.bottom) {
+    scroller.dispatchEvent(new CustomEvent(PAGE_TAKEN));
     el.scrollIntoView({ block: 'nearest' });
   }
 }

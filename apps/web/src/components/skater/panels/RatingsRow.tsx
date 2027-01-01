@@ -17,6 +17,7 @@ import { cn } from '@/lib/utils';
 
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
+import { DOUBLE_PRESS_MS } from '../../kit/double-press';
 import { toast } from '../../kit/toast';
 import { StillWaiting } from '../StillWaiting';
 
@@ -110,7 +111,7 @@ export function writeError(err: unknown, fallback: string): string {
  * their mind. Counted from when the first one landed: on a slow connection nothing has happened until then,
  * and somebody pressing again wants it more, not less.
  */
-export const DOUBLE_TAP_MS = 500;
+export const DOUBLE_TAP_MS = DOUBLE_PRESS_MS;
 
 /**
  * The live thumbs: `ratings.summaryForTarget` for the counts, `ratings.rate` to cast, `ratings.takeBack`

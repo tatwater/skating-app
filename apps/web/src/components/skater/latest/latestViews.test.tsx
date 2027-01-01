@@ -798,8 +798,8 @@ describe('LatestFrame', () => {
     expect(
       screen.getByRole('complementary', { name: 'Recommended and wanted' }),
     ).toBeInTheDocument();
-    const scroller = document.querySelector('[data-slot="latest-feed-scroll"]');
-    expect(scroller).not.toHaveAttribute('inert');
+    const column = screen.getByRole('region', { name: 'Latest' });
+    expect(column).not.toHaveAttribute('inert');
     rerender(
       <LatestFrame
         filters={<p>f</p>}
@@ -808,12 +808,12 @@ describe('LatestFrame', () => {
         report={<p>the card</p>}
       />,
     );
-    expect(document.querySelector('[data-slot="latest-feed-scroll"]')).toBe(scroller);
-    expect(scroller).toHaveAttribute('inert');
+    expect(screen.getByLabelText('Latest')).toBe(column);
+    expect(column).toHaveAttribute('inert');
     // The drawer hangs off the page's host, beside the columns — never one of the flex row's items.
     const host = document.querySelector('[data-slot="panel-drawer-host"]') as HTMLElement;
     expect(host).toHaveTextContent('the card');
-    expect(document.querySelector('[data-slot="skater-page"]')).not.toHaveTextContent('the card');
+    expect(document.querySelector('[data-slot="latest-page"]')).not.toHaveTextContent('the card');
   });
 
   function frameAt(query: string | null) {

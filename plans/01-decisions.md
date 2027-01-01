@@ -16826,7 +16826,77 @@ experienced could go.
 
 ---
 
-*D640 to D644 are held for §8.42 of [`phase-B03`](./phases/B03-skater-web.md), Latest scrolls as one page: built and in review.*
+## D640 — Latest is one page with one scroll bar, and its side columns stay in view (B03; reverses "each column scrolls on its own")
+
+**Decided (the founder, 2026-12-31):** "the scrollbar for this page should be to the far right edge of the screen, and a
+scroll action by the user anywhere should scroll the feed in the middle regardless of the location of the cursor on the
+page".
+
+- **The page scrolls, not its columns.** The bar is at the window's right edge. A wheel over the margins, the gaps, a
+  side column or the top bar moves the feed. A wheel over the bars, the offline notice or a toast does so on every page,
+  since every page has the one scroller.
+- **A side column never gets a bar of its own.** One that fits stays put. One taller than the window goes with the page
+  until its end shows, holds there, and comes back as soon as the reader turns round, from wherever they are. Only the
+  reader moves it: a filter pressed is still under the pointer, whatever the list does because of it.
+- **Nothing moves the page sideways**, whatever is put in it. Only a row of photos does, inside itself.
+- **A changed filter starts the list at its top**, clearing them too, as a search does. More of the same list moves nothing.
+- **Each list keeps its own place**, as before: a search, one skater's posts, and everything. A phone's three columns
+  share the page and each opens where it was left.
+- **A new width keeps the post at the top of the view there**, whatever steps in or out over the feed.
+- **A key moves the page only when nobody is typing.** On a Mac, Home and End in the search move its caret.
+- **The page under an open report doesn't move**, by a wheel over the scrim or over the bar. A toast is over the page
+  and never in its way.
+
+**Why:** three scroll bars were three places to be, one of them drawn over the posts, and a wheel over a short column
+did nothing.
+
+**Not chosen:** side columns that scroll away with the feed. The filters are what a reader comes back to.
+
+**Related:** D50, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.42.
+
+---
+
+## D641 — A report slides over Latest and away again, and nothing waits for it (B03)
+
+**Decided (the founder, 2026-12-31):** "there is no appearance animation for the report's detail sheet". It has the kit
+sheet's own now, at both sizes.
+
+- **Closing is done when it's pressed.** The address, the page, the focus and Back are there at once. The card on its way
+  out keeps its words, takes no press, and can be opened again before it has gone.
+- **A double press is one press.** A double tap opens the report and leaves it open, and one on the scrim closes it and
+  presses nothing under it. For every sheet, drawer, question and opened photo, a press within half a second and 30 px of the one that
+  opened or closed it is nothing, whatever it lands on, by a finger or a mouse. Anything else works at once: a press
+  anywhere else, a key, a screen reader's.
+- **A sheet still sliding in takes no press**, nor does its scrim, for the third of a second it takes. What's under the
+  finger isn't what will be there, so a press aimed at a button closed the sheet, or hit another button going by.
+- **Back takes a question with the report it was asked from**, both at once.
+- **A page opened at a report's address shows it in place**, and so does one report opened from another. Closed, it leaves
+  the list at that report's card.
+- **With less motion asked for, there is none.**
+
+**Not chosen:** a new sheet that no finger can press for half a second. It lost presses people meant, without a sign. A
+sheet is pressed as soon as it has stopped, and a question, which only fades in, from the start.
+
+**Not in this:** the card beside a lake, which still appears and goes at once. Each of its pages is its own route, so
+what keeps it while it leaves would have to sit above them, over the lake.
+
+**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.42.
+
+---
+
+## D642 — A question dims the whole window once, fits under the top bar, and closes wherever you press outside it (B03; the kit's)
+
+**Decided (the founder, 2026-12-31):** "Why it matters" on a report ran up over the top bar, left the bar lit, and a press
+on the report beside it didn't close it. The rule is the kit's, so every question has it.
+
+- **One scrim, under whatever is on top.** It covers the window, with what asked the question, and the scrims beneath
+  step out while it's up. So nothing is dimmed twice and nothing is left lit.
+- **A press anywhere outside closes the question and only that.** Nothing under it hears the press. A question that takes
+  something away still ignores it.
+- **It stands between the top bar and the window's foot**, with room around it, and its words scroll inside.
+- **The console follows the same rule**, and has the whole window to stand in.
+
+**Related:** D640, [`phase-B03`](./phases/B03-skater-web.md) §8.42.
 
 ---
 

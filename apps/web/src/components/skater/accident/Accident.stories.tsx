@@ -33,6 +33,7 @@ import { BOARD_NOW, CARD_SARAH, POST_ANA } from '../panels/panelFixtures';
 import { ReportPanelView } from '../panels/ReportPanelView';
 import { ReshapeHazardView } from '../panels/ReshapeHazard';
 import { StoryRouter } from '../panels/storyRouter';
+import { SkaterFrame } from '../SkaterFrame';
 import { NotificationsSection } from '../settings/NotificationsSection';
 import { AccidentWaitDialog } from '../sheet/AccidentWaitDialog';
 import { HazardSheetChrome } from '../sheet/HazardSheetFrame';
@@ -512,50 +513,52 @@ function StripOnLatest() {
   const OTHER = { ...POST_ANA, postId: 'post-other', reports: [CARD_SARAH] } as typeof POST_ANA;
   return (
     <StoryRouter>
-      <LatestFrame
-        filters={null}
-        accidents={
-          cards.length > 0 ? (
-            <AccidentStrip
-              cards={cards}
+      <SkaterFrame className="h-full" topBar={null} page="/latest">
+        <LatestFrame
+          filters={null}
+          accidents={
+            cards.length > 0 ? (
+              <AccidentStrip
+                cards={cards}
+                now={BOARD_NOW}
+                reportHref={(id) => `/latest?report=${id}`}
+                onOpenReport={fn()}
+                onHide={(id) => setHidden((was) => [...was, id])}
+              />
+            ) : undefined
+          }
+          feed={
+            <FeedColumn
+              state="feed"
+              sections={latestSections(
+                [POST, OTHER],
+                new Set(cards.map((c) => c.reportId)),
+                [],
+                true,
+                BOARD_NOW,
+                { lift: false },
+              )}
               now={BOARD_NOW}
+              canLoadMore={false}
+              loadingMore={false}
+              onLoadMore={fn()}
+              exhausted
+              bodiesShown={null}
+              recentCold={undefined}
+              firstPostEnd={null}
               reportHref={(id) => `/latest?report=${id}`}
               onOpenReport={fn()}
-              onHide={(id) => setHidden((was) => [...was, id])}
+              onOpenLake={fn()}
+              onClearFilters={fn()}
+              onWeatherOff={fn()}
+              onOpenMap={fn()}
+              onClearSearch={fn()}
+              onClearSkater={fn()}
             />
-          ) : undefined
-        }
-        feed={
-          <FeedColumn
-            state="feed"
-            sections={latestSections(
-              [POST, OTHER],
-              new Set(cards.map((c) => c.reportId)),
-              [],
-              true,
-              BOARD_NOW,
-              { lift: false },
-            )}
-            now={BOARD_NOW}
-            canLoadMore={false}
-            loadingMore={false}
-            onLoadMore={fn()}
-            exhausted
-            bodiesShown={null}
-            recentCold={undefined}
-            firstPostEnd={null}
-            reportHref={(id) => `/latest?report=${id}`}
-            onOpenReport={fn()}
-            onOpenLake={fn()}
-            onClearFilters={fn()}
-            onWeatherOff={fn()}
-            onOpenMap={fn()}
-            onClearSearch={fn()}
-            onClearSkater={fn()}
-          />
-        }
-        aside={<WantedColumn places={[]} now={BOARD_NOW} onOpenBounty={fn()} />}
-      />
+          }
+          aside={<WantedColumn places={[]} now={BOARD_NOW} onOpenBounty={fn()} />}
+        />
+      </SkaterFrame>
     </StoryRouter>
   );
 }
