@@ -61,9 +61,13 @@ const CONTINUATIONS = new Set([
 /** From here no page runs until `drain` runs it: on a real timer, one could be gone before `midway` looked. */
 const holdPages = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
+/** What `drain` has run in each world: the scheduler still has it waiting, and would run it once. */
+const ran = new WeakMap<T, Set<string>>();
+
 /** Every continuation still waiting, run to the end — each its own execution. */
 async function drain(t: T) {
-  const seen = new Set<string>();
+  const seen = ran.get(t) ?? new Set<string>();
+  ran.set(t, seen);
   for (let pages = 0; pages < 200; pages++) {
     const next = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).find(
       (s) => !seen.has(s._id) && s.state.kind === 'pending' && CONTINUATIONS.has(s.name),
@@ -455,7 +459,11 @@ describe('a takedown with more flags than close with it', () => {
       w.colleague.as.mutation(api.inboxWrites.dismissFlags, { itemId: await itemOfFlag(w, last) }),
     ).rejects.toThrow(FLAGS_CLOSING_REFUSAL);
     // A job that died never holds the flags it left: after ten minutes they can be dismissed by hand.
-    await w.t.run((ctx) => ctx.db.patch(actionId, { createdAt: Date.now() - FLAGS_CLOSING_MS }));
+    await w.t.run((ctx) =>
+      ctx.db.patch(actionId, {
+        metadata: { flagsClosing: true, flagsAt: Date.now() - FLAGS_CLOSING_MS },
+      }),
+    );
     expect((await canOf(w, last))?.can).toMatchObject({ dismiss: null, restore: null });
     await expect(
       w.colleague.as.mutation(api.inboxWrites.dismissFlags, { itemId: await itemOfFlag(w, last) }),
@@ -520,7 +528,8 @@ describe('a takedown with more flags than close with it', () => {
     await drain(w.t);
     await undo(w.actor, actionId);
     expect(await statusOf(w)).toBe('visible');
-    expect(new Set(await statuses(w, ids))).toEqual(new Set(['actioned']));
+    // The first few open with it, so it is in the queue; the rest follow.
+    expect((await statuses(w, ids)).filter((s) => s === 'open')).toHaveLength(2);
     expect(await told(w)).toEqual([]);
     await drain(w.t);
     expect(new Set(await statuses(w, ids))).toEqual(new Set(['open']));
@@ -608,7 +617,6 @@ describe('a takedown with more flags than close with it', () => {
     const first = await hide(w);
     await drain(w.t);
     await undo(w.actor, first.actionId);
-    await oneMore(w, 'reopenFlagsRest');
     expect((await statuses(w, ids)).filter((s) => s === 'open')).toHaveLength(2);
     // Few enough are open to close with it, and the undo's pages are yet to open the rest.
     const second = await hide(w);

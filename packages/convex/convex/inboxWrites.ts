@@ -42,8 +42,10 @@ import {
   closeFlagsRestPage,
   closeFlagsUnder,
   closeTakedownFlagsPage,
+  FLAG_PAGES,
   FLAGS_PER_PAGE,
   isOpenFlag,
+  lookInOnFlagsPage,
   openFlagsOn,
   reopenFlagsRestPage,
 } from './lib/inboxFlags';
@@ -525,6 +527,7 @@ export const closeTakedownFlags = internalMutation({
     reason: v.string(),
     now: v.number(),
     cursor: v.union(v.string(), v.null()),
+    most: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await closeTakedownFlagsPage(ctx, args);
@@ -559,9 +562,18 @@ export const closeFlagsRest = internalMutation({
     now: v.number(),
     lead: v.id('moderationActions'),
     perFlagRows: v.boolean(),
+    most: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await closeFlagsRestPage(ctx, args);
+  },
+});
+
+/** Whether one of these pages ran, and it again if it didn't (`lib/inboxFlags.lookInOnFlagsPage`, D717). */
+export const checkFlagsPage = internalMutation({
+  args: { jobId: v.id('_scheduled_functions'), page: literals(FLAG_PAGES), tries: v.number() },
+  handler: async (ctx, args) => {
+    await lookInOnFlagsPage(ctx, args);
   },
 });
 
@@ -609,6 +621,7 @@ export const reopenFlagsRest = internalMutation({
     reopenedAll: v.array(v.id('contentFlags')),
     after: v.optional(v.number()),
     now: v.number(),
+    most: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     await reopenFlagsRestPage(ctx, args);

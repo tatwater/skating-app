@@ -472,8 +472,10 @@ describe('the undo’s gathers: every row the decision closed, or refused', () =
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       await undo(w, actionId);
-      // The walk goes on to the last of them: the real one is in its first page.
-      expect(await drainReopens(w.t)).toBe(Math.ceil((1 + DECISION_FLAGS_MAX) / FLAGS_PER_PAGE));
+      // The walk goes on to the last of them, past the ones read with the undo: the real one was there.
+      expect(await drainReopens(w.t)).toBe(
+        Math.ceil((1 + DECISION_FLAGS_MAX - FLAGS_PER_PAGE) / FLAGS_PER_PAGE),
+      );
       expect(await statusOf(w, closed)).toBe('open');
     } finally {
       vi.useRealTimers();

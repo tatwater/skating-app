@@ -718,6 +718,13 @@ export const DOWN_CLOSING_ITEM: FlagItem = {
   },
 };
 
+/** Hidden with hundreds of flags on it, and the server gave up before it had closed them all. */
+export const DOWN_UNFINISHED_ITEM: FlagItem = {
+  ...DOWN_ITEM,
+  itemId: id<'inboxItems'>('i_unfinished'),
+  flagsUnfinished: 'closing',
+};
+
 /** The same, to the staffer who sent the flag (D289): nothing here is theirs to decide. */
 export const DOWN_REFUSED_ITEM: FlagItem = {
   ...DOWN_ITEM,

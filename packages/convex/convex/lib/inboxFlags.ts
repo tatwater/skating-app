@@ -5,12 +5,19 @@
  */
 
 import { AUDIT_REASON_MAX, metricDay } from '@skating/core';
+import type { FunctionArgs, FunctionReference } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { type AuditContext, asContinuationOf, auditContextOf, writeAudit } from './audit';
-import { flagsStillClosing, standingOn, type VerdictTargetType } from './contentVerdicts';
+import {
+  FLAGS_CLOSING_MS,
+  type FlagPagesMeta,
+  flagsStillClosing,
+  standingOn,
+  type VerdictTargetType,
+} from './contentVerdicts';
 import { holdMoved } from './eraseClock';
 import { closeFlag, FlagCloseEffects, type FlagResolution } from './flagResolution';
 import { flagSubject } from './flagSubject';
@@ -51,6 +58,90 @@ export const FLAG_PAGE_GAP_MS = 1_000;
 
 /** The flags a page takes: {@link FLAGS_PER_PAGE}, or the fewer a test asks for. */
 const flagsPage = (): number => Math.min(FLAGS_PER_PAGE, PAGE_SEAM.sources);
+
+/** How long after a page was due it is looked in on ({@link lookInOnFlagsPage}). */
+export const FLAGS_CHECK_MS = 2 * 60 * 1000;
+
+/** The most times one page is looked in on and run again before the rest are left, and the Inbox says so. */
+export const FLAGS_TRIES = 3;
+
+/**
+ * **How many flags an undo opens with it**, when there are too many for one page: the rest follow. So
+ * what it put back is in the queue from the start, whatever becomes of the pages behind it.
+ */
+export const FLAGS_OPENED_AT_ONCE = 5;
+
+/** The pages that move a decision's flags behind it, each an internal mutation of `inboxWrites`. */
+const PAGES = {
+  closeTakedownFlags: internal.inboxWrites.closeTakedownFlags,
+  closeFlagsRest: internal.inboxWrites.closeFlagsRest,
+  reopenFlagsRest: internal.inboxWrites.reopenFlagsRest,
+};
+export const FLAG_PAGES = ['closeTakedownFlags', 'closeFlagsRest', 'reopenFlagsRest'] as const;
+export type FlagsPage = (typeof FLAG_PAGES)[number];
+
+/**
+ * Schedule a page, and a look at whether it ran (D717). Convex runs a scheduled mutation again when it lost
+ * to another write, and never when it ran past its second: a page that did would leave every flag after it.
+ */
+async function schedulePage<P extends FlagsPage>(
+  ctx: MutationCtx,
+  delayMs: number,
+  page: P,
+  args: FunctionArgs<(typeof PAGES)[P]>,
+  tries = 0,
+): Promise<void> {
+  const jobId = await ctx.scheduler.runAfter(
+    delayMs,
+    PAGES[page] as FunctionReference<'mutation', 'internal'>,
+    args,
+  );
+  await ctx.scheduler.runAfter(delayMs + FLAGS_CHECK_MS, internal.inboxWrites.checkFlagsPage, {
+    jobId,
+    page,
+    tries,
+  });
+}
+
+/**
+ * **Whether a page ran, and it again if it didn't** (D717).
+ *
+ * - **Quiet when it did**: the page saw to what follows it, with a check of its own.
+ * - **Safe to run again**: a page that failed changed nothing. It re-checks the decision as it starts, so
+ *   one a later hide or undo has overtaken stops there or works under it, as it would have the first time.
+ *   And a check that runs twice runs its page once (`flagsRetried`).
+ * - **Smaller each time**, down to a flag: what stops a page is how much it does in its second.
+ * - **Bounded**: after {@link FLAGS_TRIES} it stops, and the decision's row says so, which the Inbox shows
+ *   on the item (`flagsUnfinished`).
+ */
+export async function lookInOnFlagsPage(
+  ctx: MutationCtx,
+  { jobId, page, tries }: { jobId: Id<'_scheduled_functions'>; page: FlagsPage; tries: number },
+): Promise<void> {
+  const job = await ctx.db.system.get(jobId);
+  // Gone, or canceled: nothing to go by, and nothing left to finish.
+  if (!job || job.state.kind === 'success' || job.state.kind === 'canceled') return;
+  const args = job.args[0];
+  const mark = page === 'reopenFlagsRest' ? 'flagsOpening' : 'flagsClosing';
+  const decision: Id<'moderationActions'> = mark === 'flagsOpening' ? args.actionId : args.lead;
+  const row = await ctx.db.get(decision);
+  if (!row || (row.metadata as FlagPagesMeta | undefined)?.flagsRetried === jobId) return;
+  if (tries >= FLAGS_TRIES) return markFlags(ctx, decision, mark, 'stopped');
+  if (job.state.kind !== 'failed') {
+    // Not started yet, on a busy day: look again.
+    await ctx.scheduler.runAfter(FLAGS_CHECK_MS, internal.inboxWrites.checkFlagsPage, {
+      jobId,
+      page,
+      tries: tries + 1,
+    });
+    return;
+  }
+  await ctx.db.patch(decision, {
+    metadata: { ...row.metadata, flagsRetried: jobId, flagsAt: Date.now() },
+  });
+  const most = Math.max(1, Math.floor(flagsPage() / 5 ** (tries + 1)));
+  await schedulePage(ctx, 0, page, { ...args, most }, tries + 1);
+}
 
 /**
  * **The most flags one decision closes** — the writers' cap an undo's gather is sized to (PR #170):
@@ -167,8 +258,8 @@ export async function closeFlagsOnTakedown(
   const atOnce = flagsPage();
   const open = await openFlagsOn(ctx, targetType, targetId, atOnce + 1);
   if (open.length > atOnce) {
-    await markFlagsClosing(ctx, lead, true);
-    await ctx.scheduler.runAfter(0, internal.inboxWrites.closeTakedownFlags, {
+    await markFlags(ctx, lead, 'flagsClosing', true);
+    await schedulePage(ctx, 0, 'closeTakedownFlags', {
       ...(await auditContextOf(ctx)),
       actorId: actor._id,
       lead,
@@ -191,17 +282,26 @@ export async function closeFlagsOnTakedown(
   return { flagsClosed: flags.length };
 }
 
-/** A takedown's own row marked as still closing its flags (`flagsStillClosing`), or the mark taken off. */
-async function markFlagsClosing(
+/**
+ * What a decision's row says of the flags behind it ({@link FlagPagesMeta}): on their way, stopped, or
+ * (`null`) through. Written when that changes, and by a page still going halfway to
+ * {@link FLAGS_CLOSING_MS}, never by every page: a press that reads the row would lose to each.
+ */
+async function markFlags(
   ctx: MutationCtx,
-  lead: Id<'moderationActions'>,
-  closing: boolean,
+  decision: Id<'moderationActions'>,
+  mark: 'flagsClosing' | 'flagsOpening',
+  to: true | 'stopped' | null,
 ): Promise<void> {
-  const row = await ctx.db.get(lead);
+  const row = await ctx.db.get(decision);
   if (!row) return;
-  const { flagsClosing, ...metadata } = (row.metadata ?? {}) as Record<string, unknown>;
-  if ((flagsClosing === true) === closing) return;
-  await ctx.db.patch(lead, { metadata: closing ? { ...metadata, flagsClosing: true } : metadata });
+  const { [mark]: said, ...rest } = (row.metadata ?? {}) as FlagPagesMeta & Record<string, unknown>;
+  const now = Date.now();
+  const due = to === true && now - (rest.flagsAt ?? 0) >= FLAGS_CLOSING_MS / 2;
+  if ((said ?? null) === to && !due) return;
+  await ctx.db.patch(decision, {
+    metadata: to === null ? rest : { ...rest, [mark]: to, flagsAt: now },
+  });
 }
 
 /**
@@ -225,9 +325,12 @@ export async function closeTakedownFlagsPage(
     reason: string;
     now: number;
     cursor: string | null;
+    /** Fewer than a page, when it is run again. */
+    most?: number;
   },
 ): Promise<void> {
-  const { actorId, lead, status, reason, now, cursor, undoOf, via } = args;
+  const { most = flagsPage(), ...carried } = args;
+  const { actorId, lead, status, reason, now, cursor, undoOf, via } = carried;
   const actor = await ctx.db.get(actorId);
   const standing = await ctx.db
     .query('contentVerdicts')
@@ -240,7 +343,7 @@ export async function closeTakedownFlagsPage(
     .withIndex('by_target_flagger_status_origin', (q) =>
       q.eq('targetType', targetType).eq('targetId', targetId),
     )
-    .paginate({ cursor, numItems: flagsPage() });
+    .paginate({ cursor, numItems: most });
   const last = page.page.at(-1);
   const theirs = last
     ? await ctx.db
@@ -276,9 +379,10 @@ export async function closeTakedownFlagsPage(
       { most: flags.length },
     ),
   );
-  if (page.isDone) return markFlagsClosing(ctx, lead, false);
-  await ctx.scheduler.runAfter(FLAG_PAGE_GAP_MS, internal.inboxWrites.closeTakedownFlags, {
-    ...args,
+  if (page.isDone) return markFlags(ctx, lead, 'flagsClosing', null);
+  await markFlags(ctx, lead, 'flagsClosing', true);
+  await schedulePage(ctx, FLAG_PAGE_GAP_MS, 'closeTakedownFlags', {
+    ...carried,
     cursor: page.continueCursor,
   });
 }
@@ -361,22 +465,18 @@ export async function closeFlagsUnder(
   await effects.settle(ctx, opts.now);
   const rest = [...flags.slice(closed).map((f) => f._id), ...later];
   if (rest.length > 0 && lead !== undefined) {
-    await ctx.scheduler.runAfter(
-      closed === 0 ? 0 : FLAG_PAGE_GAP_MS,
-      internal.inboxWrites.closeFlagsRest,
-      {
-        ...(await auditContextOf(ctx)),
-        actorId: actor._id,
-        flagIds: rest,
-        resolution: opts.resolution,
-        decision: opts.decision,
-        reason: opts.reason,
-        defaulted: opts.defaulted,
-        now: opts.now,
-        lead,
-        perFlagRows: opts.perFlagRows !== false,
-      },
-    );
+    await schedulePage(ctx, closed === 0 ? 0 : FLAG_PAGE_GAP_MS, 'closeFlagsRest', {
+      ...(await auditContextOf(ctx)),
+      actorId: actor._id,
+      flagIds: rest,
+      resolution: opts.resolution,
+      decision: opts.decision,
+      reason: opts.reason,
+      defaulted: opts.defaulted,
+      now: opts.now,
+      lead,
+      perFlagRows: opts.perFlagRows !== false,
+    });
   }
   return lead;
 }
@@ -394,6 +494,8 @@ export async function closeFlagsRestPage(
       actorId: Id<'profiles'>;
       flagIds: Id<'contentFlags'>[];
       lead: Id<'moderationActions'>;
+      /** Fewer than a page, when it is run again. */
+      most?: number;
     },
 ): Promise<void> {
   const undone = await ctx.db
@@ -405,13 +507,13 @@ export async function closeFlagsRestPage(
   if (!actor) return;
   const flags: Doc<'contentFlags'>[] = [];
   // A page's worth read, never the whole list: a page closes no more.
-  const page = flagsPage();
+  const { most: page = flagsPage() } = args;
   for (const id of args.flagIds.slice(0, page)) {
     const flag = await ctx.db.get(id);
     if (flag && isOpenFlag(flag)) flags.push(flag);
   }
   if (await decidedSince(ctx, args, flags[0])) return;
-  const { actorId: _a, flagIds: _f, undoOf, via, ...opts } = args;
+  const { actorId: _a, flagIds: _f, most: _m, undoOf, via, ...opts } = args;
   // Written under the undo and `via` its first page had (a re-close inside an undo of a reopen).
   await asContinuationOf(ctx, { undoOf, via }, () =>
     closeFlagsUnder(ctx, actor, flags, opts, { later: args.flagIds.slice(page) }),
@@ -655,13 +757,14 @@ export async function reopenFlagsClosedBy(
   const withUndoOf = opts.withUndoOf === true;
   if (withUndoOf) {
     // More than a page, or a takedown still closing them: what this undoes goes back at once, and its
-    // flags open again behind it, as they closed (D717). While the pages that close them run, they
-    // aren't even looked at here: the undo would lose to each page that lands.
+    // flags open again behind it, as they closed (D717), the first few of them with it. While the pages
+    // that close them run, none is touched here: the undo would lose to each page that lands.
     const undone = await ctx.db.get(actionId);
     const closing = undone !== null && flagsStillClosing(undone, Date.now());
     const first = await flagsClosedBy(ctx, actionId, flagsPage());
-    if (closing || first.after !== undefined || (opts.behind === true && first.ids.length > 0)) {
-      await ctx.scheduler.runAfter(0, internal.inboxWrites.reopenFlagsRest, {
+    if (closing || (opts.behind === true && first.ids.length > 0)) {
+      await markFlags(ctx, actionId, 'flagsOpening', true);
+      await schedulePage(ctx, 0, 'reopenFlagsRest', {
         ...(await auditContextOf(ctx)),
         actorId: actor._id,
         actionId,
@@ -671,6 +774,17 @@ export async function reopenFlagsClosedBy(
         reopenedAll: [],
         after: 0,
         now: Date.now(),
+      });
+      return;
+    }
+    if (first.after !== undefined) {
+      await reopenFlagStep(ctx, actor, actionId, first.ids, reason, {
+        withUndoOf,
+        reopenedAll: [],
+        after: first.after,
+        now: Date.now(),
+        first: true,
+        most: Math.min(FLAGS_OPENED_AT_ONCE, flagsPage()),
       });
       return;
     }
@@ -873,7 +987,8 @@ async function reopenFlagStep(
   }
   const rest = ids.slice(done);
   if (rest.length > 0 || opts.after !== undefined) {
-    await ctx.scheduler.runAfter(FLAG_PAGE_GAP_MS, internal.inboxWrites.reopenFlagsRest, {
+    await markFlags(ctx, actionId, 'flagsOpening', true);
+    await schedulePage(ctx, FLAG_PAGE_GAP_MS, 'reopenFlagsRest', {
       ...(await auditContextOf(ctx)),
       actorId: actor._id,
       actionId,
@@ -885,6 +1000,8 @@ async function reopenFlagStep(
       ...(opts.after !== undefined ? { after: opts.after } : {}),
       now,
     });
+  } else {
+    await markFlags(ctx, actionId, 'flagsOpening', null);
   }
   return reopened;
 }
@@ -910,15 +1027,18 @@ export async function reopenFlagsRestPage(
       flagIds: Id<'contentFlags'>[];
       reason: string;
       alsoFlagId?: Id<'contentFlags'>;
+      /** Fewer than a page, when it is run again. */
+      most?: number;
     },
 ): Promise<void> {
   const actor = await ctx.db.get(args.actorId);
   if (!actor) return;
   const { actorId: _a, actionId, flagIds, reason, undoOf, via, after, ...opts } = args;
+  const { most = flagsPage() } = opts;
   // The flags gathered are done, and there are more: the next page's worth.
   const next =
     flagIds.length === 0 && after !== undefined
-      ? await flagsClosedBy(ctx, actionId, flagsPage(), after)
+      ? await flagsClosedBy(ctx, actionId, most, after)
       : { ids: flagIds, ...(after !== undefined ? { after } : {}) };
   const lead = await leadRowOf(ctx, actionId);
   const about = next.ids[0] ? await ctx.db.get(next.ids[0]) : null;
@@ -930,14 +1050,16 @@ export async function reopenFlagsRestPage(
       .first();
     // A takedown's undo that was undone left its content down, and it's up now: that was undone in turn.
     const of = await ctx.db.get(actionId);
-    if (undone !== null && of?.action !== 'hide' && of?.action !== 'remove') return;
+    if (undone !== null && of?.action !== 'hide' && of?.action !== 'remove') {
+      return markFlags(ctx, actionId, 'flagsOpening', null);
+    }
   }
   const reopened = await asContinuationOf(ctx, { undoOf, via }, () =>
     reopenFlagStep(ctx, actor, actionId, next.ids, reason, {
       ...opts,
       ...(next.after !== undefined ? { after: next.after } : {}),
       // Opened and closed again is twice the work.
-      ...(takedown ? { most: Math.max(1, Math.floor(flagsPage() / 2)) } : {}),
+      most: takedown ? Math.max(1, Math.floor(most / 2)) : most,
       first: false,
     }),
   );
@@ -1035,5 +1157,5 @@ async function leftClosing(ctx: MutationCtx, row: Doc<'moderationActions'>): Pro
     .withIndex('by_ended_by', (q) => q.eq('endedByActionId', row._id))
     .first();
   const takedown = ended ? await ctx.db.get(ended.actionId) : null;
-  return takedown?.metadata?.flagsClosing === true;
+  return takedown?.metadata?.flagsClosing !== undefined;
 }

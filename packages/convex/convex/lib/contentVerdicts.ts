@@ -134,20 +134,49 @@ export function standingOn(
     .first();
 }
 
-/** How long a takedown is said to be closing its flags: past it, the job that closes them has died. */
+/**
+ * How long a decision's flags are said to be on their way with no word from the pages that move them: past
+ * it those have died, and the check that would have run them again with them (`lib/inboxFlags`).
+ */
 export const FLAGS_CLOSING_MS = 10 * 60 * 1000;
 
 /**
- * Whether the takedown that wrote `row` is still closing the flags on what it took down (D717): it marks
- * its own row (`flagsClosing`) and the last page takes the mark off. A row whose job died stops counting
- * after {@link FLAGS_CLOSING_MS}, so what's left can be decided by hand.
+ * What a decision's own row says of the flags following it a page at a time (D717), in its `metadata`.
+ * Absent once the last page is through.
  */
-export function flagsStillClosing(
-  row: Pick<Doc<'moderationActions'>, 'metadata' | 'createdAt'> | null,
+export type FlagPagesMeta = {
+  /** Its flags are closing behind it, or stopped before they all had. */
+  flagsClosing?: true | 'stopped';
+  /** It was undone, and its flags are opening again behind the undo, or stopped before they all had. */
+  flagsOpening?: true | 'stopped';
+  /** When its pages were last heard from. */
+  flagsAt?: number;
+  /** The page that was last run again, so a check run twice runs it once. */
+  flagsRetried?: string;
+};
+
+type MarkedRow = Pick<Doc<'moderationActions'>, 'metadata' | 'createdAt'>;
+const pagesMeta = (row: MarkedRow | null): FlagPagesMeta => (row?.metadata ?? {}) as FlagPagesMeta;
+const heardFrom = (row: MarkedRow | null, now: number): boolean =>
+  now - (pagesMeta(row).flagsAt ?? row?.createdAt ?? 0) < FLAGS_CLOSING_MS;
+
+/** Whether the pages moving a decision's flags gave up, or died, before the last of them. */
+export function flagsStopped(
+  row: MarkedRow | null,
+  mark: 'flagsClosing' | 'flagsOpening',
   now: number,
 ): boolean {
-  const meta = row?.metadata as { flagsClosing?: unknown } | undefined;
-  return meta?.flagsClosing === true && now - (row?.createdAt ?? 0) < FLAGS_CLOSING_MS;
+  const said = pagesMeta(row)[mark];
+  return said === 'stopped' || (said === true && !heardFrom(row, now));
+}
+
+/**
+ * Whether the takedown that wrote `row` is still closing the flags on what it took down (D717): it marks
+ * its own row (`flagsClosing`) and the last page takes the mark off. One whose pages stopped
+ * ({@link flagsStopped}) no longer counts, so what's left can be decided by hand.
+ */
+export function flagsStillClosing(row: MarkedRow | null, now: number): boolean {
+  return pagesMeta(row).flagsClosing === true && heardFrom(row, now);
 }
 
 /**

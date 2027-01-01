@@ -17941,9 +17941,12 @@ of them could fail to hide at all. That is the report that most needs to come do
 - **Every flag there was at the hide is closed**, where it stopped at 500. One that comes in afterward stays open, and so does the
   moderator's own (D289).
 - **In between, the flag's page says the flags are closing.** *Restore* works. *Dismiss* alone is refused, with the reason, so two
-  decisions never race for the same flags. If the closing ever stopped part-way, that lifts after ten minutes and what's left can be
-  dismissed.
-- **Undo works at any point**: what had closed opens again, and the closing stops. So does it for another moderator's undo.
+  decisions never race for the same flags.
+- **Undo works at any point**: what had closed opens again, and the closing stops. So does it for another moderator's undo. Past 50,
+  five open with the undo, so it's back in the queue at once, and the rest follow.
+- **A batch that fails is finished, either way.** Two minutes after each was due, something looks whether it ran, and runs it
+  again if it didn't, with fewer flags each time. After three tries it stops, and the flag's page says that some didn't close, or
+  didn't open again. What's left open can then be dismissed.
 - **The latest decision has the flags.** Hiding it again, undoing an undo, or ruling again on a lake, while an earlier decision is
   still closing or opening its flags, takes over whatever is left.
 - **Each sender is told once**, a minute after their flag closes, and not at all if the hide was undone by then.

@@ -17,6 +17,7 @@ import {
   DOWN_ITEM,
   DOWN_NO_NOTES_ITEM,
   DOWN_REFUSED_ITEM,
+  DOWN_UNFINISHED_ITEM,
   ERASED_COMMENT_ITEM,
   GONE_ITEM,
   HAZARD_AUTO_ITEM,
@@ -689,6 +690,27 @@ export const DownAndClosing: Story = {
     await expect(barButtons(canvasElement)).toEqual(['Restore']);
     await expect(slot(canvasElement, 'flag-refused')).toHaveTextContent(
       'The flags on this are closing now',
+    );
+  },
+};
+
+/** Some of its flags were never closed behind the hide: said over it, and *Dismiss* there for what's left. */
+export const DownAndUnfinished: Story = {
+  args: { item: DOWN_UNFINISHED_ITEM },
+  play: async ({ canvasElement }) => {
+    await expect(barButtons(canvasElement)).toEqual(['Dismiss', 'Restore']);
+    await expect(slot(canvasElement, 'flags-unfinished')).toHaveTextContent(
+      'Some of the flags on this didn’t close after the last decision. You can still decide what’s left.',
+    );
+  },
+};
+
+/** An undo gave up before it had opened them all again. */
+export const UndoneAndUnfinished: Story = {
+  args: { item: { ...POST_ITEM, flagsUnfinished: 'opening' } },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'flags-unfinished')).toHaveTextContent(
+      'Some of the flags on this didn’t open again after the undo, so there may be more than you see here.',
     );
   },
 };
