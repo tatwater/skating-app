@@ -31,6 +31,8 @@ import type { TimelineStop } from './imageryTimeline';
 /** Bands the archive publishes, and what to call each in front of a skater. */
 const SOURCE_LABELS: Record<string, string> = {
   visual: 'Sentinel-2 true color',
+  falsecolor: 'Sentinel-2 false color',
+  shortwave: 'Sentinel-2 shortwave infrared',
   scl: 'Sentinel-2 scene classification',
   vh: 'Sentinel-1 radar (VH)',
 };
@@ -56,6 +58,10 @@ const SOURCE_LABELS: Record<string, string> = {
  */
 const SOURCE_HINTS: Record<string, string> = {
   visual: 'White may be snow, ice or cloud — true color cannot tell them apart.',
+  falsecolor:
+    'Open water and clear ice are both near black, and white may be snow or cloud. Plants show red, so the shoreline stands out.',
+  shortwave:
+    'Open water and clear ice are both near black. Snow shows blue and most cloud white, though thin, high cloud can look blue too.',
   vh: 'Sees through cloud and darkness. Bright is rough or snow-covered ice; dark is smooth ice — or open water.',
   scl: "ESA's own guess at what each pixel is, made from bands the eye cannot see.",
 };

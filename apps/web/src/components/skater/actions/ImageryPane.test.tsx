@@ -13,7 +13,7 @@ const hooks = vi.hoisted(() => ({
     loading: false,
     season: null as string | null,
     error: false,
-    index: null,
+    index: null as null | { season: string; frames: { band: string }[] },
   },
   frames: [] as Array<{ frame: unknown; slot?: string }>,
   seams: [] as unknown[],
@@ -161,7 +161,7 @@ describe('true color (3.14)', () => {
 describe('radar (3.15)', () => {
   it('switching keeps the day, counts the band, and draws no short tick', () => {
     const { onSearch, rerender } = mount({ frame: '2026-11-20' });
-    fireEvent.click(screen.getByRole('button', { name: 'Sentinel-1 radar (VH)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Radar' }));
     expect(fakes.capture).toHaveBeenCalledWith('imagery_opened', { band: 'vh' });
     expect(onSearch).toHaveBeenLastCalledWith({ band: 'vh', frame: '2026-11-20' });
     hooks.timeline = {
@@ -186,9 +186,53 @@ describe('radar (3.15)', () => {
     expect(ticks).toEqual(['tall', 'tall']);
     expect(screen.getByText('Smooth ice — or open water')).toBeInTheDocument();
     // Back to true color drops the band param; the chosen band again is a no-op.
-    fireEvent.click(screen.getByRole('button', { name: 'Sentinel-1 radar (VH)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sentinel-2 true color' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Radar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'True color' }));
     expect(onSearch).toHaveBeenLastCalledWith({ band: null, frame: '2026-11-22' });
+  });
+});
+
+describe('the infrared pictures', () => {
+  const index = (...bands: string[]) => ({
+    season: 'winter-2026-27',
+    frames: bands.map((band) => ({ band })),
+  });
+
+  it.each([
+    ['False color', 'fc', /Plants show red/],
+    ['Shortwave', 'sw', /Snow shows blue/],
+  ] as const)('%s is a button, keeps the day, and says what it can’t show', (name, band, hint) => {
+    const { onSearch, rerender } = mount({ frame: '2026-11-20' });
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(fakes.capture).toHaveBeenCalledWith('imagery_opened', { band });
+    expect(onSearch).toHaveBeenLastCalledWith({ band, frame: '2026-11-20' });
+    rerender(<ImageryPane waterBodyId="mascoma" timeZone={TZ} onSearch={onSearch} band={band} />);
+    expect(screen.getByText(hint)).toHaveTextContent(
+      /^Open water and clear ice are both near black/,
+    );
+  });
+
+  it('only the pictures this season published are offered', () => {
+    hooks.timeline.index = index('visual', 'scl', 'vh');
+    mount();
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['True color', 'Radar']);
+  });
+
+  it('⚠ a link to a picture the season lacks never says no satellite passed', () => {
+    hooks.timeline.index = index('visual', 'vh');
+    hooks.timeline.timeline = { season: 'winter-2025-26', stops: [] };
+    mount({ band: 'fc' });
+    expect(screen.getByText('This season has no false color pictures.')).toBeInTheDocument();
+    expect(screen.queryByText(/No satellite passes/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'False color' })).toBeInTheDocument();
+  });
+
+  it('a season with nothing published yet says no passes, as before', () => {
+    hooks.timeline.index = index();
+    hooks.timeline.timeline = { season: 'winter-2027-28', stops: [] };
+    mount();
+    expect(screen.getByText(/No satellite passes recorded/)).toBeInTheDocument();
   });
 });
 

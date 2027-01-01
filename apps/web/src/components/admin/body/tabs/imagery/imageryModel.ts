@@ -169,6 +169,8 @@ export function winterWord(season: string): string {
 /** The dock's band switch: what each band is called on the button. */
 export const BAND_WORD: Readonly<Record<string, string>> = {
   visual: 'True color',
+  falsecolor: 'False color',
+  shortwave: 'Shortwave',
   scl: 'Classified',
   vh: 'Radar',
 };

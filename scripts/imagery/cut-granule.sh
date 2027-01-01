@@ -30,6 +30,7 @@
 set -euo pipefail
 # The cut's own log, stamped and uploaded as it runs when the pump asks for it (see cut-log.sh).
 source "$(dirname "${BASH_SOURCE[0]}")/cut-log.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/reflectance.sh"
 
 GRANULE_ID="${1:-}"
 SMOKE=false
@@ -215,6 +216,7 @@ resolve_granule() {
 #   scl    — ESA's per-pixel scene classification: snow/ice AND cloud mask in one band. The single
 #            most valuable asset here, per §3.1.
 #   green, swir16 — the NDSI pair, the only way to tell snow/ice from cloud (true color cannot).
+#   nir, red, green — the false-color picture; swir22, nir, red — the shortwave one (`compose_picture`).
 asset_href() { jq -r --arg k "$1" '.assets[$k].href // empty' granule.json; }
 
 # What a body looks like in `bodies[]` when it is in the frame but was not measured — see
@@ -792,11 +794,12 @@ reconcile_bodies() {
 # L2A reflectance is `DN * scale + offset`. Processing baseline **04.00 (2022-01-25)** introduced
 # `BOA_ADD_OFFSET = -1000` — so `offset` is `-0.1` on recent granules and `0` on older ones, and a
 # nine-season archive spans the change. The scale cancels in a normalized ratio; **the offset does
-# not.** For typical snow it moves the denominator by about a quarter.
+# not.** For typical snow it moves the denominator by about a quarter. ⚠ And Earth Search has usually
+# taken it off the pixels already: `reflectance_offset` (`reflectance.sh`) is the one place that knows.
 #
 # Hardcoding either value would therefore introduce a step change in NDSI at January 2022 that looks
 # exactly like a climate signal, in a series whose whole purpose is to compare seasons. So it is read
-# per granule from STAC's `raster:bands`, and a granule that will not say is skipped rather than
+# per granule from the STAC item, and a granule that will not say is skipped rather than
 # guessed at — `null` is recoverable, a wrong number that looks plausible is not.
 measure_ndsi() {
   local MINX="$1" MINY="$2" MAXX="$3" MAXY="$4"
@@ -812,7 +815,7 @@ measure_ndsi() {
   local args=()
   for band in green swir16; do
     scale="$(jq -r --arg k "$band" '.assets[$k]["raster:bands"][0].scale // empty' granule.json)"
-    offset="$(jq -r --arg k "$band" '.assets[$k]["raster:bands"][0].offset // empty' granule.json)"
+    offset="$(reflectance_offset "$band" granule.json)"
     if [[ -z "$scale" || -z "$offset" ]]; then
       log "no raster:bands scale/offset for ${band} — skipping NDSI rather than assuming a baseline"
       return 0
@@ -843,6 +846,73 @@ measure_ndsi() {
       | map(. + ($n[.waterBodyId] // {} | del(.waterBodyId)))
     ' bodies.json > bodies-ndsi.json || die "NDSI merge failed"
   mv bodies-ndsi.json bodies.json
+}
+
+# --- The two infrared pictures ---------------------------------------------------------------------
+#
+# **False color** is near-infrared, red, green: the Copernicus Browser's own "False color" layer, which
+# skaters already share links to. **Shortwave** is swir22, near-infrared, red: snow and ice come out
+# blue where most cloud comes out white, which neither true color nor false color can show.
+#
+# ⚠ **Neither finds black ice.** Clear ice and open water are both near black in every one of these
+# bands, and the words beside the pictures say so (`freezeUpCaption.ts`).
+
+# Warp one band onto the frame's grid, unless an earlier picture already did.
+warp_band() {
+  local band="$1" href
+  [[ -s "${band}.tif" ]] && return 0
+  href="$(asset_href "$band")"
+  stage "warp_${band}" gdalwarp -q -t_srs EPSG:3857 -te "$MINX" "$MINY" "$MAXX" "$MAXY" \
+    -tr "$WARP_RES" "$WARP_RES" -r bilinear -multi -co COMPRESS=DEFLATE -overwrite \
+    "/vsicurl/${href}" "${band}.tif" || die "$band warp failed"
+}
+
+# compose_picture <name> <red band> <green band> <blue band> → <name>-rgb.tif
+#
+# A granule that lacks a band, or won't give its offset, goes out without this picture rather than
+# failing: the photograph and the statistics don't depend on it. A *read* that fails is still fatal,
+# so the cut is retried instead of leaving a pass that has true color and nothing else.
+compose_picture() {
+  local name="$1" band offset offsets=()
+  shift
+  for band in "$@"; do
+    offset="$(reflectance_offset "$band" granule.json)"
+    if [[ -z "$(asset_href "$band")" || -z "$offset" ]]; then
+      log "no usable $band on this granule — no $name picture"
+      return 0
+    fi
+    offsets+=("$offset")
+  done
+  for band in "$@"; do warp_band "$band"; done
+  stage "compose_${name}" python3 /usr/local/bin/reflectance-rgb.py \
+    "$1.tif" "$2.tif" "$3.tif" "${name}-rgb.tif" --offsets "${offsets[@]}" \
+    || die "$name picture failed"
+}
+
+# Tile <name>-rgb.tif into <name>.pmtiles exactly as the photograph is: same feathered alpha, same
+# zooms, same tiler, so switching between them never moves the lake's edge.
+tile_picture() {
+  local name="$1" i
+  rm -rf "${name}-tiles" "${name}.mbtiles" "${name}.pmtiles"
+  for i in 1 2 3; do
+    gdal_translate -q -of VRT -b "$i" "${name}-rgb.tif" "${name}-band${i}.vrt" \
+      || die "$name band $i split failed"
+  done
+  gdalbuildvrt -q -overwrite -separate "${name}-rgba.vrt" \
+    "${name}-band1.vrt" "${name}-band2.vrt" "${name}-band3.vrt" alpha.tif \
+    || die "$name rgba vrt failed"
+  gdal_translate -q -of VRT -colorinterp red,green,blue,alpha "${name}-rgba.vrt" \
+    "${name}-rgba-ci.vrt" || die "$name colorinterp assignment failed"
+  stage "tile_${name}" gdal raster tile -q --input "${name}-rgba-ci.vrt" --output "${name}-tiles" \
+    -f WEBP --co QUALITY=80 --min-zoom 7 --max-zoom 14 \
+    --convention tms --skip-blank --webviewer none \
+    -r bilinear --overview-resampling average \
+    || die "$name tiling failed"
+  python3 /usr/local/bin/tiles-to-mbtiles.py "${name}-tiles" "${name}.mbtiles" \
+    --format webp --name "${GRANULE_ID}-${name}" || die "$name MBTiles packing failed"
+  pmtiles convert "${name}.mbtiles" "${name}.pmtiles" >/dev/null 2>&1 \
+    || die "$name pmtiles convert failed"
+  rm -rf "${name}-tiles" "${name}.mbtiles" "${name}-rgb.tif"
 }
 
 # The bucket's record that this granule was looked at and held nothing to cut. ⚠ **The live job's only
@@ -967,6 +1037,13 @@ transform_granule() {
     reconcile_bodies "$OPTICAL_NULL_BODY"
   fi
 
+  # The two infrared pictures, composed here while `green.tif` is still on disk from the NDSI step and
+  # tiled below. `EMIT_INFRARED_FRAMES=0` leaves them out.
+  if [[ "${EMIT_INFRARED_FRAMES:-1}" == "1" ]]; then
+    compose_picture falsecolor nir red green
+    compose_picture shortwave swir22 nir red
+  fi
+
   # ⚠ **Drop the statistics' intermediates before tiling, because RAM is the whole budget.**
   #
   # Measured 2026-08-25 on the corpus's largest granule (Champlain, 237.7 Mpixels): `tile_visual` took
@@ -978,7 +1055,7 @@ transform_granule() {
   #
   # They have all been consumed by this point: `bodies.json` holds everything they were read for.
   # `scl.tif` survives only if it is about to become a frame.
-  rm -f zones.tif interior.tif green.tif swir16.tif water-zoned.geojson dist.tif mask.tif \
+  rm -f zones.tif interior.tif green.tif swir16.tif nir.tif red.tif swir22.tif water-zoned.geojson dist.tif mask.tif \
     alpha_rgb.tif
   [[ "${EMIT_SCL_FRAME:-1}" == "1" ]] || rm -f scl.tif
 
@@ -1127,6 +1204,13 @@ transform_granule() {
     BANDS='["visual","scl"]'
   fi
 
+  local picture
+  for picture in falsecolor shortwave; do
+    [[ -s "${picture}-rgb.tif" ]] || continue
+    tile_picture "$picture"
+    BANDS="$(jq -c --arg b "$picture" '. + [$b]' <<<"$BANDS")"
+  done
+
   # The manifest, because a raster cannot say when it was taken or how cloudy it was — and D84, A06e §3.4
   # make the date content rather than a caption. Whatever reads this archive reads dates from here.
   #
@@ -1190,6 +1274,13 @@ transform_granule() {
     rclone --config "$RCLONE_CONF" copyto scl.pmtiles "r2:${R2_BUCKET}/${key_base}-scl.pmtiles" \
       --s3-no-check-bucket --s3-chunk-size=64M || die "R2 SCL upload failed"
   fi
+  # Before the manifest, like every frame: the index publishes whatever bands the manifest lists.
+  for picture in falsecolor shortwave; do
+    [[ -s "${picture}.pmtiles" ]] || continue
+    stage "upload_${picture}" rclone --config "$RCLONE_CONF" copyto "${picture}.pmtiles" \
+      "r2:${R2_BUCKET}/${key_base}-${picture}.pmtiles" \
+      --s3-no-check-bucket --s3-chunk-size=64M || die "R2 $picture upload failed"
+  done
   rclone --config "$RCLONE_CONF" copyto manifest.json "r2:${R2_BUCKET}/${key_base}.json" \
     --s3-no-check-bucket || die "R2 manifest upload failed"
 

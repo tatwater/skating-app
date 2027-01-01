@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { IMAGERY_URL_BANDS } from '../actions/imageryTicks';
+
 /**
  * The Explore routes' search params (D242). Every field `.catch()`es to its default, so a stale or
  * hand-edited link degrades to the default view instead of an error page: the grammar's contract
@@ -53,7 +55,7 @@ export const lakeSearchSchema = z
       .optional()
       .catch(() => undefined),
     band: z
-      .enum(['tc', 'vh'])
+      .enum(IMAGERY_URL_BANDS)
       .optional()
       .catch(() => undefined),
     frame: z

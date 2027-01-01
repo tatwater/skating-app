@@ -247,7 +247,7 @@ export const ANALYTICS_ENUMS = {
   ],
   // The dock's switches. Hazards are locked on, so nothing toggles them; imagery has its own event.
   map_layer_name: ['depth', 'places', 'put_ins', 'tracks', 'favorites', 'labels'],
-  imagery_band: ['tc', 'vh'],
+  imagery_band: ['tc', 'fc', 'sw', 'vh'],
   directions_target: ['put_in', 'parking'],
   unread_bucket: ['0', '1-3', '4-9', '10+'],
   // How a sign-in was made: the emailed or texted code, Google, Apple, or a passkey. Never which

@@ -26,7 +26,12 @@ import {
   stopPlacing,
 } from './hazardFlowModel';
 import { ImageryView } from './ImageryPane';
-import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
+import {
+  ARCHIVE_BAND,
+  buildImageryAxis,
+  type ImageryUrlBand,
+  selectedStopFor,
+} from './imageryTicks';
 import { RequestLakeView } from './RequestLakeView';
 import { ReshapeFlowView } from './ReshapeFlowView';
 import { type CrossingsAfter, NO_CROSSINGS, NOTHING_CHANGED } from './reshapeModel';
@@ -120,6 +125,10 @@ const USABLE_TC = [1, 4, 9, 12, 13, 18, 22, 27, 31, 36, 40, 41, 47, 55, 58];
 const TC = Array.from({ length: 62 }, (_, d) => d)
   .filter((d) => USABLE_TC.includes(d) || d % 3 === 0 || d % 5 === 1)
   .map((d) => pass(d, USABLE_TC.includes(d), 'visual'));
+/** The same passes in another picture: one granule yields them all. */
+const asBand =
+  (band: string) =>
+  (stop: TimelineStop): TimelineStop => ({ ...stop, frame: { ...stop.frame, band } });
 const VH = [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60].map((d) => pass(d, true, 'vh'));
 
 // ── Frames ────────────────────────────────────────────────────────────────────────────────────
@@ -685,9 +694,9 @@ export const RequestALake: Story = {
 // ── Imagery (3.14 / 3.15) ─────────────────────────────────────────────────────────────────────
 
 function ImageryStory({ band }: { band: ImageryUrlBand }) {
-  const stops = band === 'tc' ? TC : VH;
+  const stops = band === 'vh' ? VH : band === 'tc' ? TC : TC.map(asBand(ARCHIVE_BAND[band]));
   const [selected, setSelected] = useState(
-    selectedStopFor(stops, band === 'tc' ? '2026-12-22' : undefined),
+    selectedStopFor(stops, band === 'vh' ? undefined : '2026-12-22'),
   );
   return (
     <SidebarFrame label="Mascoma Lake">
@@ -717,6 +726,31 @@ export const ImageryTrueColor: Story = {
     await expect(slider.getAttribute('aria-valuetext')).not.toBe(before);
     await userEvent.keyboard('{End}');
     await expect(must(quad.querySelector('[data-slot="imagery-thumb"]'))).toBeInTheDocument();
+  },
+};
+
+/** False color: the same passes as true color, near-infrared shown as red. */
+export const ImageryFalseColor: Story = {
+  render: () => pair(() => <ImageryStory band="fc" />),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    await expect(within(quad).getByText(/Sentinel-2 false color/)).toBeVisible();
+    // Four buttons on one row, none of them cut off.
+    const buttons = ['True color', 'False color', 'Shortwave', 'Radar'].map((name) =>
+      within(quad).getByRole('button', { name }),
+    );
+    await expect(new Set(buttons.map((b) => b.offsetTop)).size).toBe(1);
+    for (const b of buttons) await expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth);
+  },
+};
+
+/** Shortwave infrared: snow blue, most cloud white. */
+export const ImageryShortwave: Story = {
+  render: () => pair(() => <ImageryStory band="sw" />),
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(darkQuad(canvasElement)).getByText(/Sentinel-2 shortwave infrared/),
+    ).toBeVisible();
   },
 };
 

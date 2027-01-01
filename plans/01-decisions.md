@@ -18264,3 +18264,33 @@ source gives it.
 - **Every camera has an owner we can name.** Nothing comes from a list of unsecured cameras.
 
 **Related:** D70, D71, [`phase-B10`](./phases/B10-lake-cams.md) §1, §4.
+
+---
+
+## D750 — Two infrared pictures beside true color: false color and shortwave (A06e; extends D146, D147, D150)
+
+**Decided 2027-01-01 (founder).** Each Sentinel-2 pass is published as three pictures a skater can switch between,
+with radar the fourth: **True color, False color, Shortwave, Radar**. Skaters already read false color in the
+Copernicus Browser and send each other links to it.
+
+- **False color** is near-infrared, red and green, stretched as the Copernicus Browser stretches its own "False color"
+  layer, so the two look the same. Plants are red and water is black, so the shoreline stands out.
+- **Shortwave** is shortwave infrared, near-infrared and red. Snow and ice are blue and most cloud is white, which
+  neither of the others can show.
+- **Neither finds black ice.** Clear ice and open water are both near black in every band Sentinel-2 has. The line
+  under each picture starts with that.
+- **This season's passes are cut again** to have them, 2,086 of them. Earlier winters keep true color and radar, and
+  are offered only those.
+
+**The rest is the builder's calls, which the founder can change:**
+- **The buttons say only the picture's name**, so four fit on one row; the caption under the timeline names the satellite.
+- **A season without a picture doesn't offer it**, and a link to one says the season has none. It never says no satellite
+  passed over.
+- **The phone app shows both as soon as they're published**, since its buttons come from the archive. A build from before
+  this names them `falsecolor` and `shortwave`.
+
+**Found on the way:** the snow index (NDSI) stored with each pass took ESA's brightness offset off twice, so every one
+stored before today is wrong. Nothing shows them. This season's are made right by the new cut; winter 2025–26's stay wrong
+until it's cut again.
+
+**Related:** D3, D146, D147, D150, D242, [`phase-A06e`](./phases/A06e-satellite-imagery.md).
