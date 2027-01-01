@@ -643,7 +643,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-31 · left by** the build of B03 §8.35 — **the phone app** has none of the ten-report limit's words: *Another
   report* offers an eleventh, and only *Post* refuses it. Core has the number (`POST_MAX_REPORTS`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app says "Off the ice"** of a report by someone who only looked,
-  and its *When* asks them when they got off (D622). Core has the words (`seenOffIce`, `seenMoment`). *Not yet planned.*
+  and its *When* asks them when they got off (D622). It no longer asks them for a start or a length. Core has the words (`seenOffIce`, `seenMoment`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app's map search** still lists an inactive lake of the exact name
   under active ones that only share a word (D621). Core has the list (`lakeHitSections`). *Not yet planned.*
 - **2026-12-31 · left by** the same build — **the phone app says "No archived weather for these hours yet."** of hours

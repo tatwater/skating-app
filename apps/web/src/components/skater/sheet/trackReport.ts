@@ -4,6 +4,7 @@ import {
   POST_MAX_REPORTS,
   type PostSheet,
   type SheetReport,
+  sheetSkateStart,
 } from '@skating/core';
 import { addDifferentLake } from './AnotherReport';
 import { authoredEndMs } from './endGuess';
@@ -51,7 +52,7 @@ export function trackMisfit(
   // it has to fit them by Post's own rule — strictly before the end (`resolveSkateWindow`), else the
   // Report would hold a start after its end, locked by the track. A start the night before a track
   // that runs past midnight fits; one more than a day before the track's end is another day's.
-  const start = report.sheet.scalars.skateStartTime;
+  const start = sheetSkateStart(report.sheet);
   if (start === undefined) return null;
   if (plan.endTime - start > DAY_MS) return 'day';
   return start >= plan.endTime ? 'other' : null;

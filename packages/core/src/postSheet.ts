@@ -57,6 +57,7 @@ import {
   sectionFilled,
   selectedValues,
   sheetFromReport,
+  sheetSkateStart,
   toReportInput,
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
@@ -720,7 +721,7 @@ export function reportCandidate(
   },
 ): AssignCandidate {
   const end = reportEndMs(r);
-  const start = r.sheet.scalars.skateStartTime;
+  const start = sheetSkateStart(r.sheet);
   const polygon = known.polygon ?? undefined;
   const track = placementTrack(known.track, r.sheet.scalars.showPutIn === false);
   return {
@@ -851,8 +852,13 @@ export function addPostPhotos(
 /**
  * Re-run the rules over the pool — a lake's geometry arrived, a Report's window changed. Quiet: the
  * sheet's doing. Only photos with no `attachTo`; what the author sent to a launch stays there.
+ * `waits`: one that its place alone would put on that Report, and that isn't the Report's.
  */
-export function reassignPool(post: PostSheet, candidates: readonly AssignCandidate[]): PostSheet {
+export function reassignPool(
+  post: PostSheet,
+  candidates: readonly AssignCandidate[],
+  waits: (photo: DraftPhoto, report: SheetReport) => boolean = () => false,
+): PostSheet {
   const pool = post.photos ?? [];
   if (pool.length === 0) return post;
   let next = post;
@@ -860,7 +866,8 @@ export function reassignPool(post: PostSheet, candidates: readonly AssignCandida
   let moved = false;
   for (const photo of pool) {
     const to = photo.attachTo === undefined ? assignPhoto(photo, candidates) : null;
-    if (to === null) {
+    const on = to?.by === 'location' ? post.reports.find((r) => r.id === to.reportId) : undefined;
+    if (to === null || (on !== undefined && waits(photo, on))) {
       kept.push(photo);
       continue;
     }

@@ -10,6 +10,8 @@ import {
   SKATE_WINDOW_WORDS,
   sectionSummary,
   selectedValues,
+  sheetSeenOffIce,
+  sheetSkateStart,
   skateWindowTrouble,
   startWithEnd,
   timelineModel,
@@ -58,7 +60,7 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
   const gps = chosen?.precision === 'gps';
   const [pickerMode, setPickerMode] = useState<'date' | 'time' | null>(null);
   const endMs = chosen?.ms;
-  const startMs = sheet.scalars.skateStartTime;
+  const startMs = sheetSkateStart(sheet);
 
   // Preselect the pinned minute in daylight, once, for a sheet that has nothing chosen yet. The
   // sheet's doing, not the author's: `defaulted` (so an extraction may step it down, D191) and
@@ -119,13 +121,12 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
     const others = (post ? reportsInTimeOrder(post) : []).flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);
       if (e === undefined) return [];
+      const otherStart = sheetSkateStart(r.sheet);
       return [
         {
           id: r.id,
           label: `${i + 1} · ${(r.bodyName ?? 'lake').toUpperCase()}`,
-          ...(r.sheet.scalars.skateStartTime !== undefined
-            ? { startMs: r.sheet.scalars.skateStartTime }
-            : {}),
+          ...(otherStart !== undefined ? { startMs: otherStart } : {}),
           endMs: e,
         },
       ];
@@ -241,7 +242,8 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
           ) : null}
         </YStack>
       )}
-      <StartWindow report={report} dispatch={dispatch} />
+      {/* A look from the shore has no start or length, and a report of one posts without. */}
+      {sheetSeenOffIce(sheet) ? null : <StartWindow report={report} dispatch={dispatch} />}
       {!gps && !editing && row.reason !== 'expired' ? (
         <TrackImport report={report} body={body} dispatch={dispatch} />
       ) : null}

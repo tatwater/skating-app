@@ -62,7 +62,8 @@ import {
   useHazardDraftStore,
 } from '@/stores/hazardDraftStore';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
-import { addDifferentLake } from './AnotherReport';
+import { AnotherReport, addDifferentLake } from './AnotherReport';
+import { DraftQuestion } from './DraftQuestion';
 import { seedFromFile } from './GpxImport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
@@ -335,6 +336,13 @@ describe('a draft kept with more reports than a post holds', () => {
     expect(h.post).not.toHaveBeenCalled();
   });
 
+  it('is told the same when another lake is asked for, and not to post it first', () => {
+    render(<DraftQuestion post={over(2)} lake="Lake Morey" onAnswer={vi.fn()} />);
+    const asked = screen.getByRole('alertdialog');
+    expect(asked).toHaveTextContent(overLimitWords(-2) as string);
+    expect(asked).not.toHaveTextContent('Post that one first');
+  });
+
   it('says nothing on a full post, which offers no other report', () => {
     setSheet(over(0));
     render(
@@ -349,6 +357,28 @@ describe('a draft kept with more reports than a post holds', () => {
     // Beside the tabs, and under them where a tablet has no room: one of the two is drawn.
     for (const words of [POST_FULL.title, POST_FULL.sub])
       expect(screen.getAllByText(words)).toHaveLength(2);
+  });
+});
+
+describe('the last report that fits', () => {
+  it('takes Another report away, and leaves the keyboard on the report it opened', async () => {
+    const post = withEnd(withLake(openSheet()));
+    const one = post.reports[0] as SheetReport;
+    setSheet({
+      ...post,
+      reports: Array.from({ length: POST_MAX_REPORTS - 1 }, (_, i) => ({ ...one, id: `r${i}` })),
+    });
+    render(
+      <SheetSlotsProvider value={{ anotherReport: (args) => <AnotherReport {...args} /> }}>
+        <Connected />
+      </SheetSlotsProvider>,
+    );
+    const user = userEvent.setup();
+    screen.getByRole('button', { name: /^Another report/ }).focus();
+    await user.keyboard('{Enter}');
+    await user.click(await screen.findByRole('menuitem', { name: /another time/ }));
+    expect(getSheet()?.reports).toHaveLength(POST_MAX_REPORTS);
+    await waitFor(() => expect(screen.getByRole('tab', { selected: true })).toHaveFocus());
   });
 });
 

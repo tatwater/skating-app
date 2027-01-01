@@ -16569,7 +16569,7 @@ took one of those. Most ponds a scout looks at aren't on the active map.
   them. The rest follow under *Other lakes* and *Other inactive lakes*. A town or state typed beside the name doesn't
   count as part of it.
 - **Where no inactive lake has the whole name, nothing changes** from D575.
-- **"St." is "Saint", "Mt." is "Mount" and "Ft." is "Fort"**, in what's typed and in a lake's name.
+- **"St." is "Saint", "Mt." is "Mount" and "Ft." is "Fort"**, and "Joes" is "Joe's", in what's typed and in a lake's name.
 - **Enter takes a lake of the name typed** where there is one, active or not.
 - **Among lakes that match equally well, the ones near the post's other lakes come first** in the report sheet's search.
   That orders only the rows the server sent, and reads nothing more.
@@ -16588,8 +16588,8 @@ you get off the ice?", refused for "when you got off the ice", and their report 
 
 - **From the shore or a drive-by it's "When did you look?"**; seen by someone else, "When was it seen?". One time: no
   start and no length are asked, shown or sent.
-- **Readers are told "seen 10:25 AM"**, not "off the ice", on the card, the report's page, the group email and the
-  history of its edits.
+- **Readers are told "seen 10:25 AM"**, not "off the ice", on the report's page, and "Seen" in the history of its edits.
+  The card and the group email have the one time.
 - **What's stored is the same.** The time is the report's end, as D192 has it, and dates it the same way.
 - **An answer to "How did you see it?" that changes keeps the time.** A start given before it stays on the sheet while
   it's open, and comes back if they change their mind.

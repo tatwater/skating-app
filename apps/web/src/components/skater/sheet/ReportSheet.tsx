@@ -90,7 +90,7 @@ import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { changeHasWords } from './offItsLake';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
-import { dayKey } from './photoSort';
+import { dayKey, fromAnotherDay } from './photoSort';
 import { overLimitWords, POST_FULL, roomInPost } from './postLimit';
 import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
@@ -115,6 +115,7 @@ import {
   savedState,
   sectionsToOpen,
   setReportBody,
+  standingRefusals,
   stillRefused,
   withoutNoLake,
 } from './sheetModel';
@@ -299,7 +300,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // What each lake still needs, for its tab: a sent Post isn't asked again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
   const standing = useMemo(
-    () => (sent || post.reports.length < 2 ? [] : postRefusals(post, Date.now())),
+    () => (sent || post.reports.length < 2 ? [] : standingRefusals(post, Date.now())),
     [post, sent, minute],
   );
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
@@ -379,9 +380,14 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new guess is a reason to run it again; the update reads the sheet as it stands.
   useEffect(() => {
     if (!post.photos || post.photos.length === 0) return;
-    updateSheet((p) => reassignPool(p, sheetCandidates(p, outlines)), {
-      quiet: true,
-    });
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    updateSheet(
+      (p) =>
+        reassignPool(p, sheetCandidates(p, outlines), (photo, r) =>
+          fromAnotherDay(photo, r, timeZone),
+        ),
+      { quiet: true },
+    );
   }, [outlines, post.photos, guesses]);
   usePlaceAlongTracks(post.reports);
 
@@ -1066,6 +1072,21 @@ export function SheetTop({
       />
     ) : null;
   const full = !editing && roomInPost({ reports: ordered }) <= 0;
+  // The last one that fits takes *Another report* away, with the keyboard on it: on to the one it opened.
+  const top = useRef<HTMLDivElement>(null);
+  const wasFull = useRef(full);
+  useEffect(() => {
+    const filled = full && !wasFull.current;
+    wasFull.current = full;
+    if (!filled) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        top.current
+          ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+          ?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [full]);
   const another =
     !editing && !full && anotherReport !== undefined ? (
       <div inert={inert} className={cn('flex shrink-0 items-stretch', inert && 'opacity-50')}>
@@ -1079,6 +1100,7 @@ export function SheetTop({
   return (
     <>
       <div
+        ref={top}
         data-slot="sheet-top"
         className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)"
       >

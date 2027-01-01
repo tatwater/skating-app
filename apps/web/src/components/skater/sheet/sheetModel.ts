@@ -8,7 +8,9 @@ import {
   addLake,
   type MinimumSetTerm,
   type Mint,
+  minimumSetGaps,
   type PostSheet,
+  postRefusals,
   type ReportRefusal,
   type ReportSheetState,
   removeReport,
@@ -18,6 +20,7 @@ import {
   type SheetReport,
   type SheetSection,
   sheetReducer,
+  toReportInput,
   updateReport,
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
@@ -120,6 +123,19 @@ export function needsAccidentWho(refusals: readonly ReportRefusal[], reportId: s
 /** `report_sheet_refused`'s count: every gap term across the Post, or one for a refusal with none. */
 export function missingCount(refusals: readonly ReportRefusal[]): number {
   return refusals.reduce((n, r) => n + Math.max(r.gaps.length, 1), 0);
+}
+
+/**
+ * What *Post* would refuse now, for the tabs to count: a Report with no lake is refused for that alone, and
+ * the rest it needs is counted with it, so the number never goes up as it's answered.
+ */
+export function standingRefusals(post: PostSheet, now: number): ReportRefusal[] {
+  return postRefusals(post, now).map((refusal) => {
+    const report = post.reports.find((r) => r.id === refusal.reportId);
+    return report === undefined || !refusal.gaps.includes('body')
+      ? refusal
+      : { ...refusal, gaps: minimumSetGaps(toReportInput(report.sheet), 0) };
+  });
 }
 
 /** How many answers one Report still needs, or 1 where it's something to put right instead. */

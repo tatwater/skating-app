@@ -2507,7 +2507,7 @@ the end. Decisions: D621, D622.
 **What was built.**
 - **The limit of ten is said before the eleventh.** From eight reports the row of lakes says how many are left. At ten,
   the three ways to add one make room for a line: "A post holds 10 reports. The rest can go in another post." Photos that would open
-  an eleventh stay together and say so. A post that is over anyway is stopped before its photos go up.
+  an eleventh wait beside the post for the author to place, and say so, rather than post as part of another day's report. A post that is over anyway is stopped before its photos go up.
 - **A look from the shore** is asked when they looked (D622).
 - **What each lake still needs** is on its tab from the start, as a count and never as a word that it's ready. After a
   refused *Post* the marks turn amber, the line says how many lakes are short, and it's a button that goes to the first.

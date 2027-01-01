@@ -2,10 +2,10 @@ import {
   addPostPhotos,
   assignCandidates,
   type DraftPhoto,
-  findPhoto,
   openPostSheet,
   POST_MAX_REPORTS,
   type PostSheet,
+  reassignPool,
   reportEndMs,
   selectedValues,
 } from '@skating/core';
@@ -16,6 +16,7 @@ import {
   applyPhotoTabs,
   applySortedPool,
   dayKey,
+  fromAnotherDay,
   openSortMemory,
   photosToSort,
   rememberReportPhotos,
@@ -300,7 +301,7 @@ describe('photos on a post with no room for another report', () => {
     expect(out?.post.photos?.map((p) => p.id)).toEqual(['s']);
   });
 
-  it('leaves a photo of another day on its lake’s report, and says so', () => {
+  it('leaves a photo of another day in the pool, and not on its lake’s report of this one', () => {
     const post = filled(0);
     const outlines = { mascoma: BOX_OF_MASCOMA };
     const out = addPhotosByLakeAndDay(post, [photo('t', THU_15)], {
@@ -311,8 +312,14 @@ describe('photos on a post with no room for another report', () => {
     });
     expect(out.post.reports).toHaveLength(POST_MAX_REPORTS);
     expect(out.tabs).toEqual([]);
-    expect(out.noRoom).toBe(1);
-    expect(findPhoto(out.post, 't')).not.toBeNull();
+    expect(out.post.reports.flatMap((r) => r.photos)).toEqual([]);
+    expect(out.post.photos?.map((p) => p.id)).toEqual(['t']);
+    // And stays there as the rules run again, which its place alone would put on that lake's report.
+    const candidates = assignCandidates(out.post, outlines);
+    const [pooled] = out.post.photos ?? [];
+    expect(reassignPool(out.post, candidates).photos).toEqual([]);
+    const again = reassignPool(out.post, candidates, (p, r) => fromAnotherDay(p, r, NH));
+    expect(again.photos).toEqual([pooled]);
   });
 });
 

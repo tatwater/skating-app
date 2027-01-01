@@ -633,6 +633,9 @@ describe('a word written short is the word in full', () => {
       expect(lakeMatcher(term)(upper)).toMatchObject({ whole: true, closeness: 0 });
       expect(lakeMatcher(term)(lower)).toMatchObject({ whole: false });
     }
+    const joes = lake("Joe's Pond", ['VT'], ['West Danville'], { inactive: true });
+    for (const term of ['joes pond', "Joe's Pond", 'joe’s pond'])
+      expect(lakeMatcher(term)(joes).whole, term).toBe(true);
     const short = lake('St. Marys Pond', ['NY'], []);
     expect(lakeMatcher('Saint Marys Pond')(short).whole).toBe(true);
     for (const [typed, name] of [

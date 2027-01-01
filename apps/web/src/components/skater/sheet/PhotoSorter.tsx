@@ -58,7 +58,7 @@ function saySorted(
   }
 }
 
-/** Photos the Post had no room to open another report for (`postLimit`). */
+/** Photos the Post had no room to open another report for (`postLimit`), all of them in the pool. */
 function sayNoRoom(count: number): void {
   if (count > 0) toast({ title: photosNoRoomWords(count), tone: 'warn' });
 }
@@ -84,7 +84,6 @@ function layPhotos(
     zones: lakeZones(),
     ...(blankId !== undefined ? { blankId } : {}),
   });
-  sayNoRoom(out.noRoom);
   const [lakes, ...others] = out.homes;
   const home = blankId ?? (others.length === 0 ? lakes : undefined);
   saySorted(post, out.post, home ?? null, {

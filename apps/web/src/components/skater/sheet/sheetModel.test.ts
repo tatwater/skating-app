@@ -34,6 +34,7 @@ import {
   savedState,
   sectionsToOpen,
   setReportBody,
+  standingRefusals,
   stillRefused,
   withLake,
   withoutNoLake,
@@ -175,6 +176,17 @@ describe('several lakes short of an answer', () => {
     expect(answersNeeded(refusals, 'a')).toBe(3);
     expect(answersNeeded([{ reportId: 'a', gaps: [], message: '' }], 'a')).toBe(1);
     expect(answersNeeded(refusals, 'c')).toBe(0);
+  });
+
+  it('counts all a report with no lake yet needs, so the number never goes up as it’s answered', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'r1');
+    const needed = (p: PostSheet) => answersNeeded(standingRefusals(p, NOW), 'r1');
+    expect(needed(post)).toBe(4);
+    const onLake = {
+      ...post,
+      reports: post.reports.map((r) => ({ ...r, sheet: { ...r.sheet, waterBodyId: 'b1' } })),
+    };
+    expect(needed(onLake)).toBe(3);
   });
 });
 

@@ -35,7 +35,7 @@ import {
   unassignedPhotos,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
-import { guessAgain, withoutGuesses } from './endGuess';
+import { authoredEndMs, guessAgain, withoutGuesses } from './endGuess';
 import { roomInPost } from './postLimit';
 
 export interface SortablePhoto {
@@ -309,6 +309,34 @@ export function applyPhotoTabs(
   return { post: guessAgain(next, post, guessBy(opts)), firstReportId, laid };
 }
 
+/**
+ * Is the photo from another day than the author gave its lake's Report? It's no part of that visit, so it
+ * waits in the pool for a Report of its own, or for the author to say.
+ */
+export function fromAnotherDay(photo: DraftPhoto, report: SheetReport, timeZone: string): boolean {
+  const end = authoredEndMs(report);
+  return (
+    end !== undefined &&
+    photo.takenAtMs !== undefined &&
+    dayKey(photo.takenAtMs, timeZone) !== dayKey(end, timeZone)
+  );
+}
+
+/** Photos off their Reports and into the pool, as they were given. */
+const toPool = (
+  post: PostSheet,
+  photos: readonly DraftPhoto[],
+  ids: ReadonlySet<string>,
+): PostSheet => ({
+  ...post,
+  reports: post.reports.map((r) =>
+    r.photos.some((p) => ids.has(p.id))
+      ? { ...r, photos: r.photos.filter((p) => !ids.has(p.id)) }
+      : r,
+  ),
+  photos: [...(post.photos ?? []), ...photos.filter((p) => ids.has(p.id))],
+});
+
 /** The photos of the tabs that didn't go on. */
 const photosLeft = (tabs: readonly PhotoTab[], laid: readonly PhotoTab[]): number =>
   tabs.filter((tab) => !laid.includes(tab)).reduce((n, tab) => n + tab.photoIds.length, 0);
@@ -346,8 +374,6 @@ export function addPhotosByLakeAndDay(
   post: PostSheet;
   tabs: PhotoTab[];
   homes: ReadonlySet<string>;
-  /** How many photos wanted a Report the Post had no room for (`postLimit`). */
-  noRoom: number;
 } {
   const post = withoutGuesses(before);
   const candidates = candidatesLookedUp(
@@ -356,8 +382,7 @@ export function addPhotosByLakeAndDay(
   );
   const added = addPostPhotos(post, photos, candidates);
   const guessed = (p: PostSheet) => guessAgain(p, before, guessBy(opts));
-  if (post.mode.kind !== 'create')
-    return { post: guessed(added), tabs: [], homes: NONE, noRoom: 0 };
+  if (post.mode.kind !== 'create') return { post: guessed(added), tabs: [], homes: NONE };
 
   // The dated photos only a lake put on a Report, by that lake.
   const byLake = new Map<
@@ -401,12 +426,17 @@ export function addPhotosByLakeAndDay(
       lakeOfPhoto.set(photo.id, lake);
     }
   }
-  if (routed.length === 0) return { post: guessed(added), tabs: [], homes: NONE, noRoom: 0 };
+  if (routed.length === 0) return { post: guessed(added), tabs: [], homes: NONE };
 
   const tabs = sortPhotosIntoTabs(routed, (p) => lakeOfPhoto.get(p.id) as SortLake, opts.timeZone);
   // No blank Report is answered unless the photos were given to it: a blank tab is the author's to fill.
   const out = applyPhotoTabs(added, tabs, { ...opts, activeId: opts.blankId ?? '' });
-  return { post: guessed(out.post), tabs: out.laid, homes, noRoom: photosLeft(tabs, out.laid) };
+  // A tab the Post had no room for (`postLimit`) is another day's than the Report its lake put it on, and
+  // would post as part of it: back to the pool, for the author to say, and its sort to say why.
+  const on = new Set(out.laid.flatMap((tab) => tab.photoIds));
+  const off = new Set(routed.filter((p) => !on.has(p.id)).map((p) => p.id));
+  const laid = off.size === 0 ? out.post : toPool(out.post, photos, off);
+  return { post: guessed(laid), tabs: out.laid, homes };
 }
 
 /**

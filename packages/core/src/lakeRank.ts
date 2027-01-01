@@ -96,9 +96,11 @@ const isWaterWord = (word: string) => WATER_WORDS.has(word);
 /** A water word, whole or still being typed: "po" on its way to "pond". */
 const startsWaterWord = (word: string) => [...WATER_WORDS].some((water) => water.startsWith(word));
 
+/** "Joe's" is one word, and "Joes" as most people type it. Nobody's words are split by an *s*. */
 const wordsOf = (text: string): string[] =>
   text
     .toLowerCase()
+    .replace(/['’](?=s(?![\p{L}\p{N}]))/gu, '')
     .split(/[^\p{L}\p{N}]+/u)
     .filter((w) => w !== '');
 
