@@ -40,6 +40,8 @@ export interface ReportHazardLine {
    * author has answered about again since, that, and never what it said.
    */
   said?: string;
+  /** What the report's author wrote on it. */
+  words?: string;
   /** "Moved by the person who reported it, 2 hours ago", as its own page says: where it is now is `detail`'s. */
   moved?: string;
 }
@@ -102,7 +104,7 @@ export function reportHazardLines(
   return hazards.map((hazard) => {
     const one = lake?.get(hazard.id) ?? told.get(hazard.id);
     const label = one?.label ?? '';
-    const { mayTakeBack, wentThrough } = hazard as Partial<ReportHazard>;
+    const { mayTakeBack, wentThrough, words } = hazard as Partial<ReportHazard>;
     const accident = wentThrough !== undefined;
     // Theirs, by the way to take it back: which a spot where someone went through never has.
     const moved = movedLine(
@@ -120,6 +122,7 @@ export function reportHazardLines(
       label,
       detail: hazardDetailLine(one, hazardWhen(hazard, now), offMap),
       called: one?.called ?? label,
+      ...(words !== undefined ? { words } : {}),
       ...(moved !== null ? { moved } : {}),
     };
   });

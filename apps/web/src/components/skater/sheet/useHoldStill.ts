@@ -2,8 +2,13 @@ import { type RefObject, useEffect } from 'react';
 
 /** What a press or a typed letter is on. */
 const CONTROL = 'button, input, textarea, select, a, [role="slider"]';
+/** What words or a number are typed in. */
+const TYPED_IN =
+  'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])';
 /** The way out of the question that's open, which a press on the map beside it leaves for next. */
 const OPEN_QUESTION = '[data-attr="sheet-question-done"]';
+/** The form over the whole sheet that a hazard is drawn in: nothing pressed there answers a question under it. */
+const FORM_OVER_IT = '[data-slot="hazard-sheet"]';
 /** On a control that opens something above it: the nearest box around it with `HOLD_BOX` stays put, not it. */
 const HOLDS_BOX = 'data-holds-box';
 export const HOLD_BOX = 'data-hold-box';
@@ -11,6 +16,8 @@ export const HOLD_BOX = 'data-hold-box';
 export const STAYS_PUT = 'data-stays-put';
 /** As long as somebody takes to press again without looking again: what they pressed comes first until then. */
 const AGAIN_MS = 1000;
+
+const WHATS_IN_IT = { childList: true, subtree: true };
 
 /** What scrolls this: what does now, or what would once there's more in it. */
 function scrollerOf(el: HTMLElement): HTMLElement | null {
@@ -41,8 +48,10 @@ const lowest = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clien
  *
  * **What's marked `STAYS_PUT` is held without being pressed**, for as long as any of it is on the screen: a
  * hazard they've put up, or taken back, lands over *Did you see any of these?* whenever it lands, and one press
- * there answers. The one nearest the finger is the one that doesn't move. What they pressed above it comes first
- * for a second, and for as long as the mouse is still on it; what they pressed in it or under it always does.
+ * there answers. The one nearest the finger is the one that doesn't move. What they pressed anywhere else comes
+ * first for a second, for as long as the mouse is still on it, and while they're typing in it. Not once they've
+ * pressed something out of here: a track is chosen beside it, and a hazard drawn over it, long after what they
+ * last pressed in here. And what's pressed over it in the same column, which opens something there, holds nothing.
  */
 export function useHoldStill(within: RefObject<HTMLElement | null>): void {
   useEffect(() => {
@@ -64,6 +73,8 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       known: number;
     } | null = null;
     let pressedAt = Number.NEGATIVE_INFINITY;
+    /** Whether their last press was outside this, with no answer in it for a question in here. */
+    let away = false;
     let finger: { x: number; y: number; mouse: boolean } | null = null;
 
     const drop = () => {
@@ -107,29 +118,27 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       if (at.length > 0) steady = { at, scroller, known: scroller.scrollTop };
     };
     /** Whether the mouse hasn't left it. A finger that's been lifted says nothing of where the next press is. */
-    const mouseOn = (control: Element) => {
+    const mouseOn = ({ node, top: was }: { node: Element; top: number }) => {
       if (finger?.mouse !== true) return false;
-      const { left, right, top, bottom } = control.getBoundingClientRect();
+      const { left, right, top, bottom } = node.getBoundingClientRect();
       const { x, y } = finger;
       // Where it was before what has just come in moved it.
-      const by = (held?.at.find(({ node }) => node === control)?.top ?? top) - top;
+      const by = was - top;
       return x >= left && x <= right && y >= top + by && y <= bottom + by;
     };
-    /** Whether it's what stays put that is held, over a control pressed a while ago above it. */
+    /** Whether it's what stays put that is held, over a control pressed a while ago. */
     const rowsFirst = () => {
       if (steady === null) return false;
-      if (held === null) return true;
-      const control = held.at.find(({ node }) => node.isConnected)?.node;
-      const row = steady.at[0]?.node;
-      return (
-        performance.now() - pressedAt > AGAIN_MS &&
-        !(control !== undefined && mouseOn(control)) &&
-        row !== undefined &&
-        (control === undefined ||
-          (control.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
-      );
+      if (held === null || away) return true;
+      if (performance.now() - pressedAt <= AGAIN_MS) return false;
+      const control = held.at.find(({ node }) => node.isConnected);
+      if (control === undefined) return true;
+      // Words being typed don't go off down the page, unless the mouse has gone to an answer meanwhile.
+      const typing = control.node === document.activeElement && control.node.matches(TYPED_IN);
+      return !mouseOn(control) && !(typing && !steady.at.some(mouseOn));
     };
     const hold = (e: Event) => {
+      away = false;
       pressedAt = performance.now();
       const control = e.target instanceof Element ? e.target.closest(CONTROL) : null;
       if (control === null) drop();
@@ -143,10 +152,21 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     const focused = () => {
       pressedAt = performance.now();
     };
+    const inSight = (control: Element) => {
+      const view = scrollerOf(el)?.getBoundingClientRect();
+      const { top, bottom } = control.getBoundingClientRect();
+      return view !== undefined && bottom > view.top && top < view.bottom;
+    };
     const answeredBeside = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return;
       const control = el.querySelector(OPEN_QUESTION);
-      if (control === null) return;
+      if (e.target instanceof Node && scrollerOf(el)?.contains(e.target)) {
+        away = true;
+        return drop();
+      }
+      const over = e.target instanceof Element && e.target.closest(FORM_OVER_IT) !== null;
+      away = control === null || over || !inSight(control);
+      if (control === null || over) return;
       pressedAt = performance.now();
       holdOn(control);
     };
@@ -196,11 +216,38 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     };
     const settling = new ResizeObserver(settle);
     settling.observe(el);
+    // What's over all of it in the same column pushes it down as well, and Safari keeps nothing where it was.
+    let column: HTMLElement | null = null;
+    const watched = new WeakSet<Element>();
+    const watchAbove = () => {
+      const now = scrollerOf(el);
+      if (now !== column || now === null) changed.observe(now ?? el, WHATS_IN_IT);
+      column = now;
+      if (column === null) return;
+      for (
+        let node: Element | null = el;
+        node !== null && node !== column;
+        node = node.parentElement
+      )
+        for (let up = node.previousElementSibling; up !== null; up = up.previousElementSibling) {
+          if (watched.has(up)) continue;
+          watched.add(up);
+          settling.observe(up);
+        }
+    };
     // A list with the same rows in another order is the same size.
-    const changed = new MutationObserver(settle);
-    changed.observe(el, { childList: true, subtree: true });
+    const changed = new MutationObserver(() => {
+      watchAbove();
+      settle();
+    });
+    watchAbove();
     look();
-    window.addEventListener('resize', look);
+    // A window made as narrow as a phone scrolls something else.
+    const resized = () => {
+      watchAbove();
+      look();
+    };
+    window.addEventListener('resize', resized);
     document.addEventListener('pointermove', pointed, { capture: true, passive: true });
     document.addEventListener('pointerdown', pointed, { capture: true, passive: true });
     el.addEventListener('focusin', focused, true);
@@ -208,19 +255,21 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     el.addEventListener('click', hold, true);
     el.addEventListener('input', hold, true);
     document.addEventListener('click', answeredBeside, true);
+    document.addEventListener('input', answeredBeside, true);
     document.addEventListener('scroll', scrolled, true);
     return () => {
       drop();
       setRoom(0);
       settling.disconnect();
       changed.disconnect();
-      window.removeEventListener('resize', look);
+      window.removeEventListener('resize', resized);
       document.removeEventListener('pointermove', pointed, true);
       document.removeEventListener('pointerdown', pointed, true);
       el.removeEventListener('focusin', focused, true);
       el.removeEventListener('click', hold, true);
       el.removeEventListener('input', hold, true);
       document.removeEventListener('click', answeredBeside, true);
+      document.removeEventListener('input', answeredBeside, true);
       document.removeEventListener('scroll', scrolled, true);
     };
   }, [within]);

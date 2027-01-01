@@ -6,6 +6,7 @@ import {
   accidentPinType,
   DELETE_WITH_PINS_WORDS,
   type DraftPhoto,
+  editTried,
   findPhoto,
   hasUnreadThickness,
   hazardDayRefusal,
@@ -552,6 +553,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         capture('report_updated');
         exits.onDone(reportId);
       } catch (error) {
+        updateSheet(editTried, { quiet: true });
         if (toastLimitRefusal(error)) return;
         const words = error instanceof Error ? error.message : String(error);
         const badDay = hazardDayRefusal(words);

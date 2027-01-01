@@ -58,6 +58,7 @@
 
 import {
   type DraftPhoto,
+  editUndone,
   isFlushable,
   type LimitRefusal,
   type PostDraft,
@@ -677,7 +678,7 @@ export function updateSheet(
   if (current === null || postCreateSent(attempt) || sending?.draftId === current.draftId) return;
   const next = update(current);
   if (next === current) return;
-  current = next;
+  current = editUndone(current, next);
   if (opts.quiet !== true) {
     resendArmed = false;
     authorEdits++;

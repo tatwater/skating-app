@@ -489,6 +489,17 @@ function CloseTogether() {
     ids: readonly string[];
     at: { x: number; y: number };
   } | null>(null);
+  // As the map has it: the number whose list is up as it's pressed puts that list away.
+  const listUp = useRef(false);
+  const isUp = useRef(false);
+  isUp.current = choice !== null;
+  useEffect(() => {
+    const began = () => {
+      listUp.current = isUp.current;
+    };
+    document.addEventListener('pointerdown', began, true);
+    return () => document.removeEventListener('pointerdown', began, true);
+  }, []);
   return (
     <RealMap
       over={(map) => (
@@ -506,7 +517,7 @@ function CloseTogether() {
               }}
               onChooseHazard={(ids, at) => {
                 chooseHazard(ids);
-                setChoice({ ids, at });
+                setChoice(listUp.current ? null : { ids, at });
               }}
             />
           )}
@@ -725,6 +736,41 @@ export const HereMeansHere: Story = { render: () => <FarAndNear />, play: hereMe
 export const HereMeansHereOnAPhone: Story = {
   render: () => <FarAndNear />,
   play: hereMeansHere(true),
+};
+
+/** What a number says goes with its list, however that's put away: a finger isn't on it any more. */
+export const ANumbersBubbleOnAPhone: Story = {
+  render: () => <CloseTogether />,
+  play: async ({ canvasElement, step }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    const choices = () => document.querySelectorAll<HTMLElement>('[data-choice]');
+    const bubble = () => canvasElement.querySelector('[data-slot="map-hover-plate"]');
+    const lake = map.getCanvas().getBoundingClientRect();
+    const ways = {
+      'the number again': () => middle(pin('lead')),
+      'the lake': () => ({ x: lake.left + 40, y: lake.top + 40 }),
+    };
+    for (const [name, where] of Object.entries(ways))
+      await step(name, async () => {
+        await reset(TAP_APART);
+        await wait(1300);
+        await realFinger()([middle(pin('lead'))]);
+        await waitFor(() => expect(choices()).toHaveLength(3));
+        await wait(1300);
+        await realFinger()([where()]);
+        await waitFor(() => expect(choices()).toHaveLength(0));
+        // The list fades, and only then gives back the focus.
+        await wait(1000);
+        await expect(bubble()).toBeNull();
+      });
+    await step('and is there for a key that comes to it', async () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      for (let i = 0; i < 12 && document.activeElement !== pin('lead'); i++)
+        await realKeyboard().press('{Tab}');
+      await waitFor(() => expect(bubble()).toHaveTextContent('3 hazards here'));
+    });
+  },
 };
 
 /** The same with a mouse. */

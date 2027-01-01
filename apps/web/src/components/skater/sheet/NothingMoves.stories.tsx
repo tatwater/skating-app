@@ -1,4 +1,5 @@
 import {
+  destinationPoint,
   emptySheet,
   type ReportSheetState,
   type SheetReport,
@@ -9,7 +10,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { Button } from '@/components/kit/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must, phoneScreen, realFinger, realPair } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
 import { EMPTY_HAZARD_DRAFT, useHazardDraftStore } from '@/stores/hazardDraftStore';
@@ -18,6 +21,7 @@ import { ConsoleModeProvider } from './ConsoleMode';
 import { HazardsPanel } from './HazardsPanel';
 import { ObservedFromPanel } from './ReportPanels';
 import { SHEET_COLUMN } from './sheetFrame';
+import { type SheetSlots, SheetSlotsProvider } from './sheetSlots';
 import { useHoldStill } from './useHoldStill';
 import { forgetOfferedHazards } from './useOfferedHazards';
 import type { SheetBody } from './useSheetBody';
@@ -158,6 +162,21 @@ function Sections({
   );
 }
 
+/** Stands in for the lake over the questions, or beside them, where a track is added: a line longer with one. */
+const TheLake = ({ report }: { report: SheetReport }) => (
+  <div className="shrink-0 p-(--space-4)">
+    <Button
+      size="sm"
+      onClick={() => {
+        change((r) => ({ ...r, activityId: 'a' }));
+      }}
+    >
+      {report.activityId === undefined ? 'Add your GPS track' : 'Remove track'}
+    </Button>
+    {report.activityId === undefined ? null : <p>Your GPS track is on this lake.</p>}
+  </div>
+);
+
 const TimeOfDay = () => (
   <button
     type="button"
@@ -212,11 +231,13 @@ function Sheet({ phone, lake = BODY }: { phone: boolean; lake?: SheetBody }) {
               '[overflow-anchor:none]',
             )}
           >
+            {phone ? <TheLake report={report} /> : null}
             <Sections report={report} body={body} setReport={setReport} />
           </div>
           {phone ? null : (
             <div className="w-60 p-(--space-4)">
               <TimeOfDay />
+              <TheLake report={report} />
             </div>
           )}
         </div>
@@ -527,6 +548,66 @@ export const WhatThePointerIsOnStays: StoryObj = {
   },
 };
 
+/**
+ * What's being typed under them comes before them, for as long as it takes, and till the mouse goes to one of
+ * them: the list grows over it, and it doesn't go off down the page.
+ */
+export const WordsBeingTypedStay: StoryObj = {
+  render: () => <Sheet phone={false} lake={ROUND} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const c = within(canvasElement);
+    say({ type: 'setScalar', key: 'putInId', value: 'putIn-4' });
+    (await c.findByRole('button', { name: 'Icy lot' })).click();
+    const field = await c.findByRole('textbox', { name: /^A line about what you found/ });
+    const top = () => field.getBoundingClientRect().top;
+    column().scrollTop += top() - window.innerHeight * 0.8;
+    await drawn();
+    await expect(boxes().some(([, , , h], i) => h && (boxes()[i]?.[0] ?? -1) > 0)).toBe(true);
+    await userEvent.type(field, 'By the ramp');
+    await expect(field).toHaveFocus();
+    await later(A_WHILE);
+    const was = top();
+    change((r) => ({ ...r, activityId: 'a' }));
+    await answer('gpsActivities:listMine', [TRACK]);
+    await waitFor(() => expect(rows().length).toBeGreaterThan(8));
+    await drawn();
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+
+    const last = must([...canvasElement.querySelectorAll('[data-hazard]')].at(-1));
+    const { x, y } = middle(last);
+    document.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' }),
+    );
+    await drawn();
+    const rowWas = last.getBoundingClientRect().top;
+    say({ type: 'setScalar', key: 'hazardIds', value: ['own-1'] });
+    await answer('hazards:listOwn', { hazards: [ownHazard('own-1')], takenBack: [] });
+    await drawn();
+    await expect(Math.abs(last.getBoundingClientRect().top - rowWas)).toBeLessThan(1);
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+  },
+};
+
+/** What's pressed over the questions in the same column opens where it is: nothing under it is being pressed. */
+export const WhatOpensOverThemStaysInSight: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 300);
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const c = within(canvasElement);
+    c.getByRole('button', { name: 'Got off at 3 pm' }).click();
+    await drawn();
+    await expect(boxes().every(([top]) => (top ?? 0) >= window.innerHeight)).toBe(true);
+    const was = column().scrollTop;
+    const add = c.getByRole('button', { name: 'Add your GPS track' });
+    add.click();
+    await expect(await c.findByText('Your GPS track is on this lake.')).toBeVisible();
+    await drawn();
+    await expect(column().scrollTop).toBe(was);
+  },
+};
+
 /** The rest of the lake's come in at the end, all at once, and the press that asked for them gives no answer. */
 async function theRest(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const c = within(canvas);
@@ -688,4 +769,205 @@ export const TheSearchSaysAllOfIt: StoryObj = {
       );
     }
   },
+};
+
+/** Where their track went: along the north of the lake, through some, by the edge of some, and by others. */
+const PAST = [0, 17, 40];
+const TRACK = {
+  activityId: 'a',
+  startTime: NOW,
+  path: {
+    type: 'LineString',
+    coordinates: [4, 5, 6, 7, 8, 9, 10, 11].map((i) => {
+      const { lat, lng } = at(i, 12);
+      const { lng: east } = destinationPoint({ lat, lng }, 90, PAST[i % 3] ?? 0);
+      return [east, lat];
+    }),
+  },
+};
+const ROUND = {
+  ...BODY,
+  hazards: BODY.hazards.map((h) => ({ ...h, shape: { ...h.shape, radiusMeters: 15 } })),
+} as SheetBody;
+
+/**
+ * The end of the list in view and something under it pressed, then a track added, and taken off again: words
+ * come into the rows and more rows join them, all of it under what was there.
+ */
+async function aTrackComesIn(canvas: HTMLElement, by: 'mouse' | 'finger') {
+  const c = within(canvas);
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  c.getByRole('checkbox').click();
+  const more = c.getByRole('button', { name: /^Show the other/ });
+  column().scrollTop += more.getBoundingClientRect().bottom - window.innerHeight * 0.7;
+  await drawn();
+  const was = boxes();
+  const inSight = must(document.querySelectorAll('[data-slot="offered-hazards"] fieldset')[7]);
+  const names = () =>
+    [...canvas.querySelectorAll('[data-hazard]')].map((row) => row.getAttribute('data-hazard'));
+  const asked = names();
+  const chip = within(inSight as HTMLElement).getByRole('button', { name: 'Ridge closed' });
+  const { x, y } = middle(chip);
+  /** Twice where that answer was: given and taken back, and nothing said of any other. */
+  const still = async () => {
+    await drawn();
+    await where(boxes().slice(0, 8), was);
+    await expect(names().slice(0, 8)).toEqual(asked);
+    await expect(answers()).toEqual({});
+    await later(A_WHILE);
+    await realPair()({ x, y }, { by, apart: 120 });
+    await drawn();
+    await expect(answers()).toEqual({});
+    await where(boxes().slice(0, 8), was);
+  };
+  const says = () =>
+    [...canvas.querySelectorAll('[data-slot="track-says"]')].map((line) => line.textContent);
+  const press = async (name: string) => {
+    const button = c.getByRole('button', { name });
+    // A finger has to go up to it, and come back down.
+    if (by === 'mouse') await realPair()(middle(button), { by, apart: 700 });
+    else button.click();
+    await drawn();
+  };
+
+  await expect(new Set(says())).toEqual(new Set(['']));
+  await press('Add your GPS track');
+  await still();
+  await answer('gpsActivities:listMine', [TRACK]);
+  await waitFor(() => expect(rows().length).toBeGreaterThan(8));
+  await expect(new Set(says())).toEqual(
+    new Set(['', 'you were in it', 'you were near it', '80 ft off']),
+  );
+  // Each within its own side of the row, however long what the hazard is, and where, comes to be.
+  for (const line of canvas.querySelectorAll('[data-slot="track-says"]')) {
+    const words = document.createRange();
+    words.selectNodeContents(line);
+    const over = line.getBoundingClientRect().left - words.getBoundingClientRect().left;
+    if (line.textContent !== '') await expect(over).toBeLessThan(0.5);
+  }
+  await still();
+  const all = names();
+  change(({ activityId: _, ...r }) => r);
+  await still();
+  await expect(names()).toEqual(all);
+}
+
+export const ATrackOnAPhone: StoryObj = {
+  tags: ['dev'],
+  render: () => <Sheet phone lake={ROUND} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await aTrackComesIn(canvasElement, 'finger');
+  },
+};
+
+export const ATrackAtADesk: StoryObj = {
+  tags: ['dev'],
+  render: () => <Sheet phone={false} lake={ROUND} />,
+  play: ({ canvasElement }) => aTrackComesIn(canvasElement, 'mouse'),
+};
+
+/** Stands in for the hazard's own form, over the whole report. */
+const FORM: SheetSlots = {
+  stackedHazard: ({ onClose }) => (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent size="viewer" data-slot="hazard-sheet" className="inset-0 gap-(--space-2)">
+        <DialogTitle>Report a hazard</DialogTitle>
+        <Button
+          onClick={() =>
+            useHazardDraftStore.setState({
+              draft: { ...EMPTY_HAZARD_DRAFT, draftId: 'd', waterBodyId: 'big', note: 'By it' },
+            })
+          }
+        >
+          Draw it
+        </Button>
+        <Button onClick={onClose}>Close</Button>
+        <Button
+          onClick={() => {
+            useHazardDraftStore.setState({ draft: null });
+            onClose();
+          }}
+        >
+          Discard hazard
+        </Button>
+      </DialogContent>
+    </Dialog>
+  ),
+};
+
+/**
+ * Begun, left, taken up again and thrown away by the form's own buttons, with a question further up still open,
+ * in sight or not: what's pressed in the form answers nothing in it, so the rows are what's held.
+ */
+async function oneBegunAndLeft(canvas: HTMLElement, by: 'mouse' | 'finger', inSight: boolean) {
+  const c = within(canvas);
+  const page = within(document.body);
+  say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
+  say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  c.getByRole('button', { name: /^Still open/ }).click();
+  (await c.findByRole('button', { name: /to answer$/ })).click();
+  const done = await c.findByRole('button', { name: 'Done' });
+  await later(A_WHILE);
+  const press = async (name: string) => {
+    const el = await page.findByRole('button', { name });
+    await waitFor(() => expect(el).toBeVisible());
+    if (by === 'finger') await realFinger()([middle(el)]);
+    else await realPair()(middle(el), { by, apart: 700 });
+    await drawn();
+  };
+  const open = c.getByRole('button', { name: 'Report a new hazard' });
+  if (inSight) {
+    // No room on a phone for the question and the rows it isn't about.
+    must(done.closest<HTMLElement>('.border-acc')).style.height = '6rem';
+    must(done.closest<HTMLElement>('.border-acc')).style.overflow = 'hidden';
+    column().scrollTop += done.getBoundingClientRect().top - 120;
+  } else column().scrollTop += open.getBoundingClientRect().top - 160;
+  await drawn();
+  await expect(done.getBoundingClientRect().bottom > 0).toBe(inSight);
+  await expect(boxes().some(([top]) => (top ?? 0) < window.innerHeight)).toBe(true);
+  const was = boxes();
+  const still = async () => {
+    await later(A_WHILE);
+    await where(boxes(), was);
+    await expect(answers()).toEqual({});
+  };
+  await press('Report a new hazard');
+  await press('Draw it');
+  await still();
+  await press('Close');
+  await expect(canvas.querySelector('[data-slot="unfinished-hazard"]')).not.toBeNull();
+  await still();
+  await press('Finish it');
+  await press('Discard hazard');
+  await expect(canvas.querySelector('[data-slot="unfinished-hazard"]')).toBeNull();
+  await still();
+}
+
+const withTheForm = (phone: boolean) => (
+  <SheetSlotsProvider value={FORM}>
+    <Sheet phone={phone} />
+  </SheetSlotsProvider>
+);
+
+export const OneBegunAndLeftOnAPhone: StoryObj = {
+  render: () => withTheForm(true),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await oneBegunAndLeft(canvasElement, 'finger', false);
+  },
+};
+
+export const OneBegunAndLeftByAnOpenQuestion: StoryObj = {
+  render: () => withTheForm(true),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await oneBegunAndLeft(canvasElement, 'finger', true);
+  },
+};
+
+export const OneBegunAndLeftAtADesk: StoryObj = {
+  render: () => withTheForm(false),
+  play: ({ canvasElement }) => oneBegunAndLeft(canvasElement, 'mouse', false),
 };

@@ -1760,6 +1760,32 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
     expect(save()).toBeEnabled();
   });
 
+  it('has nothing to save, or to ask about, once a change is taken back', () => {
+    setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });
+    render(<Connected />);
+    const save = () => screen.getByRole('button', { name: 'Save changes' });
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    expect(save()).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(exits.onDiscard).toHaveBeenCalled();
+  });
+
+  it('still has a change to save when it’s taken back after a save that failed: it may have landed', async () => {
+    h.save.mockRejectedValue(new Error('No answer.'));
+    setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glass' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText(/No answer/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Glass' }));
+    expect(getSheet()?.dirty).toBe(true);
+  });
+
   it('left part way, asks about the changes and says the report stays', async () => {
     setSheet({ ...withLake(openSheet()), mode: { kind: 'edit', reportId: 'r1' } });
     render(<Connected />);

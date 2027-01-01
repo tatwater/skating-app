@@ -150,6 +150,7 @@ export async function redactPutIn(
  * the row. On top of {@link redactPutIn}, how everyone is after an accident (D503) is for its author and
  * staff, so it leaves here for nobody else until a moderator shows it — and the stamps that say who was
  * told never do. Nor does what it said of hazards its author has answered on again, "it's gone" among it.
+ * Nor that one it put up was moved and then taken off the map, which is its author's and staff's to know.
  */
 export async function servedReport(
   ctx: QueryCtx,
@@ -167,6 +168,7 @@ export async function servedReport(
     accidentStaffMailed: _mailed,
     accidentAddedAt: _added,
     answeredAgain: _again,
+    movedThenTakenBack: _gone,
     ...rest
   } = shown;
   return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };

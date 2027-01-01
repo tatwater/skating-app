@@ -3677,6 +3677,11 @@ export default defineSchema({
      * has that.
      */
     movedSightings: v.optional(v.array(v.string())),
+    /**
+     * Of `movedSightings`, the ones whose hazard its author then took off the map: the report tells its
+     * author that (D624), nobody where it was, and staff alone are served it besides. Absent on a report from before this was kept, which says only that it's part of the lake.
+     */
+    movedThenTakenBack: v.optional(v.array(v.string())),
     createdAt: v.number(),
     updatedAt: v.number(),
     /**

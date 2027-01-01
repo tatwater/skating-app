@@ -112,6 +112,10 @@ afterEach(async () => {
   destroy();
   destroy = () => {};
   history.destroy();
+  // Put back on `history` itself, where it's this test's counter that the next one would go through.
+  Reflect.deleteProperty(window.history, 'go');
+  Reflect.deleteProperty(window.history, 'back');
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -347,6 +351,68 @@ describe('useBackToClose', () => {
       await back();
       expect(shown.menu).toBe(false);
       expect(at()).toEqual({ path: '/second', held: false });
+    });
+  });
+
+  describe('something that closes as the app itself goes back', () => {
+    it('takes no step of its own: a page back is one page', async () => {
+      await onLake(<Overlay as="question" />);
+      await open('question');
+      await act(async () => {
+        history.back();
+        // A beat after, as a question answered *Delete* does.
+        await Promise.resolve();
+        set.question?.(false);
+      });
+      await settled();
+      expect(asked()).toEqual([-2]);
+      expect(at()).toEqual({ path: '/second', held: false });
+      expect(history.location.pathname).toBe('/second');
+    });
+
+    it('nor does it when it closed first', async () => {
+      await onLake(<Overlay as="question" />);
+      await open('question');
+      await act(async () => {
+        set.question?.(false);
+        history.back();
+      });
+      await settled();
+      expect(asked()).toEqual([-2]);
+      expect(at()).toEqual({ path: '/second', held: false });
+    });
+
+    it('is one step back once its entry is already on the way off', async () => {
+      await onLake(<Overlay as="question" />);
+      await open('question');
+      await act(async () => set.question?.(false));
+      await act(async () => history.back());
+      await settled();
+      expect(asked()).toEqual([-1, -1]);
+      expect(at()).toEqual({ path: '/second', held: false });
+    });
+
+    it('steps off its entry after all when the way back was never answered', async () => {
+      await onLake(<Overlay as="question" />);
+      await open('question');
+      vi.mocked(History.prototype.go).mockImplementationOnce(() => {});
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      await act(async () => {
+        history.back();
+        await Promise.resolve();
+        set.question?.(false);
+      });
+      expect(asked()).toEqual([-2]);
+      await act(async () => void vi.advanceTimersByTime(3000));
+      vi.useRealTimers();
+      await settled();
+      expect(asked()).toEqual([-2, -1]);
+      expect(at()).toEqual({ path: LAKE, held: false });
+      // And the next Back is the person's own again.
+      await open('question');
+      await back();
+      expect(shown.question).toBe(false);
+      expect(at()).toEqual({ path: LAKE, held: false });
     });
   });
 

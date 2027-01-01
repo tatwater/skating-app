@@ -143,6 +143,8 @@ export type SheetMode =
        * edit kept from before it was: then what was filed is left alone, and the sheet says so.
        */
       access?: string;
+      /** What it said, in full, before the author's first change (`editUndone`): put back, there's none to save. */
+      asItWas?: string;
     };
 
 /**
@@ -376,6 +378,84 @@ export function postSheetForEdit(
     openedAtMs,
     dirty: false,
   };
+}
+
+/**
+ * Everything on a sheet that its author can say, as one string to compare. It names what's left out and not
+ * what's in it, so that what a sheet learns to say later is a change until somebody decides it isn't one.
+ */
+function allItSays(post: PostSheet): string {
+  const reports = post.reports.map(({ sheet, ...report }) => {
+    const { fields, scalars, ...rest } = sheet;
+    const chosen = Object.fromEntries(
+      (Object.keys(fields) as (keyof typeof fields)[]).map((field) => [
+        field,
+        // In no order: one taken off and put on again is last, and says the same.
+        selectedValues(sheet, field)
+          .map((value) => plainly(value))
+          .sort(),
+      ]),
+    );
+    return {
+      ...report,
+      // Offered, and not said.
+      bundleCandidateIds: undefined,
+      // On the map, or off it, as soon as it's done there: nothing for a save to send.
+      hazardsChanged: undefined,
+      sheet: {
+        ...rest,
+        collapsed: undefined,
+        extractionSeq: undefined,
+        touchedScalars: undefined,
+        chosen,
+        scalars: {
+          ...scalars,
+          hazardIds: undefined,
+          // The section itself is something said, before anything in it is.
+          accidentThere: scalars.accident !== undefined,
+          // Shown is what it is when nobody says.
+          showPutIn: scalars.showPutIn === false ? false : undefined,
+        },
+      },
+    };
+  });
+  return plainly({ title: post.title, body: post.body, photos: post.photos, reports });
+}
+
+/** As JSON, its keys in order, and nothing for what's empty: `{}`, `''` and not there at all say the same. */
+function plainly(value: unknown): string {
+  const bare = (v: unknown): unknown => {
+    if (v === '') return undefined;
+    if (Array.isArray(v)) return v.length === 0 ? undefined : v.map((one) => bare(one) ?? null);
+    if (typeof v !== 'object' || v === null) return v;
+    const kept = Object.entries(v)
+      .map(([key, one]) => [key, bare(one)] as const)
+      .filter(([, one]) => one !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : 1));
+    return kept.length === 0 ? undefined : Object.fromEntries(kept);
+  };
+  return JSON.stringify(bare(value)) ?? '';
+}
+
+/**
+ * An edit after a change to it, with nothing to save once it says again what was posted: an answer pressed
+ * and pressed again is no change, and leaving it loses nothing.
+ */
+export function editUndone(before: PostSheet, after: PostSheet): PostSheet {
+  if (after.mode.kind !== 'edit' || !after.dirty) return after;
+  const asItWas = before.dirty ? after.mode.asItWas : allItSays(before);
+  if (asItWas !== undefined && allItSays(after) === asItWas) return { ...after, dirty: false };
+  return { ...after, mode: { ...after.mode, ...(asItWas !== undefined ? { asItWas } : {}) } };
+}
+
+/**
+ * An edit whose save came back as an error. It may have landed all the same, so what's posted isn't known any
+ * more: whatever it's put back to, there's a change to save.
+ */
+export function editTried(post: PostSheet): PostSheet {
+  if (post.mode.kind !== 'edit') return post;
+  const { asItWas: _, ...mode } = post.mode;
+  return { ...post, mode };
 }
 
 // ── Editing the sheet ───────────────────────────────────────────────────────────────────────────

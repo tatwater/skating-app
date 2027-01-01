@@ -438,6 +438,42 @@ export const Report: Story = {
   },
 };
 
+/** To its author, a hazard an answer of theirs put up, moved and then taken off the map: no page to open. */
+export const ReportOfOneTakenOff: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="72rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Report" foot={thumbs(3)}>
+          <ReportPanelView
+            data={{
+              ...REPORT_PAT,
+              takenBack: [{ key: 'open', label: 'Open water' }],
+            }}
+          />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      // The words its author left on the one that's still up sit under it, whole.
+      const words = must(card.querySelector<HTMLElement>('[data-slot="hazard-words"]'));
+      await expect(words).toBeVisible();
+      await expect(words.scrollWidth).toBeLessThanOrEqual(words.clientWidth + 1);
+      const row = must(card.querySelector<HTMLElement>('[data-slot="hazard-taken-back"]'));
+      await expect(row).toHaveTextContent(
+        /^Open water\s*You moved this one, and then took it off the map$/,
+      );
+      await expect(row.querySelector('a, button')).toBeNull();
+      await expect(row.getBoundingClientRect().top).toBeGreaterThan(
+        words.getBoundingClientRect().bottom,
+      );
+    }
+  },
+};
+
 /**
  * 6b: a report filed from a watch's skate — the device after the author's name, *by Pat Lacasse via
  * Garmin fēnix 8*, in the panel's byline.

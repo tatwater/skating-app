@@ -16627,3 +16627,46 @@ you get off the ice?", refused for "when you got off the ice", and their report 
 **Not decided here:** whether "How was it?" and "Who is it for?" stay required of someone who only looked.
 
 **Related:** D3, D192, D427, [`phase-B03`](./phases/B03-skater-web.md) §8.35.
+
+---
+
+## D623 — A track coming in, or going, moves none of the hazards a report asks about (B03; extends D617)
+
+**Decided (2026-12-31, the builder's call):** D617 held the rows against what comes in over them. A GPS track still moved
+them: its card is above them, its words went into them, and what was pressed last was held instead.
+
+- **What the track says of a hazard has its own line**, under *See on map*, there before the track is.
+- **A press beside the list, or in the form over it, holds nothing in the list.** The rows are held then, where they are
+  on the screen. A press in the questions holds what was pressed for a second, as before, and words being typed are held
+  for as long as they're typed, until the mouse goes to one of the rows.
+- **The track changes who's in the list only at its end** (D612): those it went past that weren't asked about are added.
+- **Nearer than 5 m, "you were near it"** (the founder, the same day: "Let's do 'you were near it', and sure 5m sounds good
+  to me"). A phone doesn't know where it is any better, so "0 m off" said too much.
+
+**Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
+
+**Related:** D3, D558, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.36.
+
+---
+
+## D624 — A report says what its author wrote on its hazards, and when one was moved and then taken off (B03; extends D615)
+
+**Decided (the founder, 2026-12-31):** a report whose author moved a hazard and then took it off the map said only that it
+was "part of the lake", to its author too.
+
+- **"You moved this one, and then took it off the map"** to its author, under what it was, with the report's hazards. It has
+  no page to open. *Edit* says it in a line of its own.
+- **Nobody else is told of the move.** "That feels like pretty detailed info that isn't really necessary for the average
+  user to know. Only where the hazard is now matters to the average viewer". Their report has no row for it, and the
+  server sends them nothing about it. What the author saw still reads "part of the lake" (D615).
+- **Never where it was**, to anybody. Its author said the first place was wrong, and nothing is at the second.
+- **Staff should know that it happened.** It's kept and served to them, and no page of theirs says it yet: it's on
+  [the running list](./phases/B04-skater-contributions.md#the-running-list).
+- **It's about the mark, never the ice** (D3). It doesn't say the hazard has gone.
+- **What its author wrote on a hazard is on the report's page in full** ("In full"), under its name. One made from an
+  answer has no words of theirs, so it shows none. One from before pins said which answer they came from is known by its
+  "Seen, not skated: ".
+
+**Cost:** one moved and taken off before this shipped still says only "part of the lake".
+
+**Related:** D3, D529, D615, [`phase-B03`](./phases/B03-skater-web.md) §8.36.
