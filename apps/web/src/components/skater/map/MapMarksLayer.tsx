@@ -49,7 +49,8 @@ import { MARK_FACE, onceStill, showOnMap } from './showOnMap';
  *
  * **Where marks crowd, a tap is the nearest one's.** A finger's room around each mark overlaps its
  * neighbors', and the browser gives an overlap to whichever was drawn last: a skater tapping their own
- * hazard read somebody else's. So a tap is measured to every mark's center instead (`aimed`).
+ * hazard read somebody else's. So a tap is measured to every mark's center instead (`aimed`). A tap on a
+ * hazard's own mark is the hazard's, whatever put-in or photo it covers: what's seen is what opens (D3).
  *
  * **Where hazards crowd, one mark says how many** (`placeHazards`), and pressing it asks which, or goes in
  * closer where they aren't together (`spread`). The marks of the rest are still here, unseen: what's focused
@@ -164,6 +165,7 @@ function fromMap(
 /** A mark's key in this layer: put-ins, hazards and photos share one set of nodes and centers. */
 const putInKey = (id: string) => `p:${id}`;
 const hazardKey = (id: string) => `h:${id}`;
+const isHazard = (key: string) => key.startsWith(hazardKey(''));
 const photoKey = (id: string) => `f:${id}`;
 const isPhoto = (key: string) => key.startsWith(photoKey(''));
 
@@ -253,11 +255,17 @@ export function MapMarksLayer({
         return Math.max(across, down) <= (crowds.has(key.slice(2)) ? NUMBER_FACE : MARK_FACE);
       };
       const keys = [...centers.current.keys()];
+      const nearest = (of: readonly string[]) =>
+        of.reduce<string | undefined>(
+          (at, key) => (at === undefined || away(key) < away(at) ? key : at),
+          undefined,
+        );
+      // A hazard is drawn over every put-in and photo, so a finger on any of it is on the hazard (D3).
+      const onHazard = touch && nearest(keys.filter((key) => isHazard(key) && isOn(key)));
+      if (onHazard) return onHazard;
       let mark = own;
       for (const key of keys) if (!isPhoto(key) && away(key) < away(mark)) mark = key;
-      let pin: string | undefined;
-      for (const key of keys)
-        if (isPhoto(key) && (pin === undefined || away(key) < away(pin))) pin = key;
+      const pin = nearest(keys.filter(isPhoto));
       const at = pin && centers.current.get(pin);
       if (pin === undefined || !at) return mark;
       // Every other mark is over the pins: a press that reached one was near none of them.

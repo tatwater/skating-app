@@ -1187,6 +1187,33 @@ describe('MapMarksLayer', () => {
         expect(onOpenHazard).not.toHaveBeenCalled();
       });
 
+      describe.each([
+        ['on its middle', { clientX: 500, clientY: 500 }],
+        ['low on it, nearer the put-in', { clientX: 500, clientY: 509 }],
+        ['on its corner', { clientX: 509, clientY: 509 }],
+      ])('a hazard over a put-in, pressed %s', (_where, at) => {
+        // 6 px below the hazard's middle: what a launch and the ice beside it come to, a lake framed.
+        const under = { id: 'p', lng: 5, lat: 5.06, name: 'Shakoma Beach' };
+        it.each(['Hazard: Pressure ridge', 'Put-in: Shakoma Beach'])(
+          'opens the hazard, whichever the browser says it hit: %s',
+          (name) => {
+            const { onOpenHazard, onOpenPutIn } = crowded({ putIns: [under] });
+            tap(screen.getByRole('button', { name }), at);
+            expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('mine');
+            expect(onOpenPutIn).not.toHaveBeenCalled();
+            expect(plate()).toBeNull();
+          },
+        );
+      });
+
+      it('a put-in under a hazard is still had past the hazard’s edge', () => {
+        const under = { id: 'p', lng: 5, lat: 5.06, name: 'Shakoma Beach' };
+        const { onOpenHazard } = crowded({ putIns: [under] });
+        tap(mine(), { clientX: 500, clientY: 514 });
+        expect(plate()).toHaveTextContent('Shakoma Beach');
+        expect(onOpenHazard).not.toHaveBeenCalled();
+      });
+
       it('a key opens the mark it’s on, with no point to measure from', () => {
         const { onOpenHazard } = crowded();
         fireEvent.click(far(), { detail: 0 });
