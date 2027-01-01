@@ -17805,3 +17805,55 @@ what a report's does: that it's hidden or removed, by whom, and a link to its au
 - **A count is a way to work out a flag too** (D688). On somebody's page, "N filed" leaves out the flags they sent about the reader.
 
 **Related:** D685, D688, D689.
+
+---
+
+## D712 — A short word in a lake's name finds it in full, and the other way round (B03; extends D621)
+
+**Decided (2027-01-01, from the scouts' *R314*; the rule is the builder's).** "Ft Pond" listed every pond but Fort Pond. D621 had taught
+the ranking that "Ft." is "Fort", but it can only order what the search indexes give it, and they know nothing of short words.
+
+- **Every search asks for both spellings**, whichever was typed: "Ft", "Mt" and "St" and the same words in full. Lakes, bays, towns
+  and counties alike, in every search box a skater has on the web and the phone. Scored on one machine the way the index
+  scores, over every lake's name, Fort Pond goes from about the 4,400th match for "ft pond" to the second.
+- **One read asks for both.** Two reads would have doubled what a search costs, and then needed joining. The same reads, and the
+  same number of documents, as before.
+- **A last "st" still being typed is left alone**: it may be on its way to Stowe. With its period, or anything after it, it's Saint.
+- **No other short words.** "Lk", "Pd" and "Res" are read as they're typed. Nobody has been seen to type them yet.
+
+**Related:** D60, D573, D605, D621, [`phase-B03`](./phases/B03-skater-web.md) §8.54.
+
+---
+
+## D713 — On a phone a search result's name has a line of its own (B03; amends D573)
+
+**Decided (2027-01-01, from the scouts' *R262*; the founder can change it).** In the report sheet's search on a phone, a bay's row
+shared one line among three names, cut evenly. Mascoma South and Mascoma North were both "Mascoma …", and a report could open on the wrong
+half of the lake.
+
+- **On a phone each result has two lines**: the name, then where it is, as the search plate has it. A bay's second line is its
+  lake, its towns and its state. Six results are about 130 px taller than they were.
+- **On one line, what's cut goes in turn**: the towns first, then a bay's lake, and the name last. A lake's own row is as D573 has it.
+- **The chosen lake's line says the bay it was found by**: "Mascoma South · Enfield and Lebanon, NH", under the lake's name.
+  D573 had the place there alone. Without it nothing on the sheet said which bay had been picked.
+
+**The other way:** one line, the name kept whole and the rest cut to what's left. Three Kennebec River Reservoirs in three
+towns leave room for a few letters of the town, which is all that tells them apart.
+
+**Related:** D573, D630, [`phase-B03`](./phases/B03-skater-web.md) §8.54.
+
+---
+
+## D714 — A lake's name on the map moves for a hazard's mark (B03; extends D3)
+
+**Decided (2027-01-01, from the scouts' *R124*; the founder can change it).** A name that would have covered a hazard's mark wasn't drawn.
+So the lakes with the most marked on them were the ones with no name on the home map.
+
+- **It tries the other side of its dot, then below, on each side.** The line to the dot keeps its length and its 45°.
+- **The mark wins every one of them.** With a mark in all four, or on the dot itself, the name is still left out.
+- **Nothing else moves a name**, but one that moved for a mark: a map with no hazards is laid out as it was. A name only
+  goes where all of it is on the map.
+- **Your lakes still come first.** A name that's drawn again can take the place of a lesser one, when that one
+  has nowhere else to go.
+
+**Related:** D3, [`phase-B03`](./phases/B03-skater-web.md) §8.54.

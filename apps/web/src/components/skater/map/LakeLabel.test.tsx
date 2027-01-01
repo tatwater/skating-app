@@ -31,6 +31,15 @@ describe('LakeLabel', () => {
     expect(slot(container, 'lake-label')).toHaveAttribute('data-mirrored');
   });
 
+  it('below: its top on the end of a leader bent down, whether it has a slug or not', () => {
+    for (const slug of [null, '1 report · Tuesday']) {
+      const { container, unmount } = render(<LakeLabel name="Crystal Lake" slug={slug} below />);
+      expect(slot(container, 'lake-label-lockup')?.style.top).toBe('16px');
+      expect(slot(container, 'lake-label')).toHaveAttribute('data-below');
+      unmount();
+    }
+  });
+
   it('draws a gold star for a favorite and an outline badge saying how many open bounties', () => {
     render(<LakeLabel name="Smith Pond" slug={null} favorite openBounties={3} />);
     expect(

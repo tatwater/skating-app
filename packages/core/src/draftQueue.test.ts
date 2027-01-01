@@ -769,6 +769,7 @@ import {
   postCreateSent,
   reportDraftEndTime,
   reportDraftInput,
+  sentWithNoAnswer,
 } from './draftQueue';
 import {
   emptySheet,
@@ -827,6 +828,18 @@ describe('a sent Post (PR #77 review — a change after the send would be droppe
     expect(postCreateSent(draftWith({ status: 'creating' }))).toBe(true);
     // Landed, then a later step failed and put it back to `pending`: the Post is live.
     expect(postCreateSent(draftWith({ status: 'pending', postId: 'post-1' }))).toBe(true);
+  });
+
+  it('is only worth saying once the send is over, or the answer can’t come', () => {
+    const sent = draftWith({ status: 'creating' });
+    expect(sentWithNoAnswer(sent, { sending: true, offline: false })).toBe(false);
+    expect(sentWithNoAnswer(sent, { sending: false, offline: false })).toBe(true);
+    expect(sentWithNoAnswer(sent, { sending: true, offline: true })).toBe(true);
+    expect(sentWithNoAnswer(sent, { sending: false, offline: true })).toBe(true);
+    // Nothing of it went out, so there's nothing to say with no signal either.
+    for (const draft of [null, draftWith({ status: 'pending' }), draftWith({ status: 'error' })]) {
+      expect(sentWithNoAnswer(draft, { sending: false, offline: true })).toBe(false);
+    }
   });
 
   it('says it may be up, never that it is, and where a change goes instead', () => {

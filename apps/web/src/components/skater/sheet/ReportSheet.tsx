@@ -20,6 +20,7 @@ import {
   reportsInTimeOrder,
   type SheetReport,
   sectionsFilled,
+  sentWithNoAnswer,
   sheetThinIce,
   unassignedPhotos,
   updateReport,
@@ -727,7 +728,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)"
             >
               <Notices
-                sent={sent}
+                sent={sentWithNoAnswer(attempt, { sending: posting, offline: !online })}
                 overLimit={sent ? null : overLimit}
                 photosLost={photosLost}
                 photosNotKept={photosNotKept}

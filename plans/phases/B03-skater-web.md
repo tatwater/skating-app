@@ -3372,6 +3372,38 @@ kind in it (D706).
 
 **Not tried:** a real phone.
 
+### 8.54 Finding a lake, and seeing its name (2027-01-01)
+
+Four things from the scouts' runs. Web, core and the server's search, with a few lines in the phone app; nothing stored, nothing to run.
+Decisions: D712, D713, D714.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"Ft Pond" typed in a search** | every pond but Fort Pond | Fort Pond first, and "Fort" finds a "Ft." |
+| **Two bays of one lake, in the sheet's search on a phone** | both "Mascoma …" | each name whole, with its lake and towns on a second line |
+| **The sheet, after a bay is picked** | the lake's name and its towns | the bay as well, before the towns |
+| **A lake's name on the map, with a hazard's mark in its place** | not drawn | on the other side of its dot, or below it |
+| ***This post was sent, but the server hasn't responded*** | shown for a moment in every post | only once the send is over with no answer, or with no signal. The phone's *Waiting to send* too |
+
+**"Mountainy Pond" under two Mountain Ponds** was right already. The server had ranked it first; the list put active lakes over
+inactive ones, whatever was typed, until §8.35 (D621). A test holds it there now.
+
+**What a search reads** is what it did, to the document: 338 for "Long Pond York" and 274 for "Ft Pond" at the largest page (20),
+with a few hundred lakes of the name on file. A transaction may read 32,000.
+
+**The name on the map, at the map's two openings.** Where the map knows where somebody is, it opens close in, and the names move as
+above. Before that it opens on the whole region, where a small lake's mark is on its dot: such a lake still has no name there.
+
+**What it left.**
+
+- The phone app's map search still lists active lakes over an inactive one typed whole (B04's list).
+- "Lk", "Pd" and "Res" find nothing in full (D712).
+- The console's own searches (the bodies list, the corpus lanes) read a short word as it's typed.
+
+**With the founder:** the two lines on a phone, and the names' new places on the map.
+
+**Not tried:** a signed-in app, or a real phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
