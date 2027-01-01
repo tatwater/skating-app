@@ -269,7 +269,7 @@ describe('a lake too long for its parts to be a place', () => {
       ...over,
     });
     const names = () => screen.getAllByRole('button').map((b) => b.textContent);
-    const { rerender } = render(<Harness lake={lake({ bays: [], loading: true })} />);
+    const { rerender, unmount } = render(<Harness lake={lake({ bays: [], loading: true })} />);
     expect(names()).not.toContain('Burlington');
     rerender(<Harness lake={lake()} />);
     expect(names().slice(0, 4)).toEqual([
@@ -280,6 +280,12 @@ describe('a lake too long for its parts to be a place', () => {
     ]);
     // It's where to look first, and not an answer to the question.
     expect(whereNow()).toBeNull();
+    unmount();
+    // So a landmark in it, pressed for open water, is asked about as itself and not as a piece of the bay.
+    render(<Harness lake={lake()} marksWater />);
+    press('Savage Island');
+    expect(whereNow()?.subAreaId).toBeUndefined();
+    expect(screen.getByText(/Now click the water you mean by Savage Island/)).toBeInTheDocument();
   });
 
   it('one search finds its bays and its landmarks, and says how many', () => {
