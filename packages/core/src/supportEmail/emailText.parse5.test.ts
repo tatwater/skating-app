@@ -18,9 +18,13 @@ import { emailText, type ScannedTag, scanTag } from './emailText';
  *   or `<li>` in `<li>`, and attribute soup, their characters must (a stray end tag is a line
  *   break here and nothing in a browser, so it can split a word in two).
  *
+ * And one that only asks that no word a browser shows is lost, over tags opened and closed in any
+ * order, tables among them.
+ *
  * What it leaves out, and why:
  *
- * - tables (a browser moves stray text out of a table, "foster parenting"), `select`, and the
+ * - tables, but for the last (a browser moves stray text out of a table, "foster parenting"),
+ *   `select`, and the
  *   elements a browser reads as raw text that this does not (`textarea`, `xmp`, `iframe`,
  *   `noembed`, `noframes`, `plaintext`);
  * - quote depth: only the words are compared, never their `> ` marks (depth follows quote tags,
@@ -28,10 +32,8 @@ import { emailText, type ScannedTag, scanTag } from './emailText';
  * - an `<svg>`/`<math>` closed by `/` after an unquoted value (`width=16/`), which this reads as
  *   closed and a browser as open, on purpose, toward showing words; `<font>` as a breakout;
  *   `annotation-xml` without an HTML `encoding`;
- * - inside foreign content: end tags of foreign children, an end tag naming an HTML element open
- *   outside it (which a browser closes the foreign content up to), and the elements hidden in HTML
- *   (`<svg><style>`, `<svg><template>`), which a browser reads as foreign and a breakout in them
- *   ends, and which stay hidden here;
+ * - inside foreign content: `<svg><style>`, `<svg><script>` and `<svg><title>`, which a browser
+ *   reads as foreign and a breakout in them ends, and which are raw text here;
  * - an `</svg>` or `</math>`, or an integration point's own end tag (`</desc>`), while HTML inside
  *   that integration point is still open, which a browser ignores (so it hides what follows) and
  *   this does not; and an HTML element of a foreign name inside one (`<math><mi><desc/></mi><p>`,
@@ -312,6 +314,30 @@ const documents = (blocks: fc.Arbitrary<string>, closed: boolean) =>
     ),
   })).doc;
 
+/**
+ * Tags opened and closed in any order at all, tables included, with a drawing in most: numbered
+ * words, so a lost one can be named. No integration points (an open one in a table is a known limit).
+ */
+const misnested = fc
+  .array(
+    fc.oneof(
+      ...['<', '</'].map((open) =>
+        fc
+          .constantFrom(
+            ...['div', 'p', 'span', 'a', 'b', 'nobr', 'h1', 'h2', 'ul', 'li', 'dd', 'section'],
+            ...['table', 'tr', 'td', 'template', 'button', 'mtext', 'svg', 'math', 'g'],
+          )
+          .map((name) => `${open}${name}>`),
+      ),
+      fc.constantFrom('<svg>', '<svg>', '<svg/>', '<path/>', '<br>', '</body>'),
+      fc.constant('word'),
+    ),
+    { maxLength: 14 },
+  )
+  // An `<mtext>` in a `<math>` is an integration point.
+  .filter((parts) => !(parts.includes('<math>') && parts.includes('<mtext>')))
+  .map((parts) => parts.map((part, k) => (part === 'word' ? `,${k},` : part)).join(''));
+
 describe('emailText shows the words a browser shows', () => {
   it('on small documents of text, blocks, hidden content, svg and math, and attribute soup', () => {
     fc.assert(
@@ -332,6 +358,49 @@ describe('emailText shows the words a browser shows', () => {
       }),
       { numRuns: 2_000 },
     );
+  });
+
+  it('none of them lost, however tags are misnested around an open svg or math', () => {
+    const numbers = (w: string[]) => w.join('').match(/\d+/g) ?? [];
+    fc.assert(
+      fc.property(misnested, (html) => {
+        const mine = new Set(numbers(words(emailText(html))));
+        expect(numbers(browserWords(html)).filter((n) => !mine.has(n))).toEqual([]);
+      }),
+      { numRuns: 5_000 },
+    );
+  });
+
+  it('on an svg or math left open when an element around it closes', () => {
+    for (const html of [
+      // Seed -686756369, path 191:0:4:2:3:2:6:3:13:11:10:13:12:12:13:13:14:17:16:18:18: the quote
+      // takes in the `<svg`, so the `<mtext>` is an HTML element, and its end tag ends the `<math>`.
+      '<span ><span class="><svg width="16"><mtext>aa</svg><math><foreignObject></mtext>aa</math>',
+      '<mtext><math><g></mtext>after</math>',
+      '<div><svg><path></div>after',
+      '<table><tr><td><svg></td><td>after</td></tr></table>',
+      '<table><td><svg></tr></table>after',
+      '<a><svg></a>after',
+      '<h1><svg></h2>after',
+      '<p><b></p><svg></b>after',
+      '<b><p><svg></b>after',
+      '<svg><math></svg>after',
+      '<svg><template></svg>after',
+      '<template><svg></template>after',
+      '<template><td><svg></template>after',
+      '<h1><td><svg></h1>after',
+      '<math><mi><math><br></math></mi></math>after',
+      // And those that do not end it: the drawing's own, and ones with no element to reach.
+      '<a><svg><a>x</a>hidden</svg></a>after',
+      '<div><svg><desc></div>hidden</desc></svg>after',
+      '<mtext><div><svg></mtext>hidden</svg></div>after',
+      '<div><table><tr><td><svg></div>hidden</svg>after',
+      '<body><svg></body>hidden</svg>after',
+      '<svg></div>hidden</svg>after',
+    ]) {
+      expect(words(emailText(html)), html).toEqual(browserWords(html));
+      expect(words(emailText(html)).join(' '), html).toMatch(/(after|aaaa|aa aa)$/);
+    }
   });
 
   it('on the review’s cases', () => {
