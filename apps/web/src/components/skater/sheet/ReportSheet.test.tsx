@@ -1718,6 +1718,23 @@ describe('taking one of several lakes off by its key', () => {
     await waitFor(() => expect(open()).toHaveFocus());
   });
 
+  it.each([
+    ['one in the middle', 'Crystal Lake', 'Goose Pond'],
+    ['the last', 'Goose Pond', 'Crystal Lake'],
+    ['the first', 'Mascoma Lake', 'Crystal Lake'],
+  ])('opens the lake beside %s once it’s gone', async (_, lake, then) => {
+    setSheet(three());
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(lake) }));
+    await waitFor(() => expect(open()).toHaveTextContent(lake));
+    fireEvent.keyDown(open(), { key: 'Delete' });
+    const asked = await screen.findByRole('alertdialog', { name: `Remove ${lake}?` });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(getSheet()?.reports).toHaveLength(2));
+    expect(open()).toHaveTextContent(then);
+    await waitFor(() => expect(open()).toHaveFocus());
+  });
+
   it('starts on the button that keeps it, so Delete and then Enter takes nothing away', async () => {
     setSheet(three());
     render(<Connected />);

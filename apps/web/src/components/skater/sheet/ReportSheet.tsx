@@ -844,7 +844,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           const id = removing?.id;
           removed.current = true;
           setRemoving(null);
-          if (id !== undefined) updateSheet((p) => removeLake(p, id, () => crypto.randomUUID()));
+          if (id === undefined) return;
+          // The open one gone, the one beside it opens: the one after, or the one before the last.
+          const at = ordered.findIndex((r) => r.id === id);
+          const beside = ordered[at + 1] ?? ordered[at - 1];
+          if (id === active?.id && beside !== undefined) setActiveId(beside.id);
+          updateSheet((p) => removeLake(p, id, () => crypto.randomUUID()));
         }}
       />
 
