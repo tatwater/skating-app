@@ -25,9 +25,9 @@ import {
   landmarksAreSamePlace,
   MAX_LANDMARK_ALIASES,
   MAX_LANDMARK_SOURCE_SHRINK,
+  mouthsApartOf,
   nextLandmarkSourceBar,
   normalizeLandmarkNames,
-  otherMouthsOf,
   subAreaForLandmark,
 } from './landmarks';
 import { MAX_LANDMARK_NAME_LENGTH } from './textCaps';
@@ -529,7 +529,7 @@ describe('landmarkDropsHeld', () => {
   });
 });
 
-describe('otherMouthsOf', () => {
+describe('mouthsApartOf', () => {
   const creek = {
     kind: 'waterway' as const,
     point: { lat: 44.3081594, lng: -74.3626074 },
@@ -539,21 +539,23 @@ describe('otherMouthsOf', () => {
     ],
   };
 
-  it('is each mouth in its ids but the one its label is at', () => {
-    expect(otherMouthsOf(creek)).toEqual([{ lat: 44.3022, lng: -74.3482 }]);
+  it('is each mouth in its ids, wherever its label is', () => {
+    const mouths = [
+      { lat: 44.3082, lng: -74.3626 },
+      { lat: 44.3022, lng: -74.3482 },
+    ];
+    expect(mouthsApartOf(creek)).toEqual(mouths);
+    expect(mouthsApartOf({ ...creek, point: { lat: 44.3052, lng: -74.3554 } })).toEqual(mouths);
   });
 
   it('is none for a brook whose label a moderator moved off its one mouth', () => {
     const [, out] = creek.externalIds;
-    expect(otherMouthsOf({ ...creek, externalIds: [out as string] })).toEqual([]);
-    // With two, both are still places it meets the shore.
-    const point = { lat: 44.3, lng: -74.4 };
-    expect(otherMouthsOf({ ...creek, point })).toHaveLength(2);
+    expect(mouthsApartOf({ ...creek, externalIds: [out as string] })).toEqual([]);
   });
 
   it('is none for a brook with one mouth, an id that says no place, or what isn’t a river', () => {
-    expect(otherMouthsOf({ ...creek, externalIds: creek.externalIds.slice(0, 1) })).toEqual([]);
-    expect(otherMouthsOf({ ...creek, externalIds: ['gnis:1459987', 'osm:way/1'] })).toEqual([]);
-    expect(otherMouthsOf({ ...creek, kind: 'bridge' })).toEqual([]);
+    expect(mouthsApartOf({ ...creek, externalIds: creek.externalIds.slice(0, 1) })).toEqual([]);
+    expect(mouthsApartOf({ ...creek, externalIds: ['gnis:1459987', 'osm:way/1'] })).toEqual([]);
+    expect(mouthsApartOf({ ...creek, kind: 'bridge' })).toEqual([]);
   });
 });

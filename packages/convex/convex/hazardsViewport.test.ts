@@ -377,7 +377,13 @@ describe('hazards.get — the place line (B03 §11)', () => {
     expect(await placeAt(44.0045)).toEqual([undefined, undefined]);
     // And the lake's list has both ends to say the same by.
     expect(await t.query(api.landmarks.listForBody, { waterBodyId: a })).toMatchObject([
-      { _id: creek, otherMouths: [{ lat: 44, lng: -72 }] },
+      {
+        _id: creek,
+        mouths: [
+          { lat: 44.009, lng: -72 },
+          { lat: 44, lng: -72 },
+        ],
+      },
     ]);
   });
 

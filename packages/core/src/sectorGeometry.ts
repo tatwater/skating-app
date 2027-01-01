@@ -39,6 +39,7 @@ import {
   PARTITION_SECTORS,
   PARTS_MAX_LENGTH_M,
   type PartitionSector,
+  tooLongForParts,
 } from './lakeParts';
 import { paddedBoxOf, type ShoreNear, shoreNear } from './outlineCrop';
 import { COMPASS_SECTORS, type CompassSector } from './types';
@@ -58,6 +59,8 @@ export interface SectorFrame {
   raysM: number[];
   /** What each word covers on this lake. */
   parts: LakeParts;
+  /** So long that nothing is "near the middle" of it (`tooLongForParts`). */
+  tooLong: boolean;
 }
 
 /**
@@ -89,6 +92,9 @@ export function sectorFrame(
     nearShoreM: Math.min(NEAR_SHORE_MAX_METERS, shortest * NEAR_SHORE_FRACTION),
     raysM,
     parts,
+    // Its parts' length is never more than its own, and is already to hand.
+    tooLong:
+      parts.middle.radiusM / MIDDLE_RADIUS_OF_LENGTH > PARTS_MAX_LENGTH_M || tooLongForParts(geom),
   };
 }
 
@@ -135,7 +141,7 @@ export function wayFromMiddle(frame: SectorFrame, point: LatLng): PartitionSecto
   // Its parts are told apart from the water nearest the hollow, which is one arm or the other.
   if (!hasMiddle(frame.parts)) return compassSectorFor(bearing);
   const sector = sectorAt(frame, point);
-  if (sector === 'middle') return lengthM > PARTS_MAX_LENGTH_M ? null : sector;
+  if (sector === 'middle') return frame.tooLong ? null : sector;
   const off = bearing - COMPASS_SECTORS.indexOf(sector) * SECTOR_WEDGE_DEG;
   const turned = Math.abs((((off % 360) + 540) % 360) - 180);
   return turned > WAY_MAX_OFF_DEG ? compassSectorFor(bearing) : sector;

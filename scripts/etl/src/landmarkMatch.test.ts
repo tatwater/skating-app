@@ -1,5 +1,5 @@
 import type { LatLng } from '@skating/core';
-import { MAX_LANDMARK_EXTERNAL_ID_CHARS, otherMouthsOf } from '@skating/core';
+import { MAX_LANDMARK_EXTERNAL_ID_CHARS, mouthsApartOf } from '@skating/core';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import {
@@ -210,8 +210,11 @@ describe('matchLandmark', () => {
     // Folded to one row, its other end is only in its ids: the app reads it back from there.
     const externalIds = mouths.flatMap((m) => m.externalIds);
     expect(
-      otherMouthsOf({ kind: 'waterway', point: mouths[0]?.point as LatLng, externalIds }),
-    ).toEqual([{ lat: 44.02, lng: -73 }]);
+      mouthsApartOf({ kind: 'waterway', point: mouths[0]?.point as LatLng, externalIds }),
+    ).toEqual([
+      { lat: 44.02, lng: -73.1 },
+      { lat: 44.02, lng: -73 },
+    ]);
   });
 
   it('finds a bridge whose two vertices are both on the banks', () => {

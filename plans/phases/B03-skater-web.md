@@ -2938,7 +2938,7 @@ named places (564), or with the most a lake can have (1,500), a drawing of 500 c
 **A river through the lake (added the same day).** A browser check on dev found the hazard on Fish Creek's outlet. The
 landmark load keeps one row for a river's two ends up to two kilometers apart, labeled at one of them, so about half
 the rivers and brooks on file (4,988 of 9,553 on the 2026-11-29 load) have an end their label isn't at. Where it is was
-already stored, in the row's ids, and the lake's page is now sent it (`otherMouths`).
+already stored, in the row's ids, and the lake's page is now sent it (`mouths`).
 
 **A lake with no named places** (more than half of them) now says which part of it a hazard is in: on its list, the map's
 *which one?*, the hazard's page and a report's page, where only the report sheet did. A hazard in a named bay still says

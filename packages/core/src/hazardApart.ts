@@ -5,7 +5,13 @@ import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
-import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay, landmarkNameKey } from './landmarks';
+import {
+  areApart,
+  HAZARD_LANDMARK_RADIUS_M,
+  hazardPlaceLine,
+  inBay,
+  landmarkNameKey,
+} from './landmarks';
 import { type SectorFrame, wayFromMiddle } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
@@ -24,8 +30,8 @@ export interface NamedPlace {
   kind?: string | undefined;
   point: LatLng;
   areaSqM?: number | undefined;
-  /** Where else a river meets the lake, when that's not where its label is (`otherMouthsOf`). */
-  otherMouths?: readonly LatLng[] | undefined;
+  /** Each place a river meets the lake, where they're apart (`mouthsApartOf`). */
+  mouths?: readonly LatLng[] | undefined;
 }
 
 /** How far off a named place something is, and which way it lies from there. */
@@ -121,14 +127,14 @@ const NAMED_WATER_REACH_M = 500;
  */
 function mouthsByName(landmarks: readonly NamedPlace[]): (river: string) => readonly LatLng[] {
   const key = (name: string) => landmarkNameKey(name) || name;
-  const mouths = new Map<string, LatLng[]>();
-  for (const { kind, name, point, otherMouths = [] } of landmarks) {
+  const rivers = new Map<string, LatLng[]>();
+  for (const { kind, name, point, mouths = [] } of landmarks) {
     if (kind !== 'waterway') continue;
-    const all = mouths.get(key(name));
-    if (all) all.push(point, ...otherMouths);
-    else mouths.set(key(name), [point, ...otherMouths]);
+    const all = rivers.get(key(name));
+    if (all) all.push(point, ...mouths);
+    else rivers.set(key(name), [point, ...mouths]);
   }
-  return (river) => mouths.get(key(river)) ?? [];
+  return (river) => rivers.get(key(river)) ?? [];
 }
 
 /** How much of a distance can be a guess before it's no longer "about" that far. */
@@ -174,14 +180,12 @@ export function hazardPlace(
     | (FromLandmark & { toMiddle: number; toLabel: number; guessed: number; by: boolean })
     | undefined;
   const mouthsOf = mouthsByName(landmarks);
-  for (const { name, kind, point: label, areaSqM, otherMouths = [] } of landmarks) {
+  for (const { name, kind, point: label, areaSqM, mouths = [] } of landmarks) {
     const water = areaSqM === undefined && NAMED_WATER.includes(kind);
     const radius = Math.sqrt((areaSqM ?? 0) / Math.PI);
     const size = Math.min(radius, HAZARD_LANDMARK_RADIUS_M);
-    const runsThrough =
-      kind === 'waterway' &&
-      mouthsOf(name).some((m) => haversineMeters(m, label) > HAZARD_LANDMARK_RADIUS_M);
-    for (const point of runsThrough ? [label, ...otherMouths] : [label]) {
+    const runsThrough = kind === 'waterway' && areApart(mouthsOf(name));
+    for (const point of runsThrough ? [label, ...mouths] : [label]) {
       const toMiddle = haversineMeters(point, coord);
       const least = near?.meters ?? FROM_LANDMARK_MAX_M;
       if (toMiddle - reach - size > least) continue;

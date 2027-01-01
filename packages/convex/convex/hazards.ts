@@ -49,7 +49,7 @@ import {
   isPassageMarker,
   isUnconfirmed,
   isValidHazardShape,
-  otherMouthsOf,
+  mouthsApartOf,
   promotionTargetFor,
   REPORT_MAX_CHIPS_PER_FIELD,
   rankPromotionCandidates,
@@ -1145,7 +1145,7 @@ const placeOfPin = (
 ): HazardPlace =>
   hazardPlace(
     { subAreaName: hazard.subAreaName, coord: centerOf(hazard), shape: drawnShapeOf(hazard) },
-    landmarks.map((row) => ({ ...row, otherMouths: otherMouthsOf(row) })),
+    landmarks.map((row) => ({ ...row, mouths: mouthsApartOf(row) })),
   );
 
 /**

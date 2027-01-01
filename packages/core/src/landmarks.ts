@@ -642,12 +642,12 @@ export const HAZARD_LANDMARK_RADIUS_M = 150;
 const MOUTH_ID = /#(?:in|out)@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 
 /**
- * Where else a river meets its lake: each mouth of it that isn't about where its label stands. The load keeps
+ * Each place a river meets its lake, where they're apart, whichever its label stands at. The load keeps
  * one row for a river's ends up to two kilometers apart (`LANDMARK_SAME_PLACE_RADIUS_M`), labeled at one of them,
  * and the others are in its ids alone. Empty for anything that isn't a river, and for a brook with the one mouth,
  * wherever a moderator has moved its label to: they moved it because the mouth on file was wrong.
  */
-export function otherMouthsOf(row: {
+export function mouthsApartOf(row: {
   kind: LandmarkKind;
   point: LatLng;
   externalIds: readonly string[];
@@ -657,10 +657,14 @@ export function otherMouthsOf(row: {
     const at = MOUTH_ID.exec(id);
     return at === null ? [] : [{ lat: Number(at[1]), lng: Number(at[2]) }];
   });
-  const apart = (from: LatLng) => (mouth: LatLng) =>
-    haversineMeters(from, mouth) > HAZARD_LANDMARK_RADIUS_M;
-  return mouths.some((mouth) => mouths.some(apart(mouth))) ? mouths.filter(apart(row.point)) : [];
+  return areApart(mouths) ? mouths : [];
 }
+
+/** Are any two of these too far apart to be "by" the same place? */
+export const areApart = (spots: readonly LatLng[]): boolean =>
+  spots.some((a, i) =>
+    spots.slice(i + 1).some((b) => haversineMeters(a, b) > HAZARD_LANDMARK_RADIUS_M),
+  );
 
 /** The nearest of `landmarks` to `point` within `radiusM`, or `undefined`; ties keep the first. */
 export function nearestLandmarkWithin<L extends { point: LatLng }>(

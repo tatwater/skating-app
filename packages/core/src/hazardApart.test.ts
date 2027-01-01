@@ -173,11 +173,11 @@ describe('hazardPlace', () => {
   });
 
   describe('a river', () => {
-    const river = (name: string, point: LatLng, ...otherMouths: LatLng[]): NamedPlace => ({
+    const river = (name: string, point: LatLng, ...mouths: LatLng[]): NamedPlace => ({
       name,
       kind: 'waterway',
       point,
-      ...(otherMouths.length > 0 ? { otherMouths } : {}),
+      ...(mouths.length > 0 ? { mouths } : {}),
     });
     const said = (coord: LatLng, landmarks: readonly NamedPlace[]) =>
       placeWords(hazardPlace({ coord }, landmarks));
@@ -214,6 +214,12 @@ describe('hazardPlace', () => {
       expect(said(at(0, 2_300), ends)).toBe('By Saint Regis river');
     });
 
+    it('has two ends wherever its label stands, halfway between them too', () => {
+      const between = river('Mill River', at(0, 0), at(-100, 0), at(100, 0));
+      expect(said(at(0, 600), [between])).toBeUndefined();
+      expect(said(at(200, 0), [between])).toBe('By Mill River');
+    });
+
     it('with the one mouth is at it, as a bridge is', () => {
       const brook = river('Glen Falls Brook', at(0, 0));
       expect(said(at(0, 363), [brook, creek])).toBe('About 1,200 ft north of Glen Falls Brook');
@@ -248,13 +254,14 @@ describe('hazardPlace', () => {
               : { name, kind, point };
           });
           const rivers = landmarks.filter((l) => l.kind === 'waterway');
-          const mouths = (l: NamedPlace) => [l.point, ...(l.otherMouths ?? [])];
-          const oneSpot = (l: NamedPlace) =>
-            l.kind !== 'waterway' ||
-            rivers
-              .filter((r) => r.name === l.name)
-              .flatMap(mouths)
-              .every((m) => haversineMeters(m, l.point) <= HAZARD_LANDMARK_RADIUS_M);
+          const mouths = (l: NamedPlace) => [l.point, ...(l.mouths ?? [])];
+          const oneSpot = (l: NamedPlace) => {
+            if (l.kind !== 'waterway') return true;
+            const ends = rivers.filter((r) => r.name === l.name).flatMap(mouths);
+            return ends.every((a) =>
+              ends.every((b) => haversineMeters(a, b) <= HAZARD_LANDMARK_RADIUS_M),
+            );
+          };
           // Worked out the long way: how far each is that may be said at all.
           const allowed = landmarks.flatMap((l) =>
             oneSpot(l)

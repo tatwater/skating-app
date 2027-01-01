@@ -470,6 +470,11 @@ describe('which way a spot lies from the middle', () => {
       return wayFromMiddle(frame, { lat, lng });
     };
     expect([way(0.2, 39), way(1.5, 55), way(1.5, 4)]).toEqual([null, 'N', 'S']);
+    // 21 km from end to end, and under 20 along any compass line.
+    const slant = sectorFrame(lake([0, 0], [0.9, -0.4], [8.9, 19], [8, 19.4]));
+    if (!slant) throw new Error('a slanting lake has a frame');
+    expect(slant.parts.middle.radiusM * 6).toBeLessThan(20_000);
+    expect(wayFromMiddle(slant, slant.parts.middle.center)).toBeNull();
     // A pin filed under a lake it isn't on.
     expect(way(100, 30)).toBeNull();
   });
