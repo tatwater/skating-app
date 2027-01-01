@@ -47,8 +47,9 @@ export function ReadingMarks({
           <ReadingDot thin={thin} />
         </span>
       ))}
-      {tags.map((tag) =>
-        tag.lettered ? (
+      {tags
+        .filter(({ lettered }) => lettered)
+        .map((tag) => (
           <ReadingLetterDot
             key={tag.id}
             role="img"
@@ -59,21 +60,21 @@ export function ReadingMarks({
             className="absolute top-0 left-0"
             style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
           />
-        ) : (
-          <ReadingTag
-            key={tag.id}
-            role="img"
-            aria-label={tagWords(tag)}
-            data-reading={tag.id}
-            rows={tag.rows}
-            more={tag.more}
-            moreThin={tag.moreThin}
-            at={tag.at}
-            className="absolute top-0 left-0"
-            style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
-          />
-        ),
-      )}
+        ))}
+      {plated.map((tag) => (
+        <ReadingTag
+          key={tag.id}
+          role="img"
+          aria-label={tagWords(tag)}
+          data-reading={tag.id}
+          rows={tag.rows}
+          more={tag.more}
+          moreThin={tag.moreThin}
+          at={tag.at}
+          className="absolute top-0 left-0"
+          style={{ transform: `translate(${tag.x}px, ${tag.y}px)` }}
+        />
+      ))}
     </>
   );
 }

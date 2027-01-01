@@ -152,6 +152,18 @@ describe('a report’s readings on its map', () => {
     expect(onReading(b ? [b] : [], { x: 203, y: 100 }, 0)).toBe(true);
   });
 
+  it('has its letter under a hazard too, where there’s no room for either', () => {
+    const on = [...walled(), boxAround({ x: 200, y: 100 }, 10)];
+    const tags = placeReadings(flat, [reading('A', 90, 100), reading('B', 200, 100)], {
+      clearOf: on,
+      size: SIZE,
+    });
+    expect(tags.map(({ id, lettered }) => [id, lettered])).toEqual([
+      ['A', undefined],
+      ['B', true],
+    ]);
+  });
+
   it('puts the letters of several at one hole together', () => {
     const two = [
       reading('A', 20, 20, { inches: 3 }),
@@ -200,9 +212,7 @@ describe('a report’s readings on its map', () => {
     );
     expect(nearer.length).toBeGreaterThan(0);
     for (const { letter } of nearer)
-      expect(rest.find(({ rows }) => rows.some((r) => r.letter === letter))?.lettered ?? true).toBe(
-        true,
-      );
+      expect(rest.find(({ rows }) => rows.some((r) => r.letter === letter))?.lettered).toBe(true);
   });
 
   it('stays whole at a picture’s edges, even under a hazard there', () => {
@@ -245,8 +255,9 @@ describe('a report’s readings on its map', () => {
           }),
         );
         const tags = placeReadings(flat, readings, { clearOf, size });
-        for (const { box } of tags) {
-          for (const other of [...tags.map((t) => t.box), ...clearOf])
+        const plates = tags.filter(({ lettered }) => !lettered).map(({ box }) => box);
+        for (const box of plates) {
+          for (const other of [...plates, ...clearOf])
             if (other !== box) expect(meet(other, box)).toBe(false);
           expect(box.left >= 0 && box.top >= 0).toBe(true);
           expect(box.right <= size.width && box.bottom <= size.height).toBe(true);
@@ -259,6 +270,8 @@ describe('a report’s readings on its map', () => {
 
         const onOne = tags.flatMap(({ rows }) => rows.map(({ letter }) => letter));
         expect(new Set(onOne).size).toBe(onOne.length);
+        // None is lost: what has no figure is counted on a plate at its own hole, or has its letter on its dot.
+        expect(tags.reduce((n, { rows, more }) => n + rows.length + more, 0)).toBe(spots.length);
         const hole = (tag: (typeof tags)[number]) =>
           readings.filter((r) => Math.hypot(r.lng - tag.x, r.lat - tag.y) < 6);
         const nearerThanOwn = (tag: (typeof tags)[number]) =>

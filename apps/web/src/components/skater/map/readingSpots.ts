@@ -232,10 +232,9 @@ export function placeReadings(
       lettered.push(...mistaken(best));
     }
   });
-  // A figure before a letter: these have only the room that's left.
-  for (const dot of lettered.map(letteredDot))
-    if (on([...clearOf, ...placed.map((t) => t.box)], dot.box) === 0) placed.push(dot);
-  return placed;
+  // Every one of them, room or not: they're drawn under the plates, as all readings are under the hazards, so none
+  // covers a figure or a mark. The thinnest is the last, over the others.
+  return [...placed, ...lettered.reverse().map(letteredDot)];
 }
 
 /** Is this press on one of them, or as near its spot as `slop`? */
