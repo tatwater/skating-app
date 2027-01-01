@@ -2298,7 +2298,7 @@
       },
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns.",
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has.",
       "noDirection": "Nobody here has seen its picture.",
       "width": null
     },
@@ -2341,7 +2341,7 @@
       },
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns.",
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has.",
       "noDirection": "Nobody here has seen its picture.",
       "width": null
     },
@@ -2384,7 +2384,7 @@
       },
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns. Its page has two ended videos and does not say which is the Weirs.",
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has. Its page has two ended videos and does not say which is the Weirs.",
       "noDirection": "Nobody here has seen its picture.",
       "width": null
     },
@@ -2421,7 +2421,7 @@
       "position": null,
       "direction": null,
       "lastSeen": null,
-      "notes": "Its stream has ended, and nobody knows what a new one will be called, so staff match it when it returns. Its page has two ended videos and does not say which is the Weirs.",
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has. Its page has two ended videos and does not say which is the Weirs.",
       "noPin": "Its page does not say where it stands.",
       "noDirection": "Nobody here has seen its picture.",
       "width": null
