@@ -3,12 +3,12 @@ import {
   humanizeEnum,
   type LocatedFieldKey,
   NO_PLACE_BY_THAT_NAME,
+  type ObservedFrom,
   type ReportSheetState,
   type SheetAction,
   type SheetLandmark,
   type SheetReport,
   SIGHTING_LABELS,
-  SIGHTING_WHERE_QUESTIONS,
   type Sighting,
   type SilhouetteData,
   SPOT_NAME_HINT,
@@ -171,12 +171,7 @@ function Cards({
     sheet,
     field,
     dispatch,
-    field === 'sightings'
-      ? {
-          label: (t) => SIGHTING_LABELS[t as Sighting],
-          question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
-        }
-      : { label: humanizeEnum },
+    { label: field === 'sightings' ? (t) => SIGHTING_LABELS[t as Sighting] : humanizeEnum },
     body,
   );
   return (
@@ -374,6 +369,54 @@ export const AMeasurementOnAPhone = phone(
   },
 );
 
+/** It was taken in one place: put in another it says it moved, and there's no having both. */
+const moved: Story['play'] = async ({ canvasElement }) => {
+  const q = within(canvasElement);
+  await userEvent.click(q.getByRole('button', { name: 'Choose on the lake' }));
+  await press(canvasElement, 'East side', () => answer(canvasElement).startsWith('East side'));
+  await press(canvasElement, 'South end', () => answer(canvasElement).startsWith('South end'));
+  await expect(q.getByText('Moved from the east side.')).toBeVisible();
+  await expect(q.queryByRole('button', { name: 'Keep both' })).toBeNull();
+};
+export const AMeasurementMoved = desk({ field: 'thickness', said: DRILLED }, moved);
+export const AMeasurementMovedOnAPhone = phone(
+  { field: 'thickness', said: DRILLED },
+  async (context) => {
+    await phoneScreen(390, 844);
+    await moved(context);
+    await fits();
+  },
+);
+
+/** From off the ice nobody is asked whether it held them, and a number somebody gave them wasn't theirs to measure. */
+const offIce = (from: ObservedFrom): SheetAction[] => [
+  ...DRILLED,
+  { type: 'select', field: 'observedFrom', key: from, value: from },
+];
+export const AMeasurementFromShoreOnAPhone = phone(
+  { field: 'thickness', said: offIce('shore') },
+  async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await expect(within(canvasElement).queryByText(/Did it hold/)).toBeNull();
+    await expect(
+      within(canvasElement).queryByRole('button', { name: 'Everywhere I tested' }),
+    ).toBeNull();
+    await fits();
+  },
+);
+export const AMeasurementToldOnAPhone = phone(
+  { field: 'thickness', said: offIce('secondhand') },
+  async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await expect(within(canvasElement).getByText('Where was that?')).toBeVisible();
+    await expect(
+      within(canvasElement).getByRole('button', { name: "Didn't hold them" }),
+    ).toBeVisible();
+    await expect(within(canvasElement).queryByRole('button', { name: 'Held them' })).toBeNull();
+    await fits();
+  },
+);
+
 /** The bay comes into view, and the whole lake comes back when it's let go. */
 export const ABayComesIntoView = desk({ said: ICE }, async ({ canvasElement }) => {
   const ring = () => canvasElement.querySelector('[data-slot="instrument-ring"]');
@@ -425,6 +468,46 @@ export const TwoPlacesOnASmallPhone = phone({ said: NORTH }, async (context) => 
   await expect(within(context.canvasElement).getAllByRole('tab')).toHaveLength(2);
   await fits();
 });
+
+/** What's asked, *Skip* and *Done* are on the screen, under whatever of the sheet is over them. */
+const headShows = (root: HTMLElement) => {
+  const head = root.querySelector<HTMLElement>('[data-slot="question-head"]');
+  const { top, bottom } = (head as HTMLElement).getBoundingClientRect();
+  return (
+    top >= -0.5 &&
+    bottom <= window.innerHeight &&
+    ['Skip', 'Done'].every((name) => {
+      const at = within(head as HTMLElement)
+        .getByRole('button', { name })
+        .getBoundingClientRect();
+      const there = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+      return there !== null && (head as HTMLElement).contains(there);
+    })
+  );
+};
+/**
+ * One more place, not given yet: its question from the start of it, with *Skip* and *Done* in reach however far
+ * down it they go, and the count still of the places that are there.
+ */
+const second =
+  (width: number, height: number): Story['play'] =>
+  async ({ canvasElement }) => {
+    await phoneScreen(width, height);
+    await press(canvasElement, '+ Another place', () =>
+      within(canvasElement).queryByText('Where else was the black ice?'),
+    );
+    await waitFor(() => expect(headShows(canvasElement)).toBe(true));
+    await expect(within(canvasElement).queryByText(/of 2/)).toBeNull();
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await waitFor(() => expect(headShows(canvasElement)).toBe(true));
+    await press(canvasElement, 'South end', () => answer(canvasElement).startsWith('South end'));
+    await waitFor(() => expect(headShows(canvasElement)).toBe(true));
+    const count = within(canvasElement).getByText('2 of 2');
+    await expect(count.getClientRects()).toHaveLength(1);
+    await fits();
+  };
+export const ASecondPlaceOnAPhone = phone({ said: NORTH }, second(390, 844));
+export const ASecondPlaceOnASmallPhone = phone({ said: NORTH }, second(320, 568));
 
 /** A search that finds nothing says so, over the other ways to say it. */
 const nothing: Story['play'] = async ({ canvasElement }) => {

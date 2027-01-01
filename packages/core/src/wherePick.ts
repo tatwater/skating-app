@@ -459,13 +459,18 @@ export function bayRingOf(
   return shape && silhouetteRings(shape).rings[0];
 }
 
-/** What a card says once one place has taken another's: which it was, and that both can be said. */
+/**
+ * What a card says once one place has taken another's: which it was, and that both can be said. A measurement was
+ * taken in one place, so of that it's only which (`oneOnly`).
+ */
 export function movedFromWords(
   was: Where,
   bayNames?: Readonly<Record<string, string>>,
   axisDeg?: LakeAxis,
+  oneOnly = false,
 ): string {
-  return `Moved from ${placeCalled(was, bayNames, axisDeg)}. Want both?`;
+  const moved = `Moved from ${placeCalled(was, bayNames, axisDeg)}.`;
+  return oneOnly ? moved : `${moved} Want both?`;
 }
 
 /** An answer's place by the closest thing said of it, to go in a sentence: "the north end of Mill Cove". */

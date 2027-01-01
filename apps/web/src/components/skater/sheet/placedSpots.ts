@@ -1,15 +1,16 @@
 import {
   humanizeEnum,
   type ReportSheetState,
+  readingFigure,
   SIGHTING_LABELS,
   selectedValues,
   sheetSightingKey,
+  sheetThickness,
   type Units,
   type Where,
 } from '@skating/core';
 import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentSpot } from './instrumentFeatures';
-import { readingFigure } from './ThicknessPanel';
 
 /**
  * Every spot the report has put on the lake, with what it said there: a thickness by its figure, ice, a
@@ -33,7 +34,7 @@ export function placedSpots(
     ...selectedValues(sheet, 'sightings').flatMap((c, i) =>
       moved.has(sheetSightingKey(c)) ? [] : at(`seen:${i}`, SIGHTING_LABELS[c.type], c.where),
     ),
-    ...selectedValues(sheet, 'thickness').flatMap((r, i) =>
+    ...(sheetThickness(sheet)?.readings ?? []).flatMap((r, i) =>
       at(`thickness:${i}`, readingFigure(r, units) ?? 'Thickness', r.where),
     ),
   ];

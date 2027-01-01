@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { ThicknessReadingInput } from './report';
+import { withoutEmptyPlaces } from './reportFields';
 import {
   chipKeysOfType,
   confirmList,
@@ -743,7 +744,7 @@ describe('sections', () => {
     expect(sectionSummary(s, 'observedFrom', TZ)).toBe('On the ice · Open water');
     expect(sectionSummary(s, 'endTime', TZ)).toBe('about 4:12 PM');
     expect(sectionSummary(s, 'iceAndSurface', TZ)).toBe(
-      'Black ice, patches north end · Glass, middle',
+      'Black ice, in patches, north end · Glass, middle',
     );
     expect(sectionSummary(s, 'snow', TZ)).toBe(
       "Lanes through it · didn't matter · drifts avoidable · plowed path",
@@ -1408,11 +1409,18 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
             ...(readings.length > 0 ? { iceThickness: { readings } } : {}),
           };
           const out = toReportInput(sheetFromReport(input, OPENED));
+          // All of it but a second place nobody gave (D724).
           expect(out.iceTypes).toEqual(
-            iceTypes.map((c) => ({ type: c.type, ...(c.where ? { where: c.where } : {}) })),
+            withoutEmptyPlaces(iceTypes).map((c) => ({
+              type: c.type,
+              ...(c.where ? { where: c.where } : {}),
+            })),
           );
           expect(out.surfaceTags).toEqual(
-            surfaceTags.map((c) => ({ type: c.type, ...(c.where ? { where: c.where } : {}) })),
+            withoutEmptyPlaces(surfaceTags).map((c) => ({
+              type: c.type,
+              ...(c.where ? { where: c.where } : {}),
+            })),
           );
           expect(out.skateQuality).toBe(skateQuality);
           expect(out.iceThickness?.readings ?? []).toEqual(readings);

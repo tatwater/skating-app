@@ -36,8 +36,10 @@ import {
   sightingsOf,
   snowIsEmpty,
   toLocatedChip,
+  withoutEmptyPlaces,
 } from './reportFields';
 import { SKATE_TOO_LONG, SKATE_WINDOW_WORDS, skateWindowError } from './skateWindow';
+import { shownThickness } from './thicknessOffIce';
 import { asTypedOf, type ThicknessAsTyped } from './thicknessShown';
 import {
   audienceFor,
@@ -693,7 +695,8 @@ function validateChips<T extends string>(
     out.push(normalized);
   }
   refuseLongNotes(longNotes, held?.notes, errors);
-  return out;
+  // Left off and never refused: an older app still sends one, and its author can't see what's wrong.
+  return withoutEmptyPlaces(out);
 }
 
 /**
@@ -937,7 +940,15 @@ export function validateReportInput(
   // Left off rather than refused, so an older phone's *Great* from shore still posts (D703).
   const quality = shownQuality(input);
   if (quality !== undefined) normalized.skateQuality = quality;
-  const readingsKept = { readings: normalizedReadings };
+  // So is a *held me* from somebody who wasn't out on it (D728).
+  const thickness = shownThickness({
+    iceThickness: {
+      readings: normalizedReadings,
+      ...(thicknessScope !== undefined ? { scope: thicknessScope } : {}),
+    },
+    observedFrom: input.observedFrom,
+  });
+  const readingsKept = thickness ?? { readings: [] };
   const audience = audienceFor(input.suitability, readingsKept, {
     observedFrom: input.observedFrom,
     skateStartTime: input.skateStartTime,
@@ -952,11 +963,8 @@ export function validateReportInput(
   });
   if (context !== undefined) normalized.thinIceContext = context;
   if (accident !== undefined) normalized.accident = accident;
-  // Drop an empty thickness section — an `iceThickness: { readings: [] }` carries no information.
-  if (normalizedReadings.length > 0) {
-    normalized.iceThickness = { readings: normalizedReadings };
-    if (thicknessScope !== undefined) normalized.iceThickness.scope = thicknessScope;
-  }
+  // An empty thickness section carries no information, so there's none.
+  if (thickness !== undefined) normalized.iceThickness = thickness;
   if (snow !== undefined) normalized.snow = snow;
   if (normalizedConditions !== undefined) normalized.conditions = normalizedConditions;
   const notes = input.notes?.trim();

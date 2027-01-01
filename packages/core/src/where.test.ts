@@ -218,14 +218,14 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
     expect(describeWhere({ sector: 'N' })).toBe('north end');
     expect(describeWhere({ sector: 'W' })).toBe('west side');
     expect(describeWhere({ extent: 'patches', sector: 'N', subAreaId: 'bay1' }, bays)).toBe(
-      'patches north end of Malletts Bay',
+      'in patches, north end of Malletts Bay',
     );
     expect(describeWhere({ sector: 'head', subAreaId: 'bay1' }, bays)).toBe(
       'the head of Malletts Bay',
     );
     expect(describeWhere({ sector: 'near_shore' })).toBe('near shore');
     expect(describeWhere({ extent: 'large_areas', sector: 'NE' })).toBe(
-      'large areas northeast part',
+      'in large areas, northeast part',
     );
     expect(describeWhere({ subAreaId: 'bay1' }, bays)).toBe('Malletts Bay');
     expect(
@@ -293,7 +293,7 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
     const inBay: Where = { subAreaId: 'bay1', point };
     expect(describeWhere(inBay, bays)).toBe('Malletts Bay, at one spot');
     expect(describeWhere({ extent: 'patches', ...inBay }, bays)).toBe(
-      'patches Malletts Bay, at one spot',
+      'in patches, Malletts Bay, at one spot',
     );
     expect(describeWhere({ ...inBay, words: 'by the barn' }, bays)).toBe(
       'Malletts Bay, at one spot: “by the barn”',
@@ -447,7 +447,7 @@ describe('a place in the author’s own words', () => {
       'Frozen over, part of the lake: “off the red barn”',
     );
     expect(describeSighting({ type: 'open', where: { words, extent: 'patches' } })).toBe(
-      'Open water, patches: “off the red barn”',
+      'Open water, in patches: “off the red barn”',
     );
     expect(whereCoversBody({ words })).toBe(false);
     expect(whereCoversBody({ words, extent: 'mostly' })).toBe(false);
@@ -461,7 +461,7 @@ describe('a place in the author’s own words', () => {
       'Frozen over, mostly, part of the lake: “in the cove”',
     );
     expect(describeSighting({ ...mostly, where: { extent: 'patches', words: '' } })).toBe(
-      'Frozen over, patches',
+      'Frozen over, in patches',
     );
     expect(describeSighting({ type: 'frozen', where: { words: '' } })).toBe(
       'Frozen over, part of the lake',

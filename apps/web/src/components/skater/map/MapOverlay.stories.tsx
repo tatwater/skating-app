@@ -226,7 +226,13 @@ const TheFormsOverARealMap = () => (
       <>
         <InstrumentOverlay
           map={map}
-          mode={{ kind: 'where', label: 'Snow', where: undefined, onChange: pickSector }}
+          mode={{
+            kind: 'where',
+            label: 'Snow',
+            question: 'Where was the snow?',
+            where: undefined,
+            onChange: pickSector,
+          }}
           silhouette={LAKE}
           marks={FORM_MARKS}
         />
@@ -1258,7 +1264,15 @@ function TheReportsMap({ map, asking }: { map: MapLibreMap | null; asking: boole
       <InstrumentOverlay
         map={map}
         mode={
-          asking ? { kind: 'where', label: 'Snow', where: undefined, onChange: pickSector } : null
+          asking
+            ? {
+                kind: 'where',
+                label: 'Snow',
+                question: 'Where was the snow?',
+                where: undefined,
+                onChange: pickSector,
+              }
+            : null
         }
         silhouette={LAKE}
         marks={FORM_MARKS}
@@ -1271,7 +1285,7 @@ function TheReportsMap({ map, asking }: { map: MapLibreMap | null; asking: boole
         question={
           asking
             ? {
-                t: 'Where is the snow?',
+                t: 'Where was the snow?',
                 s: 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map',
               }
             : null

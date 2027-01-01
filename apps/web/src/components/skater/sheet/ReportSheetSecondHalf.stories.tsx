@@ -165,7 +165,15 @@ const UP_ALREADY = [
 function WhereDemo() {
   const [where, setWhere] = useState<Where | undefined>({ extent: 'patches', sector: 'S' });
   const [open, setOpen] = useState(true);
-  const cards: WhereCard[] = [{ id: 'ice:snow', label: 'Snow covered', where, onChange: setWhere }];
+  const cards: WhereCard[] = [
+    {
+      id: 'ice:snow',
+      label: 'Snow covered',
+      question: 'Where was it snow-covered?',
+      where,
+      onChange: setWhere,
+    },
+  ];
   return (
     <div className="flex gap-(--space-6) p-(--space-6)">
       <Instrument hazards={UP_ALREADY} />
@@ -197,7 +205,7 @@ export const WhereMode: Story = {
   play: async ({ canvasElement }) => {
     const quad = must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]'));
     const q = within(quad);
-    await expect(q.getByText('Where is the snow covered?')).toBeVisible();
+    await expect(q.getByText('Where was it snow-covered?')).toBeVisible();
     await waitFor(() =>
       expect(quad.querySelectorAll('[data-slot="instrument-ring"] [data-sector]')).toHaveLength(8),
     );
