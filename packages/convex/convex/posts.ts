@@ -23,6 +23,7 @@ import {
   isBrowsableSeason,
   isMinor,
   type PostCardData,
+  postsThatFit,
   reportErrorWords,
   SIGHTINGS,
   seasonEndMs,
@@ -48,6 +49,7 @@ import {
   loadFeedViewer,
   resolveFeedSkater,
   servedFeedSeason,
+  toPlainPostCard,
   toPostCard,
   withLeftOut,
 } from './lib/feedCards';
@@ -313,8 +315,10 @@ export const listFeed = query({
     season: v.optional(v.number()),
     /** Only this skater's Posts, by username. Absent or blank ⇒ everyone's. */
     skater: v.optional(v.string()),
+    /** The Posts without their Reports: what a client asks for once one alone couldn't be read (D705). */
+    plain: v.optional(v.boolean()),
   },
-  handler: async (ctx, { paginationOpts, filters: rawFilters, season, skater }) => {
+  handler: async (ctx, { paginationOpts, filters: rawFilters, season, skater, plain }) => {
     if (await signedOut(ctx))
       return { ...NO_PAGE, season: seasonOf(Date.now()), isPastSeason: false };
     const viewer = await loadFeedViewer(ctx, rawFilters);
@@ -365,9 +369,21 @@ export const listFeed = query({
       .order('desc')
       .paginate(paginationOpts);
 
+    // A page heavy with Reports is sent back to be read in two (D705), which every client's paging does on
+    // its own, and again until each part fits. Only where there's a place to split at: with none, a
+    // client would wait on it for good.
+    if (plain !== true && postsThatFit(result.page) < result.page.length && result.splitCursor) {
+      return {
+        ...result,
+        page: [] as PostCardData[],
+        pageStatus: 'SplitRequired' as const,
+        season: served,
+        isPastSeason: served !== current,
+      };
+    }
     const page: PostCardData[] = [];
     for (const post of result.page) {
-      const card = await toPostCard(ctx, post, viewer);
+      const card = await (plain === true ? toPlainPostCard : toPostCard)(ctx, post, viewer);
       if (card) page.push(card);
     }
     // `season` + `isPastSeason` are what let the client label the fallback instead of silently mixing
@@ -593,8 +609,10 @@ export const searchFeed = query({
     filters: v.optional(v.any()),
     /** Only this skater's Posts, by username (see `listFeed`). */
     skater: v.optional(v.string()),
+    /** The Posts without their Reports (see `listFeed`). */
+    plain: v.optional(v.boolean()),
   },
-  handler: async (ctx, { query: rawQuery, paginationOpts, filters, skater }) => {
+  handler: async (ctx, { query: rawQuery, paginationOpts, filters, skater, plain }) => {
     const nothing = {
       page: [] as PostCardData[],
       isDone: true,
@@ -622,17 +640,19 @@ export const searchFeed = query({
 
     const start = searchPageStart(matches, paginationOpts.cursor);
     const size = Math.min(Math.max(1, paginationOpts.numItems), SEARCH_PAGE_MAX);
-    const posts = matches.slice(start, start + size);
+    // The pages are cut here, so one heavy with Reports just ends sooner (D705).
+    const asked = matches.slice(start, start + size);
+    const posts = plain === true ? asked : asked.slice(0, postsThatFit(asked));
 
     const page: PostCardData[] = [];
     for (const post of posts) {
-      const card = await toPostCard(ctx, post, viewer);
+      const card = await (plain === true ? toPlainPostCard : toPostCard)(ctx, post, viewer);
       if (card) page.push(card);
     }
     const last = posts[posts.length - 1];
     return {
       page: withLeftOut(page, viewer),
-      isDone: start + size >= matches.length,
+      isDone: start + posts.length >= matches.length,
       continueCursor: last ? searchCursor(last) : '',
       matched: matches.length,
       truncated,

@@ -190,6 +190,38 @@ export const Post: Story = {
   },
 };
 
+/** A post that couldn't be read whole: its words, and in place of its lakes the way to them. At a phone's width. */
+export const NotLoaded: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="22rem">
+      {() => (
+        <div className="w-[22.5rem] px-(--space-4) py-(--space-5)">
+          <FeedCard
+            post={{
+              ...POST_ANA,
+              reports: [],
+              notLoaded: { reportId: 'r9', bodyName: 'Goose Pond', others: true },
+            }}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => opened(id)}
+            last
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    const link = within(quad).getByRole('link');
+    await expect(link).toHaveAttribute('href', '/latest?report=r9');
+    await expect(link).toHaveTextContent('Goose Pond and others');
+    await expect(link).toHaveTextContent('any warnings in it aren’t showing');
+    await expect(getComputedStyle(link).borderRadius).toBe('0px');
+  },
+};
+
 /**
  * Reports posted with no title or story, at a phone's width: each says its own day, since nothing
  * over it does. A morning, one across noon, one past midnight, one with only when it ended, and last

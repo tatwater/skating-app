@@ -33,6 +33,8 @@ const m = vi.hoisted(() => ({
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+// The feed's paging is the hook's own, tested beside it and, over this page, in `LatestPageShrinks.test.tsx`.
+vi.mock('@/lib/usePagesThatFit', () => ({ usePagesThatFit: convexReact.usePaginatedQuery }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),

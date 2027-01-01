@@ -20,7 +20,7 @@ import {
   withUsableRadius,
 } from '@skating/core';
 import { useCanGoBack, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { usePaginatedQuery, useQueries, useQuery } from 'convex/react';
+import { useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -31,6 +31,7 @@ import { activeFilterCount } from '@/lib/feedFilters';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
 import { useUnits } from '@/lib/units';
 import { useMinuteNow } from '@/lib/useMinuteNow';
+import { usePagesThatFit } from '@/lib/usePagesThatFit';
 import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
@@ -70,7 +71,7 @@ const WANTED_READ = 24;
 /** A search leaves nothing out: no strip stands over it. */
 const NONE_ABOVE: ReadonlySet<string> = new Set();
 
-/** The first page only, for what `usePaginatedQuery` drops: `matched`, `truncated`, `skaterUnavailable`. */
+/** The first page only, for what the paging drops: `matched`, `truncated`, `skaterUnavailable`. */
 const META_PAGE = { numItems: 1, cursor: null };
 
 /**
@@ -106,12 +107,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const skaterArg = skater !== undefined ? { skater } : {};
 
   // ── The feed: the filtered list, or the search over it ───────────────────────────────────────
-  const feed = usePaginatedQuery(
+  const feed = usePagesThatFit(
     api.posts.listFeed,
     useSignedInArgs(searching ? 'skip' : { filters: askLeftOut(value), ...skaterArg }),
     { initialNumItems: PAGE_SIZE },
   );
-  const found = usePaginatedQuery(
+  const found = usePagesThatFit(
     api.posts.searchFeed,
     useSignedInArgs(
       query !== undefined ? { query, filters: askLeftOut(value), ...skaterArg } : 'skip',

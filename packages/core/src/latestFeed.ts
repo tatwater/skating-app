@@ -322,3 +322,23 @@ export const warningsInGroups = (
   warningsBelow(
     [...groups.slice(1).map((g) => g.rows), ...groups.map((g) => g.held)].flatMap(reportsIn),
   );
+
+// ── A post that didn't load (D705) ──────────────────────────────────────────────────────────────
+
+/** Where the posts that came without their reports are, once the list is in groups: after the last. */
+export const NOT_LOADED_HEADING = 'Didn’t load here';
+
+/**
+ * The posts that came without their reports, for a list in groups. Which heading is true of one, nobody knows,
+ * so it's under none of the filters' (`postInGroup`), and the list ends with them.
+ */
+export const notLoadedPosts = (posts: readonly PostCardData[]): PostCardData[] =>
+  posts.filter((post) => post.notLoaded !== undefined);
+
+/** Said over the groups: what's warned of there can't count these, and they're at the other end of the list. */
+export const notLoadedLine = (count: number): string | null =>
+  count === 0
+    ? null
+    : count === 1
+      ? '1 post didn’t load here, so any warnings in it aren’t counted. It’s at the end of this list.'
+      : `${count} posts didn’t load here, so any warnings in them aren’t counted. They’re at the end of this list.`;

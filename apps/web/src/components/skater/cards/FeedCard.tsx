@@ -1,4 +1,9 @@
-import { buildPostCardView, type PostCardData } from '@skating/core';
+import {
+  buildPostCardView,
+  POST_NOT_LOADED_WORDS,
+  type PostCardData,
+  waterBodyDisplayName,
+} from '@skating/core';
 import { useState } from 'react';
 import { useUnits } from '@/lib/units';
 
@@ -7,6 +12,7 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
+import { navLinkProps } from '../chrome';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { clockLabel, dayLabel, whenLabel } from '../panels/panelTime';
 import { PostThumbs } from './PostPhotos';
@@ -135,38 +141,47 @@ export function FeedCard({
           )}
         </>
       )}
-      <ol
-        className={cn(
-          // On a phone a card runs out past the words above it, near the screen's edge, so what's in it starts
-          // about where a lake's page starts its own.
-          'm-0 flex list-none flex-col gap-(--space-2_5) p-0 max-md:-mx-(--space-2)',
-          sequence &&
-            'relative pl-[1.125rem] before:absolute before:top-2 before:bottom-2 before:left-1 before:w-px before:bg-line2 max-md:pl-(--space-3_5)',
-        )}
-      >
-        {post.reports.map((report, i) => (
-          <li
-            key={report.reportId}
-            className={cn(
-              'relative',
-              sequence &&
-                'before:absolute before:top-5 before:-left-[1.125rem] before:size-[0.5625rem] before:bg-fg2 max-md:before:-left-(--space-3_5)',
-            )}
-          >
-            <ReportCard
-              report={report}
-              now={now}
-              variant="block"
-              showAuthor={!view.hasHeader}
-              {...(view.hasHeader ? { dayShown: post.latestSkateEndTime } : {})}
-              creditShown={view.hasHeader && head === 'author' && i === 0}
-              href={reportHref(report.reportId)}
-              onOpen={() => onOpenReport(report.reportId)}
-              selected={selectedReportId === report.reportId}
-            />
-          </li>
-        ))}
-      </ol>
+      {post.notLoaded !== undefined && (
+        <NotLoaded
+          notLoaded={post.notLoaded}
+          href={reportHref(post.notLoaded.reportId)}
+          onOpen={onOpenReport}
+        />
+      )}
+      {post.reports.length > 0 && (
+        <ol
+          className={cn(
+            // On a phone a card runs out past the words above it, near the screen's edge, so what's in it starts
+            // about where a lake's page starts its own.
+            'm-0 flex list-none flex-col gap-(--space-2_5) p-0 max-md:-mx-(--space-2)',
+            sequence &&
+              'relative pl-[1.125rem] before:absolute before:top-2 before:bottom-2 before:left-1 before:w-px before:bg-line2 max-md:pl-(--space-3_5)',
+          )}
+        >
+          {post.reports.map((report, i) => (
+            <li
+              key={report.reportId}
+              className={cn(
+                'relative',
+                sequence &&
+                  'before:absolute before:top-5 before:-left-[1.125rem] before:size-[0.5625rem] before:bg-fg2 max-md:before:-left-(--space-3_5)',
+              )}
+            >
+              <ReportCard
+                report={report}
+                now={now}
+                variant="block"
+                showAuthor={!view.hasHeader}
+                {...(view.hasHeader ? { dayShown: post.latestSkateEndTime } : {})}
+                creditShown={view.hasHeader && head === 'author' && i === 0}
+                href={reportHref(report.reportId)}
+                onOpen={() => onOpenReport(report.reportId)}
+                selected={selectedReportId === report.reportId}
+              />
+            </li>
+          ))}
+        </ol>
+      )}
       {view.omittedLabel !== null && (
         <p className="m-0 text-[0.75rem] text-fg3">{view.omittedLabel}</p>
       )}
@@ -176,5 +191,35 @@ export function FeedCard({
       <PostThumbs post={post} />
       <Counts helpful={helpfulCount} comments={commentCount} />
     </article>
+  );
+}
+
+/** In place of a post's lakes, where they couldn't be loaded even on their own (D705): which, and the way to read it. */
+function NotLoaded({
+  notLoaded: { reportId, bodyName, others },
+  href,
+  onOpen,
+}: {
+  notLoaded: NonNullable<PostCardData['notLoaded']>;
+  href: string;
+  onOpen: (reportId: string) => void;
+}) {
+  const link = navLinkProps(href, () => onOpen(reportId));
+  return (
+    <a
+      href={link.href}
+      onClick={link.onClick}
+      data-slot="post-not-loaded"
+      data-attr="report-card"
+      className="flex flex-col gap-(--space-1_5) border border-solid border-line bg-panel px-(--space-4) py-(--space-3_5) text-inherit no-underline outline-none hover:border-line2 focus-visible:shadow-focus max-md:-mx-(--space-2) max-md:px-(--space-3) max-md:py-(--space-3)"
+    >
+      <span className="text-body font-semibold text-fg">
+        {waterBodyDisplayName(bodyName)}
+        {others && ' and others'}
+      </span>
+      <span className="text-assist leading-body text-fg1 [text-wrap:pretty]">
+        {POST_NOT_LOADED_WORDS}
+      </span>
+    </a>
   );
 }
