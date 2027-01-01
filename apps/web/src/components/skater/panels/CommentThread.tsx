@@ -397,8 +397,8 @@ function Compose({
           placeholder={placeholder}
           maxLength={COMMENT_BODY_MAX_LENGTH}
           autoFocus={autoFocus}
-          rows={2}
-          className="min-h-10 flex-1"
+          grows
+          className="min-w-0 flex-1"
           value={box.body}
           onValueChange={box.onType}
         />

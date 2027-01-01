@@ -16851,3 +16851,5 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
 - **The second press of two has ten seconds, not three**, and "Press again within 10 s" has a line of its own over the
   buttons. Three ran out while it was being read, and beside the buttons it was squeezed into four short lines. This is the
   kit's, so the console's questions have it too.
+- **A box for words people write at length grows with them**, from two lines to 16 rem or four tenths of the window, and
+  scrolls past that (the kit's `Textarea`, `grows`): a comment, a reply, an edit, and a flag's note.

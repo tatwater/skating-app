@@ -116,6 +116,7 @@ export function FlagDialogView({
               <Textarea
                 aria-label="Note (optional)"
                 placeholder="Anything that helps a moderator (optional)"
+                grows
                 value={note}
                 maxLength={FLAG_NOTE_MAX_CHARS}
                 onValueChange={(value) => setNote(value)}

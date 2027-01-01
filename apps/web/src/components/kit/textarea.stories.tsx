@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { useState } from 'react';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Field, FieldDescription, FieldError, FieldLabel } from './input';
 import {
@@ -49,6 +50,57 @@ export const Rest: Story = {
     await userEvent.type(el, 'Duplicate of the 14 Feb report');
     await expect(el).toHaveValue('Duplicate of the 14 Feb report');
     await expect(args.onValueChange).toHaveBeenCalled();
+  },
+};
+
+const A_LINE = 'Same as Thursday.';
+const lines = (n: number) => Array.from({ length: n }, () => A_LINE).join('\n');
+
+/** Two lines at rest, taller with each one written, and a scroll of its own past the limit. */
+async function playGrows({ canvasElement }: { canvasElement: HTMLElement }) {
+  const el = box(canvasElement, 'Comment') as HTMLTextAreaElement;
+  const tall = () => el.getBoundingClientRect().height;
+  const fits = () => el.scrollHeight <= el.clientHeight + JUNCTION_TOLERANCE_PX;
+  const write = async (text: string) => {
+    await userEvent.clear(el);
+    await userEvent.click(el);
+    await userEvent.paste(text);
+  };
+  const rest = tall();
+  await expect(getComputedStyle(el).resize).toBe('none');
+  await write(lines(2));
+  await expect(Math.abs(tall() - rest)).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
+  await write(lines(5));
+  await expect(tall()).toBeGreaterThan(rest * 1.5);
+  await expect(fits()).toBe(true);
+  // To a limit: the page around it is never pushed away.
+  await write(lines(60));
+  const limit = Math.min(resolvePx(must(el.parentElement), '16rem'), window.innerHeight * 0.4);
+  await expect(Math.abs(tall() - limit)).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
+  await expect(fits()).toBe(false);
+  // And back down, when they think better of it.
+  await userEvent.clear(el);
+  await expect(Math.abs(tall() - rest)).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
+}
+
+function Growing() {
+  const [value, setValue] = useState('');
+  return <Textarea aria-label="Comment" grows value={value} onValueChange={setValue} />;
+}
+
+/** Words written at length in a small place: the box is as tall as they are, to a limit. */
+export const Grows: Story = { render: () => <Growing />, play: playGrows };
+
+/** The same where the browser can't size a field to its words (many phones). */
+export const GrowsByHand: Story = {
+  render: () => <Growing />,
+  beforeEach: () => {
+    const supports = spyOn(CSS, 'supports').mockReturnValue(false);
+    return () => supports.mockRestore();
+  },
+  play: async ({ canvasElement }) => {
+    box(canvasElement, 'Comment').style.setProperty('field-sizing', 'fixed');
+    await playGrows({ canvasElement });
   },
 };
 

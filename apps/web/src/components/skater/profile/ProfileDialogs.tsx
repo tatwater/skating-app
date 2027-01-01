@@ -153,6 +153,7 @@ export function FlagDialog({
                 <FieldLabel>Note (optional)</FieldLabel>
                 <Textarea
                   className="ph-no-capture"
+                  grows
                   value={note}
                   maxLength={FLAG_NOTE_MAX_CHARS}
                   onChange={(e) => setNote(e.target.value)}
