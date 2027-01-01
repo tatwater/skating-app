@@ -297,14 +297,14 @@ changes.
 | `key`, `name`, `place`, `credit`, `noLink`, `noPin`, `noDirection`, `privateHome`, `weakView`, `notes` | the same names |
 | `waterBody` | `waterBodyId`, found by the loader. `missingWaterBody` holds the camera back, so it has no home |
 | `source` | `vermontRoads`: `netId` is its `network`, `id` its `cameraId`. `usgs`: `cameraId` is its `camId`. `onlyStream` is `onlyStreamOnChannel` |
-| `source.expectedMinutes` | `expectedEveryMs` |
+| `source.expectedMinutes`, `source.checkEveryMinutes` | `expectedEveryMs`, `checkEveryMs` |
 | `owner.name`, `owner.page` | `ownerName`, `pageUrl` |
 | `permission` | `written_terms`, `none_found_against`, `link_only`, each with `evidence` and `lookedAt`. `ownerForbids` is `ownerNo { how: 'terms', at, note }` and no permission |
 | `position`, `direction`, `width` | `pin`, `direction`, `width`. `check` and `reason` are `placed.note` |
 | `confirm` | `toConfirm` |
 | `standing` | not stored: it follows from the rest. An `off` link is sent `off: true` |
 | `lastSeen` | `lastSeenOn`. A `null` is left out: never seen working |
-| `notGoingIn` | no lake, and `hidden { reason, at, note }`. The loader picks the `reason`; the list has only words. `address` is `pageUrl`. `covers` over 1 is held back |
+| `notGoingIn` | no lake, and `hidden { reason, at, note }`. The list's `hidden` is the `reason`, and its `reason` the `note`. `address` is `pageUrl`. `covers` over 1 is held back |
 
 ## §2 — The checker and the picture keeper
 
@@ -666,7 +666,7 @@ Terms were looked for on each owner's site, and none were found either way. All 
 | Schoodic Lake ME | [Lake View Landing](https://maine-webcams.com/schoodic-lake-webcam/) | Excellent. From Three Rivers Community Webcams |
 | West Pond, Ebeemee ME | [Ebeemee](https://maine-webcams.com/ebeemee-maine-webcam/) | Excellent: new ice was plain to see. Same owner |
 | Stillwater Reservoir NY | [Stillwater](https://www.oldforge.net/stillwater/webcam.jpg) | A good view. From [oldforge.net](https://www.oldforge.net/) |
-| Old Forge Pond NY | [Lakefront](https://www.oldforge.net/lake/webcam.jpg), [Second lakefront camera](https://www.oldforge.net/lakeptz/webcam.jpg) | Both clear. The second one turns, and at times shows only a road. **The pond isn't in our corpus** (§11.7) |
+| Old Forge Pond NY | [Lakefront](https://www.oldforge.net/lake/webcam.jpg), [Second lakefront camera](https://www.oldforge.net/lakeptz/webcam.jpg) | Both clear. The second one turns, and at times shows only a road. The pond had no row until we loaded one (§11.7) |
 
 #### Lake Morey
 
@@ -725,15 +725,13 @@ been looked at.
 
 ### §11.7 — What the data build found (2027-01-01)
 
-- **Old Forge Pond has no row, and nothing in the app can draw one.** OpenStreetMap has its water as
-  `way/168359396`, unnamed and tagged as a river, so the merge left it out. The console draws bays inside a
-  lake, never a new lake; only a skater's own recorded skate makes one. Asking for it as missing water
-  doesn't work either: the national map has the pond only as part of the Fulton Chain, whose id our First
-  Lake row already carries, so approving the request would return that row. What's left is loading one row. Both
-  cameras are in the list, and the loader names them and skips them until then. The row is prepared and not
-  loaded: OpenStreetMap's outline cut straight across where the channel is narrowest, 11.8 ha. It's loaded
-  unnamed, marked as kept by request so a campaign's prune leaves it, and named in the console. Without a saved
-  put-in, a favorite, a boost or any activity, July's rollover would still make it inactive.
+- **Old Forge Pond had no row, so we loaded one,** on dev and production, 2027-01-01. OpenStreetMap has its
+  water as `way/168359396`, unnamed and tagged as a river, so the merge left it out. Nothing in the app could
+  draw it: the console draws bays inside a lake, never a new lake. Asking for it as missing water would have
+  returned our First Lake row, whose id the national map shares with the pond. Ours is OpenStreetMap's outline
+  cut straight across where the channel is narrowest, 11.8 ha, and marked as kept by request so a campaign's
+  prune leaves it. The founder named it and placed its put-in on production, and the put-in keeps it active
+  through July.
 - **The Monson camera looks at Lake Hebron.** It's at Lakeshore House, at the lake's east end.
 - **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed, so nothing of ours fetches it.
   Its 15 videos also couldn't cover Boston and Maine Live, which had at least 23 streams live at once. §2.1

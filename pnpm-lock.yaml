@@ -1120,6 +1120,9 @@ importers:
 
   scripts/seed-lake-cams:
     dependencies:
+      '@skating/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@skating/run-log':
         specifier: workspace:*
         version: link:../run-log

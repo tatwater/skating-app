@@ -1397,7 +1397,8 @@
       "source": {
         "type": "picture",
         "url": "https://www.lakemoreyresort.com/upload/webcam/image.jpg",
-        "expectedMinutes": 5
+        "expectedMinutes": 5,
+        "checkEveryMinutes": 5
       },
       "owner": {
         "name": "Lake Morey Resort",
@@ -1593,7 +1594,8 @@
       "source": {
         "type": "picture",
         "url": "https://trcwebcams.org/camera29/camera29.jpg",
-        "expectedMinutes": 1
+        "expectedMinutes": 1,
+        "checkEveryMinutes": 30
       },
       "owner": {
         "name": "Three Rivers Community Webcams",
@@ -1752,7 +1754,6 @@
         "confidence": "low",
         "reason": "The pond is east of there, and the afternoon sun is not in the picture."
       },
-      "missingWaterBody": "The corpus has no Old Forge Pond. OpenStreetMap has its water, as way/168359396, tagged as a river, so the merge left it out.",
       "width": {
         "degrees": 80,
         "source": "guess",
@@ -1797,7 +1798,6 @@
         "reason": "The same flagpole and park as the first camera, so about the same place."
       },
       "direction": null,
-      "missingWaterBody": "The corpus has no Old Forge Pond. OpenStreetMap has its water, as way/168359396, tagged as a river, so the merge left it out.",
       "noDirection": "It turns: it looked at a road, then at the pond eleven minutes later.",
       "width": null
     },
@@ -2545,6 +2545,7 @@
       "key": "averill-park",
       "name": "Averill Park",
       "place": "Averill Park, NY",
+      "hidden": "shows_a_home",
       "reason": "A small private pond beside somebody's home. Its position is rounded to about a mile, and the only body of ours nearby doesn't match.",
       "address": "https://averillpark.org/webcam/index.htm",
       "covers": 1,
@@ -2554,6 +2555,7 @@
       "key": "black-cat-island",
       "name": "Black Cat Island",
       "place": "Lake Winnipesaukee, NH",
+      "hidden": "gone_for_good",
       "reason": "Gone for good: the address is now a parked page.",
       "address": "https://www.blackcatnh.com/",
       "covers": 1,
@@ -2563,6 +2565,7 @@
       "key": "new-england-road-cameras",
       "name": "Road cameras with no lake in view",
       "place": "VT, NH and ME",
+      "hidden": "no_lake_in_view",
       "reason": "Road, trees or a sliver of water. The founder looked at all of them and agreed.",
       "address": "https://newengland511.org/cctv",
       "covers": 29,
@@ -2572,6 +2575,7 @@
       "key": "owasco-gauge",
       "name": "Owasco Lake gauge",
       "place": "Auburn, NY",
+      "hidden": "no_lake_in_view",
       "reason": "A measuring stick.",
       "address": "https://apps.usgs.gov/hivis/camera/NY_Owasco_Lake_near_Auburn_Staff",
       "covers": 1,
@@ -2581,6 +2585,7 @@
       "key": "greenville-rail-depot",
       "name": "Greenville Junction rail depot",
       "place": "Greenville, ME",
+      "hidden": "no_lake_in_view",
       "reason": "A railway.",
       "address": "https://maine-webcams.com/greenville-junction-maine-webcam/",
       "covers": 1,
@@ -2592,6 +2597,7 @@
       "key": "greenville-airport",
       "name": "Greenville airport",
       "place": "Greenville, ME",
+      "hidden": "no_lake_in_view",
       "reason": "An airport.",
       "address": "https://maine-webcams.com/moosehead-lake-webcam/",
       "covers": 1,
@@ -2603,6 +2609,7 @@
       "key": "stratton",
       "name": "Stratton",
       "place": "Eustis, ME",
+      "hidden": "no_lake_in_view",
       "reason": "A street.",
       "address": "https://maine-webcams.com/flagstaff-lake-webcam-eustis-me/",
       "covers": 1,
@@ -2612,6 +2619,7 @@
       "key": "winnisquam-marine-ossipee",
       "name": "Winnisquam Marine of Ossipee",
       "place": "Center Ossipee, NH",
+      "hidden": "no_lake_in_view",
       "reason": "A boat lot.",
       "address": "https://winnisquammarine.com/webcams/winnisquam-marine-of-ossipee-live-feed/",
       "covers": 1,
