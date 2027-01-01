@@ -156,7 +156,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   );
 
   // Which way a lot with no name lies, or a hazard near nothing with one.
-  const frame = useLakeSides(body?.available ? body.body : null);
+  const sides = useLakeSides(body?.available ? body.body : null);
+  const frame = lotUnnamed ? sides() : null;
 
   // The map follows the lake by its *survivor* id (what the map's features carry, D36).
   const bodyId = body?.available ? body.body._id : report?.waterBodyId;
@@ -336,7 +337,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     answers ?? [],
     markedBy === null ? undefined : around,
     now,
-    { own: isOwn, units, place: { frame } },
+    { own: isOwn, units, place: { frame: sides } },
   );
   const thin = thinIceOf(report.iceThickness);
   // One with no name is *this lake* in a sentence, as the phone has it.
@@ -466,7 +467,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                 ? null
                 : parkedLine(
                     access,
-                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame: frame() }),
+                    lotSpot(access.parkedAt.id, lots.parking, { landmarks, frame }),
                   ),
           hidden: hiddenAccessLine(access, isOwn),
         }
