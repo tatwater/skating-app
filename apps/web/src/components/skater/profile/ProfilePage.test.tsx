@@ -215,6 +215,10 @@ describe('someone else’s profile', () => {
     expect(note).toHaveAttribute('maxlength', String(FLAG_NOTE_MAX_CHARS));
     fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
     expect(within(dialog).getByText('5 characters left')).toBeInTheDocument();
+    fireEvent.paste(note, { clipboardData: { getData: () => 'too long' } });
+    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS) } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('The last 3 characters didn’t fit');
+    fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 5) } });
     await act(async () =>
       fireEvent.click(within(dialog).getByRole('button', { name: 'Submit flag' })),
     );

@@ -26,6 +26,8 @@ import { SectionSlug } from '../../kit/section-slug';
 import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
 import { PersonName } from '../../PersonName';
+import { CharactersLeft } from '../feedback/CharactersLeft';
+import { useRoomToWrite } from '../feedback/useRoomToWrite';
 import { DELETE_COMMENT_TITLE, DELETE_COMMENT_WORDS } from './deleteWords';
 import { useCardEscape } from './InsetCard';
 import { ageLabel } from './panelTime';
@@ -395,7 +397,8 @@ function Compose({
   onClose?: (heldFocus: boolean) => void;
 }) {
   const [failed, setFailed] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
+  const room = useRoomToWrite(COMMENT_BODY_MAX_LENGTH);
+  const root = room.around;
   const ownField = useRef<HTMLInputElement>(null);
   const field = outerField ?? ownField;
   const toEnd = useCaretAtEnd();
@@ -482,7 +485,11 @@ function Compose({
           grows
           className="min-w-0 flex-1"
           value={box.body}
-          onValueChange={box.onType}
+          onPaste={room.onPaste}
+          onValueChange={(body) => {
+            room.changed(body);
+            box.onType(body);
+          }}
         />
         <Button
           size="sm"
@@ -499,6 +506,12 @@ function Compose({
           </Button>
         )}
       </div>
+      <CharactersLeft
+        length={box.body.length}
+        max={COMMENT_BODY_MAX_LENGTH}
+        cut={room.cut}
+        className="self-end"
+      />
       {failed && (
         <p role="alert" className="m-0 text-assist text-bad">
           Not posted. Check your connection and try again.

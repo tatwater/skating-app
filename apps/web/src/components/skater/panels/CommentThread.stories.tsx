@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { must, phoneScreen, realFinger, realKeyboard, settled } from '../../kit/storyKit';
 import { type CommentNodeData, CommentThreadView } from './CommentThread';
+import { FlagDialogView } from './FlagDialogView';
 import { CardHead, InsetCard, PanelColumn } from './InsetCard';
 import { BOARD_NOW } from './panelFixtures';
 import { StoryRouter } from './storyRouter';
@@ -63,7 +64,15 @@ const THREAD = [
   comment('c3', MINE, ME),
 ];
 
-function Report({ onClose = () => {}, held }: { onClose?: () => void; held?: string }) {
+function Report({
+  onClose = () => {},
+  held,
+  foot,
+}: {
+  onClose?: () => void;
+  held?: string;
+  foot?: ReactNode;
+}) {
   const [comments, setComments] = useState<UnsentByPlace>(
     held === undefined ? {} : { story: { body: held, sending: false } },
   );
@@ -71,7 +80,13 @@ function Report({ onClose = () => {}, held }: { onClose?: () => void; held?: str
     <StoryRouter>
       <div className="relative h-dvh w-full overflow-hidden bg-raise">
         <PanelColumn>
-          <InsetCard backTo="Mascoma Lake" onClose={onClose} returnKey="story" label="Report">
+          <InsetCard
+            backTo="Mascoma Lake"
+            onClose={onClose}
+            returnKey="story"
+            label="Report"
+            foot={foot}
+          >
             <CardHead kind="Report" title="Mascoma South" where="Today" />
             <CommentThreadView
               nodes={THREAD}
@@ -180,5 +195,54 @@ export const EscapeFromAnEmptyBox: Story = {
     await userEvent.click(await body.findByRole('textbox', { name: 'Add a comment' }));
     await realKeyboard().press('{Escape}');
     await waitFor(() => expect(closed).toHaveBeenCalledOnce());
+  },
+};
+
+/** Its whole box is in the window, and a finger put on its middle would land on it. */
+const reachable = (el: Element) => {
+  const { left, top, width, height, bottom } = el.getBoundingClientRect();
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(bottom).toBeLessThanOrEqual(window.innerHeight);
+  expect(el.contains(document.elementFromPoint(left + width / 2, top + height / 2))).toBe(true);
+};
+
+/**
+ * As much room as a phone leaves with its keyboard up. A paste too long for the box says what didn't
+ * fit, and that line and the button that sends it are both in view, in a comment and a flag's note.
+ */
+export const LongPasteInAShortWindow: Story = {
+  render: () => <Report foot={<FlagDialogView target="report" onSubmit={async () => {}} />} />,
+  play: async () => {
+    await phoneScreen(390, 480);
+    await sheetUp();
+    for (const [open, name, send] of [
+      [null, 'Add a comment', 'Post'],
+      ['Edit', 'Edit your comment', 'Save'],
+      ['Reply', 'Write a reply', 'Reply'],
+    ] as const) {
+      if (open) await userEvent.click(must(body.getAllByRole('button', { name: open })[0]));
+      const box = body.getByRole('textbox', { name });
+      await userEvent.click(box);
+      await userEvent.paste('Still steaming at the bridge. '.repeat(100));
+      const compose = within(body.getByRole('group', { name }));
+      await waitFor(() => {
+        reachable(compose.getByText(/^The last [\d,]+ characters didn’t fit$/));
+        reachable(compose.getByRole('button', { name: send }));
+      });
+      // And typing on, the count stands there.
+      await userEvent.keyboard('{Backspace}');
+      await waitFor(() => reachable(compose.getByText('1 character left')));
+    }
+
+    await userEvent.click(body.getByRole('button', { name: 'Flag' }));
+    const dialog = await body.findByRole('dialog', { name: 'Flag this report' });
+    await settled(dialog);
+    const note = within(dialog).getByRole('textbox');
+    await userEvent.click(note);
+    await userEvent.paste('The same words on three lakes. '.repeat(200));
+    await waitFor(() => {
+      reachable(within(dialog).getByText(/^The last [\d,]+ characters didn’t fit$/));
+      reachable(within(dialog).getByRole('button', { name: 'Send' }));
+    });
   },
 };

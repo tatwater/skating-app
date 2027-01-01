@@ -16874,3 +16874,15 @@ read "This comment is hidden.", as if a moderator had done it. It reads "Deleted
   it is to look again at what's being flagged. A reason picked with no note is not kept.
 - It goes when it's sent, and at sign-out. Words changed while it was going out stay.
 - In memory only, and the writer's alone (`unsentWords.ts`): it may say things about a person.
+
+---
+
+## D669 — A paste that doesn't fit says so (B03)
+
+**Decided (2027-01-01, from the UX lab):**
+
+- **A comment, a reply, an edit and a flag's note count down their last 200 characters**, and when a paste is cut at the
+  limit they say by how much: "The last 500 characters didn't fit". The browser cuts it without a word. What was already
+  typed is untouched, and the line goes with the next thing typed.
+- **The count and the send button stay in view while someone writes**, in a window as short as a phone's with its keyboard
+  up (`useRoomToWrite`).

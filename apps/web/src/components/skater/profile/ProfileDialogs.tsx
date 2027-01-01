@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Textarea } from '../../kit/textarea';
 import { FormLine } from '../auth/SystemStage';
 import { CharactersLeft } from '../feedback/CharactersLeft';
+import { useRoomToWrite } from '../feedback/useRoomToWrite';
 import { type UnsentFlag, useOwnFlag } from '../panels/unsentFlag';
 import { useCaretAtEnd } from '../panels/useCaretAtEnd';
 import { INK_PRIMARY } from '../styles';
@@ -108,6 +109,7 @@ export function FlagDialog({
   const own = useOwnFlag();
   const { reason, note, write } = unsent ?? own;
   const toEnd = useCaretAtEnd();
+  const room = useRoomToWrite(FLAG_NOTE_MAX_CHARS);
   const label = FLAG_REASONS.find((r) => r.value === reason)?.label;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -153,7 +155,7 @@ export function FlagDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              <Field>
+              <Field ref={room.around}>
                 <FieldLabel>Note (optional)</FieldLabel>
                 <Textarea
                   className="ph-no-capture"
@@ -161,12 +163,17 @@ export function FlagDialog({
                   {...toEnd}
                   value={note}
                   maxLength={FLAG_NOTE_MAX_CHARS}
-                  onChange={(e) => write({ note: e.target.value })}
+                  onPaste={room.onPaste}
+                  onChange={(e) => {
+                    room.changed(e.target.value);
+                    write({ note: e.target.value });
+                  }}
                   placeholder="Add any context that helps a moderator."
                 />
                 <CharactersLeft
                   length={note.length}
                   max={FLAG_NOTE_MAX_CHARS}
+                  cut={room.cut}
                   className="self-end"
                 />
               </Field>

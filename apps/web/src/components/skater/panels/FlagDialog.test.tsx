@@ -204,5 +204,9 @@ describe('FlagDialog', () => {
     expect(screen.queryByText(/characters left/)).toBeNull();
     fireEvent.change(note, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 20) } });
     expect(screen.getByText('20 characters left')).toBeInTheDocument();
+    await userEvent.click(note);
+    await userEvent.paste('y'.repeat(520));
+    expect(screen.getByRole('alert')).toHaveTextContent('The last 500 characters didn’t fit');
+    expect(note).toHaveValue(`${'n'.repeat(FLAG_NOTE_MAX_CHARS - 20)}${'y'.repeat(20)}`);
   });
 });

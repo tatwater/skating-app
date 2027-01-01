@@ -18,6 +18,7 @@ import {
 import { RadioGroup, RadioRow } from '../../kit/radio';
 import { Textarea } from '../../kit/textarea';
 import { CharactersLeft } from '../feedback/CharactersLeft';
+import { useRoomToWrite } from '../feedback/useRoomToWrite';
 import { type UnsentFlag, useOwnFlag } from './unsentFlag';
 import { useCaretAtEnd } from './useCaretAtEnd';
 
@@ -65,6 +66,7 @@ export function FlagDialogView({
   const { reason, note } = flag;
   const [state, setState] = useState<'idle' | 'sent' | 'failed'>('idle');
   const toEnd = useCaretAtEnd();
+  const room = useRoomToWrite(FLAG_NOTE_MAX_CHARS);
 
   const send = async () => {
     if (reason === null) return;
@@ -120,16 +122,27 @@ export function FlagDialogView({
                   <RadioRow key={r.value} value={r.value} label={r.label} />
                 ))}
               </RadioGroup>
-              <Textarea
-                aria-label="Note (optional)"
-                placeholder="Anything that helps a moderator (optional)"
-                grows
-                {...toEnd}
-                value={note}
-                maxLength={FLAG_NOTE_MAX_CHARS}
-                onValueChange={(value) => flag.write({ note: value })}
-              />
-              <CharactersLeft length={note.length} max={FLAG_NOTE_MAX_CHARS} className="self-end" />
+              <div ref={room.around} className="flex flex-col gap-(--space-3)">
+                <Textarea
+                  aria-label="Note (optional)"
+                  placeholder="Anything that helps a moderator (optional)"
+                  grows
+                  {...toEnd}
+                  value={note}
+                  maxLength={FLAG_NOTE_MAX_CHARS}
+                  onPaste={room.onPaste}
+                  onValueChange={(value) => {
+                    room.changed(value);
+                    flag.write({ note: value });
+                  }}
+                />
+                <CharactersLeft
+                  length={note.length}
+                  max={FLAG_NOTE_MAX_CHARS}
+                  cut={room.cut}
+                  className="self-end"
+                />
+              </div>
               {state === 'failed' && (
                 <p role="alert" className="m-0 text-assist text-bad">
                   Not sent. Check your connection and try again.

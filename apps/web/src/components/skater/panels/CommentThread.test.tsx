@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { COMMENT_BODY_MAX_LENGTH } from '@skating/core';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -251,6 +252,77 @@ describe('CommentThreadView', () => {
       await act(async () => landed.resolve());
       expect(screen.queryByRole('textbox', { name: 'Edit your comment' })).toBeNull();
       expect(other).toHaveFocus();
+    });
+  });
+
+  describe('the limit', () => {
+    const MAX = COMMENT_BODY_MAX_LENGTH;
+    const open = {
+      'a comment': async () => {},
+      'a reply': async () =>
+        userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement),
+      'an edit': async () => userEvent.click(screen.getByRole('button', { name: 'Edit' })),
+    };
+    const name = {
+      'a comment': 'Add a comment',
+      'a reply': 'Write a reply',
+      'an edit': 'Edit your comment',
+    };
+
+    it.each(['a comment', 'a reply', 'an edit'] as const)(
+      'counts down the last of %s, and says what a paste lost',
+      async (what) => {
+        view();
+        await open[what]();
+        const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: name[what] });
+        fireEvent.change(box, { target: { value: 'n'.repeat(MAX - 201) } });
+        expect(screen.queryByText(/characters left/)).toBeNull();
+        fireEvent.change(box, { target: { value: 'n'.repeat(MAX - 20) } });
+        expect(screen.getByText('20 characters left')).toBeInTheDocument();
+
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+        await userEvent.paste('y'.repeat(520));
+        // What was there is all there, with as much of the paste as fits after it.
+        expect(box).toHaveValue(`${'n'.repeat(MAX - 20)}${'y'.repeat(20)}`);
+        expect(screen.getByRole('alert')).toHaveTextContent('The last 500 characters didn’t fit');
+        // Full, it takes none of the next one, and says that too.
+        await userEvent.paste('z');
+        expect(screen.getByRole('alert')).toHaveTextContent('The last character didn’t fit');
+        // Anything typed since is about something else.
+        await userEvent.keyboard('{Backspace}');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.getByText('1 character left')).toBeInTheDocument();
+      },
+    );
+
+    it('counts only what a paste adds, where it replaces some of the words', async () => {
+      view();
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Add a comment' });
+      fireEvent.change(box, { target: { value: 'n'.repeat(MAX) } });
+      box.focus();
+      box.setSelectionRange(0, 30);
+      await userEvent.paste('y'.repeat(30));
+      expect(screen.queryByRole('alert')).toBeNull();
+      // A line break is one character in the box, however it was copied.
+      box.setSelectionRange(0, 30);
+      const copied = `${'y'.repeat(28)}\r\nyy`;
+      fireEvent.paste(box, { clipboardData: { getData: () => copied } });
+      fireEvent.change(box, {
+        target: { value: `${'y'.repeat(28)}\ny${'n'.repeat(MAX - 30)}` },
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent('The last character didn’t fit');
+    });
+
+    it('says nothing over a box that’s been posted', async () => {
+      view();
+      const box = screen.getByRole('textbox', { name: 'Add a comment' });
+      await userEvent.click(box);
+      await userEvent.paste('y'.repeat(MAX + 1_200));
+      expect(screen.getByRole('alert')).toHaveTextContent('The last 1,200 characters didn’t fit');
+      await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+      await waitFor(() => expect(box).toHaveValue(''));
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 
