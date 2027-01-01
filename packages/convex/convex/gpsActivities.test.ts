@@ -723,10 +723,11 @@ describe('a skate reported on a lake that came onto the map after it was uploade
     expect(tracks).toHaveLength(1);
   });
 
-  test('one that ran over two lakes carries both', async () => {
+  test('one that ran over two lakes carries both, and draws on the one it was reported on', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
-    const coordinates = Array.from({ length: 20 }, (_, i) => [0.5 + i * 0.05, 0.5 + i * 0.05]);
+    // Most of it on the next lake: the upload's own rule would lead with that one.
+    const coordinates = Array.from({ length: 20 }, (_, i) => [0.8 + i * 0.05, 0.8 + i * 0.05]);
     const activityId = await user.as.mutation(
       api.gpsActivities.ingestTrack,
       ingestArgs({ path: { type: 'LineString', coordinates } }),
@@ -736,7 +737,41 @@ describe('a skate reported on a lake that came onto the map after it was uploade
     await post(user, here, activityId);
     await settle(t);
     const skate = await t.run((ctx) => ctx.db.get(activityId));
-    expect([...(skate?.waterBodyIds ?? [])].sort()).toEqual([here, next].sort());
+    expect(skate?.waterBodyId).toBe(here);
+    expect(skate?.waterBodyIds).toEqual([here, next]);
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: here });
+    expect(tracks).toHaveLength(1);
+  });
+
+  test('a small pond the prompt offered from between two recorded points draws it too', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    // A point a kilometer, and a pond at the middle, 500 m from the nearest.
+    const lngs = Array.from({ length: 12 }, (_, i) => 20 + i * 0.01);
+    const activityId = await user.as.mutation(
+      api.gpsActivities.ingestTrack,
+      ingestArgs({ path: { type: 'LineString', coordinates: lngs.map((lng) => [lng, 20]) } }),
+    );
+    const theirs = await user.as.mutation(
+      api.gpsActivities.ingestTrack,
+      ingestArgs({
+        idempotencyKey: 'session-2',
+        path: { type: 'LineString', coordinates: lngs.map((_, i) => [20.0545 + i * 1e-4, 20]) },
+      }),
+    );
+    const pond = await user.as.mutation(api.waterBodies.create, {
+      name: 'Hidden Pond',
+      type: 'lakePond',
+      activityId: theirs,
+      confirmedNew: true,
+    });
+    const offered = await user.as.query(api.waterBodies.findMatchCandidates, { activityId });
+    expect(offered.matches.map((m) => m.waterBodyId)).toEqual([pond]);
+    await post(user, pond, activityId);
+    await settle(t);
+    const skate = await t.run((ctx) => ctx.db.get(activityId));
+    expect(skate?.waterBodyId).toBe(pond);
+    expect(skate?.waterBodyIds).toBeUndefined();
   });
 
   test('a report on a lake the track was nowhere near leaves the skate as it was', async () => {
@@ -744,6 +779,23 @@ describe('a skate reported on a lake that came onto the map after it was uploade
     const user = await seedUser(t, 'skater');
     const activityId = await user.as.mutation(api.gpsActivities.ingestTrack, ingestArgs());
     await seedBody(t);
+    const elsewhere = await seedBody(t, { name: 'Elsewhere', offset: 5 });
+    await post(user, elsewhere, activityId);
+    await settle(t);
+    expect((await t.run((ctx) => ctx.db.get(activityId)))?.waterBodyId).toBeUndefined();
+  });
+
+  test('a track too short to draw a shape from is matched by its points alone', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const still = [
+      [0.5, 0.5],
+      [0.5, 0.5],
+    ];
+    const activityId = await user.as.mutation(
+      api.gpsActivities.ingestTrack,
+      ingestArgs({ path: { type: 'LineString', coordinates: still } }),
+    );
     const elsewhere = await seedBody(t, { name: 'Elsewhere', offset: 5 });
     await post(user, elsewhere, activityId);
     await settle(t);

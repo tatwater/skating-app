@@ -46,9 +46,11 @@ import {
   NOTIFICATIONS_PROMPT_JOB,
   POST_MAX_REPORTS,
   PUT_IN_CLIP_M,
+  pathToBody,
   reminderDueAt,
   resolveSeason,
   STALE_REPORT_MESSAGE,
+  scoreDedupPair,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -999,10 +1001,11 @@ export async function linkActivityToReport(
 }
 
 /**
- * **A skate posted to a lake that wasn't on the map when it was uploaded** (D36) is matched again, as
- * the upload would match it now, and carries the lake and its bays: the lake's map reads its tracks by
- * the lake stored on each. Its own transaction, since a report is never to fail for want of a lookup.
- * A report on a lake the track was nowhere near is the author's word, and leaves the skate as it was.
+ * **A skate posted to a lake that wasn't on the map when it was uploaded** (D36) is matched again, and
+ * carries the lake its report is on and that lake's bays: a lake's map reads its tracks by the lake
+ * stored on each, so the one the skater named leads, whichever others the track ran over. Its own
+ * transaction, since a report is never to fail for want of a lookup. A report on a lake the track was
+ * nowhere near is the author's word, and leaves the skate as it was.
  */
 export const matchReportedSkate = internalMutation({
   args: { activityId: v.id('gpsActivities') },
@@ -1012,15 +1015,40 @@ export const matchReportedSkate = internalMutation({
     if (skate.path?.type !== 'LineString') return;
     const path = skate.path as LineString;
     const report = await ctx.db.get(skate.linkedReportId);
-    const { primary, all } = await resolveTrackToBodies(ctx, path);
-    if (report === null || primary === null || !all.includes(report.waterBodyId)) return;
+    const lake = report === null ? null : await ctx.db.get(report.waterBodyId);
+    if (lake === null) return;
+    const { all } = await resolveTrackToBodies(ctx, path);
+    if (!all.includes(lake._id) && !drawnOver(path, lake)) return;
+    const others = all.filter((id) => id !== lake._id);
     await ctx.db.patch(activityId, {
-      waterBodyId: primary,
-      ...(all.length > 1 ? { waterBodyIds: all } : {}),
-      ...(await bayStampFor(ctx, primary, path)),
+      waterBodyId: lake._id,
+      ...(others.length > 0 ? { waterBodyIds: [lake._id, ...others] } : {}),
+      ...(await bayStampFor(ctx, lake._id, path)),
     });
   },
 });
+
+/**
+ * Whether the shape drawn from a track would have had this lake offered as a match
+ * (`waterBodies.findMatchCandidates`): a small pond between two of the points its matching tests is
+ * found that way and no other.
+ */
+function drawnOver(path: LineString, lake: Doc<'waterBodies'>): boolean {
+  const drawn = pathToBody(path);
+  if (drawn === null) return false;
+  return (
+    scoreDedupPair(
+      { name: '', geometry: drawn.polygon, centroid: drawn.centroid, bbox: drawn.bbox },
+      {
+        ref: lake._id,
+        name: lake.name,
+        geometry: lake.polygon as unknown as Polygon | MultiPolygon,
+        centroid: lake.centroid,
+        bbox: lake.bbox,
+      },
+    ) !== null
+  );
+}
 
 /**
  * **A copy that had been set aside, now on a report, stands for its skate** (D513): its pointer goes,

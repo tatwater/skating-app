@@ -546,7 +546,8 @@ imported after the upload.
   handle; on `known_water` they show the message.
 - **The report puts the track on the lake's map.** A lake's map finds tracks by the lake stored on each skate, and an
   unmatched one had none, so a skate reported on a matched lake never drew there. Posting the report now matches it
-  again and stores the lake and its bays (`gpsActivities.matchReportedSkate`), if the report's lake is one it was on.
+  again and stores the report's lake and its bays (`gpsActivities.matchReportedSkate`), if the track was on it or the
+  shape drawn from it would have had that lake offered. The report's lake leads whichever others the track ran over.
 - **The cost:** a new pond within 120 m of a known one can't be added from a track. Upload already had that limit.
 - **A rejected drawing stops nobody,** since it is on no map.
 - **The ranked matches and the stamp stay,** for what matching the track can't see. It places nothing where a read
