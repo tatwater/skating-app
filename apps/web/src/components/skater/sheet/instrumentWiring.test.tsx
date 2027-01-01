@@ -296,7 +296,7 @@ describe('InstrumentOverlay', () => {
   it('the words of two spots side by side are never one over the other', () => {
     const spot = (id: string, lat: number, lng: number) => ({
       id,
-      said: 'Still open',
+      said: 'Open water',
       point: { coord: { lat, lng }, radiusMeters: 75 },
     });
     const places = (spots: ReturnType<typeof spot>[]) => {

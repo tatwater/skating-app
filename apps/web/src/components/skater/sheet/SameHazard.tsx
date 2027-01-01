@@ -49,7 +49,7 @@ export const SAME_HAZARD_WORDS = {
 /** A sighting on the sheet, and the hazard already on the map that it lies on. */
 export interface SameHazardQuestion {
   sighting: string;
-  /** What they said and where, in words that are only this one's: "Still open, north end, the east one". */
+  /** What they said and where, in words that are only this one's: "Open water, north end, the east one". */
   said: string;
   hazard: Pick<SheetHazard, 'id' | 'type' | 'seen'>;
   /** Which hazard it is among the lake's, and where. */

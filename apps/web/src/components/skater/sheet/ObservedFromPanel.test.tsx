@@ -158,7 +158,7 @@ it('how it was seen taken back leaves what was seen in view, and says what’s w
   ]);
   expect(screen.queryByText(SIGHTING_NEEDS_VANTAGE_WORDS)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
-  expect(screen.getByRole('button', { name: /Still open/ })).toHaveAttribute(
+  expect(screen.getByRole('button', { name: /Open water/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -207,9 +207,9 @@ describe('What did you see? — located sightings (D210)', () => {
   it('from the ice: asks for the part not skated, opens the where at once, and posts once it has one', () => {
     const get = renderPanel([onTheIce]);
     expect(screen.getByText('What did you see but not skate?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open water/ }));
     // The one chip tap that opens the where question: from the ice a sighting needs a place.
-    expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
+    expect(screen.getByText('Where was the open water?')).toBeInTheDocument();
     expect(screen.getByText(`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`)).toBeInTheDocument();
     expect(post(get()).ok).toBe(false);
 
@@ -226,9 +226,9 @@ describe('What did you see? — located sightings (D210)', () => {
 
   it('the last sighting gone closes the where, so a later one from shore is not asked', () => {
     renderPanel([onTheIce]);
-    fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
-    expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open water/ }));
+    expect(screen.getByText('Where was the open water?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Open water/ }));
     fireEvent.click(screen.getByRole('button', { name: /From shore/ }));
     fireEvent.click(screen.getByRole('button', { name: /Frozen over/ }));
     expect(screen.queryByText('Where was it frozen over?')).not.toBeInTheDocument();
@@ -236,21 +236,21 @@ describe('What did you see? — located sightings (D210)', () => {
 
   it('a second place for the same sighting, and the pin it makes said aloud (Greptile P1/P2 on #82)', () => {
     const get = renderPanel([onTheIce], { body: POND });
-    fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open water/ }));
     fireEvent.click(screen.getByRole('button', { name: 'South end' }));
     // Under the question, so its coming up doesn't move the *Done* they're about to press.
     const hint = screen.getByText(SIGHTING_PIN_HINT);
     const done = screen.getByRole('button', { name: 'Done' });
     expect(done.compareDocumentPosition(hint)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     fireEvent.click(screen.getByRole('button', { name: '+ Another place' }));
-    expect(screen.getByRole('tab', { name: /Still open \(2\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Open water \(2\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'North end' }));
     expect(selectedValues(get().sheet, 'sightings')).toEqual([
       { type: 'open', where: { sector: 'S' } },
       { type: 'open', where: { sector: 'N' } },
     ]);
     // Deselecting the chip takes every place it was said of.
-    fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open water/ }));
     expect(selectedValues(get().sheet, 'sightings')).toEqual([]);
   });
 
@@ -273,7 +273,7 @@ describe('will it be on the map?', () => {
     key: 'open',
     value: { type: 'open', ...(where !== undefined ? { where } : {}) },
   });
-  const NOT_YET = '“Still open” won’t be on the map yet. Mark the water to put it there.';
+  const NOT_YET = '“Open water” won’t be on the map yet. Mark the water to put it there.';
   const landmark = landmarkNamed('Burlington');
   const burlington: Where = {
     point: {
@@ -454,9 +454,9 @@ describe('is that the one you mean?', () => {
     });
     const questions = screen.getAllByRole('group', { name: /Is that the one you mean/ });
     expect(questions).toHaveLength(2);
-    expect(questions[0]).toHaveTextContent(/^Still open, part of the lake, the north one\./);
+    expect(questions[0]).toHaveTextContent(/^Open water, part of the lake, the north one\./);
     expect(questions[0]).toHaveTextContent('The one on the map: North Cove, the north one');
-    expect(questions[1]).toHaveTextContent(/^Still open, part of the lake, the south one\./);
+    expect(questions[1]).toHaveTextContent(/^Open water, part of the lake, the south one\./);
     expect(questions[1]).toHaveTextContent('The one on the map: North Cove, the south one');
   });
 

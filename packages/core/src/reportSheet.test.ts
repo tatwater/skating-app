@@ -740,7 +740,7 @@ describe('sections', () => {
     ]);
     expect(sectionSummary(s, 'howWasIt', TZ)).toBe('Great · Not for beginners');
     // A sighting says what the card and the detail say (`describeSighting`), not the raw key.
-    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore · Still open');
+    expect(sectionSummary(s, 'observedFrom', TZ)).toBe('From shore · Open water');
     expect(sectionSummary(s, 'endTime', TZ)).toBe('about 4:12 PM');
     expect(sectionSummary(s, 'iceAndSurface', TZ)).toBe(
       'Black ice, patches north end · Glass, middle',

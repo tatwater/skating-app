@@ -188,7 +188,7 @@ it('draws the hazards that are up whatever is being placed, open water among it'
   } as unknown as SheetBody;
   const where = {
     kind: 'where',
-    label: 'Still open',
+    label: 'Open water',
     where: undefined,
     onChange: vi.fn(),
   } as const;
@@ -219,13 +219,13 @@ it('shows where they’ve said something was already while they place the next, 
     return shown.map((spot) => [spot.said, spot.point.coord.lat]);
   };
   const where = (at?: Where) =>
-    ({ kind: 'where', label: 'Still open', where: at, onChange: vi.fn() }) as ConsoleMode;
+    ({ kind: 'where', label: 'Open water', where: at, onChange: vi.fn() }) as ConsoleMode;
   expect(spots(where())).toEqual([
-    ['Still open', 43.65],
-    ['Still open', 43.64],
+    ['Open water', 43.65],
+    ['Open water', 43.64],
   ]);
   // The one that's being moved is drawn as the answer, wherever it's moved to.
-  expect(spots(where(said(43.64).where))).toEqual([['Still open', 43.65]]);
+  expect(spots(where(said(43.64).where))).toEqual([['Open water', 43.65]]);
   expect(spots(photoMode().mode)).toEqual([]);
 });
 
@@ -418,8 +418,8 @@ describe('open water on a lake too long for its parts', () => {
   const ask = (where: Where | undefined, onChange = vi.fn()) => {
     const mode: ConsoleMode = {
       kind: 'where',
-      label: 'Still open',
-      question: 'Where was it still open?',
+      label: 'Open water',
+      question: 'Where was the open water?',
       marksWater: true,
       where,
       onChange,

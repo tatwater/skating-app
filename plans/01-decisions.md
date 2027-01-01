@@ -16851,3 +16851,12 @@ lead looked the same as one with nothing marked until it was opened.
 - **Thin ice keeps its own mark** and isn't named twice. A way across a ridge is no danger and isn't named.
 - **One an answer put up isn't named either**: the card says that answer in its own words already.
 - A hazard the report only answered about is on the open report and not on its card.
+
+## D658 — Water seen open is *Open water* (B03; amends D189, D210)
+
+**Decided (2026-12-31, the founder):** the answer for water with no ice on it read *Still open*, and a reader took it to mean
+the lake was open to people. It's **Open water** everywhere it's written or read, the sheet included, and its question is
+*Where was the open water?*. The hazard it puts on the map keeps its own name, *Open water / lead*. Hazards it put up
+before this are stored with the old words and read with the new ones (`hazardWordsNow`).
+
+**Not settled:** a whole lake seen with no ice reads the same two words as one hole does.

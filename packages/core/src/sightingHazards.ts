@@ -1,7 +1,7 @@
 /**
  * The pin a sighting implies (D210). A skater who saw open water or skim ice on part of the lake
  * they did not skate has reported a hazard there, whichever control they used to say it: the
- * sighting is the reader's line (*Still open, south end*), and the hazard is the map pin that
+ * sighting is the reader's line (*Open water, south end*), and the hazard is the map pin that
  * decays, clusters and warns — the safety object (D3). So a located `open` / `skim` sighting
  * derives an `open_water` / `thin_ice` hazard at report create, on the server, for every client.
  *
@@ -162,6 +162,15 @@ export function describeSightings(
 /** How a hazard made from an answer describes itself: with the answer, which is nothing anybody wrote. */
 const FROM_AN_ANSWER = 'Seen, not skated: ';
 export const answerPinWords = (answer: string): string => `${FROM_AN_ANSWER}${answer}`;
+
+/**
+ * A hazard's words as a reader has them now. One an answer put up before water seen open was called *Open
+ * water* (D658) is stored with what that answer said then.
+ */
+export const hazardWordsNow = (description: string): string =>
+  description.startsWith(`${FROM_AN_ANSWER}Still open`)
+    ? description.replace('Still open', SIGHTING_LABELS.open)
+    : description;
 
 /**
  * What a person wrote on a hazard, if they did. One made from an answer before pins were told apart

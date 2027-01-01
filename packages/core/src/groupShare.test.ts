@@ -360,10 +360,10 @@ describe('where each chip was seen', () => {
         ...(movedSightings !== undefined ? { movedSightings } : {}),
       });
     expect(facts()).toEqual([
-      { label: 'Saw', value: 'Still open, south end; Skim ice, north end' },
+      { label: 'Saw', value: 'Open water, south end; Skim ice, north end' },
     ]);
     expect(facts([sightingKey(south)])).toEqual([
-      { label: 'Saw', value: 'Still open, part of the lake; Skim ice, north end' },
+      { label: 'Saw', value: 'Open water, part of the lake; Skim ice, north end' },
     ]);
   });
 

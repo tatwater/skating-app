@@ -480,7 +480,7 @@ export interface FeedCardView {
    * "Great" (D3: the who-claim outranks the how-good). `vantageLabel` is set only off the ice: the
    * default vantage says nothing a reader needs, while "From shore" and "Secondhand" change how a
    * thickness reads. `sightingLabels` are what the author saw rather than skated, each with its
-   * place when it has one — "Still open, south end" (D210).
+   * place when it has one — "Open water, south end" (D210).
    */
   suitabilityLabel: string | null;
   vantageLabel: string | null;

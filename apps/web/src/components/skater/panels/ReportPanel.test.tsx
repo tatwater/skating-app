@@ -209,7 +209,7 @@ describe('ReportPanel', () => {
         role,
       });
       renderPanel();
-      expect(await screen.findByText('Still open, part of the lake')).toBeInTheDocument();
+      expect(await screen.findByText('Open water, part of the lake')).toBeInTheDocument();
       expect(document.body).not.toHaveTextContent(/north end/i);
       if (viewer !== 'u1') {
         expect(document.querySelector('[data-slot="report-hazards"]')).toBeNull();
@@ -595,7 +595,7 @@ describe('ReportPanel', () => {
     expect(screen.getByText('Conflicting reports')).toBeInTheDocument();
     expect(screen.getByText('From shore')).toBeInTheDocument();
     // Two sightings that read the same are said once.
-    expect(screen.getAllByText('Still open')).toHaveLength(1);
+    expect(screen.getAllByText('Open water')).toHaveLength(1);
     expect(screen.getByText(/hidden: the skater didn’t share their put-in/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Mascoma North' })).toHaveAttribute(
       'href',

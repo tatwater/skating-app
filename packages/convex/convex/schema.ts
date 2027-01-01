@@ -4093,7 +4093,7 @@ export default defineSchema({
      */
     drawnInReport: v.optional(v.string()),
     /**
-     * The answer this pin was made from (`sightingKey`): *Still open*, south end. Taking that answer off
+     * The answer this pin was made from (`sightingKey`): *Open water*, south end. Taking that answer off
      * the report takes the pin with it. Absent on one a person drew. Compared, never looked up by.
      */
     fromSighting: v.optional(v.string()),

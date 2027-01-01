@@ -163,15 +163,15 @@ export const OBSERVED_FROM_LABELS: Record<ObservedFrom, string> = {
 
 /** What the author saw rather than skated (A10 / D189, D210). */
 export const SIGHTING_LABELS: Record<Sighting, string> = {
-  open: 'Still open',
+  open: 'Open water',
   skim: 'Skim ice',
   frozen: 'Frozen over',
   snow_covered: 'Snow-covered',
 };
 
-/** The where question a sighting asks (D210) — a state, so not "where is the still open?". */
+/** The where question a sighting asks (D210) — each as its own label reads. */
 export const SIGHTING_WHERE_QUESTIONS: Record<Sighting, string> = {
-  open: 'Where was it still open?',
+  open: 'Where was the open water?',
   skim: 'Where was the skim ice?',
   frozen: 'Where was it frozen over?',
   snow_covered: 'Where was it snow-covered?',
