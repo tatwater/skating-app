@@ -16921,13 +16921,18 @@ middle of what was drawn. Somebody standing at the brook would have looked in th
 - **"By" reaches 150 m (about 500 ft)**, one number (`HAZARD_LANDMARK_RADIUS_M`). It's as far as a tap on the lake takes a
   landmark's name, so a report and a hazard at one spot are by the same place. It leaves room for a pin put down by eye.
 - **Edge to edge.** From the nearest part of what was drawn, and less the place's own size where its source drew it:
-  three islands in four are under 150 m from middle to shore. The size is taken as round, and never counts for more than 150 m.
+  four islands in five are under 150 m from middle to shore. The size is taken as round, and never counts for more than 150 m.
+- **A place too big for that is measured from its middle, and says so**: "About 0.6 miles north of the middle of Long
+  Island". Its label is there, and as a distance from the island it would send somebody that far out from its shore. Once
+  a guess at its size is no more than a quarter of the distance, it's said from the place again.
+- **A bay or a narrows reaches 500 m from its label**, as before. No source draws one, its label is out in its middle, and
+  "north of" it would send somebody out of it.
 - **Past that, how far and which way**, on every page that names the place: "About 1,650 ft north of Glen Falls Brook".
   In a bay, after its name: "The Narrows, about 985 ft north of Shaker Bridge". Beyond 5 miles it isn't said.
 - **The server sends the distance and the page says it**, in the reader's own units.
 - **The console's *Near* keeps its 500 m.** It points staff at a part of the lake, and nobody walks by it.
 
-**Related:** D202, D616, [`phase-B03`](./phases/B03-skater-web.md).
+**Related:** D202, D616, [`phase-B03`](./phases/B03-skater-web.md) §8.40.
 
 ---
 
@@ -16939,11 +16944,12 @@ their sighting (D518), and the count by their latest answer.
 
 - **Nobody standing behind it, and somebody else's sighting the newest:** "last seen yesterday by another skater", and
   nothing about who has confirmed it. On the day it was posted too.
-- **Theirs came before the reporter's own:** "last seen today by the same skater", and again no "nobody else".
+- **Theirs came before the reporter's own:** "last seen today by the same skater", and again no "nobody else". An old date
+  that nobody's answer holds any more is said without whose it was.
 - **Nobody is told what they said after.** One person's "gone" still isn't shown, and the line is the same after an
   "It's healing", which was never a confirmation either.
 - **No name**, so a block or an account that has gone changes nothing in it.
 - **Somebody who only ever said it's gone hasn't seen it**, and "nobody else has confirmed it yet" stays.
 - **It's still Unconfirmed**, and fades as it did.
 
-**Related:** D3, D32, D54, D65, D518.
+**Related:** D3, D32, D54, D65, D518, [`phase-B03`](./phases/B03-skater-web.md) §8.40.

@@ -2754,6 +2754,32 @@ of someone's writing against an answer carried from the lake before.
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
+### 8.40 Where a hazard is, and who saw it last (2027-01-01)
+
+Two sentences on a hazard that weren't true. Web, with the words in core and two more fields on what a hazard reads as
+(`fromLandmark`, `seenByAnother`). The phone app has the second; it names no landmarks. Nothing stored changed. Decisions: D680, D681.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard 1,640 ft from a brook** | "By Glen Falls Brook" | "About 1,650 ft north of Glen Falls Brook" |
+| **A long crack that starts at a bridge** | placed by its middle | "By Shaker Bridge" |
+| **One off the shore of a big island** | so far from the island's middle | "About 0.6 miles north of the middle of Long Island" |
+| **One in a bay, far from anything named** | the bay | the bay, then how far and which way from the nearest place |
+| **One somebody else saw and later answered otherwise** | "last seen yesterday · nobody else has confirmed it yet" | "last seen yesterday by another skater" |
+
+Every list that names a place says it the same way: the lake's hazards, the map's *which one?*, a report's page and its
+accident, the report sheet, and the hazard's own page. No email names a landmark, and no wording is stored, so nothing
+already sent or saved changes.
+
+**What it costs.** Most places are ruled out by their distance before the drawing is looked at. On the lake with the most
+named places (564), or with the most a lake can have (1,500), a drawing of 500 corners 5 km across takes about 2 ms, and 10 the first time.
+
+**What it left.** An island that no source gives a size is measured from its label. A place's size is taken as round, so "by"
+can be said from farther off a bent or narrow one. Somebody's "It's healing" from before the time a hazard is dated isn't
+looked for once its reporter has answered that it's gone, and the page still says nobody else has confirmed it.
+
+**Not tried:** either in a signed-in app or on a phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
