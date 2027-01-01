@@ -2734,6 +2734,11 @@ machine, where the slowest post was stopped at 1 s and went through on another t
 
 Before this, ten such reports couldn't be deleted (over 16.8 MB) and twenty couldn't be posted (over 1 s).
 
+**Latest reads every report of every post on its page**, and that hasn't changed. Six of the largest twenty-report
+posts read 12.35 MB and 2,618 index ranges of 4,096, so a page of twenty posts holds about eight of those, and about
+nine everyday twenty-report posts (some 21 ranges a report with three photos). Ten-report posts reached the same
+ceiling at about twice as many, so it isn't new, but it's nearer. Left on B04's running list.
+
 **What the build found.**
 - **A post read its author's other reports for every report it filed**, at their whole length, to find they were the author's.
   It reads other people's near those times once.
