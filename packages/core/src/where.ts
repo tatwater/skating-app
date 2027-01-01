@@ -13,7 +13,9 @@
  *
  * Every part is optional and at least one must be present — `{}` says nothing and is rejected, so
  * that "no `where`" (the whole body) is spelled by *absence*, never by an empty object two readers
- * could interpret differently. The bay-relative sectors (`head`, `mouth`) require the bay.
+ * could interpret differently. Open water is the one thing said of the whole lake outright
+ * (`isWholeLakeOpen`): with no place it may be one hole. The bay-relative sectors (`head`, `mouth`)
+ * require the bay.
  *
  * **A `where` is a label inside the Report, never membership.** A chip located in a bay does not
  * make the Report a member of that bay (`reportSubAreas` stays track- or point-derived, A09);
@@ -282,14 +284,44 @@ export function describeLocatedChip(
   return where ? `${label}, ${where}` : label;
 }
 
+/** "The whole lake", said outright: the extent, and no place or words beside it. */
+export const saysWholeLake = (where: Where | undefined): boolean =>
+  where?.extent === 'whole' && whereCoversBody(where);
+
+/** Is this how much of it they said? All of a bay isn't all of the lake. */
+export const saysExtent = (where: Where | undefined, extent: WhereExtent): boolean =>
+  extent === 'whole' ? saysWholeLake(where) : where?.extent === extent;
+
 /**
- * A sighting's line — "Open water, south end" (D210): the reader's label for the state, then the
- * place when the author gave one. A card and a detail both say it this way.
+ * Did its author say there's no ice on any of the lake (D695)? Never guessed from a place nobody gave. No
+ * other sighting is read so: nobody is asked it of one.
+ */
+export const isWholeLakeOpen = (sighting: { type: string; where?: Where }): boolean =>
+  sighting.type === 'open' && saysWholeLake(sighting.where);
+
+/**
+ * Where a sighting was, in words; `undefined` where its author didn't say.
  *
  * A place this surface cannot put in words — a bay whose name it was not given (the feed card
  * carries none), a map tap with no name — is still a part of the body, and says so: from the ice a
  * sighting may only be one (D210), and a bare "Frozen over" would claim the whole lake. So does one said
  * only in the author's words.
+ */
+export function describeSightingPlace(
+  sighting: { type: string; where?: Where },
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string | undefined {
+  if (sighting.where === undefined) return undefined;
+  if (isWholeLakeOpen(sighting)) return 'the whole lake';
+  const place = describeChipPlace(sighting.where, bayNames, axisDeg);
+  if (place) return place;
+  return whereCoversBody(sighting.where) ? undefined : 'part of the lake';
+}
+
+/**
+ * A sighting's line — "Open water, south end" (D210): the reader's label for the state, then the
+ * place when the author gave one. A card and a detail both say it this way.
  */
 export function describeSighting(
   sighting: { type: Sighting; where?: Where },
@@ -297,10 +329,8 @@ export function describeSighting(
   axisDeg?: LakeAxis,
 ): string {
   const label = SIGHTING_LABELS[sighting.type];
-  if (sighting.where === undefined) return label;
-  const where = describeChipPlace(sighting.where, bayNames, axisDeg);
-  if (where) return `${label}, ${where}`;
-  return whereCoversBody(sighting.where) ? label : `${label}, part of the lake`;
+  const place = describeSightingPlace(sighting, bayNames, axisDeg);
+  return place === undefined ? label : `${label}, ${place}`;
 }
 
 /**

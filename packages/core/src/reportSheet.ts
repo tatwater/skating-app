@@ -106,7 +106,7 @@ import type {
 } from './types';
 import { cmToInches, inchesToCm, type Units } from './units';
 import { seenOffIce } from './whenSeen';
-import { describeLocatedChip, describeSighting, type Where } from './where';
+import { describeLocatedChip, describeSighting, isWholeLakeOpen, type Where } from './where';
 import type { PlacesTooLong } from './wherePick';
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────
@@ -162,6 +162,11 @@ export interface SheetChip<V> {
    * east side" of Champlain): their words are kept, and *where* is still to answer. Gone once they answer.
    */
   askWhere?: true;
+  /**
+   * What *The whole lake* took the place of (D695): every chip of its type as it was, this one among them. Only
+   * the sheet reads it, so changing their mind costs nobody the words or the spots they gave.
+   */
+  setAside?: SheetChip<V>[];
 }
 
 export interface ChipField<V> {
@@ -555,7 +560,7 @@ export function startForEnd(
 }
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
-  const next = withDidntCheck(reduce(state, action), action);
+  const next = withDidntCheck(wholeLakeAlone(state, reduce(state, action), action), action);
   // An end time chosen, or taken back, has the last word on its day too. The sheet's own guess at one has not.
   const guess = action.type === 'select' && action.defaulted === true;
   return (action.type === 'select' || action.type === 'deselect') &&
@@ -577,6 +582,112 @@ function withDidntCheck(state: ReportSheetState, action: SheetAction): ReportShe
   return rest;
 }
 
+type PlacedChip = SheetChip<{ type?: string; where?: Where }>;
+
+function withPlace(chip: PlacedChip, where: Where | undefined): PlacedChip {
+  const { where: _dropped, ...rest } = chip.value;
+  const { askWhere: _answered, setAside: _back, ...bare } = chip;
+  return { ...bare, value: where ? { ...rest, where } : rest };
+}
+
+/**
+ * The chips once the one with this key is said of `where`. Open water on the whole lake is all there is to see
+ * (D695), so its other places, and ice or snow seen anywhere, step aside for it. Taken back, everything is as it
+ * was; with some other place said instead, the others are back, and so are the words typed for this one.
+ */
+function placed(
+  chips: readonly PlacedChip[],
+  key: string,
+  where: Where | undefined,
+  seen: boolean,
+): PlacedChip[] {
+  const chip = chips.find((c) => c.key === key);
+  if (chip === undefined) return [...chips];
+  const { type } = chip.value;
+  if (seen && type !== undefined && isWholeLakeOpen({ type, ...(where ? { where } : {}) })) {
+    const others = chips.filter((c) => c === chip || isSelected(c));
+    const all = { ...withPlace(chip, where), setAside: chip.setAside ?? others };
+    return chips.flatMap((c) => (c === chip ? [all] : others.includes(c) ? [] : [c]));
+  }
+  if (chip.setAside === undefined) return chips.map((c) => (c === chip ? withPlace(c, where) : c));
+  const back = chip.setAside.map((c) => {
+    if (c.key !== key || where === undefined) return c;
+    const words = c.value.where?.words;
+    return withPlace(chip, words === undefined ? where : { words, ...where });
+  });
+  return inPlaceOf(chips, chip, back);
+}
+
+/** `chips` with these where `chip` was, and nothing else under their keys. */
+function inPlaceOf<V>(
+  chips: readonly SheetChip<V>[],
+  chip: SheetChip<V>,
+  back: readonly SheetChip<V>[],
+): SheetChip<V>[] {
+  const keys = new Set(back.map((c) => c.key));
+  return chips.flatMap((c) => (c === chip ? back : keys.has(c.key) ? [] : [c]));
+}
+
+/**
+ * Open water on the whole lake, and ice or snow seen there, can't both be so (D695): **what they said last
+ * stands**. The whole lake puts the rest aside (`placed`). Anything else said after it takes it off, and what
+ * it had put aside is back, so *Open water* is at the place it had, or has one still to say. Read out of their
+ * writing together, it's the whole lake that isn't taken: that's for them to say.
+ *
+ * A draft or a report that holds both some other way is left as it is until they say something else they saw:
+ * *Post* says what's wrong with it (`WHOLE_LAKE_ALONE_MESSAGE`).
+ */
+function wholeLakeAlone(
+  was: ReportSheetState,
+  next: ReportSheetState,
+  action: SheetAction,
+): ReportSheetState {
+  const before = was.fields.sightings.chips;
+  const chips: readonly PlacedChip[] = next.fields.sightings.chips;
+  if (chips === before) return next;
+  const isWhole = (c: PlacedChip) =>
+    isSelected(c) &&
+    c.value.type !== undefined &&
+    isWholeLakeOpen({ ...c.value, type: c.value.type });
+  const whole = chips.find(isWhole);
+  if (whole === undefined) return next;
+  const had = new Set(before.filter(isSelected).map((c) => c.key));
+  const fresh = chips.some((c) => c !== whole && isSelected(c) && !had.has(c.key));
+  const stood = before.some((c) => c.key === whole.key && isWhole(c));
+  const others = chips.some((c) => c !== whole && isSelected(c));
+  if (stood ? !fresh : !others) return next;
+  const bare = withPlace(whole, undefined);
+  const alone =
+    stood || action.type === 'applyExtraction'
+      ? inPlaceOf(chips, whole, whole.setAside ?? [bare])
+      : placed(
+          chips.map((c) => (c === whole ? bare : c)),
+          whole.key,
+          whole.value.where,
+          true,
+        );
+  return withField(next, 'sightings', (field) => ({ ...field, chips: alone }) as typeof field);
+}
+
+/** Have they said the whole lake is open? Not from the ice, where it doesn't count (D210). */
+export const wholeLakeSaid = (state: ReportSheetState): boolean =>
+  selectedValues(state, 'observedFrom')[0] !== 'on_ice' &&
+  selectedValues(state, 'sightings').some(isWholeLakeOpen);
+
+/** What the whole lake put aside, and the way back to it. `null` with nothing there but the open water itself. */
+export function setAsideWords(state: ReportSheetState): string | null {
+  if (!wholeLakeSaid(state)) return null;
+  const aside = selectedChips(state, 'sightings').flatMap((c) => c.setAside ?? []);
+  return aside.length > 1 || aside.some((c) => c.value.where !== undefined)
+    ? 'Your other answers are set aside. Press “The whole lake” again to bring them back.'
+    : null;
+}
+
+/** A chip said afresh, or let go of: nothing the whole lake took the place of comes back to it. */
+function forgetAside<V>({ setAside: _gone, ...chip }: SheetChip<V>): SheetChip<V> {
+  return chip;
+}
+
 function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState {
   switch (action.type) {
     case 'setBody': {
@@ -587,10 +698,15 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       const fields = { ...state.fields };
       for (const key of Object.keys(fields) as SheetFieldKey[]) {
         const field = fields[key] as ChipField<unknown>;
-        if (!field.chips.some((c) => c.tier === 'ghost' && c.source === 'peer')) continue;
+        const stays = field.chips.filter((c) => !(c.tier === 'ghost' && c.source === 'peer'));
+        // The places the whole of the last lake took the place of were on it, and nobody can see them to
+        // take them off: pressed again, a bay of that lake would be back on this one.
+        const aside =
+          state.waterBodyId !== undefined && stays.some((c) => c.setAside !== undefined);
+        if (stays.length === field.chips.length && !aside) continue;
         (fields as Record<SheetFieldKey, ChipField<unknown>>)[key] = {
           ...field,
-          chips: field.chips.filter((c) => !(c.tier === 'ghost' && c.source === 'peer')),
+          chips: aside ? stays.map(forgetAside) : stays,
         };
       }
       // Which of the last lake's hazards a sighting was, too.
@@ -610,7 +726,7 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
           next = chips.map((c) =>
             c.key === action.key
               ? {
-                  ...c,
+                  ...(action.value !== undefined ? forgetAside(c) : c),
                   ...(action.value !== undefined ? { value: action.value } : {}),
                   tier: 'solid' as const,
                   defaulted,
@@ -645,22 +761,24 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         const chips = field.chips as SheetChip<unknown>[];
         const next = chips.flatMap((c) => {
           if (c.key !== action.key) return [c];
-          if (c.tier === 'extracted') return [{ ...c, tier: 'ghost' as const }];
+          if (c.tier === 'extracted') return [{ ...forgetAside(c), tier: 'ghost' as const }];
           if (c.tier === 'solid') return [];
           return [c];
         });
-        return { ...field, chips: next, touched: true } as typeof field;
+        // No longer open anywhere, what else they saw there is as they'd said it.
+        const gone = (chips as PlacedChip[]).find((c) => c.key === action.key && isSelected(c));
+        const back = (gone?.setAside ?? []).filter((c) => c.value.type !== gone?.value.type);
+        const keys = new Set(back.map((c) => c.key));
+        return {
+          ...field,
+          chips: [...next.filter((c) => !keys.has(c.key)), ...back],
+          touched: true,
+        } as typeof field;
       });
 
     case 'setWhere':
       return withField(state, action.field, (field) => {
-        const chips = field.chips as SheetChip<{ where?: Where }>[];
-        const next = chips.map((c) => {
-          if (c.key !== action.key) return c;
-          const { where: _dropped, ...rest } = c.value;
-          const { askWhere: _answered, ...chip } = c;
-          return { ...chip, value: action.where ? { ...rest, where: action.where } : rest };
-        });
+        const next = placed(field.chips, action.key, action.where, action.field === 'sightings');
         return { ...field, chips: next, touched: true } as typeof field;
       });
 
@@ -1169,6 +1287,19 @@ export function chipKeysOfType(
     .map((c) => c.key);
 }
 
+/**
+ * The chip a field's option stands for. A second place keeps its own key when it's the only one left: the
+ * whole lake said there (D695) took the place of the first.
+ */
+export function chipOfOption<V>(
+  chips: readonly SheetChip<V>[],
+  option: string,
+): SheetChip<V> | undefined {
+  const first = chips.find((c) => c.key === option);
+  if (first !== undefined && isSelected(first)) return first;
+  return chips.find((c) => isSelected(c) && c.key.startsWith(`${option}#`)) ?? first;
+}
+
 /** The key for one more place of `type`: the type itself while it is free, then `type#2`, `type#3`, … */
 export function nextPlaceKey(
   state: ReportSheetState,
@@ -1580,10 +1711,18 @@ export function sectionSummary(
     }
     case 'observedFrom': {
       const [from] = selectedValues(state, 'observedFrom');
+      const whole = wholeLakeSaid(state);
       const seen = selectedValues(state, 'sightings').map((chip) =>
-        describeSighting(chip, undefined, axisDeg),
+        // On the ice it isn't an answer, so it isn't said as one.
+        describeSighting(
+          !whole && isWholeLakeOpen(chip) ? { type: chip.type } : chip,
+          undefined,
+          axisDeg,
+        ),
       );
-      return [from && OBSERVED_FROM_LABELS[from], ...seen].filter(Boolean).join(' · ');
+      const how = from && OBSERVED_FROM_LABELS[from];
+      // A folded line on a phone has room for the start of it, and a whole lake open is the thing to see there.
+      return (whole ? [...seen, how] : [how, ...seen]).filter(Boolean).join(' · ');
     }
     case 'endTime': {
       const [t] = selectedValues(state, 'endTime');

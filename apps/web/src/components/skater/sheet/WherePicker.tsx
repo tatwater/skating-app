@@ -14,6 +14,7 @@ import {
   pressBay,
   pressLandmark,
   type SheetLandmark,
+  saysExtent,
   searchLandmarks,
   searchPlaces,
   sectorLabel,
@@ -34,9 +35,9 @@ import { SpotSize } from './SpotSize';
 import { usePlacesByBay } from './useBayBehind';
 import type { SheetBody } from './useSheetBody';
 
-/** The whole lake is spelled by absence (D193); the row offers the qualifiers, most to least. */
-const EXTENTS = WHERE_EXTENTS.filter((e): e is Exclude<WhereExtent, 'whole'> => e !== 'whole');
-const EXTENT_LABELS: Record<Exclude<WhereExtent, 'whole'>, string> = {
+/** How much of it, most to least. All of it is only asked of open water; elsewhere it's spelled by absence (D193). */
+const EXTENT_LABELS: Record<WhereExtent, string> = {
+  whole: 'The whole lake',
   mostly: 'Mostly',
   large_areas: 'Large areas',
   patches: 'In patches',
@@ -59,13 +60,15 @@ const markTheWater = (meant: string, press: 'click' | 'mark', byName: boolean): 
  * The lake that shows is never drawn here: beside the sheet it is the instrument, put into where-mode
  * by the question block around this picker (`WhereCards`), and on a phone it opens over the sheet when
  * asked for (`onOpenMap`).
- * Nothing here is required: a chip with no `where` is the whole lake, spelled by absence (D193).
+ * Nothing here is required: a chip with no `where` is the whole lake, spelled by absence (D193). Not open water,
+ * which may be one hole: that's the whole lake only once it's said (`offersWholeLake`).
  */
 export function WherePicker({
   where,
   body,
   onChange,
   marksWater = false,
+  offersWholeLake = false,
   letGo = null,
   placing = false,
   onPlacing,
@@ -77,6 +80,8 @@ export function WherePicker({
   onChange: (where: Where | undefined) => void;
   /** Open water or skim ice: a landmark's name is followed by the water off it, and a spot has a size. */
   marksWater?: boolean;
+  /** Open water seen from off the ice: all of the lake is an answer, and takes the place of every other (D695). */
+  offersWholeLake?: boolean;
   /** The landmark a spot was just marked too far from to be called by. */
   letGo?: string | null;
   /** *A point* was asked for: the instrument beside the sheet takes the next click. */
@@ -99,17 +104,18 @@ export function WherePicker({
   const pickLandmark = (l: SheetLandmark) => onChange(pressLandmark(where, l, body));
   const meant = marksWater ? waterMeant(where, body) : null;
 
+  const extentsOffered = WHERE_EXTENTS.filter((e) => e !== 'whole' || offersWholeLake);
   const extents = (
     <>
       <SubLabel>How much of it</SubLabel>
       <ChipWrap>
-        {EXTENTS.map((extent) => (
+        {extentsOffered.map((extent) => (
           <SheetChip
             key={extent}
             compact
             label={EXTENT_LABELS[extent]}
-            {...(where?.extent === extent ? { tier: 'solid' as const } : {})}
-            onClick={() => set({ extent: where?.extent === extent ? undefined : extent })}
+            {...(saysExtent(where, extent) ? { tier: 'solid' as const } : {})}
+            onClick={() => set({ extent: saysExtent(where, extent) ? undefined : extent })}
           />
         ))}
       </ChipWrap>

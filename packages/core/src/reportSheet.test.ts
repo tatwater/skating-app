@@ -1023,6 +1023,54 @@ describe('setBody', () => {
   });
 });
 
+describe('the whole lake on the folded line (D695)', () => {
+  const line = (from: 'shore' | 'on_ice') =>
+    sectionSummary(
+      run([
+        { type: 'select', field: 'observedFrom', key: from, value: from },
+        {
+          type: 'select',
+          field: 'sightings',
+          key: 'open',
+          value: { type: 'open', where: { extent: 'whole' } },
+        },
+      ]),
+      'observedFrom',
+      TZ,
+    );
+
+  it('comes first, where a phone has room for it, and isn’t said from the ice', () => {
+    expect(line('shore')).toBe('Open water, the whole lake · From shore');
+    expect(line('on_ice')).toBe('On the ice · Open water');
+  });
+});
+
+describe('the whole lake, and then another lake (D695)', () => {
+  const where = (where: Where) =>
+    ({ type: 'setWhere', field: 'sightings', key: 'open', where }) as const;
+  const whole = (waterBodyId?: string) =>
+    [
+      {
+        type: 'select' as const,
+        field: 'sightings' as const,
+        key: 'open',
+        value: { type: 'open' as const, where: { subAreaId: 'bay-of-1' } },
+      },
+      where({ extent: 'whole' }),
+    ].reduce<ReportSheetState>(sheetReducer, emptySheet(OPENED, waterBodyId));
+  const again = { type: 'setWhere', field: 'sightings', key: 'open' } as const;
+  const said = (s: ReportSheetState) => selectedValues(s, 'sightings');
+
+  it('pressed again there, doesn’t bring back a bay of the last one', () => {
+    expect(said(sheetReducer(whole('wb-1'), again))).toEqual([
+      { type: 'open', where: { subAreaId: 'bay-of-1' } },
+    ]);
+    const moved = sheetReducer(whole('wb-1'), { type: 'setBody', waterBodyId: 'wb-2' });
+    expect(said(moved)).toEqual([{ type: 'open', where: { extent: 'whole' } }]);
+    expect(said(sheetReducer(moved, again))).toEqual([{ type: 'open' }]);
+  });
+});
+
 describe('the day, before the time (`endDayMs`)', () => {
   it('is no answer to when, and goes once there is one, or it is taken back', () => {
     const blank = emptySheet(0, 'wb1');

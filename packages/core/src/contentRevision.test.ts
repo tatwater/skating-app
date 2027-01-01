@@ -165,6 +165,19 @@ describe('diffContentBlocks', () => {
       ),
     ).toEqual([]);
   });
+
+  it('shows open water that became the whole lake, or stopped being it (D695)', () => {
+    const before = { sightings: [{ type: 'open' }] };
+    const after = { sightings: [{ type: 'open', where: { extent: 'whole' } }] };
+    expect(diffContentBlocks(before, after)).toMatchObject([
+      { before: 'open', after: 'open (the whole lake)' },
+    ]);
+    // Nothing else is seen over the whole of it, whatever the reading of somebody's words kept.
+    const frozen = (where?: object) => ({
+      sightings: [{ type: 'frozen', ...(where && { where }) }],
+    });
+    expect(diffContentBlocks(frozen(), frozen({ extent: 'whole' }))).toEqual([]);
+  });
 });
 
 describe('a hazard that was moved or redrawn', () => {

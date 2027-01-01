@@ -56,7 +56,7 @@ import {
   type SkateQuality,
   type Suitability,
 } from './types';
-import { describeChipPlace, type Where, whereCoversBody } from './where';
+import { describeChipPlace, describeSightingPlace, type Where } from './where';
 import { dayKeyIn } from './zonedTime';
 
 /** How long a share waits before it sends, so the skater can still cancel it. */
@@ -306,9 +306,8 @@ function chipPlace(
   if (typeof chip === 'string' || chip.where === undefined) return undefined;
   if (sighting && moved.includes(sightingKey({ type: chip.type as Sighting, where: chip.where })))
     return 'part of the lake';
-  const place = describeChipPlace(chip.where, bayNames);
-  if (place) return place;
-  return sighting && !whereCoversBody(chip.where) ? 'part of the lake' : undefined;
+  if (sighting) return describeSightingPlace(chip, bayNames);
+  return describeChipPlace(chip.where, bayNames) || undefined;
 }
 
 /**

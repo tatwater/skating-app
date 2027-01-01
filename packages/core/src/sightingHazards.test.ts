@@ -31,10 +31,11 @@ import {
   sightingPinOutlook,
   sightingsMakePins,
   sightingsTakenBack,
+  WHOLE_LAKE_PIN_HINT,
   whereNamesPinShape,
   wroteOnHazard,
 } from './sightingHazards';
-import { HAZARD_TYPES } from './types';
+import { HAZARD_TYPES, type Sighting } from './types';
 import type { Where } from './where';
 
 type Fixture = { polygon: Polygon | MultiPolygon; interiorPoint: LatLng | null };
@@ -726,6 +727,23 @@ describe('what the sheet says will be on the map', () => {
     expect(sightingPinHints([{ type: 'frozen' }], ground, false)).toEqual([]);
     // What nobody could go into is no hazard, wherever it is, and nothing is said of it.
     expect(sightingPinHints([{ type: 'frozen', where: { sector: 'N' } }], ground)).toEqual([]);
+  });
+
+  it('the whole lake is no place on the map, and says so without asking for one (D695)', () => {
+    const whole: { type: Sighting; where: Where } = { type: 'open', where: { extent: 'whole' } };
+    expect(sightingPinOutlook(whole, ground)).toBe('no_pin');
+    expect(sightingPinHints([whole], ground)).toEqual([WHOLE_LAKE_PIN_HINT]);
+    expect(
+      sightingPinHints([{ type: 'open', where: { subAreaId: 'bay' } }, whole], ground),
+    ).toEqual([SIGHTING_PIN_HINT, WHOLE_LAKE_PIN_HINT]);
+    expect(sightingPinHints([whole], ground, false)).toEqual([SIGHTING_PIN_REFUSED_HINT]);
+    // What it put aside is said on the end of whichever line there is.
+    expect(sightingPinHints([whole], ground, true, 'Aside.')).toEqual([
+      `${WHOLE_LAKE_PIN_HINT} Aside.`,
+    ]);
+    expect(sightingPinHints([whole], ground, false, 'Aside.')).toEqual([
+      `${SIGHTING_PIN_REFUSED_HINT} Aside.`,
+    ]);
   });
 
   it('a bay or a part with a landmark in it goes up whole for now, and says so', () => {

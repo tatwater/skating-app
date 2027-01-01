@@ -48,6 +48,7 @@ import {
   seenQuestion,
   selectedChips,
   selectedValues,
+  setAsideWords,
   sheetAudience,
   sheetAudienceChoices,
   sheetAudienceReason,
@@ -65,7 +66,9 @@ import {
   TAKEN_BACK_SIGHTING_HINT,
   updateReport,
   whereCardsFor,
+  whereLineWords,
   whereMarkText,
+  wholeLakeSaid,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import {
@@ -400,6 +403,7 @@ export function ObservedFromPanel({
             options={SIGHTINGS}
             label={(v) => SIGHTING_LABELS[v]}
             trailing={(key) => <WhereMark text={whereMarkText(sheet, 'sightings', key, body)} />}
+            spoken={(v) => (v === 'open' && wholeLakeSaid(sheet) ? 'the whole lake' : undefined)}
             emphasisKey={emphasisIn('sightings', activeKey)}
             onSelect={(v) => {
               dispatch({ type: 'select', field: 'sightings', key: v, value: { type: v } });
@@ -482,7 +486,7 @@ function PinHints({
         !upAlready.has(sheetSightingKey(s)) &&
         !moved.has(sheetSightingKey(s)),
     );
-    return sightingPinHints(said, ground, canPin);
+    return sightingPinHints(said, ground, canPin, setAsideWords(settled));
   }, [settled, ground, canPin, moved]);
   return hints.map((hint) => <SheetHint key={hint}>{hint}</SheetHint>);
 }
@@ -569,13 +573,7 @@ function WhereLine({
       <SubLabel>Where?</SubLabel>
       <SheetChip
         compact
-        label={
-          left.length === 0
-            ? unsaid
-              ? 'Change one'
-              : 'All placed. Change one'
-            : `${left.length} of ${cards.length} to answer`
-        }
+        label={whereLineWords(cards, unsaid)}
         onClick={() => onOpen((left[0] ?? (cards[0] as WhereCard)).id)}
       />
     </div>

@@ -62,6 +62,27 @@ describe('a Report off its lake (`withoutLake`)', () => {
     expect(withoutLake(r, 'new').sheet).toEqual(said);
   });
 
+  it('leaves behind what the whole of the last lake took the place of', () => {
+    const open = (key: string, sector: 'N' | 'S'): SheetAction => ({
+      type: 'select',
+      field: 'sightings',
+      key,
+      value: { type: 'open', where: { sector } },
+    });
+    const off = withoutLake(
+      report(open('open', 'N'), open('open#2', 'S'), {
+        type: 'setWhere',
+        field: 'sightings',
+        key: 'open',
+        where: { extent: 'whole' },
+      }),
+      'new',
+    ).sheet;
+    expect(off.fields.sightings.chips).toEqual([
+      { key: 'open', value: { type: 'open' }, tier: 'solid' },
+    ]);
+  });
+
   it('a reading that loses its spot isn’t then said to be from everywhere', () => {
     const scope: SheetAction = {
       type: 'setScalar',

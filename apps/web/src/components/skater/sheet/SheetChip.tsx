@@ -1,4 +1,10 @@
-import type { ChipField, ChipTier, ReportSheetState, SheetFieldKey } from '@skating/core';
+import {
+  type ChipField,
+  type ChipTier,
+  chipOfOption,
+  type ReportSheetState,
+  type SheetFieldKey,
+} from '@skating/core';
 import type { ReactNode } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { cn } from '@/lib/utils';
@@ -28,6 +34,7 @@ export function SheetChip({
   title,
   tip,
   trailing,
+  spoken,
   emphasis = false,
   onPoint,
   unavailable = false,
@@ -44,6 +51,8 @@ export function SheetChip({
   tip?: string;
   /** A small mark after the label — the `where` a chip carries, drawn by the caller. */
   trailing?: ReactNode;
+  /** What that mark says, for somebody who hears the chip: the mark itself is only drawn. */
+  spoken?: string | undefined;
   /** The chip a where question is open for: ice corner brackets, so the question and its chip read as one. */
   emphasis?: boolean;
   /**
@@ -65,6 +74,7 @@ export function SheetChip({
   describedBy?: string;
 }) {
   const selected = tier === 'solid' || tier === 'extracted';
+  const heard = spoken === undefined ? label : `${label}, ${spoken}`;
   const chip = (
     <button
       type="button"
@@ -83,10 +93,10 @@ export function SheetChip({
       {...(title !== undefined ? { title } : {})}
       aria-label={
         tier === 'ghost'
-          ? `${label}, suggested`
+          ? `${heard}, suggested`
           : tier === 'extracted'
-            ? `${label}, from your writing`
-            : label
+            ? `${heard}, from your writing`
+            : heard
       }
       data-attr="sheet-chip"
       data-tier={tier}
@@ -147,6 +157,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
   onDeselect,
   children,
   trailing,
+  spoken,
   emphasisKey,
   bare = false,
 }: {
@@ -160,6 +171,8 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
   children?: ReactNode;
   /** A mark after a selected chip's label, by its key (the `where` it carries). */
   trailing?: (key: string) => ReactNode;
+  /** What a screen reader hears after a selected chip's label. */
+  spoken?: (value: V) => string | undefined;
   /** The chip a where question is open for. */
   emphasisKey?: string | null;
   /** The chips alone, no row around them — for a caller that sets two fields in one row. */
@@ -167,7 +180,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
 }) {
   const chips = (sheet.fields[field] as ChipField<unknown>).chips;
   const items = options.map((option) => {
-    const chip = chips.find((c) => c.key === option);
+    const chip = chipOfOption(chips, option);
     const tier = chip?.tier;
     const selected = tier === 'solid' || tier === 'extracted';
     return (
@@ -177,6 +190,7 @@ export function ChipRow<K extends SheetFieldKey, V extends string>({
         {...(tier !== undefined ? { tier } : {})}
         emphasis={emphasisKey === option}
         {...(selected && trailing ? { trailing: trailing(option) } : {})}
+        {...(selected && spoken?.(option) !== undefined ? { spoken: spoken(option) } : {})}
         onClick={() => (selected ? onDeselect(option) : onSelect(option))}
       />
     );
