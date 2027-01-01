@@ -193,12 +193,14 @@ async function moderateReport(
     deciderId: audit.actorId,
     trigger: {
       kind: 'content_moderated',
-      content: {
-        type: 'report',
-        ids: [report._id],
-        ...(report.postId !== undefined ? { postId: report.postId } : {}),
-      },
+      at: audit.now,
+      content: { type: 'report', ids: [report._id] },
     },
+    // One message for what one press did to a Post's reports; a press that hid some and removed others
+    // (the undo of a restore) is two, since who can still see them isn't the same.
+    ...(report.postId !== undefined
+      ? { targetId: status === 'removed' ? `${report.postId}:removed` : report.postId }
+      : {}),
     now: audit.now,
   });
 }
@@ -1061,6 +1063,7 @@ export async function setContentStatus(
             deciderId: actor._id,
             trigger: {
               kind: 'content_moderated',
+              at: now,
               content: { type: 'comment', ids: [comment._id] },
             },
             now,

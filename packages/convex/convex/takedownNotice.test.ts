@@ -4,7 +4,7 @@
  */
 import { describeNotification, type NotificationView } from '@skating/core';
 import { convexTest } from 'convex-test';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -94,13 +94,15 @@ async function seedReport(t: ReturnType<typeof convexTest>, authorId: Id<'profil
   );
 }
 
-/** Make every queued notification due and flush it — the settle window (A08 / D169), fast-forwarded. */
-async function flushAllDue(t: ReturnType<typeof convexTest>) {
-  await t.run(async (ctx) => {
-    for (const row of await ctx.db.query('notificationQueue').collect()) {
-      await ctx.db.patch(row._id, { flushAfter: Date.now() - 1 });
-    }
-  });
+const SECOND = 1000;
+beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => void vi.useRealTimers());
+/** Let time pass. */
+const wait = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+/** What has come due, flushed, `after` the last press: a minute and a little, unless a test says less. */
+async function flushAllDue(t: ReturnType<typeof convexTest>, after = 61 * SECOND) {
+  wait(after);
   await t.mutation(internal.notifications.flushNotificationQueue, {});
   return t.run((ctx) => ctx.db.query('notifications').collect());
 }
@@ -145,8 +147,8 @@ async function world() {
   const undo = (actionId: Id<'moderationActions'>) =>
     mod.as.mutation(api.undo.run, { actionId, reason: 'Changed my mind' });
   /** Every notice the writer has, newest first, in the words a phone shows. */
-  const told = async () => {
-    await flushAllDue(t);
+  const told = async (after?: number) => {
+    await flushAllDue(t, after);
     const page = await writer.as.query(api.notifications.list, {
       paginationOpts: { numItems: 20, cursor: null },
       knows: ['moderator_decision'],
@@ -245,6 +247,76 @@ describe('the notice', () => {
     ]);
   });
 
+  test('each press has its own minute, whatever else is waiting on the same post', async () => {
+    const w = await world();
+    const { reportIds } = await withPost(w.t, w.writer.id, 3);
+    const [a, b] = reportIds as [Id<'reports'>, Id<'reports'>];
+    await w.set('report', a, 'hidden');
+    wait(55 * SECOND);
+    const second = await w.set('report', b, 'hidden');
+    // The first's minute is up, the second's isn't: only the first is said.
+    expect((await w.told(6 * SECOND)).map((n) => n.title)).toEqual([
+      'A moderator hid your report on Lake Morey',
+    ]);
+    await w.undo(second.actionId);
+    expect(await w.told()).toHaveLength(1);
+
+    // Brought back while the other goes: both are said, and a later hide of the first is news again.
+    await w.set('report', a, 'visible');
+    wait(SECOND);
+    await w.set('report', b, 'hidden');
+    expect((await w.told()).map((n) => n.title).sort()).toEqual([
+      'A moderator brought back your report on Lake Morey',
+      'A moderator hid your report on Lake Morey',
+      'A moderator hid your report on Lake Morey',
+    ]);
+    await w.set('report', a, 'hidden');
+    expect(await w.told()).toHaveLength(4);
+  });
+
+  test('pressed again inside the first minute, it is the last press’s minute that counts', async () => {
+    const w = await world();
+    const reportId = await seedReport(w.t, w.writer.id);
+    const { actionId } = await w.set('report', reportId, 'hidden');
+    await w.undo(actionId);
+    wait(50 * SECOND);
+    const again = await w.set('report', reportId, 'hidden');
+    expect(await w.told(20 * SECOND)).toEqual([]);
+    await w.undo(again.actionId);
+    expect(await w.told()).toEqual([]);
+  });
+
+  test('one hidden and one removed are two things: who can see them isn’t the same', async () => {
+    const w = await world();
+    const { postId, reportIds } = await withPost(w.t, w.writer.id, 3);
+    await w.set('post', postId, 'hidden');
+    wait(SECOND);
+    await w.set('report', reportIds[0] as string, 'removed');
+    expect((await w.told()).map((n) => n.detail).sort()).toEqual([
+      'Only the moderators can see it now.',
+      'Only you and the moderators can see them.',
+    ]);
+  });
+
+  test('the undo of a restore that puts some back hidden and some removed is two notices', async () => {
+    const w = await world();
+    const { postId, reportIds } = await withPost(w.t, w.writer.id, 2);
+    await w.set('report', reportIds[0] as string, 'removed');
+    await w.set('post', postId, 'hidden');
+    const back = await w.mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'post',
+      targetId: postId,
+      status: 'visible',
+      withReportIds: [reportIds[0] as Id<'reports'>],
+    });
+    expect(await w.told()).toEqual([]);
+    await w.undo(back.actionId);
+    expect((await w.told()).map((n) => n.title).sort()).toEqual([
+      'A moderator hid your report on Lake Morey',
+      'A moderator removed your report on Lake Morey',
+    ]);
+  });
+
   test('a comment, and its coming back', async () => {
     const w = await world();
     const reportId = await seedReport(w.t, w.other.id);
@@ -261,6 +333,17 @@ describe('the notice', () => {
     expect((await w.told())[0]?.title).toBe(
       'A moderator brought back your comment on a report on Lake Morey',
     );
+  });
+
+  test('a comment on a report that is down itself: nothing, since nobody can see it again', async () => {
+    const w = await world();
+    const reportId = await seedReport(w.t, w.other.id);
+    const commentId = await w.comment(reportId);
+    await w.set('comment', commentId, 'hidden');
+    expect(await w.told()).toHaveLength(1);
+    await w.set('report', reportId, 'hidden');
+    await w.set('comment', commentId, 'visible');
+    expect(await w.told()).toHaveLength(1);
   });
 
   test('obeys the switch for a moderator’s decisions, and says nothing of their own delete', async () => {
