@@ -1,4 +1,4 @@
-import { type FeedCardData, type PostCardData, thicknessFoundOf, thinIceOf } from '@skating/core';
+import { type FeedCardData, type PostCardData, thicknessForCard, thinIceOf } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
@@ -481,7 +481,7 @@ export const Hazards: Story = {
 const found = (
   reportId: string,
   bodyName: string,
-  readings: NonNullable<Parameters<typeof thicknessFoundOf>[0]>['readings'],
+  readings: NonNullable<Parameters<typeof thicknessForCard>[0]>['readings'],
   over: Partial<FeedCardData> = {},
 ): FeedCardData => {
   const thinIce = thinIceOf({ readings });
@@ -490,7 +490,7 @@ const found = (
     reportId,
     bodyName,
     subAreaName: undefined,
-    thicknessFound: thicknessFoundOf({ readings }),
+    thicknessFound: thicknessForCard({ readings }),
     ...(thinIce ? { thinIce } : {}),
     ...over,
   } as FeedCardData;
@@ -522,15 +522,19 @@ const THICKNESSES: readonly (readonly [FeedCardData, string | RegExp])[] = [
     ]),
     /^4″ · measured once$|^about 5–6″ · estimated$/,
   ],
-  // The warning says it, and nothing gray stands beside it.
+  // The warning says all there is.
+  [found('t5', 'Halfmoon Pond', [{ method: 'measured', valueCm: 1.5 * IN }]), 'Thin ice: 1.5″'],
+  // And where there's more, it's first and the rest is right after it.
   [
-    found('t5', 'Halfmoon Pond', [
-      { method: 'measured', valueCm: 1.5 * IN },
+    found('t6', 'Spectacle Pond', [
       { method: 'measured', valueCm: 4 * IN },
+      { method: 'measured', valueCm: 1.5 * IN },
+      { method: 'measured', valueCm: 3 * IN },
     ]),
-    'Thin ice: 1.5″',
+    '1.5–4″ · 3 measurements',
   ],
 ];
+const WARNED_ALONE = 't5';
 
 /**
  * How thick its author found it, on the card (D628): their number, how it was found and how few times, in
@@ -566,7 +570,11 @@ const thickness = (variant: 'row' | 'block', width: string): Story => ({
         const card = within(link);
         await expect(card.getAllByText(says).length).toBeGreaterThan(0);
         const marks = [...link.querySelectorAll<HTMLElement>('[data-attr="thickness-mark"]')];
-        await expect(marks.length > 0).toBe(report.thinIce === undefined);
+        await expect(marks.length > 0).toBe(report.reportId !== WARNED_ALONE);
+        const warning = link.querySelector('[data-attr="thin-ice-mark"]');
+        await expect(warning !== null).toBe(report.thinIce !== undefined);
+        if (warning !== null && marks.length > 0)
+          await expect(warning.nextElementSibling).toBe(marks[0]);
         for (const mark of marks) {
           gray.add(getComputedStyle(mark).backgroundColor);
           await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(

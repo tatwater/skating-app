@@ -50,7 +50,7 @@ import {
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
-  thicknessFoundOf,
+  thicknessForCard,
   thicknessSummaryOf,
   thinnestReading,
   viewerDriveTime,
@@ -262,7 +262,7 @@ export async function toFeedCard(
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
   const marks = marksFor(caches, r, body);
   const thickness = thicknessSummaryOf(r.iceThickness);
-  const thicknessFound = thicknessFoundOf(r.iceThickness);
+  const thicknessFound = thicknessForCard(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
   const audience = shownAudience(r);
   return {

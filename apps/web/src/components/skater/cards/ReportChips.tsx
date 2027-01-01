@@ -25,8 +25,9 @@ export interface ReportClaims {
   /** The hazards its author marked, on a card (D657). The open report lists them in a section instead. */
   hazardLabels?: readonly string[];
   /**
-   * `3″ · measured once` on a card (D628): the author's number, in the plain gray of any other fact. The open
-   * report has its readings in full instead.
+   * `3″ · measured once` on a card (D628): the author's number, in the plain gray of any other fact. Beside the
+   * thin-ice mark it's all they found, and the mark is always before it (D704). The open report has its
+   * readings in full instead.
    */
   thicknessLabels?: readonly string[];
   /** "Good" — the how-good claim, after the who-claim. */
@@ -41,7 +42,8 @@ export interface ReportClaims {
 
 /**
  * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
- * what else they marked, how it was, how it was seen, how thick they found it.
+ * what else they marked, how it was, how it was seen, how thick they found it. With a thin-ice mark, how thick is
+ * right after the warnings.
  */
 export function ClaimBadges({
   claims,
@@ -64,6 +66,17 @@ export function ClaimBadges({
     claims.sightingLabels.length > 0 ||
     claims.conflicting === true;
   if (!any) return null;
+  const thickness = claims.thicknessLabels?.map((label) => (
+    <Badge
+      key={label}
+      variant="outline"
+      data-attr="thickness-mark"
+      className={cn(WRAPS, 'min-h-pill')}
+    >
+      {label}
+    </Badge>
+  ));
+  const thin = claims.thinIceLabel != null;
   return (
     <div
       data-slot="claim-badges"
@@ -78,18 +91,10 @@ export function ClaimBadges({
         ))}
       {claims.thinIceLabel != null && <ThinIceMark label={claims.thinIceLabel} />}
       {claims.hazardLabels && <HazardMarks labels={claims.hazardLabels} />}
+      {thin && thickness}
       {claims.qualityLabel !== null && <Badge>{claims.qualityLabel}</Badge>}
       {claims.vantageLabel !== null && <Badge variant="outline">{claims.vantageLabel}</Badge>}
-      {claims.thicknessLabels?.map((label) => (
-        <Badge
-          key={label}
-          variant="outline"
-          data-attr="thickness-mark"
-          className={cn(WRAPS, 'min-h-pill')}
-        >
-          {label}
-        </Badge>
-      ))}
+      {!thin && thickness}
       {claims.sightingLabels.map((label) => (
         <Badge key={label} variant="outline">
           {label}

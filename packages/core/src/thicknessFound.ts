@@ -7,12 +7,13 @@
  * hole in a whole lake is very little to go on. A guess, a pole and somebody else's figure are each said
  * apart from what was measured, never in one range with it.
  *
- * A report with the thin-ice warning has that in this one's place, and nothing beside it (`thinIceMark`).
+ * A report with the thin-ice warning (`thinIceMark`) has that first. Beside it, where there's any reading
+ * but the one the warning is of, is all that was found, thinnest first (D704).
  */
 
 import { THICKNESS_METHOD_LABELS, type ThicknessReading } from './reportView';
 import { asTypedOf, formatThickness, type ThicknessFigure } from './thicknessShown';
-import { MEASURED_ONCE } from './thinIce';
+import { MEASURED_ONCE, warnedReading } from './thinIce';
 import { THICKNESS_METHODS, type ThicknessMethod } from './types';
 import type { Units } from './units';
 
@@ -96,6 +97,21 @@ export function thicknessFoundOf(
       ...(figure !== undefined ? [{ method, count: figured.length, figure }] : []),
     ];
   });
+}
+
+/**
+ * What a card says of it: all that was found, or nothing where the one thing found is what the thin-ice
+ * warning says already (D704). The warned-of reading stays in it with the others: a thicker figure left by
+ * itself beside the warning would read as the lake's.
+ */
+export function thicknessForCard(
+  iceThickness: { readings: readonly ThicknessReading[] } | undefined,
+): ThicknessFound[] {
+  const warned = warnedReading(iceThickness);
+  const others = iceThickness?.readings.filter((reading) => reading !== warned) ?? [];
+  return warned !== undefined && thicknessFoundOf({ readings: others }).length === 0
+    ? []
+    : thicknessFoundOf(iceThickness);
 }
 
 /** How it was found, and how many times. */

@@ -1,9 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { buildFeedCardView, type FeedCardData } from './feed';
+import { filterFitOf } from './filterGroups';
 import type { ThicknessReading } from './reportView';
-import { thicknessFoundOf, thicknessLabels } from './thicknessFound';
-import { thinIceOf } from './thinIce';
+import { thicknessForCard, thicknessFoundOf, thicknessLabels } from './thicknessFound';
+import { thinIceOf, warnedReading } from './thinIce';
 import { THICKNESS_METHODS } from './types';
 import { inchesToCm } from './units';
 
@@ -83,6 +84,32 @@ describe('the thickness on a card', () => {
     expect(thicknessLabels([{ method: 'measured', count: 1 }])).toEqual([]);
   });
 
+  it('beside the thin-ice warning says all that was found, and nothing where the warning has it all', () => {
+    const card = (readings: ThicknessReading[]) => thicknessLabels(thicknessForCard({ readings }));
+    expect(card([inches(1.5), inches(4), inches(3)])).toEqual(['1.5–4″ · 3 measurements']);
+    expect(card([inches(1.5), inches(1.5)])).toEqual(['1.5″ · 2 measurements']);
+    expect(card([inches(1.5), inches(8, 'estimated')])).toEqual([
+      '1.5″ · measured once',
+      'about 8″ · estimated',
+    ]);
+    expect(card([{ method: 'poke', pokeCount: 2 }, inches(4)])).toEqual([
+      '4″ · measured once',
+      '2 pokes · one poke test',
+    ]);
+    // A spot that gave way with no figure is the warning; the four inches are somewhere else.
+    expect(card([{ method: 'estimated', supportable: false }, inches(4)])).toEqual([
+      '4″ · measured once',
+    ]);
+    // One reading, whatever the warning said of it, and with a spot that only held.
+    expect(card([inches(1.5)])).toEqual([]);
+    expect(card([{ ...inches(4), supportable: false }])).toEqual([]);
+    expect(card([{ method: 'poke', pokeCount: 1, valueCm: inchesToCm(4) }])).toEqual([]);
+    expect(card([inches(1.5), { method: 'estimated', supportable: true }])).toEqual([]);
+    expect(thicknessForCard(undefined)).toEqual([]);
+    // No warning, nothing held back.
+    expect(card([inches(3)])).toEqual(['3″ · measured once']);
+  });
+
   const reading = fc.record(
     {
       method: fc.constantFrom(...THICKNESS_METHODS),
@@ -93,7 +120,7 @@ describe('the thickness on a card', () => {
     { requiredKeys: ['method'] },
   );
 
-  it('never calls ice good, never mixes two ways of checking, and never stands beside the warning', () => {
+  it('never calls ice good, never mixes two ways of checking, and never only repeats the warning', () => {
     fc.assert(
       fc.property(
         fc.array(reading, { maxLength: 8 }),
@@ -130,13 +157,20 @@ describe('the thickness on a card', () => {
               bodyName: 'Goose Pond',
               skateEndTime: 0,
               photoThumbUrls: [],
-              thicknessFound,
+              thicknessFound: thicknessForCard({ readings }),
               ...(thinIce ? { thinIce } : {}),
             } as unknown as FeedCardData,
             1,
             units,
           );
-          expect(card.thicknessLabels).toEqual(thinIce ? [] : labels);
+          // All of it or none, and none only where the warning is the whole of it: a thicker figure is
+          // never left beside a warning without the thin one it was found with.
+          const warned = warnedReading({ readings });
+          expect(warned !== undefined).toBe(thinIce !== null);
+          const others = readings.filter((r) => r !== warned);
+          const more = thicknessFoundOf({ readings: others }).length > 0;
+          expect(card.thicknessLabels).toEqual(thinIce && !more ? [] : labels);
+          expect(card.thinIceLabel === null).toBe(thinIce === null);
         },
       ),
     );
@@ -161,5 +195,39 @@ describe('the thickness on a card', () => {
       thinIceLabel: 'Thin ice marked',
       thicknessLabels: [],
     });
+  });
+
+  it('isn’t said again where the filter’s own line gives the thinnest and the thickest (D676)', () => {
+    const readings = [inches(4), inches(1.5), inches(3)];
+    const report = { iceThickness: { readings }, skateEndTime: 0, iceTypes: [], surfaceTags: [] };
+    const card = (floor: number | undefined) =>
+      buildFeedCardView(
+        {
+          iceTypes: [],
+          surfaceTags: [],
+          bodyName: 'Goose Pond',
+          skateEndTime: 0,
+          photoThumbUrls: [],
+          thicknessFound: thicknessForCard({ readings }),
+          thinIce: thinIceOf({ readings }),
+          ...(floor === undefined
+            ? {}
+            : { filterFit: filterFitOf(report, { thicknessFloorCm: inchesToCm(floor) }) }),
+        } as unknown as FeedCardData,
+        1,
+      );
+    const range = ['1.5–4″ · 3 measurements'];
+    expect(card(undefined)).toMatchObject({
+      thinIceLabel: 'Thin ice: 1.5″',
+      thicknessLabels: range,
+      thicknessSpread: null,
+    });
+    expect(card(3)).toMatchObject({
+      thinIceLabel: 'Thin ice: 1.5″',
+      thicknessLabels: [],
+      thicknessSpread: '4 in, and 1.5 in',
+    });
+    // Every reading reaches what was asked: no line, so the range is there.
+    expect(card(1)).toMatchObject({ thicknessLabels: range, thicknessSpread: null });
   });
 });

@@ -126,23 +126,19 @@ const figureFound = (figure: ThinFigure, units: Units): string =>
 export const thinFound = ({ found, figure }: ThinIce, units: Units = 'us'): string =>
   figure ? figureFound(figure, units) : found;
 
-/**
- * Does this report carry the thin-ice warning, and what did its author find? `null` when it doesn't,
- * which says nothing about the ice (D3). The thinnest figure leads, then the fewest pokes, then the
- * spot that didn't hold.
- */
-export function thinIceOf(iceThickness: Readings): ThinIce | null {
-  const readings = iceThickness?.readings ?? [];
+/** The thinnest of each kind that a warning can be of. */
+function thinnestOf(readings: readonly ThicknessReading[]) {
   let thinnest: { reading: ThicknessReading; inches: number } | undefined;
-  let pokes: number | undefined;
+  let poked: { reading: ThicknessReading; pokes: number } | undefined;
   // Of two that say the same, the author's own is the one named.
-  let gaveWay: 'own' | 'told' | undefined;
+  let gaveWay: ThicknessReading | undefined;
   for (const reading of readings) {
-    const told = reading.method === 'told';
-    if (reading.supportable === false && gaveWay !== 'own') gaveWay = told ? 'told' : 'own';
+    if (reading.supportable === false && (gaveWay === undefined || gaveWay.method === 'told'))
+      gaveWay = reading;
     // A poke test's inches are a guess; its count is what was found, so its guess never leads.
     if (fewPokes(reading)) {
-      pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
+      const pokes = reading.pokeCount as number;
+      if (poked === undefined || pokes < poked.pokes) poked = { reading, pokes };
       continue;
     }
     const inches = lowestInches(reading);
@@ -154,6 +150,27 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
       if (closer) thinnest = { reading, inches };
     }
   }
+  return { thinnest, poked, gaveWay };
+}
+
+/**
+ * The one reading the warning is of, in the order it's said: the thinnest figure, then the fewest pokes,
+ * then the spot that didn't hold. `undefined` where there's no warning.
+ */
+export function warnedReading(iceThickness: Readings): ThicknessReading | undefined {
+  const { thinnest, poked, gaveWay } = thinnestOf(iceThickness?.readings ?? []);
+  return thinnest?.reading ?? poked?.reading ?? gaveWay;
+}
+
+/**
+ * Does this report carry the thin-ice warning, and what did its author find? `null` when it doesn't,
+ * which says nothing about the ice (D3). The thinnest figure leads, then the fewest pokes, then the
+ * spot that didn't hold.
+ */
+export function thinIceOf(iceThickness: Readings): ThinIce | null {
+  const readings = iceThickness?.readings ?? [];
+  const { thinnest, poked, gaveWay } = thinnestOf(readings);
+  const pokes = poked?.pokes;
   if (thinnest === undefined && pokes === undefined && gaveWay === undefined) return null;
   const figure = thinnest && thinFigureOf(thinnest.reading);
   const found =
@@ -163,7 +180,7 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
         ? pokes === 0
           ? 'through without a poke'
           : `through in ${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
-        : `${GAVE_WAY}${gaveWay === 'told' ? TOLD : ''}`;
+        : `${GAVE_WAY}${gaveWay?.method === 'told' ? TOLD : ''}`;
   // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
   const underTwo =
     pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES);

@@ -234,7 +234,8 @@ export interface FeedCardData {
   conflicting?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
-  /** The same, a way of checking at a time, as the card says it (`thicknessFoundOf`). Absent on an older card. */
+  /** The same, a way of checking at a time, as the card says it (`thicknessForCard`). Absent on an older card,
+   *  and where the thin-ice warning says all there is. */
   thicknessFound?: ThicknessFound[];
   /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
@@ -520,7 +521,7 @@ export interface FeedCardView {
   thinIceLabel: string | null;
   /** The hazards its author marked, the worst named and the rest counted (`cardHazardLabels`). */
   hazardLabels: string[];
-  /** `3″ · measured once`: what the author found, or nothing where the thin-ice mark says it (D628). */
+  /** `3″ · measured once`: all its author found, or nothing where the thin-ice mark says it all (D628, D704). */
   thicknessLabels: string[];
   /** `3 in, and 1.75 in near the inlet`, under a thickness filter only part of it reaches (D676). */
   thicknessSpread: string | null;
@@ -661,6 +662,16 @@ export function groupFeedSections<T>(
 }
 
 /**
+ * How thick its author found it, a chip for each way. Beside a thin-ice warning for a reading it's the whole
+ * range (D704), unless the filter's line already gives its two ends. Beside one their mark on the map
+ * brings there's none (D657): a thicker figure there would read as the ice they marked.
+ */
+function thicknessBeside(data: FeedCardData, units: Units): string[] {
+  const said = data.thinIce ? data.filterFit?.thinnest !== undefined : data.thinIceMarked === true;
+  return said ? [] : thicknessLabels(data.thicknessFound, units);
+}
+
+/**
  * Compose the render-ready feed card from a server item + the current time. Pure: no I/O, no
  * date-now — `now` is injected so the relative label is deterministic and stays live on the client.
  */
@@ -699,9 +710,7 @@ export function buildFeedCardView(
     sightingLabels: describeSightings(data),
     isDontGo: audience === 'dont_go',
     thinIceLabel: thinLabel,
-    // Said once: a report with the warning has its thinnest there, and nothing softer beside it. One whose
-    // author marked thin ice and gave no thin figure has a warning too, and no figure to go by on its card.
-    thicknessLabels: thinLabel === null ? thicknessLabels(data.thicknessFound, units) : [],
+    thicknessLabels: thicknessBeside(data, units),
     hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
     thicknessSpread: thicknessSpreadLine(data.filterFit, units),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
