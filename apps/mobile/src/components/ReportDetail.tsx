@@ -424,7 +424,13 @@ export function ReportDetail({
       ) : null}
 
       {conditions.length > 0 ? (
-        <Section label="Conditions">
+        <Section
+          label="Conditions"
+          about={{
+            label: 'Where this weather came from',
+            words: conditionsSourceLine(report.conditions?.source),
+          }}
+        >
           <YStack gap="1">
             {conditions.map((row) => (
               <XStack key={row.label} justifyContent="space-between">
@@ -432,9 +438,6 @@ export function ReportDetail({
                 <Text color="foreground">{row.value}</Text>
               </XStack>
             ))}
-            <Text color="foregroundMuted" fontSize={12}>
-              {conditionsSourceLine(report.conditions?.source)}
-            </Text>
           </YStack>
         </Section>
       ) : null}
