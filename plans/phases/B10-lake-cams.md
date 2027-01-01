@@ -666,6 +666,8 @@ A *Lake cams* page in the console's Machinery (D736), one row for each camera, t
 - **"Usually" is learned from each camera,** so one that changes every two minutes and one that changes
   hourly are each late by their own clock. What skaters see keeps to six hours, a day and three days.
 - **Opens are counts by day, never who.** They come from our own table, so the page needs no analytics tool.
+  Analytics hears nothing pressed in the viewer, its forms, or on a camera's mark: a tap would arrive with the
+  account and the lake's page, which on a lake with one camera says who opened it.
 - **Actions:** check now, edit, take it down.
 
 **As built:**

@@ -1529,6 +1529,8 @@ describe('MapMarksLayer', () => {
       const several = { ...one, cams: [placed('Dock'), placed('Beach')] };
       const { onOpenCams } = draw({ cams: [several], openCamId: 'Beach' });
       const mark = screen.getByRole('button', { name: '2 lake cams: Dock, Beach' });
+      // Whose camera somebody opens stays out of analytics.
+      expect(mark).toHaveClass('ph-no-capture');
       expect(mark).toHaveTextContent('2');
       // The open one is in it.
       expect(mark).toHaveAttribute('aria-current', 'true');

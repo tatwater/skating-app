@@ -60,7 +60,7 @@ export function CamFullScreen({
         data-slot="cam-full-screen"
         finalFocus={opener}
         onKeyDown={onKeyDown}
-        className="inset-0 overflow-x-hidden overflow-y-auto border-0 bg-bg pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+        className="ph-no-capture inset-0 overflow-x-hidden overflow-y-auto border-0 bg-bg pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="flex shrink-0 flex-wrap items-center gap-x-(--space-3) px-(--space-6) py-(--space-2) max-md:px-(--space-5)">
           {/* On a narrow screen it has a line of its own, under the controls. */}

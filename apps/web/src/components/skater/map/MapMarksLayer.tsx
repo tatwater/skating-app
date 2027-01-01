@@ -870,7 +870,8 @@ export function MapMarksLayer({
             }}
             onBlur={hidePlate}
             className={cn(
-              'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
+              // Which camera somebody opens isn't analytics' business (`CamsPane`).
+              'ph-no-capture pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
               FINGER_ROOM,
             )}
           >

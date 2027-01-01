@@ -698,6 +698,39 @@ describe('the page around them', () => {
     expect(JSON.stringify(fakes.capture.mock.calls)).not.toMatch(/cam/i);
   });
 
+  it.each([
+    ['a desktop', () => {}],
+    ['a phone', onAPhone],
+  ])(
+    'on %s, keeps every press on a camera out of analytics, which has the account and the lake',
+    (_, size) => {
+      size();
+      const heard = () =>
+        [...document.querySelectorAll('[data-attr^="cam"]')].filter(
+          (el) => el.closest('.ph-no-capture') === null,
+        );
+      const { go } = open(MANY);
+      const checks = ['cams-open', 'cams-next', 'cams-choose', 'cam-flag-send', 'cam-its-mine'];
+      const seen = new Set<string>();
+      const look = () => {
+        for (const el of document.querySelectorAll('[data-attr]'))
+          seen.add(el.getAttribute('data-attr') ?? '');
+        expect(heard()).toEqual([]);
+      };
+      look();
+      for (const cam of MANY) {
+        go(`/water/mascoma?act=cams&cam=${cam._id}`);
+        look();
+      }
+      press('Full screen');
+      look();
+      fireEvent.click(screen.getByRole('button', { name: 'Close full screen' }));
+      press(/Something’s wrong/);
+      look();
+      expect(checks.filter((name) => !seen.has(name))).toEqual([]);
+    },
+  );
+
   it('moves into the plate as it opens, and closes on Esc with nothing left in the address', () => {
     const { go } = open([STILL, LIVE], 'tab=about');
     go('/water/mascoma?tab=about&act=cams&cam=cam1');

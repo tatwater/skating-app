@@ -36,6 +36,10 @@ function outlineOf(geometry: unknown): LakeOutline | null {
 /**
  * A lake's cameras, opened as its imagery is: a plate floated over the map, or on a phone what the
  * lake's sheet holds, with the map above it.
+ *
+ * **Analytics hears nothing pressed in it** (`ph-no-capture`), nor on the map's marks and button that lead
+ * here: a tap is sent with the lake's page and the account, and which row it was, or a lake's only camera,
+ * would say who opened which. Opens are counted without anybody (`useCountOpen`).
  */
 export function CamsPane(props: CamsPaneProps) {
   const phone = useIsPhone();
@@ -71,7 +75,7 @@ export function CamsPane(props: CamsPaneProps) {
             tabIndex={-1}
             aria-label="Lake cams"
             data-sheet-first=""
-            className="flex flex-col outline-none"
+            className="ph-no-capture flex flex-col outline-none"
           >
             <Shown {...props} phone />
           </section>
@@ -87,7 +91,7 @@ export function CamsPane(props: CamsPaneProps) {
         aria-label="Lake cams"
         data-slot="cams-plate"
         // As tall as what it holds, and on a short window as tall as the map, less its margins.
-        className="flex max-h-[calc(100dvh-var(--overlay-top,3.5rem)-2*var(--space-4)-var(--map-foot-room,0px))] w-[33rem] max-w-full flex-col border border-solid border-line2 bg-plate-solid shadow-plate outline-none"
+        className="ph-no-capture flex max-h-[calc(100dvh-var(--overlay-top,3.5rem)-2*var(--space-4)-var(--map-foot-room,0px))] w-[33rem] max-w-full flex-col border border-solid border-line2 bg-plate-solid shadow-plate outline-none"
       >
         <Shown {...props} phone={false} />
       </section>
