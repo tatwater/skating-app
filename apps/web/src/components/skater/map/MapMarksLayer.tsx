@@ -229,11 +229,12 @@ export function MapMarksLayer({
   /**
    * The mark a press on `own` meant: under a finger the one whose center is nearest, since their rooms
    * overlap; `own` itself on a tie, and always under a mouse, which has no room and points at one. A photo's
-   * pin is meant only by a press on it that isn't on a hazard or a put-in, or by one that's near neither.
+   * pin is meant only by a press on it that isn't on a hazard or a put-in, or by one that's near neither. Of
+   * the pins, it's the one whose middle is nearest, for a mouse too: the boxes of two that touch overlap.
    */
   const aimed = useCallback(
     (own: string, press: { clientX: number; clientY: number }): string => {
-      if (!touch) return own;
+      if (!touch && !isPhoto(own)) return own;
       const host = map.getContainer().getBoundingClientRect();
       const away = (key: string) => {
         const c = centers.current.get(key);
@@ -243,14 +244,20 @@ export function MapMarksLayer({
       const keys = [...centers.current.keys()];
       let mark = own;
       for (const key of keys) if (!isPhoto(key) && away(key) < away(mark)) mark = key;
-      const pins = keys.filter(isPhoto);
-      const least = Math.min(...pins.map(away));
-      // Of two on one spot, the first, however the finger leaned.
-      const photo = pins.find((key) => away(key) <= least + SAME_SPOT_PX);
-      if (photo === undefined) return mark;
+      let pin: string | undefined;
+      for (const key of keys)
+        if (isPhoto(key) && (pin === undefined || away(key) < away(pin))) pin = key;
+      const at = pin && centers.current.get(pin);
+      if (pin === undefined || !at) return mark;
       // Every other mark is over the pins: a press that reached one was near none of them.
-      const onPhoto = least <= MARK_FACE && (isPhoto(mark) || away(mark) > MARK_FACE);
-      return isPhoto(own) || onPhoto ? photo : mark;
+      const onPhoto = away(pin) <= MARK_FACE && (isPhoto(mark) || away(mark) > MARK_FACE);
+      if (!isPhoto(own) && !onPhoto) return mark;
+      // Of those on one spot, the one on top, however the press leaned: the one it landed on, or the first.
+      const here = keys.filter((key) => {
+        const c = isPhoto(key) ? centers.current.get(key) : undefined;
+        return c !== undefined && Math.hypot(c.x - at.x, c.y - at.y) <= SAME_SPOT_PX;
+      });
+      return here.includes(own) ? own : (here[0] ?? pin);
     },
     [map, touch],
   );
@@ -378,6 +385,12 @@ export function MapMarksLayer({
     showPlate(key, also.length === 0 ? 'Photo' : 'Photos', body, {
       caption: also.length === 0 ? 'Press to open it' : `Press to open number ${n}`,
     });
+  };
+  /** The mouse is on a pin, or has moved on it: what it says is of the one a press there would open. */
+  const pointAtPhoto = (own: string, event: ReactPointerEvent) => {
+    if (event.pointerType === 'touch') return;
+    const key = aimed(own, event);
+    if (hover?.key !== key) showPhoto(key);
   };
   const showHazard = (key: string) => {
     const words = hazardWords(key);
@@ -624,9 +637,8 @@ export function MapMarksLayer({
                 style={{ zIndex: photos.length - i }}
                 onMouseDown={(e) => keepFocus(key, e)}
                 onClick={(e) => press(key, e)}
-                onPointerEnter={(e) => {
-                  if (e.pointerType !== 'touch') showPhoto(key);
-                }}
+                onPointerEnter={(e) => pointAtPhoto(key, e)}
+                onPointerMove={(e) => pointAtPhoto(key, e)}
                 onPointerLeave={(e) => {
                   if (e.pointerType !== 'touch') hidePlate();
                 }}

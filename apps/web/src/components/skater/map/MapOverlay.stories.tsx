@@ -445,6 +445,8 @@ const PHOTOS: readonly PhotoPinModel[] = [
   { id: 'f2', n: 2, lng: -72.2, lat: 43.4, also: [1] },
   { id: 'f3', n: 3, lng: -71.8, lat: 43, also: [] },
   { id: 'f4', n: 4, lng: -72.44, lat: 44, also: [] },
+  // 16 px along from the third, and under it where they overlap.
+  { id: 'f5', n: 5, lng: -71.624, lat: 43, also: [] },
 ];
 
 /** A report's photos open from their pins, and a hazard beside one is still the hazard's to press (D3). */
@@ -455,6 +457,22 @@ export const AReportsPhotos: Story = {
     await expectOnTheirSpots(map, PHOTOS, pin);
     pin('f3').click();
     await expect(openPhoto).toHaveBeenLastCalledWith('f3', pin('f3'));
+    // By a mouse, the one whose middle is pressed, though another's box lies over it.
+    const fifth = middle(pin('f5'));
+    await expect(Math.abs(fifth.x - middle(pin('f3')).x - 16)).toBeLessThan(0.5);
+    const top = must(document.elementFromPoint(fifth.x - 2, fifth.y)).closest('[data-pin]');
+    await expect(top).toBe(pin('f3'));
+    await wait(1300);
+    must(top).dispatchEvent(
+      new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: fifth.x - 2,
+        clientY: fifth.y,
+      }),
+    );
+    await expect(openPhoto).toHaveBeenLastCalledWith('f5', pin('f5'));
     // A drag from one is the map's.
     openPhoto.mockClear();
     await mouseDrag(pin('f3'), 80);
@@ -492,13 +510,16 @@ export const AReportsPhotosOnAPhone: Story = {
     const alone = middle(pin('f3'));
     for (const [dx, dy] of [
       [-21, 0],
-      [21, 0],
       [0, -21],
       [0, 21],
     ] as const) {
       await tap({ x: alone.x + dx, y: alone.y + dy });
       await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f3', pin('f3'));
     }
+    await tap(middle(pin('f5')));
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f5', pin('f5'));
+    await tap({ x: middle(pin('f5')).x + 21, y: alone.y });
+    await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f5', pin('f5'));
     await tap(middle(pin('f2')));
     await expect(openPhoto).toHaveBeenCalledExactlyOnceWith('f1', pin('f1'));
     // Beside a hazard: a tap on the photo is the photo's, and one on or nearer the hazard is the hazard's.

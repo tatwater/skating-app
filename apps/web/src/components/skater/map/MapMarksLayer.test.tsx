@@ -783,6 +783,38 @@ describe('MapMarksLayer', () => {
       expect(onOpenPhoto).toHaveBeenLastCalledWith('f2', pin('f2'));
     });
 
+    it('a mouse on two that touch means the one whose middle it’s nearest, in its name and its press', () => {
+      const onOpenPhoto = vi.fn();
+      // 16 px apart, and the third is drawn over the fourth, its box past the fourth's middle.
+      const close = [
+        { id: 'f3', n: 3, lng: 5, lat: 5, also: [] },
+        { id: 'f4', n: 4, lng: 5.16, lat: 5, also: [] },
+      ];
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={[]}
+          hazards={[]}
+          photos={close}
+          onOpenPhoto={onOpenPhoto}
+          onOpenHazard={vi.fn()}
+          onChooseHazard={vi.fn()}
+        />,
+      );
+      const over = document.querySelector('[data-pin="f3"]') as HTMLElement;
+      const at = (clientX: number) => ({ pointerType: 'mouse', clientX, clientY: 500 });
+      fireEvent.pointerEnter(over, at(516));
+      expect(plate()).toHaveTextContent('Number 4');
+      fireEvent.pointerMove(over, at(502));
+      expect(plate()).toHaveTextContent('Number 3');
+      fireEvent.click(over, { detail: 1, clientX: 516, clientY: 500 });
+      expect(onOpenPhoto).toHaveBeenLastCalledWith('f4', document.querySelector('[data-pin="f4"]'));
+      forgetPress();
+      fireEvent.click(over, { detail: 1, clientX: 507, clientY: 500 });
+      expect(onOpenPhoto).toHaveBeenLastCalledWith('f3', over);
+    });
+
     it('say their number to a key that comes to them', () => {
       const { pin } = draw();
       fireEvent.keyDown(document.body, { key: 'Tab' });
@@ -808,10 +840,14 @@ describe('MapMarksLayer', () => {
       const press = (el: HTMLElement, x: number) =>
         fireEvent.click(el, { detail: 1, clientX: x, clientY: 500 });
 
-      it('the first of two on a spot is the one that opens, whichever the finger leans to', () => {
+      it('of two on a spot, the one on top is the one that opens, whichever way the finger leans', () => {
         const { onOpenPhoto, pin } = draw();
-        press(pin('f2'), 520);
-        expect(onOpenPhoto).toHaveBeenCalledExactlyOnceWith('f1', pin('f1'));
+        press(pin('f1'), 520);
+        expect(onOpenPhoto).toHaveBeenLastCalledWith('f1', pin('f1'));
+        forgetPress();
+        // The second is over it while it has the focus.
+        press(pin('f2'), 480);
+        expect(onOpenPhoto).toHaveBeenLastCalledWith('f2', pin('f2'));
       });
 
       it('a press near a hazard is the hazard’s, unless it’s on a photo and not on the hazard (D3)', () => {
