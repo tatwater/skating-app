@@ -195,8 +195,9 @@ export function MoveSpotAside({
         >
           Save
         </Button>
-        <Button data-attr="accident-spot-move-cancel" disabled={saving} onClick={onCancel}>
-          Cancel
+        <Button data-attr="accident-spot-move-cancel" onClick={onCancel}>
+          {/* Nothing calls it back once it's sent. */}
+          {saving ? 'Close' : 'Cancel'}
         </Button>
       </div>
       <StillWaiting waiting={saving} />

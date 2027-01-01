@@ -271,7 +271,9 @@ describe('moving the spot where someone went through (D563)', () => {
     fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
     expect(await sheet.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
     expect(anythingSending()).toBe(true);
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    const out = document.querySelector('[data-attr="accident-spot-move-cancel"]');
+    expect(out).toHaveTextContent('Close');
+    fireEvent.click(out as Element);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const said = `Your changes haven’t been saved yet. ${WAITING_FOR_SIGNAL}`;
     expect(screen.getByText(said)).toBeInTheDocument();

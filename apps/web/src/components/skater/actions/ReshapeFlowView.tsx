@@ -123,8 +123,9 @@ export function ReshapeFlowView({
         ) : (
           <>
             <FootLine id={heldId} blocker={blocker} />
-            <Button data-attr="hazard-reshape-cancel" disabled={saving} onClick={onCancel}>
-              Cancel
+            <Button data-attr="hazard-reshape-cancel" onClick={onCancel}>
+              {/* Nothing calls it back once it's sent. */}
+              {saving ? 'Close' : 'Cancel'}
             </Button>
             {blocker !== null ? (
               <Tooltip>

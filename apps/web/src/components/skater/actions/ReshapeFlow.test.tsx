@@ -489,18 +489,54 @@ describe('a save that doesn’t land', () => {
     expect(anythingSending()).toBe(false);
   });
 
-  it('with no signal, says what it’s waiting for', async () => {
-    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    let land = (_: unknown) => {};
-    reshape(vi.fn(() => new Promise((done) => (land = done))) as never);
-    const { move } = mount();
-    move(1, 43.632, -72.15);
-    expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
-    save();
-    expect(await screen.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
-    await act(async () => land({ changed: true, crossings: { moved: 0, removed: 0 } }));
-    online.mockRestore();
-  });
+  const AREA: HazardShape = {
+    geometryKind: 'polygon',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-72.156, 43.63],
+          [-72.15, 43.633],
+          [-72.144, 43.63],
+          [-72.156, 43.63],
+        ],
+      ],
+    },
+    bufferMeters: 0,
+  };
+  it.each([
+    ['a line', 'pressure_ridge', LINE],
+    ['an area', 'open_water', AREA],
+  ] as const)(
+    '%s redrawn with no signal says what it’s waiting for, can be closed, and is sent once',
+    async (_, type, drawing) => {
+      const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      let land = (_: unknown) => {};
+      const send = reshape(vi.fn(() => new Promise((done) => (land = done))) as never);
+      const { move, onClose } = mount({ type, offer: offerOf({ drawing }) });
+      move(1, 43.632, -72.15);
+      expect(screen.queryByText(WAITING_FOR_SIGNAL)).toBeNull();
+      save();
+      expect(await screen.findByText(WAITING_FOR_SIGNAL)).toBeInTheDocument();
+      fireEvent.click(button('Save'));
+      expect(anythingSending()).toBe(true);
+      fireEvent.click(button('Close'));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      await act(async () => land({ changed: true, crossings: { moved: 0, removed: 0 } }));
+      expect(send).toHaveBeenCalledOnce();
+      const sent = send.mock.calls[0]?.[0];
+      expect(sent.geometryKind).toBe(drawing.geometryKind);
+      expect(sent.geometry.coordinates.flat(type === 'open_water' ? 1 : 0)).toContainEqual([
+        -72.15, 43.632,
+      ]);
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'Your hazard is where you put it.',
+      });
+      expect(anythingSending()).toBe(false);
+      online.mockRestore();
+    },
+  );
 });
 
 describe('leaving', () => {
