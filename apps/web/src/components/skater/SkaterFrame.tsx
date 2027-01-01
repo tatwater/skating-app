@@ -20,9 +20,9 @@ import { PageAreaProvider, usePageAreaState, wheelUnit } from './pageArea';
  * **One scroller, every page.** `page` names it for the page it's showing, so each opens at its top
  * and Back finds the last one where it was left (`lib/pageScroll`). It runs the whole width of the
  * window, so its bar is at the window's edge and the margins scroll with the rest; a wheel over what
- * sits beside it (`data-scrolls-page`: the bars, the dock) moves it too. A page that lists more than
- * one thing names each list's place, and one with a sheet of its own lays it over the scroller, so it
- * neither scrolls away nor covers the dock (`pageArea`).
+ * sits beside it or over it (`data-scrolls-page`: the bars, the dock, a notice, a toast) moves it too.
+ * A page that lists more than one thing names each list's place, and one with a sheet of its own lays
+ * it over the scroller, so it neither scrolls away nor covers the dock (`pageArea`).
  */
 export function SkaterFrame({
   topBar,
@@ -97,16 +97,17 @@ export function SkaterFrame({
         </div>
         <div data-scrolls-page="" className="contents">
           {dock}
+          {overlay}
         </div>
-        {overlay}
       </div>
     </div>
   );
 }
 
 /**
- * A wheel over what sits beside the page moves the page. Never under something modal: an open report
- * leaves the top bar lit, and the page beneath it stays where it is. A zoom (Ctrl) isn't a scroll.
+ * A wheel over what sits beside the page, or is laid over it, moves the page. Never under something
+ * modal: an open report leaves the top bar lit, and the page beneath it stays where it is. A zoom (Ctrl)
+ * isn't a scroll.
  */
 function useWheelBeside(scroller: RefObject<HTMLElement | null>): void {
   useEffect(() => {

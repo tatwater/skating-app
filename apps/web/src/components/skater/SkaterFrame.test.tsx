@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Toaster } from '../kit/toast';
 import { usePageArea, usePagePlace } from './pageArea';
 import { SkaterFrame } from './SkaterFrame';
 
@@ -16,7 +17,12 @@ function Place({ name }: { name: string }) {
 }
 
 const frame = (children: React.ReactNode = <p>the page</p>, page = '/latest') => (
-  <SkaterFrame topBar={<p>the bar</p>} dock={<p>the dock</p>} page={page}>
+  <SkaterFrame
+    topBar={<p>the bar</p>}
+    dock={<p>the dock</p>}
+    overlay={<p>you’re offline</p>}
+    page={page}
+  >
     {children}
   </SkaterFrame>
 );
@@ -42,6 +48,20 @@ describe('a wheel beside the page', () => {
     expect(page().scrollTop).toBe(120);
     fireEvent.wheel(screen.getByText('the bar'), { deltaY: 1, deltaMode: 2 });
     expect(page().scrollTop).toBe(720);
+  });
+
+  it('moves the page from a notice laid over it, and from the toasts', () => {
+    render(
+      <>
+        {frame()}
+        <Toaster />
+      </>,
+    );
+    fireEvent.wheel(screen.getByText('you’re offline'), { deltaY: 100 });
+    expect(page().scrollTop).toBe(100);
+    const toasts = document.querySelector('[data-slot="toast-viewport"]') as HTMLElement;
+    fireEvent.wheel(toasts, { deltaY: 100 });
+    expect(page().scrollTop).toBe(200);
   });
 
   it('is the browser’s own over the page, and nothing when it zooms or goes sideways', () => {
