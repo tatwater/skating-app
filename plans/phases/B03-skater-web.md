@@ -3096,34 +3096,46 @@ From reading reports in a browser on a bad connection. Web only; nothing stored,
 | | Before | Now |
 | --- | --- | --- |
 | **The offline notice** | floated over the page, and under any open report | a strip under the top bar that nothing in the page covers |
-| **A comment, flag, rating or hazard answer sent with no signal** | spun, or sat there | says it's waiting, and that Gli has to stay open for it |
+| **Reading part-way down a page, a report or a hazard as it comes** | the text moved by the strip's height | it stays where it was |
+| **A comment, its delete, a flag, a rating or a hazard answer sent with no signal** | spun, or sat there | says it's waiting, and that Gli has to stay open for it |
 | **The signal back after more than a minute** | what had waited was refused: "You're signed out" | it goes out as the person who sent it |
-| **Somebody else signing in on the page with one waiting** | it could go out as them | it's dropped when the first person leaves |
 | **A reload or a closed tab with one waiting** | lost it without a word | the browser asks first |
 | ***Try again* with no network** | did nothing | "Still no signal" |
-| **A flag on its way** | *Cancel*, which didn't | *Close* |
+| **A flag or a comment's delete on its way** | *Cancel*, which didn't | *Close* |
+| **The flag form opened with no signal** | blank, flagged already or not | says it can't check whether you've flagged it |
 
 **What the build found.** The second row's promise was false until the third. A sign-in lasts a minute; when Convex couldn't
 renew it, it took that for a sign-out, and sent what was waiting as nobody. Against Convex's own server on one machine, with
 the connection cut for 150 seconds: five of five writes ran as nobody before, and five of five as the person after, 12 to 22
 seconds from the connection's return (Convex's own waits between tries).
 
+**What Clerk says when it can't be reached** depends on the browser. One that knows it has no network gets `clerk_offline`.
+One that thinks it has (one bar, a hotel's Wi-Fi) gets a plain `Error` with no code, after nine tries and 162 seconds; a
+sign-in page in place of an answer is a `SyntaxError`. So the app doesn't list those. It lists what a no looks like: no
+token, or an answer of Clerk's in the 400s that isn't about the moment (408, 425, 429, a captcha).
+
 **Clerk out of reach, with everything else there.** A page just opened says the sign-in didn't work and offers *Try again*, as
-before. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,
-and what they send waits and says so, until Clerk is back. Convex's server takes each call and hangs up, which used to read
-as a connection: the notice would have come and gone, calling the page fresh each time.
+before: at once if Clerk refuses, and only after some eleven minutes of Clerk's own tries if it's out of reach. Somebody already signed in goes on until their sign-in runs out, within a minute. Then the notice shows and stays,
+and what they send waits and says so, until Clerk is back, and for up to a minute more, which is Clerk's longest wait between tries. Convex's server takes each call and hangs up, which used to read
+as a connection: the notice would have come and gone, calling the page fresh each time. A line that stays up three seconds
+is one again, though something sent during the gap is slow to be answered.
 
 **What it left.**
 
-- Somebody signed out from elsewhere isn't told that what was waiting went with them.
+- **What one person left waiting can go out as whoever signs in next on that page**, or as nobody, when they sign out with it
+  unsent. It was so before, and it comes next, by itself: what goes with the one who leaves (the connection, what the map
+  has read, the browser's own question) is best settled together.
 - A signal that comes back for a few seconds, renews the sign-in and goes again before Convex's server has heard of it: after
   another minute Convex keeps offering the one that has run out, and nothing goes until the page is reloaded. That's
   Convex's client, and was so before. The line under what's waiting keeps saying that it hasn't gone.
 - Asking for a bounty, following, blocking and the settings say nothing new while they wait, and the browser asks about them
   only once they've left the page.
 - A flag sent and then left for another page opens blank there, with no *Thanks*.
+- A lake's list of reports stays a gray block with no signal, and nothing marks which answer on a hazard was pressed.
+- One press on a report in Latest did nothing, two seconds after another was closed with no signal. Seen once.
 
-**Not tried:** in a signed-in app, or on a real phone.
+**Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
+a rating, a comment and a flag each landed once, as the person who sent them. **Not tried:** on a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

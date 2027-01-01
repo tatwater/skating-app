@@ -17524,9 +17524,10 @@ or nothing at all.
 open report covered the one notice that said why.
 
 - **The offline notice has a strip of its own** under the top bar, and the page and any report, lake or hazard open in it
-  start below it. It covers nothing, and nothing but a dialog over the whole window covers it.
-- **What's waiting says so where it was sent from**: a comment, a reply, an edit, a flag and taking one back, a
-  rating, an answer on a hazard. At once when the browser knows
+  start below it. It covers nothing, and nothing but a dialog over the whole window covers it. What's being read keeps its
+  place as the strip comes and goes.
+- **What's waiting says so where it was sent from**: a comment, a reply, an edit, a comment's delete, a flag and taking
+  one back, a rating, an answer on a hazard. At once when the browser knows
   there's no network: "No connection. Keep Gli open and it'll send when you're back online." Otherwise after four
   seconds, without blaming the connection: "Still trying to send it. Keep Gli open until it goes through." Never "sent" before
   it is, and never "failed" while it waits.
@@ -17535,10 +17536,13 @@ open report covered the one notice that said why.
   that (*Try again* reloads too), where it can: a phone that ends the tab by itself asks nobody. It asks for those
   writes only, never for the small ones the app makes by itself.
 - **It goes out as the person who sent it.** A sign-in lasts a minute, and Convex took "no new one, there's no network" for a
-  sign-out: after a longer gap it sent everything as nobody, and the server refused it. Once a page has had a sign-in, the
-  app answers only when Clerk can be reached. Before that it doesn't wait: the sign-in's own failure screen says so.
-- **And never as anybody else.** What was still waiting when somebody signs out, or their session ends, is dropped with their
-  connection to Convex. Kept, it would have gone out as whoever signed in next on that page.
+  sign-out: after a longer gap it sent everything as nobody, and the server refused it. Once a page has had a sign-in, only
+  Clerk's own word ends it (nobody signed in, the session over, the person refused), and anything else is asked again: with
+  no way to it Clerk has no one error to go by. Before that it doesn't wait: the sign-in's own failure screen says so.
+  **Not yet: that it never goes out as anybody else.** What one person left waiting can still go out as whoever signs in
+  next on that page, as before this. That comes next, by itself.
 - **Refused when it arrives** (the thing deleted, the person blocked, a daily limit), a toast says so.
-- **A flag on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
+- **The flag form says when it can't check** whether they've flagged this already, and can still be sent. A blank one says
+  that they haven't.
+- **A flag or a delete on its way has *Close*, not *Cancel*.** It can't be called back, and still goes. A reply's or an edit's *Cancel* stays
   switched off meanwhile, as it was.
