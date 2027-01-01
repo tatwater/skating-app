@@ -338,7 +338,9 @@ Phase B10 shows public cameras that look at a lake. Three things decide what we 
 - **Live guardrail, to ship with the first cameras:** the credit and a link to the owner on every camera; only
   the newest picture kept; a way to ask that needs no account; the picture down before anyone proves anything;
   the "no" kept on the camera's row (D731). Nothing from a list of unsecured cameras.
-- [ ] YouTube's lines in `TERMS.md` and `PRIVACY.md`, before the first YouTube camera shows.
+- [ ] YouTube's lines in `TERMS.md` and `PRIVACY.md`, before the first YouTube camera shows. Written
+  2027-01-01. The founder approved the wording as written that day, and asking everyone to accept again. It
+  merges with that camera.
 - **Not a gate** (the founder, 2027-01-01): all 37 cameras show in full at launch, the nine pictures with no
   terms found against them included, because the takedown ships at the same time.
 - [ ] The lawyer's answer, asked later in one batch with the other open questions (Q10). **The question, as it

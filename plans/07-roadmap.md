@@ -1191,10 +1191,10 @@ website has it. Built so far: the foundation, which shows skaters nothing.
 
 #### Owed
 - The founder: checking our first guess at each camera's pin and direction, once the console can → [plan §4](./phases/B10-lake-cams.md)
-- The founder: a YouTube key for dev and one for production → [plan §10.1](./phases/B10-lake-cams.md)
+- Production's YouTube key seen by name before B10-1 reaches it; the founder says both are set, and dev's was seen → [plan §10.1](./phases/B10-lake-cams.md)
 - The founder: the letters to Point Bay Marina and Hero's Welcome → [plan §14.3](./phases/B10-lake-cams.md)
 - The lawyer's answer to L21's question, asked in one batch with the others; not a gate → [`08`](./08-legal-feasibility-checklist.md)
-- YouTube's lines in the terms and the privacy notice, before the first YouTube camera shows → [plan §14.1](./phases/B10-lake-cams.md)
+- YouTube's lines in the terms and the privacy notice, approved as written by the founder (2027-01-01), merged with the first YouTube camera; everyone accepts the terms once more → [plan §14.1](./phases/B10-lake-cams.md)
 
 ## Deferred register
 

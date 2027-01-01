@@ -42,7 +42,7 @@ const p = (text: string): TermsBlock => ({ kind: 'p', text });
 const li = (text: string): TermsBlock => ({ kind: 'li', text });
 
 export const TERMS: TermsDocument = {
-  version: '2026-12-21',
+  version: '2027-01-01',
   sections: [
     {
       heading: 'Gli is not a safety authority',
@@ -128,6 +128,9 @@ export const TERMS: TermsDocument = {
         li(
           'Maps and imagery: OpenStreetMap contributors, Protomaps, USGS, and Copernicus Sentinel data.',
         ),
+        li(
+          'Lake camera video: YouTube. By using Gli, you agree to be bound by the YouTube Terms of Service (https://www.youtube.com/t/terms).',
+        ),
         li('Routing: OpenRouteService.'),
         li('Address search: Geoapify.'),
         li('Weather: Open-Meteo and the National Weather Service.'),
@@ -209,6 +212,7 @@ export const TERMS_HASHES: Readonly<Record<string, string>> = {
   '2026-11-24': 'bf27d966264c1d1aff62c1dc6fa0c19fced9d76749270e2d9eaccb34ea20eae3',
   '2026-12-13': 'e74a305f93b0e10c2452518229c73f6c025e592bace124c3ceec810e62e6956e',
   '2026-12-21': '3ebdfe8553f2dddd0b85f59f9f6c667efed11a37b467bb13b5a9696f21908aae',
+  '2027-01-01': 'b3c9b89947875d1996ada14ababb7217aaa6d70e7976c8211a6838978829e2b6',
 };
 
 /**

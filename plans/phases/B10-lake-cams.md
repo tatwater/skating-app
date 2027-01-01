@@ -63,6 +63,11 @@ requests (§12), the tests (§13), and what is still open (§14).
 15. **The phone is out of this phase.** The mobile build comes much later (§9).
 16. **A lake cam keeps its lake active between seasons,** as a saved put-in does, unless it was taken down,
     hidden, or hasn't worked for a year. It never wakes an inactive lake. (D740)
+17. **The website has to work and look good at phone widths.** With the app deferred, a phone's browser is
+    where people will see cameras. This holds for every web piece: the viewer, the mark,
+    the forms, the switch and the console pages.
+18. **YouTube's line goes in our terms with this launch,** knowing that everyone is asked to accept them
+    once more. The founder read the exact wording and approved it as written (§14.1).
 
 ## What the scoping checked (2027-01-01, late morning)
 
@@ -151,7 +156,7 @@ against it, and the date we looked), any "no" from its owner, and its last check
   all stays bounded.
 - **Merging, splitting or removing a lake** carries its cameras, like its landmarks.
 - **Every new table needs a ruling** on what the production seed and dev's refresh do with it (D464). The
-  refresh brings no files, so a refreshed dev has rows with no pictures until dev fetches its own (§14.1).
+  refresh brings no files, so a refreshed dev has rows with no pictures until staff press *Check now* (§2.1).
 
 ### §1.3 — What a picture may and may not say (D3, D733, D734)
 
@@ -324,7 +329,9 @@ changes.
 
 ### §2.1 — The checker
 
-- **It runs on a schedule.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
+- **On a schedule on production only** (D465). Dev checks a camera when staff press *Check now*, and never by
+  itself, so an owner's server hears from us once and not twice.
+- **What it costs.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
   every ten minutes costs about 290.
 - **Each check asks `videos.list` about the video ids we hold.** That's the 290 above. A stream is down when
   its video has ended, or YouTube no longer returns it.
@@ -430,7 +437,7 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
   one unit, so a daily one keeps every channel's name fresh. If YouTube no longer knows the channel, what came
   from it is deleted, and staff are told.
 - **What a search returns is YouTube's data too,** under the same 30 days. The public feed isn't used (§2.1).
-- **No new metrics made from its data** (§14.1), and each embedded video is looked up for *Made for Kids*.
+- **No new metrics made from its data** (§6), and each embedded video is looked up for *Made for Kids*.
 - **No extra projects for more quota.** One for dev and one for production is allowed.
 
 ## §3 — The lake page's viewer and the map mark
@@ -445,7 +452,10 @@ III.E.4. We sign nobody in to YouTube, so everything we get from it is what they
   shows pictures and plays nothing until it's tapped.
 - **YouTube's player loads on a tap,** through YouTube's privacy-enhanced address, because YouTube learns
   something about the viewer once it loads. The page must send its address along (the `Referer` header);
-  YouTube's minimum requirements ask for it.
+  YouTube's minimum requirements ask for it. Send the site's address only, never the lake's page.
+- **We send YouTube no name and no account.** Nothing about the viewer goes in the player's address or its
+  settings, and nothing of YouTube's loads before the tap: no script, no poster. The privacy notice
+  promises this.
 
 ### §3.2 — The map mark
 
@@ -484,7 +494,8 @@ cameras** (D731).
    player goes. The one thing we can't reach is a copy a browser already has (§2.2).
 5. **The camera stays as a link** to the owner's site, in a new tab. The "no" stays on its row, so neither
    a new suggestion nor a staff edit can turn the picture back on without the owner's yes. It lives on the
-   row and not the ticket, because support is cleared each July (D434).
+   row and not the ticket, because support is cleared each July (D434). The message and the owner's contact
+   address stay in support, under its rules, and are never copied to the row.
 6. **One exception:** if the owner doesn't want the link either, or the camera shows somebody's home,
    staff hide it from skaters and keep the row.
 
@@ -502,17 +513,18 @@ A *Lake cams* page in the console's Machinery (D736), one row for each camera, t
 - **On every row:** its type, its lake, how often it was opened this week, and how old its picture is or
   whether it's live.
 - **For one camera:** when its picture last changed and how often it usually does, how much of the last 30
-  days it was up, its past trouble, what skaters see right now, what lets us show it, and who placed it.
-- **Health marks:** how fast it answers; stuck on one picture; a blank or black picture; a sudden change in
-  the picture's size; a new address or a certificate about to lapse; embedding switched off; open flags. The
-  blank check looks at brightness only, and never at the ice.
+  days it was up (never for a YouTube camera, below), its past trouble, what skaters see right now, what lets
+  us show it, and who placed it.
+- **Health marks:** how fast it answers; stuck on one picture; a picture file too small to be a real view; a
+  sudden change in the picture's size; a new address or a certificate about to lapse; embedding switched
+  off; open flags. The tiny file stands in for a blank or black picture, since our cleaner never decodes one (D449).
+- **No uptime figure for a YouTube camera.** YouTube doesn't allow new metrics made from its data, and "up
+  for 27 of the last 30 days" may be one. Its row shows when we last saw it live and our own failed checks.
 - **Across the top:** how many are showing, live, fresh and off, and the day's YouTube units.
 - **"Usually" is learned from each camera,** so one that changes every two minutes and one that changes
   hourly are each late by their own clock. What skaters see keeps to six hours, a day and three days.
 - **Opens are counts by day, never who.** They come from our own table, so the page needs no analytics tool.
 - **Actions:** check now, edit, take it down.
-
-Two of these need an answer before they're built: the blank check and YouTube's uptime (§14.1).
 
 ## §7 — Suggestions
 
@@ -563,6 +575,9 @@ All of it, on the phone: the viewer, the mark, the flag, the suggestion and the 
 ## §10 — Setup, for the founder
 
 ### §10.1 — The YouTube key
+
+**Done, the founder says (2027-01-01): both are set.** `YOUTUBE_API_KEY` was seen by name on dev. Nobody has
+checked production's from here, so look for it before B10-1 reaches production.
 
 Two keys, one for each deployment, each in a Google Cloud project you already have. YouTube wants one
 project for each app, and [says plainly](https://developers.google.com/youtube/terms/developer-policies-guide)
@@ -800,29 +815,28 @@ The launch list is loaded only once B10-3 is out. The phone (§9) is not among t
 - A takedown: the stored file is deleted, the keeper refuses its address, the camera still shows as a link,
   and no suggestion, edit or checker run brings the picture back without the owner's yes.
 - Merging, splitting and removing a lake.
+- YouTube gets nothing before the tap, and no name, account or lake page address after it.
+- A takedown request is erased with the rest of support, and the camera's "no" outlives it without naming
+  who asked.
+- Every web piece at a phone's width, in the browser tests.
 
 ## §14 — Still open
 
-### §14.1 — Questions the build has to settle
+### §14.1 — Questions the plan raised, now settled (2027-01-01)
 
-- **Which deployment checks the cameras.** D465 runs scheduled fetches of shared data on production only,
-  and the letter promises an owner one visit every ten minutes or so, not two. Suggested: the schedule runs
-  on production alone, and dev checks a camera only when staff press *Check now*. Both still need a key.
-- **The blank or black picture check needs the picture decoded.** Core's cleaner never decodes one (D449).
-  Either the check goes, or something new decodes pixels. A very small file is a cheap stand-in.
-- **YouTube's uptime on Machinery.** YouTube's
-  [developer policies](https://developers.google.com/youtube/terms/developer-policies) don't allow new
-  metrics made from its data. "Up for 27
-  of the last 30 days" may be such a metric. Suggested: for a YouTube camera, keep when we last saw it live
-  and our own failed checks, and no percentage.
-- **Videos marked *Made for Kids*.** The same policies want that looked up for every video we embed, with
-  tracking off when it is. The checker can read it in the call it already makes.
-- **Our terms and privacy notice.** The same policies (III.A) want our terms to link
-  [YouTube's](https://www.youtube.com/t/terms) and say that people using Gli agree to them. They want the
-  privacy notice to say that Gli uses YouTube API Services, link
-  [Google's privacy policy](http://www.google.com/policies/privacy), and say what is collected and shared,
-  that YouTube may show ads, and that it may keep cookies in the browser. Changing the terms' version asks every skater to
-  accept again, so that waits on the founder. It's owed before the first YouTube camera shows.
+- **Which deployment checks the cameras:** production on a schedule, dev only by *Check now* (§2.1).
+- **The blank or black picture check:** a very small file stands in for it, and nothing decodes pixels (§6).
+- **YouTube's uptime on Machinery:** no figure. We keep when we last saw it live and our own failed checks
+  (§6).
+- **Videos marked *Made for Kids*.** YouTube's
+  [developer policies](https://developers.google.com/youtube/terms/developer-policies) want that looked up for
+  every video we embed, with tracking off when it is. The checker reads it in the call it already makes.
+- **Our terms and privacy notice** (the same policies, III.A). The founder approved YouTube's line in the
+  terms, knowing everyone accepts again once, then read both texts and approved them as written (2027-01-01).
+  Not a word changes without asking again. They ship in the pull request that shows the first YouTube camera.
+  If that merges on a later day, both dates and both pinned hashes move with it, and the words don't.
+  What the notice promises is a requirement here: the tap and what YouTube isn't sent (§3.1), counts with no
+  person (§6), and a takedown message kept like any support mail (§5).
 
 ### §14.2 — Not checked
 
