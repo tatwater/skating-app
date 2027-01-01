@@ -82,15 +82,19 @@ const gaveWay = (r: FilterableReading) =>
 const mayBeUnder = (r: FilterableReading, floorCm: number) =>
   gaveWay(r) || (lowestCm(r) ?? floorCm) < floorCm;
 
-/** Does the report say there was no snow on it, and nothing anywhere that there was? */
-function saysNoSnow(report: FilterableReport): boolean {
-  const { snow } = report;
+/**
+ * Does the report say there was no snow, and nothing anywhere that there was? One that describes the surface
+ * and never mentions snow says neither: the filter lets it through, and the heading can't speak for it.
+ */
+function saysNoSnow({ snow, sawSnow }: FilterableReport): boolean {
+  if (snow === undefined || sawSnow === true) return false;
+  const { coverage, depthCm, drifts, plowedPath } = snow;
   const some =
-    (snow?.coverage !== undefined && snow.coverage !== 'none') ||
-    (snow?.depthCm ?? 0) > 0 ||
-    report.sawSnow === true;
-  // A surface described with no snow in it says so, as the filter has always read it.
-  return !some && (snow !== undefined || surfaceTagKeys(report.surfaceTags).length > 0);
+    (coverage ?? 'none') !== 'none' ||
+    (depthCm ?? 0) > 0 ||
+    (drifts ?? 'none') !== 'none' ||
+    plowedPath === true;
+  return !some && (coverage === 'none' || depthCm === 0);
 }
 
 /**
@@ -231,7 +235,7 @@ export function filterGroupHeadings(
     thickness: [`Every reading ${figure} or more`, 'No thickness given'],
     ice: [`${anyOf(filters.iceTypes ?? [])} reported`, 'No ice type given'],
     surface: [`${anyOf(filters.surfaceTags ?? [])} reported`, 'No surface given'],
-    snow: ['Reported with no snow', 'Snow not ruled out'],
+    snow: ['Reported with no snow', 'Some snow, or snow not mentioned'],
   };
   const [gives, leavesOut] =
     more.length > 0 ? ['Matches your filters', 'Missing something you asked for'] : words[only];

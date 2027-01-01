@@ -78,8 +78,8 @@ describe('filterGroupOf: the other details', () => {
       [{ qualityFloor: 'good' }, report({ skateQuality: 'good' })],
       [{ iceTypes: ['black_ice'] }, report({ iceTypes: ['black_ice'] })],
       [{ surfaceTags: ['glass'] }, report({ surfaceTags: ['glass'] })],
-      [{ noSnow: true }, report({ surfaceTags: ['glass'] })],
       [{ noSnow: true }, report({ snow: { coverage: 'none' } })],
+      [{ noSnow: true }, report({ snow: { depthCm: 0 } })],
     ];
     for (const [filters, given] of cases) {
       expect(filterGroupOf(given, filters)).toBe('gives');
@@ -87,15 +87,23 @@ describe('filterGroupOf: the other details', () => {
     }
   });
 
-  it('takes no report with snow anywhere for one without', () => {
+  it('takes only a report that says there was no snow for one', () => {
+    const none = { coverage: 'none' as const };
     for (const over of [
+      // A surface, or a word on how it skated, says nothing of snow.
+      { surfaceTags: ['glass' as const] },
+      { snow: { impediment: 'didnt_matter' as const } },
       { snow: { coverage: 'mostly' as const } },
       { snow: { depthCm: 3 } },
-      { sawSnow: true },
+      // It says none, and then that there was some.
+      { snow: { ...none, drifts: 'avoidable' as const } },
+      { snow: { ...none, plowedPath: true } },
+      { snow: none, sawSnow: true },
     ])
-      expect(filterGroupOf(report({ surfaceTags: ['glass'], ...over }), { noSnow: true })).toBe(
-        'leavesOut',
-      );
+      expect(filterGroupOf(report(over), { noSnow: true })).toBe('leavesOut');
+    expect(filterGroupOf(report({ snow: { ...none, drifts: 'none' } }), { noSnow: true })).toBe(
+      'gives',
+    );
   });
 
   it('needs every detail asked for, and a thin reading outranks one left out', () => {
@@ -247,7 +255,10 @@ describe('filterGroupHeadings', () => {
       'Glass or smooth reported',
       'No surface given',
     ]);
-    expect(labels({ noSnow: true })).toEqual(['Reported with no snow', 'Snow not ruled out']);
+    expect(labels({ noSnow: true })).toEqual([
+      'Reported with no snow',
+      'Some snow, or snow not mentioned',
+    ]);
   });
 
   it('has one plain heading for several', () => {
