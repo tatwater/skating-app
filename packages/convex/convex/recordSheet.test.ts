@@ -946,6 +946,10 @@ describe('the pane’s words, its "If overturned" date, what comes back, and pre
     expect(
       (await reversedOf(matt.as, rob.id)).rows.find((x) => x.targetId === reportIds[0])?.content,
     ).toMatchObject({ post: { body: 'Gray ice to the island' } });
+    await rob.as.mutation(api.reports.remove, { reportId: reportIds[0] as Id<'reports'> });
+    expect((await deletedOf(matt.as, rob.id)).rows.map((x) => x.content)).toMatchObject([
+      { text: null, post: { body: 'Gray ice to the island' } },
+    ]);
     // Nothing comes back with a comment.
     const c = await comment(await report(kate.id));
     const cpane = await matt.as.query(api.contentRecord.item, {

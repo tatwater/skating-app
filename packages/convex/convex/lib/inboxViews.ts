@@ -803,11 +803,13 @@ async function flagTargetView(
           facts: { targetType, targetStatus: null },
         };
       const postWords = postWordsOf(await postReadOf(r, doc as Doc<'reports'>));
+      const post = await r.get<'posts'>('post', (doc as Doc<'reports'>).postId);
       return {
         view: {
           ...base,
           targetType,
-          report,
+          // Its post's words kept back are words kept back too: it isn't said to have none.
+          report: post === null ? report : { ...report, ...r.held(post) },
           ...(postWords !== null ? { postWords } : {}),
           ...(postWords?.title ? { postTitle: postWords.title } : {}),
         },

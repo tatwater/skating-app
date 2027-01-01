@@ -316,6 +316,8 @@ describe('a report whose words are its post’s (the sheet’s main box)', () =>
           return JSON.stringify([await rowLabel(r, item), await itemView(r, item)]);
         });
       expect(await read(false)).not.toContain(WORDS);
+      // Kept back, and said so, whichever of the two is down.
+      expect(await read(false)).toContain('"wordsHeld":true');
       expect(await read(true)).toContain(WORDS);
     }
   });
