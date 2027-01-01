@@ -1,8 +1,15 @@
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { createPostDraft, createReportDraft, type DraftPhoto, revivePostDraft } from './draftQueue';
+import {
+  createPostDraft,
+  createReportDraft,
+  type DraftPhoto,
+  type PostDraft,
+  revivePostDraft,
+} from './draftQueue';
 import { haversineMeters } from './geometry';
+import { withoutStart } from './nextReport';
 import {
   ACCESS_LINE_TOO_LONG,
   addEarlierVisit,
@@ -199,6 +206,37 @@ describe('toPostDraft / postSheetFromDraft — the round trip', () => {
     };
     expect(toPostDraft(reopened, 'pending', NOW, later).reports[0]?.sentPins).toEqual(more);
     expect(toPostDraft(post, 'pending', NOW).reports[0]).not.toHaveProperty('sentPins');
+  });
+
+  it('reopens still knowing what a lake was started with from what its author said of it', () => {
+    let post = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint);
+    post = updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, {
+        type: 'select',
+        field: 'observedFrom',
+        key: 'shore',
+        value: 'shore',
+      }),
+    }));
+    post = addLake(
+      post,
+      { waterBodyId: 'wb2', bodyName: 'Fairlee' },
+      NOW,
+      mint,
+      'America/New_York',
+    );
+    const held = JSON.parse(JSON.stringify(toPostDraft(post, 'draft', NOW))) as PostDraft;
+    const [first, second] = postSheetFromDraft(held, NOW)?.reports ?? [];
+    expect(first).not.toHaveProperty('startedWith');
+    expect(second?.startedWith).toEqual({ observedFrom: 'shore' });
+    // So a track brought in after that still says how it was seen, over what came from the lake before.
+    const own = withoutStart(second as SheetReport);
+    expect(selectedValues((second as SheetReport).sheet, 'observedFrom')).toEqual(['shore']);
+    expect(selectedValues(own.sheet, 'observedFrom')).toEqual([]);
+    // And what they'd said themselves stays.
+    const said = withoutStart(first as SheetReport);
+    expect(selectedValues(said.sheet, 'observedFrom')).toEqual(['shore']);
   });
 
   it('saves held or queued, carries photos, the track and the bundle choice, and reopens as itself', () => {

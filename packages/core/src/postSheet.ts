@@ -322,6 +322,7 @@ export function postSheetFromDraft(draft: PostDraft, openedAtMs: number): PostSh
       ...(r.hazardRefs !== undefined ? { savedHazardRefs: r.hazardRefs } : {}),
       ...(r.sentPins !== undefined ? { sentPins: r.sentPins } : {}),
       ...(r.sentPinIds !== undefined ? { sentPinIds: r.sentPinIds } : {}),
+      ...(r.startedWith !== undefined ? { startedWith: r.startedWith } : {}),
     });
   }
   if (reports.length === 0) return null;
@@ -612,6 +613,7 @@ export function toPostDraft(
     const sentPinIds = sent?.sentPinIds ?? r.sentPinIds;
     return {
       ...report,
+      ...(r.startedWith !== undefined ? { startedWith: r.startedWith } : {}),
       ...(sentPins !== undefined ? { sentPins } : {}),
       ...(sentPinIds !== undefined ? { sentPinIds } : {}),
     };
