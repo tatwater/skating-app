@@ -181,3 +181,34 @@ export const APerson: Story = {
     await expect(within(dialog).getByRole('button', { name: 'Send' })).toBeDisabled();
   },
 };
+
+/**
+ * Opened with the keyboard, the box has the focus and no reason does: the first one emails the staff, and
+ * a space bar pressed again would have picked it.
+ */
+export const OpenedByKeyboard: Story = {
+  args: {} as never,
+  render: () => (
+    <div className="p-(--space-5)">
+      <FlagDialogView target="report" onSubmit={async () => {}} />
+    </div>
+  ),
+  play: async () => {
+    const body = within(document.body);
+    for (const key of [' ', '{Enter}']) {
+      body.getByRole('button', { name: 'Flag' }).focus();
+      await userEvent.keyboard(key);
+      const dialog = await body.findByRole('dialog', { name: 'Flag this report' });
+      await waitFor(() => expect(dialog).toHaveFocus());
+      await userEvent.keyboard(' ');
+      await userEvent.keyboard('{Enter}');
+      for (const reason of within(dialog).getAllByRole('radio')) {
+        await expect(reason).not.toBeChecked();
+      }
+      await expect(within(dialog).getByRole('button', { name: 'Send' })).toBeDisabled();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(body.getByRole('button', { name: 'Flag' })).toHaveFocus());
+    }
+  },
+};
