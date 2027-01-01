@@ -10,6 +10,7 @@ import {
 } from './hazardGeometry';
 import { sectorFrame, sectorWitness } from './sectorGeometry';
 import {
+  answerPinWords,
   describeSightings,
   drawnCoversDerived,
   fitToVertexCap,
@@ -22,6 +23,7 @@ import {
   sightingsMakePins,
   sightingsTakenBack,
   whereNamesPinShape,
+  wroteOnHazard,
 } from './sightingHazards';
 
 type Fixture = { polygon: Polygon | MultiPolygon; interiorPoint: LatLng | null };
@@ -521,6 +523,15 @@ describe('describeSightings', () => {
   it('says each once, where it was', () => {
     expect(plain).toEqual([expect.stringMatching(/north/), expect.stringMatching(/south/)]);
     expect(describeSightings({ sightings: [...seen, at('open', 'N')] })).toEqual(plain);
+  });
+
+  it('is told from a hazard somebody wrote on, by what it says where nothing else does', () => {
+    const description = answerPinWords('Still open, north end');
+    expect(wroteOnHazard({ description })).toBeUndefined();
+    expect(wroteOnHazard({ description: 'Anything', fromSighting: 'open' })).toBeUndefined();
+    expect(wroteOnHazard({ description: '' })).toBeUndefined();
+    expect(wroteOnHazard({})).toBeUndefined();
+    expect(wroteOnHazard({ description: 'Seen from the road' })).toBe('Seen from the road');
   });
 
   it('has the ones their author moved and then took off the map, each once, by what it was', () => {

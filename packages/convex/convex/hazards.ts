@@ -62,6 +62,7 @@ import {
   seasonOf,
   seasonStartMs,
   storableShape,
+  wroteOnHazard,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -1296,6 +1297,9 @@ async function reportHazards(
     if (!isUserVisibleHazard(live)) continue;
     const marked = its(pin) && pin.wentThroughAt !== undefined;
     const already = listed.get(live._id);
+    const words = wroteOnHazard(pin);
+    if (already !== undefined && already.words === undefined && words !== undefined)
+      already.words = words;
     if (already !== undefined && !(marked && already.wentThrough === undefined)) continue;
     let near = landmarks.get(live.waterBodyId);
     if (near === undefined) {
@@ -1313,7 +1317,7 @@ async function reportHazards(
     listed.set(live._id, {
       ...(await listedHazard(ctx, live, near, now, pin)),
       ...(wentThrough !== undefined ? { wentThrough } : {}),
-      ...(pin.description && pin.fromSighting === undefined ? { words: pin.description } : {}),
+      ...(words !== undefined ? { words } : {}),
       mayTakeBack:
         viewerId !== undefined &&
         live.createdByUserId === viewerId &&

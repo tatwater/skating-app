@@ -117,7 +117,8 @@ describe('a report’s hazards', () => {
       sightings: [open],
       hazards: [
         pinArgs({ description: 'Creaks by the big rock.' }),
-        pinArgs({ type: 'pressure_ridge' }, 900),
+        // One from before a pin said which answer it was made from.
+        pinArgs({ type: 'pressure_ridge', description: 'Seen, not skated: Pressure ridge' }, 900),
         pinArgs({ type: 'open_water', description: 'Seen, not skated: Still open' }, 1800),
       ],
     });
@@ -139,6 +140,11 @@ describe('a report’s hazards', () => {
     await t.run((ctx) => ctx.db.patch(theirs, { firstReportedAt: OFF_ICE - DAY }));
     expect(await foldTogether(t, theirs, ids[0] as Id<'hazards'>)).toBe(theirs);
     expect(await words()).toBe('Creaks by the big rock.');
+    // So it is when two of the report's own are one by now, and the newer says nothing.
+    expect(await foldTogether(t, theirs, ids[2] as Id<'hazards'>)).toBe(theirs);
+    await t.run((ctx) => ctx.db.patch(ids[2] as Id<'hazards'>, { createdAt: NOW + DAY }));
+    const both = (await listed(reader, reportId)).filter((h) => h.id === theirs);
+    expect(both).toMatchObject([{ words: 'Creaks by the big rock.' }]);
     // And somebody who has left took their words with them.
     await t.run((ctx) => ctx.db.patch(ids[0] as Id<'hazards'>, { description: undefined }));
     expect(await words()).toBeUndefined();

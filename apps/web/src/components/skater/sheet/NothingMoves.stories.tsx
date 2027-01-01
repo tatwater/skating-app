@@ -10,7 +10,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must, phoneScreen, realFinger, realPair } from '@/components/kit/storyKit';
@@ -545,6 +545,66 @@ export const WhatThePointerIsOnStays: StoryObj = {
     await drawn();
     await expect(Math.abs(top(done) - doneWas)).toBeLessThan(1);
     await expect(answers()).toEqual({});
+  },
+};
+
+/**
+ * What's being typed under them comes before them, for as long as it takes, and till the mouse goes to one of
+ * them: the list grows over it, and it doesn't go off down the page.
+ */
+export const WordsBeingTypedStay: StoryObj = {
+  render: () => <Sheet phone={false} lake={ROUND} />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const c = within(canvasElement);
+    say({ type: 'setScalar', key: 'putInId', value: 'putIn-4' });
+    (await c.findByRole('button', { name: 'Icy lot' })).click();
+    const field = await c.findByRole('textbox', { name: /^A line about what you found/ });
+    const top = () => field.getBoundingClientRect().top;
+    column().scrollTop += top() - window.innerHeight * 0.8;
+    await drawn();
+    await expect(boxes().some(([, , , h], i) => h && (boxes()[i]?.[0] ?? -1) > 0)).toBe(true);
+    await userEvent.type(field, 'By the ramp');
+    await expect(field).toHaveFocus();
+    await later(A_WHILE);
+    const was = top();
+    change((r) => ({ ...r, activityId: 'a' }));
+    await answer('gpsActivities:listMine', [TRACK]);
+    await waitFor(() => expect(rows().length).toBeGreaterThan(8));
+    await drawn();
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+
+    const last = must([...canvasElement.querySelectorAll('[data-hazard]')].at(-1));
+    const { x, y } = middle(last);
+    document.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' }),
+    );
+    await drawn();
+    const rowWas = last.getBoundingClientRect().top;
+    say({ type: 'setScalar', key: 'hazardIds', value: ['own-1'] });
+    await answer('hazards:listOwn', { hazards: [ownHazard('own-1')], takenBack: [] });
+    await drawn();
+    await expect(Math.abs(last.getBoundingClientRect().top - rowWas)).toBeLessThan(1);
+    await expect(Math.abs(top() - was)).toBeLessThan(1);
+  },
+};
+
+/** What's pressed over the questions in the same column opens where it is: nothing under it is being pressed. */
+export const WhatOpensOverThemStaysInSight: StoryObj = {
+  render: () => <Sheet phone />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 300);
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const c = within(canvasElement);
+    c.getByRole('button', { name: 'Got off at 3 pm' }).click();
+    await drawn();
+    await expect(boxes().every(([top]) => (top ?? 0) >= window.innerHeight)).toBe(true);
+    const was = column().scrollTop;
+    const add = c.getByRole('button', { name: 'Add your GPS track' });
+    add.click();
+    await expect(await c.findByText('Your GPS track is on this lake.')).toBeVisible();
+    await drawn();
+    await expect(column().scrollTop).toBe(was);
   },
 };
 

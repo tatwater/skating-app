@@ -15,6 +15,7 @@
  */
 
 import {
+  answerPinWords,
   type BBox,
   bboxIntersects,
   DUPLICATE_MATCH_METERS,
@@ -382,7 +383,7 @@ export async function deriveSightingHazards(
         ...(derived.shape.radiusMeters !== undefined
           ? { radiusMeters: derived.shape.radiusMeters }
           : {}),
-        description: `Seen, not skated: ${describeSighting(sighting, bayNames)}`,
+        description: answerPinWords(describeSighting(sighting, bayNames)),
         ...(args.seenAt !== undefined ? { seenAt: args.seenAt } : {}),
         ...(args.drawnInReport !== undefined ? { drawnInReport: args.drawnInReport } : {}),
         ...(key !== undefined ? { idempotencyKey: key } : {}),

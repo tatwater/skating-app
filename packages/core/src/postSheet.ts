@@ -410,6 +410,8 @@ function allItSays(post: PostSheet): string {
         scalars: {
           ...scalars,
           hazardIds: undefined,
+          // The section itself is something said, before anything in it is.
+          accidentThere: scalars.accident !== undefined,
           // Shown is what it is when nobody says.
           showPutIn: scalars.showPutIn === false ? false : undefined,
         },

@@ -16561,7 +16561,8 @@ them: its card is above them, its words went into them, and what was pressed las
 
 - **What the track says of a hazard has its own line**, under *See on map*, there before the track is.
 - **A press beside the list, or in the form over it, holds nothing in the list.** The rows are held then, where they are
-  on the screen. A press in the list holds what was pressed for a second, as before.
+  on the screen. A press in the questions holds what was pressed for a second, as before, and words being typed are held
+  for as long as they're typed, until the mouse goes to one of the rows.
 - **The track changes who's in the list only at its end** (D612): those it went past that weren't asked about are added.
 - **Nearer than 5 m, "you were right by it".** A phone doesn't know where it is any better, so "0 m off" said too much.
 
@@ -16581,7 +16582,7 @@ that it was "part of the lake".
 - **Never where it was.** Its author said the first place was wrong, and nothing is at the second.
 - **It's about the mark, never the ice** (D3). It doesn't say the hazard has gone.
 - **What its author wrote on a hazard is under its name on the report's page.** One made from an answer has no words of
-  theirs, so it shows none.
+  theirs, so it shows none. One from before pins said which answer they came from is known by its "Seen, not skated: ".
 
 **Cost:** one moved and taken off before this shipped still says only "part of the lake".
 

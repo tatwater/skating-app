@@ -206,7 +206,9 @@ async function staysUp(
  */
 function movedAnswerOf(hazard: Doc<'hazards'>, report: Doc<'reports'>): string | undefined {
   const key = hazard.fromSighting;
-  if (key === undefined || !report.movedSightings?.includes(key)) return undefined;
+  // Two can have come of one answer, taken off and given again: this is the one that moved, or it isn't.
+  if (key === undefined || hazard.movedAt === undefined) return undefined;
+  if (!report.movedSightings?.includes(key)) return undefined;
   if (report.movedThenTakenBack?.includes(key)) return undefined;
   return sightingsOf(report).some((s) => sightingKey(s) === key) ? key : undefined;
 }

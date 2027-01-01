@@ -1623,6 +1623,12 @@ describe('an edit put back as it was', () => {
     expect(act(changed, ...andBack).dirty).toBe(false);
   });
 
+  it('counts the section for somebody who went through, before anything in it is said', () => {
+    const added = act(opened(), { type: 'setScalar', key: 'accident', value: { who: [] } });
+    expect(added.dirty).toBe(true);
+    expect(act(added, { type: 'setScalar', key: 'accident', value: undefined }).dirty).toBe(false);
+  });
+
   it('counts every other thing a save would send or lose', () => {
     const on = (update: (r: SheetReport) => SheetReport) => (p: PostSheet) =>
       updateReport(p, 'rep-1', update);

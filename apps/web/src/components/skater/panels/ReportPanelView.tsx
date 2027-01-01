@@ -178,7 +178,7 @@ export function ReportPanelView({
                   {hazard.words !== undefined && (
                     <p
                       data-slot="hazard-words"
-                      className="m-0 text-row leading-body text-fg1 [text-wrap:pretty]"
+                      className="m-0 whitespace-pre-wrap text-row leading-body text-fg1 [text-wrap:pretty]"
                     >
                       {hazard.words}
                     </p>

@@ -508,6 +508,12 @@ describe('a hazard an answer put up, moved, and then taken off the map', () => {
     await left.takeBack();
     expect(await reportOf(left.t, left.reportId)).not.toHaveProperty('movedThenTakenBack');
 
+    // Nor of an older one of the same answer, when it's the newer that was moved and is still up.
+    const two = await reported();
+    await two.t.run((ctx) => ctx.db.patch(two.reportId, { movedSightings: [key] }));
+    await two.takeBack();
+    expect(await reportOf(two.t, two.reportId)).not.toHaveProperty('movedThenTakenBack');
+
     // Taking the answer off takes the pin with it, and there's nothing left to say it of.
     const dropped = await reported();
     await dropped.reshape(dropped.id, spot(300));

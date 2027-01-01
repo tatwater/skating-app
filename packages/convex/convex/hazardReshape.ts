@@ -23,6 +23,7 @@
  */
 
 import {
+  answerPinWords,
   CROSSINGS_CHANGED_WORDS,
   type CrossingMark,
   closedWords,
@@ -244,7 +245,7 @@ function wordsAfterMove(hazard: Doc<'hazards'>): Partial<Pick<Doc<'hazards'>, 'd
   );
   return sighting === undefined
     ? {}
-    : { description: `Seen, not skated: ${describeSighting({ type: sighting })}` };
+    : { description: answerPinWords(describeSighting({ type: sighting })) };
 }
 
 /** The stamp of a save. Always later than the last, so two in one millisecond are still two. */

@@ -139,6 +139,22 @@ export function describeSightings(
   ];
 }
 
+/** How a hazard made from an answer describes itself: with the answer, which is nothing anybody wrote. */
+const FROM_AN_ANSWER = 'Seen, not skated: ';
+export const answerPinWords = (answer: string): string => `${FROM_AN_ANSWER}${answer}`;
+
+/**
+ * What a person wrote on a hazard, if they did. One made from an answer before pins were told apart
+ * (`fromSighting`) is known by its words.
+ */
+export const wroteOnHazard = (pin: {
+  description?: string;
+  fromSighting?: string;
+}): string | undefined =>
+  pin.fromSighting !== undefined || pin.description?.startsWith(FROM_AN_ANSWER)
+    ? undefined
+    : pin.description || undefined;
+
 /** What a report says of a hazard its author moved, and then took back: about the marker, never the ice (D3). */
 export const movedThenTakenBackWords = ({ own }: { own: boolean }): string =>
   `${own ? 'You' : 'They'} moved this one, and then took it off the map`;
