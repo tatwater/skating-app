@@ -40,7 +40,7 @@ import { SpotSize } from './SpotSize';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
-import { useBayBehind } from './useBayBehind';
+import { useBayBehind, useFromBay } from './useBayBehind';
 import { useMovedSightings } from './useMovedSightings';
 import { type SheetBody, useSheetBody } from './useSheetBody';
 import { withoutMapWords } from './withoutMap';
@@ -208,7 +208,7 @@ interface PlacingProps {
  * it is up, so there are the region map and this one, never a third.
  */
 export function PlacingFrame(props: PlacingProps) {
-  const body = useSheetBody(props.report.sheet.waterBodyId);
+  const body = useFromBay(useSheetBody(props.report.sheet.waterBodyId), props.report.bayId);
   const moved = useMovedSightings();
   return <PlacingFrameView {...props} body={body} moved={moved} />;
 }

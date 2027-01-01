@@ -39,7 +39,6 @@ import {
   HAZARD_OFF_WATER_WORDS,
   type HazardConsensus,
   type HazardShape,
-  hazardBbox,
   hazardPlaceLine,
   heldByLake,
   initialLifecycleState,
@@ -256,13 +255,13 @@ export function placeDrawing(drawn: HazardShape, body: Doc<'waterBodies'>): Plac
   // the body or the clip can't be done safely, so the common case stores nothing and reads fall back to
   // the live footprint. The bbox is derived from the *same* polygon that
   // gets stored, so the prefilter box, the drawn halo and the measured distance are one shape.
-  const { shape, clippedFootprint } = held;
+  const { shape, bbox, clippedFootprint } = held;
   return {
     geometryKind: shape.geometryKind,
     geometry: shape.geometry as Doc<'hazards'>['geometry'],
     ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
     ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
-    bbox: hazardBbox(shape, clippedFootprint),
+    bbox,
     ...(clippedFootprint ? { clippedFootprint } : {}),
   };
 }

@@ -577,12 +577,13 @@ export function consensusSummary(people: number, pins: number): string {
 
 /**
  * The two refusals of a hazard dated by its report: the window is the report's own
- * (`freshnessRefusal`), and the words say which answer to change.
+ * (`freshnessRefusal`), and the words say which answer to change. They fit a look from shore too: it has a
+ * time, and nobody got off the ice (`seenOffIce`).
  */
 export const STALE_HAZARD_MESSAGE =
-  'Hazards can be posted up to a week after you saw them. Check when your report says you got off the ice.';
+  'Hazards can be posted up to a week after you saw them. Check the day and time on your report.';
 export const FUTURE_HAZARD_MESSAGE =
-  'That would date the hazard in the future. Check when your report says you got off the ice.';
+  'That would date the hazard in the future. Check the day and time on your report.';
 /**
  * The same bounds for one posted on its own, where the person said when they saw it (and a crossing past
  * its three days, which would be off the map as it went up).
@@ -596,7 +597,7 @@ export const CROSSING_REPORT_TOO_OLD_MESSAGE =
   'Crossings come off the map after three days, and your report is from before that. If you’ve just changed its day, save that first and then add the crossing.';
 /** A report's day moved to where a crossing drawn in it would be off the map (`isPassageExpired`). */
 export const CROSSING_PAST_MESSAGE =
-  'Crossings come off the map after three days, and that day would put yours past it. Check when your report says you got off the ice, or take the crossing back from its own page first.';
+  'Crossings come off the map after three days, and that day would put yours past it. Check the day and time on your report, or take the crossing back from its own page first.';
 
 /**
  * A refusal of the day a report gives its hazards, or `null` for any other: its own words, without the

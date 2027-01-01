@@ -2697,6 +2697,63 @@ opened. The phone app's half is on [the running list](./B04-skater-contributions
 
 **Not tried:** any of it in a signed-in app or on a phone.
 
+### 8.39 Many lakes, the second pass (2026-12-31)
+
+What the founder ruled on after §8.35. Web, core and the server, with two small things in the phone app; no change to what's
+stored, and nothing to run. Decisions: D626, D627, D628, D629, D630.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Reports in a post** | ten | twenty |
+| **The next lake** | starts empty | starts with how the last was seen, and its day |
+| **A thickness, on a card** | nowhere, but for the thin-ice warning | "3″ · measured once", in gray |
+| **Who a look from shore is for** | four to pick from, and *Experienced only* added on thin ice | *Don't go* or nothing |
+| **How a look from shore was** | needed | not needed |
+| **A bay picked in the search** | the whole lake | its map and lists start with the bay |
+| **An unnamed lot, on a report** | "Parked at one of the lake's lots" | "Parked at the lot near" a place, or "toward the east" |
+| **A hazard whose time can't be right** | "Check when your report says you got off the ice." | "Check the day and time on your report." |
+| **Delete on a tab, then Enter** | dropped a filled-in report | starts on *Keep it* |
+| **Taking off a lake seen from shore** | "when you were out" | "when you looked" |
+| **Taking off the open lake** | opens the first | opens the one beside it |
+
+**Proved on a throwaway local backend** (localhost only), every report at its most: 25 located sightings that make a hazard, 30 ice kinds
+and 30 surfaces with notes, 50 readings, 15 photos, 5,000 characters of notes; 20 people following each lake. Limits: 32,000 documents
+read and 16,000 written, 16.8 MB each way, 1 s of the function's own time. The times are from a
+busy machine: the low end is a quieter moment, and at its busiest the largest posts were stopped at 1 s and went through on
+another try.
+
+| | documents read | written | read | written | function time |
+| --- | --- | --- | --- | --- | --- |
+| posting twenty, on twenty lakes | 3,394 | 1,622 | 9.20 MB | 3.87 MB | 332 to 983 ms |
+| posting twenty visits to one lake | 3,636 | 1,481 | 8.30 MB | 3.59 MB | 245 to 812 ms |
+| posting twenty, on the region's twenty largest outlines | | | 11.69 MB | 5.39 MB | 631 ms |
+| posting twenty everyday ones, two hazards drawn on each | 2,964 | 1,324 | 2.76 MB | 0.99 MB | 242 to 937 ms |
+| editing one of them | 371 at most | 7 | 7.63 MB at most | 0.68 MB | 115 to 317 ms |
+| deleting the post | 820 at most | 191 | 12.72 MB at most | 4.59 MB | 98 to 303 ms |
+| posting twenty, each with 25 hazards of 20 corners | | | 15.99 MB | | fits; at 30 corners it's refused |
+| posting five, each with 25 hazards of 500 corners | | | 13.61 MB | | fits; six read 16.33 MB, and eight are refused |
+
+Before this, ten such reports couldn't be deleted (over 16.8 MB) and twenty couldn't be posted (over 1 s).
+
+**Latest reads every report of every post on its page**, and that hasn't changed. Six of the largest twenty-report
+posts read 12.35 MB and 2,618 index ranges of 4,096, so a page of twenty posts holds about eight of those, and about
+nine everyday twenty-report posts (some 21 ranges a report with three photos). Ten-report posts reached the same
+ceiling at about twice as many, so it isn't new, but it's nearer. Left on B04's running list.
+
+**What the build found.**
+- **A post read its author's other reports for every report it filed**, at their whole length, to find they were the author's.
+  It reads other people's near those times once.
+- **Badges were counted once a report**, and a spot in open water drew its circle only to throw it away. Those two were most of the
+  time.
+- **A post's search words had no limit.** Twenty reports with every note full type most of a million characters.
+
+**What it left**, on [the running list](./B04-skater-contributions.md#the-running-list): the phone app's half, and what's read out
+of someone's writing against an answer carried from the lake before.
+
+**With the founder:** the questions are in the pull request.
+
+**Not tried:** any of it in a signed-in app or on a phone.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

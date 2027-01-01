@@ -71,6 +71,8 @@ const OTHER_SEARCH_TEXT: Record<string, string> = {
   'subAreas.ts:insertSubArea': 'a bay',
   'subAreas.ts:renameSubAreaImpl': 'a bay',
   'lib/postSync.ts:refreshPostSearchText': 'a Post',
+  'lib/postSync.ts:refreshMovedPost': 'a Post, when all of it moved',
+  'lib/reportWrite.ts:createPost': 'a Post, as it’s written',
   // B01-7c (GR26): a place name's own search text, by core's `librarySearchText` over its name and
   // spellings, kept by Place names' one writer.
   'lib/placeNameRows.ts:writePlaceName': 'a place name (`corpusPlaceNames.searchText`)',

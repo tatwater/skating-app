@@ -24,7 +24,6 @@ import { cn } from '@/lib/utils';
 import { AccessFoundList } from '../AccessFoundList';
 import { accessFound } from '../accessFound';
 import { useConsoleMode } from './ConsoleMode';
-import { middleOf } from './instrumentFeatures';
 import { MapButton } from './MapButton';
 import { PinChip } from './PinChip';
 import { PinChoices } from './PinChoices';
@@ -33,7 +32,7 @@ import { QuestionBlock, SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
 import { pinWords } from './spotWords';
-import { useBayBehind } from './useBayBehind';
+import { useNearBay } from './useBayBehind';
 import { useComesIntoView } from './useComesIntoView';
 
 /**
@@ -80,9 +79,9 @@ export function AccessPanel({
   // A folded section's chips stay mounted (its effects are the sheet's), but point at nothing.
   const pointable = instrument && !sheet.collapsed.access;
 
-  // Nearest first: to the bay the report was opened from, else to what they've said, else as the lake has them.
-  const bay = useBayBehind(body);
-  const inBay = bay && middleOf({ bbox: bay });
+  // The bay's own first, when they came to the lake by one; else nearest what they've said; else as the lake
+  // has them.
+  const inBay = useNearBay(body);
   const choosePutIn = (id: string | undefined) => {
     if (id === undefined) {
       // Un-choosing the launch un-places the pin with it: the point *was* the launch's coordinate,

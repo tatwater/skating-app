@@ -277,6 +277,8 @@ function ReportTab({
       data-report={report.id}
       className={cn(
         'relative flex shrink-0 items-center border-0 border-r border-solid border-line',
+        // Never wider than a small screen's row is between its arrows: the name gives way, not the ×.
+        crowded && 'max-xl:not-in-data-phone:max-w-[calc(100%-3rem)]',
         selected &&
           'bg-panel after:absolute after:right-0 after:bottom-0 after:left-0 after:h-0.5 after:bg-fg',
       )}
@@ -291,21 +293,24 @@ function ReportTab({
           e.preventDefault();
           onRemove();
         }}
-        className="flex h-full items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap in-data-phone:px-(--space-4)"
+        className="flex h-full min-w-0 items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left whitespace-nowrap in-data-phone:px-(--space-4)"
       >
         {n !== null ? <LakeNumber n={n} /> : null}
         <span
           title={crowded ? name : undefined}
           className={cn(
             'text-row',
-            crowded && 'not-in-data-phone:max-w-48 not-in-data-phone:truncate',
+            crowded &&
+              'not-in-data-phone:max-w-48 not-in-data-phone:min-w-0 not-in-data-phone:truncate',
             selected ? 'font-semibold text-fg' : 'text-fg1',
           )}
         >
           {name}
         </span>
         {when !== '' ? (
-          <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">{when}</span>
+          <span className="shrink-0 font-(family-name:--family-mono) text-mono-sm text-fg2">
+            {when}
+          </span>
         ) : null}
         {full && !phone ? (
           // A tablet's row holds the times or the cells, and the cells are the questions' own squares.
@@ -325,7 +330,7 @@ function ReportTab({
           title={alone ? undefined : 'Remove (Delete)'}
           data-attr="sheet-tab-remove"
           onClick={onRemove}
-          className="mr-(--space-3) flex size-5 in-data-phone:mr-(--space-1) in-data-phone:size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-fg3 outline-none hover:text-fg focus-visible:shadow-focus"
+          className="mr-(--space-3) flex size-5 shrink-0 in-data-phone:mr-(--space-1) in-data-phone:size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-fg3 outline-none hover:text-fg focus-visible:shadow-focus"
         >
           <FontAwesomeIcon icon={faXmark} />
         </button>

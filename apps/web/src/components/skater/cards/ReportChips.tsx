@@ -20,6 +20,11 @@ export interface ReportClaims {
   isDontGo: boolean;
   /** `Thin ice: 1.5″` on a card (D502). The open report says it in its banner instead. */
   thinIceLabel?: string | null;
+  /**
+   * `3″ · measured once` on a card (D628): the author's number, in the plain gray of any other fact. The open
+   * report has its readings in full instead.
+   */
+  thicknessLabels?: readonly string[];
   /** "Good" — the how-good claim, after the who-claim. */
   qualityLabel: string | null;
   /** "From shore" — only off the ice, where it changes how a reading reads (D191). */
@@ -32,7 +37,7 @@ export interface ReportClaims {
 
 /**
  * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
- * how it was, how it was seen.
+ * how it was, how it was seen, how thick they found it.
  */
 export function ClaimBadges({ claims, className }: { claims: ReportClaims; className?: string }) {
   const any =
@@ -41,6 +46,7 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
     claims.thinIceLabel != null ||
     claims.qualityLabel !== null ||
     claims.vantageLabel !== null ||
+    (claims.thicknessLabels?.length ?? 0) > 0 ||
     claims.sightingLabels.length > 0 ||
     claims.conflicting === true;
   if (!any) return null;
@@ -59,6 +65,16 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
       {claims.thinIceLabel != null && <ThinIceMark label={claims.thinIceLabel} />}
       {claims.qualityLabel !== null && <Badge>{claims.qualityLabel}</Badge>}
       {claims.vantageLabel !== null && <Badge variant="outline">{claims.vantageLabel}</Badge>}
+      {claims.thicknessLabels?.map((label) => (
+        <Badge
+          key={label}
+          variant="outline"
+          data-attr="thickness-mark"
+          className={cn(WRAPS, 'min-h-pill')}
+        >
+          {label}
+        </Badge>
+      ))}
       {claims.sightingLabels.map((label) => (
         <Badge key={label} variant="outline">
           {label}
@@ -97,13 +113,12 @@ export function AccidentMark({ label }: { label: string }) {
   return <WarnMark label={label} attr="accident-mark" />;
 }
 
+/** Words that can run long wrap in a narrow column rather than past its edge. */
+const WRAPS = 'h-auto max-w-full shrink py-[0.25em] leading-[1.15] whitespace-normal';
+
 function WarnMark({ label, attr }: { label: string; attr: string }) {
   return (
-    <Badge
-      tone="warn"
-      data-attr={attr}
-      className="h-auto min-h-badge max-w-full shrink py-[0.25em] leading-[1.15] whitespace-normal"
-    >
+    <Badge tone="warn" data-attr={attr} className={cn(WRAPS, 'min-h-badge')}>
       {label}
     </Badge>
   );

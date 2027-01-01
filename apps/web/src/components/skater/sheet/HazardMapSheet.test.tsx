@@ -201,6 +201,29 @@ describe('what a sheet’s map opened over a bay’s page shows', () => {
     expect(shows()).toEqual(THE_BAY);
   });
 
+  it('the bay the lake was found by, whatever page is behind it', () => {
+    const at = (bayId?: string) => (
+      <HazardMapSheet
+        body={{ ...body, ...(bayId === undefined ? {} : { bayId }) }}
+        stacked
+        placing
+        mapState={null}
+        capturing
+        onExit={vi.fn()}
+      >
+        {null}
+      </HazardMapSheet>
+    );
+    behind('wb1', 'gone');
+    const { rerender } = render(at());
+    expect(shows()).toEqual(THE_LAKE);
+    rerender(at('bay1'));
+    expect(shows()).toEqual(THE_BAY);
+    // One that isn't there any more is the lake's.
+    rerender(at('gone'));
+    expect(shows()).toEqual(THE_LAKE);
+  });
+
   it('the lake, for something drawn before that isn’t in the bay', () => {
     const inBay = render(sheet(drawn(IN_BAY)));
     expect(shows()).toEqual(THE_BAY);

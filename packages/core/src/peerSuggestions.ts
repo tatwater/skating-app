@@ -11,6 +11,7 @@
 
 import type { FeedCardData } from './feed';
 import { humanizeEnum, SKATE_QUALITY_LABELS, SUITABILITY_LABELS } from './reportView';
+import { shownAudience } from './thinIce';
 import type { IceType, SkateQuality, Suitability, SurfaceTag } from './types';
 import { dayKeyIn, zonedParts } from './zonedTime';
 
@@ -41,7 +42,7 @@ export interface PeerSuggestions {
 /** What the sheet needs of a card: enough to attribute and to count. */
 export type PeerCard = Pick<
   FeedCardData,
-  'skateEndTime' | 'iceTypes' | 'surfaceTags' | 'skateQuality' | 'suitability'
+  'skateEndTime' | 'iceTypes' | 'surfaceTags' | 'skateQuality' | 'suitability' | 'observedFrom'
 > & { author: Pick<FeedCardData['author'], 'username'> };
 
 /**
@@ -84,7 +85,10 @@ export function peerSuggestions(
     iceTypes: tally((c) => c.iceTypes),
     surfaceTags: tally((c) => c.surfaceTags),
     quality: tally((c) => (c.skateQuality === undefined ? [] : [c.skateQuality])),
-    suitability: tally((c) => (c.suitability === undefined ? [] : [c.suitability])),
+    suitability: tally((c) => {
+      const said = shownAudience(c);
+      return said === undefined ? [] : [said];
+    }),
   };
 }
 

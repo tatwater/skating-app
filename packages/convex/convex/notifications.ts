@@ -57,6 +57,7 @@ import {
   type NotificationTypeCountKey,
   nextZonedHourMs,
   notificationTypeCountKey,
+  seenOffIce,
   standingOf,
   thinIceOf,
   viewerDriveTime,
@@ -369,8 +370,12 @@ export const fanOutNearbyNotifications = internalMutation({
       body.centroid;
 
     const thin = isThin(report);
-    // Nor is one where someone went through ever great ice (D503).
-    const isGreat = report.skateQuality === 'great' && !thin && report.accident === undefined;
+    // Nor is one where someone went through ever great ice (D503), nor what was only looked at (D629).
+    const isGreat =
+      report.skateQuality === 'great' &&
+      !thin &&
+      report.accident === undefined &&
+      !seenOffIce(report.observedFrom);
     const carriesWarning = thinIceOf(report.iceThickness) !== null;
     const page = await ctx.db
       .query('profiles')

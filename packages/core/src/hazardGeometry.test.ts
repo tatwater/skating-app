@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { bboxIntersects, type LatLng, surfaceAreaSqM } from './geometry';
+import { bboxIntersects, type LatLng, polygonBBox, surfaceAreaSqM } from './geometry';
 import {
   clipFootprintToBody,
   defaultShapeForType,
@@ -19,6 +19,7 @@ import {
   lineShape,
   pointRadiusShape,
   polygonShape,
+  spotBBox,
   storableShape,
 } from './hazardGeometry';
 import { HAZARD_TYPES } from './types';
@@ -149,6 +150,25 @@ describe('hazardFootprint / hazardBbox', () => {
     expect(bbox.maxLat).toBeGreaterThan(CENTER.lat);
     expect(bbox.minLng).toBeLessThan(CENTER.lng);
     expect(bbox.maxLng).toBeGreaterThan(CENTER.lng);
+  });
+
+  it('knows the box round a spot without drawing its circle (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -75, max: 75, noNaN: true }),
+        fc.double({ min: -175, max: 175, noNaN: true }),
+        fc.double({ min: 1, max: HAZARD_MAX_SIZE_M, noNaN: true }),
+        (lat, lng, radius) => {
+          const spot = pointRadiusShape({ lat, lng }, radius);
+          const drawn = polygonBBox(hazardFootprint(spot));
+          const known = spotBBox(spot);
+          for (const side of ['minLat', 'maxLat', 'minLng', 'maxLng'] as const)
+            expect(known?.[side]).toBeCloseTo(drawn[side], 9);
+        },
+      ),
+    );
+    expect(spotBBox(lineShape([CENTER, { ...CENTER, lat: 44.48 }], 5))).toBeNull();
+    expect(spotBBox(pointRadiusShape(CENTER, 0))).toBeNull();
   });
 
   it('produces a bbox that grows with the radius (property)', () => {

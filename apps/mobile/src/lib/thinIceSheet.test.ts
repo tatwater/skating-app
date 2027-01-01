@@ -56,6 +56,12 @@ const pick = (value: Suitability): SheetAction => ({
   key: value,
   value,
 });
+const saw = (value: 'on_ice' | 'shore'): SheetAction => ({
+  type: 'select',
+  field: 'observedFrom',
+  key: value,
+  value,
+});
 const under2: SheetAction = { type: 'selectThicknessBand', band: 'under_2' };
 const option = (sheet: ReportSheetState, value: Suitability) => {
   const found = audienceOptions(sheet).find((o) => o.value === value);
@@ -97,7 +103,7 @@ describe('who it is for', () => {
   });
 
   it('lights what will be posted, whatever was tapped', () => {
-    let sheet = play(blank(), under2);
+    let sheet = play(blank(), saw('on_ice'), under2);
     const posted = () => toReportInput(sheet).suitability;
     expect(lit(sheet)).toEqual([posted()]);
     // Set for them, so it isn't drawn as though they had picked it.
@@ -112,6 +118,19 @@ describe('who it is for', () => {
     expect(lit(sheet)).toEqual(['experienced_only']);
     sheet = play(sheet, option(sheet, 'experienced_only').action);
     expect(option(sheet, 'experienced_only').action).toBeNull();
+  });
+
+  it('offers somebody who looked from shore Don’t go alone', () => {
+    let sheet = play(blank(), pick('beginner_friendly'), under2, saw('shore'));
+    expect(audienceOptions(sheet).map((o) => o.value)).toEqual(['dont_go']);
+    expect(lit(sheet)).toEqual([]);
+    expect(audienceMoved(sheet)).toBe(false);
+    expect(audienceReason(sheet, 'us')).toContain('we’ve taken off Beginner-friendly');
+    expect(toReportInput(sheet).suitability).toBeUndefined();
+    sheet = play(sheet, option(sheet, 'dont_go').action);
+    expect(toReportInput(sheet).suitability).toBe('dont_go');
+    sheet = play(sheet, option(sheet, 'dont_go').action);
+    expect(toReportInput(sheet).suitability).toBeUndefined();
   });
 
   it('gives the author’s choice back when the reading was a slip', () => {

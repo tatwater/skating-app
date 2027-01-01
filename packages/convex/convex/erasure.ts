@@ -1664,7 +1664,7 @@ async function eraseReport(
 /**
  * A Post loses an erased member: it drops the id and re-derives its album, sort key (over the visible
  * members; left alone with none, as `refreshPostLatestSkateEnd` leaves it) and search words from the
- * members left, each read once — the Post and at most ten Reports, inside one budget — and its clock
+ * members left, each read once — the Post and its Reports, inside one budget — and its clock
  * with them, in one write. The Post was held while this member was listed; it may be due now.
  */
 export const dropErasedMember = internalMutation({
@@ -1676,14 +1676,19 @@ export const dropErasedMember = internalMutation({
       const post = await reads.one('post', () => ctx.db.get(postId));
       if (!post) return;
       const reportIds = post.reportIds.filter((id) => id !== reportId);
-      // The plan: the Post, at most `POST_MAX_REPORTS` members each read once, and the Post's write —
-      // twelve rows, the whole budget. Usually one fewer member (the erased one is listed); never more.
+      // The plan: the Post, at most `POST_MAX_REPORTS` members each read once, and the Post's write. Each
+      // member is charged what it weighs: twenty at a row's own limit would be twice the budget, and the
+      // longest a person can write, every note full, is a sixth of a megabyte.
       if (reportIds.length > POST_MAX_REPORTS) {
         throw new Error(`erasure.dropErasedMember: a Post with ${post.reportIds.length} members`);
       }
       const members: Doc<'reports'>[] = [];
       for (const id of reportIds) {
-        const member = await reads.one('report', () => ctx.db.get(id));
+        const member = await reads.measured('report', () => ctx.db.get(id));
+        // Never a guess at the words and photos left: the job fails whole, and is seen to.
+        if (member === undefined) {
+          throw new Error('erasure.dropErasedMember: members too heavy to read together');
+        }
         if (member) members.push(member);
       }
       let latest: number | undefined;
