@@ -462,6 +462,70 @@ describe('moving a hazard you posted', () => {
   });
 });
 
+describe('a hazard an answer put up, moved, and then taken off the map', () => {
+  const [north, south] = [
+    { type: 'open' as const, where: { sector: 'N' as const } },
+    { type: 'open' as const, where: { sector: 'S' as const } },
+  ];
+  const key = sightingKey(north);
+  async function reported() {
+    const w = await world();
+    const reportId = await post(w.author, w.lake, {
+      accident: undefined,
+      observedFrom: 'shore',
+      sightings: [north],
+    });
+    const [id] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId];
+    expect((await w.row(id)).fromSighting).toBe(key);
+    const takeBack = () => w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: id });
+    const says = (sightings: unknown[]) =>
+      edit(w.author, reportId, { observedFrom: 'shore', sightings } as never);
+    return { ...w, reportId, id, takeBack, says };
+  }
+
+  test('is said by its report, to whoever reads it, till the answer is changed', async () => {
+    const w = await reported();
+    await w.reshape(w.id, spot(300));
+    expect((await reportOf(w.t, w.reportId)).movedThenTakenBack).toBeUndefined();
+    await w.takeBack();
+    await w.takeBack();
+    for (const reader of [w.author, w.other]) {
+      const read = await reader.as.query(api.reports.get, { reportId: w.reportId });
+      expect(read?.movedThenTakenBack).toEqual([key]);
+      // Where it was put first is still told by nobody: only that it's part of the lake.
+      expect(read?.movedSightings).toEqual([key]);
+    }
+    expect((await reportOf(w.t, w.reportId)).hazardIdsCreated).toEqual([]);
+
+    await w.says([north]);
+    expect((await reportOf(w.t, w.reportId)).movedThenTakenBack).toEqual([key]);
+    await w.says([south]);
+    expect((await reportOf(w.t, w.reportId)).movedThenTakenBack).toEqual([]);
+  });
+
+  test('isn’t said of one that was never moved, or that its report has stopped saying', async () => {
+    const left = await reported();
+    await left.takeBack();
+    expect(await reportOf(left.t, left.reportId)).not.toHaveProperty('movedThenTakenBack');
+
+    // Taking the answer off takes the pin with it, and there's nothing left to say it of.
+    const dropped = await reported();
+    await dropped.reshape(dropped.id, spot(300));
+    await dropped.says([south]);
+    expect((await dropped.row(dropped.id)).authorDeletedAt).toBeDefined();
+    const after = await reportOf(dropped.t, dropped.reportId);
+    expect(after.movedThenTakenBack ?? []).toEqual([]);
+  });
+
+  test('is said of one that isn’t on the report’s own list of them, too', async () => {
+    const w = await reported();
+    await w.reshape(w.id, spot(300));
+    await w.t.run((ctx) => ctx.db.patch(w.reportId, { hazardIdsCreated: [] }));
+    await w.takeBack();
+    expect((await reportOf(w.t, w.reportId)).movedThenTakenBack).toEqual([key]);
+  });
+});
+
 describe('an edit is no newer than the hazard it changes (D3)', () => {
   test('whatever is drawn, and whenever, only its drawing changes', async () => {
     const meters = fc.integer({ min: -4000, max: 4000 });

@@ -33,6 +33,8 @@ import {
   type HoldingAnswer,
   holdingAnswers,
   type StaysUp,
+  sightingKey,
+  sightingsOf,
   staysUpLine,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -199,6 +201,17 @@ async function staysUp(
 }
 
 /**
+ * The answer on its report that put this up, when its author had moved it since and the report still says it:
+ * the report has stopped saying where that was, and has to say that it's gone (`movedThenTakenBack`).
+ */
+function movedAnswerOf(hazard: Doc<'hazards'>, report: Doc<'reports'>): string | undefined {
+  const key = hazard.fromSighting;
+  if (key === undefined || !report.movedSightings?.includes(key)) return undefined;
+  if (report.movedThenTakenBack?.includes(key)) return undefined;
+  return sightingsOf(report).some((s) => sightingKey(s) === key) ? key : undefined;
+}
+
+/**
  * Take the author's own pin off the map. The caller has asked `hazardWithdrawRefusal`, and refreshes the
  * lake's card once, however many went.
  *
@@ -216,10 +229,19 @@ export async function withdrawHazard(
   await ctx.db.patch(hazard._id, { moderationStatus: 'removed', authorDeletedAt: now });
   // The report it was made in no longer has it, so nothing that lists or counts its hazards does.
   const report = hazard.originReportId ? await ctx.db.get(hazard.originReportId) : null;
-  if (report?.hazardIdsCreated.includes(hazard._id)) {
-    await ctx.db.patch(report._id, {
-      hazardIdsCreated: report.hazardIdsCreated.filter((id) => id !== hazard._id),
-    });
+  if (report !== null) {
+    const listed = report.hazardIdsCreated.includes(hazard._id);
+    const moved = movedAnswerOf(hazard, report);
+    if (listed || moved !== undefined) {
+      await ctx.db.patch(report._id, {
+        ...(listed
+          ? { hazardIdsCreated: report.hazardIdsCreated.filter((id) => id !== hazard._id) }
+          : {}),
+        ...(moved !== undefined
+          ? { movedThenTakenBack: [...(report.movedThenTakenBack ?? []), moved] }
+          : {}),
+      });
+    }
   }
   // Its Promotion candidates task leaves `gone` at once (B01-7d, GR36): the drift repair walks open
   // tasks only, so a pin left hidden and then withdrawn would stay decided — and once erased 30

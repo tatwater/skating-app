@@ -41,7 +41,7 @@ import type { PartitionSector } from './lakeParts';
 import { sightingsOf } from './reportFields';
 import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
-import type { HazardType, Sighting } from './types';
+import { HAZARD_TYPE_LABELS, type HazardType, type Sighting } from './types';
 import { describeSighting, type Where } from './where';
 
 /**
@@ -114,6 +114,10 @@ export function sightingKey(sighting: { type: Sighting; where?: Where }): string
 export const MOVED_SIGHTING_HINT =
   'You’ve moved a hazard this put on the map. Your report says where it is now, not where you first put it.';
 
+/** The same, of one they then took off the map as well. */
+export const TAKEN_BACK_SIGHTING_HINT =
+  'You moved a hazard this put on the map, and then took it off. Your report doesn’t say where it was.';
+
 /**
  * A report's sightings in words, each once, with where each was. **One whose hazard its author has moved since
  * says only that it's part of the lake** (D615): where it is now is the hazard's to say, and where it was
@@ -133,6 +137,24 @@ export function describeSightings(
       ),
     ),
   ];
+}
+
+/** What a report says of a hazard its author moved, and then took back: about the marker, never the ice (D3). */
+export const movedThenTakenBackWords = ({ own }: { own: boolean }): string =>
+  `${own ? 'You' : 'They'} moved this one, and then took it off the map`;
+
+/** The ones of those a report has, each once, by what its hazard was. */
+export function sightingsTakenBack(
+  report: Parameters<typeof sightingsOf>[0] & { movedThenTakenBack?: readonly string[] },
+): { key: string; label: string }[] {
+  const gone = new Set(report.movedThenTakenBack);
+  const found = new Map<string, { key: string; label: string }>();
+  for (const sighting of sightingsOf(report)) {
+    const [key, type] = [sightingKey(sighting), SIGHTING_HAZARD_TYPE[sighting.type]];
+    if (gone.has(key) && type !== undefined)
+      found.set(key, { key, label: HAZARD_TYPE_LABELS[type] });
+  }
+  return [...found.values()];
 }
 
 /** A value with every object's keys in order, and the absent ones left out. */

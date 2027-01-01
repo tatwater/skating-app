@@ -15,10 +15,12 @@ import {
   fitToVertexCap,
   landmarkPointsOf,
   mayBeSameHazard,
+  movedThenTakenBackWords,
   sightingHazardShape,
   sightingKey,
   sightingPinKey,
   sightingsMakePins,
+  sightingsTakenBack,
   whereNamesPinShape,
 } from './sightingHazards';
 
@@ -519,6 +521,25 @@ describe('describeSightings', () => {
   it('says each once, where it was', () => {
     expect(plain).toEqual([expect.stringMatching(/north/), expect.stringMatching(/south/)]);
     expect(describeSightings({ sightings: [...seen, at('open', 'N')] })).toEqual(plain);
+  });
+
+  it('has the ones their author moved and then took off the map, each once, by what it was', () => {
+    const [open, frozen] = [at('open', 'N'), at('frozen', 'S')];
+    const report = {
+      sightings: [open, frozen, open, at('open', 'S')],
+      // Frozen over puts nothing on the map, whatever a row says.
+      movedThenTakenBack: [sightingKey(open), sightingKey(frozen)],
+    };
+    expect(sightingsTakenBack(report)).toEqual([
+      { key: sightingKey(open), label: 'Open water / lead' },
+    ]);
+    expect(sightingsTakenBack({ sightings: seen })).toEqual([]);
+    expect(movedThenTakenBackWords({ own: true })).toBe(
+      'You moved this one, and then took it off the map',
+    );
+    expect(movedThenTakenBackWords({ own: false })).toBe(
+      'They moved this one, and then took it off the map',
+    );
   });
 
   it('says no place for one whose hazard was moved since, and still never the whole lake', () => {

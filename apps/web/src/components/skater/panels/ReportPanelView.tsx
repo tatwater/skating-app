@@ -48,6 +48,8 @@ export interface ReportPanelData {
   postBody?: string;
   /** The hazards it filed. None says nothing about the ice, so nothing is said (D3). */
   hazards: readonly ReportHazardLine[];
+  /** The ones an answer of its put up, which its author moved and then took off the map. */
+  takenBack: readonly { key: string; label: string; words: string }[];
   iceTypes: readonly string[];
   surfaceTags: readonly string[];
   /** "5″ (measured), north end", one line per reading. */
@@ -152,7 +154,7 @@ export function ReportPanelView({
         </div>
       )}
       <div className="flex flex-col gap-(--space-4_5)">
-        {data.hazards.length > 0 && (
+        {data.hazards.length + data.takenBack.length > 0 && (
           <CardSection label="Hazards">
             <ul
               data-slot="report-hazards"
@@ -184,6 +186,17 @@ export function ReportPanelView({
                   {hazard.moved !== undefined && (
                     <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.moved}</span>
                   )}
+                </li>
+              ))}
+              {/* There's no page left to open. */}
+              {data.takenBack.map((one) => (
+                <li
+                  key={one.key}
+                  data-slot="hazard-taken-back"
+                  className="flex flex-col gap-(--space-0_5)"
+                >
+                  <span className="text-row text-fg1">{one.label}</span>
+                  <span className="text-assist text-fg2 [text-wrap:pretty]">{one.words}</span>
                 </li>
               ))}
             </ul>

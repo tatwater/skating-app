@@ -4,6 +4,7 @@ import {
   ACCIDENT_OUTCOME_LABELS,
   ACCIDENT_QUESTIONS,
   accidentLead,
+  sightingKey,
   type Units,
 } from '@skating/core';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -182,6 +183,38 @@ describe('ReportPanel', () => {
       'Open water / leadThe Narrows · Reported today · Retired',
     ]);
   });
+
+  it.each([
+    ['u1', 'You moved this one, and then took it off the map'],
+    ['u2', 'They moved this one, and then took it off the map'],
+  ])(
+    'says one was moved and then taken off the map, and never where it was first (%s)',
+    async (viewer, words) => {
+      const open = { type: 'open' as const, where: { sector: 'N' as const } };
+      const key = sightingKey(open);
+      seed({
+        observedFrom: 'shore',
+        sightings: [open],
+        movedSightings: [key],
+        movedThenTakenBack: [key],
+      });
+      fakes.queries.set('hazards:listForReport', []);
+      fakes.queries.set('profiles:current', {
+        _id: viewer,
+        status: 'active',
+        displayName: 'Sam',
+        role: 'member',
+      });
+      renderPanel();
+      const said = await screen.findByText(words);
+      const row = said.closest('li') as HTMLElement;
+      expect(row).toHaveTextContent(`Open water / lead${words}`);
+      // There's no page of it to open.
+      expect(within(row).queryByRole('link')).toBeNull();
+      expect(screen.getByText('Still open, part of the lake')).toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent(/north end/i);
+    },
+  );
 
   it('lists a hazard it answered about, with what it said, linked to the hazard', async () => {
     seed();
