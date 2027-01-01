@@ -1,6 +1,8 @@
 import {
   emptySheet,
+  MOVED_SIGHTING_HINT,
   markSpot,
+  openPostSheet,
   type SheetAction,
   type SheetReport,
   SIGHTING_FROM_ICE_MESSAGE,
@@ -11,13 +13,15 @@ import {
   selectedValues,
   sheetReducer,
   sheetSightingKey,
+  TAKEN_BACK_SIGHTING_HINT,
   toReportInput,
   validateReportInput,
   type Where,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setSheet } from '@/lib/sheetStore';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { ConsoleMode } from './ConsoleMode';
 import { LONG_LAKE, landmarkNamed } from './longLakeStoryData';
@@ -165,6 +169,36 @@ it('how it was seen taken back leaves what was seen in view, and says what’s w
   fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
   expect(document.querySelector('[data-to-fix]')).toBeNull();
   expect(post(get()).ok).toBe(true);
+});
+
+describe('a hazard one of these put on the map, moved there since', () => {
+  const open = { type: 'open', where: { sector: 'N' } } as const;
+  const key = sheetSightingKey(open);
+  const edited = (report: object) => {
+    fakes.queries.set('reports:get', report);
+    const post = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'r1' } });
+    renderPanel(
+      [
+        { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+        { type: 'select', field: 'sightings', key: 'open', value: open },
+      ],
+      { editing: true },
+    );
+  };
+  afterEach(() => setSheet(null));
+
+  it('is where it is now', () => {
+    edited({ movedSightings: [key] });
+    expect(screen.getByText(MOVED_SIGHTING_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(TAKEN_BACK_SIGHTING_HINT)).toBeNull();
+  });
+
+  it('or nowhere, once it’s been taken off the map', () => {
+    edited({ movedSightings: [key], movedThenTakenBack: [key] });
+    expect(screen.getByText(TAKEN_BACK_SIGHTING_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(MOVED_SIGHTING_HINT)).toBeNull();
+  });
 });
 
 describe('What did you see? — located sightings (D210)', () => {

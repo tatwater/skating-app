@@ -690,11 +690,13 @@ describe('HazardsPanel', () => {
   });
 
   it.each([
-    ['us', '60 ft off'],
-    ['metric', '20 m off'],
-  ] as const)('says how far off their track one was in their own units (%s)', (units, off) => {
-    // Eighteen meters from the edge of a five-meter spot.
-    const lng = -72.15 + 23 / (111_320 * Math.cos((43.901 * Math.PI) / 180));
+    ['us', 18, '60 ft off'],
+    ['metric', 18, '20 m off'],
+    ['us', 1, 'you were near it'],
+    ['metric', 1, 'you were near it'],
+  ] as const)('says how far off their track one was (%s, %i m)', (units, meters, off) => {
+    // From the edge of a five-meter spot.
+    const lng = -72.15 + (5 + meters) / (111_320 * Math.cos((43.901 * Math.PI) / 180));
     fakes.queries.set('gpsActivities:listMine', [
       {
         activityId: 'a1',
@@ -715,7 +717,9 @@ describe('HazardsPanel', () => {
       units,
     });
     expect(screen.getByText('You skated past these')).toBeVisible();
-    expect(screen.getByRole('group')).toHaveTextContent(off);
+    expect(document.querySelector('[data-slot="track-says"]')).toHaveTextContent(off);
+    // Not in the row's own words, where it would take a line of its own.
+    expect(document.querySelector('p.font-semibold')).not.toHaveTextContent(off);
   });
 
   const lake = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>

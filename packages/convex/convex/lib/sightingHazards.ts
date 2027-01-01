@@ -15,6 +15,7 @@
  */
 
 import {
+  answerPinWords,
   type BBox,
   bboxIntersects,
   DUPLICATE_MATCH_METERS,
@@ -369,7 +370,9 @@ export async function deriveSightingHazards(
           ? { radiusMeters: derived.shape.radiusMeters }
           : {}),
         // Without the words they typed beside it: those are edited, and erased, on the Report alone.
-        description: `Seen, not skated: ${describeSighting({ type: sighting.type, where: pickedPlace(sighting.where) }, bayNames)}`,
+        description: answerPinWords(
+          describeSighting({ type: sighting.type, where: pickedPlace(sighting.where) }, bayNames),
+        ),
         ...(args.seenAt !== undefined ? { seenAt: args.seenAt } : {}),
         ...(args.drawnInReport !== undefined ? { drawnInReport: args.drawnInReport } : {}),
         ...(key !== undefined ? { idempotencyKey: key } : {}),

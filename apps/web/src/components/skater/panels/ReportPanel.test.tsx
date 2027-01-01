@@ -4,6 +4,7 @@ import {
   ACCIDENT_OUTCOME_LABELS,
   ACCIDENT_QUESTIONS,
   accidentLead,
+  sightingKey,
   type Units,
 } from '@skating/core';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -164,7 +165,7 @@ describe('ReportPanel', () => {
       mayTakeBack: true,
     };
     fakes.queries.set('hazards:listForReport', [
-      { ...row, id: 'h1' },
+      { ...row, id: 'h1', words: 'We went around by the east shore.' },
       { ...row, id: 'h2', type: 'open_water', retired: true },
     ]);
     renderPanel();
@@ -178,10 +179,49 @@ describe('ReportPanel', () => {
       '/hazard/h1',
     );
     expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'Pressure ridgeThe Narrows · Reported today',
+      'Pressure ridgeThe Narrows · Reported todayWe went around by the east shore.',
       'Open water / leadThe Narrows · Reported today · Retired',
     ]);
   });
+
+  it.each([
+    ['u1', 'member'],
+    ['u2', 'member'],
+    // What staff are served carries the move. This page is the same one everybody reads.
+    ['u3', 'moderator'],
+  ])(
+    'says one was moved and then taken off the map to its author alone, and never where it was (%s)',
+    async (viewer, role) => {
+      const open = { type: 'open' as const, where: { sector: 'N' as const } };
+      const key = sightingKey(open);
+      seed({
+        observedFrom: 'shore',
+        sightings: [open],
+        movedSightings: [key],
+        movedThenTakenBack: [key],
+      });
+      fakes.queries.set('hazards:listForReport', []);
+      fakes.queries.set('profiles:current', {
+        _id: viewer,
+        status: 'active',
+        displayName: 'Sam',
+        role,
+      });
+      renderPanel();
+      expect(await screen.findByText('Still open, part of the lake')).toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent(/north end/i);
+      if (viewer !== 'u1') {
+        expect(document.querySelector('[data-slot="report-hazards"]')).toBeNull();
+        expect(document.body).not.toHaveTextContent(/moved|off the map/i);
+        return;
+      }
+      const words = 'You moved this one, and then took it off the map';
+      const row = screen.getByText(words).closest('li') as HTMLElement;
+      expect(row).toHaveTextContent(`Open water / lead${words}`);
+      // There's no page of it to open.
+      expect(within(row).queryByRole('link')).toBeNull();
+    },
+  );
 
   it('lists a hazard it answered about, with what it said, linked to the hazard', async () => {
     seed();

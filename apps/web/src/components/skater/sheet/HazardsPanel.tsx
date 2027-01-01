@@ -1,6 +1,5 @@
 import { api } from '@skating/convex/api';
 import {
-  aboutLength,
   bundledIds,
   earlierAnswerLine,
   givenAnswerNote,
@@ -9,6 +8,7 @@ import {
   hazardDetailLine,
   hazardTags,
   hazardTypeLabel,
+  howFarOff,
   type LatLng,
   NO_KNOWN_HAZARDS,
   type OfferedFrom,
@@ -63,7 +63,8 @@ import { UNNAMED_LAUNCH } from './useSheetBody';
  * for somebody else's hazard, and *Access* below it is where a launch is chosen. **And nothing that comes in
  * over them moves them** (D617). They wait for everything over them and in them to be known, and what comes in
  * later comes in under them, as the author's own do when they give a time; or, being theirs to put up and
- * take back, over them, with the rows held where they are on the screen (`useHoldStill`).
+ * take back, over them, with the rows held where they are on the screen (`useHoldStill`). A track brings words
+ * into the rows themselves, and those have their room from the start.
  *
  * **Marking one is a hand-off, as it is on the phone.** Drawing a hazard needs the real map — the
  * drag, the shore snap, the duplicate nudge — and the console is a full-screen route beside it,
@@ -301,16 +302,6 @@ export function HazardsPanel({
                         {tag}
                       </Badge>
                     ))}
-                    {p ? (
-                      <span className="font-normal text-foreground-muted text-xs">
-                        {'  '}
-                        {p.how === 'entered'
-                          ? 'you were in it'
-                          : p.how === 'crossed'
-                            ? 'you crossed it'
-                            : `${aboutLength(p.nearestMeters, units)} off`}
-                      </span>
-                    ) : null}
                     <span className="block font-normal text-assist text-fg2 [text-wrap:pretty]">
                       {hazardDetailLine(
                         one,
@@ -318,15 +309,31 @@ export function HazardsPanel({
                       )}
                     </span>
                   </p>
-                  <MapButton
-                    size="xs"
-                    className="shrink-0 self-auto"
-                    data-attr="hazard-on-map"
-                    aria-label={`See on map: ${called}`}
-                    onClick={() => look(hazard.id, hazardTypeLabel(hazard.type))}
-                  >
-                    See on map
-                  </MapButton>
+                  <div className="flex shrink-0 flex-col items-end gap-0.5">
+                    <MapButton
+                      size="xs"
+                      className="self-auto"
+                      data-attr="hazard-on-map"
+                      aria-label={`See on map: ${called}`}
+                      onClick={() => look(hazard.id, hazardTypeLabel(hazard.type))}
+                    >
+                      See on map
+                    </MapButton>
+                    {/* What their track says of it: its line is there before the track is, and no wider than
+                        the button, so that the words coming in, or going, move no row. */}
+                    <span
+                      data-slot="track-says"
+                      className="h-4 w-0 min-w-full whitespace-nowrap text-right text-fg2 text-xs"
+                    >
+                      {p === undefined
+                        ? null
+                        : p.how === 'entered'
+                          ? 'you were in it'
+                          : p.how === 'crossed'
+                            ? 'you crossed it'
+                            : howFarOff(p.nearestMeters, units)}
+                    </span>
+                  </div>
                 </div>
                 {before ? (
                   <p data-slot="earlier-answer" className="m-0 text-assist text-fg2">

@@ -57,6 +57,7 @@ import {
   sheetThinIce,
   sightingAllowedFrom,
   sightingPinHints,
+  TAKEN_BACK_SIGHTING_HINT,
   updateReport,
   whereCardsFor,
   whereMarkText,
@@ -89,7 +90,7 @@ import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
 import { useComesIntoView } from './useComesIntoView';
 import { useHoldStill } from './useHoldStill';
-import { useMovedSightings } from './useMovedSightings';
+import { useMovedSightings, useTakenBackSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
 import { toAnswer, type WhereCard, WhereCards } from './WhereCards';
 import { WritingNudges } from './WritingNudges';
@@ -311,6 +312,8 @@ export function ObservedFromPanel({
   const notYet = useComesIntoView(line, chose, { stays: true });
   const seen = selectedChips(sheet, 'sightings');
   const moved = useMovedSightings();
+  const gone = useTakenBackSightings();
+  const seenKeys = seen.map((c) => sheetSightingKey(c.value));
   const cards: WhereCard[] = whereCardsFor(
     sheet,
     'sightings',
@@ -418,8 +421,11 @@ export function ObservedFromPanel({
           {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           <SameHazard report={report} body={body} dispatch={dispatch} editing={editing} />
           <PinHints sheet={sheet} body={body} canPin={canPin} />
-          {seen.some((c) => moved.has(sheetSightingKey(c.value))) ? (
+          {seenKeys.some((key) => moved.has(key) && !gone.has(key)) ? (
             <SheetHint>{MOVED_SIGHTING_HINT}</SheetHint>
+          ) : null}
+          {seenKeys.some((key) => gone.has(key)) ? (
+            <SheetHint>{TAKEN_BACK_SIGHTING_HINT}</SheetHint>
           ) : null}
         </>
       ) : null}

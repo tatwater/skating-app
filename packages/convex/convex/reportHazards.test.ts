@@ -1,4 +1,4 @@
-import { CROSSING_REPORT_TOO_OLD_MESSAGE, STALE_HAZARD_MESSAGE } from '@skating/core';
+import { CROSSING_REPORT_TOO_OLD_MESSAGE, STALE_HAZARD_MESSAGE, sightingKey } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -106,6 +106,48 @@ describe('a report’s hazards', () => {
     expect(stretch?.shore).toEqual({ alongMeters: expect.any(Number), outMeters: 25 });
     expect(stretch?.shore?.alongMeters).toBeCloseTo(268, -1);
     for (const h of others) expect(h).not.toHaveProperty('shore');
+  });
+
+  test('come with what their author wrote on them, and with nothing nobody did', async () => {
+    const { t, lake, author, reader } = await world();
+    const open = { type: 'open' as const, where: { sector: 'N' as const } };
+    const reportId = await post(author, lake, {
+      accident: undefined,
+      observedFrom: 'shore',
+      sightings: [open],
+      hazards: [
+        pinArgs({ description: 'Creaks by the big rock.' }),
+        // One from before a pin said which answer it was made from.
+        pinArgs({ type: 'pressure_ridge', description: 'Seen, not skated: Pressure ridge' }, 900),
+        pinArgs({ type: 'open_water', description: 'Seen, not skated: Still open' }, 1800),
+      ],
+    });
+    const ids = (await reportOf(t, reportId)).hazardIdsCreated as Id<'hazards'>[];
+    // One made from the answer, whose words are the app's: the report says that already.
+    await t.run((ctx) =>
+      ctx.db.patch(ids[2] as Id<'hazards'>, { fromSighting: sightingKey(open) }),
+    );
+    const words = async () => {
+      const rows = await listed(reader, reportId);
+      return [rows.find((h) => h.type === 'thin_ice'), ...rows].map((h) => h?.words)[0];
+    };
+    expect(await words()).toBe('Creaks by the big rock.');
+    for (const h of await listed(reader, reportId))
+      if (h.type !== 'thin_ice') expect(h).not.toHaveProperty('words');
+
+    // Folded into somebody else's, it's still what this report's author wrote.
+    const theirs = await draw(reader, lake, { description: 'Thin all along here.' });
+    await t.run((ctx) => ctx.db.patch(theirs, { firstReportedAt: OFF_ICE - DAY }));
+    expect(await foldTogether(t, theirs, ids[0] as Id<'hazards'>)).toBe(theirs);
+    expect(await words()).toBe('Creaks by the big rock.');
+    // So it is when two of the report's own are one by now, and the newer says nothing.
+    expect(await foldTogether(t, theirs, ids[2] as Id<'hazards'>)).toBe(theirs);
+    await t.run((ctx) => ctx.db.patch(ids[2] as Id<'hazards'>, { createdAt: NOW + DAY }));
+    const both = (await listed(reader, reportId)).filter((h) => h.id === theirs);
+    expect(both).toMatchObject([{ words: 'Creaks by the big rock.' }]);
+    // And somebody who has left took their words with them.
+    await t.run((ctx) => ctx.db.patch(ids[0] as Id<'hazards'>, { description: undefined }));
+    expect(await words()).toBeUndefined();
   });
 
   test('are kept from anyone who can’t read the report, and a mistyped link is none', async () => {

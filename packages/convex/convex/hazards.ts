@@ -62,6 +62,7 @@ import {
   seasonOf,
   seasonStartMs,
   storableShape,
+  wroteOnHazard,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -1225,10 +1226,12 @@ export interface ReportHazard {
    * point, wherever the pin that draws it now sits.
    */
   wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
+  /** What its author wrote on it, whatever pin draws it now. None of one made from an answer: nobody wrote that. */
+  words?: string;
 }
 
 /** What a hazard is, where, how it was drawn and whether the map still has it: one row of any list of them. */
-export type ListedHazard = Omit<ReportHazard, 'mayTakeBack' | 'wentThrough'>;
+export type ListedHazard = Omit<ReportHazard, 'mayTakeBack' | 'wentThrough' | 'words'>;
 
 export async function listedHazard(
   ctx: QueryCtx,
@@ -1294,6 +1297,9 @@ async function reportHazards(
     if (!isUserVisibleHazard(live)) continue;
     const marked = its(pin) && pin.wentThroughAt !== undefined;
     const already = listed.get(live._id);
+    const words = wroteOnHazard(pin);
+    if (already !== undefined && already.words === undefined && words !== undefined)
+      already.words = words;
     if (already !== undefined && !(marked && already.wentThrough === undefined)) continue;
     let near = landmarks.get(live.waterBodyId);
     if (near === undefined) {
@@ -1311,6 +1317,7 @@ async function reportHazards(
     listed.set(live._id, {
       ...(await listedHazard(ctx, live, near, now, pin)),
       ...(wentThrough !== undefined ? { wentThrough } : {}),
+      ...(words !== undefined ? { words } : {}),
       mayTakeBack:
         viewerId !== undefined &&
         live.createdByUserId === viewerId &&

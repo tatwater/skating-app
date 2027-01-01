@@ -10,6 +10,7 @@ import {
 } from './hazardGeometry';
 import { sectorFrame, sectorWitness } from './sectorGeometry';
 import {
+  answerPinWords,
   describeSightings,
   drawnCoversDerived,
   fitToVertexCap,
@@ -26,7 +27,9 @@ import {
   sightingPinKey,
   sightingPinOutlook,
   sightingsMakePins,
+  sightingsTakenBack,
   whereNamesPinShape,
+  wroteOnHazard,
 } from './sightingHazards';
 import type { Where } from './where';
 
@@ -527,6 +530,28 @@ describe('describeSightings', () => {
   it('says each once, where it was', () => {
     expect(plain).toEqual([expect.stringMatching(/north/), expect.stringMatching(/south/)]);
     expect(describeSightings({ sightings: [...seen, at('open', 'N')] })).toEqual(plain);
+  });
+
+  it('is told from a hazard somebody wrote on, by what it says where nothing else does', () => {
+    const description = answerPinWords('Still open, north end');
+    expect(wroteOnHazard({ description })).toBeUndefined();
+    expect(wroteOnHazard({ description: 'Anything', fromSighting: 'open' })).toBeUndefined();
+    expect(wroteOnHazard({ description: '' })).toBeUndefined();
+    expect(wroteOnHazard({})).toBeUndefined();
+    expect(wroteOnHazard({ description: 'Seen from the road' })).toBe('Seen from the road');
+  });
+
+  it('has the ones their author moved and then took off the map, each once, by what it was', () => {
+    const [open, frozen] = [at('open', 'N'), at('frozen', 'S')];
+    const report = {
+      sightings: [open, frozen, open, at('open', 'S')],
+      // Frozen over puts nothing on the map, whatever a row says.
+      movedThenTakenBack: [sightingKey(open), sightingKey(frozen)],
+    };
+    expect(sightingsTakenBack(report)).toEqual([
+      { key: sightingKey(open), label: 'Open water / lead' },
+    ]);
+    expect(sightingsTakenBack({ sightings: seen })).toEqual([]);
   });
 
   it('says no place for one whose hazard was moved since, and still never the whole lake', () => {

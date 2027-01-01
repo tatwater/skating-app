@@ -97,8 +97,10 @@ export const REPORT_PAT: ReportPanelData = {
       label: 'Pressure ridge',
       detail: 'The Narrows, by Shaker Bridge · Reported today · A line about 1,200 ft long',
       called: 'Pressure ridge · The Narrows, by Shaker Bridge',
+      words: 'It opened up a foot wide by the bridge. We went around by the east shore.',
     },
   ],
+  takenBack: [],
   iceTypes: ['Black ice', 'Snow ice'],
   surfaceTags: ['Smooth', 'Snow covered'],
   thickness: ['5″ (measured), near the beach', '4″ (measured), near the islands'],
@@ -145,6 +147,7 @@ export const REPORT_THIN: ReportPanelData = {
   postBody:
     'Smooth, clear and singing the whole time. We kept to the shallow end and turned back where it got thinner by the inlet.',
   hazards: [],
+  takenBack: [],
   iceTypes: ['Black ice'],
   surfaceTags: ['Glass'],
   thickness: [

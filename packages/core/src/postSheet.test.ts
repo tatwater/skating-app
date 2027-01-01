@@ -12,6 +12,8 @@ import {
   bundledIds,
   dropPhoto,
   editedAccess,
+  editTried,
+  editUndone,
   findPhoto,
   movePhotoToReport,
   openPostSheet,
@@ -1541,6 +1543,204 @@ describe('an unplaced photo the app did not unplace stays off (D478, review 13)'
         },
       ),
       { numRuns: 300 },
+    );
+  });
+});
+
+describe('an edit put back as it was', () => {
+  type Action = Parameters<typeof sheetReducer>[1];
+  const opened = (access?: { conditions: string[] }) =>
+    postSheetForEdit(
+      {
+        reportId: 'rep-1',
+        waterBodyId: 'wb1',
+        skateEndTime: NOW,
+        skateQuality: 'good',
+        iceTypes: ['black_ice', 'snow_ice'],
+        iceThickness: { readings: [{ minCm: 10, method: 'measured' }] },
+        notes: 'Smooth by the island',
+        photoIds: ['ph1', 'ph2'],
+        ...(access !== undefined ? { access } : {}),
+      },
+      { postId: 'post-1', title: 'Morey', body: 'Words.' },
+      NOW,
+      mint,
+    );
+  /** One change of the author's, as the sheet's store makes it. */
+  const change = (post: PostSheet, update: (post: PostSheet) => PostSheet) =>
+    editUndone(post, update(post));
+  const act = (post: PostSheet, ...actions: Action[]) =>
+    actions.reduce(
+      (p, action) =>
+        change(p, (q) =>
+          updateReport(q, 'rep-1', (r) => ({ ...r, sheet: sheetReducer(r.sheet, action) })),
+        ),
+      post,
+    );
+  const answered = { type: 'answerPassed', hazardId: 'h1', verdict: 'fully_healed' } as const;
+  const takenBack = { type: 'unanswerPassed', hazardId: 'h1' } as const;
+
+  it('has nothing to save once an answer about a hazard is taken back', () => {
+    const pressed = act(opened(), answered);
+    expect(pressed.dirty).toBe(true);
+    const back = act(pressed, takenBack);
+    expect(back.dirty).toBe(false);
+    // And the same the second time around.
+    expect(act(back, answered).dirty).toBe(true);
+    expect(act(back, answered, takenBack).dirty).toBe(false);
+    // Another change stands, whichever came first.
+    const words = change(pressed, (p) => ({ ...p, title: 'Morey, east side', dirty: true }));
+    expect(act(words, takenBack).dirty).toBe(true);
+    expect(
+      change(act(words, takenBack), (p) => ({ ...p, title: 'Morey', dirty: true })).dirty,
+    ).toBe(false);
+  });
+
+  it.each<[string, Action[], Action[]]>([
+    [
+      'a kind of ice, whatever order it comes back in',
+      [{ type: 'deselect', field: 'iceTypes', key: 'black_ice' }],
+      [{ type: 'select', field: 'iceTypes', key: 'black_ice', value: { type: 'black_ice' } }],
+    ],
+    [
+      'the notes',
+      [{ type: 'setScalar', key: 'notes', value: 'Smooth' }],
+      [{ type: 'setScalar', key: 'notes', value: 'Smooth by the island' }],
+    ],
+    [
+      'where they parked',
+      [{ type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' }],
+      [{ type: 'setScalar', key: 'parkingAreaId', value: undefined }],
+    ],
+    [
+      'the put-in, shown again',
+      [{ type: 'setScalar', key: 'showPutIn', value: false }],
+      [{ type: 'setScalar', key: 'showPutIn', value: true }],
+    ],
+  ])('%s', (_, there, andBack) => {
+    const changed = act(opened(), ...there);
+    expect(changed.dirty).toBe(true);
+    expect(act(changed, ...andBack).dirty).toBe(false);
+  });
+
+  it('counts the section for somebody who went through, before anything in it is said', () => {
+    const added = act(opened(), { type: 'setScalar', key: 'accident', value: { who: [] } });
+    expect(added.dirty).toBe(true);
+    expect(act(added, { type: 'setScalar', key: 'accident', value: undefined }).dirty).toBe(false);
+  });
+
+  it('counts every other thing a save would send or lose', () => {
+    const on = (update: (r: SheetReport) => SheetReport) => (p: PostSheet) =>
+      updateReport(p, 'rep-1', update);
+    // Changed and then changed again: the second look is the one that asks what was posted.
+    const twice = (update: (post: PostSheet) => PostSheet) => {
+      const first = change(opened(), (p) => ({ ...p, body: 'Other words.', dirty: true }));
+      return change(first, (p) => ({ ...update(p), body: 'Words.' })).dirty;
+    };
+    expect(twice((p) => p)).toBe(false);
+    for (const update of [
+      on((r) => ({ ...r, keptPhotoIds: ['ph1'] })),
+      on((r) => ({ ...r, keptPhotoIds: ['ph2', 'ph1'] })),
+      on((r) => ({ ...r, photos: [{ id: 'new', fullUri: 'a', thumbUri: 'b' } as never] })),
+      on((r) => ({ ...r, unbundledHazardIds: ['h9'] })),
+      // What a later sheet learns to say is a change until it's named as none.
+      on((r) => ({ ...r, somethingNew: 1 }) as SheetReport),
+      on((r) => ({ ...r, sheet: { ...r.sheet, didntCheck: true as const } })),
+      // A line typed with nothing to go with isn't sent, and is still theirs to lose.
+      on((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, {
+          type: 'setScalar',
+          key: 'accessNote',
+          value: 'By the ramp',
+        }),
+      })),
+      on((r) => ({ ...r, sheet: sheetReducer(r.sheet, answered) })),
+    ])
+      expect(twice(update)).toBe(true);
+    for (const update of [
+      on((r) => ({ ...r, bundleCandidateIds: ['h9'] })),
+      // On the map already, whatever becomes of the edit.
+      on((r) => ({
+        ...r,
+        hazardsChanged: true as const,
+        sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'hazardIds', value: ['h9'] }),
+      })),
+      on((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, { type: 'setCollapsed', section: 'snow', collapsed: false }),
+      })),
+    ])
+      expect(twice(update)).toBe(false);
+  });
+
+  it('is what the sheet had come to by itself before the first change', () => {
+    const quiet = updateReport(
+      opened(),
+      'rep-1',
+      (r) => ({ ...r, sheet: { ...r.sheet, endDayMs: NOW } }),
+      { quiet: true },
+    );
+    const settled = editUndone(opened(), quiet);
+    expect(settled).toBe(quiet);
+    expect(act(settled, answered, takenBack).dirty).toBe(false);
+  });
+
+  it('isn’t known any more once a save has failed', () => {
+    const tried = editTried(act(opened(), answered));
+    expect(act(tried, takenBack).dirty).toBe(true);
+    const fresh = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint);
+    expect(editTried(fresh)).toBe(fresh);
+  });
+
+  it('leaves a new report as touched as it is', () => {
+    const fresh = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint);
+    const id = fresh.reports[0]?.id ?? '';
+    const by = (p: PostSheet, action: Action) =>
+      editUndone(
+        p,
+        updateReport(p, id, (r) => ({ ...r, sheet: sheetReducer(r.sheet, action) })),
+      );
+    expect(by(by(fresh, answered), takenBack).dirty).toBe(true);
+  });
+
+  it('never calls an edit clean that would save something else', () => {
+    const hazardId = fc.constantFrom('h1', 'h2', 'h3');
+    const action: fc.Arbitrary<Action> = fc.oneof(
+      fc.record({
+        type: fc.constant('answerPassed' as const),
+        hazardId,
+        verdict: fc.constantFrom(
+          'still_there' as const,
+          'didnt_look' as const,
+          'fully_healed' as const,
+        ),
+      }),
+      fc.record({ type: fc.constant('unanswerPassed' as const), hazardId }),
+      fc.record({
+        type: fc.constant('setScalar' as const),
+        key: fc.constant('notes' as const),
+        value: fc.constantFrom('', 'Smooth by the island', 'Rough'),
+      }),
+      fc.constantFrom<Action>(
+        { type: 'deselect', field: 'quality', key: 'good' },
+        { type: 'select', field: 'quality', key: 'good', value: 'good' },
+        { type: 'select', field: 'quality', key: 'poor', value: 'poor' },
+      ),
+    );
+    const sends = (post: PostSheet) => {
+      const sheet = post.reports[0]?.sheet as ReportSheetState;
+      return { ...toReportInput(sheet), answers: sheet.scalars.passedVerdicts };
+    };
+    fc.assert(
+      fc.property(fc.array(action, { maxLength: 12 }), (actions) => {
+        const start = opened();
+        const after = act(start, ...actions);
+        const same = JSON.stringify(sends(after)) === JSON.stringify(sends(start));
+        if (!after.dirty) expect(sends(after)).toEqual(sends(start));
+        // Nothing done, or all of it put back, and it's clean.
+        if (same) expect(after.dirty).toBe(false);
+      }),
     );
   });
 });
