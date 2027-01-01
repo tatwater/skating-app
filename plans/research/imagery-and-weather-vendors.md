@@ -122,3 +122,18 @@ Founder ask: record cost, benefit and setup for the providers we evaluated durin
   Copernicus now is *not* a lock-out; it's the same client either way.
 - **Trigger to revisit:** the free Copernicus link sees real usage **and** we hit a case where the 5-day
   revisit demonstrably missed a freeze event.
+
+### 17. The second look at satellites — 2027-01-01
+
+The founder asked what else is out there, from NASA and from a few links. **Nothing replaces Sentinel; one
+source is worth watching.** What was asked and what was found:
+
+| Source | What it is | Call |
+| --- | --- | --- |
+| **More of Sentinel-2 itself** | The bands we weren't showing: near-infrared and shortwave infrared, from the granules we already cut | **Built**: false color and shortwave (D750) |
+| **NISAR** ([docs](https://nisar-docs.asf.alaska.edu/gcov/)) | NASA/ISRO radar, free, every 12 days from each side. 10 or 20 m pixels over land depending on where, so like Sentinel-1's. L-band (24 cm) where Sentinel-1 is C-band (5.6 cm). Validated data starts with passes from 2026-10-21 | **Watch.** The longer wave goes deeper into snow and ice, so it may see something C-band can't, or nothing useful. Worth one afternoon on a lake with known dates (A06g) |
+| **HLS** ([what's next](https://science.nasa.gov/missions/landsat/whats-next-for-hls/)) | Landsat 8/9 and Sentinel-2 made comparable; a pass about every 1.4 days worldwide, 1.7 days late | **Skipped** (founder): 30 m pixels are nine of ours. Landsat's extra passes are its only gain |
+| **NASA's commercial data program** ([licenses](https://science.nasa.gov/earth-science/csda/end-user-license-agreements/)) | Planet, Vantor and others, bought for researchers | **No.** Government and government-funded users; "may not be sold or used for revenue generating purposes" |
+| **Vantor** | Maxar, renamed. The LA-fires page on NASA Earthdata shows its images | **No**, as Maxar was: paid |
+| **TerraColor** ([specs](https://www.terracolor.net/specifications/)) | A 15 m Landsat mosaic of 2014–2020, by quote | **No.** An undated background; NAIP is 0.3 m and ours |
+| **A Reddit list of free imagery** ([2020](https://www.reddit.com/r/satellites/comments/l0k69z/list_of_free_satellite_image_services/)) | Google, Bing, HERE, Yandex, Zoom Earth, MapQuest, what3words; Sentinel Hub, USGS EarthExplorer, NASA Earthdata; NOAA's real-time view | **Nothing new.** The first group are undated map backgrounds under their owners' terms, the second are doors to Landsat and Sentinel, and NOAA's is the weather satellites, whose pixels are wider than most of our lakes |

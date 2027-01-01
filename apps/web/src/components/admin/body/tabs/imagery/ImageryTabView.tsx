@@ -49,6 +49,7 @@ import {
   CLEAR_GATE_PCT,
   COVERAGE_GATE_PCT,
   isShown,
+  noPassWords,
   type PassRow,
   passCount,
   satelliteAssist,
@@ -69,6 +70,8 @@ import {
 export type ImageryTabViewProps = Omit<ComponentProps<'div'>, 'children'> & {
   /** "Winter 2026–27"; `null` while the archive's season is unknown. */
   season: string | null;
+  /** The band the passes are of: an empty list is named by it. */
+  band?: string;
   /** Oldest first. `undefined` while loading; `[]` when no pass reached this body. */
   rows: readonly PassRow[] | undefined;
   /** The archive could not be read — a fact about the archive, never about the lake. */
@@ -121,6 +124,7 @@ const SATELLITE_CHOICES: ReadonlyArray<{ value: SatelliteImageryMode; label: str
 
 export function ImageryTabView({
   season,
+  band = 'visual',
   rows,
   archiveError = false,
   archiveUnconfigured = false,
@@ -244,7 +248,9 @@ export function ImageryTabView({
           )
         ) : row === undefined ? (
           <p className="m-0 text-assist text-fg3">
-            No satellite pass reached this body this winter
+            {band === 'visual'
+              ? 'No satellite pass reached this body this winter'
+              : noPassWords(band)}
           </p>
         ) : (
           <Plate data-slot="pass-card" className="pb-0">

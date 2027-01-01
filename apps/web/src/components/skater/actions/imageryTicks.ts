@@ -17,12 +17,34 @@ import { zoneOrViewer } from '@/lib/viewerZone';
  * has no short ticks** — it sees through cloud and dark, so a radar pass is never "hidden" by
  * weather, and a day between passes (about every six days) simply has nothing on it.
  *
- * The URL says `tc` / `vh` (D242's `?band=`); the archive calls true color `visual`.
+ * The URL says `tc` / `fc` / `sw` / `vh` (D242's `?band=`); the archive calls true color `visual`.
  */
 
-export type ImageryUrlBand = 'tc' | 'vh';
+/** The pictures a skater can switch between, in the order the buttons stand. */
+export const IMAGERY_URL_BANDS = ['tc', 'fc', 'sw', 'vh'] as const;
 
-export const ARCHIVE_BAND: Readonly<Record<ImageryUrlBand, string>> = { tc: 'visual', vh: 'vh' };
+export type ImageryUrlBand = (typeof IMAGERY_URL_BANDS)[number];
+
+export const ARCHIVE_BAND: Readonly<Record<ImageryUrlBand, string>> = {
+  tc: 'visual',
+  fc: 'falsecolor',
+  sw: 'shortwave',
+  vh: 'vh',
+};
+
+/**
+ * The bands to offer: the ones this season published, and always the one being looked at. All of them
+ * until the season's index lands (`null`), so the buttons don't arrive one by one. A season cut before
+ * a picture existed has none of it, and a button that led there would say no satellite passed over.
+ */
+export function offeredBands(
+  published: readonly string[] | null,
+  current: ImageryUrlBand,
+): ImageryUrlBand[] {
+  return IMAGERY_URL_BANDS.filter(
+    (b) => published === null || b === current || published.includes(ARCHIVE_BAND[b]),
+  );
+}
 
 export interface ImageryTick {
   /** `yyyy-mm-dd`: the calendar day the pass falls on in the viewer's zone. */
