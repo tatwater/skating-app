@@ -1391,11 +1391,13 @@ export const OnItsBayOnAPhone: Story = {
     // The lake fills its picture; on the bay, its shore goes on past the edges, which cut it off.
     await expect(must(onLake).height).toBeLessThanOrEqual(82);
     await expect(Math.max(must(onBay).height, must(onBay).width)).toBeGreaterThan(82);
-    // And the line beside it says which bay that is, as the one of the whole lake doesn't.
+    // And the line beside it says which bay that is, as the one of the whole lake doesn't: once in each theme.
     const lines = [...canvasElement.querySelectorAll('[data-slot="lake-place"]')];
-    await expect(lines.map((line) => line.textContent?.startsWith('North Bay'))).toEqual([
-      true,
-      false,
+    await expect(lines.map((line) => line.textContent)).toEqual([
+      'North Bay · Enfield and Lebanon, NH',
+      'Enfield and Lebanon, NH',
+      'North Bay · Enfield and Lebanon, NH',
+      'Enfield and Lebanon, NH',
     ]);
   },
 };
