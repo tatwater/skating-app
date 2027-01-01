@@ -2585,6 +2585,16 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
     expect(blocked.page).toHaveLength(1);
     expect(cards(blocked)[0]?.blocked).toBe(true);
 
+    // The one who was blocked is shown nothing of it, on the blocker's own report (D719).
+    const { id: other } = await seedBody(t, 'osm/2', 'Lake Fairlee');
+    const theirs = await asViewer.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: other,
+      skateEndTime: SKATE_TIME,
+    });
+    const seen = cards(await asAuthor.query(api.posts.listFeed, ALL));
+    expect(seen.find((c) => c.reportId === theirs)?.blocked).toBe(false);
+
     // An unrelated viewer (and anon) sees the same report, not de-emphasized.
     const anon = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(cards(anon)[0]?.blocked).toBe(false);

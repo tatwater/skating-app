@@ -34,8 +34,8 @@ export function seenThatDay(
 
 /**
  * Who a hazard is said to be by, over the ones a report's author marked apart from it. `null` is nobody
- * named: their account is gone, or there's a block between them and the reader, and a hazard's own page
- * doesn't name them either (D32). The hazard is listed all the same (D3).
+ * named: their account is gone, or the reader blocked them. Somebody they blocked reads an ordinary report,
+ * with the name its byline already gives (D719). The hazard is listed all the same (D3).
  */
 export type MarkedBy = { own: true } | { name: string | null };
 

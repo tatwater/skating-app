@@ -220,6 +220,26 @@ describe('a post without its reports', () => {
     expect(found.page).toEqual(feed.page);
   });
 
+  test('says “Blocked” to whoever did the blocking, and to nobody else, as a whole one does', async () => {
+    const t = world();
+    await seedPosts(t, 1, { lakes: [await seedLake(t, 'Goose Pond')] });
+    const [author, reader] = [await profileFor(t, 'author'), await profileFor(t, 'reader')];
+    const whole = { paginationOpts: plain.paginationOpts };
+    for (const [blockerId, blockedId, says] of [
+      [reader, author, true],
+      [author, reader, false],
+    ] as const) {
+      const id = await t.run((ctx) =>
+        ctx.db.insert('blocks', { blockerId, blockedId, createdAt: T0 }),
+      );
+      for (const how of [plain, whole]) {
+        const feed = await t.withIdentity(READER).query(api.posts.listFeed, how);
+        expect(feed.page.map((p) => p.blocked)).toEqual([says]);
+      }
+      await t.run((ctx) => ctx.db.delete(id));
+    }
+  });
+
   test('says there are others only where a reader could open one', async () => {
     const t = world();
     const lakes = [await seedLake(t, 'Goose Pond'), await seedLake(t, 'Hidden Pond')];

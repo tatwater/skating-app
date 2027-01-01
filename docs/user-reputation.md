@@ -190,12 +190,13 @@ can't block yourself (rejected server-side); re-blocking is idempotent.
 |---|---|
 | **Profiles** (both ways) | the other user's profile reads as *not found* — in direct lookup and in search — in both directions |
 | **Comments** | a blocked author's comments are hidden from you (a hidden comment with replies keeps a placeholder so the thread doesn't collapse) |
-| **Author lines** | a blocked author's report/hazard line is *de-emphasized* with a "Blocked" chip — a display annotation, not a gate |
+| **Author lines** | the report line of an author you blocked is *de-emphasized* with a "Blocked" chip, for you alone — a display annotation, not a gate |
+| **Names on a hazard** (both ways) | who reported or confirmed it isn't named to the other; the hazard, its count and every answer stay, and a report leaves out what its author said of hazards already on the map. Staff still see who |
 | **Thumbs-down** | a `unhelpful` thumb *across a block relationship* is silently discarded (a likely grudge); a legitimate existing vote is left untouched, and thumbs-**up** always count |
 
-The block set that drives all of this is unioned across **both** directions (I blocked them OR
-they blocked me) by `loadBlockedAuthorIds` — the single source, so comments, profile access, and
-the author-line chip can't disagree.
+`loadBlockSets` is the single source. Comments, profiles and names go by a set unioned across **both**
+directions (I blocked them OR they blocked me). The chip goes by the reader's **own** blocks alone:
+nobody is told that somebody blocked them (D719).
 
 ### What a block does **not** affect — and why
 
