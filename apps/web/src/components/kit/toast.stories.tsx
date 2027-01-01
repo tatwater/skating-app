@@ -21,6 +21,7 @@ import {
   type ToastOptions,
   toast,
 } from './toast';
+import { Toolbar, ToolbarButton } from './toolbar';
 
 const meta = {
   title: 'Kit/Toast',
@@ -435,6 +436,33 @@ export const DockedAtTheRail: Story = {
     await expect(getComputedStyle(dock).position).toBe('fixed');
     // Over every overlay — a modal's scrim, a sheet, a viewer: a refusal reaches an open dialog.
     await expect(getComputedStyle(dock).zIndex).toBe('60');
+  },
+};
+
+/** On a phone a pane's action bar is as wide as the dock: the toast stands over it, not on it. */
+export const DockedOverAnActionBar: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <div className="relative h-96">
+      <DockedToaster placement="rail" />
+      <div className="fixed inset-x-0 top-0 bottom-(--size-status)">
+        <Toolbar floating aria-label="Camera actions">
+          <ToolbarButton>Next</ToolbarButton>
+        </Toolbar>
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await openWith(canvasElement, 'Save the bay');
+    const dock = await waitFor(() =>
+      must(document.querySelector<HTMLElement>('[data-placement="rail"]')),
+    );
+    await waitFor(() => expect(toastIn(dock)).not.toBeNull());
+    const bar = must(document.querySelector<HTMLElement>('[data-slot=toolbar]'));
+    await expect(dock.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      bar.getBoundingClientRect().top,
+    );
   },
 };
 
