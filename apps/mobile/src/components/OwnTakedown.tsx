@@ -2,8 +2,8 @@ import { api } from '@skating/convex/api';
 import {
   formatSkateTime,
   HIDDEN_BY_MODERATOR,
+  OWN_POST_WORDS,
   OWN_REPORT_WORDS,
-  ownPostWords,
   REMOVED_BY_MODERATOR,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
@@ -23,7 +23,7 @@ export function OwnTakedown({
   const hidden = told.status === 'hidden';
   // What was typed in the sheet's main box is the whole post's; absent from a server before it was sent.
   const post = told.post;
-  const shared = post !== undefined && post.reports > 1;
+  const shared = post?.several === true;
   return (
     <YStack gap="2" padding="2">
       <H4 color="foreground">{`A moderator ${hidden ? 'hid' : 'removed'} this report`}</H4>
@@ -35,7 +35,7 @@ export function OwnTakedown({
           .filter((part) => part !== null)
           .join(' · ')}
       </Paragraph>
-      {shared && <Paragraph color="foregroundMuted">{ownPostWords(post.reports)}</Paragraph>}
+      {shared && <Paragraph color="foregroundMuted">{OWN_POST_WORDS}</Paragraph>}
       {told.title !== null && <Paragraph color="foreground">{told.title}</Paragraph>}
       {post?.body && <Paragraph color="foreground">{post.body}</Paragraph>}
       {shared && told.notes !== null && (

@@ -22,7 +22,7 @@ describe('“No notes on this report”', () => {
       <ReportCore
         report={bare}
         safety={false}
-        postWords={{ title: null, body: 'Gray ice', reports: 1 }}
+        postWords={{ title: null, body: 'Gray ice', several: false }}
       />,
     );
     expect(screen.queryByText(NONE)).toBeNull();

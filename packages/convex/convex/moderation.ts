@@ -60,6 +60,7 @@ import { refreshClockOf, refreshEraseClock } from './lib/eraseClock';
 import { closeFlag } from './lib/flagResolution';
 import { flagSubject, flagSubjectOf } from './lib/flagSubject';
 import { withoutHiddenGrantRows } from './lib/grantHolders';
+import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { closeFlagsOnTakedown } from './lib/inboxFlags';
 import { flagSource, itemToDecide } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
@@ -836,7 +837,10 @@ export const hazardTakedown = query({
     const viewer = await orNobody(requireCapability(ctx, 'content.read'));
     const hazardId = ctx.db.normalizeId('hazards', args.hazardId);
     if (viewer === null || hazardId === null) return null;
-    return takedownOf(ctx, viewer, 'hazard', await ctx.db.get(hazardId));
+    // A link to one folded into another is answered by the one on the map, as `hazards.get` does (D80).
+    const asked = await ctx.db.get(hazardId);
+    if (asked?.authorDeletedAt !== undefined || asked?.createdByUserId === viewer._id) return null;
+    return takedownOf(ctx, viewer, 'hazard', await resolveHazardSurvivor(ctx, hazardId));
   },
 });
 
@@ -847,8 +851,7 @@ export type OwnTakedown = {
   title: string | null;
   notes: string | null;
   /**
-   * What they wrote in the report's main box, which is kept for its whole post (`lib/reportWords`), and how
-   * many reports that is; absent when there is nothing, or nothing they still have.
+   * What they wrote in the report's main box, which is kept for its whole post (`lib/reportWords`); absent when there is nothing, or nothing they still have.
    */
   post?: PostWords;
   lake: string | null;

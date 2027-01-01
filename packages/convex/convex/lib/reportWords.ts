@@ -6,12 +6,15 @@
  */
 import type { Doc } from '../_generated/dataModel';
 
-/** What was written for a report's whole post, and how many reports it was written for. */
+/** What was written for a report's whole post. */
 export interface PostWords {
   title: string | null;
   body: string | null;
-  /** How many reports the post holds: past one, its words may be about another lake. */
-  reports: number;
+  /**
+   * Written for more than one report, so they may be about another lake. Not how many: a post keeps the
+   * reports its author deleted until they are erased, and counting those left is a read for each.
+   */
+  several: boolean;
 }
 
 type PostDoc = Pick<Doc<'posts'>, 'title' | 'body' | 'reportIds'>;
@@ -21,7 +24,9 @@ export function postWordsOf(post: PostDoc | null | undefined): PostWords | null 
   if (!post) return null;
   const title = post.title?.trim() || null;
   const body = post.body?.trim() || null;
-  return title === null && body === null ? null : { title, body, reports: post.reportIds.length };
+  return title === null && body === null
+    ? null
+    : { title, body, several: post.reportIds.length > 1 };
 }
 
 /** Whether a report has words of its own, so its post needn't be read for a line that shows one of the two. */
@@ -40,5 +45,5 @@ export function reportLine(
   if (own) return own;
   const words = postWordsOf(post);
   const line = words?.body ?? words?.title ?? '';
-  return words !== null && words.reports > 1 ? `From its post: ${line}` : line;
+  return words?.several ? `From its post: ${line}` : line;
 }

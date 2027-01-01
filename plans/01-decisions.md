@@ -17685,9 +17685,11 @@ report" and judged it without them.
 - **Staff read both**, wherever a report is judged or named: the complaint, its line in the inbox, what's around it, a comment's
   report, what somebody wrote on their page, and the excerpt beside a request. So does its writer, on their copy of a hidden one.
 - **"No notes" is said only when neither holds a word.** Words this reader may not see are said to be hidden.
-- **A post of several reports says which words are whose**: "Written for its whole Post, 3 reports" over the post's, "Written for
-  this report" over its own. Where there's one line to say it in, "From its post:" comes first. With one report there is nothing
-  to tell apart, and nothing is added.
+- **A post of several reports says which words are whose**: "Written for its whole post" over the post's, "Written for this
+  report" over its own. Where there's one line to say it in, "From its post:" comes first. With one report there is nothing to
+  tell apart, and nothing is added.
+- **It doesn't say how many reports.** A post keeps the ones its author deleted until they are erased, and counting those left
+  is a read for each.
 - **The post's words keep their own rule.** A post that is hidden or removed is read by those who may read hidden content, and
   its writer has no copy of a removed one.
 - **The safety email to staff still has no words in it.** It says what kind of thing was flagged and links to it. Words sent by
@@ -17716,6 +17718,7 @@ so a writer told their comment was hidden never heard it was back.
 **Decided (2027-01-01, the builder's call):** after hiding a hazard, a moderator's page for it said "Hazard not found". It says now
 what a report's does: that it's hidden or removed, by whom, and a link to its author's page, where it can be restored.
 
+- **A link to one that was folded into another** says it of the one on the map, as the hazard's page itself opens that one.
 - **Staff alone.** Everybody else still reads that it wasn't found. So does the one who marked it, on staff or not: nobody is
   told of their own hazard's takedown (D689).
 - **A count is a way to work out a flag too** (D688). On somebody's page, "N filed" leaves out the flags they sent about the reader.

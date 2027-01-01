@@ -124,7 +124,7 @@ export const OneOfThreeReports: Story = {
   args: { ...SAFETY_ARGS, item: ONE_OF_THREE_ITEM },
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'post-words').textContent).toBe(
-      'Written for its whole Post, 3 reportsThree lakes on SaturdayStarted at the north end and worked south.',
+      'Written for its whole postThree lakes on SaturdayStarted at the north end and worked south.',
     );
     await expect(slot(canvasElement, 'report-notes').textContent).toBe(
       'Written for this reportThis one was the thinnest.',

@@ -225,7 +225,7 @@ export function FlagBodyView({
               target.postWords ??
               // A server from before it sent the words still says the title.
               (target.postTitle !== undefined
-                ? { title: target.postTitle, body: null, reports: 1 }
+                ? { title: target.postTitle, body: null, several: false }
                 : null)
             }
             open={target.moderationStatus === 'visible' && target.withdrawnAt === null}

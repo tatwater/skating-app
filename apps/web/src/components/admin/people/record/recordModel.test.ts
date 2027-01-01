@@ -179,12 +179,12 @@ describe('titles', () => {
   });
 
   it('names a report by its post’s words when it has none of its own, and says whose they are past one report', () => {
-    const post = { title: 'Saturday', body: 'Gray ice', reports: 1 };
+    const post = { title: 'Saturday', body: 'Gray ice', several: false };
     const named = (over: object) => titleText(titleOf('report', { at: 0, text: null, ...over }));
     expect(named({ post })).toBe('“Gray ice”');
     expect(named({ post: { ...post, body: null } })).toBe('“Saturday”');
-    expect(named({ post: { ...post, reports: 2 } })).toBe('From its Post: “Gray ice”');
-    expect(named({ text: 'Its own', post: { ...post, reports: 2 } })).toBe('“Its own”');
+    expect(named({ post: { ...post, several: true } })).toBe('From its post: “Gray ice”');
+    expect(named({ text: 'Its own', post: { ...post, several: true } })).toBe('“Its own”');
     expect(named({})).toBe('Nothing written');
   });
 
@@ -617,7 +617,7 @@ describe('the item', () => {
   });
 
   it('a report’s plate holds its post’s words beside its own', () => {
-    const post = { title: null, body: 'Gray ice to the island', reports: 2 };
+    const post = { title: null, body: 'Gray ice to the island', several: true };
     const plate = (text: string | null) =>
       view({ ...ITEM_HIDDEN, content: { at: at(10, 4), text, post } }).plate;
     expect(plate(null)).toMatchObject({ kind: 'words', text: null, post });

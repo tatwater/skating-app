@@ -1,8 +1,8 @@
 import { api } from '@skating/convex/api';
 import {
   HIDDEN_BY_MODERATOR,
+  OWN_POST_WORDS,
   OWN_REPORT_WORDS,
-  ownPostWords,
   REMOVED_BY_MODERATOR,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
@@ -27,14 +27,14 @@ export function OwnReportTakedown({
 }) {
   // What was typed in the sheet's main box is the whole post's; absent from a server before it was sent.
   const post = told.post;
-  const shared = post !== undefined && post.reports > 1;
+  const shared = post?.several === true;
   const from = [told.lake, dayLabel(told.skateEndTime, now)].filter((part) => part !== null);
   return (
     <>
       {told.status === 'hidden' ? HIDDEN_BY_MODERATOR : REMOVED_BY_MODERATOR}
       <span data-slot="own-takedown-copy" className="mt-(--space-4) flex flex-col gap-(--space-2)">
         <span className="text-assist text-fg3">{from.join(' · ')}</span>
-        {shared && <span className="text-assist text-fg3">{ownPostWords(post.reports)}</span>}
+        {shared && <span className="text-assist text-fg3">{OWN_POST_WORDS}</span>}
         {told.title !== null && (
           <span className="ph-no-capture font-medium break-words text-fg">{told.title}</span>
         )}

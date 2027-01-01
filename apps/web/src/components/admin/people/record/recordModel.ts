@@ -155,7 +155,7 @@ export function titleOf(kind: RecordKind, content: RecordContent | null): Title 
       // The report sheet's main box is the Post's, so a Report without notes isn't one without words.
       const words = text === null ? (content.post?.body ?? content.post?.title ?? null) : null;
       if (words !== null) {
-        const shared = (content.post?.reports ?? 1) > 1;
+        const shared = content.post?.several === true;
         return {
           text: words,
           quoted: true,

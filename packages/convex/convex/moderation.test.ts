@@ -888,6 +888,63 @@ describe('what a skater page tells staff about a takedown', () => {
     expect(await told(mod)).toBeNull();
   });
 
+  test('a link to a hazard folded into a hidden one says who hid that one, never to who marked either', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const first = await seedUser(t, 'first', 'moderator');
+    const second = await seedUser(t, 'second', 'moderator');
+    const reportId = await seedReport(t, first.id);
+    const waterBodyId = (await t.run((ctx) => ctx.db.get(reportId)))
+      ?.waterBodyId as Id<'waterBodies'>;
+    const mark = (createdByUserId: Id<'profiles'>, mergedIntoHazardId?: Id<'hazards'>) =>
+      t.run((ctx) =>
+        ctx.db.insert('hazards', {
+          waterBodyId,
+          type: 'open_water',
+          geometryKind: 'point_radius',
+          geometry: { type: 'Point', coordinates: [0.2, 0.3] },
+          bbox: { minLat: 0.3, minLng: 0.2, maxLat: 0.3, maxLng: 0.2 },
+          createdByUserId,
+          photoIds: [],
+          status: 'active',
+          moderationStatus: 'visible',
+          firstReportedAt: Date.now(),
+          lastConfirmedAt: Date.now(),
+          confirmCount: 0,
+          goneCount: 0,
+          createdAt: Date.now(),
+          ...(mergedIntoHazardId !== undefined ? { mergedIntoHazardId } : {}),
+        }),
+      );
+    const onMap = await mark(second.id);
+    const folded = await mark(first.id, onMap);
+    const told = (who: { as: typeof mod.as }) =>
+      who.as.query(api.moderation.hazardTakedown, { hazardId: folded });
+    expect(await told(mod)).toBeNull();
+    await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: onMap,
+      status: 'hidden',
+      reason: 'Not there',
+    });
+    expect(await told(mod)).toEqual({
+      status: 'hidden',
+      by: { me: true, displayName: 'mod' },
+      authorId: second.id,
+    });
+    expect(await told(first)).toBeNull();
+    expect(await told(second)).toBeNull();
+    expect(await told(await seedUser(t, 'skater'))).toBeNull();
+    expect(await t.query(api.moderation.hazardTakedown, { hazardId: folded })).toBeNull();
+    // Nor of either that its author deleted.
+    for (const id of [folded, onMap]) {
+      await t.run((ctx) => ctx.db.patch(id, { authorDeletedAt: Date.now() }));
+      expect(await told(mod)).toBeNull();
+      await t.run((ctx) => ctx.db.patch(id, { authorDeletedAt: undefined }));
+    }
+    expect(await told(mod)).not.toBeNull();
+  });
+
   test('whoever undid a removal is not named as the one who hid it', async () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');

@@ -508,7 +508,7 @@ describe('the writer’s own page for it', () => {
     });
     const mine = () => w.writer.as.query(api.moderation.ownReportTakedown, { reportId });
     await w.set('report', reportId, 'hidden');
-    const post = { title: 'Two lakes', body: 'Gray ice to the island', reports: 2 };
+    const post = { title: 'Two lakes', body: 'Gray ice to the island', several: true };
     expect(await mine()).toMatchObject({ title: 'Two lakes', post });
     // Its post removed while it is only hidden: the post's words are no longer theirs to read back.
     await w.t.run((ctx) => ctx.db.patch(postId, { moderationStatus: 'removed' }));

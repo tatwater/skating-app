@@ -58,7 +58,7 @@ export function SubjectText({ className, ...props }: ComponentProps<'p'>) {
 }
 
 /** What was written for a report's whole post (`lib/reportWords`), as the reads send it. */
-export type PostWords = { title: string | null; body: string | null; reports: number };
+export type PostWords = { title: string | null; body: string | null; several: boolean };
 
 /** A small label over some of a subject's words, saying what they were written for. */
 const WordsFor = (props: ComponentProps<'span'>) => (
@@ -76,12 +76,12 @@ const WordsFor = (props: ComponentProps<'span'>) => (
  */
 export function ReportWords({ notes, post }: { notes: string | null; post?: PostWords | null }) {
   const own = notes?.trim() ? notes : null;
-  const shared = (post?.reports ?? 1) > 1;
+  const shared = post?.several === true;
   return (
     <>
       {post != null && (
         <div data-slot="post-words" className="flex min-w-0 flex-col gap-(--space-1_5)">
-          {shared && <WordsFor>{W.wholePost(post.reports)}</WordsFor>}
+          {shared && <WordsFor>{W.wholePost}</WordsFor>}
           {post.title !== null && (
             <SubjectText data-slot="post-title" className="font-medium break-words text-fg">
               {post.title}

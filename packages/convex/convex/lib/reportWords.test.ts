@@ -5,13 +5,16 @@ import { hasOwnWords, postWordsOf, reportLine } from './reportWords';
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `r${i}` as Id<'reports'>);
 
 describe('a report’s words (D185)', () => {
-  test('a post’s words, with how many reports they were written for; none when it holds none', () => {
+  test('a post’s words, and whether for several reports; none when it holds none', () => {
     expect(postWordsOf({ title: ' North end ', body: 'Gray ice', reportIds: ids(2) })).toEqual({
       title: 'North end',
       body: 'Gray ice',
-      reports: 2,
+      several: true,
     });
-    expect(postWordsOf({ title: 'North end', reportIds: ids(1) })).toMatchObject({ body: null });
+    expect(postWordsOf({ title: 'North end', reportIds: ids(1) })).toMatchObject({
+      body: null,
+      several: false,
+    });
     expect(postWordsOf({ title: '  ', body: '\n', reportIds: ids(1) })).toBeNull();
     expect(postWordsOf(null)).toBeNull();
     expect(postWordsOf(undefined)).toBeNull();

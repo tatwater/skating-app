@@ -219,7 +219,7 @@ export const MAIN_BOX_ITEM: FlagItem = {
   target: {
     ...REPORT_TARGET,
     report: { ...ROB_REPORT, notes: null },
-    postWords: { title: null, body: 'Gray ice to the island.\nWet by the inlet.', reports: 1 },
+    postWords: { title: null, body: 'Gray ice to the island.\nWet by the inlet.', several: false },
   },
 };
 
@@ -233,7 +233,7 @@ export const ONE_OF_THREE_ITEM: FlagItem = {
     postWords: {
       title: 'Three lakes on Saturday',
       body: 'Started at the north end and worked south.',
-      reports: 3,
+      several: true,
     },
   },
 };

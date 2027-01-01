@@ -116,15 +116,18 @@ describe('a report that isn’t there', () => {
   it('shows what they typed in the main box, and which words were the whole post’s', async () => {
     as('member');
     fakes.queries.set('moderation:reportTakedown', null);
-    const post = { title: 'Two lakes', body: 'Gray ice past the point', reports: 2 };
+    const post = { title: 'Two lakes', body: 'Gray ice past the point', several: true };
     fakes.queries.set('moderation:ownReportTakedown', { ...MINE, title: 'Two lakes', post });
     draw();
     expect(await screen.findByText('Gray ice past the point')).toBeInTheDocument();
     expect(screen.getAllByText('Two lakes')).toHaveLength(1);
-    expect(screen.getByText('What you wrote for the whole post, 2 reports')).toBeInTheDocument();
+    expect(screen.getByText('What you wrote for the whole post')).toBeInTheDocument();
     expect(screen.getByText('What you wrote for this one')).toBeInTheDocument();
     cleanup();
-    fakes.queries.set('moderation:ownReportTakedown', { ...MINE, post: { ...post, reports: 1 } });
+    fakes.queries.set('moderation:ownReportTakedown', {
+      ...MINE,
+      post: { ...post, several: false },
+    });
     draw();
     expect(await screen.findByText('Gray ice past the point')).toBeInTheDocument();
     expect(screen.queryByText(/^What you wrote/)).toBeNull();

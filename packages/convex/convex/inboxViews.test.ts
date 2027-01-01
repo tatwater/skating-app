@@ -247,7 +247,7 @@ describe('a report whose words are its post’s (the sheet’s main box)', () =>
     if (t.targetType !== 'report') throw new Error('report');
     expect(t.summary).toBe(WORDS);
     expect(t.report.notes).toBeNull();
-    expect(t.postWords).toEqual({ title: null, body: WORDS, reports: 1 });
+    expect(t.postWords).toEqual({ title: null, body: WORDS, several: false });
     expect(await labels(w)).toEqual([WORDS]);
   });
 
@@ -262,13 +262,17 @@ describe('a report whose words are its post’s (the sheet’s main box)', () =>
     expect(t).toMatchObject({
       summary: `From its post: ${WORDS}`,
       postTitle: 'Two lakes',
-      postWords: { body: WORDS, reports: 2 },
+      postWords: { body: WORDS, several: true },
     });
     expect(targetOf(await (await w.flagOn('report', own)).read())).toMatchObject({
       summary: 'Only this one',
       report: { notes: 'Only this one' },
-      postWords: { body: WORDS, reports: 2 },
+      postWords: { body: WORDS, several: true },
     });
+    // With the other one deleted by its author they may still be about its lake, and no count says two.
+    await w.t.run((ctx) => ctx.db.patch(bare, { authorDeletedAt: Date.now() }));
+    const left = targetOf(await (await w.flagOn('report', own)).read());
+    expect(left).toHaveProperty('postWords', { title: 'Two lakes', body: WORDS, several: true });
   });
 
   test('a comment on it is headed by them; with none on either it is an ice report', async () => {
@@ -332,9 +336,9 @@ describe('a report whose words are its post’s (the sheet’s main box)', () =>
     const queue = await w.mod.as.query(api.moderation.listFlags, {});
     expect(queue.standard.map((f) => f.target.summary)).toEqual([WORDS]);
     const around = await w.mod.as.query(api.inbox.aroundIt, { reportId: first });
-    expect(around?.flagged.postWords).toEqual({ title: null, body: WORDS, reports: 1 });
+    expect(around?.flagged.postWords).toEqual({ title: null, body: WORDS, several: false });
     expect(around?.reports.map((r) => [r.reportId, r.postWords])).toEqual([
-      [other.first, { title: 'Earlier that day', body: null, reports: 1 }],
+      [other.first, { title: 'Earlier that day', body: null, several: false }],
     ]);
   });
 });

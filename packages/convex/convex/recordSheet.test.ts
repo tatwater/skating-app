@@ -934,13 +934,13 @@ describe('the pane’s words, its "If overturned" date, what comes back, and pre
     );
     expect(listed.get(reportIds[0] as string)).toMatchObject({
       text: null,
-      post: { ...written, reports: 2 },
+      post: { ...written, several: true },
     });
     // One with words of its own shows those on a list, and both in its pane.
     expect(listed.get(reportIds[1] as string)).not.toHaveProperty('post');
     expect(contents.map((x) => [x?.content?.text ?? null, x?.content?.post])).toEqual([
-      [null, { ...written, reports: 2 }],
-      ['Thin at the inlet', { ...written, reports: 2 }],
+      [null, { ...written, several: true }],
+      ['Thin at the inlet', { ...written, several: true }],
     ]);
     for (const id of reportIds) await set('report', id, 'visible');
     expect(
