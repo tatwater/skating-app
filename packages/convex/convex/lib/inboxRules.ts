@@ -347,7 +347,13 @@ export function verbsOf(
 ): InboxVerb[] {
   switch (item.kind as InboxItemKind) {
     case 'flag': {
-      if (facts.targetType === 'user' || facts.targetType === 'waterbody') return ['dismiss'];
+      if (
+        facts.targetType === 'user' ||
+        facts.targetType === 'waterbody' ||
+        facts.targetType === 'lakeCam'
+      ) {
+        return ['dismiss'];
+      }
       if (facts.targetType === 'accessAlert') return ['dismiss', 'pin', 'unpin', 'retract'];
       const down = facts.targetStatus === 'hidden' || facts.targetStatus === 'removed';
       return down ? ['dismiss', 'restore'] : ['dismiss', 'hide', 'remove'];

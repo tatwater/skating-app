@@ -25,7 +25,7 @@ import {
   type WhereExtent,
   waterMeant,
 } from '@skating/core';
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Input } from '@/components/kit/input';
 import { INK_PRIMARY } from '@/components/skater/styles';
@@ -35,6 +35,7 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetPanel';
 import { SpotSize } from './SpotSize';
 import { usePlacesByBay } from './useBayBehind';
+import { useComesIntoView } from './useComesIntoView';
 import type { SheetBody } from './useSheetBody';
 
 /** How much of it, most to least. All of it is only asked of open water; elsewhere it's spelled by absence (D193). */
@@ -104,8 +105,8 @@ export function WherePicker({
   same?: { label: string; where: Where } | null;
   /** Say it of one more place, with an answer here already. */
   onAnotherPlace?: (() => void) | undefined;
-  /** The place the last press took, and the way to have that one too. */
-  took?: { where: Where; onKeepBoth: () => void } | null;
+  /** The place the last press took, and the way to have that one too, where there can be two. */
+  took?: { where: Where; onKeepBoth?: () => void } | null;
 }) {
   const set = (patch: Partial<Where>) => onChange(patchWhere(where, patch));
   const long = asksForPlace(body);
@@ -119,6 +120,13 @@ export function WherePicker({
   const chosenLandmark = point?.landmarkId;
   const pickLandmark = (l: SheetLandmark) => onChange(pressLandmark(where, l, body));
   const meant = marksWater ? waterMeant(where, body) : null;
+
+  // A spot put on the map is followed by what there is to say of it, which ends below a panel this tall. One
+  // pressed here is under a finger still, and moves nothing.
+  const howMuch = useRef<HTMLDivElement>(null);
+  const spotted = point !== undefined && point.byName !== true;
+  const [hadSpot] = useState(spotted);
+  useComesIntoView(howMuch, spotted && !hadSpot && !measures ? 'spot' : null, { stays: true });
 
   const extentChip = (extent: WhereExtent) => (
     <SheetChip
@@ -135,10 +143,10 @@ export function WherePicker({
   );
   const extents =
     extentsOffered.length === 0 ? null : (
-      <>
+      <div ref={howMuch} className="flex flex-col gap-(--space-2)">
         <SubLabel>How much of it</SubLabel>
         <ChipWrap>{extentsOffered.map(extentChip)}</ChipWrap>
-      </>
+      </div>
     );
   const bayChip = (bay: WhereBay) => (
     <SheetChip
@@ -270,7 +278,9 @@ export function WherePicker({
               where ? 'font-semibold text-fg' : 'text-fg2',
             )}
           >
-            {answerSoFar(where, bayNames, axis)}
+            {where === undefined && placing
+              ? 'Click the water where you mean.'
+              : answerSoFar(where, bayNames, axis)}
           </p>
         )}
         {where !== undefined && onAnotherPlace !== undefined ? (
@@ -283,11 +293,13 @@ export function WherePicker({
         {took !== null ? (
           <div data-slot="where-took" className="flex items-center gap-(--space-2)">
             <p className="m-0 min-w-0 flex-1 text-assist leading-snug text-fg1">
-              {movedFromWords(took.where, bayNames, axis)}
+              {movedFromWords(took.where, bayNames, axis, took.onKeepBoth === undefined)}
             </p>
-            <LineButton attr="where-keep-both" onClick={took.onKeepBoth}>
-              Keep both
-            </LineButton>
+            {took.onKeepBoth !== undefined ? (
+              <LineButton attr="where-keep-both" onClick={took.onKeepBoth}>
+                Keep both
+              </LineButton>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -401,6 +413,12 @@ function FindPlace({
   const chosen = landmarks.filter(
     (l) => l._id === where?.point?.landmarkId && !chips.some((c) => c._id === l._id),
   );
+  // What a search finds comes up under the box, which may be the last of the panel that shows.
+  const results = useRef<HTMLDivElement>(null);
+  const shown = searching ? count : 0;
+  useEffect(() => {
+    if (shown > 0) results.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [shown]);
   // A search over no names at all could only ever say so.
   if (bays.length + landmarks.length === 0) return null;
   return (
@@ -424,7 +442,12 @@ function FindPlace({
             ? NO_PLACE_BY_THAT_NAME
             : `${count} ${count === 1 ? 'place' : 'places'} found`}
       </p>
-      <div id={resultsId} className="flex flex-col gap-(--space-2)">
+      <div
+        ref={results}
+        id={resultsId}
+        // Clear of the question's own head, which stays up over the top of the column.
+        className="flex scroll-mt-28 scroll-mb-(--space-3) flex-col gap-(--space-2)"
+      >
         {searching ? (
           <ChipWrap>
             {found.bays.map(bayChip)}

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { IMAGERY_URL_BANDS } from '../actions/imageryTicks';
+
 /**
  * The Explore routes' search params (D242). Every field `.catch()`es to its default, so a stale or
  * hand-edited link degrades to the default view instead of an error page: the grammar's contract
@@ -28,13 +30,14 @@ export const LAKE_TAB_LABELS: Readonly<Record<LakeTab, string>> = {
   about: 'About',
 };
 
-export const LAKE_ACTS = ['hazard', 'bounty', 'imagery', 'access-problem'] as const;
+export const LAKE_ACTS = ['hazard', 'bounty', 'imagery', 'cams', 'access-problem'] as const;
 export type LakeAct = (typeof LAKE_ACTS)[number];
 
 /**
  * `/water/$id`. `tab` defaults to Reports (the report is the center of the app); `sub` frames a
  * bay (1.10); `act` opens an action over the sidebar (row 3); `band` and `frame` belong to the
- * imagery action. `frame` is a calendar day — anything else drops to the latest frame.
+ * imagery action. `frame` is a calendar day — anything else drops to the latest frame. `cam`, `spot`
+ * (ids, by commas) and `ask` belong to the lake's cameras.
  *
  * **`?hazard` is the old link, kept** (D242): the report console's *mark one here* hand-off and any
  * link minted before the grammar changed say `?hazard=true`; it folds into `act=hazard` and never
@@ -53,12 +56,26 @@ export const lakeSearchSchema = z
       .optional()
       .catch(() => undefined),
     band: z
-      .enum(['tc', 'vh'])
+      .enum(IMAGERY_URL_BANDS)
       .optional()
       .catch(() => undefined),
     frame: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .catch(() => undefined),
+    cam: z
+      .string()
+      .min(1)
+      .optional()
+      .catch(() => undefined),
+    spot: z
+      .string()
+      .min(1)
+      .optional()
+      .catch(() => undefined),
+    ask: z
+      .enum(['wrong', 'mine'])
       .optional()
       .catch(() => undefined),
     hazard: z

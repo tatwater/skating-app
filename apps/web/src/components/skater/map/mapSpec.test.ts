@@ -268,7 +268,14 @@ describe('defineMapSpec', () => {
       overlays: { track: null, photos: null, draft: null, samples: null },
       trackKey: null,
       mode: null,
-      dock: { zoom: false, layers: false, locate: false, imagery: false, legend: false },
+      dock: {
+        zoom: false,
+        layers: false,
+        locate: false,
+        imagery: false,
+        cams: false,
+        legend: false,
+      },
     });
   });
 

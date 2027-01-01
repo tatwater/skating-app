@@ -175,6 +175,10 @@ export const REASON_CHIP: Readonly<Record<Doc<'contentFlags'>['reason'], string>
   no_public_access: 'no public access',
   not_their_photo: 'not their photo',
   other: 'other',
+  wrong_place: 'wrong place',
+  points_another_way: 'points another way',
+  not_this_lake: 'not this lake',
+  shows_a_home: 'somebody’s home',
 };
 
 /** What a flag is on, as a row's chip. */
@@ -186,6 +190,7 @@ export const TARGET_CHIP: Readonly<Record<Doc<'contentFlags'>['targetType'], str
   photo: 'photo',
   accessAlert: 'access alert',
   waterbody: 'body',
+  lakeCam: 'camera',
   user: 'person',
 };
 
@@ -298,6 +303,7 @@ export const TARGET_TITLE: Readonly<Record<Doc<'contentFlags'>['targetType'], st
   photo: 'A photo',
   accessAlert: 'An access alert',
   waterbody: 'A body',
+  lakeCam: 'A camera',
   user: 'A person',
 };
 

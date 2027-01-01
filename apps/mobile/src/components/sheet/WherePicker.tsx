@@ -103,8 +103,8 @@ export function WherePicker({
   same?: { label: string; where: Where } | null;
   /** Say it of one more place, with an answer here already. */
   onAnotherPlace?: (() => void) | undefined;
-  /** The place the last press took, and the way to have that one too. */
-  took?: { where: Where; onKeepBoth: () => void } | null;
+  /** The place the last press took, and the way to have that one too, where there can be two. */
+  took?: { where: Where; onKeepBoth?: () => void } | null;
 }) {
   const toast = useToast();
   const [localPlacing, setLocalPlacing] = useState(false);
@@ -270,16 +270,18 @@ export function WherePicker({
               fontSize={14}
               fontWeight={where ? '600' : '400'}
             >
-              {answerSoFar(where, bayNames, axis)}
+              {where === undefined && instrument && placing
+                ? 'Tap the water where you mean.'
+                : answerSoFar(where, bayNames, axis)}
             </Text>
             {took !== null ? (
               <Text color="foreground" fontSize={12} accessibilityLiveRegion="polite">
-                {movedFromWords(took.where, bayNames, axis)}
+                {movedFromWords(took.where, bayNames, axis, took.onKeepBoth === undefined)}
               </Text>
             ) : null}
           </YStack>
         )}
-        {took !== null ? (
+        {took?.onKeepBoth !== undefined ? (
           <LineAction label="Keep both" onPress={took.onKeepBoth} />
         ) : where !== undefined && onAnotherPlace !== undefined ? (
           <LineAction label="+ Another place" onPress={onAnotherPlace} />

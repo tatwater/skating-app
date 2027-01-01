@@ -17,6 +17,7 @@ import {
   ACCIDENT_STAFF_NEWS,
   ANALYTICS_ANSWERS,
   AUTH_EMAIL_KINDS,
+  CAMERA_TROUBLES,
   CLAIM_SOURCES,
   COLD_CHAIN_THRESHOLDS_F,
   COMPLETE_OPTIONS,
@@ -179,6 +180,14 @@ import {
   WEATHER_DAY_SOURCES,
 } from './lib/enums';
 import { markBoxV, namesakeV } from './lib/geoMarkValidators';
+import {
+  cameraCheck,
+  cameraFields,
+  cameraHidden,
+  cameraPlacement,
+  cameraVideo,
+  ownerNo,
+} from './lib/lakeCams/validators';
 import {
   rosterSite,
   seasonRecordFields,
@@ -4677,6 +4686,180 @@ export default defineSchema({
     .index('by_water_body_removed', ['waterBodyId', 'removedAt']),
 
   /**
+   * **Lake cams** (Phase B10): public webcams that look at a lake. One row a camera, staff's record of
+   * it: what it is, where it stands and looks, why we may show it, and any "no" from its owner.
+   *
+   * **Skaters' queries read this row, so nothing that moves with each check is on it.** What the
+   * checker finds is in `lakeCamStates` (written when what a skater sees changes) and `lakeCamChecks`
+   * (written at every look, read by staff alone); the map reads this table only. The one field the
+   * checker writes here is `onSince`, when a camera goes on or off. No reader decides for itself what a
+   * skater may see: core's `cameraShows`, `cameraMark` and `shownPlacement` do.
+   *
+   * A row outlives its camera: a dark one stays listed, a taken-down one stays as a link, a hidden one
+   * stays for staff, so a suggestion of it is recognized.
+   */
+  lakeCams: defineTable({
+    // `waterBodyId` absent: on no lake (none in view, or its lake isn't in the corpus), so staff only.
+    ...cameraFields,
+    // The pin, direction and width, each with who says so. A guess is staff's until it's checked.
+    ...cameraPlacement,
+    /** The launch data's name for it: what a second load knows it by. Absent: staff added it. */
+    key: v.optional(v.string()),
+    /** The owner said no, or their terms do. Only the owner's yes takes it off. */
+    ownerNo: v.optional(ownerNo),
+    /** Staff only, and why. */
+    hidden: v.optional(cameraHidden),
+    /** A `link` whose camera staff found dark: we can't check a link's camera ourselves. */
+    saidOff: v.optional(v.object({ at: v.number(), byUserId: v.optional(v.id('profiles')) })),
+    /** Since when it has shown a picture or a video; absent while it shows neither. The checker's. */
+    onSince: v.optional(v.number()),
+    /** Core's `cameraSourceKey`: two rows with one key are one camera. */
+    sourceKey: v.optional(v.string()),
+    /** Core's `addressKey` of `pageUrl`. Several cameras may share a page. */
+    pageKey: v.optional(v.string()),
+    /** Absent: the launch data's. */
+    addedByUserId: v.optional(v.id('profiles')),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    // The keys and the lake are optional and the indexes not sparse: `eq` on a real value only.
+    .index('by_water_body', ['waterBodyId'])
+    .index('by_key', ['key'])
+    .index('by_source_key', ['sourceKey'])
+    .index('by_page_key', ['pageKey']),
+
+  /**
+   * What a skater sees of a camera right now, one row a camera, none until something is found. Written
+   * only when that changes, or hourly for a stream still live: a lake's page re-runs on each write.
+   */
+  lakeCamStates: defineTable({
+    cameraId: v.id('lakeCams'),
+    /**
+     * **What YouTube told us of its stream**, apart from what staff typed on `lakeCams`: fetched
+     * again or erased within 30 days of its own time (core's `youTubeDataIsDue`).
+     */
+    video: v.optional(cameraVideo),
+    /** When our check last saw the stream live: ours, so it outlives the one above. Written at most
+     *  hourly while it stays live. */
+    confirmedAt: v.optional(v.number()),
+    /** The newest picture, cleaned. The last one is deleted as this is written: never an archive. */
+    pictureFileId: v.optional(v.id('_storage')),
+    /** When the picture last changed (core's `pictureChangedAt`): never simply when we fetched it. */
+    changedAt: v.optional(v.number()),
+    /**
+     * The usual time between changes, copied from `lakeCamChecks` as the picture is written
+     * (`keepPicture`): staff's list reads a camera's pace here, so it doesn't re-run at every look.
+     */
+    usualIntervalMs: v.optional(v.number()),
+    /** When it was last seen working, where neither time above says. */
+    lastSeenAt: v.optional(v.number()),
+    /** Pictures storage wouldn't delete. No reader serves one; the checker tries again. */
+    filesOwed: v.optional(v.array(v.id('_storage'))),
+  }).index('by_camera', ['cameraId']),
+
+  /**
+   * The checker's own notes on a camera, one row each, rewritten at every look. Staff read it; no
+   * skater's query may. Bounded by its lists' caps (core's `MAX_KEPT_CHECKS`, `MAX_KEPT_CHANGES`).
+   *
+   * **A YouTube camera's row holds no history** (`recent`, `changes`, the interval): a figure made from
+   * it could be a metric made from YouTube's data, which its policies forbid.
+   */
+  lakeCamChecks: defineTable({
+    cameraId: v.id('lakeCams'),
+    /** When its owner's server was last visited, written before the visit (`claimVisit`). */
+    visitedAt: v.optional(v.number()),
+    lastCheckedAt: v.optional(v.number()),
+    failuresInARow: v.number(),
+    /** The newest looks, newest last. */
+    recent: v.array(cameraCheck),
+    /** When the picture changed, newest last, and the usual time between (core's `usualIntervalMs`). */
+    changes: v.array(v.number()),
+    usualIntervalMs: v.optional(v.number()),
+    /**
+     * The last picture we got: its hash, **when we last got that one** (a failed look doesn't move
+     * it: core's `pictureChangedAt` dates a change from here), and its size.
+     */
+    picture: v.optional(
+      v.object({
+        hash: v.string(),
+        seenAt: v.number(),
+        bytes: v.number(),
+        width: v.optional(v.number()),
+        height: v.optional(v.number()),
+        /** The `cameraSourceKey` it came from: another address's picture dates nothing here. */
+        from: v.optional(v.string()),
+        /** When we first got any picture from there: one that never changes is stuck from here. */
+        since: v.optional(v.number()),
+      }),
+    ),
+    /**
+     * When each picture still being stored was begun: its file carries this camera and this time
+     * (`lib/lakeCams/files.ts`), so one left behind by a run that was cut off is found and deleted.
+     */
+    storing: v.optional(v.array(v.number())),
+    /** How far the files have been read for the entry `of`, where one pass couldn't read them all. */
+    storingRead: v.optional(v.object({ of: v.number(), to: v.number() })),
+    /** YouTube gave no answer at the last look, so what the camera shows is from before it. */
+    noAnswerAt: v.optional(v.number()),
+    /** Where the address now leads, when it has moved. */
+    movedTo: v.optional(v.string()),
+    certificateEndsAt: v.optional(v.number()),
+  }).index('by_camera', ['cameraId']),
+
+  /**
+   * A camera's spells of trouble. `endedAt` absent: still going. A YouTube camera's spell is deleted
+   * when it ends, for the reason `lakeCamChecks` keeps it no history.
+   */
+  lakeCamTroubles: defineTable({
+    cameraId: v.id('lakeCams'),
+    trouble: literals(CAMERA_TROUBLES),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+  })
+    .index('by_camera_started', ['cameraId', 'startedAt'])
+    // What is wrong now: `eq(cameraId).eq(endedAt, undefined)`, never a bare range.
+    .index('by_camera_ended', ['cameraId', 'endedAt']),
+
+  /**
+   * **A YouTube channel's searches and its name**, one row a channel however many cameras are on it,
+   * so one search serves them all. `claimSearch` (`lib/lakeCams/rows.ts`) is the only way to search.
+   */
+  lakeCamChannels: defineTable({
+    channelId: v.string(),
+    /** YouTube's name for it, and when it told us: erased with the rest at 30 days. */
+    title: v.optional(v.object({ name: v.string(), fetchedAt: v.number() })),
+    /** The searches made in the last 24 hours: what the shared budget is counted from. */
+    searches: v.array(v.number()),
+    /** Searches in a row that left a camera unfound, and when the next may go. */
+    unsettled: v.number(),
+    nextSearchAt: v.optional(v.number()),
+  }).index('by_channel', ['channelId']),
+
+  /**
+   * **A camera staff deleted**, so a later load of the launch data can't bring it back. Kept for good.
+   * One taken down or hidden needs no row here: its own stays.
+   */
+  lakeCamsGone: defineTable({
+    key: v.optional(v.string()),
+    sourceKey: v.optional(v.string()),
+    cameraName: v.string(),
+    at: v.number(),
+    byUserId: v.id('profiles'),
+  })
+    .index('by_key', ['key'])
+    .index('by_source_key', ['sourceKey']),
+
+  /** How often a camera was opened on a UTC day. **A count only, never who**: no field may name one. */
+  lakeCamOpens: defineTable({
+    cameraId: v.id('lakeCams'),
+    /** The day's UTC midnight. */
+    day: v.number(),
+    count: v.number(),
+  })
+    .index('by_camera_day', ['cameraId', 'day'])
+    .index('by_day', ['day']),
+
+  /**
    * **A body's short list of its place names** (B01-3u, D282): one row per body holding each live
    * landmark's id, kind, point and names (its name, then its spellings) and each live bay's id and
    * names — what a list of changes needs to check the landmark undo's whole rule (a landmark already
@@ -5415,6 +5598,13 @@ export default defineSchema({
     // The sender's address in core's `emailKeyOf` form, at most `MAX_EMAIL_ADDRESS_LENGTH`: where
     // every reply on the ticket goes (never a matched account's address). Emailed tickets only.
     fromEmail: v.optional(v.string()),
+    // Where its filer asked to be answered (B10, *It's my camera*), in the same key form and cap: an
+    // owner may file from a skater's account and want the answer at the camera's own address. Every
+    // reply goes there (`lib/supportThread.replyAddressOf`). Absent: the account's own address, or an
+    // emailed ticket. On the ticket alone, never on the camera, and erased with it.
+    replyToEmail: v.optional(v.string()),
+    // The lake cam the ticket is about (B10). The row may be gone since; a merge never changes its id.
+    lakeCamId: v.optional(v.id('lakeCams')),
     // The `From` header's display name, control characters removed, at most `MAX_EMAIL_NAME_LENGTH`.
     fromName: v.optional(v.string()),
     // The subject line, cleaned (`cleanSubject`), at most `MAX_EMAIL_SUBJECT_LENGTH`.
@@ -5502,6 +5692,8 @@ export default defineSchema({
     // a state for what is kept (`lib/supportLookups.erasableFromEmail`, `heldFromEmail`, …). Never a
     // bare range: `legalHold` is optional, so every ticket sits in each.
     .index('by_from_email_hold_created', ['fromEmail', 'legalHold', 'createdAt'])
+    // The same two doors, for an app ticket that asked to be answered at an address (B10).
+    .index('by_reply_to_hold_created', ['replyToEmail', 'legalHold', 'createdAt'])
     .index('by_clerk_user_hold_created', ['clerkUserId', 'legalHold', 'createdAt']),
 
   /**

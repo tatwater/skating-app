@@ -17,7 +17,10 @@ const m = vi.hoisted(() => ({
 }));
 const history = () => m.history as RouterHistory;
 
-vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => m.auth }));
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useAuth: () => m.auth,
+  useClerk: () => ({ loaded: true }),
+}));
 vi.mock('convex/react', () => ({
   useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (args === 'skip') return undefined;

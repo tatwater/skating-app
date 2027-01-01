@@ -155,6 +155,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView ??= () => {};
   resetFakes();
   resetWaterBodyOpenSource();
   nav.replace = vi.fn();
@@ -417,6 +418,12 @@ describe('a bay (1.10) and an inactive lake (1.13)', () => {
     // The camera is told which bay, so it waits for it rather than going to the lake and then there.
     const fit = { kind: 'body', bodyId: 'mascoma', subAreaId: 'bay1' };
     expect(useSkaterMapStore.getState().specs.view?.fit).toEqual(fit);
+    // A link to one of its cameras waits for the bay as well.
+    renderLake({ sub: 'bay1', act: 'cams', cam: 'cam1' });
+    const { flow } = useSkaterMapStore.getState().specs;
+    expect(flow?.id).toBe('cams');
+    expect(flow?.fit).toEqual({ ...fit, keep: true });
+    expect(flow?.focus?.subAreaId).toBeUndefined();
   });
 
   it('tells a card opened from a bay which bay', () => {

@@ -325,8 +325,8 @@ describe('the flag reopen rule: the deciding flag, wherever it sits among the ta
     await undo(w, out.actionId);
     expect(await statusOf(w, closed)).toBe('open');
     // Each answer is a handful of indexed reads, not a scan: one person's own flags at the most.
-    expect(REOPEN_FACT_READS).toBe(1 + 2 * OPEN_FLAG_STATUSES.length);
-    expect(REOPEN_FACT_ROWS).toBe(1 + FLAG_REASONS.length * OPEN_FLAG_STATUSES.length);
+    expect(REOPEN_FACT_READS).toBe(2 + 2 * OPEN_FLAG_STATUSES.length);
+    expect(REOPEN_FACT_ROWS).toBe(2 + FLAG_REASONS.length * OPEN_FLAG_STATUSES.length);
   });
 
   test('the reporter’s new filing for the same reason refuses, the newest of their flags for every other', async () => {

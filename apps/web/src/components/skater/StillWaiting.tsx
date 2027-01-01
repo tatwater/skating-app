@@ -22,7 +22,16 @@ export const STILL_TRYING = 'Still trying to send it. Keep Gli open until it goe
 /** How long an answer may take before its absence is worth a word. */
 export const SLOW_ANSWER_MS = 4_000;
 
-export function StillWaiting({ waiting, className }: { waiting: boolean; className?: string }) {
+export function StillWaiting({
+  waiting,
+  about,
+  className,
+}: {
+  waiting: boolean;
+  /** What's waiting, in a sentence, where that isn't plain from what it's under. */
+  about?: string;
+  className?: string;
+}) {
   const online = useBrowserOnline();
   const [slow, setSlow] = useState(false);
   const [lostSignal, setLostSignal] = useState(false);
@@ -65,7 +74,7 @@ export function StillWaiting({ waiting, className }: { waiting: boolean; classNa
           data-slot="still-waiting"
           className={cn('m-0 text-assist leading-snug text-fg1', className)}
         >
-          {words}
+          {about !== undefined ? `${about} ${words}` : words}
         </p>
       )}
     </div>

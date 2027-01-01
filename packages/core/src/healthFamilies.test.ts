@@ -15,8 +15,8 @@ import {
 // the Convex package's `healthFamilies.test.ts`, which can import the registry.
 
 describe('the cron families (D357)', () => {
-  it('names 60 crons, each in one family, and every family has at least one', () => {
-    expect(Object.keys(HEALTH_FAMILY_OF)).toHaveLength(60);
+  it('names 62 crons, each in one family, and every family has at least one', () => {
+    expect(Object.keys(HEALTH_FAMILY_OF)).toHaveLength(62);
     for (const family of HEALTH_FAMILIES)
       expect(healthFamilyJobs(family).length).toBeGreaterThan(0);
     const sizes = Object.fromEntries(HEALTH_FAMILIES.map((f) => [f, healthFamilyJobs(f).length]));
@@ -31,6 +31,7 @@ describe('the cron families (D357)', () => {
       lists: 5,
       people: 5,
       geometry: 4,
+      lakeCams: 2,
       machinery: 2,
     });
   });
@@ -52,9 +53,9 @@ describe('the cron families (D357)', () => {
       expect(HEALTH_FAMILY_TITLE[family]).toBeTruthy();
     }
     expect(HEALTH_FAMILIES).not.toContain('other');
-    // Every family's page is built (the four last ones in B01-8i); none waits on a board.
+    // Every family's page is built but Lake cams', which is drawn (B10 §6).
     expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'future')).toEqual([]);
-    expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'mocked')).toEqual([]);
+    expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'mocked')).toEqual(['lakeCams']);
     expect(HEALTH_FAMILIES.filter((f) => HEALTH_FAMILY_PAGE[f] === 'built')).toEqual([
       'weather',
       'imagery',
@@ -80,8 +81,7 @@ describe('the cron families (D357)', () => {
     ]);
   });
 
-  it('draws twelve heartbeat cells, two rows of six', () => {
-    expect(HEALTH_HEARTBEAT_CELLS).toHaveLength(12);
+  it('draws a heartbeat cell for the laptop and each family', () => {
     expect(HEALTH_HEARTBEAT_CELLS[0]).toBe('onYourMachine');
     expect(HEALTH_HEARTBEAT_CELLS.slice(1)).toEqual([...HEALTH_FAMILIES]);
   });

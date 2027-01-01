@@ -1,19 +1,31 @@
 import {
+  addSpotWords,
+  answersElsewhere,
+  heldChoices,
+  heldTheirs,
   lakeAxis,
+  type ObservedFrom,
+  placeBefore,
   RANGE_BACKWARD,
   rangeBackward,
+  readingLabel,
+  saidFrom,
+  samePlaceAs,
+  scopeChoices,
   sectionSummary,
+  selectedValues,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_BOX_UNIT,
   THICKNESS_METHOD_LABELS,
   THICKNESS_METHODS,
+  THICKNESS_SCOPE_LABELS,
   type ThicknessReadingInput,
-  type ThicknessScope,
   thicknessBandOfKey,
   thicknessTyped,
   thicknessUnitBeside,
+  thicknessWhereQuestion,
   type Where,
 } from '@skating/core';
 import { type ReactNode, useRef, useState } from 'react';
@@ -42,17 +54,13 @@ import { ThinIceQuestions } from './ThinIceQuestions';
 import { useWhereMap } from './useWhereMap';
 import { WherePicker } from './WherePicker';
 
-const SCOPE_LABELS: Record<ThicknessScope, string> = {
-  everywhere_tested: 'Everywhere I tested',
-  at_spot: 'At this spot',
-};
-
 /**
  * *Thickness* (A10 / D195). The quick path first — *under 2 / 2–3 / 3–4 / 4–6 / 6+* — with whether
  * it held and a scope; the precise path underneath: a number or a range in inches, measured or
  * estimated or a poke count, a lower bound alone ("at least 4"), or a spot that only held or didn't
  * (D502), with a where per reading. *Held* is what happened to the skater, never ours (D3). Under 2″
- * the optional questions follow.
+ * the optional questions follow. From off the ice nobody is asked whether it held them, nor offered everywhere
+ * they tested (D728); what was said before they said so waits, and is back with *On the ice*.
  */
 export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
@@ -71,7 +79,10 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   // The place outlives a cleared number: the chip goes while the field is empty, and this doesn't.
   const addingWhere = useRef<Where | undefined>(undefined);
   const [whereFor, setWhereFor] = useState<string | null>(null);
+  /** The place a reading had before the last press, for as long as the one that took it stands. */
+  const [took, setTook] = useState<{ key: string; where: Where } | null>(null);
   const scope = sheet.scalars.thicknessScope;
+  const [from] = selectedValues(sheet, 'observedFrom');
   const nextKey = () => {
     let n = 1;
     while (chips.some((c) => c.key === `reading:${n}`)) n++;
@@ -87,19 +98,32 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
     setAddingAs(as);
     setAddingKey(key);
   };
-  const placeProps = (key: string, where: Where | undefined) => {
-    const onChange = (next: Where | undefined) =>
+  const openWhere = (key: string) => {
+    setTook(null);
+    setWhereFor(whereFor === key ? null : key);
+  };
+  const placeProps = (key: string, reading: ThicknessReadingInput) => {
+    const { where } = reading;
+    const earlier = took?.key === key ? took.where : null;
+    const onChange = (next: Where | undefined) => {
+      const was = placeBefore(where, next, earlier);
+      setTook(was && { key, where: was });
       dispatch({ type: 'setWhere', field: 'thickness', key, where: next });
+    };
+    const card = { id: `thickness:${key}`, label: readingLabel(reading, units), where };
     return {
       where,
       body,
       measures: true,
       onChange,
+      // It was measured in one place, so there's no having both.
+      took: earlier && { where: earlier },
+      same: samePlaceAs([card], card.id, body, answersElsewhere(sheet, ['thickness'], body, units)),
       onOpenMap: () =>
         toMap({
           field: 'thickness',
           key,
-          question: 'Where did you check it?',
+          question: thicknessWhereQuestion(from, reading),
           where,
           keep: onChange,
         }),
@@ -143,11 +167,11 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       </XStack>
       {band !== null || precise.length > 0 ? (
         <XStack gap={6} flexWrap="wrap" alignItems="center">
-          {(Object.keys(SCOPE_LABELS) as ThicknessScope[]).map((s) => (
+          {scopeChoices(from).map((s) => (
             <SheetChip
               key={s}
               compact
-              label={SCOPE_LABELS[s]}
+              label={THICKNESS_SCOPE_LABELS[s]}
               tier={scope === s ? 'solid' : undefined}
               onPress={() =>
                 dispatch({
@@ -163,6 +187,8 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       {picked ? (
         <HeldRow
           held={picked.held}
+          theirs={heldTheirs(from)}
+          choices={heldChoices(from, { supportable: picked.held })}
           onChange={(held) =>
             dispatch({
               type: 'setHeld',
@@ -177,10 +203,12 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it
         const r = chip.value;
+        if (!saidFrom(from, r)) return null;
         return (
           <ReadingCard key={chip.key}>
             <ReadingEditor
               key={units}
+              from={from}
               unreadId={unreadId(chip.key)}
               reading={r}
               onChange={(next) => {
@@ -190,18 +218,19 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
             />
             <ReadingFoot
               where={r.where}
-              onWhere={() => setWhereFor(whereFor === chip.key ? null : chip.key)}
+              onWhere={() => openWhere(chip.key)}
               onRemove={() => remove(chip.key)}
             />
-            {whereFor === chip.key ? <WherePicker {...placeProps(chip.key, r.where)} /> : null}
+            {whereFor === chip.key ? <WherePicker {...placeProps(chip.key, r)} /> : null}
           </ReadingCard>
         );
       })}
 
-      {addingKey !== null ? (
+      {addingKey !== null && (adding === null || saidFrom(from, adding.value)) ? (
         <ReadingCard>
           <ReadingEditor
             key={`${addingKey}:${addingAs}:${units}`}
+            from={from}
             unreadId={unreadId(addingKey)}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke.
             reading={
@@ -222,16 +251,14 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
           <ReadingFoot
             where={adding?.value.where}
             // Nothing to place until there is a reading.
-            {...(adding
-              ? { onWhere: () => setWhereFor(whereFor === addingKey ? null : addingKey) }
-              : {})}
+            {...(adding ? { onWhere: () => openWhere(addingKey) } : {})}
             onRemove={() => {
               if (adding) remove(addingKey);
               setAddingKey(null);
             }}
           />
           {adding && whereFor === addingKey ? (
-            <WherePicker {...placeProps(addingKey, adding.value.where)} />
+            <WherePicker {...placeProps(addingKey, adding.value)} />
           ) : null}
         </ReadingCard>
       ) : null}
@@ -239,9 +266,11 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         <Button size="sm" variant="quiet" onPress={() => add('single')}>
           + A measurement
         </Button>
-        <Button size="sm" variant="quiet" onPress={() => add('spot')}>
-          + A spot that held or didn't
-        </Button>
+        {addSpotWords(from) !== null ? (
+          <Button size="sm" variant="quiet" onPress={() => add('spot')}>
+            {addSpotWords(from)}
+          </Button>
+        ) : null}
       </XStack>
       <ThinIceQuestions sheet={sheet} dispatch={dispatch} />
     </SheetSection>
@@ -302,6 +331,8 @@ const MODE_LABELS: Record<ReadingMode, string> = {
   spot: 'No number',
 };
 
+const MODES: readonly ReadingMode[] = ['single', 'range', 'poke', 'spot'];
+
 /**
  * One reading, as the skater enters it: in their own units (a number or a range, either end optional — a lower
  * bound is "at least"), the method, a poke count, or no number at all, and whether it held. Emits a
@@ -309,11 +340,14 @@ const MODE_LABELS: Record<ReadingMode, string> = {
  * emits `null` while there is nothing in it, so a cleared number never stays behind in the report.
  */
 function ReadingEditor({
+  from,
   unreadId,
   reading,
   onChange,
   fresh,
 }: {
+  /** How they say they saw it. */
+  from: ObservedFrom | undefined;
   /** Where text it can't read yet is kept (`keepUnread`): the editor goes when the section folds. */
   unreadId: string;
   reading: ThicknessReadingInput;
@@ -326,6 +360,7 @@ function ReadingEditor({
     openDraft(unreadId, reading, units, fresh),
   );
   const { mode, method } = draft;
+  const told = mode !== 'poke' && method === 'told';
   const edit = (over: Partial<ReadingDraft>) => {
     const next = { ...draft, ...over };
     setDraft(next);
@@ -338,7 +373,7 @@ function ReadingEditor({
   return (
     <YStack gap="2">
       <XStack gap={6} flexWrap="wrap" alignItems="center">
-        {(Object.keys(MODE_LABELS) as ReadingMode[]).map((m) => (
+        {MODES.filter((m) => m !== 'spot' || mode === m || addSpotWords(from) !== null).map((m) => (
           <SheetChip
             key={m}
             compact
@@ -399,7 +434,11 @@ function ReadingEditor({
         held={draft.held}
         onChange={(held) => edit({ held })}
         required={mode === 'spot'}
-        theirs={mode !== 'poke' && draft.method === 'told'}
+        theirs={heldTheirs(from, told ? 'told' : undefined)}
+        choices={heldChoices(from, {
+          supportable: draft.held,
+          ...(told ? { method: 'told' } : {}),
+        })}
       />
       {mode === 'spot' && reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>

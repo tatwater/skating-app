@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({ pathname: '/admin', replace: vi.fn() }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useAuth: () => ({ isLoaded: true, isSignedIn: false }),
+  useClerk: () => ({ loaded: true }),
 }));
 vi.mock('convex/react', () => ({ useQuery: () => undefined }));
 vi.mock('@tanstack/react-router', () => ({

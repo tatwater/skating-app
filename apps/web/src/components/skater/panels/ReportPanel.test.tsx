@@ -393,6 +393,7 @@ describe('ReportPanel', () => {
 
     it('shows the report when what’s around it can’t be read, and never as if the lake had no more', async () => {
       seed({
+        observedFrom: 'on_ice',
         iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
       });
       fakes.queries.set('waterBodies:timeZone', 'America/New_York');
@@ -870,6 +871,7 @@ describe('ReportPanel', () => {
 
   it('says whom a spot held and when: “you” to its author, no name across a block, and nothing early', async () => {
     seed({
+      observedFrom: 'on_ice',
       iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
     });
     const viewer = (id: string) =>
@@ -902,10 +904,31 @@ describe('ReportPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('from off the ice shows what they measured, and nothing about it holding anyone (D728)', async () => {
+    fakes.queries.set('profiles:current', null);
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    for (const observedFrom of ['shore', 'secondhand']) {
+      // As a report from before the rule has it.
+      seed({
+        observedFrom,
+        iceThickness: {
+          readings: [{ valueCm: 3.81, method: 'measured', supportable: true }],
+          scope: 'everywhere_tested',
+        },
+      });
+      const shown = renderPanel();
+      expect(await screen.findByText('1.5″ (measured)')).toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+      expect(screen.queryByText(/held|everywhere/i)).toBeNull();
+      shown.unmount();
+    }
+  });
+
   it('tells the day it held them by the server’s clock, never the reader’s, where the lake’s isn’t known', async () => {
     // 3 AM UTC on the 24th: still the 23rd at the lake, and in the group email.
     seed({
       skateEndTime: Date.UTC(2025, 11, 24, 3),
+      observedFrom: 'on_ice',
       iceThickness: { readings: [{ valueCm: 3.81, method: 'measured', supportable: true }] },
     });
     fakes.queries.set('profiles:current', null);

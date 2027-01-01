@@ -1,0 +1,122 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: the strings are shell source, whose ${…} is bash's
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { frameSourceHint, frameSourceLabel } from '@skating/core';
+import { afterAll, describe, expect, it } from 'vitest';
+
+/**
+ * The infrared pictures (`reflectance.sh`, `compose_picture` in `cut-granule.sh`). The offset rule is
+ * run for real; the picture itself needs GDAL, which CI doesn't have, so its two rules are proven by
+ * cutting real granules (the README's *The infrared pictures*).
+ */
+const IMAGERY = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (name: string) => readFileSync(join(IMAGERY, name), 'utf8');
+const CUTTER = read('cut-granule.sh');
+
+const dir = mkdtempSync(join(tmpdir(), 'reflectance-test-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+/** What `reflectance_offset nir` prints for an item with this flag and this listed offset. */
+function offsetFor(applied: boolean | undefined, listed: number | undefined): string {
+  const item = join(dir, 'item.json');
+  writeFileSync(
+    item,
+    JSON.stringify({
+      properties: applied === undefined ? {} : { 'earthsearch:boa_offset_applied': applied },
+      assets: { nir: { 'raster:bands': [listed === undefined ? {} : { offset: listed }] } },
+    }),
+  );
+  return execFileSync(
+    'bash',
+    [
+      '-euo',
+      'pipefail',
+      '-c',
+      'source "$1"; reflectance_offset nir "$2"',
+      '_',
+      join(IMAGERY, 'reflectance.sh'),
+      item,
+    ],
+    { encoding: 'utf8' },
+  ).trim();
+}
+
+describe('the reflectance offset', () => {
+  it('⚠ is never taken off twice: applied already means nothing is left to apply', () => {
+    expect(offsetFor(true, -0.1)).toBe('0');
+  });
+
+  it('is the listed one when the pixels still carry it', () => {
+    expect(offsetFor(false, -0.1)).toBe('-0.1');
+    expect(offsetFor(undefined, -0.1)).toBe('-0.1');
+  });
+
+  it('is zero before ESA added one', () => {
+    expect(offsetFor(false, 0)).toBe('0');
+  });
+
+  it('is nothing when the item won’t say, so the caller skips rather than guesses', () => {
+    expect(offsetFor(true, undefined)).toBe('');
+    expect(offsetFor(false, undefined)).toBe('');
+  });
+
+  it('⚠ is asked for in one place: nothing in the cutter reads the listed offset itself', () => {
+    expect(CUTTER).not.toMatch(/raster:bands"\]\[0\]\.offset/);
+  });
+});
+
+describe('the cutter and the apps agree on the pictures', () => {
+  const composed = [...CUTTER.matchAll(/^\s+compose_picture (\w+) /gm)].map((m) => m[1] as string);
+
+  it('composes false color and shortwave', () => {
+    expect(composed).toEqual(['falsecolor', 'shortwave']);
+  });
+
+  it('tiles and uploads exactly the pictures it composes', () => {
+    const loops = [...CUTTER.matchAll(/for picture in ([\w ]+); do/g)].map((m) => m[1]);
+    expect(loops).toEqual(['falsecolor shortwave', 'falsecolor shortwave']);
+  });
+
+  it('⚠ starts without an earlier cut’s bands and pictures, which it would take as its own', () => {
+    const transform = CUTTER.slice(CUTTER.indexOf('transform_granule() {'));
+    const start = transform.slice(0, transform.indexOf('asset_href visual'));
+    const bands = [...CUTTER.matchAll(/^\s+compose_picture \w+ (.+)$/gm)].flatMap((m) =>
+      (m[1] as string).split(' '),
+    );
+    expect(bands).toContain('swir22');
+    for (const band of bands) expect(start).toContain(` ${band}.tif`);
+    for (const name of composed) {
+      expect(start).toContain(` ${name}-rgb.tif`);
+      expect(start).toContain(` ${name}.pmtiles`);
+    }
+  });
+
+  it('a fan-out passes the cutter’s picture switches on to its Machines', () => {
+    const switches = [...new Set([...CUTTER.matchAll(/\$\{(EMIT_\w+):-1\}/g)].map((m) => m[1]))];
+    expect(switches).toContain('EMIT_INFRARED_FRAMES');
+    for (const name of switches) {
+      expect(read('fan-out.sh')).toContain(`\${${name}:+--env "${name}=$${name}"}`);
+    }
+  });
+
+  it('⚠ every picture has a name and a how-to-read line, or a skater sees its raw id', () => {
+    for (const band of composed) {
+      expect(frameSourceLabel(band)).not.toBe(band);
+      expect(frameSourceHint(band)).not.toBeNull();
+    }
+  });
+
+  it('⚠ the image carries every script the cutter runs', () => {
+    const dockerfile = read('Dockerfile');
+    const scripts = new Set(
+      [...CUTTER.matchAll(/\/usr\/local\/bin\/([\w-]+\.py)/g)].map((m) => m[1]),
+    );
+    expect(scripts).toContain('reflectance-rgb.py');
+    for (const name of [...scripts, 'cut-log.sh', 'reflectance.sh']) {
+      expect(dockerfile).toContain(`COPY ${name} /usr/local/bin/${name}`);
+    }
+  });
+});

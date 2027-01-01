@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 import {
+  CamMark,
   HazardMark,
   KEY_GLYPH,
   LotMark,
@@ -24,6 +25,7 @@ import {
 type MapKeyKind =
   | 'putIn'
   | 'lot'
+  | 'cam'
   | PlaceMarkKind
   | 'hazard'
   | 'healing'
@@ -114,6 +116,7 @@ const place = (kind: PlaceMarkKind) => ({
 const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
   putIn: { label: 'Put-in', glyph: () => <PutInMark glyph /> },
   lot: { label: 'Lot', glyph: () => <LotMark glyph /> },
+  cam: { label: 'Lake cam', glyph: () => <CamMark glyph /> },
   island: place('island'),
   beach: place('beach'),
   bridge: place('bridge'),

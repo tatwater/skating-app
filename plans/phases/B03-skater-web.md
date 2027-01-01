@@ -166,7 +166,7 @@ that keep the two surfaces one system:
 | Path | Search params (zod) | What renders |
 |---|---|---|
 | `/` | `act?: 'request'` · `layers?` → **no**, layers aren't in the URL (they're chrome, §2) | Nothing chosen: the *In view* lake list in the sidebar, the map beside it (1.1, 1.4/1.5) |
-| `/water/$id` | `tab: 'reports'\|'weather'\|'access'\|'about'` (default `reports`) · `sub?: subAreaId` (bay, 1.10) · `act?: 'hazard'\|'bounty'\|'imagery'\|'access-problem'` · `band?: 'tc'\|'vh'` (imagery) · `frame?: yyyy-mm-dd` (imagery) | The lake sidebar: header, (alert), the four tabs (1.2–1.14); actions open as views over it (3.1–3.16) |
+| `/water/$id` | `tab: 'reports'\|'weather'\|'access'\|'about'` (default `reports`) · `sub?: subAreaId` (bay, 1.10) · `act?: 'hazard'\|'bounty'\|'imagery'\|'access-problem'` · `band?: 'tc'\|'fc'\|'sw'\|'vh'` (imagery; the two in the middle since D750) · `frame?: yyyy-mm-dd` (imagery) | The lake sidebar: header, (alert), the four tabs (1.2–1.14); actions open as views over it (3.1–3.16) |
 | `/report/$id` | none | The report as an **inset card** over its lake's sidebar ("‹ Back to Mascoma Lake · Esc"), 2.4/2.5 |
 | `/hazard/$id` | `action?: 'confirm'` (kept from today) | Hazard inset card, 2.1–2.3 |
 | `/bounty/$id` | none | Bounty inset card, 2.6/2.7 |
@@ -3276,9 +3276,58 @@ and what they send waits and says so, until Clerk is back, and for up to a minut
 as a connection: the notice would have come and gone, calling the page fresh each time. A line that stays up three seconds
 is one again, though something sent during the gap is slow to be answered.
 
+**What a second look at it found, and is built too (2027-01-01).**
+
+| | Before | Now |
+| --- | --- | --- |
+| **Closing a report's edit while it's being sent** | "Your changes will be gone. The report stays as it was", and then it was sent | "Close before it's saved?", and that Gli will still try to send the changes, and say how it went |
+| **That edit, waiting** | a spinner, in the form and nowhere else | says so in the form and on the report's page; a reload and *Sign out* ask first |
+| **A hazard moved or redrawn with no signal** | a spinner | says so in the form and on the hazard's page |
+| **That edit's form, opened again while it waits** (the browser's Forward) | started from the words before it; saved, it put them back | waits, and opens on what was saved |
+| **An edit opened with no signal** | "Opening the report", for ever | says it opens once they're back online |
+| **The page crashed with something waiting** | it went out as nobody, and was refused | it goes out as the person who sent it |
+| **The address changed from one report's edit to another's** | the first one's form stayed up until the other was fetched, and went with what was typed in it | the other's, once it's there |
+| **The page crashed with an edit being saved** | its form came back ready to save again | its form comes back still saving |
+| **"You're still signed in"** | stayed up after the sign-out had landed after all, or the signal was back | goes |
+| **The page after a sign-out cut short** | their own home, or a visitor's, until Clerk answered | a plain hold, and after ten seconds "Checking whether you're signed out", with *Reload the page* |
+| ***Sign out* on the way in, and on "We couldn't sign you in"** | lost what was waiting without a word | asks first |
+| **A browser that's wrong about having no network** | the page waited after a sign-out, and *Reload* did nothing | it loads |
+| **An answer on a hazard, waiting** | didn't say which | "You answered “Still here”." |
+| ***Try again* on the offline notice and the offline screen, with something waiting** | loaded the page again; the full screen didn't ask, and what was waiting was lost | tries the connection again, and nothing is loaded |
+| **Something waiting, on the offline screen and the crash screen** | not a word | "Something you sent hasn't gone through yet. Keep Gli open and it'll send when you're back online." |
+| ***Reload the page* on the crash screen** | lost what was waiting without a word | the browser asks first |
+| **Clerk out of reach as the page opens, or after a crash** | gray blocks, or an empty page, for as long as it lasted | after ten seconds "Still opening", with *Try again* |
+| **A crash or offline screen's picture that can't be fetched** | a broken-picture icon | nothing |
+
+**A crash's *Try again* gets a connection of its own.** Going on with the one before was built first. But once Convex's server has
+turned a sign-in down, Convex's client stops until it's given another, and a new start of the sign-in doesn't count as one: a page that
+crashed in that gap never connected again, 60 times in 60. So the one before goes on by itself, with the sign-in it had, and sends
+what's in it; the new one is the page's. It stays until the page goes: a report, a hazard or a photo of oneself goes in several sends
+with an upload between them, and nothing says from outside that the last has gone. Each one left asks Clerk for a sign-in about
+once a minute. `waitingWrites.test.tsx` runs forty seeded orders of crashes, lost lines and Clerk out of reach, for somebody who was signed in as
+the page loaded and for somebody who signed in on it.
+
+**And Clerk starts over with it.** Until clerk-js answers, its provider goes by what the server said as the page loaded. For somebody who
+had signed in since, that was "nobody": the page took them for gone, closed every connection and loaded again, and what was waiting went with it.
+After a crash the provider is now given nothing to go by, so the page holds until Clerk's own word. `AppProviders.clerk.test.tsx`
+holds that with Clerk's real provider.
+
+On the page after a sign-out the server's word comes first, read off the request, and can be a moment old. So what's said of the
+sign-out waits for Clerk's own.
+
 **What it left.**
 
 - *Sign out* asks the other tabs about a draft, and not about something they've sent that's waiting.
+- An edit with new photos sends them one at a time: a signal that goes again in the middle fails it, and a toast says it wasn't
+  saved. With its form closed by then, the changes are gone.
+- *Try again* with something waiting can't help where only a new page would. The browser's own reload does, and asks first.
+- The same report edited in two places: the last edit to arrive is the one that stands.
+- A setting chosen with no signal, then a crash, then *Try again* and another choice as the signal returns: each goes by its own
+  connection, and the first can arrive last and stand. Whatever's drawn is what was stored. What a report, a hazard or a rating
+  waits for keeps its buttons off instead.
+- A photo's upload has no time limit of its own, so an edit can wait on one for as long as the line hangs.
+- *Sign out* in the old shell's header gives no warning of what's waiting.
+- "You're still signed in" comes up over the page's own line about what's waiting, until it goes.
 - A session ended elsewhere takes what's waiting with it, and nobody's asked: there's nobody left to send it as. A new report's
   draft stays on the device for its author, as before. An edit, and a half-written comment, were in the page's memory and go,
   as before.
@@ -3289,11 +3338,14 @@ is one again, though something sent during the gap is slow to be answered.
 - Asking for a bounty, following, blocking and the settings say nothing new while they wait, and the browser asks about them
   only once they've left the page.
 - A flag sent and then left for another page opens blank there, with no *Thanks*.
-- A lake's list of reports stays a gray block with no signal, and nothing marks which answer on a hazard was pressed.
+- A lake's list of reports stays a gray block with no signal.
 - One press on a report in Latest did nothing, two seconds after another was closed with no signal. Seen once.
 
 **Tried** signed in, in a browser at a laptop's and a phone's size: three times offline for three to four and a half minutes,
-a rating, a comment and a flag each landed once, as the person who sent them. **Not tried:** on a real phone.
+a rating, a comment and a flag each landed once, as the person who sent them. Then, for the second look: an edit, one closed while it
+waited, one with a photo and a hazard's move, each landed once; and after a crash and *Try again*, and after two in a row, nothing
+was lost or sent twice. The last five rows of the table came after that. **Not tried:** on a real phone; a line or an area redrawn with
+no signal, outside the tests.
 
 ### 8.51 Report sheet leftovers (2027-01-01)
 
@@ -3594,6 +3646,44 @@ only the color did.
 the field, optional, and keeps `countThumbs`, or the marked ones would be counted.
 
 **Not tried:** a real phone.
+
+### 8.61 Saying where, again (2027-01-01)
+
+What a try of §8.57 in a browser found, on both screens, and one thing beside it: a thickness from off the ice. Web, core, server and the
+phone app; nothing stored changes shape, and nothing to run. Decisions: D724, D728, D729. 8.58 and 8.60 are other threads'.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A second place opened and left empty** | posted as the whole lake: "Smooth, at one spot" and "Smooth" | not sent, not counted, and gone with *Done* |
+| **The same, from an older app** | stored | dropped by the server, before an edit's answers are compared |
+| **From shore, a thickness** | *Did it hold you?*, *Everywhere I tested* | the number, its place and *At this spot* |
+| **Told of it, a thickness** | *Held them* too, and "Where did you measure?" | *Didn't hold them* alone, and "Where was that?" |
+| ***Done* on the first of three** | closed them all | on to the next one still to answer |
+| **A card's question, *Skip* and *Done*, on a phone** | under the sheet's header once a second place was pressed | on the screen with the card |
+| **A measurement moved** | nothing said | "Moved from the east side." |
+| **The questions** | "Where is the smooth?" | "Where was it smooth?" |
+| **The count** | broke over three lines | one line, beside the cards' names |
+| ***+ A measurement*, on a desk** | what was typed next went nowhere | the box has the caret |
+| **The map's banner, in a bay** | told them to press a ring that wasn't there | the spot, or a part of the bay beside the map |
+| **The map page on a phone, with a bay picked** | "Nothing picked yet" | "Mascoma South" |
+| **Names on the map** | the one being picked over one already there | clear of it |
+
+**What the build found.**
+- **The empty place is older than §8.57**, which gave it *Skip* and changed nothing that's sent. From the ice a sighting with no place
+  always held *Post* up (D210); ice and surface words never did, nor a sighting from shore.
+- **On the server it's one place**: every path a report or its pins come in by goes through `validateReportInput`, so `reports.update` has
+  no empty one in hand when it takes back an answer's hazard or looks for ones to add. The whole-lake rule (D695) isn't touched.
+- **The next step was off the bottom of the panel.** "Click the water where you mean." is where the answer goes, at the top; *How much of
+  it* and what a search finds are brought into view.
+- **A collapsing section was a scroller of its own**, which kept a card's head from staying up. It clips now.
+- **A reading that only held was drawn on the map** as a spot of the report's. It goes by the same rule.
+
+**With the founder:** the questions and the other new words, what *Done* does, dropping and not refusing, and *Didn't hold* staying.
+
+**What it left.** A report already stored with an empty second place reads as it did until it's edited. The phone app doesn't bring *How much
+of it* into view, and a number given there by somebody who was told of it starts as *measured*, as before.
+
+**Not tried:** a signed-in app, or a real phone.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

@@ -24,6 +24,7 @@ export const HANDLER_KEYS = [
   'flag:photo',
   'flag:accessAlert',
   'flag:waterbody',
+  'flag:lakeCam',
   'flag:user',
   'access',
   'request',

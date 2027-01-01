@@ -49,6 +49,7 @@ describe('registration', () => {
         'flag:report',
         'flag:user',
         'flag:waterbody',
+        'flag:lakeCam',
       ].sort(),
     );
     expect(() => buildRegistry({ 'handlers/Flag/register.tsx': { registrations } })).not.toThrow();

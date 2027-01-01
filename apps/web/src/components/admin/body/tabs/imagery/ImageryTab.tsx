@@ -151,6 +151,7 @@ function ImageryReads(props: BodyTabProps) {
     <ImageryTabView
       season={timeline.season === null ? null : winterWord(timeline.season)}
       rows={rows}
+      band={band}
       archiveError={archiveError}
       archiveUnconfigured={!env.imageryArchiveUrl}
       onRetry={retry}

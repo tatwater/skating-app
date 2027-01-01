@@ -15,9 +15,13 @@ import {
   type SheetAction,
   selectedChips,
   selectedValues,
+  spareChips,
 } from './reportSheet';
+import { humanizeEnum, SIGHTING_LABELS } from './reportView';
 import { SIGHTING_HAZARD_TYPE } from './sightingHazards';
+import { readingLabel } from './thicknessFound';
 import type { HazardType, Sighting } from './types';
+import type { Units } from './units';
 import { isCompassSector, isWholeLakeOpen, saysExtent, sectorLabel, type Where } from './where';
 import {
   patchWhere,
@@ -27,6 +31,7 @@ import {
   type WhereLake,
   waterUnmarked,
 } from './wherePick';
+import { whereQuestion } from './whereQuestion';
 
 export interface WhereCardModel {
   /** `field:key`, stable across renders. */
@@ -37,14 +42,20 @@ export interface WhereCardModel {
   /** What was seen there: its cards share it, one for each place. */
   type: string;
   label: string;
-  /** The card's question when "Where is the {label}?" does not read (a sighting is a state). */
-  question?: string;
+  /** What the card asks (`whereQuestion`). */
+  question: string;
   where: Where | undefined;
   /**
    * Is where it was still to say? Not once it's answered in words, which is as good as some places get, nor
-   * with a whole bay or part said, which is on the map though the water in it is asked for (`waterMeant`).
+   * with a whole bay or part said, which is on the map though the water in it is asked for (`waterMeant`). Nor
+   * is it of a {@link spare} one.
    */
   unanswered: boolean;
+  /**
+   * Is it here only because *+ Another place* was pressed, or its place was taken off again with another of its
+   * kind still said (D724)? It says nothing and isn't sent, so it isn't counted, and *Done* takes it off.
+   */
+  spare: boolean;
   /** Open water or skim ice: what's marked is a hazard, so a landmark's name isn't the whole answer. */
   marksWater: boolean;
   /** What that hazard is. */
@@ -58,7 +69,7 @@ export interface WhereCardModel {
   /**
    * *Skip*: the card as it stands here, and as it stood when its question opened if that's the one kept. Nothing
    * pressed since is left behind: for open water that would be a hazard on the map nobody meant. One more place
-   * that never got one isn't a place, so its card goes.
+   * that never got one isn't a place, so its card goes ({@link spare}).
    */
   putBack: () => void;
   /**
@@ -73,18 +84,18 @@ export function whereCardsFor(
   state: ReportSheetState,
   field: LocatedFieldKey,
   dispatch: (action: SheetAction) => void,
-  words: { label: (type: string) => string; question?: (type: string) => string },
+  words: { label: (type: string) => string },
   lake: Pick<WhereLake, 'landmarks'> | null = null,
 ): WhereCardModel[] {
   const seenOfType = new Map<string, number>();
   const chips = selectedChips(state, field);
+  const spares = spareChips(state, field);
   const wholeLakeOpen = chips.some((c) => saysAllOpen(field, c));
   const offIce = !fromTheIce(state);
   return chips.map((chip) => {
     const type = (chip.value as { type: string }).type;
     const n = (seenOfType.get(type) ?? 0) + 1;
     seenOfType.set(type, n);
-    const question = words.question?.(type);
     // On the ice the whole lake is no answer, so it doesn't look like the one they've given.
     const where =
       offIce || !saysAllOpen(field, chip) ? (chip.value as { where?: Where }).where : undefined;
@@ -96,9 +107,10 @@ export function whereCardsFor(
       key: chip.key,
       type,
       label: n === 1 ? words.label(type) : `${words.label(type)} (${n})`,
-      ...(question !== undefined ? { question } : {}),
+      question: whereQuestion(field, type, n),
       where,
-      unanswered: toAnswer(state, field, chip, lake),
+      unanswered: !spares.has(chip.key) && toAnswer(state, field, chip, lake),
+      spare: spares.has(chip.key),
       marksWater,
       offersWholeLake: field === 'sightings' && type === 'open' && offIce,
       ...(hazardType !== undefined ? { hazardType } : {}),
@@ -111,7 +123,7 @@ export function whereCardsFor(
         }),
       putBack: () =>
         dispatch(
-          n > 1 && (chip.value as { where?: Where }).where === undefined
+          spares.has(chip.key)
             ? { type: 'deselect', field, key: chip.key }
             : { type: 'putPlaceBack', field, was: chip },
         ),
@@ -145,25 +157,69 @@ const secondPlace = (first: Where, now: Where): Where | undefined =>
 
 /** What {@link samePlaceAs} reads of a card: a screen's own may say no more than its name and its place. */
 type CardWithPlace = Pick<WhereCardModel, 'id' | 'label' | 'where'> &
-  Partial<Pick<WhereCardModel, 'field' | 'type' | 'unanswered' | 'marksWater'>>;
+  Partial<Pick<WhereCardModel, 'type' | 'unanswered' | 'marksWater'>> & {
+    field?: LocatedFieldKey | 'thickness';
+  };
 
 /** What a card's place is called for the next one to have it too. A state or an adjective is quoted. */
 const placeLike = ({ field, type, label }: CardWithPlace) =>
   `Same place as ${
-    field === 'iceTypes' || type === 'open' || type === 'skim'
+    field === 'iceTypes' || field === 'thickness' || type === 'open' || type === 'skim'
       ? `the ${label.toLowerCase()}`
       : `“${label}”`
   }`;
 
+/** The fields with a place to answer, in the order the sheet asks them. */
+const PLACED_FIELDS = ['sightings', 'iceTypes', 'surfaceTags', 'thickness'] as const;
+
+/**
+ * The answers in the sheet's other questions, for {@link samePlaceAs}: the nearest one before this question
+ * first, and then the last of those after it, as somebody going up and down the sheet left them.
+ */
+export function answersElsewhere(
+  state: ReportSheetState,
+  here: readonly (typeof PLACED_FIELDS)[number][],
+  lake: Pick<WhereLake, 'landmarks'> | null,
+  units: Units = 'us',
+): CardWithPlace[] {
+  const [first] = here;
+  const at = first === undefined ? -1 : PLACED_FIELDS.indexOf(first);
+  const of = (field: (typeof PLACED_FIELDS)[number]): CardWithPlace[] =>
+    here.includes(field)
+      ? []
+      : field === 'thickness'
+        ? selectedChips(state, field).map(({ key, value }) => ({
+            id: `thickness:${key}`,
+            field,
+            label: readingLabel(value, units),
+            where: value.where,
+          }))
+        : whereCardsFor(
+            state,
+            field,
+            () => {},
+            {
+              label: (type) =>
+                field === 'sightings' ? SIGHTING_LABELS[type as Sighting] : humanizeEnum(type),
+            },
+            lake,
+          );
+  const before = PLACED_FIELDS.slice(0, at).flatMap(of);
+  const after = PLACED_FIELDS.slice(at + 1).flatMap(of);
+  return [...before.reverse(), ...after.reverse()];
+}
+
 /**
  * The place the answer before this card has, for a card with none to take in one press; `null` with nothing to
- * take. Only its place: how much of it is this one's to say. Never filled in by itself. For open water and skim
- * ice a landmark's name still has its water to mark (`waterMeant`), and a spot that's on land isn't offered.
+ * take. With none before it here, one from the sheet's other questions (`elsewhere`, the first to offer first).
+ * Only its place: how much of it is this one's to say. Never filled in by itself. For open water and skim ice a
+ * landmark's name still has its water to mark (`waterMeant`), and a spot that's on land isn't offered.
  */
 export function samePlaceAs(
   cards: readonly CardWithPlace[],
   id: string,
   lake: WhereLake | null,
+  elsewhere: readonly CardWithPlace[] = [],
 ): { label: string; where: Where } | null {
   const at = cards.findIndex((c) => c.id === id);
   const card = cards[at];
@@ -171,7 +227,7 @@ export function samePlaceAs(
   const mine = cards.filter(
     (c) => c === card || (c.type !== undefined && c.type === card.type && c.field === card.field),
   );
-  for (const before of cards.slice(0, at).reverse()) {
+  for (const before of [...cards.slice(0, at).reverse(), ...elsewhere]) {
     const where = before.unanswered && !before.marksWater ? undefined : placeOnly(before.where);
     if (where === undefined || mine.includes(before)) continue;
     if (card.marksWater && offTheWater(where, lake)) continue;
@@ -216,20 +272,36 @@ function toAnswer(
   );
 }
 
+/**
+ * The card *Done* goes on to, or `null` for it to close: the next one still to answer. An answered card's *Done*
+ * comes round to one before it too. From one left unanswered it only goes on, so it never asks twice.
+ */
+export function nextToAnswer<
+  C extends { id: string; where: Where | undefined; unanswered?: boolean },
+>(cards: readonly C[], id: string): C | null {
+  const left = (c: C) => c.unanswered ?? c.where === undefined;
+  const at = cards.findIndex((c) => c.id === id);
+  const here = cards[at];
+  const before = here !== undefined && left(here) ? [] : cards.slice(0, Math.max(at, 0));
+  return [...cards.slice(at + 1), ...before].find(left) ?? null;
+}
+
 /** The line that opens the cards: how many are still to answer, or what there is to change. */
 export function whereLineWords(
   cards: readonly {
     where: Where | undefined;
     unanswered?: boolean;
+    spare?: boolean;
     offersWholeLake?: boolean;
   }[],
   /** A line under these says the report doesn't say where one was, so this doesn't say they're all placed. */
   unsaid = false,
 ): string {
-  const left = cards.filter((c) => c.unanswered ?? c.where === undefined).length;
-  if (left > 0) return `${left} of ${cards.length} to answer`;
-  const [only] = cards;
-  return cards.length === 1 && only?.offersWholeLake && saysExtent(only.where, 'whole')
+  const said = cards.filter((c) => c.spare !== true);
+  const left = said.filter((c) => c.unanswered ?? c.where === undefined).length;
+  if (left > 0) return `${left} of ${said.length} to answer`;
+  const [only] = said;
+  return said.length === 1 && only?.offersWholeLake && saysExtent(only.where, 'whole')
     ? 'The whole lake. Change it'
     : unsaid
       ? 'Change one'
@@ -257,8 +329,9 @@ export function whereMarkText(
   type: string,
   lake: Pick<WhereLake, 'landmarks'> | null = null,
 ): string {
+  const spares = spareChips(state, field);
   const chips = selectedChips(state, field).filter(
-    (c) => (c.value as { type: string }).type === type,
+    (c) => (c.value as { type: string }).type === type && !spares.has(c.key),
   );
   const [chip] = chips;
   const answered = chip !== undefined && !toAnswer(state, field, chip, lake);

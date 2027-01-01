@@ -26,6 +26,7 @@ describe('MapKey', () => {
     expect(screen.getAllByRole('listitem').map((i) => i.textContent)).toEqual([
       'Put-in',
       'Lot',
+      'Lake cam',
       'Island',
       'Beach',
       'Bridge',

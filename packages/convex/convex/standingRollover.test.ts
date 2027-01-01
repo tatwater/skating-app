@@ -124,6 +124,21 @@ async function skater(t: T): Promise<Id<'profiles'>> {
   );
 }
 
+/** A camera that is a link to its owner's page: it counts until somebody says it's off. */
+const linkCam = (
+  waterBodyId: Id<'waterBodies'>,
+  over: Partial<Doc<'lakeCams'>> = {},
+): Omit<Doc<'lakeCams'>, '_id' | '_creationTime'> => ({
+  waterBodyId,
+  name: 'The marina',
+  source: { kind: 'link' },
+  pageUrl: 'https://marina.example/webcam',
+  permission: { basis: 'link_only', lookedAt: 1 },
+  createdAt: 1,
+  updatedAt: 1,
+  ...over,
+});
+
 /** Give a body what keeps it active (one reason each), directly, as the evidence rows store it. */
 async function keep(t: T, id: Id<'waterBodies'>, why: Keep): Promise<void> {
   if (why === 'none') return;
@@ -156,6 +171,8 @@ async function keep(t: T, id: Id<'waterBodies'>, why: Keep): Promise<void> {
         waterBodyId: id,
         createdAt: Date.now(),
       } as unknown as Doc<'waterBodyFavorites'>);
+    } else if (why === 'lake_cam') {
+      await ctx.db.insert('lakeCams', linkCam(id));
     } else {
       await ctx.db.insert('putIns', {
         waterBodyId: id,
@@ -211,6 +228,7 @@ describe('the July pass (the corpus by id)', () => {
       ['Boosted', 20_000, 'curated'],
       ['Loved', 30_000, 'favorited'],
       ['Launch', 40_000, 'put_in'],
+      ['Watched', 50_000, 'lake_cam'],
     ];
     const ids = new Map<string, Id<'waterBodies'>>();
     for (const [name, area, why] of plan) {
@@ -240,27 +258,27 @@ describe('the July pass (the corpus by id)', () => {
     const [run] = await runsOf(t);
     if (!run) throw new Error('no run');
     expect(run.status).toBe('succeeded');
-    const retainedBy = { activity: 1, curated: 1, favorited: 1, put_in: 1 };
+    const retainedBy = { activity: 1, curated: 1, favorited: 1, put_in: 1, lake_cam: 1 };
     const counts = new Map(run.counts.map((c) => [c.name, c.value]));
     // What its pages read in all: the cost a dry run is warned with, measured, never zero.
-    expect(counts.get('documentsRead')).toBeGreaterThan(11);
+    expect(counts.get('documentsRead')).toBeGreaterThan(12);
     expect(counts.get('bytesRead')).toBeGreaterThan(0);
     counts.delete('documentsRead');
     counts.delete('bytesRead');
     expect(counts).toEqual(
       new Map([
         ['pages', result.pages],
-        ['scanned', 11],
-        ['active', 9],
+        ['scanned', 12],
+        ['active', 10],
         ['demoted', 4],
         ['carried', 0],
-        ['retained', 4],
+        ['retained', 5],
         ['failed', 1],
         ['dormantPages', 1],
         ...RETENTION_REASONS.map((r) => [`retainedBy.${r}`, retainedBy[r]] as [string, number]),
       ]),
     );
-    expect(result.pages).toBe(Math.ceil(11 / 3));
+    expect(result.pages).toBe(Math.ceil(12 / 3));
 
     const pages = await pagesOf(t, run._id);
     expect(pages).toHaveLength(1);
@@ -706,7 +724,7 @@ describe('half a transaction (D416)', () => {
       dormantPages: 1,
       documentsRead: 120,
       bytesRead: 4_096,
-      retainedBy: { activity: 1, curated: 0, favorited: 1, put_in: 0 },
+      retainedBy: { activity: 1, curated: 0, favorited: 1, put_in: 0, lake_cam: 0 },
     };
     expect(walkCounts(tally, false)).toEqual([
       { name: 'pages', value: 4 },
@@ -723,6 +741,7 @@ describe('half a transaction (D416)', () => {
       { name: 'retainedBy.curated', value: 0 },
       { name: 'retainedBy.favorited', value: 1 },
       { name: 'retainedBy.put_in', value: 0 },
+      { name: 'retainedBy.lake_cam', value: 0 },
     ]);
     expect(walkCounts(tally, true)[3]).toEqual({ name: 'demoted', value: 3 });
   });

@@ -22,18 +22,10 @@
 import {
   emailKeyOf,
   isOwnDomain,
-  isSupportRoute,
-  isSupportViewport,
-  MAX_FEEDBACK_LENGTH,
-  MAX_SUPPORT_BODY_LENGTH,
-  MAX_SUPPORT_CONTEXT_LABEL_LENGTH,
-  MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH,
   mintRefCode,
   mintThreadToken,
   parseEmailAddress,
   type ReplyThreading,
-  SUPPORT_REFUSAL_MESSAGES,
-  type SupportRefusalCode,
 } from '@skating/core';
 import { hudStamp, hudWhen } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
@@ -41,7 +33,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalAction, internalMutation, type MutationCtx, mutation } from './_generated/server';
 import { writeAudit } from './lib/audit';
-import { getCurrentProfile, requireCapability } from './lib/auth';
+import { requireCapability } from './lib/auth';
 import { clerkEmailLookup } from './lib/clerkEmail';
 import { deleteKeptImage } from './lib/emailImages';
 import { SUPPORT_CATEGORIES } from './lib/enums';
@@ -50,10 +42,9 @@ import { fileMember, itemToDecide, ticketSource } from './lib/inboxItems';
 import { assertInboxVerb } from './lib/inboxRules';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { profileEmailKeyOf } from './lib/profileEmail';
-import { isSeedProfile } from './lib/seedPeople';
 import { sentOutcomeOf } from './lib/sentEmails';
-import { noteNewSupportTicket } from './lib/supportDigest';
 import { keptImageOf, SUPPORT_IMAGE_LANE } from './lib/supportEmailImages';
+import { fileTicket } from './lib/supportFiling';
 import { isClosedRecord, isErasing, isLegallyHeld, ticketOrigin } from './lib/supportLookups';
 import {
   bodyRefusal,
@@ -66,6 +57,7 @@ import {
   REPLY_SEND_ATTEMPTS,
   REPLY_SKIPPED_LOG,
   REPLY_WATCH_MS,
+  replyAddressOf,
   replyBlockedOf,
   replyOwnDomainRefusal,
   replyQuote,
@@ -89,58 +81,13 @@ import { undoOfferAfterWrite } from './moderation';
 import { undoWriters } from './undo';
 
 /**
- * A coded refusal (D268): the code to branch on, core's words to show. The web shows them as a toast;
- * the phone app shows its own generic failure line until it is updated to read the code.
- */
-function refuse(code: SupportRefusalCode): never {
-  throw new ConvexError({ code, message: SUPPORT_REFUSAL_MESSAGES[code] });
-}
-
-/** Whether an optional context string is absent or within `max` characters. */
-const within = (value: string | undefined, max: number) =>
-  value === undefined || value.length <= max;
-
-/**
- * Whether what the client attached is the shape the row stores: a page that is a bare pathname, a
- * screen size that is `<width>x<height>` (core's `isSupportRoute` / `isSupportViewport`), and the
- * app version, platform, device model and Sentry event id each within core's cap. A validator says
- * only "a string", so the shape is held here, before anything is written — and the row stays the
- * size `ROW_MAX.supportTicket` budgets for.
- */
-function contextFits(context: Doc<'supportTickets'>['context']): boolean {
-  if (context === undefined) return true;
-  const { route, viewport, appVersion, platform, deviceModel, sentryEventId } = context;
-  return (
-    (route === undefined || isSupportRoute(route)) &&
-    (viewport === undefined || isSupportViewport(viewport)) &&
-    within(appVersion, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
-    within(platform, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
-    within(deviceModel, MAX_SUPPORT_CONTEXT_LABEL_LENGTH) &&
-    within(sentryEventId, MAX_SUPPORT_SENTRY_EVENT_ID_LENGTH)
-  );
-}
-
-/**
- * Per-submitter abuse bound. `create` is deliberately status-blind (a banned user must be able to
- * appeal), so the boundary can't be `requireProfile` — it's *authenticated identity + a rate limit*.
- * Five tickets an hour is far above any honest use (a person filing a bug, then a follow-up) and caps
- * table growth at 5/hour/account. The one staff email still sent per ticket, a safety ticket's, mailed
- * at once to every staff member, is bounded for the lane as a whole too — the filer picks the
- * category — past which a safety ticket waits for the lane's email; every other ticket's mail is the
- * lane's, at most one an hour however many arrive (`lib/supportDigest`), so no account's tickets set
- * its pace.
- */
-const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
-const MAX_TICKETS_PER_WINDOW = 5;
-
-/**
  * File a support ticket / bug report (D35) — the one Phase-07 path that ships on **web and mobile**.
  *
  * Two gates, deliberately split (2026-07-24 review):
  *  - **Authentication is required** — a Clerk identity must be present. Without it, an anonymous client
  *    could loop this mutation into unbounded rows *and* unbounded D38 operator emails. Both clients
  *    already sit behind sign-in, so this costs no real submitter anything.
- *  - **Account status is NOT checked** — `getCurrentProfile`, not `requireProfile`, so a **suspended or
+ *  - **Account status is NOT checked** — not `requireProfile`, so a **suspended or
  *    banned** user can still file an **appeal** (`category: 'account'`). That's the whole point of the
  *    channel. A signed-in caller whose profile isn't provisioned yet files with `userId` absent; the
  *    Clerk subject is stamped either way so the rate limit still binds them.
@@ -163,59 +110,7 @@ export const create = mutation({
   handler: async (ctx, { category, body, context }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError('Sign in to contact support');
-    const trimmed = body.trim();
-    if (trimmed.length === 0) throw new ConvexError('Please describe the issue');
-    // Feedback holds its own, stricter cap (B06); every other category the ticket body's.
-    if (category === 'feedback' && trimmed.length > MAX_FEEDBACK_LENGTH)
-      refuse('feedback_too_long');
-    if (trimmed.length > MAX_SUPPORT_BODY_LENGTH) refuse('support_too_long');
-    if (!contextFits(context)) refuse('context_invalid');
-    const profile = await getCurrentProfile(ctx);
-    // This mutation gates on *identity*, not on `requireProfile` — deliberately, so a banned or
-    // profile-less user can still write to support (an appeal is exactly what support is for). That
-    // exemption has one edge it must not cover: an account being finalized (PR #29 review). A ticket
-    // is private free text that D62 erases, and `erase` finds tickets by Clerk subject — which the
-    // tombstone is seconds from scrubbing — so one filed now would survive the deletion with nothing
-    // able to find it again. Unlike a ban, there is no appeal left to make: the account is going.
-    if (profile?.status === 'deleting' || profile?.status === 'deleted') {
-      throw new ConvexError('Account is not active');
-    }
-
-    const now = Date.now();
-    const recent = await ctx.db
-      .query('supportTickets')
-      .withIndex('by_clerk_user_created', (q) =>
-        q.eq('clerkUserId', identity.subject).gte('createdAt', now - RATE_LIMIT_WINDOW_MS),
-      )
-      .take(MAX_TICKETS_PER_WINDOW);
-    // Every category together: Feedback, the Settings form and the phone's form share the five.
-    if (recent.length >= MAX_TICKETS_PER_WINDOW) refuse('support_rate_limited');
-
-    const ticketId = await ctx.db.insert('supportTickets', {
-      ...(profile ? { userId: profile._id } : {}),
-      clerkUserId: identity.subject,
-      category,
-      body: trimmed,
-      status: 'open',
-      ...(context !== undefined ? { context } : {}),
-      createdAt: now,
-    });
-    // The Inbox's Support item for it (B01-5).
-    await fileMember(ctx, ticketSource(ticketId), { now });
-
-    // Tell staff (D38, amended 2026-12-14): a safety ticket at once (up to the lane's hourly bound),
-    // anything else in the lane's hourly email (`lib/supportDigest`). Never for a fake person from the dev seed (D287): a seeded
-    // ticket must not send real mail.
-    if (isSeedProfile(identity.subject)) return ticketId;
-    await noteNewSupportTicket(ctx, {
-      ticketId,
-      category,
-      createdAt: now,
-      origin: 'member',
-      fromName: profile ? profile.displayName : 'a signed-in user with no profile yet',
-      body: trimmed,
-    });
-    return ticketId;
+    return await fileTicket(ctx, identity.subject, { category, body, context });
   },
 });
 
@@ -765,7 +660,7 @@ export const claimReply = internalMutation({
       threading = replyThreadingFor(ticket, support, token);
     }
     const claimedAt = Date.now();
-    const email = usableAddress(emailed ? ticket.fromEmail : profile?.email);
+    const email = usableAddress(replyAddressOf(ticket, profile));
     const recordRecipient = !emailed && threading !== null;
     // **Where it may go, recorded before it can go** (B06): with the address known here, the key is
     // on the row from the claim on — so a reply the watch later marks `outcomeUnknown` still says

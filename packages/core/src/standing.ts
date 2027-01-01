@@ -36,7 +36,8 @@
  * ## The retention rule
  *
  * A body stays active while someone has been on it recently — `INACTIVE_SEASONS` — while a person
- * has said it matters (a curated boost, a favorite), or while it has a saved put-in. It becomes
+ * has said it matters (a curated boost, a favorite), or while it has a saved put-in or a lake cam
+ * (D740: `cameraHoldsLake`), which keeps a body active and never brings one back. It becomes
  * active again the moment there is evidence: a report, a matched track, a put-in placed on it, a
  * moderator confirming public access. A put-in *keeps* a body active as well as qualifying it (D245,
  * which reversed D177's "access is not use"): the seed kept every body with a put-in, and a rollover
@@ -62,8 +63,8 @@ export type Standing = (typeof STANDINGS)[number];
  * and `removedAt`, and storing a second copy is how two fields come to disagree.
  *
  * - `inactive` — the retention rule: nobody has reported, tracked or marked anything here in
- *   `INACTIVE_SEASONS`, nobody has boosted or favorited it, and it has no saved put-in. Written by
- *   the season cron and by the seed. **The only reason the machine writes on its own.**
+ *   `INACTIVE_SEASONS`, nobody has boosted or favorited it, and it has no saved put-in or lake cam
+ *   that counts. Written by the season cron and by the seed. **The only reason the machine writes on its own.**
  * - `not_in_campaign` — the admission rules changed under it: a campaign's master list no longer
  *   contains it (a raised acreage floor, a class the merge now refuses). Written by the prunes, which
  *   demote rather than delete (founder call, 2026-09-16: *"they shouldn't leave our database"*).
@@ -250,19 +251,27 @@ export interface RetentionInput {
    * shelve every lake the seed kept on its launches.
    */
   hasPutIn: boolean;
+  /** The body has a lake cam that counts (`cameraHoldsLake`, D740). Required, as `hasPutIn` is. */
+  hasLakeCam: boolean;
 }
 
 /** What kept a body active through a rollover — the dry run's tally keys. */
-export const RETENTION_REASONS = ['activity', 'curated', 'favorited', 'put_in'] as const;
+export const RETENTION_REASONS = [
+  'activity',
+  'curated',
+  'favorited',
+  'put_in',
+  'lake_cam',
+] as const;
 export type RetentionReason = (typeof RETENTION_REASONS)[number];
 
 /**
  * Why an active body stays active at the rollover into `season`, or `null` when it does not.
  *
  * **The first reason that holds, in this order:** use within the window, a curated boost, a
- * favorite, a saved put-in. The order is the tally's, not the rule's — any one retains — and use
- * comes first and the put-in last so the rollover's `put_in` count is exactly the bodies only a
- * put-in kept: the ones D177's rule would have shelved and D245's keeps.
+ * favorite, a saved put-in, a lake cam. The order is the tally's, not the rule's — any one retains —
+ * and it is the order the reasons were added in, so each count is the bodies its rule kept that none
+ * before it did: `put_in` those D177 would have shelved (D245), `lake_cam` those only a camera keeps.
  *
  * Deliberately **not** `includedByRequest` (admission is not retention — a requested pond nobody then
  * skates is still an unskated pond).
@@ -274,6 +283,7 @@ export function retentionReason(input: RetentionInput, season: Season): Retentio
   if ((input.curatedBoost ?? 0) > 0) return 'curated';
   if (input.favorited) return 'favorited';
   if (input.hasPutIn) return 'put_in';
+  if (input.hasLakeCam) return 'lake_cam';
   return null;
 }
 

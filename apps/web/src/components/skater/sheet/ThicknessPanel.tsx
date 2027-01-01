@@ -1,13 +1,22 @@
 import {
+  addSpotWords,
+  answersElsewhere,
   carryThicknessBoxes,
   describeWhere,
-  formatThicknessReading,
   hasUnreadThickness,
+  heldChoices,
+  heldTheirs,
   type LakeAxis,
   lakeAxis,
+  type ObservedFrom,
+  onlyHeld,
   RANGE_BACKWARD,
   rangeBackward,
+  readingFigure,
+  readingLabel,
   readThicknessEntry,
+  saidFrom,
+  scopeChoices,
   sectionSummary,
   selectedValues,
   THICKNESS_BAND_HINT,
@@ -15,11 +24,11 @@ import {
   THICKNESS_BANDS,
   THICKNESS_BOX_UNIT,
   THICKNESS_METHOD_LABELS,
+  THICKNESS_SCOPE_LABELS,
   type ThicknessBand,
   type ThicknessMethod,
   type ThicknessMode,
   type ThicknessReadingInput,
-  type ThicknessScope,
   type TypedThickness,
   thicknessBandKey,
   thicknessBandOfKey,
@@ -33,6 +42,7 @@ import {
   thicknessUnitBeside,
   thicknessWaiting,
   thicknessWaitingWords,
+  thicknessWhereQuestion,
   type Units,
   type Where,
 } from '@skating/core';
@@ -41,6 +51,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { disarmResend } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { HeldChips } from './HeldChips';
 import { LeaveQuestion } from './LeaveQuestion';
@@ -52,18 +63,14 @@ import { useSheetContainer } from './sheetSlots';
 import { ThinIceQuestions } from './ThinIceQuestions';
 import { WhereCards } from './WhereCards';
 
-const SCOPE_LABELS: Record<ThicknessScope, string> = {
-  everywhere_tested: 'Everywhere I tested',
-  at_spot: 'At this spot',
-};
-
 /**
  * *Thickness* (A10 / D195). The quick path first — *under 2 / 2–3 / 3–4 / 4–6 / 6+* — with a
  * scope and whether it held them; the precise path underneath: a number or a range in inches,
  * measured or estimated or a poke count, a lower bound alone ("at least 4"), the skater's own *held
  * me* / *didn't hold me*, and a where per reading. A spot can be only that word and its place, with
  * no figure at all (D502). The word is the skater's, never ours (D3). Under 2″, the optional
- * questions follow.
+ * questions follow. From off the ice nobody is asked whether it held them, nor offered everywhere they
+ * tested (D728); what was said before they said so waits, and is back with *On the ice*.
  */
 export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
@@ -90,7 +97,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     typedAlone === undefined ? undefined : sheet.typedThickness?.[typedAlone]?.where,
   );
   // Someone told them about the ice, so a figure for it starts as that person's (D191).
-  const secondhand = selectedValues(sheet, 'observedFrom').includes('secondhand');
+  const [from] = selectedValues(sheet, 'observedFrom');
+  const secondhand = from === 'secondhand';
   const freshReading: ThicknessReadingInput = adding?.value ?? {
     method: secondhand ? 'told' : addingSpot ? 'estimated' : 'measured',
     ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
@@ -102,6 +110,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   // new editor would take its place and it would be gone.
   const addingRef = useRef<HTMLDivElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
+  const phone = useCoarsePointer();
   /** They asked for another with one still to put right, and are told that's why there isn't one. */
   const [firstThis, setFirstThis] = useState(false);
   const addingTyped = addingKey === null ? undefined : sheet.typedThickness?.[addingKey];
@@ -142,6 +151,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     setPendingWhere(undefined);
     setAddingSpot(spot);
     setAddingKey(`reading:${n}`);
+    // Its box is next, so what they type goes in it. A phone's keyboard comes up for a tap on the box.
+    if (!spot && !phone)
+      requestAnimationFrame(() => addingRef.current?.querySelector('input')?.focus());
   };
   /** The reading's own *Remove* went with it: on to the way to add another. */
   const afterRemoval = () =>
@@ -195,14 +207,13 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     onChange: (where: Where | undefined) => void,
   ) => {
     const newSpot = key === addingKey && addingSpot && adding === null;
-    const question =
+    const question = thicknessWhereQuestion(
+      from,
+      reading,
       newSpot ||
-      (key === addingKey && !addingMeasures) ||
-      onlyHeld(reading) ||
-      reading.method === 'told' ||
-      sheet.typedThickness?.[key]?.mode === 'spot'
-        ? 'Where was that?'
-        : 'Where did you measure?';
+        (key === addingKey && !addingMeasures) ||
+        sheet.typedThickness?.[key]?.mode === 'spot',
+    );
     return openKey === key ? (
       <WhereCards
         cards={[
@@ -220,6 +231,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         onClose={() => setWhereFor(null)}
         activeId={`thickness:${key}`}
         onActivate={() => {}}
+        elsewhere={answersElsewhere(sheet, ['thickness'], body, units)}
       />
     ) : (
       <div className="flex flex-wrap items-center gap-2">
@@ -276,11 +288,11 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       {/* With an editor open too: coming and going with its first digit, it moved the row being pressed. */}
       {band !== null || precise.length > 0 || addingKey !== null ? (
         <div className="flex flex-wrap items-center gap-2">
-          {(Object.keys(SCOPE_LABELS) as ThicknessScope[]).map((s) => (
+          {scopeChoices(from).map((s) => (
             <SheetChip
               key={s}
               compact
-              label={SCOPE_LABELS[s]}
+              label={THICKNESS_SCOPE_LABELS[s]}
               {...(scope === s ? { tier: 'solid' as const } : {})}
               onClick={() =>
                 dispatch({
@@ -296,6 +308,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       {band !== null ? (
         <HeldChips
           held={bandHeld}
+          theirs={heldTheirs(from)}
+          choices={heldChoices(from, { supportable: bandHeld })}
           onChange={(held) =>
             dispatch({
               type: 'setHeld',
@@ -309,6 +323,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
 
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it
+        if (!saidFrom(from, chip.value)) return null;
         const r = chip.value;
         return (
           <div
@@ -319,6 +334,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           >
             <ReadingEditor
               key={units}
+              from={from}
               reading={r}
               typed={sheet.typedThickness?.[chip.key]}
               onTyped={(typed) => keepTyped(chip.key, typed)}
@@ -336,7 +352,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         );
       })}
 
-      {addingKey !== null ? (
+      {addingKey !== null && (adding === null || saidFrom(from, adding.value)) ? (
         <div
           ref={addingRef}
           className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
@@ -345,6 +361,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             key={`${addingKey}:${addingSpot ? 'spot' : 'figure'}:${units}`}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke;
             // before the first digit, the where waits here and rides the first one.
+            from={from}
             reading={freshReading}
             spot={addingSpot}
             typed={sheet.typedThickness?.[addingKey]}
@@ -394,15 +411,17 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         >
           + A measurement
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="in-data-phone:h-10"
-          data-attr="sheet-add-spot"
-          onClick={() => add(true)}
-        >
-          {ADD_SPOT}
-        </Button>
+        {addSpotWords(from) !== null ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="in-data-phone:h-10"
+            data-attr="sheet-add-spot"
+            onClick={() => add(true)}
+          >
+            {addSpotWords(from)}
+          </Button>
+        ) : null}
       </div>
       <div aria-live="polite" className="empty:hidden">
         {firstThis ? <SheetHint>{FIRST_THIS_ONE}</SheetHint> : null}
@@ -412,9 +431,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   );
 }
 
-/** A spot marked by whether it held, with no figure: the way in, and the editor's own kind. */
-export const ADD_SPOT = "+ A spot that held or didn't";
 export const SPOT_PLACE_HINT = 'Say where it was too, so people know which spot you mean.';
+/** A spot marked by whether it held, with no figure: the editor's own kind. */
 export const SPOT_MODE = 'No number';
 /** Said when they ask for another while the open one has something in it nobody can read. */
 export const FIRST_THIS_ONE = 'Fix or clear the one above first, then you can add another.';
@@ -437,36 +455,6 @@ export function readingGoes(
 }
 const list = new Intl.ListFormat('en-US');
 
-/** Is this reading only *held* or *didn't hold*? */
-const onlyHeld = (r: ThicknessReadingInput) =>
-  r.supportable !== undefined &&
-  r.valueCm === undefined &&
-  r.minCm === undefined &&
-  r.maxCm === undefined &&
-  r.pokeCount === undefined;
-
-/**
- * A reading named by its figure, for the where question's banner — "Where is the 4.5″ measurement?"
- * — so two readings' questions are told apart. The method and the skater's word stay off it, unless
- * the word is all there is.
- */
-export function readingLabel(reading: ThicknessReadingInput, units: Units = 'us'): string {
-  if (onlyHeld(reading)) return reading.supportable ? 'Spot that held' : 'Spot that didn’t hold';
-  const figure = readingFigure(reading, units);
-  return figure === null ? 'New measurement' : `${figure} measurement`;
-}
-
-/** What a reading came to and nothing else (*4.5″*, *3 pokes*, *Held*); `null` with nothing in it yet. */
-export function readingFigure(reading: ThicknessReadingInput, units: Units = 'us'): string | null {
-  if (onlyHeld(reading)) return reading.supportable ? 'Held' : 'Didn’t hold';
-  const { supportable: _word, ...figure } = reading;
-  const text = formatThicknessReading(figure, units);
-  const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
-  return text?.endsWith(method)
-    ? text.slice(0, -method.length).replace(/(^|, )about /, '$1')
-    : text;
-}
-
 /** The closed chip: what was picked, in words, or the way to pick it. */
 function placeLabel(
   where: Where | undefined,
@@ -486,6 +474,8 @@ const MODE_LABELS: Record<ThicknessMode, string> = {
   spot: SPOT_MODE,
 };
 
+const MODES: readonly ThicknessMode[] = ['single', 'range', 'poke', 'spot'];
+
 function modeOf(r: ThicknessReadingInput): ThicknessMode {
   if (r.method === 'poke') return 'poke';
   if (onlyHeld(r)) return 'spot';
@@ -504,6 +494,7 @@ function modeOf(r: ThicknessReadingInput): ThicknessMode {
  * number is typed beside it: a spot that didn't hold is never lost for want of a figure.
  */
 function ReadingEditor({
+  from,
   reading,
   typed,
   onTyped,
@@ -514,6 +505,8 @@ function ReadingEditor({
   fresh = false,
   spot = false,
 }: {
+  /** How they say they saw it. */
+  from: ObservedFrom | undefined;
   reading: ThicknessReadingInput;
   /** The boxes as a draft left them, where the reading alone doesn't say: they open on that. */
   typed: TypedThickness | undefined;
@@ -628,7 +621,7 @@ function ReadingEditor({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        {(['single', 'range', 'poke', 'spot'] as const).map((m) => (
+        {MODES.filter((m) => m !== 'spot' || mode === m || addSpotWords(from) !== null).map((m) => (
           <SheetChip
             key={m}
             compact
@@ -744,7 +737,11 @@ function ReadingEditor({
       ) : null}
       <HeldChips
         held={supportable}
-        theirs={mode !== 'poke' && method === 'told'}
+        theirs={heldTheirs(from, mode !== 'poke' && method === 'told' ? 'told' : undefined)}
+        choices={heldChoices(from, {
+          supportable,
+          ...(mode !== 'poke' && method === 'told' ? { method: 'told' } : {}),
+        })}
         required={mode === 'spot'}
         onChange={(next) => {
           setSupportable(next);

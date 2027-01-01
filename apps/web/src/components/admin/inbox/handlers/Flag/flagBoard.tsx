@@ -170,6 +170,7 @@ export function storyFlagRegistry(reads: FlagFixtureReads): ReadonlyMap<HandlerK
     'flag:photo',
     'flag:accessAlert',
     'flag:waterbody',
+    'flag:lakeCam',
     'flag:user',
   ];
   return new Map(keys.map((k) => [k, Handler]));

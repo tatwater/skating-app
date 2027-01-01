@@ -12,7 +12,12 @@ import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { DECISION_FLAGS_MAX, FLAG_CLOSE_COST, FLAG_REOPEN_COST } from './lib/inboxFlags';
+import {
+  DECISION_FLAGS_MAX,
+  FLAG_CLOSE_COST,
+  FLAG_REOPEN_COST,
+  FLAGS_PER_PAGE,
+} from './lib/inboxFlags';
 import {
   AXES,
   CLOSER_RESERVE,
@@ -467,9 +472,11 @@ describe('a decision costs per member, not per member squared — measured small
 
   test('a takedown of a report: each further flag costs no more than the closer budgets — its hold moved once', async () => {
     const t = harness();
+    // What closes with the takedown: past it none do (D717).
+    const large = FLAGS_PER_PAGE;
     const lakeId = await lake(t);
     const [author] = await people(t, 1, 'author');
-    const flaggers = await people(t, LARGE);
+    const flaggers = await people(t, large);
     await staff(t, 'admin');
     const reports = [
       await aReport(t, author as Id<'profiles'>, lakeId),
@@ -501,13 +508,13 @@ describe('a decision costs per member, not per member squared — measured small
         'admin',
       );
     };
-    const each = marginal(await takeDown(SMALL), await takeDown(LARGE), LARGE - SMALL);
+    const each = marginal(await takeDown(SMALL), await takeDown(large), large - SMALL);
     const budget = sum2(FLAG_CLOSE_COST, RECONCILE_COST);
     expect(each.documentsRead).toBeLessThanOrEqual(budget.documentsRead);
     expect(each.databaseQueries).toBeLessThanOrEqual(budget.databaseQueries);
     expect((await itemsNow(t)).items.map((i) => [i.status, i.closed]).sort()).toEqual([
       ['decided', SMALL],
-      ['decided', LARGE],
+      ['decided', large],
     ]);
   });
 });

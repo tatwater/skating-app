@@ -1,0 +1,2631 @@
+{
+  "cameras": [
+    {
+      "key": "mirror-lake-ausable",
+      "standing": "show",
+      "waterBody": {
+        "name": "Mirror Lake",
+        "state": "NY",
+        "near": {
+          "lat": 44.2896,
+          "lng": -73.9802
+        }
+      },
+      "name": "Mirror Lake",
+      "place": "Lake Placid, NY",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCMtmjdcTIEvVkhQbSlBKJ-A",
+        "matchWords": ["mirror lake"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Ausable Freshwater Center",
+        "page": "https://www.youtube.com/channel/UCMtmjdcTIEvVkhQbSlBKJ-A"
+      },
+      "credit": "Ausable Freshwater Center, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.28637,
+        "lng": -73.98434,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The stream's sponsor, the Golden Arrow resort on the west shore, as mapped. The picture has a large building's shadow on the ice."
+      },
+      "direction": {
+        "degrees": 20,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "It looks up the length of the lake, with the sun behind it."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "memphremagog-goodrich-library",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Memphremagog",
+        "state": "VT",
+        "near": {
+          "lat": 44.9838,
+          "lng": -72.2238
+        }
+      },
+      "name": "Goodrich Library",
+      "place": "Newport, VT",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCn7285bO_vEziJ9brPtkFMA",
+        "matchWords": ["goodrich", "newport"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "WCAX Channel 3 News",
+        "page": "https://www.youtube.com/channel/UCn7285bO_vEziJ9brPtkFMA"
+      },
+      "credit": "WCAX Channel 3 News, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.93579,
+        "lng": -72.21022,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The library named in the stream, as mapped."
+      },
+      "direction": {
+        "degrees": 328,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Owl's Head, at 334 degrees, is just right of center."
+      },
+      "width": {
+        "degrees": 60,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-echo",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "ECHO",
+      "place": "Burlington, VT",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCn7285bO_vEziJ9brPtkFMA",
+        "matchWords": ["echo center"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "WCAX Channel 3 News",
+        "page": "https://www.youtube.com/channel/UCn7285bO_vEziJ9brPtkFMA"
+      },
+      "credit": "WCAX Channel 3 News, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.47659,
+        "lng": -73.22105,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The ECHO building named in the stream, as mapped."
+      },
+      "direction": {
+        "degrees": 355,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Water on the left and the waterfront ahead mean north from this shore. The buildings in view were not matched to the map."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-ferry-dock-marina",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Ferry Dock Marina",
+      "place": "Burlington, VT",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCIsvB_9O4432WlAqiQzMv3A",
+        "matchWords": ["sunset cam"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Ferry Dock Marina",
+        "page": "https://www.youtube.com/channel/UCIsvB_9O4432WlAqiQzMv3A"
+      },
+      "credit": "Ferry Dock Marina, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.4743,
+        "lng": -73.2215,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina's published address, 1 King Street, as mapped."
+      },
+      "direction": {
+        "degrees": 270,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Mooring posts, then the breakwater across the horizon, a headland to the right and the sun to the left."
+      },
+      "confirm": "The spot on the lake.",
+      "width": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-bay-harbor-marina",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Bay Harbor Marina",
+      "place": "Malletts Bay, VT",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCmbY7c4YtCVUDzzM-ySizsw",
+        "matchWords": ["bay harbor marina"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Bay Harbor Marina",
+        "page": "https://www.youtube.com/channel/UCmbY7c4YtCVUDzzM-ySizsw"
+      },
+      "credit": "Bay Harbor Marina, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.54734,
+        "lng": -73.21967,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped. Its docks fill the picture."
+      },
+      "direction": {
+        "degrees": 30,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina is on the south shore, the headland on the left fits Coates Island, and the far shore is open behind it."
+      },
+      "confirm": "The spot on the lake.",
+      "width": {
+        "degrees": 100,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the horizon bends."
+      }
+    },
+    {
+      "key": "champlain-us2-milton",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "US-2, the sandbar",
+      "place": "Milton, VT",
+      "kind": "still",
+      "source": {
+        "type": "vermontRoads",
+        "network": "Vermont",
+        "cameraId": "MILTON RWIS CCTV US-2"
+      },
+      "owner": {
+        "name": "Vermont Agency of Transportation",
+        "page": "https://newengland511.org/cctv"
+      },
+      "credit": "Vermont Agency of Transportation, with the Maine and New Hampshire departments of transportation (New England Compass)",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The New England Compass developer terms grant \"non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data\", with credit to the three states: http://nec-por.ne-compass.com/DeveloperPortal/Home/Terms",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.627625,
+        "lng": -73.242972,
+        "source": "published",
+        "publisher": "vermontRoadFeed",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"US-2 Milton\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 275,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The causeway runs off at 293 degrees and is right of center, with the lake to its left."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-us2-alburgh",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "US-2",
+      "place": "Alburgh, VT",
+      "kind": "still",
+      "source": {
+        "type": "vermontRoads",
+        "network": "Vermont",
+        "cameraId": "US-2 WB ALBURGH"
+      },
+      "owner": {
+        "name": "Vermont Agency of Transportation",
+        "page": "https://newengland511.org/cctv"
+      },
+      "credit": "Vermont Agency of Transportation, with the Maine and New Hampshire departments of transportation (New England Compass)",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The New England Compass developer terms grant \"non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data\", with credit to the three states: http://nec-por.ne-compass.com/DeveloperPortal/Home/Terms",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.99878,
+        "lng": -73.3311,
+        "source": "published",
+        "publisher": "vermontRoadFeed",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"US-2 Alburgh\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 285,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The Rouses Point bridge, at 267 degrees, is left of center."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-vt78-alburgh-east",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "VT-78, looking along the causeway",
+      "place": "Alburgh, VT",
+      "kind": "still",
+      "source": {
+        "type": "vermontRoads",
+        "network": "Vermont",
+        "cameraId": "VT-78 EB ALBURGH"
+      },
+      "owner": {
+        "name": "Vermont Agency of Transportation",
+        "page": "https://newengland511.org/cctv"
+      },
+      "credit": "Vermont Agency of Transportation, with the Maine and New Hampshire departments of transportation (New England Compass)",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The New England Compass developer terms grant \"non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data\", with credit to the three states: http://nec-por.ne-compass.com/DeveloperPortal/Home/Terms",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.975151,
+        "lng": -73.227072,
+        "source": "published",
+        "publisher": "vermontRoadFeed",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"VT-78 ALburgh East\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 125,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The bridge to Swanton, at 114 degrees, is left of center."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-vt78-alburgh-west",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "VT-78, the Alburgh end",
+      "place": "Alburgh, VT",
+      "kind": "still",
+      "source": {
+        "type": "vermontRoads",
+        "network": "Vermont",
+        "cameraId": "VT-78 WB ALBURGH"
+      },
+      "owner": {
+        "name": "Vermont Agency of Transportation",
+        "page": "https://newengland511.org/cctv"
+      },
+      "credit": "Vermont Agency of Transportation, with the Maine and New Hampshire departments of transportation (New England Compass)",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The New England Compass developer terms grant \"non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data\", with credit to the three states: http://nec-por.ne-compass.com/DeveloperPortal/Home/Terms",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.975151,
+        "lng": -73.227872,
+        "source": "published",
+        "publisher": "vermontRoadFeed",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"VT-78 Alburgh West\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 230,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The road runs off southwest, right of center, with the water to its left."
+      },
+      "weakView": true,
+      "notes": "One corner of water. Several houses are in the frame.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "hardwick-vt14",
+      "standing": "show",
+      "waterBody": {
+        "name": "Hardwick Lake",
+        "state": "VT",
+        "near": {
+          "lat": 44.5346,
+          "lng": -72.3722
+        }
+      },
+      "name": "VT-14",
+      "place": "Hardwick, VT",
+      "kind": "still",
+      "source": {
+        "type": "vermontRoads",
+        "network": "Vermont",
+        "cameraId": "HARDWICK VT-14"
+      },
+      "owner": {
+        "name": "Vermont Agency of Transportation",
+        "page": "https://newengland511.org/cctv"
+      },
+      "credit": "Vermont Agency of Transportation, with the Maine and New Hampshire departments of transportation (New England Compass)",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The New England Compass developer terms grant \"non-exclusive, limited, and revocable rights to use, reproduce, and redistribute the Data\", with credit to the three states: http://nec-por.ne-compass.com/DeveloperPortal/Home/Terms",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.534464,
+        "lng": -72.374039,
+        "source": "published",
+        "publisher": "vermontRoadFeed",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"VT-14 Hardwick\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 185,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The sun's glint, at 206 degrees when the picture was taken, is well right of center."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-port-henry",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Port Henry",
+      "place": "Port Henry, NY",
+      "kind": "still",
+      "source": {
+        "type": "usgs",
+        "camId": "NY_Lake_Champlain_at_Port_Henry",
+        "expectedMinutes": 60
+      },
+      "owner": {
+        "name": "U.S. Geological Survey",
+        "page": "https://apps.usgs.gov/hivis/camera/NY_Lake_Champlain_at_Port_Henry"
+      },
+      "credit": "U.S. Geological Survey",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "Federal pictures, published for public use with an API: https://api.waterdata.usgs.gov/docs/nims",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.05275,
+        "lng": -73.4535,
+        "source": "published",
+        "publisher": "usgs",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"Lake Champlain at Port Henry, NY\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 95,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The shore here faces east. Fog hid the far side, so only the near jetty fixes it."
+      },
+      "width": {
+        "degrees": 65,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-rouses-point",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Rouses Point",
+      "place": "Rouses Point, NY",
+      "kind": "still",
+      "source": {
+        "type": "usgs",
+        "camId": "NY_Richelieu_River_at_Rouses_Point",
+        "expectedMinutes": 15
+      },
+      "owner": {
+        "name": "U.S. Geological Survey",
+        "page": "https://apps.usgs.gov/hivis/camera/NY_Richelieu_River_at_Rouses_Point"
+      },
+      "credit": "U.S. Geological Survey",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "Federal pictures, published for public use with an API: https://api.waterdata.usgs.gov/docs/nims",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.99627778,
+        "lng": -73.3598056,
+        "source": "published",
+        "publisher": "usgs",
+        "checkedOn": "2027-01-01",
+        "check": "The picture prints \"Richelieu River at Rouses Point, NY\", which fits the published position."
+      },
+      "direction": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The Rouses Point bridge crosses the left third, and its far end is at 81 degrees."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "moosehead-misty-morning",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "Misty Morning Cottages",
+      "place": "Rockwood, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCl3S2ZofptO4WMJtODmabRA",
+        "matchWords": ["misty morning"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Misty Morning Cottages",
+        "page": "https://www.youtube.com/channel/UCl3S2ZofptO4WMJtODmabRA"
+      },
+      "credit": "Misty Morning Cottages, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.6802,
+        "lng": -69.7525,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The cottages' listed address, 3867 Rockwood Road, placed by the house numbers mapped on either side. Mount Kineo's outline and the shore on the right fit it."
+      },
+      "direction": {
+        "degrees": 35,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Mount Kineo, at about 33 degrees from there, is at the center."
+      },
+      "notes": "Every past stream on the channel matches too, so only a live one counts.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "grand-lake-eastgrander",
+      "standing": "show",
+      "waterBody": {
+        "name": "Grand Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.7138,
+          "lng": -67.8089
+        }
+      },
+      "name": "East Grand Lake",
+      "place": "Danforth, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCVqCe5sK0OCjFvVvlTdIsyQ",
+        "matchWords": ["east grand lake"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "EastGrander",
+        "page": "https://www.youtube.com/channel/UCVqCe5sK0OCjFvVvlTdIsyQ"
+      },
+      "credit": "EastGrander, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "notes": "The corpus calls East Grand Lake \"Grand Lake\".",
+      "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
+      "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
+      "width": null,
+      "privateHome": true
+    },
+    {
+      "key": "squam-rockywold-deephaven",
+      "standing": "show",
+      "waterBody": {
+        "name": "Squam Lake",
+        "state": "NH",
+        "near": {
+          "lat": 43.764,
+          "lng": -71.5225
+        }
+      },
+      "name": "Rockywold Deephaven Camps",
+      "place": "Holderness, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCsxou1s_G1UR0mMkHrkm_Hg",
+        "matchWords": ["squam lake"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Rockywold Deephaven",
+        "page": "https://www.youtube.com/channel/UCsxou1s_G1UR0mMkHrkm_Hg"
+      },
+      "credit": "Rockywold Deephaven, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.77553,
+        "lng": -71.54222,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The camps, as mapped. Which part of their shore it is on is not known."
+      },
+      "direction": {
+        "degrees": 207,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The sun, at 210 degrees when the picture was taken, is just right of center."
+      },
+      "width": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the horizon bends."
+      }
+    },
+    {
+      "key": "first-connecticut-lopstick",
+      "standing": "show",
+      "waterBody": {
+        "name": "First Connecticut Lake",
+        "state": "NH",
+        "near": {
+          "lat": 45.097,
+          "lng": -71.2548
+        }
+      },
+      "name": "Lopstick",
+      "place": "Pittsburg, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCkuFk0kYYrst1pewv5uCeQw",
+        "matchWords": ["first connecticut lake"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Lopstick",
+        "page": "https://www.youtube.com/channel/UCkuFk0kYYrst1pewv5uCeQw"
+      },
+      "credit": "Lopstick, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.1044,
+        "lng": -71.2883,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The lodge's published address, 45 Stewart Young Road, placed only as far as the road."
+      },
+      "direction": {
+        "degrees": 183,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The sun, at 210 degrees when the picture was taken, is far right, and the lake is on the left."
+      },
+      "weakView": true,
+      "notes": "A strip of lake past a yard.",
+      "width": {
+        "degrees": 90,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the yard bends."
+      }
+    },
+    {
+      "key": "island-pond",
+      "standing": "show",
+      "waterBody": {
+        "name": "Island Pond",
+        "state": "VT",
+        "near": {
+          "lat": 44.8025,
+          "lng": -71.8662
+        }
+      },
+      "name": "Island Pond",
+      "place": "Island Pond, VT",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCqyuQE-ESU0b9jbIBKSsJzw",
+        "matchWords": ["island pond"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Island Pond",
+        "page": "https://www.youtube.com/channel/UCqyuQE-ESU0b9jbIBKSsJzw"
+      },
+      "credit": "Island Pond, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.81342,
+        "lng": -71.88138,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The village center by the pond. The camera is across the street from a pavilion that was not found on the map."
+      },
+      "direction": {
+        "degrees": 120,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Shadows that must fall to 30 degrees run straight left across the picture."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-champlain-marina",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Champlain Marina",
+      "place": "Malletts Bay, VT",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC9uLh_yOzgtsoOEUUeYmzcA",
+        "matchWords": ["champlain marina"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Champlain Marina",
+        "page": "https://www.youtube.com/channel/UC9uLh_yOzgtsoOEUUeYmzcA"
+      },
+      "credit": "Champlain Marina, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.55283,
+        "lng": -73.23209,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped. Its docks fill the picture."
+      },
+      "direction": {
+        "degrees": 30,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The cove opens northeast between two wooded points, as in the picture."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "chocorua-lake",
+      "standing": "show",
+      "waterBody": {
+        "name": "Chocorua Lake",
+        "state": "NH",
+        "near": {
+          "lat": 43.9027,
+          "lng": -71.2351
+        }
+      },
+      "name": "Chocorua Lake",
+      "place": "Tamworth, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["chocorua lake"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": {
+        "degrees": 332,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Mount Chocorua is near the center, and from anywhere on the south half of the lake it is at 331 to 333 degrees."
+      },
+      "notes": "Run for the lake's conservancy.",
+      "noPin": "Nothing says which part of the shore it is on, or whose it is.",
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "sebec-sunrise",
+      "standing": "show",
+      "waterBody": {
+        "name": "Sebec Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.2828,
+          "lng": -69.3009
+        }
+      },
+      "name": "Sebec Lake at sunrise",
+      "place": "Sebec Lake, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["sebec lake", "sunrise"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "notes": "The same channel has a second Sebec Lake stream (at Merrill's Marina), so the name of the lake alone does not pick one.",
+      "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
+      "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
+      "width": null,
+      "privateHome": true
+    },
+    {
+      "key": "mooselookmeguntic-dunn-compound",
+      "standing": "show",
+      "waterBody": {
+        "name": "Mooselookmeguntic Lake",
+        "state": "ME",
+        "near": {
+          "lat": 44.9368,
+          "lng": -70.8038
+        }
+      },
+      "name": "Dunn Compound",
+      "place": "Mooselookmeguntic Lake, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["mooselookmeguntic"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.9628,
+        "lng": -70.79612,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The rental property's published address, 22 Haines Landing Road, as mapped."
+      },
+      "direction": {
+        "degrees": 175,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The sun, at 210 degrees when the picture was taken, is at the right edge."
+      },
+      "width": {
+        "degrees": 85,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "From the sun on the right edge to the shore on the left."
+      }
+    },
+    {
+      "key": "hebron-monson",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Hebron",
+        "state": "ME",
+        "near": {
+          "lat": 45.286,
+          "lng": -69.5412
+        }
+      },
+      "name": "Monson",
+      "place": "Monson, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["monson"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.28561,
+        "lng": -69.49969,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Lakeshore House, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 240,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The sun, at 211 degrees when the picture was taken, is at the left, and the lake opens out west of there."
+      },
+      "confirm": "That the lake in view is Lake Hebron.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "moosehead-birches-1",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "The Birches, camera 1",
+      "place": "Rockwood, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["birches", "cam 1"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.70049,
+        "lng": -69.78709,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The resort, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 93,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Mount Kineo, at 91 degrees, is just left of center."
+      },
+      "width": {
+        "degrees": 100,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "A very wide lens: the porch bends."
+      }
+    },
+    {
+      "key": "moosehead-birches-2",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "The Birches, camera 2",
+      "place": "Rockwood, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["birches", "cam 2"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.70049,
+        "lng": -69.78709,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The resort, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 95,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Mount Kineo, at 91 degrees, is just left of center."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "moosehead-moose-river-inlet",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "Moose River inlet",
+      "place": "Rockwood, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["moose river inlet"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.6511,
+        "lng": -69.744,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The south bank where the river meets the lake, from the picture. The sled shop it names is listed at 4008 Rockwood Road, which the mapped house numbers put over two miles away, so one of the two is wrong."
+      },
+      "direction": {
+        "degrees": 45,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The river runs out to the lake to the northeast."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "moosehead-blair-hill",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "Blair Hill",
+      "place": "Greenville, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["blair hill"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.49131,
+        "lng": -69.57989,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The inn, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 266,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "Big Moose Mountain, at 266 degrees, is at the center, and Little Moose Mountain, at 239, is at the left."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Two mountains 27 degrees apart take up a third of the picture."
+      }
+    },
+    {
+      "key": "moosehead-indian-hill",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "Indian Hill",
+      "place": "Greenville, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["indian hill"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.44951,
+        "lng": -69.59008,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The store, which the picture names, as mapped."
+      },
+      "direction": {
+        "degrees": 350,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "It looks up the lake, and the hill right of center fits Burnt Jacket Mountain, at 358 degrees."
+      },
+      "width": {
+        "degrees": 60,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "moosehead-wildlands-barn",
+      "standing": "show",
+      "waterBody": {
+        "name": "Moosehead Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.8122,
+          "lng": -69.6917
+        }
+      },
+      "name": "Wildlands Barn",
+      "place": "Greenville, ME",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+        "matchWords": ["wildlands barn"],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Boston and Maine Live",
+        "page": "https://www.youtube.com/channel/UC8gbWbcNNyb5-NIXvFklkOA"
+      },
+      "credit": "Boston and Maine Live, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.49131,
+        "lng": -69.57989,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Put at Blair Hill Inn, because a listing says the barn is across the street from it. No address of its own was found."
+      },
+      "direction": {
+        "degrees": 305,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Big Moose Mountain, at 266 degrees, is at the left edge, and Burnt Jacket Mountain, at 347, is near the right."
+      },
+      "width": {
+        "degrees": 95,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Two mountains 81 degrees apart take up most of the picture."
+      }
+    },
+    {
+      "key": "morey-resort",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Morey",
+        "state": "VT",
+        "near": {
+          "lat": 43.9202,
+          "lng": -72.1535
+        }
+      },
+      "name": "Lake Morey Resort",
+      "place": "Fairlee, VT",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://www.lakemoreyresort.com/upload/webcam/image.jpg",
+        "expectedMinutes": 5,
+        "checkEveryMinutes": 5
+      },
+      "owner": {
+        "name": "Lake Morey Resort",
+        "page": "https://www.lakemoreyresort.com/the-resort/webcam/"
+      },
+      "credit": "Lake Morey Resort",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.91077,
+        "lng": -72.15453,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The resort, which the picture names, as mapped. Which building it is on is not known."
+      },
+      "direction": {
+        "degrees": 10,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The resort is at the south end, and the sun is behind the camera."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-westport-marina-1",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Westport Marina, camera 1",
+      "place": "Westport, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "http://cams.westportmarina.com:183/jpg/image.jpg"
+      },
+      "owner": {
+        "name": "Westport Marina",
+        "page": "https://www.westportmarina.com/"
+      },
+      "credit": "Westport Marina",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.18234,
+        "lng": -73.43098,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped."
+      },
+      "direction": {
+        "degrees": 50,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Open water straight out from a shore that faces northeast. Fog hid the far side."
+      },
+      "notes": "The address has no secure form, so it can only be shown through our own copy.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-westport-marina-2",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Westport Marina, camera 2",
+      "place": "Westport, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "http://cams.westportmarina.com:184/jpg/image.jpg"
+      },
+      "owner": {
+        "name": "Westport Marina",
+        "page": "https://www.westportmarina.com/"
+      },
+      "credit": "Westport Marina",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.18234,
+        "lng": -73.43098,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped."
+      },
+      "direction": {
+        "degrees": 130,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Land on the right and water on the left mean southeast on this shore."
+      },
+      "notes": "The address has no secure form, so it can only be shown through our own copy.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "champlain-westport-marina-3",
+      "standing": "show",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Westport Marina, camera 3",
+      "place": "Westport, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "http://cams.westportmarina.com:185/jpg/image.jpg"
+      },
+      "owner": {
+        "name": "Westport Marina",
+        "page": "https://www.westportmarina.com/"
+      },
+      "credit": "Westport Marina",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.18234,
+        "lng": -73.43098,
+        "source": "guess",
+        "confidence": "high",
+        "reason": "The marina, as mapped."
+      },
+      "direction": {
+        "degrees": 325,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Land on the left and water on the right mean northwest on this shore."
+      },
+      "notes": "The address has no secure form, so it can only be shown through our own copy.",
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "schoodic-lake-view-landing",
+      "standing": "show",
+      "waterBody": {
+        "name": "Schoodic Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.3703,
+          "lng": -68.9212
+        }
+      },
+      "name": "Lake View Landing",
+      "place": "Schoodic Lake, ME",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://trcwebcams.org/camera29/camera29.jpg",
+        "expectedMinutes": 1,
+        "checkEveryMinutes": 30
+      },
+      "owner": {
+        "name": "Three Rivers Community Webcams",
+        "page": "https://maine-webcams.com/schoodic-lake-webcam/"
+      },
+      "credit": "Three Rivers Community Webcams",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 45.32339,
+        "lng": -68.92587,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The hamlet of Lake View at the lake's south end, which the picture names, as mapped. The landing itself was not found."
+      },
+      "direction": {
+        "degrees": 25,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "Shadows run away from the camera toward the lake, so the sun, at 212 degrees, is behind it."
+      },
+      "width": {
+        "degrees": 75,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "west-pond-ebeemee",
+      "standing": "show",
+      "waterBody": {
+        "name": "West Pond",
+        "state": "ME",
+        "near": {
+          "lat": 45.4392,
+          "lng": -69.0209
+        }
+      },
+      "name": "Ebeemee",
+      "place": "West Pond, Ebeemee, ME",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://trcwebcams.org/camera25/camera25.jpg",
+        "expectedMinutes": 1
+      },
+      "owner": {
+        "name": "Three Rivers Community Webcams",
+        "page": "https://maine-webcams.com/ebeemee-maine-webcam/"
+      },
+      "credit": "Three Rivers Community Webcams",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "noPin": "It looks like somebody's home, so it gets no pin and no direction.",
+      "noDirection": "It looks like somebody's home, so it gets no pin and no direction.",
+      "width": null,
+      "privateHome": true
+    },
+    {
+      "key": "stillwater-reservoir",
+      "standing": "show",
+      "waterBody": {
+        "name": "Stillwater Reservoir",
+        "state": "NY",
+        "near": {
+          "lat": 43.9251,
+          "lng": -74.9057
+        }
+      },
+      "name": "Stillwater",
+      "place": "Stillwater, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://www.oldforge.net/stillwater/webcam.jpg",
+        "expectedMinutes": 1
+      },
+      "owner": {
+        "name": "oldforge.net",
+        "page": "https://www.oldforge.net/"
+      },
+      "credit": "oldforge.net",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.89048,
+        "lng": -75.03632,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The hotel beside the boat launch, as mapped. The camera is on a raised deck facing the launch."
+      },
+      "direction": {
+        "degrees": 85,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The mapped boat launch is at 80 degrees from the hotel, and the launch kiosk is left of center."
+      },
+      "width": {
+        "degrees": 70,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "old-forge-lakefront",
+      "standing": "show",
+      "waterBody": {
+        "name": "Old Forge Pond",
+        "state": "NY",
+        "near": {
+          "lat": 43.7095,
+          "lng": -74.9685
+        }
+      },
+      "name": "Lakefront",
+      "place": "Old Forge, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://www.oldforge.net/lake/webcam.jpg",
+        "expectedMinutes": 5
+      },
+      "owner": {
+        "name": "oldforge.net",
+        "page": "https://www.oldforge.net/"
+      },
+      "credit": "oldforge.net",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.70981,
+        "lng": -74.97281,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Across the main road from the pond, by the hardware store. The building was not identified."
+      },
+      "direction": {
+        "degrees": 100,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The pond is east of there, and the afternoon sun is not in the picture."
+      },
+      "width": {
+        "degrees": 80,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "Read off the picture."
+      }
+    },
+    {
+      "key": "old-forge-lakefront-2",
+      "standing": "show",
+      "waterBody": {
+        "name": "Old Forge Pond",
+        "state": "NY",
+        "near": {
+          "lat": 43.7095,
+          "lng": -74.9685
+        }
+      },
+      "name": "Lakefront, second camera",
+      "place": "Old Forge, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://www.oldforge.net/lakeptz/webcam.jpg",
+        "expectedMinutes": 5
+      },
+      "owner": {
+        "name": "oldforge.net",
+        "page": "https://www.oldforge.net/"
+      },
+      "credit": "oldforge.net",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.70981,
+        "lng": -74.97281,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The same flagpole and park as the first camera, so about the same place."
+      },
+      "direction": null,
+      "noDirection": "It turns: it looked at a road, then at the pond eleven minutes later.",
+      "width": null
+    },
+    {
+      "key": "champlain-point-bay-marina",
+      "standing": "link",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Point Bay Marina",
+      "place": "Charlotte, VT",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://www.pointbaymarina.com/marina-webcam"
+      },
+      "owner": {
+        "name": "Point Bay Marina",
+        "page": "https://www.pointbaymarina.com/marina-webcam"
+      },
+      "credit": "Point Bay Marina",
+      "permission": {
+        "basis": "ownerForbids",
+        "evidence": "The owner's terms rule out copying, republishing, and letting others \"'frame' or 'mirror'\" the site: https://www.pointbaymarina.com/terms-conditions",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.2741,
+        "lng": -73.2859,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "champlain-heros-welcome",
+      "standing": "link",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Hero's Welcome",
+      "place": "North Hero, VT",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://heroswelcome.com/webcam/"
+      },
+      "owner": {
+        "name": "Hero's Welcome",
+        "page": "https://heroswelcome.com/webcam/"
+      },
+      "credit": "Hero's Welcome",
+      "permission": {
+        "basis": "ownerForbids",
+        "evidence": "Its video host, ipcamlive, allows watching only there or on a site where the camera's owner placed the stream.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.81645,
+        "lng": -73.29055,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The store, as mapped."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "champlain-lake-champlain-yacht-club",
+      "standing": "link",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Lake Champlain Yacht Club",
+      "place": "Shelburne, VT",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://lcyc.info/lcyc-harbor-cameras"
+      },
+      "owner": {
+        "name": "Lake Champlain Yacht Club",
+        "page": "https://lcyc.info/lcyc-harbor-cameras"
+      },
+      "credit": "Lake Champlain Yacht Club",
+      "permission": {
+        "basis": "linkOnly",
+        "evidence": "Its page doesn't show what the camera runs on.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.4113,
+        "lng": -73.248,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The club's published address, 2790 Harbor Road, placed by the house numbers mapped north of it."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "lake-george-steamboat-company",
+      "standing": "link",
+      "waterBody": {
+        "name": "Lake George",
+        "state": "NY",
+        "near": {
+          "lat": 43.5175,
+          "lng": -73.6407
+        }
+      },
+      "name": "Lake George Steamboat Company",
+      "place": "Lake George, NY",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://lakegeorgesteamboat.com/webcam/"
+      },
+      "owner": {
+        "name": "Lake George Steamboat Company",
+        "page": "https://lakegeorgesteamboat.com/webcam/"
+      },
+      "credit": "Lake George Steamboat Company",
+      "permission": {
+        "basis": "linkOnly",
+        "evidence": "Its page doesn't show what the camera runs on.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.42094,
+        "lng": -73.70943,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The company, as mapped."
+      },
+      "direction": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "winnipesaukee-wolfeboro",
+      "standing": "link",
+      "waterBody": {
+        "name": "Lake Winnipesaukee",
+        "state": "NH",
+        "near": {
+          "lat": 43.5864,
+          "lng": -71.3259
+        }
+      },
+      "name": "Wolfeboro",
+      "place": "Wolfeboro, NH",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://www.skylinewebcams.com/webcam/united-states/new-hampshire/wolfeboro/lake-winnipesaukee.html"
+      },
+      "owner": {
+        "name": "SkylineWebcams",
+        "page": "https://www.skylinewebcams.com/webcam/united-states/new-hampshire/wolfeboro/lake-winnipesaukee.html"
+      },
+      "credit": "SkylineWebcams",
+      "permission": {
+        "basis": "ownerForbids",
+        "evidence": "Only on Skyline, which forbids copying.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "confirm": "Open it by hand first: Skyline refuses automated requests, so nothing here has checked it.",
+      "noPin": "Nobody here has seen its picture.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "inlet",
+      "standing": "link",
+      "waterBody": null,
+      "name": "Inlet",
+      "place": "Inlet, NY",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://www.skylinewebcams.com/webcam/united-states/new-york/inlet/inlet.html"
+      },
+      "owner": {
+        "name": "SkylineWebcams",
+        "page": "https://www.skylinewebcams.com/webcam/united-states/new-york/inlet/inlet.html"
+      },
+      "credit": "SkylineWebcams",
+      "permission": {
+        "basis": "ownerForbids",
+        "evidence": "Only on Skyline, which forbids copying.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "confirm": "Open it by hand first: Skyline refuses automated requests, so nothing here has checked it.",
+      "missingWaterBody": "The launch list does not name the lake.",
+      "noPin": "Nobody here has seen its picture.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "blue-mountain-adirondack-experience",
+      "standing": "off",
+      "waterBody": {
+        "name": "Blue Mountain Lake",
+        "state": "NY",
+        "near": {
+          "lat": 43.8624,
+          "lng": -74.4594
+        }
+      },
+      "name": "ADKX Overlook",
+      "place": "Blue Mountain Lake, NY",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://www.theadkx.org/about/webcams/"
+      },
+      "owner": {
+        "name": "Adirondack Experience",
+        "page": "https://www.theadkx.org/about/webcams/"
+      },
+      "credit": "Adirondack Experience",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.86954,
+        "lng": -74.43314,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The museum, as mapped."
+      },
+      "direction": null,
+      "lastSeen": null,
+      "notes": "An EarthCam player, whose stream is offline. The page has a second camera, which faces the museum campus and the mountain.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "rich-lake-goodnow-mountain",
+      "standing": "off",
+      "waterBody": {
+        "name": "Rich Lake",
+        "state": "NY",
+        "near": {
+          "lat": 43.9765,
+          "lng": -74.2111
+        }
+      },
+      "name": "Goodnow Mountain",
+      "place": "Newcomb, NY",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://phenocam.nau.edu/data/latest/goodnow.jpg",
+        "robotsDisallowed": true
+      },
+      "owner": {
+        "name": "PhenoCam Network",
+        "page": "https://phenocam.nau.edu/webcam/sites/goodnow/"
+      },
+      "credit": "PhenoCam Network",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.96018,
+        "lng": -74.20994,
+        "source": "published",
+        "publisher": "phenocam",
+        "checkedOn": "2027-01-01",
+        "check": "The fire tower on Goodnow Mountain, as its page gives it. No current picture to check it against."
+      },
+      "direction": {
+        "degrees": 337.5,
+        "source": "published",
+        "publisher": "phenocam",
+        "checkedOn": "2027-01-01",
+        "check": "Its page gives the orientation as NNW."
+      },
+      "lastSeen": "2026-03-13",
+      "notes": "Its page gives the orientation as NNW. Its robots.txt disallows /data/, where the picture is, so the checker must not poll it.",
+      "width": null
+    },
+    {
+      "key": "winnipesaukee-echo-shores",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Winnipesaukee",
+        "state": "NH",
+        "near": {
+          "lat": 43.5864,
+          "lng": -71.3259
+        }
+      },
+      "name": "Echo Shores",
+      "place": "Lake Winnipesaukee, NH",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "http://www.echoshores.com/"
+      },
+      "owner": {
+        "name": "Echo Shores",
+        "page": "http://www.echoshores.com/"
+      },
+      "credit": "Echo Shores",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": "2020-05-05",
+      "noLink": "Browsers warn people away from its secure address.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
+    },
+    {
+      "key": "schoodic-north-end",
+      "standing": "off",
+      "waterBody": {
+        "name": "Schoodic Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.3703,
+          "lng": -68.9212
+        }
+      },
+      "name": "North End",
+      "place": "Schoodic Lake, ME",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://trcwebcams.org/camera28/camera28.jpg"
+      },
+      "owner": {
+        "name": "Three Rivers Community Webcams",
+        "page": "https://maine-webcams.com/schoodic-lake-webcam/"
+      },
+      "credit": "Three Rivers Community Webcams",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": "2026-06-23",
+      "notes": "Frozen on that day's picture, which its page still shows.",
+      "noPin": "Only the end of the lake is known.",
+      "noDirection": "Its last picture was not matched to the map.",
+      "width": null
+    },
+    {
+      "key": "schoodic-third",
+      "standing": "off",
+      "waterBody": {
+        "name": "Schoodic Lake",
+        "state": "ME",
+        "near": {
+          "lat": 45.3703,
+          "lng": -68.9212
+        }
+      },
+      "name": "Third camera",
+      "place": "Schoodic Lake, ME",
+      "kind": "still",
+      "source": {
+        "type": "picture",
+        "url": "https://trcwebcams.org/camera27/camera27.jpg"
+      },
+      "owner": {
+        "name": "Three Rivers Community Webcams",
+        "page": "https://maine-webcams.com/schoodic-lake-webcam/"
+      },
+      "credit": "Three Rivers Community Webcams",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": null,
+      "notes": "It sends empty files, each with a new time, so a new time alone does not mean a new picture.",
+      "noPin": "Nobody here has seen its picture.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "champlain-point-bay-marina-2",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Champlain",
+        "state": "VT",
+        "near": {
+          "lat": 44.6023,
+          "lng": -73.3645
+        }
+      },
+      "name": "Point Bay Marina, second camera",
+      "place": "Charlotte, VT",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://www.pointbaymarina.com/marina-webcam"
+      },
+      "owner": {
+        "name": "Point Bay Marina",
+        "page": "https://www.pointbaymarina.com/marina-webcam"
+      },
+      "credit": "Point Bay Marina",
+      "permission": {
+        "basis": "ownerForbids",
+        "evidence": "The owner's terms rule out copying, republishing, and letting others \"'frame' or 'mirror'\" the site: https://www.pointbaymarina.com/terms-conditions",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 44.2741,
+        "lng": -73.2859,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
+      "direction": null,
+      "lastSeen": null,
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "winnisquam-marine-1",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Winnisquam",
+        "state": "NH",
+        "near": {
+          "lat": 43.5346,
+          "lng": -71.5048
+        }
+      },
+      "name": "Winnisquam Marine, camera 1",
+      "place": "Belmont, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCzyk9oZTEzpFgS50jN-voRw",
+        "matchWords": [],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Winnisquam Marine",
+        "page": "https://winnisquammarine.com/webcams/winnisquam-marine-live-feed/"
+      },
+      "credit": "Winnisquam Marine, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.50097,
+        "lng": -71.5102,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
+      "direction": null,
+      "lastSeen": null,
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "winnisquam-marine-2",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Winnisquam",
+        "state": "NH",
+        "near": {
+          "lat": 43.5346,
+          "lng": -71.5048
+        }
+      },
+      "name": "Winnisquam Marine, camera 2",
+      "place": "Belmont, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCzyk9oZTEzpFgS50jN-voRw",
+        "matchWords": [],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Winnisquam Marine",
+        "page": "https://winnisquammarine.com/webcams/winnisquam-marine-live-feed/"
+      },
+      "credit": "Winnisquam Marine, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.50097,
+        "lng": -71.5102,
+        "source": "guess",
+        "confidence": "medium",
+        "reason": "The marina, as mapped."
+      },
+      "direction": null,
+      "lastSeen": null,
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "winnipesaukee-winni-marine-docks",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Winnipesaukee",
+        "state": "NH",
+        "near": {
+          "lat": 43.5864,
+          "lng": -71.3259
+        }
+      },
+      "name": "Winni Marine docks",
+      "place": "Laconia, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCzyk9oZTEzpFgS50jN-voRw",
+        "matchWords": [],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Winnisquam Marine",
+        "page": "https://winnisquammarine.com/webcams/winni-marine-live-feed/"
+      },
+      "credit": "Winnisquam Marine, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": {
+        "lat": 43.602,
+        "lng": -71.457,
+        "source": "guess",
+        "confidence": "low",
+        "reason": "The marina's published address, 96 Channel Lane, placed only as far as the road."
+      },
+      "direction": null,
+      "lastSeen": null,
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has. Its page has two ended videos and does not say which is the Weirs.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "winnipesaukee-winni-marine-weirs",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Winnipesaukee",
+        "state": "NH",
+        "near": {
+          "lat": 43.5864,
+          "lng": -71.3259
+        }
+      },
+      "name": "The Weirs",
+      "place": "Laconia, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCzyk9oZTEzpFgS50jN-voRw",
+        "matchWords": [],
+        "onlyStreamOnChannel": false
+      },
+      "owner": {
+        "name": "Winnisquam Marine",
+        "page": "https://winnisquammarine.com/webcams/winni-marine-live-feed/"
+      },
+      "credit": "Winnisquam Marine, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": null,
+      "notes": "The checker never looks for this one, because we have no match words for it. Its stream ended, YouTube no longer gives the old title, and on 2027-01-01 the channel's only stream was its Ossipee boat lot. When it's live again, add words from its title that no other stream there has. Its page has two ended videos and does not say which is the Weirs.",
+      "noPin": "Its page does not say where it stands.",
+      "noDirection": "Nobody here has seen its picture.",
+      "width": null
+    },
+    {
+      "key": "wentworth-moose-point",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Wentworth",
+        "state": "NH",
+        "near": {
+          "lat": 43.5985,
+          "lng": -71.1624
+        }
+      },
+      "name": "Moose Point",
+      "place": "Wolfeboro, NH",
+      "kind": "youtube",
+      "source": {
+        "type": "youtube",
+        "channelId": "UCV9_0PV4lMkSm-qMKHGR7Pw",
+        "matchWords": ["lake wentworth"],
+        "onlyStreamOnChannel": true
+      },
+      "owner": {
+        "name": "Wentworth Watershed Association",
+        "page": "https://wentworthwatershed.org/lake-cams/"
+      },
+      "credit": "Wentworth Watershed Association, on YouTube",
+      "permission": {
+        "basis": "writtenTerms",
+        "evidence": "The owner left embedding switched on, and YouTube's terms allow embedded playback.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": "2026-12-29",
+      "notes": "The channel is in a private person's name, so credit the association.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
+    },
+    {
+      "key": "wentworth-fernald-shores",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Wentworth",
+        "state": "NH",
+        "near": {
+          "lat": 43.5985,
+          "lng": -71.1624
+        }
+      },
+      "name": "Fernald Shores",
+      "place": "Wolfeboro, NH",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://wentworthwatershed.org/lake-cams/"
+      },
+      "owner": {
+        "name": "Wentworth Watershed Association",
+        "page": "https://wentworthwatershed.org/lake-cams/"
+      },
+      "credit": "Wentworth Watershed Association",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": null,
+      "notes": "The association's page no longer mentions this camera.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
+    },
+    {
+      "key": "wentworth-hersey-shore",
+      "standing": "off",
+      "waterBody": {
+        "name": "Lake Wentworth",
+        "state": "NH",
+        "near": {
+          "lat": 43.5985,
+          "lng": -71.1624
+        }
+      },
+      "name": "Hersey Shore",
+      "place": "Wolfeboro, NH",
+      "kind": "link",
+      "source": {
+        "type": "page",
+        "url": "https://wentworthwatershed.org/lake-cams/"
+      },
+      "owner": {
+        "name": "Wentworth Watershed Association",
+        "page": "https://wentworthwatershed.org/lake-cams/"
+      },
+      "credit": "Wentworth Watershed Association",
+      "permission": {
+        "basis": "nothingForbids",
+        "evidence": "Looked for terms on the owner's site and found none either way.",
+        "lookedOn": "2027-01-01"
+      },
+      "position": null,
+      "direction": null,
+      "lastSeen": null,
+      "notes": "The association's page no longer mentions this camera.",
+      "noPin": "It may be at somebody's home.",
+      "noDirection": "It may be at somebody's home.",
+      "width": null,
+      "privateHome": true
+    }
+  ],
+  "notGoingIn": [
+    {
+      "key": "averill-park",
+      "name": "Averill Park",
+      "place": "Averill Park, NY",
+      "hidden": "shows_a_home",
+      "reason": "A small private pond beside somebody's home. Its position is rounded to about a mile, and the only body of ours nearby doesn't match.",
+      "address": "https://averillpark.org/webcam/index.htm",
+      "covers": 1,
+      "lookedOn": "2027-01-01"
+    },
+    {
+      "key": "black-cat-island",
+      "name": "Black Cat Island",
+      "place": "Lake Winnipesaukee, NH",
+      "hidden": "gone_for_good",
+      "reason": "Gone for good: the address is now a parked page.",
+      "address": "https://www.blackcatnh.com/",
+      "covers": 1,
+      "lookedOn": "2027-01-01"
+    },
+    {
+      "key": "new-england-road-cameras",
+      "name": "Road cameras with no lake in view",
+      "place": "VT, NH and ME",
+      "hidden": "no_lake_in_view",
+      "reason": "Road, trees or a sliver of water. The founder looked at all of them and agreed.",
+      "address": "https://newengland511.org/cctv",
+      "covers": 29,
+      "lookedOn": "2027-01-01"
+    },
+    {
+      "key": "owasco-gauge",
+      "name": "Owasco Lake gauge",
+      "place": "Auburn, NY",
+      "hidden": "no_lake_in_view",
+      "reason": "A measuring stick.",
+      "address": "https://apps.usgs.gov/hivis/camera/NY_Owasco_Lake_near_Auburn_Staff",
+      "covers": 1,
+      "lookedOn": "2027-01-01"
+    },
+    {
+      "key": "greenville-rail-depot",
+      "name": "Greenville Junction rail depot",
+      "place": "Greenville, ME",
+      "hidden": "no_lake_in_view",
+      "reason": "A railway.",
+      "address": "https://maine-webcams.com/greenville-junction-maine-webcam/",
+      "covers": 1,
+      "lookedOn": "2027-01-01",
+      "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+      "matchWords": ["rail depot"]
+    },
+    {
+      "key": "greenville-airport",
+      "name": "Greenville airport",
+      "place": "Greenville, ME",
+      "hidden": "no_lake_in_view",
+      "reason": "An airport.",
+      "address": "https://maine-webcams.com/moosehead-lake-webcam/",
+      "covers": 1,
+      "lookedOn": "2027-01-01",
+      "channelId": "UC8gbWbcNNyb5-NIXvFklkOA",
+      "matchWords": ["greenville", "airport"]
+    },
+    {
+      "key": "stratton",
+      "name": "Stratton",
+      "place": "Eustis, ME",
+      "hidden": "no_lake_in_view",
+      "reason": "A street.",
+      "address": "https://maine-webcams.com/flagstaff-lake-webcam-eustis-me/",
+      "covers": 1,
+      "lookedOn": "2027-01-01"
+    },
+    {
+      "key": "winnisquam-marine-ossipee",
+      "name": "Winnisquam Marine of Ossipee",
+      "place": "Center Ossipee, NH",
+      "hidden": "no_lake_in_view",
+      "reason": "A boat lot.",
+      "address": "https://winnisquammarine.com/webcams/winnisquam-marine-of-ossipee-live-feed/",
+      "covers": 1,
+      "lookedOn": "2027-01-01",
+      "channelId": "UCzyk9oZTEzpFgS50jN-voRw",
+      "matchWords": ["ossipee"]
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import { must, phoneScreen, settled } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
 import { HazardFlowView } from '../actions/HazardFlowView';
 import { applyMapClick, chooseDrawKind, chooseType, startDraft } from '../actions/hazardFlowModel';
+import { WAITING_FOR_SIGNAL } from '../StillWaiting';
 import { AnotherReport } from './AnotherReport';
 import type { ConsoleMode } from './ConsoleMode';
 import { DayCalendar } from './DayCalendar';
@@ -207,6 +208,46 @@ export const FootRefused = footStory(
   [320, 568],
 );
 export const FootEditing = footStory({ editing: true }, [320, 568]);
+const noNetwork = () => {
+  Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false });
+  return () => void Reflect.deleteProperty(navigator, 'onLine');
+};
+/** An edit sent with no signal: what it's waiting for, and a way out that says what it does. */
+const savingStory = (phone: boolean): Story => ({
+  beforeEach: noNetwork,
+  render: () =>
+    phone ? (
+      <Frame foot={{ editing: true, posting: true }} />
+    ) : (
+      <SheetFoot
+        editing
+        posting
+        sharing={false}
+        sent={false}
+        offline={false}
+        message={null}
+        onCancel={fn()}
+        onPost={fn()}
+      />
+    ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(...((phone ? [320, 568] : [700, 700]) as [number, number]));
+    const c = within(canvasElement);
+    const words = await c.findByText(WAITING_FOR_SIGNAL);
+    await reachable(words);
+    const close = attr('sheet-cancel');
+    await expect(close).toHaveTextContent('Close');
+    await expect(close).toBeEnabled();
+    await reachable(close);
+    await reachable(attr('sheet-post'));
+    await expect(words.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      close.getBoundingClientRect().top,
+    );
+    await noSideways();
+  },
+});
+export const FootSavingAnEdit = savingStory(true);
+export const FootSavingAnEditOnADesk = savingStory(false);
 
 /** On its side a phone is short: the foot takes one row, and the questions keep most of the height. */
 export const FootOnItsSide: Story = {
@@ -768,11 +809,12 @@ export const TheDay: Story = {
 };
 
 /** Two answers with long names, both whole and both within the question (D2). */
-const leaveStory = (editing: boolean, hazardsChanged = false): Story => ({
+const leaveStory = (editing: boolean, hazardsChanged = false, saving = false): Story => ({
   render: () => (
     <LeaveDialog
       open
       editing={editing}
+      saving={saving}
       hazardsChanged={hazardsChanged}
       sent={false}
       onKeep={fn()}
@@ -800,6 +842,7 @@ const leaveStory = (editing: boolean, hazardsChanged = false): Story => ({
 export const Leave = leaveStory(false);
 export const LeaveAnEdit = leaveStory(true);
 export const LeaveAnEditWithAHazardAdded = leaveStory(true, true);
+export const CloseAnEditOnItsWay = leaveStory(true, false, true);
 
 /** Every answer of a question is inside it, whole, and tall enough for a finger where there is one. */
 async function answersFit(size: [number, number], dialog: string, answers: readonly string[]) {
@@ -983,6 +1026,7 @@ export const TheFrameStaysPut: Story = {
             cards={['Black ice', 'Snow'].map((label) => ({
               id: label,
               label,
+              question: `Where was the ${label.toLowerCase()}?`,
               where: undefined,
               onChange: fn(),
             }))}

@@ -1245,6 +1245,17 @@ that produced the `27% ice / 65% water` reading can now answer the question that
 > so a reader wants `snowIcePct ?? icePct`.~~ *The 2026-08-26 re-cut wrote `snowIcePct` on every
 > frame; `snowIceFractionOf` keeps the fallback for any older manifest.*
 
+## False color and shortwave *(2027-01-01, D750)*
+
+Two more pictures per optical pass, from bands the cutter wasn't keeping. Checked first on Champlain at Crown Point
+on 2025-12-20: false color and true color show much the same ice, while shortwave sets snow and ice apart from
+cloud. How they're made is in `scripts/imagery/README.md`, *The infrared pictures*; what else was looked at is in
+[`research/imagery-and-weather-vendors.md`](../research/imagery-and-weather-vendors.md) § 17.
+
+It also found NDSI's offset taken off twice since the day it was built, so the NDSI of every cut made before this one
+is unusable. Winter 2025-26 needs its own re-cut before PR 4 or A06g reads it.
+Staff read it on the web, in a card under the lake's picture, from the cuts made since (D751).
+
 ## Open questions
 
 *(None blocking. The phase is decided end-to-end; what remains is what a screen will tell us.)*
