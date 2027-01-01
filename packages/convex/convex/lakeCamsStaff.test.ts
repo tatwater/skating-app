@@ -1301,6 +1301,32 @@ describe('one camera', () => {
   const get = (as: As, cameraId: Cam) => as.query(api.lakeCamsStaff.get, { cameraId });
   const LOOK = { at: NOW - 60_000, ok: true };
 
+  test('a picture of no known age is staff’s to see and not a skater’s; one taken down is nobody’s', async () => {
+    const { t, body, as } = await start();
+    const id = await put(t, camera(body));
+    expect((await get(as, id))?.storedPicture).toBeNull();
+    const fileId = await t.run((ctx) => ctx.storage.store(new Blob(['a picture'])));
+    await t.run((ctx) => keepPicture(ctx, id, { fileId, changedAt: undefined }));
+    expect(await get(as, id)).toMatchObject({
+      shows: { as: 'off', lastSeenAt: null },
+      storedPicture: { url: expect.any(String), ageKnown: false },
+    });
+    await picture(t, id);
+    expect(await get(as, id)).toMatchObject({
+      shows: { as: 'picture' },
+      storedPicture: { ageKnown: true },
+    });
+    // Even with its file still in storage, a "no" on the row is enough.
+    await t.run((ctx) => ctx.db.patch(id, { ownerNo: { how: 'asked', at: NOW } }));
+    expect((await get(as, id))?.storedPicture).toBeNull();
+    await t.run((ctx) => ctx.db.patch(id, { ownerNo: undefined }));
+    await as.mutation(api.lakeCamsStaff.takeDown, { cameraId: id, how: 'asked' });
+    expect((await get(as, id))?.storedPicture).toBeNull();
+    // Undone, it has none until the next look.
+    await undo(t, as, id);
+    expect((await get(as, id))?.storedPicture).toBeNull();
+  });
+
   test('a picture camera: its looks, spells, uptime, and when it may be checked', async () => {
     const { t, body, as, mod } = await start();
     const placed = { from: 'person' as const, byUserId: mod, at: NOW };

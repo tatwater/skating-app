@@ -307,6 +307,9 @@ the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a 
   `troubles`, `usualIntervalMs`, `lastSeenAt`, `visitedAt`, `checking`, `canCheck`, the `nextAt` it may be checked (`null` is now,
   where `canCheck`), `servedAt`, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
   For YouTube staff see only when it was last seen live.
+- `StaffCam.storedPicture`: `{ url, ageKnown } | null`, the picture we hold, to place the camera by. `ageKnown: false`
+  is one whose age isn't proven (a first look): the screen says "Age not known yet", and skaters are shown nothing. It's
+  `null` for a camera we may not show, whose picture was deleted.
 
 #### `lakeCamsAsks.ts`
 

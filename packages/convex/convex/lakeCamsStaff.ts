@@ -394,6 +394,11 @@ export const listForBody = query({
 export interface StaffCam extends StaffCamRow {
   /** The whole row, with who says so for each part of its place. */
   camera: Doc<'lakeCams'>;
+  /**
+   * The picture we hold, for placing the camera by, also where skaters are shown nothing because its age
+   * isn't known (`ageKnown: false`) or it's too old. Never one we may not show: those are deleted.
+   */
+  storedPicture: { url: string; ageKnown: boolean } | null;
   /** The newest looks, newest last. Empty for YouTube, which keeps no history. */
   recent: Doc<'lakeCamChecks'>['recent'];
   /** Its spells of trouble, newest first. */
@@ -443,6 +448,7 @@ export const get = query({
     return {
       ...row,
       camera,
+      storedPicture: await storedPicture(ctx, camera, state),
       recent: youTube ? [] : (checks?.recent ?? []),
       troubles: spells
         .filter((s) => !youTube || s.endedAt === undefined)
@@ -471,6 +477,17 @@ export const get = query({
     };
   },
 });
+
+async function storedPicture(
+  ctx: QueryCtx,
+  camera: Doc<'lakeCams'>,
+  state: Doc<'lakeCamStates'> | null,
+): Promise<StaffCam['storedPicture']> {
+  if (state?.pictureFileId === undefined || cameraStanding(rightsOf(camera)) !== 'play')
+    return null;
+  const url = await ctx.storage.getUrl(state.pictureFileId);
+  return url === null ? null : { url, ageKnown: state.changedAt !== undefined };
+}
 
 async function peopleOn(ctx: QueryCtx, camera: Doc<'lakeCams'>): Promise<StaffCam['people']> {
   const { pin, direction, width, ownerNo, hidden, saidOff, addedByUserId } = camera;
