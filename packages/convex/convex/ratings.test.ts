@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { computeBadgeStats, countThumbs } from './lib/reputation';
+import { computeBadgeStats, countThumbs, tallyThumbs } from './lib/reputation';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -327,7 +327,8 @@ describe('ratings.summaryForTarget', () => {
       targetType: 'report',
       targetId: reportId,
     });
-    expect(mine).toMatchObject({ helpful: 1, unhelpful: 0, mine: 'helpful' });
+    // How many didn't is for no client.
+    expect(mine).toEqual({ helpful: 1, mine: 'helpful', blockedByYou: false });
 
     const theirs = await author.as.query(api.ratings.summaryForTarget, {
       targetType: 'report',
@@ -413,7 +414,7 @@ describe('ratings.takeBack (D665)', () => {
     await rate(rater, 'helpful');
     expect(await summary()).toMatchObject({ helpful: 1, mine: 'helpful' });
     expect(await takeBack(rater, 'helpful')).toBe(true);
-    expect(await summary()).toMatchObject({ helpful: 0, unhelpful: 0, mine: null });
+    expect(await summary()).toMatchObject({ helpful: 0, mine: null });
     expect(await points(t, author.id)).toBe(before);
     expect(await netPoints(t, author.id)).toBe(before);
     expect(await flushAllDue(t)).toHaveLength(0);
@@ -429,7 +430,7 @@ describe('ratings.takeBack (D665)', () => {
     // The other tab still shows Helpful, and this one has said Not helpful since.
     await rate(rater, 'unhelpful');
     expect(await takeBack(rater, 'helpful')).toBe(false);
-    expect(await summary()).toMatchObject({ helpful: 0, unhelpful: 1, mine: 'unhelpful' });
+    expect(await summary()).toMatchObject({ helpful: 0, mine: 'unhelpful' });
     expect(await points(t, author.id)).toBe(before);
   });
 
@@ -675,6 +676,8 @@ describe('across a block', () => {
       who.as.mutation(api.ratings.takeBack, { ...on, verdict });
     const read = (who: Pick<Actor['as'], 'query'>, on: Target) =>
       who.query(api.ratings.summaryForTarget, on);
+    /** What counts of it, for everybody. */
+    const tally = (on: Target) => t.run((ctx) => tallyThumbs(ctx, on.targetType, on.targetId));
     const rows = () => t.run((ctx) => ctx.db.query('reportRatings').collect());
     const flags = () => t.run((ctx) => ctx.db.query('contentFlags').collect());
     return {
@@ -689,6 +692,7 @@ describe('across a block', () => {
       rate,
       takeBack,
       read,
+      tally,
       rows,
       flags,
     };
@@ -697,15 +701,15 @@ describe('across a block', () => {
   test.each(['the author', 'the rater'] as const)(
     'by %s, it’s shown as the person’s own and is in nobody else’s count',
     async (by) => {
-      const { t, rater, author, blocked, rate, read } = await scene(by);
+      const { t, rater, author, blocked, rate, read, tally } = await scene(by);
       expect(await rate(rater, blocked, 'unhelpful')).toEqual(expect.any(String));
       expect(await read(rater.as, blocked)).toMatchObject({
         helpful: 0,
-        unhelpful: 1,
         mine: 'unhelpful',
       });
+      expect(await tally(blocked)).toMatchObject({ helpful: 0, unhelpful: 0 });
       for (const who of [author.as, (await seedUser(t, 'third')).as, t])
-        expect(await read(who, blocked)).toMatchObject({ helpful: 0, unhelpful: 0, mine: null });
+        expect(await read(who, blocked)).toMatchObject({ helpful: 0, mine: null });
     },
   );
 
@@ -720,14 +724,14 @@ describe('across a block', () => {
   });
 
   test('a thumbs-up still counts, and a thumbs-down after it takes it away as it would anywhere', async () => {
-    const { t, rater, author, blocked, rate, read, rows } = await scene();
+    const { t, rater, author, blocked, rate, read, tally, rows } = await scene();
     const before = await points(t, author.id);
     await rate(rater, blocked, 'helpful');
     expect(await points(t, author.id)).toBe(before + 5);
     expect(await read(author.as, blocked)).toMatchObject({ helpful: 1 });
     await rate(rater, blocked, 'unhelpful');
     expect(await points(t, author.id)).toBe(before);
-    expect(await read(author.as, blocked)).toMatchObject({ helpful: 0, unhelpful: 0 });
+    expect(await tally(blocked)).toMatchObject({ helpful: 0, unhelpful: 0 });
     // And back: the one that counts carries no mark.
     await rate(rater, blocked, 'helpful');
     expect(await points(t, author.id)).toBe(before + 5);
@@ -804,17 +808,14 @@ describe('across a block', () => {
       expect(await own()).toBe(before + 1);
       expect(await stats(author)).toEqual(theirs);
       expect(await points(t, author.id)).toBe(score);
-      const { unhelpful } = await t.query(api.ratings.summaryForTarget, {
-        targetType: 'hazard',
-        targetId,
-      });
+      const { unhelpful } = await t.run((ctx) => tallyThumbs(ctx, 'hazard', targetId));
       expect(unhelpful).toBe(blocks ? 0 : 1);
     }
   });
 
   test('whether it counts is settled when it’s pressed', async () => {
-    const { rater, author, blocked, block, unblock, rate, takeBack, read } = await scene();
-    const counted = async () => (await read(author.as, blocked)).unhelpful;
+    const { rater, blocked, block, unblock, rate, takeBack, tally } = await scene();
+    const counted = async () => (await tally(blocked)).unhelpful;
     await unblock();
     await rate(rater, blocked, 'unhelpful');
     await block();
@@ -833,14 +834,14 @@ describe('across a block', () => {
   });
 
   test('pressed again with the block lifted, it’s a person who counts, once', async () => {
-    const { t, rater, blocked, unblock, rate, read, flags } = await scene();
+    const { t, rater, blocked, unblock, rate, tally, flags } = await scene();
     await rate(rater, blocked, 'unhelpful');
     for (const name of ['d1', 'd2', 'd3'])
       await rate(await seedUser(t, name), blocked, 'unhelpful');
     await unblock();
     // The phone sends the same answer again, where the web takes it back first.
     for (let i = 0; i < 2; i++) await rate(rater, blocked, 'unhelpful');
-    expect(await read(t, blocked)).toMatchObject({ unhelpful: 4 });
+    expect(await tally(blocked)).toMatchObject({ unhelpful: 4 });
     expect((await flags()).map((flag) => flag.occurrences)).toEqual([2]);
   });
 
@@ -854,7 +855,7 @@ describe('across a block', () => {
         fc.array(press, { minLength: 1, maxLength: 8 }),
         fc.nat({ max: 2 }),
         async (presses, others) => {
-          const { t, rater, author, plainAuthor, plain, blocked, read, rate, takeBack } =
+          const { t, rater, author, plainAuthor, plain, blocked, read, tally, rate, takeBack } =
             await scene();
           for (let i = 0; i < others; i++) {
             const other = await seedUser(t, `other${i}`);
@@ -872,7 +873,7 @@ describe('across a block', () => {
             const mine = await read(rater.as, blocked);
             expect(mine).toEqual(await read(rater.as, plain));
             const helped = mine.mine === 'helpful' ? 1 : 0;
-            expect(await read(t, blocked)).toMatchObject({ helpful: helped, unhelpful: others });
+            expect(await tally(blocked)).toMatchObject({ helpful: helped, unhelpful: others });
             expect([await points(t, plainAuthor.id), await points(t, author.id)]).toEqual(
               before.map((p) => p + 5 * helped),
             );

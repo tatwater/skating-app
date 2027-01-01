@@ -361,10 +361,9 @@ export const refreshBadges = internalMutation({
 });
 
 /**
- * A target's thumb tallies plus the viewer's own verdict — the read behind the thumbs control. Public
- * counts (helpful/unhelpful); `mine` is the caller's current verdict, or `null` if they haven't voted. The
- * counts always have the caller's own answer in them, so one that isn't counted reads to them as any does
- * (D730).
+ * How many found a target helpful, which is public, plus the viewer's own verdict — the read behind the thumbs
+ * control. `mine` is the caller's current verdict, or `null` if they haven't voted. How many didn't is never
+ * sent: no app shows it, and it would differ by one for whoever's isn't counted (D730).
  *
  * `blockedByYou`: the caller blocked its author, so a thumbs-down from them isn't counted and isn't worth
  * offering (D647). Only their own block, never one against them: this must not be how they find out.
@@ -372,17 +371,16 @@ export const refreshBadges = internalMutation({
 export const summaryForTarget = query({
   args: { targetType: literals(RATING_TARGET_TYPES), targetId: v.string() },
   handler: async (ctx, { targetType, targetId }) => {
-    const counts = await tallyThumbs(ctx, targetType, targetId);
+    const { helpful } = await tallyThumbs(ctx, targetType, targetId);
     const viewer = await getCurrentProfile(ctx);
     let mine: Doc<'reportRatings'>['verdict'] | null = null;
     let blockedByYou = false;
     if (viewer) {
       const existing = await findExistingRating(ctx, viewer._id, targetType, targetId);
       mine = existing?.verdict ?? null;
-      if (existing?.uncounted) counts.unhelpful += 1;
       const target = await loadRatingTarget(ctx, targetType, targetId);
       blockedByYou = target !== null && (await hasBlocked(ctx, viewer._id, target.authorId));
     }
-    return { ...counts, mine, blockedByYou };
+    return { helpful, mine, blockedByYou };
   },
 });

@@ -474,20 +474,34 @@ export function evidenceClause(
 }
 
 /**
+ * The person a hazard's page names and shows the face of, if it's known and there is one. Nobody for a
+ * reader's own once they've asked to leave, which reads to them as it does to everybody (D730). Staff are
+ * still sent what a deletion left of a name, and read that.
+ */
+export function hazardReporter<P extends { displayName: string; deleted?: true }>(
+  /** Left out by the server where nobody is to be named. */
+  reporterId: string | undefined,
+  /** Whoever is reading: `null` signed out, `undefined` while it's read. */
+  reader: { _id: string } | null | undefined,
+  people: Readonly<Record<string, P>> | undefined,
+): P | undefined {
+  const person = reporterId === undefined ? undefined : people?.[reporterId];
+  return person?.deleted && reader?._id === reporterId ? undefined : person;
+}
+
+/**
  * Who a hazard's page says it's by: "Reported Monday by Noreen", or "by a skater" where its reporter isn't named
  * to this reader. One answer for every reason there is, so it gives none of them (D730). `undefined` until
  * it's known which, so that no name takes the place of the other.
  */
 export function hazardReportedBy(
-  /** Left out by the server where nobody is to be named. */
   reporterId: string | undefined,
-  /** Whoever is reading: `null` signed out, `undefined` while it's read. */
-  reader: object | null | undefined,
-  people: Readonly<Record<string, { displayName: string }>> | undefined,
+  reader: { _id: string } | null | undefined,
+  people: Readonly<Record<string, { displayName: string; deleted?: true }>> | undefined,
 ): string | undefined {
   const known = reporterId === undefined ? reader !== undefined : people !== undefined;
   if (!known) return undefined;
-  return (reporterId !== undefined && people?.[reporterId]?.displayName) || 'a skater';
+  return hazardReporter(reporterId, reader, people)?.displayName || 'a skater';
 }
 
 /** Whether somebody besides its reporter has seen it, and if theirs is the newest sighting of it. */

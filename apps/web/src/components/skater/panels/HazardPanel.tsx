@@ -15,6 +15,7 @@ import {
   type HazardVerdict,
   hazardDetailLine,
   hazardReportedBy,
+  hazardReporter,
   hazardTypeLabel,
   hazardWordsNow,
   healingBadge,
@@ -197,7 +198,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
 
   // None where nobody is named to this reader (D730), and then it's never their own.
   const authorId = hazard.createdByUserId;
-  const reporter = authorId !== undefined ? (reporters?.[authorId] ?? null) : null;
+  const reporter = hazardReporter(authorId, me, reporters) ?? null;
   const isOwn = authorId !== undefined && me?._id === authorId;
   const leaving = isLeaving(me);
   const archived = hazard.status !== 'active';

@@ -17,6 +17,7 @@ import {
   freshnessLabel,
   type HazardVerdict,
   hazardReportedBy,
+  hazardReporter,
   hazardTypeLabel,
   hazardWordsNow,
   healingBadge,
@@ -178,7 +179,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
   const archived = hazard.status !== 'active';
   // None where nobody is named to this reader (D730), and then it's never their own.
   const authorId = hazard.createdByUserId;
-  const reporter = authorId !== undefined ? reporters?.[authorId] : undefined;
+  const reporter = hazardReporter(authorId, me, reporters);
   const reportedBy = hazardReportedBy(authorId, me, reporters);
   const isOwn = authorId !== undefined && me?._id === authorId;
 

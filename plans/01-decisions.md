@@ -17964,11 +17964,12 @@ a confirmer across a block without naming them.
 
 **The rest is the builder's calls, which the founder can change:**
 - **The server sends the same in both cases**, with no id, for the pins drawn as one with the hazard too; and it's the same from
-  the day a deletion is asked for. **Signed out it's "a skater" too**, where the page named nobody. Staff who read
+  the day a deletion is asked for, to the person leaving too. **Signed out it's "a skater" too**, where the page named nobody. Staff who read
   content get the name, or what a deletion left of it.
 - **The press is stored with a mark (`uncounted`)**, and is left out of everything about the report or hazard and its author: the
   tally, a report's freshness for a bounty, the author's points and badges, a notice, the automatic flag and the trend staff
   read. **The badge the rater has for what they did themselves counts it**, as it counts any.
+- **Nobody is sent how many pressed *Not helpful***, now that no app shows it. Staff still have the automatic flag and the trend.
 - **The mark is never sent, and isn't in the person's own copy of their data**; the answer is. Deleting an account leaves it
   where the person's other ratings stay.
 - **Whether it counts is settled when it's pressed.** One from before a block stays counted, and one from during it stays
