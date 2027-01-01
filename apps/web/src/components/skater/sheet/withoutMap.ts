@@ -8,7 +8,7 @@ import type { ConsoleMode } from './ConsoleMode';
  * put on the map before it stopped is still there, and is said to be: a photo's spot goes with it.
  */
 const WITHOUT_MAP: Record<ConsoleMode['kind'], string> = {
-  where: 'You can still pick a part of the lake, or skip this one.',
+  where: 'You can still pick a place from the list, say it in your words, or skip this one.',
   putIn: 'You can still pick your launch from the list if it’s there, or skip this one.',
   lot: 'You can still pick the lot from the list if it’s there, or skip this one.',
   place: 'Your photo still goes with the report, just without a spot on the map.',

@@ -67,7 +67,7 @@
  * introduced; the query is exactly "this author's rows", which is what a finalization means.
  */
 
-import { DEPARTED_CONTENT_MAX_AGE_MS } from '@skating/core';
+import { DEPARTED_CONTENT_MAX_AGE_MS, onlyInWords, pickedPlace, type Where } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { dropInviteMap } from './deliveredSkates';
@@ -533,26 +533,39 @@ export async function redactAgedContent(
   }
 }
 
+/** Did the author type anything on this chip or reading: a note, or a place in their words? */
+const hasWords = (part: { note?: string; where?: Where }): boolean =>
+  part.note !== undefined || (part.where?.words ?? '') !== '';
+
+/** The same chip or reading, with nothing its author typed. */
+function wordless<T extends { note?: string; where?: Where }>({ note: _dropped, ...part }: T) {
+  const { where } = part;
+  if (where?.words === undefined) return part;
+  return { ...part, where: onlyInWords(where) ? { ...where, words: '' } : pickedPlace(where) };
+}
+
 /**
  * The free text on one report, or `null` if there is none left to clear.
  *
- * Six places, and five are the easy ones to miss: every thickness reading carries its own `note`
+ * Seven places, and six are the easy ones to miss: every thickness reading carries its own `note`
  * ("through the ridge, water in the hole"), and since A10 so does every located ice, surface or
  * sighting chip — prose in nested arrays rather than a column. (`sightings[].note` was the one
  * this function missed until the B03 build's agent S flagged it, 2026-11-07 — the same seam, added
  * by D210 after this function was written.) The readings and the chips themselves stay, `where`
  * included: a measurement is the single most valuable thing in a report, and a sector or a bay is
  * a location label, not the person. (`where.name` stays for the same reason — it names a point on
- * the lake, the way `subAreaName` does.) An accident (D503) keeps what was picked, and loses what was
+ * the lake, the way `subAreaName` does.) **`where.words` doesn't**: it's a phrase of theirs. Where it was
+ * all that said the chip was about part of the lake it's emptied, not taken off, or *Frozen over* seen in
+ * one cove would read as the whole lake once they'd gone. An accident (D503) keeps what was picked, and loses what was
  * written: the two notes, and who helped, which may name someone who isn't leaving.
  */
 export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>> | null {
   const readings = report.iceThickness?.readings ?? [];
   const sightings = report.sightings ?? [];
-  const hasReadingNotes = readings.some((r) => r.note !== undefined);
-  const hasIceNotes = report.iceTypes.some((c) => c.note !== undefined);
-  const hasSurfaceNotes = report.surfaceTags.some((c) => c.note !== undefined);
-  const hasSightingNotes = sightings.some((c) => c.note !== undefined);
+  const hasReadingNotes = readings.some(hasWords);
+  const hasIceNotes = report.iceTypes.some(hasWords);
+  const hasSurfaceNotes = report.surfaceTags.some(hasWords);
+  const hasSightingNotes = sightings.some(hasWords);
   const { whyNote, gotOutNote, rescue, ...picked } = report.accident ?? {};
   const accident =
     report.accident === undefined ? undefined : { ...picked, who: report.accident.who };
@@ -573,19 +586,13 @@ export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>>
       ? {
           iceThickness: {
             ...report.iceThickness,
-            readings: readings.map(({ note: _dropped, ...rest }) => rest),
+            readings: readings.map(wordless),
           },
         }
       : {}),
-    ...(hasIceNotes
-      ? { iceTypes: report.iceTypes.map(({ note: _dropped, ...rest }) => rest) }
-      : {}),
-    ...(hasSurfaceNotes
-      ? { surfaceTags: report.surfaceTags.map(({ note: _dropped, ...rest }) => rest) }
-      : {}),
-    ...(hasSightingNotes
-      ? { sightings: sightings.map(({ note: _dropped, ...rest }) => rest) }
-      : {}),
+    ...(hasIceNotes ? { iceTypes: report.iceTypes.map(wordless) } : {}),
+    ...(hasSurfaceNotes ? { surfaceTags: report.surfaceTags.map(wordless) } : {}),
+    ...(hasSightingNotes ? { sightings: sightings.map(wordless) } : {}),
     ...(hasAccidentWords ? { accident } : {}),
   };
 }

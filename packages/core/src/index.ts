@@ -288,6 +288,7 @@ export * from './weatherWindow';
 export * from './whenSeen';
 export * from './where';
 export * from './whereCards';
+export * from './wherePick';
 export * from './windRose';
 export * from './windRoseChart';
 export * from './withdrawal';

@@ -1,3 +1,4 @@
+import { describeSightings } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -15,6 +16,8 @@ import {
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { foldTogether } from './hazardFold.testing';
+import { reportRedaction } from './lib/contentPurge';
+import { postSearchText } from './lib/postSync';
 
 /**
  * **The pin an answer puts on the map** (*Still open*, right there): it stands for the lead the author
@@ -226,5 +229,93 @@ describe('an answer taken off in an edit', () => {
     expect(await t.run((ctx) => ctx.db.get(hidden._id))).toMatchObject({
       moderationStatus: 'hidden',
     });
+  });
+});
+
+describe('a place said only in words', () => {
+  const barn = { type: 'open' as const, where: { words: '  off the   red barn ' } };
+
+  test('is taken from the ice, kept as it was said, and puts nothing on the map', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      sightings: [barn, { type: 'frozen', where: { words: 'past the culvert' } }],
+      iceTypes: [{ type: 'black_ice', where: { words: 'by the old pier' } }],
+    });
+    const report = await reportOf(t, reportId);
+    expect(report.sightings).toEqual([
+      { type: 'open', where: { words: 'off the red barn' } },
+      { type: 'frozen', where: { words: 'past the culvert' } },
+    ]);
+    expect(report.iceTypes).toEqual([{ type: 'black_ice', where: { words: 'by the old pier' } }]);
+    expect(report.hazardIdsCreated).toEqual([]);
+    expect(await onMap(reader, lake)).toEqual([]);
+  });
+
+  test('the whole lake from the ice is still refused, and blank words are no place', async () => {
+    const { lake, author } = await world();
+    for (const where of [undefined, { words: '   ' }, { words: 'x'.repeat(500) }]) {
+      await expect(
+        post(author, lake, {
+          ...PLAIN,
+          sightings: [{ type: 'open', ...(where ? { where } : {}) }],
+        }),
+      ).rejects.toThrow();
+    }
+  });
+
+  test('marked in an edit, it goes up; its words beside the spot are the report’s alone', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = await post(author, lake, { ...PLAIN, sightings: [barn] });
+    const marked = (words: string) => ({
+      type: 'open' as const,
+      where: { ...openAt(0).where, words },
+    });
+    await edit(author, reportId, { ...PLAIN, sightings: [marked('off the red barn')] });
+    const up = await onMap(reader, lake);
+    expect(up).toHaveLength(1);
+    const hazard = await t.run((ctx) => ctx.db.get(up[0] as Id<'hazards'>));
+    expect(hazard?.description).toBe('Seen, not skated: Still open, part of the lake');
+    // Said better, it's the same water: the warning up there isn't taken down and put back.
+    await edit(author, reportId, {
+      ...PLAIN,
+      sightings: [marked('off the red barn, by the stream')],
+    });
+    expect(await onMap(reader, lake)).toEqual(up);
+    expect((await reportOf(t, reportId)).sightings?.[0]?.where?.words).toBe(
+      'off the red barn, by the stream',
+    );
+  });
+
+  test('it can be searched for, and goes when its author’s writing does', async () => {
+    const { t, lake, author } = await world();
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      sightings: [
+        { type: 'frozen', where: { words: 'zebra cove' } },
+        { ...openAt(0), where: { ...openAt(0).where, words: 'quagga cut' } },
+      ],
+      iceTypes: [{ type: 'black_ice', where: { words: 'walrus ledge', extent: 'patches' } }],
+      iceThickness: {
+        readings: [{ method: 'measured', valueCm: 12, where: { words: 'otter slip' } }],
+      },
+    });
+    const report = await reportOf(t, reportId);
+    const text = postSearchText({}, [report]);
+    for (const said of ['zebra cove', 'quagga cut', 'walrus ledge', 'otter slip'])
+      expect(text).toContain(said);
+
+    const cleared = { ...report, ...reportRedaction(report) };
+    expect(JSON.stringify(cleared)).not.toMatch(/zebra|quagga|walrus|otter/);
+    // What's left never says more than they did: one cove frozen over isn't the lake (D210).
+    expect(describeSightings(cleared)).toEqual([
+      'Frozen over, part of the lake',
+      'Still open, part of the lake',
+    ]);
+    expect(cleared.iceTypes).toEqual([
+      { type: 'black_ice', where: { words: '', extent: 'patches' } },
+    ]);
+    expect(cleared.iceThickness?.readings[0]).toMatchObject({ valueCm: 12, where: { words: '' } });
+    expect(reportRedaction(cleared)).toBeNull();
   });
 });

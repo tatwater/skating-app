@@ -8,6 +8,9 @@
  * bay ("the north end of Malletts Bay"), an extent qualifies how much of that scope the claim
  * covers ("patches"), and a point from a tap on the mini-map is the finest grain the sheet offers.
  *
+ * Words are for a place the map can't be shown: "off the red barn". They draw nothing and hold nobody to a
+ * spot, so a place picked beside them is the one that counts, and they stay as what the author calls it.
+ *
  * Every part is optional and at least one must be present — `{}` says nothing and is rejected, so
  * that "no `where`" (the whole body) is spelled by *absence*, never by an empty object two readers
  * could interpret differently. The bay-relative sectors (`head`, `mouth`) require the bay.
@@ -21,7 +24,7 @@
 import { isValidCoord, type LatLng } from './geometry';
 import { type LakeAxis, partNoun } from './lakeParts';
 import { humanizeEnum, SIGHTING_LABELS } from './reportView';
-import { MAX_LANDMARK_NAME_LENGTH } from './textCaps';
+import { MAX_LANDMARK_NAME_LENGTH, MAX_WHERE_WORDS_CHARS } from './textCaps';
 import {
   BAY_SECTORS,
   COMPASS_SECTORS,
@@ -62,21 +65,32 @@ export interface Where {
   subAreaId?: string;
   sector?: Sector;
   point?: WherePoint;
+  /**
+   * The place in the author's own words, for one they can't put on the map. Never on its own a hazard, and
+   * never the whole lake. Empty only on a row whose author's words have been erased: it still says there
+   * was a place (`contentPurge`), and no client may send one.
+   */
+  words?: string;
 }
 
 /**
  * The coarse kind of a `where`, for display and for the eval's per-field buckets — finest grain
- * wins, because "a point in the north end of the bay" is a point. `whole` is an extent alone.
+ * wins, because "a point in the north end of the bay" is a point. `words` is a place only said, and
+ * `whole` an extent alone.
  */
-export const WHERE_KINDS = ['whole', 'subArea', 'sector', 'point'] as const;
+export const WHERE_KINDS = ['whole', 'subArea', 'sector', 'point', 'words'] as const;
 export type WhereKind = (typeof WHERE_KINDS)[number];
 
 export function whereKind(where: Where): WhereKind {
   if (where.point) return 'point';
   if (where.sector) return 'sector';
   if (where.subAreaId) return 'subArea';
+  if (where.words !== undefined) return 'words';
   return 'whole';
 }
+
+/** Is this place on the lake only said, with no bay, part or spot picked? */
+export const onlyInWords = (where: Where): boolean => whereKind(where) === 'words';
 
 export interface WhereValidationError {
   field: string;
@@ -158,6 +172,16 @@ export function validateWhere(
     }
   }
 
+  const words = where.words?.trim().replace(/\s+/g, ' ');
+  if (words) {
+    if (words.length > MAX_WHERE_WORDS_CHARS) {
+      errors.push({
+        field: `${path}.words`,
+        message: `must be ${MAX_WHERE_WORDS_CHARS} characters or fewer`,
+      });
+    } else normalized.words = words;
+  }
+
   if (errors.length > before) return null;
   if (Object.keys(normalized).length === 0) {
     errors.push({ field: path, message: 'says nothing — omit it for the whole body' });
@@ -200,7 +224,8 @@ export function sectorLabel(sector: Sector, axisDeg?: LakeAxis): string {
  * for a chip's or a reading's line on the sheet and on the detail. `bayNames` resolves a bay id
  * to its name; without it (or for a bay that is gone) the bay is left unsaid rather than shown as
  * an id. `axisDeg` is how the lake lies (`lakeAxis`), where it's known, so a part is called the end,
- * side or corner it is there. Empty string for a `where` that says nothing the reader can use.
+ * side or corner it is there. The author's own words come last and in quotes, so nobody takes them for
+ * ours. Empty string for a `where` that says nothing the reader can use.
  */
 export function describeWhere(
   where: Where,
@@ -226,7 +251,24 @@ export function describeWhere(
   // "Near", whatever the kind: "off" suits a point or an island and not a town, and nothing here
   // may say more about the place than that the author was by it (D3).
   if (where.point?.name) parts.push(`near ${where.point.name}`);
-  return parts.join(' ');
+  const place = parts.join(' ');
+  if (!where.words) return place;
+  return place ? `${place}: “${where.words}”` : `“${where.words}”`;
+}
+
+/**
+ * A chip's place in words. One that was only said in its author's own is part of the lake, and says so: a wide
+ * "mostly" by itself, or nothing at all once those words are erased, would read as the whole of it.
+ */
+export function describeChipPlace(
+  where: Where,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string {
+  const partly = where.extent === 'patches' || where.extent === 'large_areas';
+  if (!onlyInWords(where) || partly) return describeWhere(where, bayNames, axisDeg);
+  const part = where.extent === 'mostly' ? 'mostly, part of the lake' : 'part of the lake';
+  return where.words ? `${part}: “${where.words}”` : part;
 }
 
 /** A located chip's line — "Black ice, north end". The type alone when the `where` says nothing. */
@@ -236,7 +278,7 @@ export function describeLocatedChip(
   axisDeg?: LakeAxis,
 ): string {
   const label = humanizeEnum(chip.type);
-  const where = chip.where ? describeWhere(chip.where, bayNames, axisDeg) : '';
+  const where = chip.where ? describeChipPlace(chip.where, bayNames, axisDeg) : '';
   return where ? `${label}, ${where}` : label;
 }
 
@@ -246,7 +288,8 @@ export function describeLocatedChip(
  *
  * A place this surface cannot put in words — a bay whose name it was not given (the feed card
  * carries none), a map tap with no name — is still a part of the body, and says so: from the ice a
- * sighting may only be one (D210), and a bare "Frozen over" would claim the whole lake.
+ * sighting may only be one (D210), and a bare "Frozen over" would claim the whole lake. So does one said
+ * only in the author's words.
  */
 export function describeSighting(
   sighting: { type: Sighting; where?: Where },
@@ -255,7 +298,7 @@ export function describeSighting(
 ): string {
   const label = SIGHTING_LABELS[sighting.type];
   if (sighting.where === undefined) return label;
-  const where = describeWhere(sighting.where, bayNames, axisDeg);
+  const where = describeChipPlace(sighting.where, bayNames, axisDeg);
   if (where) return `${label}, ${where}`;
   return whereCoversBody(sighting.where) ? label : `${label}, part of the lake`;
 }
@@ -270,6 +313,9 @@ export function describeSighting(
  * extent never matters: patches in the north are still in the north. Conservative by design —
  * when it cannot tell, it says yes.
  *
+ * Two places only said are the same when they're said the same: nothing tells whether "off the red barn"
+ * and "past the culvert" are one. Beside a place that was picked, words have no say.
+ *
  * Sectors are compared only inside **one frame** — both on the body, or both in the same bay. A
  * bay's north end is a bearing from the bay's own origin, and can lie in the lake's south; a still
  * label cannot place one against the other, so a bay-relative wedge and a body-relative one are
@@ -277,6 +323,7 @@ export function describeSighting(
  */
 export function whereOverlaps(a: Where | undefined, b: Where | undefined): boolean {
   if (!a || !b) return true;
+  if (onlyInWords(a) && onlyInWords(b)) return wordsKey(a) === wordsKey(b);
   if (a.subAreaId !== undefined && b.subAreaId !== undefined && a.subAreaId !== b.subAreaId)
     return false;
   if (a.subAreaId !== b.subAreaId) return true;
@@ -288,6 +335,8 @@ export function whereOverlaps(a: Where | undefined, b: Where | undefined): boole
   return sa === sb;
 }
 
+const wordsKey = (where: Where): string | undefined => where.words?.trim().toLowerCase();
+
 /** Does a `where` claim the whole body — nothing narrower than "mostly"? Absent counts as whole. */
 export function whereCoversBody(where: Where | undefined): boolean {
   if (!where) return true;
@@ -295,6 +344,7 @@ export function whereCoversBody(where: Where | undefined): boolean {
     where.subAreaId === undefined &&
     where.sector === undefined &&
     where.point === undefined &&
+    where.words === undefined &&
     where.extent !== 'patches' &&
     where.extent !== 'large_areas'
   );

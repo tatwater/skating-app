@@ -6,7 +6,6 @@ import {
   ICE_TYPES,
   type IceType,
   lakeAxis,
-  landmarkPointsOf,
   MOVED_SIGHTING_HINT,
   OBSERVED_FROM,
   OBSERVED_FROM_LABELS,
@@ -14,6 +13,7 @@ import {
   type PeerSuggestions,
   peerLine,
   peerSuggestions,
+  pinGroundOf,
   type ReportSheetState,
   reportPinState,
   type SheetAction,
@@ -22,7 +22,6 @@ import {
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_LABELS,
   SIGHTING_NEEDS_VANTAGE_WORDS,
-  SIGHTING_PIN_HINT,
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
   type Sighting,
@@ -58,7 +57,7 @@ import {
   sheetSkateStart,
   sheetThinIce,
   sightingAllowedFrom,
-  sightingsMakePins,
+  sightingPinHints,
   TAKEN_BACK_SIGHTING_HINT,
   updateReport,
   whereCardsFor,
@@ -69,6 +68,7 @@ import {
   type MouseEvent,
   type RefObject,
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -93,7 +93,7 @@ import { useComesIntoView } from './useComesIntoView';
 import { useHoldStill } from './useHoldStill';
 import { useMovedSightings, useTakenBackSightings } from './useMovedSightings';
 import type { SheetBody } from './useSheetBody';
-import { type WhereCard, WhereCards } from './WhereCards';
+import { toAnswer, type WhereCard, WhereCards } from './WhereCards';
 import { WritingNudges } from './WritingNudges';
 
 /**
@@ -152,6 +152,7 @@ export function ReportPanels({
     gaps,
     editing,
     accessKept,
+    canPin: accident.canPin,
     timeZone,
   };
 
@@ -300,6 +301,7 @@ export function ObservedFromPanel({
   dispatch,
   gaps,
   editing,
+  canPin = true,
   timeZone,
 }: SectionProps) {
   // A sighting whose pin a failed send already put on the map, changed or removed since (B07).
@@ -322,12 +324,16 @@ export function ObservedFromPanel({
   const moved = useMovedSightings();
   const gone = useTakenBackSightings();
   const seenKeys = seen.map((c) => sheetSightingKey(c.value));
-  // The ones they've said are hazards already up go on the map as nothing new.
-  const upAlready = new Set<string | null>(saidSame(sheet).map((s) => s.sighting));
-  const cards: WhereCard[] = whereCardsFor(sheet, 'sightings', dispatch, {
-    label: (t) => SIGHTING_LABELS[t as Sighting],
-    question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
-  });
+  const cards: WhereCard[] = whereCardsFor(
+    sheet,
+    'sightings',
+    dispatch,
+    {
+      label: (t) => SIGHTING_LABELS[t as Sighting],
+      question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
+    },
+    body,
+  );
   const openOn = (id: string) => {
     setActiveCard(id);
     setAsking(true);
@@ -384,7 +390,7 @@ export function ObservedFromPanel({
             field="sightings"
             options={SIGHTINGS}
             label={(v) => SIGHTING_LABELS[v]}
-            trailing={(key) => <WhereMark text={whereMarkText(sheet, 'sightings', key)} />}
+            trailing={(key) => <WhereMark text={whereMarkText(sheet, 'sightings', key, body)} />}
             emphasisKey={emphasisIn('sightings', activeKey)}
             onSelect={(v) => {
               dispatch({ type: 'select', field: 'sightings', key: v, value: { type: v } });
@@ -424,12 +430,7 @@ export function ObservedFromPanel({
           ) : null}
           {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           <SameHazard report={report} body={body} dispatch={dispatch} editing={editing} />
-          {sightingsMakePins(
-            seen.map((c) => c.value).filter((s) => !upAlready.has(sheetSightingKey(s))),
-            landmarkPointsOf(body),
-          ) ? (
-            <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
-          ) : null}
+          <PinHints sheet={sheet} body={body} canPin={canPin} />
           {seenKeys.some((key) => moved.has(key) && !gone.has(key)) ? (
             <SheetHint>{MOVED_SIGHTING_HINT}</SheetHint>
           ) : null}
@@ -440,6 +441,36 @@ export function ObservedFromPanel({
       ) : null}
     </SheetPanel>
   );
+}
+
+/**
+ * Which of what they saw goes on the map as a hazard, and which doesn't. A beat behind what's pressed: cutting
+ * a side out of a big lake's shore takes longer than a press should.
+ */
+function PinHints({
+  sheet,
+  body,
+  canPin,
+}: {
+  sheet: ReportSheetState;
+  body: SheetBody | null;
+  canPin: boolean;
+}) {
+  const settled = useDeferredValue(sheet);
+  const ground = useMemo(() => pinGroundOf(body), [body]);
+  const hints = useMemo(() => {
+    const [from] = selectedValues(settled, 'observedFrom');
+    // The ones they've said are hazards already up go on the map as nothing new.
+    const upAlready = new Set<string | null>(saidSame(settled).map((s) => s.sighting));
+    const said = selectedValues(settled, 'sightings').filter(
+      // One the report can't be posted without a place for has been told so.
+      (s) =>
+        (from !== 'on_ice' || sightingAllowedFrom(from, s.where)) &&
+        !upAlready.has(sheetSightingKey(s)),
+    );
+    return sightingPinHints(said, ground, canPin);
+  }, [settled, ground, canPin]);
+  return hints.map((hint) => <SheetHint key={hint}>{hint}</SheetHint>);
 }
 
 /**
@@ -510,7 +541,7 @@ function WhereLine({
   ref: RefObject<HTMLDivElement | null>;
   onClickCapture: (e: MouseEvent) => void;
 }) {
-  const left = cards.filter((c) => c.where === undefined);
+  const left = cards.filter(toAnswer);
   return (
     <div
       {...box}
@@ -550,8 +581,8 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   const iceLine = peers ? peerLine(peers, 'iceTypes', clock) : null;
   const surfaceLine = peers ? peerLine(peers, 'surfaceTags', clock) : null;
   const cards: WhereCard[] = [
-    ...whereCardsFor(sheet, 'iceTypes', dispatch, { label: humanizeEnum }),
-    ...whereCardsFor(sheet, 'surfaceTags', dispatch, { label: humanizeEnum }),
+    ...whereCardsFor(sheet, 'iceTypes', dispatch, { label: humanizeEnum }, body),
+    ...whereCardsFor(sheet, 'surfaceTags', dispatch, { label: humanizeEnum }, body),
   ];
   const openOn = (id: string) => {
     setActiveCard(id);
@@ -560,7 +591,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   };
   const activeKey = asking ? (activeCard ?? cards[0]?.id ?? null) : null;
   const whereMark = (field: 'iceTypes' | 'surfaceTags') => (key: string) => (
-    <WhereMark text={whereMarkText(sheet, field, key)} />
+    <WhereMark text={whereMarkText(sheet, field, key, body)} />
   );
   // Folded by default (board 5.9); the whole vocabulary is under More. The model never changes.
   const [more, setMore] = useState(false);

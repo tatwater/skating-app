@@ -13,9 +13,13 @@ import {
   lakeParts,
   lakePartsOfRings,
   offeredParts,
+  outlineReachMeters,
   PARTITION_SECTORS,
+  PARTS_MAX_LENGTH_M,
   type PartitionSector,
   partNoun,
+  reachOfRings,
+  tooLongForParts,
 } from './lakeParts';
 import { sectorAt, sectorFrame, sectorPolygon } from './sectorGeometry';
 import { COMPASS_SECTORS } from './types';
@@ -413,5 +417,93 @@ describe('the word for a point', () => {
     if (!frame) throw new Error('a square has a frame');
     const [lng, lat] = at(2, 40) as [number, number];
     expect(sectorAt(frame, { lat, lng })).toBe('N');
+  });
+});
+
+describe('how far a lake reaches, and when its parts stop being places', () => {
+  /** A box `lengthKm` by `widthKm`, its long way turned `bearing` from north. */
+  const box = (lengthKm: number, widthKm: number, bearing: number): Polygon => {
+    const rad = (bearing * Math.PI) / 180;
+    const [l, w] = [lengthKm / 2, widthKm / 2];
+    const corners = [
+      [-w, -l],
+      [w, -l],
+      [w, l],
+      [-w, l],
+    ] as const;
+    return lake(
+      ...corners.map(([x, y]): [number, number] => [
+        x * Math.cos(rad) + y * Math.sin(rad),
+        y * Math.cos(rad) - x * Math.sin(rad),
+      ]),
+    );
+  };
+
+  it('is corner to corner, whichever way it lies (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0.2, max: 60, noNaN: true }),
+        fc.double({ min: 0.05, max: 1, noNaN: true }),
+        fc.double({ min: 0, max: 180, noNaN: true }),
+        (length, ratio, bearing) => {
+          const width = length * ratio;
+          const far = outlineReachMeters(box(length, width, bearing));
+          const truth = Math.hypot(length, width) * 1000;
+          // A scale for longitude taken at another latitude is the most of it: 60 km is half a degree.
+          expect(Math.abs(far - truth) / truth).toBeLessThan(0.006);
+        },
+      ),
+    );
+  });
+
+  it('is never more than its shore allows, and a point more on the shore changes nothing (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.double({ min: 0, max: 30, noNaN: true }),
+            fc.double({ min: 0, max: 30, noNaN: true }),
+          ),
+          { minLength: 3, maxLength: 12 },
+        ),
+        fc.double({ min: 0.1, max: 0.9, noNaN: true }),
+        (points, t) => {
+          const ring = points.map(([x, y]) => at(x, y));
+          const far = reachOfRings([ring]);
+          expect(far).toBeLessThanOrEqual(Math.hypot(30, 30) * 1000 * 1.01);
+          const [a, b] = [ring[0] as Position, ring[1] as Position];
+          const between = [0, 1].map(
+            (i) => (a[i] as number) + ((b[i] as number) - (a[i] as number)) * t,
+          );
+          expect(reachOfRings([[a, between, ...ring.slice(1)]])).toBeCloseTo(far, 3);
+        },
+      ),
+    );
+  });
+
+  it('a lake is too long past the line and not on the near side of it, and its drawn shape says the same', () => {
+    // A lake lying between two compass lines is a tenth longer than either says.
+    for (const bearing of [0, 22.5, 45, 67.5, 90, 157.5]) {
+      const under = box(19.8, 1, bearing);
+      const over = box(20.2, 1, bearing);
+      expect(tooLongForParts(under)).toBe(false);
+      expect(tooLongForParts(over)).toBe(true);
+      expect(reachOfRings(silhouetteRings(under).rings)).toBeLessThan(PARTS_MAX_LENGTH_M);
+      expect(reachOfRings(silhouetteRings(over).rings)).toBeGreaterThan(PARTS_MAX_LENGTH_M);
+    }
+  });
+
+  it('real lakes: the drawn shape is as long as the whole outline, near enough', () => {
+    for (const { polygon } of Object.values(
+      outlines as unknown as Record<string, { polygon: Polygon | MultiPolygon }>,
+    )) {
+      const far = outlineReachMeters(polygon);
+      expect(Math.abs(reachOfRings(silhouetteRings(polygon).rings) - far) / far).toBeLessThan(0.01);
+    }
+  });
+
+  it('no water reaches nowhere', () => {
+    expect(reachOfRings([])).toBe(0);
+    expect(reachOfRings([[at(0, 0), at(1, 1)]])).toBe(0);
   });
 });

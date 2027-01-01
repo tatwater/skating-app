@@ -1,6 +1,9 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  LANDMARK_KEEP_MAX_M,
   LANDMARK_SNAP_M,
+  landmarkKeepMeters,
   landmarkNamedIn,
   landmarkPoint,
   landmarksForSheet,
@@ -146,5 +149,76 @@ describe('landmarkNamedIn', () => {
     expect(landmarkNamedIn('off Long Point', [longA])).toBe(longA);
     expect(landmarkNamedIn('north end', [gut, rock])).toBeNull();
     expect(landmarkNamedIn('', [gut])).toBeNull();
+  });
+});
+
+describe('a landmark chosen, then the water marked', () => {
+  // Apple Island; a degree of latitude is 111.2 km.
+  const off = (meters: number) => ({ lat: 44.6 + meters / 111_195, lng: -73.3 });
+  const chosen = landmarkPoint(apple, 75);
+
+  it('keeps its name for a tenth of the lake, never under what a tap is named from or over 2 km', () => {
+    expect(landmarkKeepMeters()).toBe(LANDMARK_SNAP_M);
+    expect(landmarkKeepMeters(900)).toBe(LANDMARK_SNAP_M);
+    expect(landmarkKeepMeters(8_000)).toBe(800);
+    expect(landmarkKeepMeters(171_000)).toBe(LANDMARK_KEEP_MAX_M);
+  });
+
+  it('never keeps a name at less than a tap’s reach, nor past the most, and longer lakes reach no less (property)', () => {
+    fc.assert(
+      fc.property(fc.nat(300_000), fc.nat(300_000), (a, b) => {
+        const [short, long] = [Math.min(a, b), Math.max(a, b)];
+        expect(landmarkKeepMeters(short)).toBeGreaterThanOrEqual(LANDMARK_SNAP_M);
+        expect(landmarkKeepMeters(long)).toBeLessThanOrEqual(LANDMARK_KEEP_MAX_M);
+        expect(landmarkKeepMeters(long)).toBeGreaterThanOrEqual(landmarkKeepMeters(short));
+      }),
+    );
+  });
+
+  it('is a spot where they pressed, by that name and never by its label point', () => {
+    const at = off(1_500);
+    expect(pointFromTap(at, [apple, gull], 75, { from: chosen, lakeLengthM: 30_000 })).toEqual({
+      coord: at,
+      radiusMeters: 75,
+      name: 'Apple Island',
+      landmarkId: 'id-Apple Island',
+    });
+  });
+
+  it('past that it’s a spot with no name', () => {
+    const at = off(1_500);
+    expect(pointFromTap(at, [apple, gull], 75, { from: chosen, lakeLengthM: 12_000 })).toEqual({
+      coord: at,
+      radiusMeters: 75,
+    });
+  });
+
+  it('the one they chose beats one nearer; moved again, it’s by whichever it lands on', () => {
+    const near = lm('Nearer Rock', { _id: 'near', point: off(1_000) });
+    const first = pointFromTap(off(1_010), [apple, near], 75, {
+      from: chosen,
+      lakeLengthM: 30_000,
+    });
+    expect(first.name).toBe('Apple Island');
+    const again = pointFromTap(off(1_020), [apple, near], 75, { from: first, lakeLengthM: 30_000 });
+    expect(again.name).toBe('Nearer Rock');
+    // Moved off both, it's still by the one it had.
+    const last = pointFromTap(off(1_400), [apple, near], 75, { from: again, lakeLengthM: 30_000 });
+    expect(last.name).toBe('Nearer Rock');
+  });
+
+  it('a spot moved keeps the size it was given; a landmark’s own size was never anyone’s', () => {
+    const sized = { coord: off(10), radiusMeters: 800 };
+    expect(pointFromTap(off(900), [], 75, { from: sized }).radiusMeters).toBe(800);
+    expect(
+      pointFromTap(off(900), [apple], 75, { from: { ...chosen, radiusMeters: 400 } }).radiusMeters,
+    ).toBe(75);
+  });
+
+  it('a landmark gone from the lake since gives no name', () => {
+    expect(pointFromTap(off(10), [], 75, { from: chosen, lakeLengthM: 30_000 })).toEqual({
+      coord: off(10),
+      radiusMeters: 75,
+    });
   });
 });

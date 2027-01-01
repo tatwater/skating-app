@@ -29,6 +29,29 @@ export interface SheetLandmark {
  */
 export const LANDMARK_SNAP_M = 150;
 
+/** How far from a landmark somebody chose a spot may be and keep its name: this share of the lake's length. */
+export const LANDMARK_KEEP_OF_LENGTH = 0.1;
+/** And never farther than this, however long the lake. */
+export const LANDMARK_KEEP_MAX_M = 2_000;
+
+/**
+ * How far from a landmark the water can be and still be *near* it, on a lake this long. Asked for a place
+ * and then to mark the water they mean, people mark it well off the name: a point's name stands inland, and
+ * the open water off it is a mile of a long lake. Never nearer than a tap is named from
+ * ({@link LANDMARK_SNAP_M}), which is all of it where the length isn't known.
+ */
+export function landmarkKeepMeters(lakeLengthM?: number): number {
+  const share = (lakeLengthM ?? 0) * LANDMARK_KEEP_OF_LENGTH;
+  return Math.min(LANDMARK_KEEP_MAX_M, Math.max(LANDMARK_SNAP_M, share));
+}
+
+/** Is a spot near enough to a landmark to be called by it, when that's the one its author chose? */
+export const keepsLandmarkName = (
+  coord: LatLng,
+  landmark: LatLng,
+  lakeLengthM: number | undefined,
+): boolean => haversineMeters(coord, landmark) <= landmarkKeepMeters(lakeLengthM);
+
 /** How many landmarks the picker shows as chips before the search takes over. */
 export const SHEET_LANDMARK_CHIPS = 8;
 
@@ -106,13 +129,15 @@ export function landmarkPoint(landmark: SheetLandmark, radiusMeters: number): Wh
  * - No point, or a tap too far from this landmark to be near it: the landmark chosen by name.
  * - The landmark chosen by name: pressed again, the choice clears.
  * - A tap named for this landmark (its chip is lit): the name goes, the tap stays.
- * - A tap near this landmark that carries no name for it (let go a moment ago, or never snapped):
- *   it takes the name again, and stays where it landed — what {@link pointFromTap} would have made.
+ * - A tap by this landmark: it takes the name, and stays where it landed. One with no name (let go a
+ *   moment ago) is by it as far off as it may be and keep the name; one called something else, only as
+ *   near as a tap is named from.
  */
 export function pressLandmarkChip(
   current: WherePoint | undefined,
   landmark: SheetLandmark,
   radiusMeters: number,
+  lakeLengthM?: number,
 ): WherePoint | undefined {
   if (current?.landmarkId === landmark._id) {
     return current.byName === true
@@ -122,7 +147,11 @@ export function pressLandmarkChip(
   if (
     current &&
     current.byName !== true &&
-    haversineMeters(current.coord, landmark.point) <= LANDMARK_SNAP_M
+    keepsLandmarkName(
+      current.coord,
+      landmark.point,
+      current.name === undefined ? lakeLengthM : undefined,
+    )
   ) {
     return {
       coord: current.coord,
@@ -135,19 +164,31 @@ export function pressLandmarkChip(
 }
 
 /**
- * What a tap on the lake becomes: the tapped coordinate, named for the nearest landmark within
- * {@link LANDMARK_SNAP_M} when there is one (the tap stays where it landed — the skater meant *there*,
- * near the landmark, not the landmark's label point).
+ * What a tap on the lake becomes: the tapped coordinate, with the name of the landmark it's by.
+ *
+ * - One they chose, where the tap is near enough to be by it ({@link landmarkKeepMeters}): they said where,
+ *   and are marking the water there.
+ * - Else the nearest within {@link LANDMARK_SNAP_M}.
+ * - Else the one a spot they're moving had.
+ *
+ * The tap stays where it landed: the skater meant *there*, not the landmark's label point. It keeps the
+ * size a spot they're moving had.
  */
 export function pointFromTap(
   coord: LatLng,
   landmarks: readonly SheetLandmark[],
   radiusMeters: number,
+  options: { from?: WherePoint | undefined; lakeLengthM?: number | undefined } = {},
 ): WherePoint {
-  const near = nearestLandmark(coord, landmarks);
+  const { from, lakeLengthM } = options;
+  const had = landmarks.find((l) => l._id === from?.landmarkId);
+  const keeps = had !== undefined && keepsLandmarkName(coord, had.point, lakeLengthM) ? had : null;
+  const chosen = from?.byName === true ? keeps : null;
+  const near = chosen ?? nearestLandmark(coord, landmarks) ?? keeps;
+  const size = from !== undefined && from.byName !== true ? from.radiusMeters : radiusMeters;
   return near
-    ? { coord, radiusMeters, name: near.name, landmarkId: near._id }
-    : { coord, radiusMeters };
+    ? { coord, radiusMeters: size, name: near.name, landmarkId: near._id }
+    : { coord, radiusMeters: size };
 }
 
 /**
