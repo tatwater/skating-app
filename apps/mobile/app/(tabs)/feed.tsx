@@ -5,10 +5,11 @@ import {
   ACCIDENT_STRIP_TITLE,
   askLeftOut,
   type BodyResultData,
-  driveOrigin,
+  cameUpEmpty,
   type FeedCardData,
   type FilterGroup,
   filtersGroup,
+  filtersToAsk,
   formatSeason,
   type GroupStops,
   hasWeatherFilter,
@@ -22,10 +23,10 @@ import {
   POST_STILL_NOT_LOADED,
   type PostCardData,
   postCardForCachedReport,
+  type SoughtPage,
   saysGroups,
   seasonOf,
   splitLeftOut,
-  withUsableRadius,
 } from '@skating/core';
 import { useQueries, useQuery } from 'convex/react';
 import type { Value } from 'convex/values';
@@ -107,8 +108,7 @@ export default function NewsfeedScreen() {
   // A drive time with nowhere to start leaves nothing out, and the filters say so (D677). It isn't asked
   // for, either: a server from before that would answer with no reports.
   const profile = useQuery(api.profiles.current, useSignedInArgs({}));
-  const homeUnset = profile != null && driveOrigin(profile, now) === undefined;
-  const asking = homeUnset ? withUsableRadius(filters.value, undefined) : filters.value;
+  const { asked: asking, homeUnset } = filtersToAsk(filters.value, profile, now);
   const weatherActive = hasWeatherFilter(asking);
   const discovery = useQuery(api.weatherDiscovery.status, {});
   const wantBodies = weatherActive && !asking.onlyReports;
@@ -278,10 +278,19 @@ export default function NewsfeedScreen() {
     recommendedIds,
   };
   const groups = inGroups ? latestFeedGroups({ ...loaded, filters: asking, units, stops }) : [];
+  const [sought, setSought] = useState<SoughtPage>();
+  // Gone with its list too, which asks for nothing when it's come back to.
+  if (sought !== undefined && sought.list !== filtersKey) setSought(undefined);
+  const rowsFor = (of: FilterGroup | 'list') => {
+    const group = groups.find((g) => g.key === of);
+    return group && group.rows.length + group.held.length;
+  };
   const moreInGroup = (group: FilterGroup) => {
     const next = moreOfGroup(groups, group, stops, loaded);
     setAsked({ list: filtersKey, last: group, stops: next.stops });
-    if (next.loadPage) loadMore(PAGE_SIZE);
+    if (!next.loadPage) return;
+    setSought({ list: filtersKey, for: group, rows: rowsFor(group) ?? 0 });
+    loadMore(PAGE_SIZE);
   };
   // The line over the groups, as it was when the top of the list was last in view: see `groupedItems`.
   const notLoaded = inGroups ? notLoadedPosts(results) : [];
@@ -308,6 +317,11 @@ export default function NewsfeedScreen() {
     canLoadMore: status === 'CanLoadMore',
     loadingMore: status === 'LoadingMore',
     asked: asked?.list === filtersKey ? asked.last : undefined,
+    noneFor: cameUpEmpty(sought, {
+      list: filtersKey,
+      canLoadMore: status === 'CanLoadMore',
+      rowsFor,
+    }),
   };
   const groupItems = groupedItems(
     groups,

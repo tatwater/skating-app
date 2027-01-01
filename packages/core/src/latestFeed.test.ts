@@ -5,6 +5,7 @@ import { sanitizeFeedFilters } from './feedFilters';
 import type { FilterGroup } from './filterGroups';
 import {
   askLeftOut,
+  cameUpEmpty,
   type GroupStops,
   type LatestRow,
   latestFeedGroups,
@@ -522,5 +523,29 @@ describe('a post that came without its reports (D705)', () => {
       '1 post didn’t load here, so any warnings in it aren’t counted. It’s at the end of this list.',
     );
     expect(notLoadedLine(3)).toMatch(/^3 posts didn’t load here, so any warnings in them/);
+  });
+});
+
+describe('cameUpEmpty', () => {
+  const sought = { list: 'a', for: 'gives' as const, rows: 2 };
+  const now = (rows: number | undefined, over: object = {}) => ({
+    list: 'a',
+    canLoadMore: true,
+    rowsFor: () => rows,
+    ...over,
+  });
+
+  it('is said of what asked, once its page is in with nothing for it and there is more to ask', () => {
+    expect(cameUpEmpty(sought, now(2))).toBe('gives');
+    expect(cameUpEmpty({ ...sought, for: 'list' }, now(2))).toBe('list');
+    expect(cameUpEmpty(sought, now(3))).toBeUndefined();
+  });
+
+  it('isn’t said before anything was asked, while it’s coming, at the end, or of another list', () => {
+    expect(cameUpEmpty(undefined, now(2))).toBeUndefined();
+    expect(cameUpEmpty(sought, now(2, { canLoadMore: false }))).toBeUndefined();
+    expect(cameUpEmpty(sought, now(2, { list: 'b' }))).toBeUndefined();
+    // The list is in groups now, or isn't any more.
+    expect(cameUpEmpty(sought, now(undefined))).toBeUndefined();
   });
 });

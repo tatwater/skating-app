@@ -19,6 +19,7 @@ import { describe, expect, test } from 'vitest';
 import { boxOfPolygon, ellipse, writeWorld } from '../test/geoWorld';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import { foldTogether } from './hazardFold.testing';
 import {
   grantUpload,
@@ -229,11 +230,13 @@ describe('hazards.create', () => {
       createArgs(waterBodyId, { seenAt: Date.now() + 5 * 60 * 1000 }),
     );
     const hazard = await t.run((ctx) => ctx.db.get(hazardId));
-    expect(hazard?.firstReportedAt).toBeLessThanOrEqual(Date.now());
+    // The server's own stamp, not this test's clock: the harness can be a millisecond ahead of it.
+    expect(hazard?.firstReportedAt).toBe(hazard?.createdAt);
     expect(hazard?.lastConfirmedAt).toBe(hazard?.firstReportedAt);
   });
 
   test('one that waited on a phone fades from when it was captured, however old, never refused', async () => {
+    inMidwinter();
     const t = harness();
     const user = await seedUser(t, 'skater');
     const waterBodyId = await seedBody(t);
@@ -259,7 +262,7 @@ describe('hazards.create', () => {
     for (const wrong of [now + 3 * DAY, Number.NaN, Number.NEGATIVE_INFINITY]) {
       const row = await send(wrong, { type: 'pressure_ridge' });
       expect(row.firstReportedAt).toBeGreaterThanOrEqual(now);
-      expect(row.firstReportedAt).toBeLessThanOrEqual(Date.now());
+      expect(row.firstReportedAt).toBe(row.createdAt);
       expect(row.lastConfirmedAt).toBe(row.firstReportedAt);
       await t.run((ctx) => ctx.db.delete(row._id));
     }
@@ -1143,7 +1146,7 @@ describe('hazards.listBundleCandidates (D55)', () => {
 
     const candidates = await author.as.query(api.hazards.listBundleCandidates, {
       waterBodyId,
-      skateEndTime: Date.now(),
+      skateEndTime: Date.now() + 1000,
     });
     expect(candidates.map((c) => c._id)).toEqual([standing]);
   });
@@ -1955,6 +1958,7 @@ describe('hazards.listForBody — cluster consensus', () => {
 describe('hazards folded together', () => {
   // The earlier sighting survives a merge, so the pin that stays can be the one last seen longer ago.
   test('one seen days ago, folded with a newer pin of the same spot, fades from the newer look', async () => {
+    inMidwinter();
     const t = harness();
     const alex = await seedUser(t, 'alex');
     const sam = await seedUser(t, 'sam');

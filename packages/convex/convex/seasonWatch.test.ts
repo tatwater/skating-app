@@ -4,6 +4,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import schema from './schema';
 import { HISTORY_FIRST_SEASON_YEAR, historySeasons } from './seasonWatch';
 
@@ -237,6 +238,7 @@ describe('settings', () => {
 
 describe('the overview and the stored lows', () => {
   test('shows the defaults before anything is saved, with the sample the cron would take', async () => {
+    inMidwinter();
     const t = convexTest(schema, modules);
     await seedBody(t, 'Upper Lake of the Clouds', 44.258);
     await seedBody(t, 'Big Lake', 44.5, { boost: 1 });

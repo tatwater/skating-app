@@ -10,7 +10,13 @@ import type {
   LatestGroup,
   PostCardData,
 } from '@skating/core';
-import { NOT_LOADED_HEADING, openGroup, warningsInGroups } from '@skating/core';
+import {
+  LOAD_MORE,
+  LOAD_MORE_NONE,
+  NOT_LOADED_HEADING,
+  openGroup,
+  warningsInGroups,
+} from '@skating/core';
 
 export type GroupedItem =
   | { kind: 'warned'; key: string; line: string }
@@ -37,6 +43,8 @@ export interface GroupPaging {
   loadingMore: boolean;
   /** The group that last asked for a page. */
   asked: FilterGroup | undefined;
+  /** The group whose last page had nothing for it: its foot says so. */
+  noneFor?: FilterGroup | 'list' | undefined;
 }
 
 /**
@@ -66,12 +74,13 @@ export function groupedItems(
   const empty =
     notLoaded.length === 0 && groups.every((g) => g.rows.length === 0 && g.held.length === 0);
   if (groups.length === 0 || (empty && top === null)) return [];
-  const { canLoadMore, loadingMore, asked } = paging;
+  const { canLoadMore, loadingMore, asked, noneFor } = paging;
   return [
     ...(top !== null ? [{ kind: 'warned' as const, key: 'warned', line: top }] : []),
     ...groups.flatMap(({ key, label, rows, held }): GroupedItem[] => {
       const loading = loadingMore && asked === key;
-      const more = held.length > 0 ? `Show ${held.length} more` : 'Load more';
+      const more =
+        held.length > 0 ? `Show ${held.length} more` : noneFor === key ? LOAD_MORE_NONE : LOAD_MORE;
       return [
         { kind: 'header', key: `header:${key}`, label },
         ...rows.map(

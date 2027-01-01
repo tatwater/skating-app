@@ -16,7 +16,13 @@
  * "No snow" keys off `surfaceTags` (`snow_covered` / `drifted`), never the sparse `snowCoverCm`.
  */
 
-import { bandWithinRadius, type DriveTimeBand, isDriveTimeBand } from './driveTime';
+import {
+  bandWithinRadius,
+  type DriveTimeBand,
+  type DriveTimeProfile,
+  driveOrigin,
+  isDriveTimeBand,
+} from './driveTime';
 import type { LatLng } from './geometry';
 import { type ChipInput, iceTypeKeys, type Snow, surfaceTagKeys } from './reportFields';
 import type { ThicknessReading } from './reportView';
@@ -267,6 +273,20 @@ export function withUsableRadius(filters: FeedFilters, origin: LatLng | undefine
   if (origin !== undefined || filters.radiusMinutes === undefined) return filters;
   const { radiusMinutes: _radiusMinutes, ...rest } = filters;
   return rest;
+}
+
+/**
+ * What Latest asks for with the filters as chosen (D677): all of them, less a drive time while there's nowhere
+ * to measure one from. A server from before that would answer it with no reports. `homeUnset` is that there's
+ * nowhere, which isn't said of a profile still on its way (`undefined`) or of nobody's (`null`).
+ */
+export function filtersToAsk(
+  chosen: FeedFilters,
+  profile: DriveTimeProfile | null | undefined,
+  now: number,
+): { asked: FeedFilters; homeUnset: boolean } {
+  const homeUnset = profile != null && driveOrigin(profile, now) === undefined;
+  return { asked: homeUnset ? withUsableRadius(chosen, undefined) : chosen, homeUnset };
 }
 
 /** Does this filter row engage discovery at all — is there a weather filter to draw or list by? */

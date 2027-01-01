@@ -131,7 +131,8 @@ async function checkPhone(canvasElement: HTMLElement) {
   const { row } = await checkLinks(canvasElement.ownerDocument.body);
   const links = [...row.querySelectorAll('a')].map((a) => a.getBoundingClientRect());
   for (const link of links) {
-    await expect(link.height).toBeGreaterThanOrEqual(44);
+    // Measured on a card still rising, 44 can read 43.99997.
+    await expect(link.height).toBeGreaterThanOrEqual(44 - 0.5);
     await expect(link.top).toBe(must(links[0]).top);
     await expect(link.right).toBeLessThanOrEqual(window.innerWidth);
   }

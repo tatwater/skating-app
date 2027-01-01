@@ -605,6 +605,35 @@ describe('LatestPage · in groups (D675)', () => {
     expect(buttons[2]).toBeDisabled();
   });
 
+  it('says so in the button when a page had nothing for its group', () => {
+    const view = page();
+    const answer = (results: typeof FIRST, status: string) => {
+      fakes.paginated = { results, status, loadMore };
+      view.rerender(<LatestPage search={{}} />);
+    };
+    const labels = () =>
+      screen
+        .getAllByRole('button', { name: /^(Load|Show|No more)/ })
+        .map((b) => b.textContent?.split(':')[0]);
+    press(/^Load more: Every thickness/);
+    answer(FIRST, 'LoadingMore');
+    expect(labels()).toEqual(['Load more', 'Load more', 'Load more']);
+    // Nothing at all in the page, and the press isn't lost on whoever can't see the button.
+    answer(FIRST, 'CanLoadMore');
+    expect(labels()).toEqual(['No more found. Look further back', 'Load more', 'Load more']);
+    expect(screen.getByRole('status')).toHaveTextContent('No more found.');
+    // Pressed again, it asks again; what comes for another group waits there and isn't this one's.
+    press(/^No more found/);
+    expect(loadMore).toHaveBeenCalledTimes(2);
+    answer([...FIRST, made('quiet two', 40, 'leavesOut')], 'CanLoadMore');
+    expect(labels()).toEqual(['No more found. Look further back', 'Load more', 'Show 1 more']);
+    // And once there's something for it, it's a plain button again.
+    press(/^No more found/);
+    answer([...FIRST, ...NEXT], 'CanLoadMore');
+    expect(labels()[0]).toBe('Load more');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   it('starts a list over when its filters come back, as its pages do', () => {
     fakes.paginated = { results: [...FIRST, ...NEXT], status: 'CanLoadMore', loadMore };
     const view = page();
@@ -815,6 +844,31 @@ describe('LatestPage · a drive time with no home (D677)', () => {
   it('never claims on the map that it shows lakes within it', () => {
     page({ view: 'map' });
     expect(screen.getByRole('status')).not.toHaveTextContent(/within/);
+  });
+});
+
+describe('LatestPage · a page that had nothing', () => {
+  const loadMore = vi.fn();
+  const MORE = /^(Load more|No more found)/;
+  const label = () => screen.getByRole('button', { name: MORE }).textContent;
+  it('says so under the list and on an empty one, and not of a list asked another way', () => {
+    for (const results of [[POST], []]) {
+      m.filters = { noSnow: true };
+      // Not the groups: a server from before them, so one list.
+      fakes.paginated = { results, status: 'CanLoadMore', loadMore };
+      const view = page();
+      expect(label()).toBe('Load more');
+      fireEvent.click(screen.getByRole('button', { name: MORE }));
+      expect(label()).toBe('No more found. Look further back');
+      m.filters = { noSnow: true, qualityFloor: 'good' };
+      view.rerender(<LatestPage search={{}} />);
+      expect(label()).toBe('Load more');
+      // Nor of the first one come back to, which has asked for nothing since.
+      m.filters = { noSnow: true };
+      view.rerender(<LatestPage search={{}} />);
+      expect(label()).toBe('Load more');
+      view.unmount();
+    }
   });
 });
 

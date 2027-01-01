@@ -17,6 +17,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { inMidwinter } from './clock.testing';
 import { AROUND_SCAN, SCAN_ROWS } from './inbox';
 import { fileMember, flagSource } from './lib/inboxItems';
 import * as readBudget from './lib/readBudget';
@@ -672,6 +673,7 @@ describe('inbox.claimWeather', () => {
   }
 
   test('equals the instrument’s predicted figure for the same report, with its low and freezing run', async () => {
+    inMidwinter();
     const { mod, rep } = await weatherWorld(120, 0, 40);
     const wx = await mod.as.query(api.inbox.claimWeather, { reportId: rep });
     const { pairs } = await mod.as.query(api.iceCalibration.calibrationPairs, {});

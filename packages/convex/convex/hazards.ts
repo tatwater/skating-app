@@ -80,6 +80,7 @@ import { type PinMark, pinMarkAt, shownPinMarks } from './lib/accidentPins';
 import {
   assertCanPostHazards,
   getCurrentProfile,
+  hasCapability,
   requireCapability,
   requireContributor,
   requireProfile,
@@ -491,27 +492,33 @@ export const create = mutation({
 });
 
 /**
- * `get`'s answer: for a signed-out caller, the whole hazard without who reported it — no name, no
- * profile id (B07-2: a person's name is for signed-in readers). The hazard itself is never withheld,
- * emptied or delayed (D3); the drawer then draws it as it draws a blocked author's, unnamed.
+ * `get`'s answer: for a signed-out caller (B07-2: a person's name is for signed-in readers), and across a
+ * block (D32), the whole hazard without who reported it, neither name nor profile id. The hazard itself is
+ * never withheld, emptied or delayed (D3).
  */
 export type HazardDetailView = Omit<HazardView, 'createdByUserId'> & {
   createdByUserId?: Id<'profiles'>;
 };
 
 /**
- * A map list's answer (`listForBody`, `listInViewport`): for a signed-out caller, every hazard in
- * full without who reported it (B07-2), so one person's pins can't be linked across the map. The
- * hazards themselves are never withheld, emptied or delayed (D3).
+ * A map list's answer (`listForBody`, `listInViewport`): every hazard in full, and who reported it only on
+ * the reader's own, which is all a sheet asks (it sets theirs apart from everyone else's). So one person's
+ * pins can't be linked across the map (B07-2, D32). The hazards themselves are never withheld, emptied or
+ * delayed (D3).
  */
 export type HazardListView = Omit<HazardView, 'createdByUserId'> & {
   createdByUserId?: Id<'profiles'>;
 };
 
-/** `views` as a caller may read them: unchanged signed in; signed out, each without its reporter. */
+/** A hazard without who reported it. */
+function unnamed({ createdByUserId: _who, ...rest }: HazardView): HazardListView {
+  return rest;
+}
+
+/** `views` as a caller may read them: their own pins as they are, and everyone else's without a reporter. */
 async function listedFor(ctx: QueryCtx, views: HazardView[]): Promise<HazardListView[]> {
-  if (!(await signedOut(ctx))) return views;
-  return views.map(({ createdByUserId: _who, ...unnamed }) => unnamed);
+  const viewer = await getCurrentProfile(ctx);
+  return views.map((view) => (view.createdByUserId === viewer?._id ? view : unnamed(view)));
 }
 
 /** A hazard as the map and drawers consume it — with freshness/provisional derived server-side. */
@@ -1209,18 +1216,17 @@ export const get = query({
     Object.assign(view, placeOfPin(hazard, landmarks));
 
     // Resolve "reported by <name>", withheld when the viewer and the author have blocked each other
-    // (D32) — the drawer just omits the line then, exactly as a blocked comment's author is withheld.
+    // (D32), and the id with it: the drawer just omits the line then, as a blocked comment's author is.
     // The hazard stays fully visible either way; a block never pulls a safety observation off the map.
-    if (await signedOut(ctx)) {
-      const { createdByUserId: _who, ...unnamed } = view;
-      return unnamed;
-    }
+    if (await signedOut(ctx)) return unnamed(view);
     const viewer = await getCurrentProfile(ctx);
-    const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
-    if (!blocked.has(hazard.createdByUserId)) {
-      const author = await ctx.db.get(hazard.createdByUserId);
-      if (author) view.reporterName = author.displayName;
+    // Staff are told whose it is whoever they've blocked: they may have to decide about it (D37).
+    if (!hasCapability(viewer, 'content.read')) {
+      const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
+      if (blocked.has(hazard.createdByUserId)) return unnamed(view);
     }
+    const author = await ctx.db.get(hazard.createdByUserId);
+    if (author) view.reporterName = author.displayName;
     return view;
   },
 });
