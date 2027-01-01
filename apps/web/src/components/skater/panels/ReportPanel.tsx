@@ -69,6 +69,7 @@ import { PanelDrawer } from './PanelDrawer';
 import {
   panelTriggerKey,
   useClosePanel,
+  useLeaveForList,
   usePanelDoor,
   usePanelOver,
   usePanelViewed,
@@ -79,7 +80,7 @@ import { RatingsRow } from './RatingsRow';
 import { ReportGone } from './ReportGone';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { type PictureDrawn, ReportPicture } from './ReportPicture';
-import { accidentSpotOf, onTheMap, reportPageHazards } from './reportHazards';
+import { accidentSpotOf, onTheMap, reportPageHazards, tellsOfHazards } from './reportHazards';
 import {
   photoNumbers,
   photoPlace,
@@ -279,8 +280,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     track !== undefined &&
     (photos !== undefined || !hasPhotos) &&
     hazards !== undefined &&
+    answers !== undefined &&
     aroundRead !== undefined &&
     (track === null || keyTitle !== null);
+  const told =
+    !!report &&
+    tellsOfHazards(report, {
+      listed: listed.size + (answers?.length ?? 0),
+      thinIceMarked: around?.thinIceMarked === true,
+    });
   const pictured = useMemo<PictureDrawn | undefined>(
     () =>
       pictureKnown
@@ -292,6 +300,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             openHazardId: spot?.drawn ? spot.story.hazardId : null,
             listed,
             unsure: aroundRead instanceof Error,
+            tellsOfHazards: told,
             trackKey:
               keyTitle === null
                 ? null
@@ -305,6 +314,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         : undefined,
     [
       pictureKnown,
+      told,
       track$,
       photos$,
       readings$,
@@ -385,6 +395,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const deleting = deletingId === reportId;
   const navigate = useNavigate();
+  const leaveForList = useLeaveForList();
   /** The report this card is showing, and none once it's closed. */
   const showing = useRef<string | null>(null);
   useEffect(() => {
@@ -399,8 +410,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     if (showing.current !== reportId) return;
     if (source === 'profile' && host === undefined && me)
       void navigate({ to: '/u/$username', params: { username: me.username }, replace: true });
-    // A step back would be to this report again, and it's gone.
-    else if (over !== null && host === undefined) void navigate({ to: '/latest', replace: true });
+    else if (over !== null && host === undefined) leaveForList();
     else close();
   };
   // Thousands of ponds have no name (it's stored empty): the card says so, never a blank title.

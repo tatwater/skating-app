@@ -18,10 +18,9 @@ import { PROVISIONAL_DASH_ARRAY } from '@/lib/hazardMap';
 import { useConnection } from '@/lib/useConnection';
 
 import type { MapTrackKey } from '../map/mapSpec';
-import { photoPinsOf } from '../map/photoPins';
 import { ReadingMarks } from '../map/ReadingTags';
 import { TrackKey } from '../map/TrackKey';
-import { pictureLinkState, useEntryKey } from './panelNavigation';
+import { useEntryKey, usePictureLinkState } from './panelNavigation';
 import {
   drawPicture,
   footLine,
@@ -69,6 +68,9 @@ export const PICTURE_WAIT_MS = 10_000;
 
 /** In its room with no signal. What's drawn stays drawn: this is for what hadn't come yet. */
 export const NO_SIGNAL = 'No connection. The map will be here when you’re back online.';
+
+/** And until it's all read: an empty map with nothing said over it would look like a lake with no hazards. */
+export const LOADING_MAP = 'Loading the map and its hazards…';
 
 /** With the lake's own hazards: the same read its page and its map draw from. */
 export function ReportPicture({
@@ -161,12 +163,13 @@ function ToFullMap({
   children: ReactNode;
 }) {
   const back = useBackFromMap();
+  const state = usePictureLinkState(over);
   return (
     <Link
       {...back}
       to="/report/$id"
       params={{ id: reportId }}
-      state={pictureLinkState(over)}
+      state={state}
       aria-label={label}
       data-attr="report-picture"
       data-slot="report-picture"
@@ -239,6 +242,7 @@ export function ReportPictureView({
       <PictureLink reportId={reportId} over={over} lake={lake} {...(onAlone ? { onAlone } : {})} />
     );
 
+  const waiting = picture !== null ? null : noSignal ? NO_SIGNAL : LOADING_MAP;
   const trackKey = picture?.track ? (drawn?.trackKey ?? null) : null;
   const clipped = drawn?.trackClipped === true;
   const foot = picture && footLine(picture);
@@ -248,14 +252,13 @@ export function ReportPictureView({
       reportId={reportId}
       over={over}
       label={
-        noSignal
-          ? `${OPEN_MAP} of ${lake}. ${NO_SIGNAL}`
+        picture === null
+          ? `${OPEN_MAP} of ${lake}. ${waiting}`
           : pictureWords(lake, picture, {
               trackTitle:
                 trackKey &&
                 (clipped ? `${trackKey.title} with its start and end hidden` : trackKey.title),
               credit: trackKey?.credit,
-              photos: photoPinsOf(drawn?.photos ?? null).length,
             })
       }
     >
@@ -267,12 +270,12 @@ export function ReportPictureView({
         className="relative block h-[13rem] overflow-hidden bg-map-earth max-md:h-[10.5rem]"
         style={{ '--map-ground': 'var(--map-earth)' } as CSSProperties}
       >
-        {noSignal && (
+        {waiting !== null && (
           <span
-            data-slot="report-picture-no-signal"
+            data-slot="report-picture-waiting"
             className="absolute inset-0 flex items-center justify-center px-(--card-pad) text-center text-assist leading-snug text-balance text-fg1"
           >
-            {NO_SIGNAL}
+            {waiting}
           </span>
         )}
         {picture && box && <Drawing picture={picture} {...box} />}
@@ -304,7 +307,7 @@ export function ReportPictureView({
           <span className="text-fg2">{HAZARDS_NOW}</span>
         )}
         {picture?.partOfLake && <span className="text-fg2">{PART_OF_LAKE}</span>}
-        {!noSignal && <span className="ms-auto">{OUTLINE_CREDIT}</span>}
+        {picture !== null && <span className="ms-auto">{OUTLINE_CREDIT}</span>}
         {none && (
           <span data-slot="report-picture-none" className="basis-full text-assist text-fg1">
             {none}
@@ -363,9 +366,9 @@ function Drawing({ picture, width, height }: { picture: Picture; width: number; 
         ))}
       </svg>
       {/* Photos and then readings, under every hazard, as on the lake's map. */}
-      {picture.photos.map(({ n, x, y, stacked }) => (
+      {picture.photos.map(({ n, x, y, under }) => (
         <Mark key={n} x={x} y={y}>
-          <PhotoPin n={n} stacked={stacked} />
+          <PhotoPin n={n} stacked={under > 0} />
         </Mark>
       ))}
       <ReadingMarks {...picture.readings} />

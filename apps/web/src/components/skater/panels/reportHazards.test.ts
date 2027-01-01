@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { accidentSpotOf, type ReportHazard, reportPageHazards } from './reportHazards';
+import {
+  accidentSpotOf,
+  type ReportHazard,
+  reportPageHazards,
+  tellsOfHazards,
+} from './reportHazards';
 
 const NOW = Date.UTC(2027, 0, 16, 17);
 const DAY = 24 * 3_600_000;
@@ -49,6 +54,38 @@ describe('accidentSpotOf', () => {
     const gone = [{ retired: true }, { expired: true }, { firstReportedAt: NOW - 365 * DAY }];
     for (const over of gone)
       expect(accidentSpotOf([hazard({ wentThrough, ...over })], NOW)?.drawn).toBe(false);
+  });
+});
+
+describe('tellsOfHazards', () => {
+  type Report = Parameters<typeof tellsOfHazards>[0];
+  const tells = (report: Report, around = {}) =>
+    tellsOfHazards(report, { listed: 0, thinIceMarked: false, ...around });
+  const thin = { valueCm: 2.54, method: 'measured' as const };
+
+  it.each<[string, Report]>([
+    ['open water on the whole lake', { sightings: [{ type: 'open', where: { extent: 'whole' } }] }],
+    ['skim ice, in words', { sightings: [{ type: 'skim', where: { words: 'by the dam' } }] }],
+    ['open water, as an old report has it', { sighting: 'open' }],
+    ['overflow', { surfaceTags: ['overflow'] }],
+    ['an accident', { accident: {} }],
+    ['thin ice with no spot', { iceThickness: { readings: [thin] } }],
+  ])('is so of a report with %s', (_, report) => {
+    expect(tells(report)).toBe(true);
+  });
+
+  it('is so of one that lists a hazard, or whose author marked thin ice there that day', () => {
+    expect(tells({}, { listed: 1 })).toBe(true);
+    expect(tells({}, { thinIceMarked: true })).toBe(true);
+  });
+
+  it('isn’t of one with none, nor of thin ice that has its plate on the map', () => {
+    expect(tells({ sightings: ['frozen', 'snow_covered'], surfaceTags: ['glass'] })).toBe(false);
+    const readings = [
+      { ...thin, coord: COORD },
+      { valueCm: 12, method: 'measured' as const },
+    ];
+    expect(tells({ iceThickness: { readings } })).toBe(false);
   });
 });
 

@@ -1,6 +1,7 @@
 import type { api } from '@skating/convex/api';
 import {
   answeredAgainWords,
+  chipKeys,
   crossingOffMapBadge,
   type HazardTold,
   hazardDetailLine,
@@ -9,9 +10,13 @@ import {
   movedLine,
   type PlaceNamesNear,
   placeWords,
+  readingSpot,
   reportAnswerWords,
   seasonOf,
+  sightingsOf,
+  type ThicknessReading,
   tellHazardsApart,
+  thinIceOf,
   type Units,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
@@ -74,6 +79,32 @@ export const onTheMap = (hazard: ListedHazard, now: number): boolean =>
   !hazard.expired &&
   hazard.ridgeGone === undefined &&
   seasonOf(hazard.firstReportedAt) === seasonOf(now);
+
+/** What a report may say of the ice besides the hazards it lists. */
+type ToldOfIce = Parameters<typeof sightingsOf>[0] & {
+  surfaceTags?: Parameters<typeof chipKeys>[0];
+  accident?: unknown;
+  iceThickness?: { readings: readonly (ThicknessReading & Parameters<typeof readingSpot>[0])[] };
+};
+
+/**
+ * Does a report tell of a hazard that the map can be without? One it lists may have gone, or be a past winter's;
+ * open water on the whole lake never had a mark (D695), nor has skim ice in words, thin ice with no spot, or an
+ * accident nobody placed. Over a lake with no hazard up, a report with any of these must not be followed by
+ * *No known hazards*.
+ */
+export const tellsOfHazards = (
+  report: ToldOfIce,
+  { listed, thinIceMarked }: { listed: number; thinIceMarked: boolean },
+): boolean =>
+  listed > 0 ||
+  thinIceMarked ||
+  report.accident !== undefined ||
+  sightingsOf(report).some(({ type }) => type === 'open' || type === 'skim') ||
+  chipKeys(report.surfaceTags).includes('overflow') ||
+  (report.iceThickness?.readings ?? []).some(
+    (reading) => readingSpot(reading) === null && thinIceOf({ readings: [reading] }) !== null,
+  );
 
 /** The spot a report gave for the accident, or `null`: which says nothing of where it was. */
 export function accidentSpotOf(

@@ -53,9 +53,10 @@ import { REPORT_PAT } from './panelFixtures';
 import { panelLinkState, pictureLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 import { PICTURE_DRAWN, PICTURE_HAZARDS, PICTURE_PHOTOS, PICTURE_WATER } from './pictureFixtures';
+import { NOT_ON_THE_MAP } from './pictureModel';
 import { ReportPanel } from './ReportPanel';
 import { ACCESS_KEPT_BACK, type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { NO_SIGNAL } from './ReportPicture';
+import { LOADING_MAP, NO_SIGNAL } from './ReportPicture';
 
 const HOUR = 3_600_000;
 const end = Date.now() - 8 * HOUR;
@@ -1183,6 +1184,14 @@ describe('ReportPanel', () => {
       expect(panelFakes.back).not.toHaveBeenCalled();
     });
 
+    it('goes past that report to the list it was opened from, in one', async () => {
+      panelFakes.canGoBack = true;
+      panelFakes.state = pictureLinkState('Latest', true);
+      await deleteIt(card);
+      expect(panelFakes.back).toHaveBeenCalledExactlyOnceWith(-2);
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    });
+
     it('leaves them where they went while it was being deleted', async () => {
       await deleteIt(card, () => cleanup());
       expect(panelFakes.navigate).not.toHaveBeenCalled();
@@ -1567,12 +1576,12 @@ describe('the photos’ numbers', () => {
 describe('its map as a picture, over Latest', () => {
   const host = { onClose: vi.fn(), backTo: 'Latest' };
   const someoneElse = { _id: 'u2', status: 'active', displayName: 'Sam' };
-  const overLatest = () =>
-    render(
-      <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={host} />}>
-        <p>Latest</p>
-      </PanelDrawerHost>,
-    );
+  const latest = () => (
+    <PanelDrawerHost drawer={<ReportPanel reportId="r1" host={host} />}>
+      <p>Latest</p>
+    </PanelDrawerHost>
+  );
+  const overLatest = () => render(latest());
   const withLake = (over: Record<string, unknown> = {}) => {
     seed(over);
     fakes.queries.set('profiles:current', someoneElse);
@@ -1654,15 +1663,33 @@ describe('its map as a picture, over Latest', () => {
   it.each([
     ['the lake’s hazards', 'hazards:listForBody'],
     ['the ones it lists', 'hazards:aroundReport'],
+    ['the ones it answered about', 'hazardAnswers:inReport'],
+    ['its track', 'gpsActivities:getForReport'],
+    ['its photos', 'photos:getUrls'],
     ['who recorded the track', 'profiles:publicByIds'],
   ])('isn’t drawn until %s are known, so it never looks clear first', async (_, query) => {
-    withLake();
+    withLake({ photoIds: ['p1'] });
+    fakes.queries.set('photos:getUrls', PICTURE_PHOTOS);
+    const answer = fakes.queries.get(query);
     fakes.queries.delete(query);
-    overLatest();
+    const { rerender } = overLatest();
     const link = await picture();
     await screen.findByText('Black ice to the islands');
     expect(drawn(link)).toBe(false);
-    expect(link).toHaveAccessibleName(/^Map of .*\. Open the full map$/);
+    expect(link).toHaveAccessibleName(`Open the full map of Mascoma Lake. ${LOADING_MAP}`);
+    fakes.queries.set(query, answer);
+    rerender(latest());
+    await waitFor(() => expect(drawn(link)).toBe(true));
+  });
+
+  it('never says no hazard is known under a report that tells of one with no mark', async () => {
+    withLake({ sightings: [{ type: 'open', where: { extent: 'whole' } }] });
+    fakes.queries.set('hazards:listForBody', []);
+    overLatest();
+    const link = await picture();
+    await waitFor(() => expect(link).toHaveTextContent(NOT_ON_THE_MAP));
+    expect(screen.getByText('Open water, the whole lake')).toBeInTheDocument();
+    expect(screen.queryByText(/No known hazards/)).toBeNull();
   });
 
   it('is drawn when what’s around it can’t be read, and says there may be more hazards', async () => {

@@ -7,6 +7,7 @@ import {
   type LngLat,
   lineToPath,
   NO_KNOWN_HAZARDS_SHORT,
+  outlineInBox,
   type Projection,
   polygonBBox,
   representativePoint,
@@ -14,6 +15,7 @@ import {
   shareMapRings,
   silhouetteProjection,
   simplifyPath,
+  surfaceAreaSqM,
 } from '@skating/core';
 
 import type { HazardTone } from '@/components/kit/map-marks';
@@ -60,6 +62,8 @@ export interface PictureInput {
   listed?: ReadonlySet<string>;
   /** What's around the report couldn't be read, so its page says there may be more hazards, and so does this. */
   unsure?: boolean;
+  /** The report tells of a hazard that may have no mark, like open water on the whole lake. */
+  tellsOfHazards?: boolean;
   width: number;
   height: number;
 }
@@ -89,8 +93,8 @@ export interface PictureHazardMark extends At {
 
 export interface PicturePhoto extends At {
   n: number;
-  /** Others are under it. */
-  stacked: boolean;
+  /** How many others are under it. */
+  under: number;
 }
 
 export interface PictureDot extends At {
@@ -111,6 +115,8 @@ export interface Picture {
   outside: number;
   /** There may be others. */
   unsure: boolean;
+  /** The report itself tells of some. */
+  tellsOfHazards: boolean;
   /** Some of the lake is outside it. */
   partOfLake: boolean;
 }
@@ -149,7 +155,11 @@ function grown(box: BBox): BBox {
   };
 }
 
-/** What the picture is fitted to: what the report drew, or the lake when that's nothing, or nearly the lake. */
+/**
+ * What the picture is fitted to: what the report drew, or the lake when that's nothing, or nearly the lake. A
+ * photo can be from the road, or from another place altogether: then it's the whole lake, with the photo on it
+ * while the lake is still of a size to be looked at, and without it past that.
+ */
 export function pictureFrame(input: PictureInput): BBox {
   const { water, hazards, track, photos, readings = null, spot = null, listed } = input;
   const { width, height } = input;
@@ -163,8 +173,13 @@ export function pictureFrame(input: PictureInput): BBox {
   );
   const close = grown(own);
   const whole = around(lake, own);
-  const size = (box: BBox) => silhouetteProjection(box, width, height, EDGE_PX).pxPerMeter;
-  return size(whole) >= size(close) * WHOLE_LAKE_SHARE ? whole : close;
+  const shown = (box: BBox) => silhouetteProjection(box, width, height, EDGE_PX);
+  const size = (box: BBox) => shown(box).pxPerMeter;
+  if (size(whole) >= size(close) * WHOLE_LAKE_SHARE) return whole;
+  const near = outlineInBox(water, boxShown(shown(close), width, height, EDGE_PX));
+  // An island's shore, or a bay's mouth it lies in, cuts to a shape with no water in it.
+  if (near !== null && surfaceAreaSqM(near) > 1) return close;
+  return size(whole) >= size(lake) * WHOLE_LAKE_SHARE ? whole : lake;
 }
 
 /** The box of the lake that `width × height` px of it shows, less `inset` px on every side. */
@@ -210,6 +225,9 @@ function drawOver(input: PictureInput, foot: number): Picture {
   const isClear = ({ x, y }: At) =>
     x >= FACE_PX && x <= width - FACE_PX && y >= FACE_PX && y <= height - FACE_PX;
 
+  /** In it at all: only the whole lake, drawn with nothing else in the frame, leaves one of these out. */
+  const isIn = ({ x, y }: At) => x >= 0 && x <= width && y >= 0 && y <= input.height;
+
   const drawn = hazardsToFeatureCollection(input.hazards);
   const shapes = new Map(
     drawn.features.map((f) => [
@@ -253,12 +271,13 @@ function drawOver(input: PictureInput, foot: number): Picture {
   const photos: PicturePhoto[] = [];
   for (const { n, lng, lat } of photoPinsOf(input.photos)) {
     const pin = at(lng, lat);
+    if (!isIn(pin)) continue;
     const under = photos.find((other) => Math.hypot(other.x - pin.x, other.y - pin.y) < PIN_PX);
-    if (under) under.stacked = true;
-    else photos.push({ n, ...pin, stacked: false });
+    if (under) under.under += 1;
+    else photos.push({ n, ...pin, under: 0 });
   }
 
-  const readings = readingsOf(input.readings ?? null);
+  const readings = readingsOf(input.readings ?? null).filter(({ lng, lat }) => isIn(at(lng, lat)));
 
   return {
     water: ringsToPath(shareMapRings(input.water, view, 0.5 / p.pxPerMeter), p),
@@ -293,6 +312,7 @@ function drawOver(input: PictureInput, foot: number): Picture {
     shown,
     outside: input.hazards.length - shown,
     unsure: input.unsure === true,
+    tellsOfHazards: input.tellsOfHazards === true,
     partOfLake:
       lake.minLng < view.minLng ||
       lake.maxLng > view.maxLng ||
@@ -335,16 +355,27 @@ export function footLine({
   return `${outside}${unsure ? '+' : ''} ${more}known ${are} outside this picture`;
 }
 
+/** Under a picture with no hazard on it, where the report has one: none is never what's known then. */
+export const NOT_ON_THE_MAP = 'This report has hazards that aren’t on the map.';
+
 /**
  * Under a picture with no hazard on it: an empty one under *Good* would look like a clear lake. Never where some
- * are outside it or there may be more, which the line on the picture says ({@link footLine}).
+ * are outside it or there may be more, which the line on the picture says ({@link footLine}), nor beside a plate in
+ * the warning's color, which says what was found.
  */
 export const noneLine = ({
   shown,
   outside,
   unsure,
-}: Pick<Picture, 'shown' | 'outside' | 'unsure'>): string | null =>
-  shown === 0 && outside <= 0 && !unsure ? NO_KNOWN_HAZARDS_SHORT : null;
+  tellsOfHazards,
+  readings,
+}: Pick<Picture, 'shown' | 'outside' | 'unsure' | 'tellsOfHazards' | 'readings'>):
+  | string
+  | null => {
+  if (shown > 0 || outside > 0 || unsure) return null;
+  if (tellsOfHazards) return NOT_ON_THE_MAP;
+  return readings.dots.some(({ thin }) => thin) ? null : NO_KNOWN_HAZARDS_SHORT;
+};
 
 /** Said of a picture that goes in to what was drawn: without it, its edge could pass for the lake's. */
 export const PART_OF_LAKE = 'Part of the lake';
@@ -355,29 +386,24 @@ export const PART_OF_LAKE = 'Part of the lake';
  */
 export function pictureWords(
   lake: string,
-  picture: Picture | null,
-  {
-    trackTitle,
-    credit,
-    photos,
-  }: { trackTitle: string | null; credit?: string | undefined; photos: number },
+  picture: Picture,
+  { trackTitle, credit }: { trackTitle: string | null; credit?: string | undefined },
 ): string {
+  const photos = picture.photos.reduce((n, { under }) => n + 1 + under, 0);
   const parts = [
-    ...(picture && picture.shown > 0
-      ? [counted(picture.shown, 'hazard known now', 'hazards known now')]
-      : []),
-    ...(picture && photos > 0 ? [counted(photos, 'photo', 'photos')] : []),
-    ...(picture && picture.readings.dots.length > 0
+    ...(picture.shown > 0 ? [counted(picture.shown, 'hazard known now', 'hazards known now')] : []),
+    ...(photos > 0 ? [counted(photos, 'photo', 'photos')] : []),
+    ...(picture.readings.dots.length > 0
       ? [counted(picture.readings.dots.length, 'thickness reading', 'thickness readings')]
       : []),
     // With the device wherever the line is drawn, for somebody who hears it too.
-    ...(picture?.track && trackTitle !== null
+    ...(picture.track !== null && trackTitle !== null
       ? [trackTitle, ...(credit?.trim() ? [`recorded on ${credit.trim()}`] : [])]
       : []),
   ];
-  const foot = picture && (footLine(picture) ?? noneLine(picture)?.replace(/\.$/, ''));
+  const foot = footLine(picture) ?? noneLine(picture)?.replace(/\.$/, '');
   return [
-    `Map of ${picture?.partOfLake ? 'part of ' : ''}${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
+    `Map of ${picture.partOfLake ? 'part of ' : ''}${lake}${parts.length > 0 ? `: ${parts.join(', ')}` : ''}`,
     ...(foot ? [foot] : []),
     OPEN_MAP,
   ].join('. ');

@@ -35,6 +35,7 @@ interface PanelLinkState {
   panelLake?: unknown;
   panelSteps?: unknown;
   panelOver?: unknown;
+  panelListBehind?: unknown;
 }
 
 const SOURCES: ReadonlySet<string> = new Set(ANALYTICS_ENUMS.panel_view_source);
@@ -75,8 +76,32 @@ export function panelLakeOf(state: unknown): PanelLake | null {
  * The state the picture of a report's map passes (`ReportPicture`): its full page was opened from the same
  * report over `page`, and goes back there. It names no door, since the report was counted as it opened there.
  */
-export function pictureLinkState(page: string): HistoryState {
-  return { panelOver: page } as HistoryState;
+export function pictureLinkState(page: string, listBehind = false): HistoryState {
+  return { panelOver: page, ...(listBehind ? { panelListBehind: true } : {}) } as HistoryState;
+}
+
+/** The same, from where the picture is now: `listBehind` says the report over `page` was opened from its list. */
+export function usePictureLinkState(page: string): HistoryState {
+  return pictureLinkState(
+    page,
+    useRouterState({ select: (s) => panelSourceOf(s.location.state) === 'latest' }),
+  );
+}
+
+/**
+ * From the full map of a report that's just been deleted, to Latest. A step back would be to the same report over
+ * it: where that was opened from the list, the list is the page before, and no step from there leads to either.
+ */
+export function useLeaveForList(): () => void {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const state = useRouterState({ select: (s) => s.location.state });
+  const behind = canGoBack && (state as PanelLinkState | null)?.panelListBehind === true;
+  return useCallback(() => {
+    if (behind) router.history.go(-2);
+    else void navigate({ to: '/latest', replace: true });
+  }, [behind, navigate, router]);
 }
 
 /** The page a card's picture was pressed over, read once as it opens, like its door. */

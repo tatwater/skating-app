@@ -28,10 +28,10 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
-import { PART_OF_LAKE } from './pictureModel';
+import { NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
 import { RatingsRowView } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { HAZARDS_NOW, NO_SIGNAL, ReportPictureView } from './ReportPicture';
+import { HAZARDS_NOW, LOADING_MAP, NO_SIGNAL, ReportPictureView } from './ReportPicture';
 import { photosOverlay } from './reportMap';
 import { StoryRouter } from './storyRouter';
 
@@ -329,6 +329,38 @@ export const NoneKnown: Story = {
       // In the room the row had from the start.
       const row = must(line.closest<HTMLElement>('[data-slot="report-picture-key"]'));
       await expect(row.offsetHeight).toBe(parseFloat(getComputedStyle(row).minHeight));
+    }
+  },
+};
+
+/** No hazard on the lake's map, and the report says all of it is open: that's what's said, never that none is known. */
+export const OnlyInTheReport: Story = {
+  render: () => (
+    <SkaterPair height="48rem">
+      {() => <Open hazards={[]} drawn={{ ...PICTURE_DRAWN, tellsOfHazards: true }} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const picture = await pictureIn(quad);
+      await expect(within(picture).getByText(NOT_ON_THE_MAP)).toBeVisible();
+      await expect(picture).not.toHaveTextContent(/No known hazards/);
+    }
+  },
+};
+
+/** Its hazards are still being read: it says so, in the room the picture will have. */
+export const StillLoading: Story = {
+  render: () => <SkaterPair height="44rem">{() => <Open hazards={undefined} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const words = await waitFor(() => within(quad).getByText(LOADING_MAP));
+      await expect(words).toBeVisible();
+      const picture = must(quad.querySelector('[data-slot="report-picture"]'));
+      await expect(picture).toHaveAccessibleName(
+        `Open the full map of Mascoma Lake. ${LOADING_MAP}`,
+      );
+      await expect(picture.querySelector('[data-slot="picture-water"]')).toBeNull();
     }
   },
 };

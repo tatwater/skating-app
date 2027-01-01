@@ -15,8 +15,14 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
-import { PART_OF_LAKE } from './pictureModel';
-import { HAZARDS_NOW, NO_SIGNAL, PICTURE_WAIT_MS, ReportPictureView } from './ReportPicture';
+import { NOT_ON_THE_MAP, PART_OF_LAKE } from './pictureModel';
+import {
+  HAZARDS_NOW,
+  LOADING_MAP,
+  NO_SIGNAL,
+  PICTURE_WAIT_MS,
+  ReportPictureView,
+} from './ReportPicture';
 import { photosOverlay } from './reportMap';
 
 const view = (over: Partial<Parameters<typeof ReportPictureView>[0]> = {}) => (
@@ -109,8 +115,27 @@ describe('a report’s map over Latest', () => {
     rerender(view({ hazards: [], drawn: { ...PICTURE_DRAWN, unsure: true } }));
     expect(link()).toHaveTextContent('There may be known hazards');
     expect(link()).not.toHaveTextContent(/No known hazards/);
-    rerender(view({ hazards: undefined }));
-    expect(link()).not.toHaveTextContent(/hazard/i);
+  });
+
+  it.each([
+    ['its hazards', { hazards: undefined }],
+    ['what it drew', { drawn: undefined }],
+    ['the lake', { water: undefined }],
+  ])('says it’s still loading while %s are read, and never what a finished one does', (_, over) => {
+    const { rerender } = render(view(over));
+    expect(link()).toHaveTextContent(LOADING_MAP);
+    expect(link()).toHaveAccessibleName(`Open the full map of Mascoma Lake. ${LOADING_MAP}`);
+    expect(link()).not.toHaveTextContent(/known|OpenStreetMap/i);
+    rerender(view());
+    expect(link()).not.toHaveTextContent(LOADING_MAP);
+    expect(link()).toHaveAccessibleName(/^Map of Mascoma Lake: 4 hazards known now/);
+  });
+
+  it('with a hazard only the report tells of, says so and never that none is known', () => {
+    render(view({ hazards: [], drawn: { ...PICTURE_DRAWN, tellsOfHazards: true } }));
+    expect(link()).toHaveTextContent(NOT_ON_THE_MAP);
+    expect(link()).not.toHaveTextContent(/No known hazards/);
+    expect(link()).not.toHaveAccessibleName(/No known hazards/);
   });
 
   it('says so where it’s only part of the lake, and not where it’s all of it', () => {
@@ -152,7 +177,7 @@ describe('a report’s map over Latest', () => {
   });
 
   describe('with no signal', () => {
-    const said = () => document.querySelector('[data-slot="report-picture-no-signal"]');
+    const said = () => document.querySelector('[data-slot="report-picture-waiting"]');
 
     it('says so at once in the room it keeps, and is drawn there when the signal is back', () => {
       const onAlone = vi.fn();
@@ -165,7 +190,7 @@ describe('a report’s map over Latest', () => {
       expect(onAlone.mock.calls).toEqual([[true]]);
       // However long it's gone.
       act(() => vi.advanceTimersByTime(PICTURE_WAIT_MS * 6));
-      expect(said()).not.toBeNull();
+      expect(said()).toHaveTextContent(NO_SIGNAL);
       rerender(view({ onAlone }));
       expect(said()).toBeNull();
       expect(document.querySelector('[data-slot="picture-water"]')).not.toBeNull();

@@ -1,3 +1,4 @@
+import { NO_KNOWN_HAZARDS_SHORT } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -11,7 +12,14 @@ import {
   pictureHazard,
   spotAt,
 } from './pictureFixtures';
-import { drawPicture, footLine, noneLine, pictureFrame, pictureWords } from './pictureModel';
+import {
+  drawPicture,
+  footLine,
+  NOT_ON_THE_MAP,
+  noneLine,
+  pictureFrame,
+  pictureWords,
+} from './pictureModel';
 import { photosOverlay, trackOverlay } from './reportMap';
 
 const meet = (a: Box, b: Box) =>
@@ -31,6 +39,57 @@ describe('the frame of a report’s picture', () => {
   it('goes in to what was drawn where the whole lake would make a speck of it', () => {
     const frame = pictureFrame({ ...ALONE, photos: photoAt(43.6435, -72.1735) });
     expect(frame.maxLng - frame.minLng).toBeLessThan(0.01);
+  });
+
+  it('is the whole lake where going in would leave the water out of it', () => {
+    const lake = pictureFrame(ALONE);
+    // From the road, half a lake's length off its east shore: the photo and the lake are both on it.
+    const road = photoAt(43.6, lake.maxLng + 0.03);
+    const both = pictureFrame({ ...ALONE, photos: road });
+    expect(both.minLng).toBe(lake.minLng);
+    expect(both.maxLng).toBeGreaterThan(lake.maxLng);
+    // From home, which would leave the lake a speck: the lake, and no number for a photo that isn't there.
+    const home = { ...ALONE, photos: photoAt(42, -70) };
+    expect(pictureFrame(home)).toEqual(lake);
+    const picture = drawPicture(home);
+    expect(picture.photos).toEqual([]);
+    expect(pictureWords('Lake Morey', picture, { trackTitle: null })).toBe(
+      'Map of Lake Morey: 4 hazards known now. Open the full map',
+    );
+  });
+
+  it('is the whole lake from the middle of an island, or a bay’s far side, with no water near', () => {
+    const square = (size: number) => [
+      [-size, -size],
+      [size, -size],
+      [size, size],
+      [-size, size],
+      [-size, -size],
+    ];
+    const island: GeoJSON.Polygon = { type: 'Polygon', coordinates: [square(0.06), square(0.03)] };
+    const bay: GeoJSON.Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-0.06, -0.06],
+          [0.06, -0.06],
+          [0.06, -0.03],
+          [-0.03, -0.03],
+          [-0.03, 0.03],
+          [0.06, 0.03],
+          [0.06, 0.06],
+          [-0.06, 0.06],
+          [-0.06, -0.06],
+        ],
+      ],
+    };
+    for (const water of [island, bay]) {
+      const frame = pictureFrame({ ...ALONE, water, hazards: [], photos: photoAt(0, 0) });
+      expect(frame).toEqual({ minLng: -0.06, maxLng: 0.06, minLat: -0.06, maxLat: 0.06 });
+      // On the water, it goes in to it as ever.
+      const wet = pictureFrame({ ...ALONE, water, hazards: [], photos: photoAt(-0.045, 0) });
+      expect(wet.maxLng - wet.minLng).toBeLessThan(0.01);
+    }
   });
 
   it('is the whole lake where that costs little, and keeps in what this report marked', () => {
@@ -76,7 +135,7 @@ describe('a report’s picture', () => {
       expect(box.right).toBeLessThanOrEqual(PICTURE_INPUT.width);
       expect(box.bottom).toBeLessThanOrEqual(PICTURE_INPUT.height);
     }
-    expect(pictureWords('Lake Morey', picture, { trackTitle: null, photos: 3 })).toBe(
+    expect(pictureWords('Lake Morey', picture, { trackTitle: null })).toBe(
       'Map of Lake Morey: 4 hazards known now, 3 photos, 4 thickness readings. Open the full map',
     );
   });
@@ -177,9 +236,9 @@ describe('a report’s picture', () => {
       { photoId: 'a', coord: { lat: 43.6296, lng: -72.152 }, thumbUrl: 'a' },
       { photoId: 'b', coord: { lat: 43.6297, lng: -72.1521 }, thumbUrl: 'b' },
     ]);
-    expect(drawPicture({ ...PICTURE_INPUT, photos }).photos).toEqual([
-      expect.objectContaining({ n: 1, stacked: true }),
-    ]);
+    const both = drawPicture({ ...PICTURE_INPUT, photos });
+    expect(both.photos).toEqual([expect.objectContaining({ n: 1, under: 1 })]);
+    expect(pictureWords('Lake Morey', both, { trackTitle: null })).toMatch(/, 2 photos\. /);
   });
 
   it('never loses a hazard without a word, wherever it is and however small the picture', () => {
@@ -215,23 +274,19 @@ describe('a report’s picture', () => {
 
 describe('what the picture says', () => {
   const picture = drawPicture(PICTURE_INPUT);
-  const none = { trackTitle: null, photos: 0 };
+  const none = { trackTitle: null };
 
   it('names what’s on it, and where pressing it goes', () => {
-    expect(pictureWords('Lake Morey', picture, { trackTitle: 'Your track', photos: 1 })).toBe(
-      'Map of Lake Morey: 4 hazards known now, 1 photo, Your track. Open the full map',
+    expect(pictureWords('Lake Morey', picture, { trackTitle: 'Your track' })).toBe(
+      'Map of Lake Morey: 4 hazards known now, 3 photos, Your track. Open the full map',
     );
     expect(
       pictureWords('Lake Morey', picture, {
         trackTitle: 'Your track',
         credit: 'Garmin fēnix 8',
-        photos: 1,
       }),
     ).toBe(
-      'Map of Lake Morey: 4 hazards known now, 1 photo, Your track, recorded on Garmin fēnix 8. Open the full map',
-    );
-    expect(pictureWords('Lake Morey', null, { trackTitle: null, photos: 3 })).toBe(
-      'Map of Lake Morey. Open the full map',
+      'Map of Lake Morey: 4 hazards known now, 3 photos, Your track, recorded on Garmin fēnix 8. Open the full map',
     );
   });
 
@@ -240,9 +295,27 @@ describe('what the picture says', () => {
     expect(pictureWords('Lake Morey', empty, none)).toBe(
       'Map of Lake Morey. No known hazards. That does not mean the ice is safe. Open the full map',
     );
-    expect(noneLine({ shown: 0, outside: 2, unsure: false })).toBeNull();
-    expect(noneLine({ shown: 0, outside: 0, unsure: true })).toBeNull();
+    expect(noneLine({ ...empty, outside: 2 })).toBeNull();
+    expect(noneLine({ ...empty, unsure: true })).toBeNull();
     expect(footLine(empty)).toBeNull();
+  });
+
+  it('with a hazard only the report tells of, says that, and never that none is known', () => {
+    const told = drawPicture({ ...ALONE, hazards: [], tellsOfHazards: true });
+    expect(noneLine(told)).toBe(NOT_ON_THE_MAP);
+    expect(pictureWords('Lake Morey', told, none)).toBe(
+      'Map of Lake Morey. This report has hazards that aren’t on the map. Open the full map',
+    );
+    // Where others are known, they're what's counted.
+    expect(noneLine({ ...told, outside: 1 })).toBeNull();
+    // A plate in the warning's color is what it found, where it was: no line says there's nothing.
+    const readings = (thin: boolean) => ({
+      tags: [],
+      dots: [{ letter: 'A', thin, x: 50, y: 50 }],
+    });
+    const plain = { ...told, tellsOfHazards: false };
+    expect(noneLine({ ...plain, readings: readings(true) })).toBeNull();
+    expect(noneLine({ ...plain, readings: readings(false) })).toBe(NO_KNOWN_HAZARDS_SHORT);
   });
 
   it('never reads as all of them where there may be others', () => {
@@ -266,7 +339,7 @@ describe('what the picture says', () => {
       '1 more known hazard is outside this picture',
     );
     expect(pictureWords('Lake Morey', { ...picture, shown: 0, outside: 6 }, none)).toBe(
-      'Map of Lake Morey. 6 known hazards are outside this picture. Open the full map',
+      'Map of Lake Morey: 3 photos. 6 known hazards are outside this picture. Open the full map',
     );
   });
 
