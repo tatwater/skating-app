@@ -186,17 +186,26 @@ export function withNew(order: readonly string[], waiting: readonly string[]): r
   return fresh.length === 0 ? order : [...order, ...fresh];
 }
 
-/** The next camera still waiting after this one, starting over from the top; `null` once none is left. */
-export function nextWaiting(
+/** The next few still waiting after this one, starting over from the top. */
+export function comingAfter(
+  order: readonly string[],
+  at: string | null,
+  waiting: readonly string[],
+  most: number,
+): string[] {
+  const from = at === null ? 0 : order.indexOf(at) + 1;
+  const left = new Set(waiting);
+  return [...order.slice(from), ...order.slice(0, from)]
+    .filter((id) => id !== at && left.has(id))
+    .slice(0, most);
+}
+
+/** The next camera still waiting after this one; `null` once none is left. */
+export const nextWaiting = (
   order: readonly string[],
   at: string,
   waiting: readonly string[],
-): string | null {
-  const from = order.indexOf(at) + 1;
-  const left = new Set(waiting);
-  const round = [...order.slice(from), ...order.slice(0, from)];
-  return round.find((id) => id !== at && left.has(id)) ?? null;
-}
+): string | null => comingAfter(order, at, waiting, 1)[0] ?? null;
 
 /** The camera before this one, checked or not; `null` at the top. */
 export const previousOf = (order: readonly string[], at: string): string | null =>

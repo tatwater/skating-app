@@ -1,11 +1,13 @@
-import { cameraClock, cameraLink, cameraShowsNow } from '@skating/core';
+import { cameraLink, cameraShowsNow } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { ageInWords } from '@/lib/ages';
 import { cn } from '@/lib/utils';
+import { clockSeconds } from '../shell/timeWords';
 import type { StaffCam } from './camTypes';
 import type { CheckNow } from './checkNow';
+import { useCameraClock } from './useCameraClock';
 
 /** YouTube's own player, playing quietly as soon as it's drawn: pressing into it would take the page's keys. */
 const playerUrl = (videoId: string) =>
@@ -51,7 +53,7 @@ export function placesToSee(cam: Pick<StaffCam, 'camera'>): { label: string; hre
 export function CamPicture({
   cam,
   now,
-  check: { checking, checkNow },
+  check: { checking, startsAt, checkNow },
   player = (videoId) => <CamPlayer videoId={videoId} name={cam.name} />,
   className,
 }: {
@@ -62,15 +64,27 @@ export function CamPicture({
   player?: (videoId: string) => ReactNode;
   className?: string;
 }) {
-  const at = cameraClock(now, cam.servedAt);
+  const at = useCameraClock(now, cam.servedAt);
   const shows = cameraShowsNow(cam.shows, at);
   const links = placesToSee(cam);
+  // One skaters aren't shown, for its age, is still what staff place the camera by.
+  const held = shows.as === 'picture' ? shows.url : (cam.storedPicture?.url ?? null);
+  const line =
+    startsAt !== null
+      ? `In line, and starts at ${clockSeconds(startsAt)}`
+      : checking
+        ? null
+        : shows.as === 'picture'
+          ? `Picture changed ${ageInWords(shows.changedAt, at).toLowerCase()}`
+          : held !== null && shows.as !== 'video'
+            ? heldWords(cam, at)
+            : null;
   return (
     <div data-slot="cam-picture" className={cn('flex min-w-0 flex-col gap-(--space-3)', className)}>
       <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-lift-05">
-        {shows.as === 'picture' ? (
+        {shows.as !== 'video' && held !== null ? (
           <img
-            src={shows.url}
+            src={held}
             alt={`What ${cam.name} shows`}
             className="absolute inset-0 size-full object-contain"
           />
@@ -78,7 +92,7 @@ export function CamPicture({
           <div className="absolute inset-0">{player(shows.videoId)}</div>
         ) : (
           <p className="m-0 max-w-[24rem] px-gutter text-center text-row leading-snug text-fg2">
-            {noPictureWords(cam, shows.as, at)}
+            {checking ? 'Looking now' : noPictureWords(cam, shows.as, at)}
           </p>
         )}
       </div>
@@ -88,11 +102,7 @@ export function CamPicture({
             Check now
           </Button>
         )}
-        {shows.as === 'picture' && (
-          <span className="text-assist leading-snug text-fg2">
-            {`Picture changed ${ageInWords(shows.changedAt, at).toLowerCase()}`}
-          </span>
-        )}
+        {line !== null && <span className="text-assist leading-snug text-fg2">{line}</span>}
         {links.length > 0 && (
           <span className="ms-auto flex flex-wrap justify-end gap-(--space-2)">
             {links.map(({ label, href }) => (
@@ -118,7 +128,19 @@ export function CamPicture({
   );
 }
 
-function noPictureWords(cam: StaffCam, as: 'link' | 'off' | 'hidden', now: number): string {
+/** A picture we hold and skaters don't see. */
+function heldWords(cam: StaffCam, now: number): string {
+  if (cam.storedPicture?.ageKnown !== true || cam.lastSeenAt === null) {
+    return 'Age not known yet, so skaters don’t see it';
+  }
+  return `Too old for skaters. Last seen ${ageInWords(cam.lastSeenAt, now).toLowerCase()}`;
+}
+
+function noPictureWords(
+  cam: StaffCam,
+  as: 'picture' | 'link' | 'off' | 'hidden',
+  now: number,
+): string {
   if (cam.camera.ownerNo !== undefined) return 'Taken down, so we don’t show its picture';
   if (!cam.canCheck) return 'We don’t check this one, so look at it on their page';
   if (cam.visitedAt === null) return 'Nobody has checked it yet';

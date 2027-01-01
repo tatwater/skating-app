@@ -1,5 +1,6 @@
 import type {
   CameraHiddenReason,
+  CameraPermission,
   CameraStanding,
   GuessConfidence,
   OwnerNoSource,
@@ -20,6 +21,14 @@ export const HIDDEN_WORDS: Record<CameraHiddenReason, string> = {
   shows_a_home: 'It shows somebody’s home',
   no_lake_in_view: 'There’s no lake in view',
   gone_for_good: 'It’s gone for good',
+};
+
+/** What lets us show a camera, as a person picks it. */
+export const PERMISSION_WORDS: Record<CameraPermission, string> = {
+  written_terms: 'Their written terms allow it',
+  none_found_against: 'We looked and found nothing against it',
+  owner_said_yes: 'The owner said yes',
+  link_only: 'We may only link to it',
 };
 
 export type TakeDownFact = { label: string; value: string };

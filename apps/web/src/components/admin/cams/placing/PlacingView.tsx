@@ -121,6 +121,8 @@ export interface PlacingViewProps {
   onBack?: (() => void) | undefined;
   /** May this person place cameras. */
   may: boolean;
+  /** One press for every camera in the queue we hold nothing of yet. Absent: there are none. */
+  checkAll?: { count: number; asking: boolean; press: () => void } | undefined;
   renderMap: (props: CamPlaceMapProps) => ReactNode;
   player?: ((videoId: string) => ReactNode) | undefined;
 }
@@ -138,6 +140,7 @@ export function PlacingView({
   onNext,
   onBack,
   may,
+  checkAll,
   renderMap,
   player,
 }: PlacingViewProps) {
@@ -234,11 +237,16 @@ export function PlacingView({
               {left === 0 ? 'All checked' : `${left} to check`}
             </span>
           )}
-          {cam.waterBodyId !== null && (
-            <InspectorHeadEnd>
-              <BodyLink bodyId={cam.waterBodyId} linkFor={linkFor} />
-            </InspectorHeadEnd>
-          )}
+          <InspectorHeadEnd>
+            {checkAll !== undefined && (
+              <Button size="xs" loading={checkAll.asking} onClick={checkAll.press}>
+                {checkAll.count === 1
+                  ? 'Check the one with no picture'
+                  : `Check the ${checkAll.count} with no picture`}
+              </Button>
+            )}
+            {cam.waterBodyId !== null && <BodyLink bodyId={cam.waterBodyId} linkFor={linkFor} />}
+          </InspectorHeadEnd>
         </>
       }
       actions={
