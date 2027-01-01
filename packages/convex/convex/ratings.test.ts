@@ -753,20 +753,23 @@ describe('across a block', () => {
   });
 
   test('one that had counted on a flag, given again across a block, is taken off it', async () => {
-    const { t, rater, blocked, block, unblock, rate, flags } = await scene();
+    const { t, rater, blocked, block, unblock, rate, takeBack, flags } = await scene();
     await unblock();
-    for (const name of ['d1', 'd2', 'd3'])
+    for (const name of ['d1', 'd2', 'd3', 'd4'])
       await rate(await seedUser(t, name), blocked, 'unhelpful');
     await rate(rater, blocked, 'unhelpful');
     const occurrences = async () => (await flags()).map((flag) => flag.occurrences);
-    expect(await occurrences()).toEqual([2]);
+    expect(await occurrences()).toEqual([3]);
     await rate(rater, blocked, 'helpful');
     await block();
     await rate(rater, blocked, 'unhelpful');
-    expect(await occurrences()).toEqual([1]);
+    expect(await occurrences()).toEqual([2]);
+    // Once: taking it back takes nobody else's.
+    await takeBack(rater, blocked, 'unhelpful');
+    expect(await occurrences()).toEqual([2]);
     await unblock();
     await rate(rater, blocked, 'unhelpful');
-    expect(await occurrences()).toEqual([2]);
+    expect(await occurrences()).toEqual([3]);
   });
 
   test('on somebody’s hazard, it goes to no badge of the rater’s', async () => {
