@@ -156,7 +156,7 @@ type ContentKind = (typeof CONTENT_KINDS)[number];
 /**
  * What one row's resolution needs left to start (`bodiesOfTarget`), at a document's worst each: the
  * target; a comment's or photo's Report (or a photo's put-in). A Post is priced at itself and one
- * member past the resolver's own reserve ({@link MEMBER_READ_RESERVE}), not at all ten members: its
+ * member past the resolver's own reserve ({@link MEMBER_READ_RESERVE}), not at every member: its
  * members are read in waves only while the transaction affords them, so a Post never reads past the
  * limit — one whose members it couldn't all read comes back `partial`, which stops the page there
  * (and a page of one links it short, logged). Priced at its whole worst, no Post fit a page that had

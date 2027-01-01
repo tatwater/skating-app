@@ -88,6 +88,7 @@ function writtenAt(metric: MetricKey, rollupAt: number, now: number): number {
   const writer = METRIC_HOME[metric].writer;
   if (writer === 'catalog') return Date.UTC(2026, 7, 3, 21);
   if (writer === 'coverage') return Date.UTC(2026, 9, 10, 5, 40);
+  if (writer === 'clerk') return Date.UTC(2026, 9, 14, 10, 25);
   if (writer === 'counter') return now - 2 * DAY - 3 * HOUR;
   return rollupAt + 2_000;
 }

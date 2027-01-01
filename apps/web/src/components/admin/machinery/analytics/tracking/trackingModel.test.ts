@@ -64,7 +64,7 @@ describe('the table', () => {
     const groups = trackingGroupsOf(QUIET_TRACKING, NOW, 'UTC');
     expect(groups.map((g) => g.group)).toEqual([...METRIC_GROUPS]);
     expect(groups.map((g) => [g.label, g.count])).toEqual([
-      ['Activity', '12'],
+      ['Activity', '13'],
       ['Bounties', '7'],
       ['Trust', '3'],
       ['Disagreements', '4 · as they happen'],
@@ -93,7 +93,7 @@ describe('the table', () => {
         digest: null,
       })),
     };
-    expect(trackingHeadOf(none, NOW)).toEqual([{ text: T.neverCount(43), tone: null }]);
+    expect(trackingHeadOf(none, NOW)).toEqual([{ text: T.neverCount(44), tone: null }]);
   });
 
   it('draws every state at once, each by the one rule', () => {

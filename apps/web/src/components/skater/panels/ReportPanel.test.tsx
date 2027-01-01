@@ -528,6 +528,34 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
+    // One with no name is told by where it is, once that's known.
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: [],
+      parkedAt: { id: 'lot1', name: null },
+    });
+    const waiting = renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/Parked/)).toBeNull();
+    waiting.unmount();
+    fakes.queries.set('landmarks:listForBody', [
+      { id: 'l1', name: 'Shakoma Beach', point: { lat: 43.6, lng: -72.1 } },
+    ]);
+    fakes.queries.set('accessPoints:accessForBody', {
+      putIns: [],
+      parking: [{ id: 'lot1', coord: { lat: 43.6, lng: -72.1 } }],
+    });
+    // Nor before the lake's outline is in, which is what it's told by where no place is near.
+    const lake = fakes.queries.get('waterBodies:get');
+    fakes.queries.delete('waterBodies:get');
+    const outline = renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(screen.queryByText(/Parked/)).toBeNull();
+    outline.unmount();
+    fakes.queries.set('waterBodies:get', lake);
+    const unnamed = renderPanel();
+    await screen.findByText('Parked at the lot near Shakoma Beach');
+    unnamed.unmount();
     // Where they got on comes first; kept to themselves, it says who that leaves.
     fakes.queries.set('accessAlerts:forReport', {
       places: [{ name: 'State launch', reasons: ['plank_needed'] }],
@@ -565,6 +593,7 @@ describe('ReportPanel', () => {
 
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {
     seed({
+      observedFrom: 'on_ice',
       suitability: 'beginner_friendly',
       iceThickness: {
         readings: [
@@ -578,6 +607,17 @@ describe('ReportPanel', () => {
     expect(screen.getByText('Beginner-friendly')).toBeInTheDocument();
     expect(screen.getByText('5″ (measured)')).toBeInTheDocument();
     expect(screen.getByText('1″ (measured), north end')).toBeInTheDocument();
+  });
+
+  it('shows no audience but Don’t go on one seen from shore, kept from before that was so', async () => {
+    seed({ observedFrom: 'shore', suitability: 'experienced_only' });
+    renderPanel();
+    expect(await screen.findByText('From shore')).toBeInTheDocument();
+    expect(screen.queryByText('Experienced only')).toBeNull();
+    cleanup();
+    seed({ observedFrom: 'shore', suitability: 'dont_go' });
+    renderPanel();
+    expect(await screen.findByText("Don't go")).toBeInTheDocument();
   });
 
   it('has no warning on a thicker reading, and says nothing in its place', async () => {

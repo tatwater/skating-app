@@ -168,6 +168,19 @@ describe('reports.recommended', () => {
     expect(res[0]?.cards.map((c) => c.reportId)).toContain(reportId);
   });
 
+  test('never one that was only looked at, or told of', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'expert', 60);
+    const viewer = await seedUser(t, 'viewer');
+    const reportId = await seedExceptionalReport(t, author, await seedBody(t));
+    for (const observedFrom of ['shore', 'secondhand'] as const) {
+      await t.run((ctx) => ctx.db.patch(reportId, { observedFrom }));
+      expect(await viewer.as.query(api.reports.recommended, {})).toEqual([]);
+    }
+    await t.run((ctx) => ctx.db.patch(reportId, { observedFrom: 'on_ice' }));
+    expect(await viewer.as.query(api.reports.recommended, {})).toHaveLength(1);
+  });
+
   test('returns nothing when the author is below the trust bar', async () => {
     const t = harness();
     const author = await seedUser(t, 'novice', 0); // below expert

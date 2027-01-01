@@ -23,7 +23,8 @@ import {
   type TrustClass,
 } from './reputationConfig';
 import { thinIceOf } from './thinIce';
-import type { IceType, SkateQuality } from './types';
+import type { IceType, ObservedFrom, SkateQuality } from './types';
+import { seenOffIce } from './whenSeen';
 import { whereCoversBody } from './where';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -40,6 +41,8 @@ export interface RecommendableReport {
   /** Skate-end time (epoch ms) — drives the recency floor and ranking tie-break. */
   skateEndTime: number;
   skateQuality?: SkateQuality;
+  /** Required, so no caller can forget it: what was only looked at is never recommended (D629). */
+  observedFrom: ObservedFrom | undefined;
   iceTypes?: readonly ChipInput<IceType>[];
   /**
    * The readings, `undefined` where the author gave none. Required rather than optional, so no caller
@@ -77,7 +80,8 @@ const DEFAULT_THRESHOLDS: RecommendedThresholds = {
  * Does one report clear the "exceptional" bar (decision 14)? Every clause must hold at once:
  * corroboration ≥ floor, author trust ≥ `minTrustClass`, ≥ `minPhotos`, quality is exactly the required
  * top tier, ice types include the required type (black ice), and skate-end is within the recency floor.
- * One clause has no knob: a report under 2″, or through in one or two pokes, never clears it (D502).
+ * Two clauses have no knob: a report under 2″, or through in one or two pokes, never clears it (D502),
+ * and nor does one that wasn't on the ice (D629).
  */
 export function isRecommendable(
   report: RecommendableReport,
@@ -90,6 +94,7 @@ export function isRecommendable(
     trustRank(report.authorTrust) >= trustRank(t.minTrustClass) &&
     report.photoCount >= t.minPhotos &&
     report.skateQuality === t.requiredQuality &&
+    !seenOffIce(report.observedFrom) &&
     // The strip recommends a *lake* (D3: exceptional, corroborated ice), so the ice type has to be
     // claimed of the lake — a chip located in one bay or one sector, or "patches", is a good part
     // of a lake, not a recommendation (A10 §12.2).

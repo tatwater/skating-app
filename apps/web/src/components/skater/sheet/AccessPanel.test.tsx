@@ -226,6 +226,54 @@ describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
     expect(launches()).toHaveLength(6);
   });
 
+  it('begins with the launches and lots of the bay the lake was found by', () => {
+    const at = (kind: 'putIn' | 'parking', name: string, lat: number) => ({
+      id: `${kind}-${name}`,
+      coord: { lat, lng: -72.15 },
+      name,
+      kind,
+    });
+    // The mouth is further from the bay's middle than the cove next to it is.
+    const along = (kind: 'putIn' | 'parking', word: string) => [
+      at(kind, `${word} far`, 44.3),
+      at(kind, `${word} cove`, 44.095),
+      at(kind, `${word} mouth`, 43.992),
+      at(kind, `${word} head`, 44.05),
+    ];
+    renderPanel({
+      body: {
+        ...body,
+        bays: [
+          {
+            id: 'north',
+            name: 'North Bay',
+            bbox: { minLat: 43.99, maxLat: 44.09, minLng: -72.2, maxLng: -72.1 },
+            polygon: {
+              type: 'Polygon' as const,
+              coordinates: [
+                [
+                  [-72.2, 43.99],
+                  [-72.1, 43.99],
+                  [-72.1, 44.09],
+                  [-72.2, 44.09],
+                  [-72.2, 43.99],
+                ],
+              ],
+            },
+          },
+        ],
+        bayId: 'north',
+        putIns: along('putIn', 'Ramp'),
+        parking: along('parking', 'Lot'),
+      },
+    });
+    openPutIn();
+    const said = (word: RegExp) =>
+      screen.getAllByRole('button', { name: word }).map((b) => b.textContent);
+    expect(said(/^Ramp/)).toEqual(['Ramp head', 'Ramp mouth', 'Ramp cove', 'Ramp far']);
+    expect(said(/^Lot/)).toEqual(['Lot head', 'Lot mouth', 'Lot cove', 'Lot far']);
+  });
+
   it('lists the lots nearest where they got on, a handful at a time', () => {
     renderPanel({
       body: {

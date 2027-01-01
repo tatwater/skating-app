@@ -5,6 +5,8 @@ import {
   type PostSheet,
   type ReportSheetState,
   type SheetReport,
+  type StartedWith,
+  sheetStartedWith,
   updateReport,
   withoutTrackPlacement,
 } from '@skating/core';
@@ -35,9 +37,20 @@ export function reportWithoutTrack(r: SheetReport): SheetReport {
   const { activityId: _activity, trackBodyId: _body, fileTrack, ...rest } = r;
   return {
     ...rest,
-    sheet: withoutTrackTimes(r.sheet, fileTrack),
+    sheet: startedAgain(withoutTrackTimes(r.sheet, fileTrack), r.startedWith),
     photos: r.photos.map(offTheTrack),
   };
+}
+
+/** With what it was started with back on it (`reportForTrack` took that off), where nothing's been said since. */
+function startedAgain(sheet: ReportSheetState, start: StartedWith | undefined): ReportSheetState {
+  const { observedFrom, endTime } = sheet.fields;
+  const unseen = !observedFrom.touched && observedFrom.chips.length === 0;
+  const undated = endTime.chips.length === 0 && sheet.endDayMs === undefined;
+  return sheetStartedWith(sheet, {
+    ...(unseen && start?.observedFrom !== undefined ? { observedFrom: start.observedFrom } : {}),
+    ...(undated && start?.endDayMs !== undefined ? { endDayMs: start.endDayMs } : {}),
+  });
 }
 
 /** Does the Report's lake go with its track? */

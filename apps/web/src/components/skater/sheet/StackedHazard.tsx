@@ -106,6 +106,7 @@ export function StackedHazard({
   return (
     <HazardSheetFrame
       waterBodyId={waterBodyId}
+      {...(report?.bayId !== undefined ? { subAreaId: report.bayId } : {})}
       stacked
       container={container}
       onClose={close}

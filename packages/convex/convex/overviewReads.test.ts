@@ -2032,6 +2032,21 @@ describe('metrics.keepingUp', () => {
 // ── Metrics: Showing up ─────────────────────────────────────────────────────────────────────────
 
 describe('metrics.showingUp', () => {
+  test('the ways to sign in are the newest daily read, and nothing before the first or for a broken one', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const now = async () => (await mod.as.query(api.metrics.showingUp, {})).showingUp.signInMethods;
+    expect(await now()).toBeNull();
+    const counts = { people: 5, emailOnly: 2, google: 2, apple: 1, passkey: 1, phone: 0 };
+    await snapshot(t, 'sign_in_methods', metricDay(NOW - 2 * DAY), {
+      meta: { ...counts, people: 4 },
+    });
+    await snapshot(t, 'sign_in_methods', metricDay(NOW - DAY), { meta: counts });
+    expect(await now()).toEqual({ counts, readAt: NOW });
+    await snapshot(t, 'sign_in_methods', metricDay(NOW), { meta: { people: 5 } });
+    expect(await now()).toBeNull();
+  });
+
   test('bounties each day: a season total only once every day is recorded, never a short one', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod', 'moderator');

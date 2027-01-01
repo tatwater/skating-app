@@ -6,6 +6,7 @@ import {
   type FeedCardData,
   type FeedCardView,
   seenOffIce,
+  shownAudience,
   waterBodyDisplayName,
 } from '@skating/core';
 import { useUnits } from '@/lib/units';
@@ -105,10 +106,12 @@ export function ReportCard({
     useUnits(),
   );
   const link = navLinkProps(href, () => onOpen());
-  // The label stands in for everything inside the link, so the warning marks are said in it too.
+  // The label stands in for everything inside the link, so the warning marks are said in it too, and the
+  // thickness after them.
   const label = [
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
-    ...warningsSaid(card, report.suitability === 'beginner_friendly'),
+    ...warningsSaid(card, shownAudience(report) === 'beginner_friendly'),
+    ...card.thicknessLabels,
     ...(title !== undefined ? [title] : []),
   ].join('. ');
   return (

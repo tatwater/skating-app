@@ -731,6 +731,41 @@ describe('HazardsPanel', () => {
     );
   const order = () => document.querySelector('[data-slot="offered-order"]')?.textContent;
 
+  it('with no launch said, starts with the bay the lake was found by', () => {
+    const body = {
+      ...bodyWith(lake),
+      bays: [
+        {
+          id: 'north',
+          name: 'North Bay',
+          bbox: { minLat: 43.965, maxLat: 44, minLng: -72.2, maxLng: -72.1 },
+          polygon: {
+            type: 'Polygon' as const,
+            coordinates: [
+              [
+                [-72.2, 43.965],
+                [-72.1, 43.965],
+                [-72.1, 44],
+                [-72.2, 44],
+                [-72.2, 43.965],
+              ],
+            ],
+          },
+        },
+      ],
+      bayId: 'north',
+    };
+    renderPanel(body, { putInId: 'none' });
+    expect(order()).toBe('Starts with the ones nearest North Bay');
+    expect(new Set(ids().slice(0, 3))).toEqual(new Set(['h7', 'h8', 'h9']));
+    expect(ids().slice(3)).toEqual(['h6', 'h5', 'h4', 'h3', 'h2']);
+    // A launch they've said is nearer to where they were.
+    cleanup();
+    forgetOfferedHazards();
+    renderPanel(body);
+    expect(ids()[0]).toBe('h0');
+  });
+
   it('says which come first, and still says it of that launch once another is chosen', () => {
     const body = bodyWith(lake);
     body.putIns = [

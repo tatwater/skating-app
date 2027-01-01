@@ -11,6 +11,7 @@ import {
   type LeverRow,
   roleItems,
   seasonAsksWords,
+  signInWords,
 } from './levers';
 import {
   IDS,
@@ -143,6 +144,7 @@ describe('Account', () => {
     const rows = accountRows(ROB, { now: NOW, self: false });
     expect(rows.map((r) => [r.label, r.status])).toEqual([
       ['Role', 'Skater'],
+      ['Signs in with', 'Email · Google'],
       ['Suspension', '1 day left'],
       ['Ban', 'Account kept for appeal'],
       ['On the record', '4 items'],
@@ -155,6 +157,33 @@ describe('Account', () => {
       review: true,
       buttons: [],
     });
+  });
+
+  it('Signs in with: email always, then what is connected; said unread until Clerk is read', () => {
+    const none = { google: false, apple: false, passkeys: 0, phone: false };
+    expect(signInWords(none)).toBe('Email');
+    expect(signInWords({ google: true, apple: true, passkeys: 1, phone: true })).toBe(
+      'Email · Google · Apple · Phone',
+    );
+    const at = (over: Partial<PersonRead>) =>
+      row(accountRows(personOf(over), { now: NOW, self: false }), 'sign-in');
+    expect(at({ signInMethods: none })).toMatchObject({ status: 'Email', buttons: [] });
+    expect(at({ signInMethods: none })?.statusSecond).toBeUndefined();
+    expect(at({ signInMethods: { ...none, passkeys: 1 } })?.statusSecond).toBe('1 passkey');
+    expect(at({ signInMethods: { ...none, passkeys: 2 } })?.statusSecond).toBe('2 passkeys');
+    // A server older than the page sends none at all.
+    expect(at({ signInMethods: undefined })?.status).toBe('Not read from Clerk yet');
+    expect(at({ signInMethods: null })).toMatchObject({
+      status: 'Not read from Clerk yet',
+      tone: 'quiet',
+    });
+  });
+
+  it('Signs in with isn’t there for someone leaving or gone', () => {
+    expect(
+      row(accountRows(personOf({ leavingUntil: NOW + 1 }), { now: NOW, self: false }), 'sign-in'),
+    ).toBeUndefined();
+    expect(row(accountRows(ROB_DELETED, { now: NOW, self: false }), 'sign-in')).toBeUndefined();
   });
 
   it('On the record shows for any of its three lists, a floor, or a record being prepared', () => {
@@ -182,6 +211,7 @@ describe('Account', () => {
     expect(rows.map((r) => [r.label, r.status, r.buttons.map((b) => b.label)])).toEqual([
       ['Role', 'Admin', ['Change role']],
       ['Ledger editing', 'Off', ['Grant']],
+      ['Signs in with', 'Email · Google', []],
       ['Suspension', 'Not suspended', ['Suspend']],
       ['Ban', 'Account kept for appeal', ['Ban']],
     ]);
@@ -258,7 +288,7 @@ describe('Account', () => {
 
   it('the only holder of both: each Step down drawn refused, with its own words', () => {
     const rows = accountRows(TEAGAN_BOTH, { now: NOW, self: true });
-    expect(rows.map((r) => r.key)).toEqual(['role', 'ledger', 'expensive']);
+    expect(rows.map((r) => r.key)).toEqual(['role', 'ledger', 'expensive', 'sign-in']);
     expect(row(rows, 'expensive')).toMatchObject({ status: 'On · the only one' });
     expect(row(rows, 'expensive')?.buttons).toEqual([
       {
@@ -281,7 +311,7 @@ describe('Account', () => {
 
   it('draws board 8.6: Role with no menu; the only editor’s Step down disabled with the board’s tooltip', () => {
     const rows = accountRows(TEAGAN_PAGE, { now: NOW, self: true });
-    expect(rows.map((r) => r.key)).toEqual(['role', 'ledger']);
+    expect(rows.map((r) => r.key)).toEqual(['role', 'ledger', 'sign-in']);
     expect(row(rows, 'role')?.buttons).toEqual([]);
     expect(row(rows, 'ledger')).toMatchObject({ status: 'On · the only editor' });
     expect(row(rows, 'ledger')?.buttons).toEqual([
@@ -308,7 +338,7 @@ describe('Account', () => {
 
   it('a moderator on an admin’s page sees no ledger row and no levers', () => {
     const rows = accountRows(SARAH_BY_MODERATOR, { now: NOW, self: false });
-    expect(rows.map((r) => r.key)).toEqual(['role']);
+    expect(rows.map((r) => r.key)).toEqual(['role', 'sign-in']);
     expect(allButtons(rows)).toEqual([]);
     expect(allButtons(canDoRows(SARAH_BY_MODERATOR, AT))).toEqual([]);
   });

@@ -71,6 +71,8 @@ export const driftedThisWeek = (n: string) => `${n} drifted this week`;
 export const NONE_DRIFTED_THIS_WEEK = 'none drifted this week';
 export const repairedThisWeek = (n: string) => `${n} repaired this week`;
 export const IN_STEP_SUB = 'in step';
+export const updatedThisWeek = (n: string) => `${n} updated this week`;
+export const NONE_UPDATED_THIS_WEEK = 'none updated this week';
 
 // ── Each cron's bar ─────────────────────────────────────────────────────────────────────────────
 
@@ -82,9 +84,12 @@ export const retryWhat = (clock: string | null) =>
     ? 'Tries the parked resets again now. Otherwise the daily retry runs on its own.'
     : `Tries the parked resets again now. Otherwise the daily retry runs at ${clock}.`;
 
-/** Why each cron runs on its own (the founder's R1: a reason beside every pill). */
+/**
+ * Why each cron runs on its own (the founder's R1: a reason beside every pill). `ownClock` is the
+ * daily Clerk reads' own time, for whichever of them is asked about.
+ */
 export const scheduleOnlyReason = (
-  clerkClock: string | null,
+  ownClock: string | null,
   retryClock: string | null,
 ): Readonly<Record<PeopleJob, string>> => ({
   'reset lapsed suspensions': 'It runs every 15 minutes on its own.',
@@ -94,8 +99,11 @@ export const scheduleOnlyReason = (
       : `It runs at ${retryClock} each day on its own.`,
   'repair people rows drift': 'It runs every ten minutes on its own.',
   'reconcile clerk ban locks': `It checks everyone against Clerk once a day${
-    clerkClock === null ? '' : `, at ${clerkClock}`
+    ownClock === null ? '' : `, at ${ownClock}`
   }. A status change syncs to Clerk on its own.`,
+  'refresh sign-in methods': `It reads everyone’s ways to sign in from Clerk once a day${
+    ownClock === null ? '' : `, at ${ownClock}`
+  }. Most changes arrive from Clerk as they happen.`,
 });
 
 // ── The detail's stats ──────────────────────────────────────────────────────────────────────────
@@ -128,6 +136,7 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   drifted: 'Drifted',
   steps: 'Steps',
   repaired: 'Repaired',
+  updated: 'Updated',
   clerkReads: 'Requests to Clerk',
 };
 

@@ -73,7 +73,7 @@ export const WhatWeTrack: Story = {
     await expect(slot(canvasElement, 'analytics-kicker')).toHaveTextContent('5 crons · on Convex');
     await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
     await expect(slot(canvasElement, 'tile-metrics')).toHaveTextContent(
-      '4335 rolled up · 2 swept weekly · 5 counted as they happen · 1 catalog',
+      '4435 rolled up · 2 swept weekly · 1 read daily · 5 counted as they happen · 1 catalog',
     );
     await expect(slot(canvasElement, 'tile-rolled')).toHaveTextContent(
       '14:10Today and yesterday, UTC · 35 metrics',
@@ -87,7 +87,7 @@ export const WhatWeTrack: Story = {
       'aria-selected',
       'true',
     );
-    await expect(slot(canvasElement, 'tracking-sub')).toHaveTextContent('43 metrics');
+    await expect(slot(canvasElement, 'tracking-sub')).toHaveTextContent('44 metrics');
     await expect(all(canvasElement, 'cron-row-note').map((n) => n.textContent)).toEqual([
       '35 metrics in 27 parts',
       A.CARDS_NOTE,
@@ -168,7 +168,7 @@ export const StaleAndPartial: Story = {
   args: { catalog: CAPPED_CATALOG, rollupRuns: CAPPED_RUNS },
   play: async ({ canvasElement }) => {
     const sub = slot(canvasElement, 'tracking-sub');
-    await expect(sub).toHaveTextContent('43 metrics · 2 stale · 2 partial');
+    await expect(sub).toHaveTextContent('44 metrics · 2 stale · 2 partial');
     await expect(within(sub).getByText('2 stale')).toHaveClass('text-warn');
     await expect(slot(canvasElement, 'tracking-square')).toHaveAttribute('data-tone', 'warn');
     await noRed(canvasElement);
@@ -336,7 +336,7 @@ export const ReadFailure: Story = {
       ),
     );
     await expect(slot(canvasElement, 'tile-edh')).toHaveAttribute('aria-busy', 'true');
-    await expect(slot(canvasElement, 'tracking-sub')).toHaveTextContent(/^43 metrics$/);
+    await expect(slot(canvasElement, 'tracking-sub')).toHaveTextContent(/^44 metrics$/);
     await expect(slot(canvasElement, 'tracking-when')).toHaveTextContent(A.UNKNOWN);
     await expect(canvasElement).not.toHaveTextContent(A.CATALOG_FAILED);
     await expect(canvasElement).not.toHaveTextContent(/0 stale|Never/);

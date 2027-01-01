@@ -160,6 +160,7 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'retry parked suspension resets': daily(9, 50),
   'repair people rows drift': every(10 * MIN),
   'reconcile clerk ban locks': daily(10, 20),
+  'refresh sign-in methods': daily(10, 25),
   'compute body geometry facts': every(5 * MIN),
   'retry parked body geometry': every(DAY),
   'repair body geometry drift': every(30 * MIN),

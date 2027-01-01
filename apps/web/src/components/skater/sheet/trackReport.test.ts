@@ -1,5 +1,15 @@
-import { openPostSheet, type PostSheet, type SheetReport, sheetReducer } from '@skating/core';
+import {
+  openPostSheet,
+  POST_MAX_REPORTS,
+  type PostSheet,
+  type SheetReport,
+  selectedValues,
+  sheetReducer,
+  updateReport,
+} from '@skating/core';
+
 import { describe, expect, it, vi } from 'vitest';
+import { addDifferentLake } from './AnotherReport';
 import { seedFromTrack } from './GpxImport';
 import { setReportBody } from './sheetModel';
 import {
@@ -160,13 +170,66 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
       expect(reportForTrack(two, given, track({ lake: crystal }), how)).toMatchObject({
         post: { reports: [{}, begun, {}] },
       });
-      expect(roomForTracks(two, given)).toBe(9);
+      expect(roomForTracks(two, given)).toBe(POST_MAX_REPORTS - 1);
     }
     // The sheet's own guess at an end isn't an answer.
     const guessed = { ...post, reports: [first(post), withEnd(blank, NOW, true)] };
     expect(reportForTrack(guessed, given, track({ lake: crystal }), how)).toMatchObject({
       reportId: blank.id,
     });
+  });
+
+  it('takes one only started with the last lake’s answers, and says over them how and when it was', () => {
+    const seen = updateReport(onMascoma(), first(onMascoma()).id, (r) => r);
+    const post = {
+      ...seen,
+      reports: seen.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(
+          sheetReducer(r.sheet, {
+            type: 'select',
+            field: 'observedFrom',
+            key: 'shore',
+            value: 'shore',
+          }),
+          { type: 'pickEndDay', ms: NOW - 3 * DAY },
+        ),
+      })),
+    };
+    const given = first(post).id;
+    const { post: two, reportId } = addDifferentLake(post, NOW, mint);
+    const begun = two.reports.find((r) => r.id === reportId) as SheetReport;
+    expect(selectedValues(begun.sheet, 'observedFrom')).toEqual(['shore']);
+    expect(roomForTracks(two, given)).toBe(POST_MAX_REPORTS);
+    // Another day's track, whether it was given to that one or to the lake before.
+    for (const to of [given, reportId]) {
+      const on = reportForTrack(two, to, track({ lake: crystal }), how);
+      if (typeof on === 'string') throw new Error(on);
+      expect(on.reportId).toBe(reportId);
+      expect(on.post.reports).toHaveLength(2);
+      const taken = on.post.reports[1] as SheetReport;
+      expect(selectedValues(taken.sheet, 'observedFrom')).toEqual([]);
+      expect(taken.sheet.endDayMs).toBeUndefined();
+    }
+    // One its author answered is theirs, and stands.
+    const said = updateReport(two, reportId, (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, {
+        type: 'select',
+        field: 'observedFrom',
+        key: 'shore',
+        value: 'shore',
+      }),
+    }));
+    expect(reportForTrack(said, given, track({ lake: crystal }), how)).toMatchObject({
+      post: { reports: [{}, {}, {}] },
+    });
+    // And one a track is given of its own starts with neither.
+    const alone = reportForTrack(post, given, track({ lake: crystal }), how);
+    if (typeof alone === 'string') throw new Error(alone);
+    expect(selectedValues((alone.post.reports[1] as SheetReport).sheet, 'observedFrom')).toEqual(
+      [],
+    );
   });
 
   it('is none for a skate the Post has from another source', () => {
@@ -189,15 +252,15 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
     expect(reportForTrack(has, given, track(), how)).toBe('already');
     const full = {
       ...post,
-      reports: Array.from({ length: 10 }, (_, i) =>
+      reports: Array.from({ length: POST_MAX_REPORTS }, (_, i) =>
         i === 0 ? first(post) : { ...first(post), id: `r${i}` },
       ),
     };
     expect(reportForTrack(full, given, track({ lake: crystal }), how)).toBe('full');
     expect(reportForTrack(full, given, track(), how)).toMatchObject({ reportId: given });
     expect(roomForTracks(full, given)).toBe(1);
-    expect(roomForTracks(has, given)).toBe(9);
-    expect(roomForTracks(blankPost(), 'other')).toBe(10);
+    expect(roomForTracks(has, given)).toBe(POST_MAX_REPORTS - 1);
+    expect(roomForTracks(blankPost(), 'other')).toBe(POST_MAX_REPORTS);
   });
 });
 
@@ -244,7 +307,7 @@ describe('what’s said of a track with its own Report', () => {
 
   it('says a full Post for a file and a skate', () => {
     expect(postFullWords('this skate')).toBe(
-      "A post can carry at most 10 reports, so this skate wasn't added.",
+      "A post can carry at most 20 reports, so this skate wasn't added.",
     );
   });
 });

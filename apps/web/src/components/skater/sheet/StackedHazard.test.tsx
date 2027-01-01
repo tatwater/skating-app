@@ -8,7 +8,10 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { HazardSheetFrameProps } from './HazardSheetFrame';
 
 /** The photos the frame was last asked to start the hazard with. */
-const frame = vi.hoisted(() => ({ seeds: undefined as readonly File[] | undefined }));
+const frame = vi.hoisted(() => ({
+  seeds: undefined as readonly File[] | undefined,
+  bay: undefined as string | undefined,
+}));
 
 /**
  * A hazard stacked on the report, left half done by the browser's Back: the real flow and its real
@@ -41,6 +44,7 @@ vi.mock('./HazardSheetFrame', async () => {
   return {
     HazardSheetFrame: ({
       waterBodyId,
+      subAreaId,
       onClose,
       onDone,
       seedPhotos,
@@ -49,6 +53,7 @@ vi.mock('./HazardSheetFrame', async () => {
       onStillThere,
     }: HazardSheetFrameProps) => {
       frame.seeds = seedPhotos;
+      frame.bay = subAreaId;
       return (
         <div role="dialog" aria-label="Report a hazard">
           <button
@@ -176,6 +181,17 @@ describe('a hazard drawn for a day already over', () => {
       seenAt: endMs,
       drawnInReport: mode.kind === 'edit' ? mode.reportId : post.reports[0]?.idempotencyKey,
     });
+    act(() => setSheet(null));
+  });
+});
+
+describe('the map a hazard is drawn on', () => {
+  it('opens on the bay the report’s lake was found by', async () => {
+    const post = openPostSheet('page', { waterBodyId: 'mascoma' }, Date.now(), () => 'r1');
+    act(() => setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, bayId: 'north' })) }));
+    render(<Opener />);
+    await openHazard();
+    expect(frame.bay).toBe('north');
     act(() => setSheet(null));
   });
 });

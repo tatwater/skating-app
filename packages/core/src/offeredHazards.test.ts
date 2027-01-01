@@ -59,6 +59,33 @@ describe('offeredHazards', () => {
     expect(again.rows).toEqual([...opened.rows, 'h0', 'h1', 'h2', 'h3']);
   });
 
+  it('with a bay to go by, starts with that bay’s own; one found after moves no row that’s been seen', () => {
+    const bay = (south: number, north: number) => ({
+      lat: (south + north) / 2,
+      lng: -72,
+      bay: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [-72.01, south],
+            [-71.99, south],
+            [-71.99, north],
+            [-72.01, north],
+            [-72.01, south],
+          ],
+        ],
+      },
+    });
+    // Eight of the twelve are as near its middle as h9 is to h5, and only its own are in it.
+    const long = offeredHazards(NOTHING_OFFERED, facts({ near: bay(44.045, 44.115) }));
+    expect(new Set(long.rows.slice(0, 7))).toEqual(
+      new Set(['h5', 'h6', 'h7', 'h8', 'h9', 'h10', 'h11']),
+    );
+    expect(long.rows[7]).toBe('h4');
+    const other = offeredHazards(long.list, facts({ near: bay(43.99, 44.025) }));
+    expect(other.rows).toEqual(long.rows);
+  });
+
   it('waits for the lake: what it’s settled from is where they were when there was a list to see', () => {
     const none = offeredHazards(NOTHING_OFFERED, facts({ hazards: [], up: [], near: undefined }));
     expect(none).toEqual({ rows: [], more: 0, list: { shown: [] } });
@@ -115,6 +142,9 @@ describe('offeredHazards', () => {
       'Starts with the ones nearest the launch you had before',
     );
     expect(say({ is: 'spot' })).toBe('Starts with the ones nearest the spot you marked');
+    expect(say({ is: 'bay', name: 'Alton Bay' }, NORTH)).toBe(
+      'Starts with the ones nearest Alton Bay',
+    );
     expect(say({ is: 'spot' }, NORTH)).toBe('Starts with the ones nearest the spot you had before');
   });
 

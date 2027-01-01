@@ -11,6 +11,7 @@ import {
 import {
   clipFootprintToBody,
   type HazardShape,
+  hazardBbox,
   hazardFootprint,
   meetsBody,
 } from './hazardGeometry';
@@ -109,9 +110,19 @@ describe('a hazard on its lake', () => {
     fc.assert(
       fc.property(drawn, (shape) => {
         const held = hazardOnWater(shape, LAKE);
+        // The box is the one round what's shown, to a float's width.
+        const shown = held && hazardBbox(held, clipFootprintToBody(hazardFootprint(held), LAKE));
+        const near = (n: number) => expect.closeTo(n, 9);
+        const box = shown && {
+          minLat: near(shown.minLat),
+          maxLat: near(shown.maxLat),
+          minLng: near(shown.minLng),
+          maxLng: near(shown.maxLng),
+        };
         expect(heldByLake(shape, LAKE)).toEqual(
           held && {
             shape: held,
+            bbox: box,
             clippedFootprint: clipFootprintToBody(hazardFootprint(held), LAKE),
           },
         );

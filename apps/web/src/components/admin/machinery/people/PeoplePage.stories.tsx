@@ -71,7 +71,7 @@ export const Default: Story = {
   args: sweep,
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('People');
-    await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('4 crons · on Convex');
+    await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('5 crons · on Convex');
     // The head: five numbers, People → at its end.
     await expect(all(canvasElement, 'stat-cell')).not.toHaveLength(0);
     await expect(slot(canvasElement, 'head-suspended')).toHaveTextContent(/2\s?people/);

@@ -34,11 +34,13 @@ import {
   sanitizeFeedFilters,
   seasonOf,
   sectorOrigin,
+  shownAudience,
   silhouettePath,
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
   type ThinIce,
+  thicknessFoundOf,
   thicknessSummaryOf,
   thinIceOf,
   viewerDriveTime,
@@ -255,7 +257,9 @@ export async function toFeedCard(
 ): Promise<FeedCardData> {
   const body = await bodyInfoFor(ctx, r.waterBodyId, caches.bodyInfo);
   const thickness = thicknessSummaryOf(r.iceThickness);
+  const thicknessFound = thicknessFoundOf(r.iceThickness);
   const excerpt = notesExcerpt(r.notes);
+  const audience = shownAudience(r);
   return {
     reportId: r._id,
     waterBodyId: r.waterBodyId,
@@ -275,7 +279,7 @@ export async function toFeedCard(
     ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
     // The A10 axes a reader needs at a glance (§12.1): how they saw it, who it is for, and what the
     // author saw rather than skated (D210). Absent means unstated, and the card says nothing.
-    ...(r.suitability !== undefined ? { suitability: r.suitability } : {}),
+    ...(audience !== undefined ? { suitability: audience } : {}),
     ...(r.observedFrom !== undefined ? { observedFrom: r.observedFrom } : {}),
     ...(r.sightings !== undefined ? { sightings: r.sightings } : {}),
     ...(r.movedSightings !== undefined ? { movedSightings: r.movedSightings } : {}),
@@ -291,6 +295,7 @@ export async function toFeedCard(
     // put-in's name. The excerpt is author content and rides only because the card does — a card is
     // only ever built for a visible report, the same gate the full report sits behind.
     ...(thickness ? { thickness } : {}),
+    ...(thicknessFound.length > 0 ? { thicknessFound } : {}),
     // From the readings as stored, so a report from before the warning carries it too (D502).
     ...markFields(r),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
