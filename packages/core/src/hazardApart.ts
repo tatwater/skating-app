@@ -1,7 +1,7 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import { nearestOn } from './crossings';
 import { type DrawnShore, drawnExtent, drawnShore } from './drawnSize';
-import { type BBox, haversineMeters, type LatLng } from './geometry';
+import { type BBox, bearingDegrees, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
@@ -238,18 +238,36 @@ export function placeWords(
 
 /** Nearer the middle of several than this share of the way out to the furthest is no way from it at all. */
 const MIDDLE_ONE_SHARE = 0.25;
+/** From one of three, the other two at least this far round from each other, and it stands between them. */
+const BETWEEN_DEG = 120;
+
+/** Of three, the one between the other two, in a row that bends. Called by its way, it'd be taken for an end. */
+function betweenTwo<T extends { coord: LatLng }>(alike: readonly T[]): T | undefined {
+  if (alike.length !== 3) return undefined;
+  return alike.find((one) => {
+    const [a, b] = alike
+      .filter((other) => haversineMeters(one.coord, other.coord) > 0)
+      .map((other) => bearingDegrees(one.coord, other.coord));
+    if (a === undefined || b === undefined) return false;
+    const round = Math.abs(a - b) % 360;
+    return Math.min(round, 360 - round) >= BETWEEN_DEG;
+  });
+}
 
 /**
  * Which of several that are said alike: "the north one" while each lies its own way from their middle, one
- * among them being "the middle one", else its place among them, north to south ("2 of 4"). `one` is one of
- * `alike`, itself and not a copy.
+ * among them, or between the other two, being "the middle one", else its place among them, north to south
+ * ("2 of 4"). `one` is one of `alike`, itself and not a copy.
  */
 export function whichOfAlike<T extends { coord: LatLng }>(one: T, alike: readonly T[]): string {
   const mean = (of: (p: T) => number) => alike.reduce((sum, p) => sum + of(p), 0) / alike.length;
   const middle = { lat: mean((p) => p.coord.lat), lng: mean((p) => p.coord.lng) };
   const out = Math.max(...alike.map((p) => haversineMeters(middle, p.coord)));
+  const between = betweenTwo(alike);
   const way = (p: T) =>
-    haversineMeters(middle, p.coord) < out * MIDDLE_ONE_SHARE ? 'middle' : wayFrom(middle, p.coord);
+    p === between || haversineMeters(middle, p.coord) < out * MIDDLE_ONE_SHARE
+      ? 'middle'
+      : wayFrom(middle, p.coord);
   if (new Set(alike.map(way)).size === alike.length) return `the ${way(one)} one`;
   const order = [...alike].sort((a, b) => b.coord.lat - a.coord.lat || a.coord.lng - b.coord.lng);
   return `${order.indexOf(one) + 1} of ${alike.length}`;
