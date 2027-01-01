@@ -80,6 +80,11 @@ export interface SheetReport {
   idempotencyKey: string;
   sheet: ReportSheetState;
   bodyName?: string;
+  /**
+   * The bay they found the lake by, in the search. The report is the lake's and says nothing of the bay: it's
+   * where their map opens, and what its lists begin with. So it's never sent.
+   */
+  bayId?: string;
   /** Device GPS at capture, for a lake the cache could not name — the flush resolves it (D30). */
   coord?: LatLng;
   /** Photos picked on this device, not yet uploaded — the draft's own files once saved. */

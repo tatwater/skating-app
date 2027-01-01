@@ -252,6 +252,36 @@ describe('a lake too long for its parts to be a place', () => {
     expect(order).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it('begins with the bay the lake was found by, then what’s nearest it, and waits for it to be read', () => {
+    const box = { inland: [44.63, 44.93], malletts: [44.545, 44.62] } as Record<string, number[]>;
+    const lake = (over: Partial<SheetBody> = {}): SheetBody => ({
+      ...LONG_LAKE,
+      bays: LONG_LAKE.bays.map((b) => ({
+        ...b,
+        bbox: {
+          minLat: box[b.id]?.[0] ?? 0,
+          maxLat: box[b.id]?.[1] ?? 0,
+          minLng: -73.3,
+          maxLng: -73.2,
+        },
+      })),
+      bayId: 'inland',
+      ...over,
+    });
+    const names = () => screen.getAllByRole('button').map((b) => b.textContent);
+    const { rerender } = render(<Harness lake={lake({ bays: [], loading: true })} />);
+    expect(names()).not.toContain('Burlington');
+    rerender(<Harness lake={lake()} />);
+    expect(names().slice(0, 4)).toEqual([
+      'Inland Sea',
+      'Malletts Bay',
+      'Savage Island',
+      'Providence Island',
+    ]);
+    // It's where to look first, and not an answer to the question.
+    expect(whereNow()).toBeNull();
+  });
+
   it('one search finds its bays and its landmarks, and says how many', () => {
     render(<Harness lake={LONG_LAKE} />);
     // The least known of its landmarks waits behind the search.

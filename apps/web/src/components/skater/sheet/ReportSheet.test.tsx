@@ -81,6 +81,7 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 const h = vi.hoisted(() => ({
   capture: vi.fn(),
   queries: new Map<string, unknown>(),
+  bays: [] as unknown[],
   asked: [] as string[],
   lakes: new Map<string, unknown>(),
   status: 'online' as 'online' | 'offline' | 'connecting',
@@ -183,11 +184,18 @@ vi.mock('./InstrumentMap', () => ({
     onPick,
   }: {
     label: string;
-    input: { polygon: { coordinates: number[][][] } | null };
+    input: {
+      polygon: { coordinates: number[][][] } | null;
+      frame?: { minLat: number };
+    };
     aim?: boolean;
     onPick?: (at: { lat: number; lng: number }) => void;
   }) => (
-    <section aria-label={label} data-west={input.polygon?.coordinates[0]?.[0]?.[0]}>
+    <section
+      aria-label={label}
+      data-west={input.polygon?.coordinates[0]?.[0]?.[0]}
+      data-bay={input.frame?.minLat}
+    >
       {onPick && (aim || /went through|\?$/.test(label)) ? (
         <button type="button" onClick={() => onPick({ lat: 43.65, lng: -72.15 })}>
           Tap the map
@@ -217,7 +225,7 @@ vi.mock('./useSheetBody', () => ({
           },
           silhouette: null,
           frame: null,
-          bays: [],
+          bays: h.bays,
           landmarks: [],
           putIns: [],
           parking: [],
@@ -726,6 +734,37 @@ describe('Which lake? (5.2)', () => {
     expect(screen.getAllByText('Coming soon')).toHaveLength(1);
     // The words are live; the questions wait.
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeEnabled();
+  });
+
+  it('a bay picked from the search is where the lake’s map opens', () => {
+    const bbox = { minLat: 43.62, maxLat: 43.64, minLng: -72.18, maxLng: -72.16 };
+    h.bays = [{ id: 's1', name: 'Mascoma North', bbox }];
+    h.queries.set('waterBodies:searchByName', [
+      {
+        kind: 'subArea',
+        _id: 's1',
+        waterBodyId: 'b1',
+        name: 'Mascoma North',
+        parentName: 'Mascoma Lake',
+        type: 'bay',
+        states: ['NH'],
+      },
+    ]);
+    setSheet(blank());
+    vi.useFakeTimers();
+    try {
+      render(<Connected />);
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Find a lake by name' }), {
+        target: { value: 'masc' },
+      });
+      act(() => vi.advanceTimersByTime(NAME_SEARCH_DEBOUNCE_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Mascoma North/ }));
+    expect(screen.getByRole('tab', { name: /Mascoma Lake/ })).toBeInTheDocument();
+    expect(document.querySelector('[data-bay]')).toHaveAttribute('data-bay', '43.62');
+    h.bays = [];
   });
 
   it('picks the lake from the search, and the instrument takes its place', async () => {

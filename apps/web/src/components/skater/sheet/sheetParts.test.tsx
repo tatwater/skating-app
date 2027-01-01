@@ -469,7 +469,13 @@ describe('LakeNameSearch — the keyboard path', () => {
     await user.type(box, 'masc');
     await screen.findByRole('button', { name: /Mascoma North/ });
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowDown}{Enter}');
-    expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
+    expect(onPick).toHaveBeenCalledWith({
+      waterBodyId: 'b1',
+      name: 'Mascoma Lake',
+      bayId: 's1',
+    });
+    await user.click(screen.getByRole('button', { name: /^Mascoma Lake/ }));
+    expect(onPick).toHaveBeenLastCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
   });
 
   describe('what a row says', () => {

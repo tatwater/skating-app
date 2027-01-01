@@ -25,6 +25,7 @@ import {
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
 import { deviceZone } from './deviceZone';
+import type { PickedLake } from './LakeNameSearch';
 import { lakeChangeWords, reportRemovalWords, unplaced, withoutLake } from './offItsLake';
 import { roomInPost } from './postLimit';
 
@@ -187,17 +188,15 @@ export function meterLabel(answered: number): string {
  * A lake picked for a Report (Which lake?): through the reducer, so another lake's ghosts go — and a
  * different lake un-places the Report's photos, so a pin made on the last one never posts on this one.
  */
-export function setReportBody(
-  post: PostSheet,
-  reportId: string,
-  picked: { waterBodyId: string; name: string },
-): PostSheet {
+export function setReportBody(post: PostSheet, reportId: string, picked: PickedLake): PostSheet {
   return updateReport(post, reportId, (r) => {
     const same = r.sheet.waterBodyId === picked.waterBodyId;
+    const { bayId: _bay, ...rest } = same ? r : withSpot(r, undefined);
     return {
       // Where someone went through was on the other lake too (D503).
-      ...(same ? r : withSpot(r, undefined)),
+      ...rest,
       bodyName: picked.name,
+      ...(picked.bayId !== undefined ? { bayId: picked.bayId } : {}),
       sheet: sheetReducer(r.sheet, { type: 'setBody', waterBodyId: picked.waterBodyId }),
       coord: undefined,
       photos: same ? r.photos : unplaced(r.photos),
@@ -268,7 +267,7 @@ export function withoutNoLake(post: PostSheet, waterBodyId: string): PostSheet {
     ...post,
     reports: post.reports.map((r) => {
       if (r.sheet.waterBodyId !== waterBodyId) return r;
-      const { bodyName: _name, coord: _coord, ...report } = withSpot(r, undefined);
+      const { bodyName: _name, bayId: _bay, coord: _coord, ...report } = withSpot(r, undefined);
       const { waterBodyId: _id, ...sheet } = report.sheet;
       return { ...report, sheet, photos: unplaced(report.photos) };
     }),

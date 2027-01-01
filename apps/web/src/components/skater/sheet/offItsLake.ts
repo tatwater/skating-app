@@ -49,6 +49,7 @@ export function unplaced(photos: readonly DraftPhoto[]): DraftPhoto[] {
 export function withoutLake(report: SheetReport, idempotencyKey: string): SheetReport {
   const {
     bodyName: _name,
+    bayId: _bay,
     coord: _coord,
     savedHazardRefs: _refs,
     sentPins: _pins,
