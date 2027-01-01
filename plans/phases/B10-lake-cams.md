@@ -164,6 +164,147 @@ against it, and the date we looked), any "no" from its owner, and its last check
   person. We can't tell when somebody looked at a camera instead, so this is wording, not a refusal. The
   same goes for marking a hazard. Email already read into reports under the old rule stays as it is.
 
+### §1.4 — The contract the builders code against
+
+Built here: core's `lakeCams/`, the tables, what skaters read, the loader's functions, and lakes that carry
+their cameras through a merge, an unmerge and a prune. The rest is named and shaped here, for its builder
+to write. A name or shape that has to change, changes here in the same commit.
+
+| File | Whose | What |
+| --- | --- | --- |
+| `packages/core/src/lakeCams/` | built | Every rule. Each number is in `settings.ts` |
+| `convex/lakeCams.ts` | built | What skaters read, and the open count |
+| `convex/lakeCamsLoad.ts` | built | The launch data's way in |
+| `convex/lib/lakeCams/rows.ts`, `fields.ts`, `validators.ts` | built | Every write of a camera goes through these |
+| `convex/lakeCamsChecker.ts`, and more in `lib/lakeCams/` | the checker | §2 |
+| `convex/lakeCamsStaff.ts` | the console | Staff's writes, and Machinery's reads |
+| `convex/lakeCamsAsks.ts` | flags and suggestions | §5's asks, §7 |
+
+**The tables.** A skater's query re-runs when a row it read is written, so a camera is split by who writes it:
+
+| Table | Holds | Written by |
+| --- | --- | --- |
+| `lakeCams` | the camera, its place, why we may show it, any "no" | staff, the loader; the checker only `onSince` |
+| `lakeCamStates` | its video, its picture, when it was last seen | the checker, only when what a skater sees changes, or hourly for a stream still live |
+| `lakeCamChecks` | every look, the last picture's hash, the pace. Staff only | the checker, each look |
+| `lakeCamTroubles` | spells of trouble. Staff only | the checker |
+| `lakeCamChannels` | a YouTube channel's name and its searches | the checker |
+| `lakeCamOpens` | opens a day, never who | `countOpen` |
+| `lakeCamsGone` | a camera staff deleted, so no load brings it back | `deleteCamera` |
+
+#### What skaters read
+
+- `lakeCams.listForBody({ waterBodyId })` → `LakeCamList { cams: LakeCamView[], servedAt }`. Cameras that are
+  off come last.
+- `lakeCams.listInViewport({ viewport })` → `LakeCamMark[]`. Group them with core's `groupBySpot`, and draw a
+  wedge with `viewWedgeRing`.
+- `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller.
+- An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt))`.
+- `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
+  vouched for. A `privateHome` camera never has a mark, whoever placed it.
+
+#### Rules no builder repeats for itself
+
+- **What a skater may see:** `cameraStanding`, `cameraShows`, `cameraMark`, `shownPlacement`. `link_only` and an
+  owner's "no" never play, and a page with `noLink` is never offered.
+- **Writing a camera:** `readCamera(fields)` tidies and refuses, and gives the two keys. `readPlacement` does
+  the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
+- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt })` replaces the last and deletes it, or
+  deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
+
+#### `lakeCamsChecker.ts`
+
+- **`internal.lakeCamsChecker.checkDue({})`**, an action: the schedule, **production only** (D465). Its cron goes in
+  `cronJobs.ts` as `runsOn: 'production'` and in `PRODUCTION_ONLY_JOBS`, and each continuation asks
+  `continuesHere`.
+- **`lakeCamsChecker.checkNow({ cameraId })`**, a mutation for staff on any deployment, and dev's only way to
+  check → `{ started: true } | { started: false; nextAt: number | null }`.
+- **Both call `claimVisit(ctx, cameraId, now)` first**, which writes the visit down before it's made, so an
+  owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
+  feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
+  out, and a stream we have no words for. The pace is `checkEveryMs`: staff's number, or else no faster than the
+  picture changes or ten minutes, and thirty for a road feed.
+- **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
+  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days.
+- **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
+  `claimSearch(ctx, channelId, now)` before its `search.list`: 90 in any 24 hours over all channels, and a wait
+  that doubles from an hour to a day. Match with `isCamerasStream(source, title)`; two that match are
+  `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found.
+- **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
+  `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS
+  alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept.
+- **`looksBlank(bytes)`** is trouble `tiny_file`: the picture isn't put up, and the last one ages.
+- **A YouTube camera keeps no history:** no `recent`, `changes` or pace, and its trouble is deleted when it ends.
+- **`onSince`** is set when `cameraShows` starts to give a picture or a video, and cleared when it stops, also by
+  time alone.
+- **Files owed:** retry `lakeCamStates.filesOwed` at each look.
+
+#### `lakeCamsStaff.ts`
+
+Writes need a new capability, `body.cameras` (moderator). Reads use `body.read`. Each write leaves an audit row with
+the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a `ConvexError` in plain words.
+
+| Function | Takes | Gives |
+| --- | --- | --- |
+| `add` | `cameraFields`, `placement?: { point, bearingDeg?, widthDeg? }` | `{ cameraId }`, or refuses, naming the camera that's already there |
+| `edit` | `cameraId`, `cameraFields` in part. Never `ownerNo`, `hidden` or a placement | `null` |
+| `place` | `cameraId`, `point?`, `bearingDeg?`, `widthDeg?`; `null` clears one | `null`. What's given becomes `person` |
+| `confirmPlacement` | `cameraId`, `saw: { point?, bearingDeg?, widthDeg? }` | `null`. *That's right*: each guess equal to what staff saw becomes `person`; refused if it has changed |
+| `takeDown` | `cameraId`, `how: 'asked' \| 'terms'`, `note?` | `{ actionId }`. Sets `ownerNo`, clears `onSince`, calls `dropPicture`, in one transaction |
+| `undoTakeDown` | `actionId` | `null`. For a mistake: only the newest takedown, and only by undo. The picture returns at the next check |
+| `restore` | `cameraId`, `ownersYes: { note, at }` | `null`. Clears `ownerNo`, and the permission becomes `owner_said_yes` |
+| `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too |
+| `sayOff`, `sayOn` | `cameraId`, and for `sayOff` `lastSeenAt?` | `null`. A link whose camera staff found dark |
+| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there |
+| `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeUnitsToday }` |
+| `get` | `cameraId` | `StaffCam \| null` |
+
+- `not_checked_yet` is core's `hasUncheckedPlacement`.
+- `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
+  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`.
+- `StaffCam`: that, the whole `lakeCams` row with each part's `placed`, `recent`, `troubles`, `visitedAt`, the
+  `nextAt` it may be checked, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
+  For YouTube staff see only when it was last seen live.
+
+#### `lakeCamsAsks.ts`
+
+All three reuse the Inbox, so an ask keeps its lanes, its undo and its erasure. Their tables' owners make the
+changes.
+
+| Function | Takes | Lands as |
+| --- | --- | --- |
+| `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
+| `itsMyCamera` | `cameraId`, `message`, `wants: 'link_only' \| 'nothing'` | `supportTickets`, with a new optional `lakeCamId` |
+| `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
+| `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }`. Placed by the staff member, `person` |
+| `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
+
+- `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
+  hidden: it's recognized, and nothing about it is told. It looks for `sourceKey` and `pageKey`, and sends no
+  request of ours to any address but YouTube's.
+- Anything YouTube answered about a suggestion carries its `fetchedAt`, and goes at 28 days like the rest.
+- Approving one that matches a camera whose owner said no changes nothing on that camera.
+
+#### The launch data
+
+- `internal.lakeCamsLoad.addMissing({ cameras })`, 50 a call → `{ key, did, why? }[]`, where `did` is `added`,
+  `there`, `gone` or `refused`. It only creates.
+- `internal.lakeCamsLoad.listCameras({ cursor? })` and `listGone({ cursor? })`, 100 a page.
+
+| In `cameras.json` | In the row |
+| --- | --- |
+| `key`, `name`, `place`, `credit`, `noLink`, `noPin`, `noDirection`, `privateHome`, `weakView`, `notes` | the same names |
+| `waterBody` | `waterBodyId`, found by the loader. `missingWaterBody` holds the camera back, so it has no home |
+| `source` | `vermontRoads`: `netId` is its `network`, `id` its `cameraId`. `usgs`: `cameraId` is its `camId`. `onlyStream` is `onlyStreamOnChannel` |
+| `source.expectedMinutes` | `expectedEveryMs` |
+| `owner.name`, `owner.page` | `ownerName`, `pageUrl` |
+| `permission` | `written_terms`, `none_found_against`, `link_only`, each with `evidence` and `lookedAt`. `ownerForbids` is `ownerNo { how: 'terms', at, note }` and no permission |
+| `position`, `direction`, `width` | `pin`, `direction`, `width`. `check` and `reason` are `placed.note` |
+| `confirm` | `toConfirm` |
+| `standing` | not stored: it follows from the rest. An `off` link is sent `off: true` |
+| `lastSeen` | `lastSeenOn`. A `null` is left out: never seen working |
+| `notGoingIn` | no lake, and `hidden { reason, at, note }`. The loader picks the `reason`; the list has only words. `address` is `pageUrl`. `covers` over 1 is held back |
+
 ## §2 — The checker and the picture keeper
 
 ### §2.1 — The checker
