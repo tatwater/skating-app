@@ -17869,8 +17869,8 @@ a confirmer across a block without naming them.
   page. To the other person the same report is an ordinary one. The server decides it (`loadBlockSets`), so the web and the
   phone app say the same. That goes for the hazards its author marked apart from it: "Also marked by" has the byline's name.
 - **Across a block either way, a hazard's confirmer is counted and not named**: "Confirmed by Sam K. and 1 other". The
-  server sends neither name nor id, for a pin folded into another too, as it does for a reporter. What a report's author said of hazards already on the map isn't listed on their report
-  across a block either: the two would put a name to the count. Staff who read content see who, in all of these.
+  server sends neither name nor id, for a pin folded into another too, as it does for a reporter. What a report's
+  author said of hazards already on the map isn't listed on their report across a block either. Staff who read content see all of it.
 - **What a block leaves out is unchanged and says nothing of why**: each other's profile, comments and notices.
 - **The question before blocking says so**: "We don't tell them, and only you'll see "Blocked" on their reports."
 - **Where somebody stood to answer about a hazard goes to nobody**, block or none.

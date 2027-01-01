@@ -3423,8 +3423,7 @@ reads like one a moderator hid. A comment is never refused over a block. The exp
 
 **What it left.**
 - What somebody who was blocked should see on pressing *Not helpful* is still D647's open question.
-- A hazard across a block has no "reported by", which to somebody signed in is a gap nothing else leaves. Whether it should say
-  something instead is the founder's to answer.
+- What a hazard's page says in place of its reporter, across a block, is the founder's to answer.
 
 **Not tried:** a real phone.
 
