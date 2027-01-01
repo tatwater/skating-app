@@ -122,7 +122,9 @@ export function LakeSidebar({
       data-slot="lake-sidebar"
       data-sheet-scroller=""
       className={cn(
-        'relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg',
+        // Given the focus when a card closes and its row isn't here to take it (`restoreFocus`): no ring,
+        // which round a whole column says nothing.
+        'relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg outline-none',
         ONE_SCROLLER,
         COLUMN_SIZED,
         'border-0 border-r border-solid border-line',
