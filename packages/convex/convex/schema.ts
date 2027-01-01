@@ -403,6 +403,8 @@ export default defineSchema({
      * them, which is "not known", never "none". Staff only, and in the person's own export.
      */
     signInMethods: v.optional(signInMethodsValidator),
+    /** When Clerk last changed the account `signInMethods` was read from (ms): older news is refused. */
+    signInMethodsAt: v.optional(v.number()),
     /**
      * The two transports over the inbox (D174): a phone push, and an email for the types in
      * `NOTIFICATION_EMAIL_ELIGIBLE`. Not a per-type matrix — the per-type toggles decide *what*, these

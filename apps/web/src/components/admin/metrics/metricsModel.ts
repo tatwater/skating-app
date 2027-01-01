@@ -387,7 +387,7 @@ export type ShowingUpData = {
   /** `null` until a read ranks the season's bodies. */
   mostReported: MostReportedRow[] | null;
   /** As of the last daily read of Clerk, whichever season is shown; `null` before the first. */
-  signInMethods: { counts: SignInCounts; readAt: number } | null;
+  signInMethods?: { counts: SignInCounts; readAt: number } | null | undefined;
 };
 
 /** Each group's name on *Ways to sign in*. */

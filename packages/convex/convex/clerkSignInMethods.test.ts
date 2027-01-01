@@ -252,7 +252,7 @@ describe('the daily read', () => {
           created_at: CREATED_FROM - n * 1_000_000 - i,
         })),
       );
-    await expect(run(t)).rejects.toThrow(`more than ${MAX_PAGES * CLERK_LIST_PAGE} accounts`);
+    await expect(run(t)).rejects.toThrow(`more accounts than ${MAX_PAGES} requests read`);
     expect(clerk.asked).toHaveLength(MAX_PAGES);
     expect(await totals(t)).toEqual([]);
   }, 30_000);
@@ -310,7 +310,7 @@ describe('the daily read', () => {
     const clerk = fakeClerk();
     clerk.add('ada', { updated_at: NOW - 5000 });
     const id = await seed(t, 'ada', {
-      clerkUpdatedAt: NOW,
+      signInMethodsAt: NOW,
       signInMethods: { google: true, apple: false, passkeys: 0, phone: false },
     });
     expect((await run(t)).cronReport.counts).toMatchObject({ updated: 0 });
@@ -410,6 +410,41 @@ describe('the webhook’s half', () => {
     expect(await methodsOf(t, id)).toMatchObject({ google: true });
   });
 
+  test('a delivery older than the daily read can’t undo it, even when the read found nothing new', async () => {
+    const t = harness();
+    const clerk = fakeClerk();
+    clerk.add('ada', { updated_at: NOW - 1000, external_accounts: [google] });
+    // `clerkUpdatedAt`, the address's stamp, is older than both and isn't the daily read's to move.
+    const id = await seed(t, 'ada', {
+      clerkUpdatedAt: NOW - 9000,
+      signInMethods: { ...KEPT, google: true, passkeys: 0 },
+    });
+    expect((await run(t)).cronReport.counts).toMatchObject({ updated: 0 });
+    await apply(t, { signInMethods: { google: false }, updatedAt: NOW - 5000 });
+    expect(await methodsOf(t, id)).toMatchObject({ google: true });
+    await apply(t, { signInMethods: { google: false }, updatedAt: NOW });
+    expect(await methodsOf(t, id)).toMatchObject({ google: false });
+  });
+
+  test('the daily read leaves the address’s stamp alone', async () => {
+    const t = harness();
+    fakeClerk().add('ada', { updated_at: NOW });
+    const id = await seed(t, 'ada', { clerkUpdatedAt: NOW - 9000 });
+    await run(t);
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      clerkUpdatedAt: NOW - 9000,
+      signInMethodsAt: NOW,
+    });
+  });
+
+  test('someone banned: two deliveries out of order keep the newer', async () => {
+    const t = harness();
+    const id = await seed(t, 'ada', { status: 'banned', signInMethods: KEPT });
+    await apply(t, { signInMethods: { google: false }, updatedAt: NOW });
+    await apply(t, { signInMethods: { google: true }, updatedAt: NOW - 1 });
+    expect(await methodsOf(t, id)).toMatchObject({ google: false });
+  });
+
   test('a part of the picture with nothing kept yet waits for the daily read', async () => {
     const t = harness();
     const id = await seed(t, 'ada');
@@ -421,6 +456,7 @@ describe('the webhook’s half', () => {
     const t = harness();
     const id = await seed(t, 'ada', { signInMethods: KEPT });
     await t.withIdentity({ subject: 'ada' }).mutation(api.accountDeletion.requestDeletion, {});
+    expect(await t.run((ctx) => ctx.db.get(id))).not.toHaveProperty('signInMethodsAt');
     expect(await methodsOf(t, id)).toBeNull();
     await apply(t, { signInMethods: { ...KEPT, google: true }, updatedAt: NOW + 1 });
     expect(await methodsOf(t, id)).toBeNull();

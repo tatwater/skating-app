@@ -171,6 +171,8 @@ describe('Account', () => {
     expect(at({ signInMethods: none })?.second).toBeUndefined();
     expect(at({ signInMethods: { ...none, passkeys: 1 } })?.second).toBe('1 passkey');
     expect(at({ signInMethods: { ...none, passkeys: 2 } })?.second).toBe('2 passkeys');
+    // A server older than the page sends none at all.
+    expect(at({ signInMethods: undefined })?.status).toBe('Not read from Clerk yet');
     expect(at({ signInMethods: null })).toMatchObject({
       status: 'Not read from Clerk yet',
       tone: 'quiet',

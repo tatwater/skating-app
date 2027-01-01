@@ -9,12 +9,13 @@ import {
   BOARD_COVERAGE,
   BOARD_DAYS,
   BOARD_KEEPING_UP,
+  BOARD_SHOWING_UP,
   METRICS_NOW,
   RECORDED_COVERAGE,
 } from './metricsFixtures';
 import { metricsNotRecorded, SUPPORT_CATEGORIES } from './metricsModel';
 import { AgeValue, ColumnHead, DayTick, SeasonNotOpen } from './metricsParts';
-import { MostReported, ShowingUpStats, VantageSplit, WaysToSignIn } from './ShowingUp';
+import { MostReported, ShowingUp, ShowingUpStats, VantageSplit, WaysToSignIn } from './ShowingUp';
 
 describe('ChartLegend', () => {
   it('draws a bar as a square and a line as a hairline, in the series ink', () => {
@@ -215,6 +216,13 @@ describe('Showing up', () => {
     );
     rerender(<WaysToSignIn counts={null} />);
     expect(container.querySelector('[data-slot="ways-in"]')).toHaveAttribute('data-unrecorded');
+  });
+
+  it('says the ways to sign in aren’t recorded when the server is older than the page', () => {
+    const { signInMethods: _absent, ...older } = BOARD_SHOWING_UP;
+    const { container } = render(<ShowingUp data={older} days={BOARD_DAYS} />);
+    expect(container.querySelector('[data-slot="ways-in"]')).toHaveAttribute('data-unrecorded');
+    expect(screen.queryByText(/^As of/)).toBeNull();
   });
 
   it('opens the chosen body, and rows stay plain without a handler', async () => {

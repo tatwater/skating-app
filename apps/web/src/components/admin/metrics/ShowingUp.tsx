@@ -654,7 +654,8 @@ export function ShowingUp({
       <Section
         title="Ways to sign in"
         end={
-          data.signInMethods !== null && (
+          // Absent, not `null`, from a server older than this page (a rollout, a rollback).
+          data.signInMethods != null && (
             <SpanTag>As of {instantLabel(data.signInMethods.readAt, timeZone)}</SpanTag>
           )
         }

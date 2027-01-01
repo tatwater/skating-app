@@ -171,6 +171,7 @@ export const FOUNDER_CLEARED = [
   'profileImageUrl',
   'clerkUpdatedAt',
   'signInMethods',
+  'signInMethodsAt',
   'moderatedByUserId',
   'groupReplyPendingEmail',
   'groupReplyPendingAt',

@@ -403,8 +403,9 @@ function grantRow(
  * "Email · Google · Phone": email first, since every account has one. Passkeys are a count, on the row's
  * second line: with everything connected, one line was cut off.
  */
-export function signInWords(m: PersonRead['signInMethods']): string {
-  if (m === null) return F.signInUnread;
+export function signInWords(m: PersonRead['signInMethods'] | undefined): string {
+  // Absent, not `null`, from a server older than this page (a rollout, a rollback).
+  if (m == null) return F.signInUnread;
   return [F.email, m.google && F.google, m.apple && F.apple, m.phone && F.phone]
     .filter((part) => part !== false)
     .join(' · ');
@@ -457,7 +458,7 @@ export function accountRows(
       key: 'sign-in',
       label: F.signsInWith,
       status: signInWords(p.signInMethods),
-      tone: p.signInMethods === null ? 'quiet' : 'ok',
+      tone: p.signInMethods == null ? 'quiet' : 'ok',
       ...(passkeys > 0 && { second: F.passkeys(passkeys) }),
       buttons: [],
     });

@@ -357,7 +357,7 @@ export const applyClerkMirrors = internalMutation({
   handler: async (ctx, { clerkUserId, email, profileImageUrl, signInMethods, updatedAt }) => {
     const profile = await profileForClerkUser(ctx, clerkUserId);
     if (profile === null) return null;
-    // First, and by its own gate: it compares with the stamp the mirrors below are about to move.
+    // By its own gate and its own stamp, not the mirrors' below.
     if (signInMethods !== undefined) {
       await writeSignInMethods(ctx, profile, signInMethods, updatedAt);
     }

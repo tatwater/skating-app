@@ -49,7 +49,10 @@ import {
 export const JOB = 'refresh sign-in methods';
 /** Users one request asks for (`limit` is 1–500). */
 export const CLERK_LIST_PAGE = 200;
-/** Requests one run makes at most: 40,000 accounts. Past it the run fails and saves no totals. */
+/**
+ * Requests one run makes at most: just under 40,000 accounts, since each page reads the last one's edge
+ * again. Past it the run fails and saves no totals.
+ */
 export const MAX_PAGES = 200;
 /** No page is asked for past this: one request's timeout and its writes still fit under the limit. */
 export const RUN_DEADLINE_MS = 8 * 60_000;
@@ -94,7 +97,7 @@ export async function runHandler(ctx: ActionCtx): Promise<{ cronReport: CronRepo
     let place = CLERK_START;
     for (;;) {
       if (tally.clerkReads === MAX_PAGES) {
-        throw stop(`more than ${MAX_PAGES * CLERK_LIST_PAGE} accounts`);
+        throw stop(`more accounts than ${MAX_PAGES} requests read`);
       }
       if (Date.now() - startedAt >= RUN_DEADLINE_MS) {
         throw stop(`not read whole in ${RUN_DEADLINE_MS / 60_000} minutes`);
@@ -190,7 +193,7 @@ export const applyPage = internalMutation({
       else if (profile.status === 'deleted' || isLeaving(profile)) beingDeleted++;
       else {
         const kept = await writeSignInMethods(ctx, profile, read, updatedAt);
-        if (kept.wrote) updated++;
+        if (kept.changed) updated++;
         if (kept.methods !== null) methods.push(kept.methods);
       }
     }
