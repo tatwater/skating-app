@@ -205,7 +205,7 @@ function Groups({
         ? `[data-panel-trigger="${CSS.escape(panelTriggerKey('report', reportId))}"]`
         : `[data-group="${waiting.key}"]`;
     const target = list.current?.querySelector<HTMLElement>(at);
-    target?.scrollIntoView({ block: 'center' });
+    if (target) showPost(target);
     target?.focus({ preventScroll: true });
   };
   return (
@@ -276,6 +276,25 @@ function Groups({
       })}
     </div>
   );
+}
+
+/**
+ * Brings a report into view with the whole post it's in, whose it is at its head: one taller than the view
+ * starts at its top, clear of what sticks there. Down a long post the report itself is what's shown.
+ */
+function showPost(report: HTMLElement): void {
+  const post = report.closest<HTMLElement>('[data-slot="feed-card"]');
+  const view = report.closest('[data-slot="skater-page"]');
+  if (post === null || view === null) {
+    report.scrollIntoView({ block: 'center' });
+    return;
+  }
+  const bar = Number.parseFloat(getComputedStyle(view).scrollPaddingTop) || 0;
+  const fits = post.offsetHeight <= view.clientHeight - bar;
+  post.scrollIntoView({ block: fits ? 'center' : 'start' });
+  const { top, height } = report.getBoundingClientRect();
+  if (top + height / 2 > view.getBoundingClientRect().bottom)
+    report.scrollIntoView({ block: 'center' });
 }
 
 /** What a reader of the first reports should know of the rest: the warnings further down, and what isn't there. */

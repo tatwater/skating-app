@@ -568,6 +568,40 @@ export const Groups: Story = inGroups(() => laptopScreen(1280, 800));
 export const GroupsOnAPhone: Story = inGroups(() => phoneScreen(360, 700));
 
 /**
+ * *Show it* brings a warning into view with whose post it's in, clear of the bar that sticks over a phone's
+ * reports. Where there isn't room for both, it's the report that's shown.
+ */
+export const ShowsWhoseItIs: Story = {
+  args: {} as never,
+  render: () => inWindow(<GroupsHarness />),
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    const page = scroller(canvasElement);
+    for (const [height, both] of [
+      [560, true],
+      [480, true],
+      [420, true],
+      [300, false],
+    ] as const) {
+      await phoneScreen(360, height);
+      page.scrollTop = 0;
+      await frame();
+      await realPointer().press(await q.findByRole('button', { name: 'Show it' }));
+      const warned = must(
+        page.querySelector<HTMLElement>('[data-panel-trigger="report:grouped-7"]'),
+      );
+      await frame();
+      const whose = must(warned.closest('[data-slot="feed-card"]')?.querySelector('header'));
+      const { left, top } = whose.getBoundingClientRect();
+      const drawn = whose.contains(document.elementFromPoint(left + 4, top + 1));
+      const { y } = middleOf(warned);
+      await expect(drawn, `${height} tall`).toBe(both);
+      await expect(y, `${height} tall`).toBeLessThan(page.getBoundingClientRect().bottom);
+    }
+  },
+};
+
+/**
  * The last page is all for the last group. The other groups have nothing more to load, and the line at the
  * top has a warning to give: both are over what's being read, and neither moves it.
  */
