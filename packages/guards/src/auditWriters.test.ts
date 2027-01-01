@@ -131,6 +131,8 @@ test('one audit-reason cap: AUDIT_REASON_MAX, nowhere a second', () => {
     'MAX_LEGAL_HOLD_NOTE_LENGTH',
     'REPORT_CHIP_NOTE_MAX_CHARS',
     'ACCIDENT_NOTE_MAX_CHARS',
+    // A lake cam's own notes, on its row (B10).
+    'MAX_CAMERA_NOTE_CHARS',
   ]);
   expect(found.filter((name) => !notReasons.has(name)).sort()).toEqual(['AUDIT_REASON_MAX']);
   // An exemption whose cap is gone would let a new cap under that name past unseen.

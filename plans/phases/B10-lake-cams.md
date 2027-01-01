@@ -1,0 +1,861 @@
+# Phase B10 — Lake cams: see the lake before you drive to it
+
+*Public cameras that look at a lake, shown on the lake's page in our own viewer, with a mark on the map
+for where each one stands and which way it points. A camera we may not show is still listed, and opens
+its owner's site.*
+
+> **Status:** in progress, 2027-01-01. The founder scoped it, answered the questions and approved building
+> all of it the same day. It was a feature plan until then. The founder's rulings are D731 to D737, D740 and
+> D741; the way we keep pictures is the governor's, D738; first guesses at pins are D739, from both. **Built
+> so far:** the foundation (§12's B10-1), which shows skaters nothing yet. **B10 closes when the website has
+> it.**
+> The phone comes much later, and §9 is the plan for it.
+>
+> **The mock:** *Gli · Lake cams* in Paper, 28 boards. Its gallery boards are marked *Later*.
+
+**It's feasible, in our own viewer, for a useful set of cameras.** Playing video is the easy part. The
+work is in three other places: permission to show each camera, noticing when one dies or freezes, and
+somebody placing each one on the map, because no source says which way a camera points.
+
+The workstreams are §1 to §9. After them: the founder's setup (§10), the launch list (§11), the pull
+requests (§12), the tests (§13), and what is still open (§14).
+
+## Why it's worth building
+
+- **Skaters already do this by hand.** 43 of the 2,472 messages in the community corpus mention a
+  webcam, and the links go to marinas, yacht clubs and a steamboat company.
+- **It fills the gap between satellite passes.** Sentinel-2 comes every few days and can't see through
+  cloud. A camera is there this morning.
+
+## What the founder settled (2027-01-01)
+
+1. **Staff may add cameras by hand,** as an exception to D70. What D70 fears is text nobody can tell has
+   gone stale. A camera row is checked by a machine many times a day and says so itself when it goes
+   dark. The direction it points is the one part nothing checks. (D741)
+2. **Cameras on the lake's page and still pictures are built together,** as two pull requests back to
+   back (§12).
+3. **The founder writes to camera owners,** from their own address (§14.3). Since ruling 7, only two
+   owners need a yes first; to anyone else a letter is a courtesy.
+4. **The app won't ask for reports made from a webcam** (the founder's leaning: "we might not allow"
+   them). Once a camera is in the app, everyone can look for themselves. This narrows D191, which counts
+   one as a report from the shore. (D734)
+5. **Skaters can suggest cameras,** and staff should need little more than *Approve*. (D735)
+6. **A camera that goes dark stays listed, marked off.** People can see we know about it, so nobody adds
+   it again. Only its picture goes. **The same goes for a camera that was already dark when we found
+   it,** as long as it looks at a lake. One with no lake in view is kept for staff only. (D732)
+7. **Only an explicit "no" stops us showing a camera.** Silence doesn't. Anything else we show, and take
+   down when its owner asks. The way to ask ships with the first cameras (§5). (D731)
+8. **A camera we may not show is still listed,** and opens its owner's site in a new tab. That covers an
+   owner who forbids it now and one who asks later. The one exception: staff can hide a camera completely
+   when its owner doesn't want the link either, or it shows somebody's home. (D731)
+9. **An old picture goes amber at six hours and red at a day,** and comes off at three days. The founder
+   said two or three; three is the plan's pick. (D733)
+10. **Forms open the way a report does,** as the inset card over the lake's sidebar (`InsetCard`), so the
+    map stays put: suggesting a camera, and asking for one to come down. (D735)
+11. **Machinery watches every camera as if it were a job** (§6). (D736)
+12. **No gallery for now.** Browsing by camera belongs in a later Explore that filters, not on a page of
+    its own (§8.2). (D737)
+13. **All 37 cameras show in full at launch,** including the nine pictures with no terms found against them,
+    because the takedown ships at the same time. Legal advice comes later, in one batch with the other open
+    questions, and nothing waits on it. (D731)
+14. **We make a first guess at every pin and direction, and the founder checks each one in the console.**
+    (D739)
+15. **The phone is out of this phase.** The mobile build comes much later (§9).
+16. **A lake cam keeps its lake active between seasons,** as a saved put-in does, unless it was taken down,
+    hidden, or hasn't worked for a year. It never wakes an inactive lake. (D740)
+
+## What the scoping checked (2027-01-01, late morning)
+
+### The cameras the founder was sent
+
+| Camera | How it's served | Can we show it? |
+| --- | --- | --- |
+| Mirror Lake, Lake Placid | Skyline's page wraps a YouTube stream that belongs to the Ausable Freshwater Center | **Yes.** Live, and its owner allows embedding. Use YouTube, not Skyline |
+| Memphremagog at Newport | WCAX's YouTube stream | **Yes.** Live, and embedding is allowed |
+| Moosehead at Rockwood | maine-webcams.com embeds four fixed YouTube videos | **Yes, but not from that page.** None of its four played. The same cameras were live on YouTube at newer addresses |
+| Lake Morey | One picture on the resort's page, replaced every five minutes | **Yes.** An ordinary picture, not a stream, and nothing forbids it |
+| Island Pond | A YouTube stream | **Yes.** Live, embedding is allowed, and the founder has looked at the view |
+
+**The Moosehead result shapes the design.** A YouTube stream gets a new address when it restarts, so a
+saved address goes dead. We have to follow the channel, not the video.
+
+**The launch list is §11:** 37 cameras to show, 6 that open their owner's site, and 13 that go in marked
+off.
+
+### Is there a national database?
+
+Two come close, and one regional feed is better than either.
+
+| Source | What's there | Terms | Verdict |
+| --- | --- | --- | --- |
+| **New England road cameras** ([developer portal](http://nec-por.ne-compass.com/DeveloperPortal)) | 494 cameras in Vermont, New Hampshire and Maine, 395 online. Still pictures, no key | Use and redistribution allowed, with credit; revocable | **Use it, for a hand-picked few** |
+| **USGS river and lake cameras** ([API](https://api.waterdata.usgs.gov/docs/nims)) | 1,471 nationwide; 110 usable entries in New York, 3 in Maine, 9 in Massachusetts, **none in Vermont or New Hampshire**. Stills every 5 to 60 minutes, with history and a time-lapse | Federal; published for public use | **Use it.** Few, but the cleanest source there is |
+| **YouTube** | Most private lake cameras found | Embedding allowed with [firm rules](https://developers.google.com/youtube/terms/required-minimum-functionality) | **Use it** |
+| **Windy webcams** ([API](https://api.windy.com/webcams/docs)) | The largest worldwide catalog. Ours couldn't be counted without a key | Free: small pictures, credit and a link, Windy may show ads. Full size is €9,990 a year | **Use it to find cameras.** Display only if the count is worth it |
+| **New York and Massachusetts road cameras** | Separate state systems | Not read yet | Later |
+| **Skyline, EarthCam, maine-webcams.com** | Directories of other people's cameras | Skyline forbids copying and allows only its own embed code | **Use them to find the owner,** then go to the source |
+
+### Do road cameras see lakes?
+
+Every government camera was measured against our corpus, and pictures were opened from those nearest a
+shore.
+
+| | Online | Within 250 m of a listed water body (2 ha and up) | Of those, pictures opened | Show the water well |
+| --- | --- | --- | --- | --- |
+| Vermont roads | 86 | 14 | 12 | **5**, and 2 more catch a sliver |
+| New Hampshire roads | 180 | 13 | 4 | 0 |
+| Maine roads | 129 | 5 | 4 | 0 |
+| USGS, New York | 80 | 6 | 3 | **2** |
+
+13 road cameras between 250 and 500 m from a shore were opened too. None showed water, so it isn't worth
+looking farther out.
+
+**The good ones are very good.** The Vermont causeway cameras look straight across Lake Champlain: US-2
+at the Milton sandbar, US-2 and VT-78 at Alburgh. VT-14 shows Hardwick Lake. USGS has Champlain at Port
+Henry and the lake's outlet at Rouses Point. **The rest look at pavement.** A camera 15 m from Canobie
+Lake shows only the highway, and USGS's Owasco Lake camera shows a measuring stick.
+
+**The feed can also have the wrong place.** Two Maine pictures print a different town from the one the feed
+gives: its Sherman camera says Hampden, and its Waldoboro camera says Wesley.
+
+So **nearness can suggest a camera, but a person has to look at the picture before it goes in.** Nothing
+is added automatically.
+
+### The "huge public IP camera site"
+
+That's Insecam, or something like it. **Don't use it, even to look.** It lists cameras whose owners
+never changed the password, so being listed isn't permission. We'd be showing people's property without
+their knowledge, under our name. The practical case is as strong: there's no one to ask, and nothing
+reliable says which lake a camera is on. Every camera we show has an owner we can name.
+
+## §1 — The contract and the table
+
+### §1.1 — Three kinds of camera
+
+| Kind | In the viewer | What the skater is told |
+| --- | --- | --- |
+| **Live video** (YouTube) | YouTube's own player, started by a tap | "Live", the channel's name, when we last checked |
+| **Still picture** (USGS, roads, any owner who hasn't said no) | Our viewer, refreshed while open | How old the picture is, always |
+| **Link** (an owner who says no, or a player we can't use) | A card with the name and place, and a button that opens the owner's page in a new tab | That it only plays on the owner's site |
+
+Nobody's yes is needed for a link, so a "no" never makes a camera disappear.
+
+### §1.2 — The `lakeCams` table
+
+One row per camera: its water body, name, kind, address or channel, where it stands, the direction and
+width of its view, **whether that place is a guess, confirmed by a person, or published by the feed** (D739),
+its owner, the credit line, **why we may show it** (written terms, or none found
+against it, and the date we looked), any "no" from its owner, and its last check.
+
+- **Bounds:** at most 24 to a lake (Champlain has 17 on the list already) and 500 in all, so reading them
+  all stays bounded.
+- **Merging, splitting or removing a lake** carries its cameras, like its landmarks.
+- **Every new table needs a ruling** on what the production seed and dev's refresh do with it (D464). The
+  refresh brings no files, so a refreshed dev has rows with no pictures until dev fetches its own (§14.1).
+
+### §1.3 — What a picture may and may not say (D3, D733, D734)
+
+- **Its age is always with it,** in a bar under the picture. Never on top: these cameras print their own
+  captions, in every corner. **At six hours** it's called the *last picture*, in amber. **At a day** it
+  turns red and says the lake may have changed. **At three days** the picture comes off, and the page says
+  when the camera was last seen. Someone could drive to a lake because of an old picture of good ice.
+- **One standing line,** to be workshopped: *"One view, from a distance. It can't show how thick the ice
+  is, or what's out of frame."*
+- **The app never reads the picture for ice.** No "looks frozen", no score, no label from a model. A later
+  idea that does needs its own ruling (L6).
+- **A camera changes nothing else:** not a hazard's age, a lake's rank, or a report. The one exception: it
+  keeps its lake active through the July rollover (D740).
+- **No "report what you see" button,** and the report sheet's shore choice says it means being there in
+  person. We can't tell when somebody looked at a camera instead, so this is wording, not a refusal. The
+  same goes for marking a hazard. Email already read into reports under the old rule stays as it is.
+
+### §1.4 — The contract the builders code against
+
+Built here: core's `lakeCams/`, the tables, what skaters read, the loader's functions, and lakes that carry
+their cameras through a merge, an unmerge and a prune. The rest is named and shaped here, for its builder
+to write. A name or shape that has to change, changes here in the same commit.
+
+| File | Whose | What |
+| --- | --- | --- |
+| `packages/core/src/lakeCams/` | built | Every rule. Each number is in `settings.ts` |
+| `convex/lakeCams.ts` | built | What skaters read, and the open count |
+| `convex/lakeCamsLoad.ts` | built | The launch data's way in |
+| `convex/lib/lakeCams/rows.ts`, `fields.ts`, `validators.ts` | built | Every write of a camera goes through these |
+| `convex/lakeCamsChecker.ts`, and more in `lib/lakeCams/` | the checker | §2 |
+| `convex/lakeCamsStaff.ts` | the console | Staff's writes, and Machinery's reads |
+| `convex/lakeCamsAsks.ts` | flags and suggestions | §5's asks, §7 |
+
+**The tables.** A skater's query re-runs when a row it read is written, so a camera is split by who writes it:
+
+| Table | Holds | Written by |
+| --- | --- | --- |
+| `lakeCams` | the camera, its place, why we may show it, any "no" | staff, the loader; the checker only `onSince` |
+| `lakeCamStates` | its video, its picture, when it was last seen | the checker, only when what a skater sees changes, or hourly for a stream still live |
+| `lakeCamChecks` | every look, the last picture's hash, the pace. Staff only | the checker, each look |
+| `lakeCamTroubles` | spells of trouble. Staff only | the checker |
+| `lakeCamChannels` | a YouTube channel's name and its searches | the checker |
+| `lakeCamOpens` | opens a day, never who | `countOpen` |
+| `lakeCamsGone` | a camera staff deleted, so no load brings it back | `deleteCamera` |
+
+#### What skaters read
+
+- `lakeCams.listForBody({ waterBodyId })` → `LakeCamList { cams: LakeCamView[], servedAt }`. Cameras that are
+  off come last.
+- `lakeCams.listMarks({})` → `LakeCamMark[]`: every mark there is, in one answer all maps share. Group them with core's `groupBySpot`, and draw a
+  wedge with `viewWedgeRing`.
+- `lakeCams.countOpen({ cameraId })` → `null`. Does nothing for a signed-out caller.
+- An open page ages what it was given: `cameraShowsNow(cam.shows, cameraClock(Date.now(), servedAt, receivedAt))`,
+  where `receivedAt` is the page's own clock when the answer came.
+- `pin` and `facing` are `null` while they're a guess (D739). A wedge needs the direction and the width both
+  vouched for. A `privateHome` camera never has a mark, whoever placed it.
+
+#### Rules no builder repeats for itself
+
+- **What a skater may see:** `cameraStanding`, `cameraShows`, `cameraMark`, `shownPlacement`. `link_only` and an
+  owner's "no" never play, and a page with `noLink` is never offered.
+- **Whether a camera keeps its lake active** (D740): `cameraHoldsLake`, asked through `camsHoldingLake`.
+- **Writing a camera:** `readCamera(fields)` tidies and refuses, and gives the two keys. `readPlacement` does
+  the same for its place, and `camRoomRefusal(ctx, lake, moving?)` for the caps: 24 a lake, 500 in all.
+- **A picture:** `keepPicture(ctx, cameraId, { fileId, changedAt })` replaces the last and deletes it, or
+  deletes the new one if the camera came down meanwhile. `dropPicture(ctx, cameraId)` is the takedown.
+
+#### `lakeCamsChecker.ts`
+
+- **`internal.lakeCamsChecker.checkDue({})`**, an action: the schedule, **production only** (D465). Its cron goes in
+  `cronJobs.ts` as `runsOn: 'production'` and in `PRODUCTION_ONLY_JOBS`, and each continuation asks
+  `continuesHere`.
+- **`lakeCamsChecker.checkNow({ cameraId })`**, a mutation for staff on any deployment, and dev's only way to
+  check → `{ started: true } | { started: false; nextAt: number | null }`.
+- **Both call `claimVisit(ctx, cameraId, now)` first**, which writes the visit down before it's made, so an
+  owner hears from us once an interval whoever asks. It answers with every camera that visit serves: a road
+  feed's whole network, else one. It refuses a camera we may not show, a link, a picture `robots.txt` rules
+  out, and a stream we have no words for. The pace is `checkEveryMs`: staff's number, or else no faster than the
+  picture changes or ten minutes. A road feed's is never under thirty, staff's number or not.
+- **`internal.lakeCamsChecker.eraseOldYouTube({})`**, daily and **on both deployments**, since dev holds YouTube's
+  data too. It clears `lakeCamStates.video` and `lakeCamChannels.title` once `youTubeDataIsDue`, at 28 days.
+  **It also deletes the rows of a camera that's gone,** files first: a refresh of dev replaces its cameras with
+  production's, and leaves dev's own states, checks, troubles and opens behind (ids differ the first time).
+- **A stream:** `videos.list` on the ids held, 50 a call. One that stopped being live needs
+  `claimSearch(ctx, channelId, why, now)` before its `search.list`, where `why` is `schedule`, `newly_down` or
+  `staff`. It holds §2.1's budget and steps, counted over any 24 hours rather than from midnight Pacific, so no
+  day of YouTube's can go over. Match with `isCamerasStream(source, title)`; two that match are
+  `unclear_match`, never a pick. Call `settleSearch` once every camera on the channel is found.
+- **A picture's time** is `pictureChangedAt({ previous, hash, takenAt, now })`, with `previous` from
+  `lakeCamChecks.picture`, whose `seenAt` only a picture moves, never a failed look. Give `takenAt` for USGS
+  alone: a road feed's time is the feed's. Store a file only when the hash changed, or none is kept.
+- **`looksBlank(bytes)`** is trouble `tiny_file`: the picture isn't put up, and the last one ages.
+- **A YouTube camera keeps no history:** no `recent`, `changes` or pace, and its trouble is deleted when it ends.
+- **`onSince`** is set when `cameraShows` starts to give a picture or a video, and cleared when it stops, also by
+  time alone.
+- **Files owed:** retry `lakeCamStates.filesOwed` at each look.
+
+#### `lakeCamsStaff.ts`
+
+Writes need a new capability, `body.cameras` (moderator). Reads use `body.read`. Each write leaves an audit row with
+the new target type `lakeCam`, and is undone through `undo.run`. A refusal is a `ConvexError` in plain words.
+
+| Function | Takes | Gives |
+| --- | --- | --- |
+| `add` | `cameraFields`, `placement?: { point, bearingDeg?, widthDeg? }` | `{ cameraId }`, or refuses, naming the camera that's already there |
+| `edit` | `cameraId`, `cameraFields` in part. Never `ownerNo`, `hidden` or a placement | `null` |
+| `place` | `cameraId`, `point?`, `bearingDeg?`, `widthDeg?`; `null` clears one | `null`. What's given becomes `person` |
+| `confirmPlacement` | `cameraId`, `saw: { point?, bearingDeg?, widthDeg? }` | `null`. *That's right*: each guess equal to what staff saw becomes `person`; refused if it has changed |
+| `takeDown` | `cameraId`, `how: 'asked' \| 'terms'`, `note?` | `{ actionId }`. Sets `ownerNo`, clears `onSince`, calls `dropPicture`, in one transaction |
+| `undoTakeDown` | `actionId` | `null`. For a mistake: only the newest takedown, and only by undo. The picture returns at the next check |
+| `restore` | `cameraId`, `ownersYes: { note, at }` | `null`. Clears `ownerNo`, and the permission becomes `owner_said_yes` |
+| `hide`, `unhide` | `cameraId`, and for `hide` `reason`, `note?` | `null`. `hide` calls `dropPicture` too |
+| `sayOff`, `sayOn` | `cameraId`, and for `sayOff` `lastSeenAt?` | `null`. A link whose camera staff found dark |
+| `remove` | `cameraId` | `null`. `deleteCamera`, for a row that should never have been there |
+| `list` | `filter: 'needs_a_look' \| 'not_checked_yet' \| 'all' \| 'staff_only'` | `{ cams: StaffCamRow[], counts: { showing, live, fresh, off, notCheckedYet }, youTubeUnitsToday }` |
+| `get` | `cameraId` | `StaffCam \| null` |
+
+- `not_checked_yet` is core's `hasUncheckedPlacement`.
+- `StaffCamRow`: `_id`, `waterBodyId`, `waterBodyName`, `name`, `kind`, `shows: CameraShows`, `pace: CameraPace`,
+  `opensThisWeek`, `openTroubles`, `openFlags`, `notCheckedYet`.
+- `StaffCam`: that, the whole `lakeCams` row with each part's `placed`, `recent`, `troubles`, `visitedAt`, the
+  `nextAt` it may be checked, and `uptime: number | null` from `cameraUptime`, which is always `null` for YouTube.
+  For YouTube staff see only when it was last seen live.
+
+#### `lakeCamsAsks.ts`
+
+All three reuse the Inbox, so an ask keeps its lanes, its undo and its erasure. Their tables' owners make the
+changes.
+
+| Function | Takes | Lands as |
+| --- | --- | --- |
+| `flag` | `cameraId`, `reason`: a `CAMERA_FLAG_REASONS` but `my_camera`, `note?` | `contentFlags`, new target type `lakeCam` |
+| `itsMyCamera` | `cameraId`, `message`, `wants: 'link_only' \| 'nothing'` | `supportTickets`, with a new optional `lakeCamId` |
+| `suggest` | `waterBodyId`, `address`, `name?`, `point?`, `bearingDeg?`, `widthDeg?`, `note?` | `waterBodyRequests`, new kind `suggest_camera`, with an optional `camera` object |
+| `approveSuggestion` | `requestId`, what `add` takes | `{ cameraId }`. Placed by the staff member, `person` |
+| `declineSuggestion` | `requestId`, `reason`, `note?` | `null` |
+
+- `suggest` answers `{ did: 'sent' } | { did: 'have_it'; cameraId } | { did: 'known' }`. `known` is one staff keep
+  hidden: it's recognized, and nothing about it is told. It looks for `sourceKey` and `pageKey`, and sends no
+  request of ours to any address but YouTube's.
+- Anything YouTube answered about a suggestion carries its `fetchedAt`, and goes at 28 days like the rest.
+- Approving one that matches a camera whose owner said no changes nothing on that camera.
+
+#### The launch data
+
+- `internal.lakeCamsLoad.addMissing({ cameras })`, 50 a call → `{ key, did, why? }[]`, where `did` is `added`,
+  `there`, `gone` or `refused`. It only creates.
+- `internal.lakeCamsLoad.listCameras({ cursor? })` and `listGone({ cursor? })`, 100 a page.
+
+| In `cameras.json` | In the row |
+| --- | --- |
+| `key`, `name`, `place`, `credit`, `noLink`, `noPin`, `noDirection`, `privateHome`, `weakView`, `notes` | the same names |
+| `waterBody` | `waterBodyId`, found by the loader. `missingWaterBody` holds the camera back, so it has no home |
+| `source` | `vermontRoads`: `netId` is its `network`, `id` its `cameraId`. `usgs`: `cameraId` is its `camId`. `onlyStream` is `onlyStreamOnChannel` |
+| `source.expectedMinutes`, `source.checkEveryMinutes` | `expectedEveryMs`, `checkEveryMs` |
+| `owner.name`, `owner.page` | `ownerName`, `pageUrl` |
+| `permission` | `written_terms`, `none_found_against`, `link_only`, each with `evidence` and `lookedAt`. `ownerForbids` is `ownerNo { how: 'terms', at, note }` and no permission |
+| `position`, `direction`, `width` | `pin`, `direction`, `width`. `check` and `reason` are `placed.note` |
+| `confirm` | `toConfirm` |
+| `standing` | not stored: it follows from the rest. An `off` link is sent `off: true` |
+| `lastSeen` | `lastSeenOn`. A `null` is left out: never seen working |
+| `notGoingIn` | no lake, and `hidden { reason, at, note }`. The list's `hidden` is the `reason`, and its `reason` the `note`. `address` is `pageUrl`. `covers` over 1 is held back |
+
+## §2 — The checker and the picture keeper
+
+### §2.1 — The checker
+
+- **It runs on a schedule.** YouTube allows 10,000 units a day. One unit checks 50 streams, so 100 cameras
+  every ten minutes costs about 290.
+- **Each check asks `videos.list` about the video ids we hold.** That's the 290 above. A stream is down when
+  its video has ended, or YouTube no longer returns it.
+- **When a stream is down, we search its channel once:** `search.list` with that `channelId`, `type=video`,
+  `eventType=live` and `maxResults=50`. One search serves every camera on the channel. The launch list has no
+  video ids, so each channel is also searched once when its cameras are first added.
+- **A found stream is ours when its title has all of the camera's words** (`matchWords` in
+  `scripts/seed-lake-cams/cameras.json`) and no other live stream there does. `videos.list` then checks that it's
+  live and can be embedded. If none fits, or two do, or the camera has no words, it stays off and staff are asked.
+- **A channel that stays dark is searched less and less:** at once, then after 1, 2, 4 and 8 more hours, then
+  every 12. That's 5 searches in its first day and 2 a day after that. Another camera going down there gets a
+  search of its own, but never within an hour of the channel's last one, and doesn't restart the steps.
+  Finding every camera does.
+- **Searches share one daily budget of 80.** YouTube allows a project 100 a day, counted apart from the 10,000
+  units, and starts again at midnight Pacific ([quota costs](https://developers.google.com/youtube/v3/determine_quota_cost),
+  read 2027-01-01). The other 20 are for staff pressing *Check now*. When the budget runs short, the
+  channels searched least that day go first. When it's spent, cameras wait for the next day.
+- **The launch list fits** (26 cameras on 13 channels; 5 of them, on 2 channels, are already off):
+
+  | Day | Searches |
+  | --- | --- |
+  | The day the list is loaded | 21 at most: 11 to find the live channels, 5 for each dark one |
+  | An ordinary one, with the two dark channels still dark | 4, and one for each restart |
+  | **A bad one:** all 13 channels go dark and stay dark | **65** |
+  | Worse: the same, with one channel's ten cameras going down an hour or more apart | 74 |
+
+  At 5 searches each, 80 covers 16 channels going dark on one day. A stream that keeps dropping and coming
+  back can use more, and the budget is what stops it.
+- **The public feed isn't used.** YouTube's `robots.txt` disallows it (§11.7).
+- **The road feed is heavy.** It has no list of single pictures: it sends a whole state at once, 15.6 MB
+  for Vermont. Every half hour in daylight is about 300 MB a day for Vermont alone. One camera can't be
+  requested (§11.7), so one fetch serves all five of ours. Start with Vermont only. Convex's default
+  runtime has 64 MiB of memory and its Node one 512 MiB (its limits page, 2027-01-01), so this read likely
+  wants Node.
+- **One camera's failure never stops the others.**
+
+### §2.2 — The picture keeper: a Convex action, no Worker and no R2 (D738)
+
+The plan first had a Cloudflare Worker writing to R2. The governor changed that at build start.
+
+1. **A Convex action fetches the picture,** from the address on the camera's row and no other.
+2. **It cleans it with core's `cleanImage`** (D449), the same one that cleans emailed images. A picture
+   the cleaner refuses is not kept, and the refusal's code goes on the check.
+3. **It keeps only the newest,** in Convex file storage. The new file replaces the old one on the row, and
+   the old file is deleted.
+4. **Deleting the file is the takedown.** Nothing else of ours holds a copy, so there is no cache to clear.
+
+**Why:** no new service, no new credential, no cache to purge, and the cleaner is shared infrastructure
+already. Skaters' phones still never hit a marina's server or a state's.
+
+**What it costs:**
+
+- **Picture bytes count against Convex's file bandwidth,** both when a skater loads one and when a
+  function reads one. Convex's limits page (2027-01-01) includes 50 GB a month on our plan, then $0.12 a
+  GB. R2 charges nothing for that. So two rules matter: **the check interval is set per camera,** no
+  faster than its picture changes, and **a picture is stored only when it changed.**
+- **A new file is a new address,** so an unchanged picture that was stored again would also be downloaded
+  again by everyone looking.
+- **A browser that already loaded a picture may keep it for up to 30 days.** That's Convex's own header,
+  not ours to set (`photos.ts` says the same of reports' photos). Nobody new can load it once the file is
+  deleted, and our page stops asking for it.
+
+USGS pictures could load straight from USGS. Keeping them like the rest is simpler, and means USGS never
+sees a skater's address. The builder picks, and the privacy notice follows.
+
+### §2.3 — How we know a picture is fresh
+
+- **The road feed's own time can't be trusted.** Every camera in a state had nearly the same time, which
+  is when the feed was put together. The clocks printed in Vermont's pictures ran two to seven minutes
+  behind it. One New Hampshire camera's printed clock was 17 minutes ahead.
+- So we keep **when the picture last changed**, and say "picture changed 11:50 AM", not "taken at".
+- **A picture that stops changing ages like any other,** whatever its page says: amber, red, then off. One
+  at Schoodic Lake has been stuck since June 23, 2026, and its page still shows the picture.
+- **YouTube's poster is never shown as the lake.** Many are old photos: Chocorua's shows summer water, and
+  Champlain Marina's is dated September 2023. A card for a YouTube camera has our own drawing of the
+  lake and *Watch live*, never the poster.
+
+### §2.4 — A dark camera (D732)
+
+- **It stays where it is, marked off:** *"This camera is off. Last seen December 28."* Its mark on the map
+  turns hollow, and it drops to the end of the lake's list. The checker keeps trying, and it comes back by
+  itself. After a week it's listed for staff, in case it has moved. Only staff remove one, when its owner
+  says it's gone for good.
+- **One that has never worked for us says so:** *"This camera is off. We haven't seen it working yet."*
+- **A camera with no lake in view is a staff-only row** with the reason, so a suggestion of it is
+  recognized. Skaters never see it.
+
+### §2.5 — What YouTube asks of the checker
+
+Read 2027-01-01 in YouTube's [developer policies](https://developers.google.com/youtube/terms/developer-policies), sections III.A and
+III.E.4. We sign nobody in to YouTube, so everything we get from it is what they call non-authorized data.
+
+- **30 days.** Anything we store from the API is deleted or fetched again within 30 calendar days: a video's
+  id, its title, whether it's live, a channel's name. What we show has to be the newest we have.
+- **A camera that's on** meets this by being checked. Each check replaces what the row holds.
+- **A camera that's off is the one to watch.** Its stream may never answer again, so its last video id and
+  title go by day 30. Give every stored YouTube value the time it was fetched, and have the checker clear what
+  is past its time.
+- **What keeps an off camera listed has to be ours:** the camera's name, its owner's name and the credit line
+  as staff typed them, the channel's address as staff pasted it, its place, and when our own check last saw it
+  working. The last is our reading of the rule, since it records our check and not YouTube's data.
+- **The channel can be asked about while its stream is off.** One `channels.list` call covers 50 channels for
+  one unit, so a daily one keeps every channel's name fresh. If YouTube no longer knows the channel, what came
+  from it is deleted, and staff are told.
+- **What a search returns is YouTube's data too,** under the same 30 days. The public feed isn't used (§2.1).
+- **No new metrics made from its data** (§14.1), and each embedded video is looked up for *Made for Kids*.
+- **No extra projects for more quota.** One for dev and one for production is allowed.
+
+## §3 — The lake page's viewer and the map mark
+
+### §3.1 — The viewer
+
+- ***Lake cams* on the lake's page,** opened the way satellite imagery is. Like imagery, a camera is
+  something about one lake, not a way to look at the whole map (D146). A lake with no camera shows nothing
+  but the way to suggest one (§7).
+- **YouTube's rules shape the screen.** Nothing may cover the player, so our time and credit go beside it.
+  The player is at least 200 by 200 pixels. Only one on a screen may start by itself, so a list of cameras
+  shows pictures and plays nothing until it's tapped.
+- **YouTube's player loads on a tap,** through YouTube's privacy-enhanced address, because YouTube learns
+  something about the viewer once it loads. The page must send its address along (the `Referer` header);
+  YouTube's minimum requirements ask for it.
+
+### §3.2 — The map mark
+
+- **A camera mark with a wedge** for the direction it looks, always there for the open lake.
+- **No mark and no wedge for a guess** (D739). Until a person has confirmed a camera's place, or a feed
+  published it, skaters see the camera on its lake's page and nothing on the map. A feed publishes where a
+  camera stands and not which way it points, so a feed's camera gets its mark, and its wedge once a person
+  has confirmed the direction.
+- **Hazard marks stay on top and always win a tap** (D3).
+- **Cameras on the same spot share one mark,** with a count.
+
+## §4 — The console: add, place, edit
+
+- **Staff paste an address, look at the picture, drop a pin, turn the wedge.** Nothing upstream gives the
+  direction, so that step is always a person's.
+- **The launch list arrives with our first guesses** at each pin and direction, marked as guesses. The
+  founder opens each one, moves what's wrong, and confirms it. The console lists the ones still to check.
+- **Every row says what lets us show it,** and the date somebody looked.
+- **An edit can't undo a "no".** Only the owner's yes, recorded on the row, turns a picture back on.
+- **Nothing is added automatically,** from a feed or a directory.
+
+## §5 — Taking a camera down
+
+Showing a camera until its owner objects only works if objecting is easy. **This ships with the first
+cameras** (D731).
+
+1. **Two ways to ask.** Most owners won't have an account, so the public support page gets a *Camera
+   owners* section with the support address. In the app, the flag on an open camera asks *What's wrong?*,
+   and *It's my camera* opens a short form. The other choices there are a wrong place, a wrong direction,
+   the wrong lake, and somebody's home.
+2. **Both land in the Inbox's Support lane,** where email to support already goes. A request from the app
+   arrives with its camera attached; staff pick the camera for one that came by email.
+3. **Staff press *Take it down*, then check who asked.** A wrong takedown costs skaters one picture for a
+   day, and staff can undo it. So nobody has to prove anything first.
+4. **The picture stops at once.** Our copy is deleted, the keeper refuses that address, and the YouTube
+   player goes. The one thing we can't reach is a copy a browser already has (§2.2).
+5. **The camera stays as a link** to the owner's site, in a new tab. The "no" stays on its row, so neither
+   a new suggestion nor a staff edit can turn the picture back on without the owner's yes. It lives on the
+   row and not the ticket, because support is cleared each July (D434).
+6. **One exception:** if the owner doesn't want the link either, or the camera shows somebody's home,
+   staff hide it from skaters and keep the row.
+
+**People appear in these pictures.** One Ebeemee picture had somebody at the shore beside their vehicle.
+We keep one picture, never an archive, and don't show cameras aimed at a house or a beach.
+
+**A picture belongs to its owner even when nothing forbids copying it.** We copy it and serve it again.
+Offering a takedown lowers that risk but doesn't remove it, since we choose the pictures, not our users.
+The founder accepted that for launch. It's the lawyer's question, later: [L21](../08-legal-feasibility-checklist.md#l21--lake-cams-other-peoples-pictures-and-players-d731-).
+
+## §6 — Machinery
+
+A *Lake cams* page in the console's Machinery (D736), one row for each camera, those needing a look first.
+
+- **On every row:** its type, its lake, how often it was opened this week, and how old its picture is or
+  whether it's live.
+- **For one camera:** when its picture last changed and how often it usually does, how much of the last 30
+  days it was up, its past trouble, what skaters see right now, what lets us show it, and who placed it.
+- **Health marks:** how fast it answers; stuck on one picture; a blank or black picture; a sudden change in
+  the picture's size; a new address or a certificate about to lapse; embedding switched off; open flags. The
+  blank check looks at brightness only, and never at the ice.
+- **Across the top:** how many are showing, live, fresh and off, and the day's YouTube units.
+- **"Usually" is learned from each camera,** so one that changes every two minutes and one that changes
+  hourly are each late by their own clock. What skaters see keeps to six hours, a day and three days.
+- **Opens are counts by day, never who.** They come from our own table, so the page needs no analytics tool.
+- **Actions:** check now, edit, take it down.
+
+Two of these need an answer before they're built: the blank check and YouTube's uptime (§14.1).
+
+## §7 — Suggestions
+
+*"Know a camera here?"* sits with a lake's cameras, below any that are off, and in *About* on a lake that
+has none (D735).
+
+1. **The skater pastes a link.** They can also drop the pin and turn the wedge, and somebody who knows
+   the spot will do that better than we can.
+2. **We check what we can:** whether we have it already, dark ones included, and for YouTube, whether it's
+   live and may be embedded. Our server looks up YouTube addresses only. It never opens any other address a
+   stranger typed.
+3. **It lands in the console's Inbox, with the other requests.** Staff see the link, the map with the pin
+   and wedge in place, and *Approve* or *Decline*. They move the pin or wedge only if it's wrong.
+4. **Staff look for a "no" first.** The request carries a link to the owner's site and its terms. If
+   nothing there forbids it, *Approve* shows the camera. If something does, it goes up as a link.
+5. **The skater hears back,** as with any request.
+
+One look by a person stays: does the picture show the lake, and not somebody's yard?
+
+## §8 — The whole-map switch
+
+### §8.1 — The switch
+
+A *Lake cams* switch in the layers menu shows every camera with a checked place on the map (D737, D739). It sits beside the Depth
+switch. Hazards still have no switch, and still win a tap.
+
+### §8.2 — Later: browsing by camera
+
+The founder is exploring an Explore that filters the map instead of listing the lakes in view (*Drift · Map
+modes* in Paper, *Gli • Web App • Review 4*). The suggestion for it: a *Has a camera* filter beside
+*Favorites only*, a small camera on the lake labels, and a picture with its age in the label when one is
+pointed at. Then nobody has to find a page, and it combines with the others: favorites that have a camera
+and a report this week.
+
+## §9 — The phone (deferred: not in this phase)
+
+The founder moved this out of B10 on 2027-01-01: the mobile build comes much later. B10 closes without it.
+The phone boards in the mock and the notes here are the plan for when it comes.
+
+All of it, on the phone: the viewer, the mark, the flag, the suggestion and the switch.
+
+- **Video needs a web view the app doesn't have** (`react-native-webview`), so it needs a new build. D76
+  allows one for a provider's own documented embed, which YouTube's player is. A link to an owner's site
+  still opens in the in-app browser, never in the web view.
+- **YouTube requires the app to identify itself there,** by setting the `Referer` by hand, since a web view
+  sends none.
+
+## §10 — Setup, for the founder
+
+### §10.1 — The YouTube key
+
+Two keys, one for each deployment, each in a Google Cloud project you already have. YouTube wants one
+project for each app, and [says plainly](https://developers.google.com/youtube/terms/developer-policies-guide)
+that one for production and one for development is fine. Google's steps were read on 2027-01-01
+([Manage API keys](https://docs.cloud.google.com/docs/authentication/api-keys)). There's nothing to pay.
+
+| Key | Google Cloud project | Goes on |
+| --- | --- | --- |
+| Dev's | the Firebase project, the one that holds *Skating App – Photos* | dev, `agile-bee-397` |
+| Production's | *Gli Production* | production, `diligent-guanaco-965` |
+
+For each one:
+
+1. Open the [Google Cloud console](https://console.cloud.google.com/) and pick the project at the top.
+2. Go to **APIs & Services**, then **Library**. Search for **YouTube Data API v3**, open it, and press
+   **Enable**. This comes first: a key can't be limited to an API that isn't on.
+3. Go to **APIs & Services**, then **Credentials**. Press **Create credentials**, then **API key**.
+4. Name it *Gli lake cams, dev* or *Gli lake cams, production*.
+5. Under **API restrictions**, choose **YouTube Data API v3** and nothing else. Google won't create the
+   key without at least one.
+6. Leave **Application restrictions** at none. The key is used only by our server, which has no fixed
+   address we know of to list. Leave **Authenticate API calls through a service account** unticked.
+7. Press **Create**, and copy the key. Don't paste it into a chat, a document or this repository.
+8. Open the [Convex dashboard](https://dashboard.convex.dev/), pick the deployment, and go to
+   **Settings**, then **Environment Variables**. Add `YOUTUBE_API_KEY` with the key as its value, and save.
+
+It asks no skater for anything, so it changes nothing in Google's pending review of *Gli Production*.
+
+### §10.2 — The rest of the founder's list
+
+- **Check our first guesses** at the pins and directions for the launch list, in the console, once §4 is up.
+- **Send the two letters** (§14.3).
+- **Ask the lawyer** the question in [L21](../08-legal-feasibility-checklist.md#l21--lake-cams-other-peoples-pictures-and-players-d731-),
+  with the other open questions. Nothing waits on it.
+
+## §11 — The launch list
+
+The cameras, checked 2027-01-01 around 12:30 PM. Once they are in the app, the app holds the list and this
+section is the record of what was checked.
+
+When this was written nobody had placed any of these on the map or set which way they point, except that the
+road and USGS cameras come with a position. Our first guesses are in `scripts/seed-lake-cams/cameras.json`, and
+the founder checks them (D739).
+
+**The rule is the founder's:** show a camera unless its owner explicitly says no, take it down when its owner
+asks, and keep a link either way.
+
+| | Cameras |
+| --- | --- |
+| Show: written terms allow it, and the picture shows the lake | **16,** two of them weak |
+| Show: the founder opened each one and it's good | **12** |
+| Show: ordinary pictures, with nothing found against it | **9.** Two wait on a lake row |
+| A link that opens the owner's site in a new tab | **6** |
+| On the list, marked off | **13** |
+
+### §11.1 — Ready
+
+What "allowed" rests on:
+
+- **YouTube:** each owner left embedding switched on, and YouTube's terms allow embedded playback.
+- **Vermont roads:** the developer terms grant the right to "use, reproduce, and redistribute the Data",
+  with credit. They can take it back.
+- **USGS:** federal pictures, published for public use with an API.
+
+| Water body | Camera | From | What it showed |
+| --- | --- | --- | --- |
+| Mirror Lake, Lake Placid NY | [Mirror Lake](https://www.youtube.com/watch?v=jB4Iwn2GJS4) | YouTube, Ausable Freshwater Center | The whole lake, snow and gray patches |
+| Lake Memphremagog, Newport VT | [Goodrich Library](https://www.youtube.com/watch?v=c6N5C6Ifxys) | YouTube, WCAX | The Newport end, from above town |
+| Lake Champlain, Burlington | [ECHO](https://www.youtube.com/watch?v=JIE0vE51OKU) | YouTube, WCAX | The waterfront |
+| Lake Champlain, Burlington (confirm the spot) | [High Noon Sunset Cam](https://www.youtube.com/watch?v=b4XdRe-EzQs) | YouTube, Ferry Dock Marina | Open lake past a field of mooring posts |
+| Lake Champlain, Malletts Bay (confirm the spot) | [Bay Harbor Marina](https://www.youtube.com/watch?v=QAL1w9-zfWU) | YouTube, the marina | The docks and the bay behind them |
+| Lake Champlain, the Milton sandbar | US-2, `MILTON RWIS CCTV US-2` | Vermont roads | **The best road camera:** both sides of the causeway |
+| Lake Champlain, Alburgh | US-2, `US-2 WB ALBURGH` | Vermont roads | Both sides of the road, out to the bridge |
+| Lake Champlain, Alburgh | VT-78 east, `VT-78 EB ALBURGH` | Vermont roads | Both sides of the causeway |
+| Lake Champlain, Alburgh | VT-78 west, `VT-78 WB ALBURGH` | Vermont roads | *Weak:* one corner of water |
+| Hardwick Lake VT | VT-14, `HARDWICK VT-14` | Vermont roads | The near end, past the reeds |
+| Lake Champlain, Port Henry NY | `NY_Lake_Champlain_at_Port_Henry` | USGS, hourly | The cove and the lake beyond |
+| Lake Champlain, Rouses Point NY | `NY_Richelieu_River_at_Rouses_Point` | USGS, every 15 minutes | The outlet and the bridge |
+| Moosehead Lake, Rockwood ME | [Misty Morning Cottages](https://www.youtube.com/watch?v=BtYikyK_MBQ) | YouTube, the cottages | Across to Mount Kineo, with time and weather |
+| East Grand Lake, Danforth ME (*Grand Lake* in our corpus) | [EastGrander](https://www.youtube.com/watch?v=vEWvIGiAreQ) | YouTube | Open lake from the shore, with time and weather |
+| Squam Lake NH | [Rockywold Deephaven Camps](https://www.youtube.com/watch?v=sipT6Vatl64) | YouTube, the camps | The cove and the lake beyond |
+| First Connecticut Lake NH | [Lopstick](https://www.youtube.com/watch?v=wNxk-XC8Z5s) | YouTube, the lodge | *Weak:* a strip of lake past a snowy yard |
+
+The YouTube links are today's. The app keeps the channel, since a stream's address changes when it
+restarts.
+
+### §11.2 — Ready, opened by the founder
+
+YouTube shows a poster for these, not the camera, so the founder opened all twelve on 2027-01-01. All good.
+All were live and allow embedding.
+
+| Water body | Camera | Channel |
+| --- | --- | --- |
+| Island Pond VT | [Island Pond](https://www.youtube.com/watch?v=64MqNduHbPc) | Island Pond |
+| Lake Champlain, Malletts Bay | [Champlain Marina](https://www.youtube.com/watch?v=WYgjhPHIw1k) | Champlain Marina. Its poster is from September 2023 |
+| Chocorua Lake NH | [Chocorua Lake](https://www.youtube.com/watch?v=H_mJ5vgiaCM) | Boston and Maine Live, for the lake's conservancy |
+| Sebec Lake ME | [Sunrise Cam](https://www.youtube.com/watch?v=Jfu2yARZLBg) | Boston and Maine Live |
+| Mooselookmeguntic Lake ME | [The Dunn Compound](https://www.youtube.com/watch?v=MOBWD8WBiD4) | Boston and Maine Live |
+| Lake Hebron, Monson ME (confirm the lake) | [Monson](https://www.youtube.com/watch?v=iqDGrRVnenA) | Boston and Maine Live |
+| Moosehead Lake ME, the Birches (two) | [Cam 1](https://www.youtube.com/watch?v=6CsPc1ne5GY), [Cam 2](https://www.youtube.com/watch?v=GEZkqL4ltJg) | Boston and Maine Live |
+| Moosehead Lake ME, Moose River inlet | [Inlet](https://www.youtube.com/watch?v=Qw9Ghtr8Mjk) | Boston and Maine Live |
+| Moosehead Lake ME, Greenville end (three, likely from far off) | [Blair Hill](https://www.youtube.com/watch?v=Fw1pGq-eS_E), [Indian Hill](https://www.youtube.com/watch?v=I-PnDj5JDng), [Wildlands Barn](https://www.youtube.com/watch?v=InYOVxGg_uI) | Boston and Maine Live |
+
+**Boston and Maine Live runs ten of these twelve.** Embedding is allowed, but one friendly note to them
+covers more lakes than any other letter.
+
+### §11.3 — Ready, with nothing found against it
+
+Terms were looked for on each owner's site, and none were found either way. All nine were working on 2027-01-01.
+
+| Water body | Camera | Notes |
+| --- | --- | --- |
+| **Lake Morey VT** | [Lake Morey Resort](https://www.lakemoreyresort.com/the-resort/webcam/) | See below |
+| Lake Champlain, Westport NY | [Westport Marina](http://live-cams.westportmarina.com/) (three) | Dirty lenses, useful views. The address isn't secure, so they need our server to fetch them |
+| Schoodic Lake ME | [Lake View Landing](https://maine-webcams.com/schoodic-lake-webcam/) | Excellent. From Three Rivers Community Webcams |
+| West Pond, Ebeemee ME | [Ebeemee](https://maine-webcams.com/ebeemee-maine-webcam/) | Excellent: new ice was plain to see. Same owner |
+| Stillwater Reservoir NY | [Stillwater](https://www.oldforge.net/stillwater/webcam.jpg) | A good view. From [oldforge.net](https://www.oldforge.net/) |
+| Old Forge Pond NY | [Lakefront](https://www.oldforge.net/lake/webcam.jpg), [Second lakefront camera](https://www.oldforge.net/lakeptz/webcam.jpg) | Both clear. The second one turns, and at times shows only a road. The pond had no row until we loaded one (§11.7) |
+
+#### Lake Morey
+
+**It isn't a stream.** The resort's page shows one ordinary picture,
+`https://www.lakemoreyresort.com/upload/webcam/image.jpg`, and replaces it every five minutes (12:30 and
+12:35 were both seen). The camera prints the time, temperature and wind along the bottom. It looks across the lake
+to the far shore. That day it showed the hills reflected in the lake. The picture doesn't say whether the
+near end was water or new ice.
+
+That's the simplest kind for us: our server fetches it every five minutes, and its age comes with it. The
+town of Fairlee links to the camera for its skating trail, so the resort is used to sharing it.
+
+### §11.4 — Links
+
+Each opens in a new tab.
+
+| Water body | Camera | Why a link |
+| --- | --- | --- |
+| Lake Champlain, Charlotte | [Point Bay Marina](https://www.pointbaymarina.com/marina-webcam) | **Forbidden.** Its [terms](https://www.pointbaymarina.com/terms-conditions) rule out copying, republishing, and letting others "'frame' or 'mirror'" the site |
+| Lake Champlain, North Hero | [Hero's Welcome](https://heroswelcome.com/webcam/) | **Forbidden by its video host,** ipcamlive, which lets people watch there or on a site where *the camera's owner* placed the stream. Its page also says internet in the Islands "can't keep up" |
+| Lake Champlain VT | [Lake Champlain Yacht Club](https://lcyc.info/lcyc-harbor-cameras) | Its page doesn't show what the camera runs on |
+| Lake George NY | [Lake George Steamboat Company](https://lakegeorgesteamboat.com/webcam/) | The same |
+| Winnipesaukee, Wolfeboro NH | [Wolfeboro](https://www.skylinewebcams.com/webcam/united-states/new-hampshire/wolfeboro/lake-winnipesaukee.html) | Only on Skyline, which forbids copying. It refused my requests, so open it before it goes in |
+| Inlet NY (name the lake) | [Inlet](https://www.skylinewebcams.com/webcam/united-states/new-york/inlet/inlet.html) | The same |
+
+### §11.5 — On the list, marked off
+
+**A camera that looks at a lake goes in even when it's dark** (the founder, 2027-01-01), so people see we
+know about it and nobody sends it again. The checker keeps trying each one.
+
+| Water body | Camera | What it says | Why |
+| --- | --- | --- | --- |
+| Blue Mountain Lake NY | [Adirondack Experience](https://www.theadkx.org/about/webcams/) | Not seen working yet | Its stream is offline |
+| Rich Lake, Newcomb NY | [Goodnow Mountain](https://phenocam.nau.edu/webcam/sites/goodnow/) | Last seen March 13, 2026 | It stopped that day. It's on the fire tower (43.96018, −74.20994), looking north-northwest. Its `robots.txt` rules out the picture's address, so our checker may not fetch it |
+| Winnipesaukee NH | [Echo Shores](http://www.echoshores.com/) | Last seen May 5, 2020 | Its picture hasn't changed since. Browsers warn people away from the secure address, so it gets no link |
+| Schoodic Lake ME | [North End](https://maine-webcams.com/schoodic-lake-webcam/) | Last seen June 23, 2026 | Frozen on that day's picture, which its page still shows |
+| Schoodic Lake ME | Third camera, same page | Not seen working yet | It sends empty files |
+| Lake Champlain, Charlotte | Point Bay Marina, second camera | Not seen working yet | It didn't answer. A link if it comes back |
+| Winnisquam NH | [Winnisquam Marine](https://winnisquammarine.com/webcams/) (two) | Not seen working yet | The YouTube streams have ended. Embedding is allowed when they're live |
+| Winnipesaukee NH | Winnisquam Marine's other docks, and the Weirs (two) | Not seen working yet | The same |
+| Lake Wentworth NH | [Moose Point](https://wentworthwatershed.org/lake-cams/) | Last seen December 29, 2026 | On YouTube, not live that day |
+| Lake Wentworth NH | Fernald Shores and Hersey Shore, same site | Not seen working yet | Both offline |
+
+### §11.6 — Not going in
+
+Skaters never see these. Staff keep the address and the reason, so if somebody suggests one we know it's
+been looked at.
+
+| Camera | Why |
+| --- | --- |
+| [Averill Park](https://averillpark.org/webcam/index.htm) NY | Works, and it's lovely, but it's a small private pond at somebody's home. Its page gives a position rounded to about a mile, and the only body of ours nearby doesn't match. Likely under our size floor too |
+| [Black Cat Island](https://www.blackcatnh.com/), Winnipesaukee NH | Gone for good: the address is now a parked page |
+| 29 road cameras and the [Owasco gauge](https://apps.usgs.gov/hivis/camera/NY_Owasco_Lake_near_Auburn_Staff) | Road, trees, a measuring stick, or a sliver of water. The founder looked at all 30 and agreed. The roads have no page of their own to link; search by name at [newengland511.org](https://newengland511.org/cctv) |
+| [Greenville's rail depot](https://maine-webcams.com/greenville-junction-maine-webcam/) and [airport](https://maine-webcams.com/moosehead-lake-webcam/), and [Stratton](https://maine-webcams.com/flagstaff-lake-webcam-eustis-me/) ME | A railway, an airport and a street |
+| Winnisquam Marine's Ossipee camera | A boat lot |
+
+### §11.7 — What the data build found (2027-01-01)
+
+- **Old Forge Pond had no row, so we loaded one,** on dev and production, 2027-01-01. OpenStreetMap has its
+  water as `way/168359396`, unnamed and tagged as a river, so the merge left it out. Nothing in the app could
+  draw it: the console draws bays inside a lake, never a new lake. Asking for it as missing water would have
+  returned our First Lake row, whose id the national map shares with the pond. Ours is OpenStreetMap's outline
+  cut straight across where the channel is narrowest, 11.8 ha, and marked as kept by request so a campaign's
+  prune leaves it. The founder named it and placed its put-in on production, and the put-in keeps it active
+  through July.
+- **The Monson camera looks at Lake Hebron.** It's at Lakeshore House, at the lake's east end.
+- **YouTube's `robots.txt` disallows `/feeds/videos.xml`,** the public feed, so nothing of ours fetches it.
+  Its 15 videos also couldn't cover Boston and Maine Live, which had at least 23 streams live at once. §2.1
+  searches with our key instead. Whether a search lists every live stream, and how soon after a restart,
+  can't be tested until there is a key.
+- **The road feed can't be asked for one camera.** Eight likely parameters changed nothing. One fetch of
+  Vermont, 15.7 MB, serves all five cameras.
+- **Lake Morey's server drops a client that calls itself `Mozilla/5.0 (compatible; …)`,** and its
+  `robots.txt` asks for 10 seconds between requests.
+- **Westport's pictures differ on every request** and carry no time, so a changed picture there shows
+  only that the camera answers.
+- **A new time isn't a new picture:** Schoodic's third camera sends empty files with fresh times.
+
+| Picture | Size | Changes |
+| --- | --- | --- |
+| Vermont roads | 86 to 134 KB | Clocks ran 3 to 7 minutes behind the feed |
+| USGS, 720 wide | 82 KB, 37 KB | Hourly, every 15 minutes |
+| Lake Morey | 155 KB | Every 5 minutes |
+| Westport (three) | 57 to 70 KB | Every request |
+| Lake View Landing | 1.9 MB | Within a minute |
+| Ebeemee | 1.0 MB | Within a minute |
+| Old Forge (two), Stillwater | 50 to 77 KB | Every 1 to 8 minutes |
+
+## §12 — The pull requests
+
+| PR | What a skater gets | Workstreams |
+| --- | --- | --- |
+| **B10-1. The foundation** | Nothing yet | §1, the launch list and its loader (§11), lakes that keep their cameras through a merge and through July |
+| **B10-2. The checker and staff's functions** | Nothing yet | §2, and the server's half of §4, §5 and §6 |
+| **B10-3. The screens (web)** | Cameras on a lake's page, the open lake's marks, and taking one down | §3, the screens of §4, §5 and §6, and the terms and privacy wording |
+| **B10-4. Suggest a camera (web)** | The form, the Inbox item, the answer back | §7 |
+| **B10-5. The map's switch (web)** | Every camera on the whole map, from the layers menu | §8.1 |
+
+The launch list is loaded only once B10-3 is out. The phone (§9) is not among them.
+
+## §13 — Tests owed
+
+- Age: no path shows a picture without its age, without amber at six hours or red at a day, or at all past
+  three days (`fast-check` over clocks that run ahead, behind, or stop).
+- Words: nothing about a camera says or implies ice will hold.
+- The checker: a stream that ends, restarts under a new address, or goes private; a picture that
+  freezes; a source that's down. One camera's failure never stops the others. A dark camera stays
+  listed, shows no picture, and comes back by itself.
+- The keeper fetches only the addresses it's given, stores nothing when the picture hasn't changed, and
+  keeps one file for each camera: the old one is deleted, also when a run is cut off halfway.
+- Machinery: late is judged by a camera's own pace, and opens are counted without a user.
+- A hazard mark over a camera mark takes the tap.
+- A guessed place reaches no skater: no mark, no wedge, and nothing in what the server sends. The camera
+  still shows on its lake's page, and confirming it brings the mark.
+- A suggestion: a duplicate is caught, only YouTube addresses are looked up, and approving one whose
+  owner forbids it gives a link and never a picture.
+- A takedown: the stored file is deleted, the keeper refuses its address, the camera still shows as a link,
+  and no suggestion, edit or checker run brings the picture back without the owner's yes.
+- Merging, splitting and removing a lake.
+
+## §14 — Still open
+
+### §14.1 — Questions the build has to settle
+
+- **Which deployment checks the cameras.** D465 runs scheduled fetches of shared data on production only,
+  and the letter promises an owner one visit every ten minutes or so, not two. Suggested: the schedule runs
+  on production alone, and dev checks a camera only when staff press *Check now*. Both still need a key.
+- **The blank or black picture check needs the picture decoded.** Core's cleaner never decodes one (D449).
+  Either the check goes, or something new decodes pixels. A very small file is a cheap stand-in.
+- **YouTube's uptime on Machinery.** YouTube's
+  [developer policies](https://developers.google.com/youtube/terms/developer-policies) don't allow new
+  metrics made from its data. "Up for 27
+  of the last 30 days" may be such a metric. Suggested: for a YouTube camera, keep when we last saw it live
+  and our own failed checks, and no percentage.
+- **Videos marked *Made for Kids*.** The same policies want that looked up for every video we embed, with
+  tracking off when it is. The checker can read it in the call it already makes.
+- **Our terms and privacy notice.** The same policies (III.A) want our terms to link
+  [YouTube's](https://www.youtube.com/t/terms) and say that people using Gli agree to them. They want the
+  privacy notice to say that Gli uses YouTube API Services, link
+  [Google's privacy policy](http://www.google.com/policies/privacy), and say what is collected and shared,
+  that YouTube may show ads, and that it may keep cookies in the browser. Changing the terms' version asks every skater to
+  accept again, so that waits on the founder. It's owed before the first YouTube camera shows.
+
+### §14.2 — Not checked
+
+- Whether `search.list` lists every live stream, and how soon after a restart. To be tested on dev once the
+  checker is there.
+- How many listed lakes Windy covers. Needs a free key, which is a founder sign-up.
+- New York's and Massachusetts's road cameras.
+- What the good cameras show at night.
+- How large the pictures are, so what §2.2's bandwidth comes to in a month.
+
+### §14.3 — The letter
+
+A draft for the founder to change and send to the two owners whose cameras we can't show without a yes:
+Point Bay Marina and Hero's Welcome. The answer is kept with the camera.
+
+> **Subject:** Your lake camera, and people who skate
+>
+> Hi,
+>
+> I skate on wild ice around here, and a lot of us check your camera before we drive out. Thank you for
+> keeping it running.
+>
+> I make a free app called Gli, where skaters share what they find on the ice. I'd like to show your
+> camera on the page for [lake], with your name on it and a link to your site. We'd keep only the newest
+> picture, never a collection, and your server would hear from us about every [ten] minutes, however many
+> people are looking.
+>
+> If you'd rather we only link to you, or leave it out, that's fine. If you ever change your mind, tell
+> me and it comes down that day.
+>
+> Is it all right if we show it?
+>
+> [name]
+
+### §14.4 — Not building
+
+- An archive or our own time-lapse of anyone's camera.
+- Reading ice from pictures with a model.
+- Anything from a list of unsecured cameras.
+- Copying video through our servers. YouTube forbids it, and elsewhere it's the expensive part.
+- Automatic import from any directory.

@@ -78,6 +78,9 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   'lib/deliveredSkates.ts:dropInviteMap': 'a skate’s invitation map, left to a photo that names it',
   'mapImages.ts:letGo':
     'an invitation map the draw stored and couldn’t attach (a refused delete is handed to the group share’s retrying file job)',
+  // A lake cam's kept picture (B10): a public webcam's, never a person's photo. Every caller, a new
+  // picture, a takedown and a deleted camera, goes through it.
+  'lib/lakeCams/rows.ts:deleteFiles': 'a lake cam’s last picture',
   'lib/groupShares.ts:deleteOrphanMapFiles':
     'a group share’s map file no share lists (the send’s, refused at its first delete), retried',
 };

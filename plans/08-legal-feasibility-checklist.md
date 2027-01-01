@@ -52,6 +52,7 @@ feasibility pass before it's even a legal question · 🟢 cleared · ⏸ dorman
 | L18 | Donations vs. app-store billing rules | Q14 | ⛔ | choose the vehicle; a link-out avoids the store's cut and review |
 | L19 | Email compliance — unsubscribe, sender identity, postal address | D174, Q10 | 🟡 | one-click unsubscribe built; the lawyer confirms the rest |
 | L20 | Google OAuth verification for the Photos Picker; Play's photo-permission policy | D207 | 🟡 | unverified-app screen and Google's 100-user cap for the alpha; verification with the store registration; Android holds no photo permission |
+| L21 | Lake cameras: YouTube's terms and player rules, the New England road data agreement, other people's pictures shown until they object | D731, D738, Q10 | 🟡 | YouTube's lines in the terms and the privacy notice; the lawyer's answer, asked with the other open questions. Not a gate (the founder, 2027-01-01) |
 
 ---
 
@@ -307,3 +308,49 @@ CNAME-verified. For the lawyer with Q10:
   `READ_MEDIA_VIDEO`. Gli holds neither — the manifest blocks them, and `appConfig.test.ts` fails
   a build that would bring them back — so there is no declaration to file. If a later feature
   wants the library on Android, this row is the gate.
+
+## L21 — Lake cams: other people's pictures and players (D731) 🟡
+Phase B10 shows public cameras that look at a lake. Three things decide what we may show. All were read
+2027-01-01.
+- **YouTube's terms and player rules.** Embedding is allowed when the owner left it on. The
+  [player rules](https://developers.google.com/youtube/terms/required-minimum-functionality): nothing over the
+  player, at least 200 by 200 pixels, one on a screen starting by itself, and our app identified to YouTube. The
+  [developer policies](https://developers.google.com/youtube/terms/developer-policies) ask more:
+  - *Storage (III.E.4):* what we keep from the API is deleted or fetched again within 30 calendar days. An
+    "off" camera may not hold a video id, title or channel name from the API longer than that. What staff typed
+    is ours to keep (B10 §2.5).
+  - *Our terms (III.A):* they link [YouTube's terms](https://www.youtube.com/t/terms) and say that people using
+    Gli agree to them.
+  - *Our privacy notice (III.A):* it says Gli uses YouTube API Services, links
+    [Google's privacy policy](http://www.google.com/policies/privacy), and says what is collected and shared,
+    that YouTube may show ads, and that it may keep cookies in the browser. People agree to it before they use
+    the feature, which our acceptance at sign-up already does (D295).
+  - *Also:* no new metrics made from its data, each embedded video looked up for *Made for Kids*, and no extra
+    Google Cloud projects to get more quota. One for dev and one for production is
+    [allowed](https://developers.google.com/youtube/terms/developer-policies-guide).
+- **The New England road data agreement.** The
+  [terms](http://nec-por.ne-compass.com/DeveloperPortal/Home/Terms) grant "non-exclusive, limited, and revocable
+  rights to use, reproduce, and redistribute the Data". We must credit Maine, New Hampshire and Vermont's
+  transportation departments, use no logo of theirs, not misrepresent the data, and not claim it or speak for
+  them. They can end it without notice.
+- **Everyone else's still pictures.** We copy a picture from its owner's site and serve it again, unless its
+  owner or its terms say no.
+- **Live guardrail, to ship with the first cameras:** the credit and a link to the owner on every camera; only
+  the newest picture kept; a way to ask that needs no account; the picture down before anyone proves anything;
+  the "no" kept on the camera's row (D731). Nothing from a list of unsecured cameras.
+- [ ] YouTube's lines in `TERMS.md` and `PRIVACY.md`, before the first YouTube camera shows.
+- **Not a gate** (the founder, 2027-01-01): all 37 cameras show in full at launch, the nine pictures with no
+  terms found against them included, because the takedown ships at the same time.
+- [ ] The lawyer's answer, asked later in one batch with the other open questions (Q10). **The question, as it
+      should be sent:**
+
+> Gli is a free app, run by one person, for people who skate on natural ice. We show still pictures
+> from public lake webcams, such as a marina's or a resort's, on that lake's page. Our server copies the newest
+> picture from the owner's own public web page every few minutes and shows it to our users, with the owner's
+> name and a link to their site, and deletes the one before it. We choose the cameras ourselves. We leave out
+> any whose owner or website terms forbid it, but where we find no terms either way we show the picture without
+> asking first, and take it down as soon as the owner asks. Is that an acceptable copyright and terms-of-use
+> risk in New York and New England; does taking pictures down on request protect us at all, given that we
+> and not our users pick them; and is there anything we should change, such as asking each owner
+> first, showing a smaller picture, loading it straight from the owner's site instead of copying it, or what we
+> do about people who happen to be in view?

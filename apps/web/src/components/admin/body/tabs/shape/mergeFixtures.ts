@@ -27,6 +27,7 @@ const moves = (m: Partial<Record<MoveKind, number>>): Record<MoveKind, typeof no
   bounties: { count: m.bounties ?? 0, capped: false },
   bodyFeatures: { count: m.bodyFeatures ?? 0, capped: false },
   putIns: { count: m.putIns ?? 0, capped: false },
+  lakeCams: { count: m.lakeCams ?? 0, capped: false },
   favorites: { count: m.favorites ?? 0, capped: false },
   requests: { count: m.requests ?? 0, capped: false },
   placeNames: { count: m.placeNames ?? 0, capped: false },

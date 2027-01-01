@@ -319,6 +319,8 @@ const BARE: Record<string, ReactNode> = {
         favorites: null,
         savedPutIns: null,
         putInKeeps: null,
+        lakeCams: null,
+        lakeCamKeeps: null,
       }}
       now={STANDING_NOW}
       canSetStanding={false}

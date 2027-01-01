@@ -33,8 +33,8 @@ import * as W from './seasonWords';
  * - the stats (*Going dormant* N of N active, *Use counts from* — the first day of the three seasons
  *   the rule reads, *Last dry run* or *The July pass*), each from the season's walk and core;
  * - **Corpus standing** — the walk's split (what kept each active body: use in the window, a boost, a
- *   favorite, a put-in, in the order the rule counts them; then going dormant, `carried` among them on
- *   a restarted July pass), its notes (put-ins keep a body; one report brings it back; nothing is
+ *   favorite, a put-in, a lake cam, in the order the rule counts them; then going dormant, `carried` among them on
+ *   a restarted July pass), its notes (put-ins and lake cams keep a body; one report brings it back; nothing is
  *   deleted), and **the going-dormant list, whole** (V2 (c), `DormantList`): closed until opened,
  *   then one stored page at a time (the URL's `page`), with a link to Corpus's dormant lane after a
  *   July pass. A failed, stalled or stopped walk is amber with how far it got and what follows (the
@@ -251,6 +251,9 @@ function Standing({
           rows={[
             ...(standing.putInsKept !== null
               ? [{ label: W.NOTE_PUT_INS, value: W.notePutIns(standing.putInsKept) }]
+              : []),
+            ...(standing.lakeCamsKept !== null
+              ? [{ label: W.NOTE_LAKE_CAMS, value: W.noteLakeCams(standing.lakeCamsKept) }]
               : []),
             { label: W.NOTE_BACK, value: W.NOTE_BACK_TEXT },
             { label: W.NOTE_KEPT, value: W.NOTE_KEPT_TEXT },
