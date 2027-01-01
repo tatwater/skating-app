@@ -2996,7 +2996,54 @@ accident's line, a card's hazards, and posting with one unticked.
 
 ### 8.45 Latest's filter groups (2027-01-01)
 
-*Built, and in review.*
+Four faults from the reading sessions: two about a thickness filter, one about a drive time and one about the headings.
+Built 2027-01-01 for the web and the phone app. The server's answers gained one optional field, and an item for a page that asks. Nothing to run.
+
+| | Before | Now |
+| --- | --- | --- |
+| **"Thickness at least 3 in"** | reports with no thickness mixed in with those that gave one | three headings, in order (D675) |
+| **A report of 3 in, and 1.75 in by the inlet** | listed as a match, with neither figure on its card | under "Some readings under 3 in", with both (D676) |
+| **Load more** | one, at the end | one for each group; nothing goes in above what was read |
+| **A *Don't go* that leaves the detail out** | at its own day | in the last group, with a line at the top that goes to it |
+| **A report with no reading that reaches the figure** | left out without a word | left out, and counted at the top with how many of them warn, and of what (D676) |
+| **Enter in the thickness box** | nothing | applies it |
+| **A drive time with no home set** | an empty page that said no reports matched | every report, why, and *Set home* (D677) |
+| **Thursday afternoon's report, at six on Friday morning** | under *Today*, and "Yesterday" once opened | under *Yesterday* (D678) |
+
+**Who decides the group.** The server does, as it builds a card, since it holds every reading and a card doesn't. It sends
+the group and, for the middle one, two figures and a place in words (`filterFit`). Core's `latestFeedGroups` lays them out
+for both apps.
+
+**How nothing jumps.** When one group asks for more, every other one stops where it is (`openGroup`). What comes later for a
+stopped group is held and counted at its foot.
+
+**How a page says what it left out.** Convex's paging hook hands on a page's items and nothing else of it, so they are one
+more item at the page's end, each report's id and its warnings, taken out before anything is drawn. It's asked for inside
+the filters, which an older server reads past. An older page or phone app never asks, and is never sent one.
+
+**What a check of the build in a browser found**, all since fixed:
+- On the server from before this, every report was under "No thickness given", over cards that gave one.
+- The last page moved what was being read up by 136 px: the earlier groups' buttons went. At a desk Chrome holds the page's
+  place by the column of filters, which doesn't move.
+- "Reported with no snow" held reports that never mention snow, and a 3 in reading said 8 cm under "Some readings under
+  8 cm".
+- Enter did nothing in the thickness box.
+
+**What a read of the whole change found**, all since fixed:
+- A *Don't go* could wait behind the first group's own *Show more* with nothing on the page saying so.
+- A filter changed and changed back kept where its groups had stopped, over pages that had started again.
+- *Show more* in one group, pressed while another's page was coming, took that page from it.
+- On the phone, a page asked for before the first scroll went in above the reader.
+- A page of posts with readings in dozens of bays each read every one of them, past Convex's limit. It's one a report now, and
+  the largest page a feed can have (20 posts of 10 lakes) reads about 1,300 ranges of 4,096, where with no filter it reads 1,100.
+- The phone's map measured a drive time from home while they were traveling.
+
+**What it left:**
+- **A 3 in reading is 8 cm on the report itself**, and "just under 8 cm" only beside the filter's figure.
+- **The phone app's line about a warning further down doesn't go to it.** It says so and no more.
+- **A home just set, whose zones aren't worked out yet,** leaves a 30 or 60 minute list with favorites alone, and no word why.
+
+**Not tried:** a real phone.
 
 ### 8.46 Photo flags, and taking a flag back (2027-01-01)
 
