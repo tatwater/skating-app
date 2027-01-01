@@ -24,6 +24,7 @@ export function spotWords(coord: LatLng, body: LakePlaces | null): string | null
   if (near !== null) return `near ${near.name}`;
   if (body.frame === null) return null;
   const sector = wayFromMiddle(body.frame, coord);
+  if (sector === null) return null;
   // Which way it lies, not a place at its end: a ridge a little north of center is *toward the north*,
   // and calling it the north end would send someone to the wrong place.
   return sector === 'middle' ? 'near the middle' : `toward the ${COMPASS_WORDS[sector]}`;

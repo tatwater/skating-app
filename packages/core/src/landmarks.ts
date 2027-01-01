@@ -643,8 +643,9 @@ const MOUTH_ID = /#(?:in|out)@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 
 /**
  * Where else a river meets its lake: each mouth of it that isn't about where its label stands. The load keeps
- * one row for a river's ends up to a kilometer apart, labeled at one of them, and the others are in its ids
- * alone. Empty for a brook with the one mouth, and for anything that isn't a river.
+ * one row for a river's ends up to two kilometers apart (`LANDMARK_SAME_PLACE_RADIUS_M`), labeled at one of them,
+ * and the others are in its ids alone. Empty for anything that isn't a river, and for a brook with the one mouth,
+ * wherever a moderator has moved its label to: they moved it because the mouth on file was wrong.
  */
 export function otherMouthsOf(row: {
   kind: LandmarkKind;
@@ -652,12 +653,13 @@ export function otherMouthsOf(row: {
   externalIds: readonly string[];
 }): LatLng[] {
   if (row.kind !== 'waterway') return [];
-  return row.externalIds.flatMap((id) => {
+  const mouths = row.externalIds.flatMap((id) => {
     const at = MOUTH_ID.exec(id);
-    if (at === null) return [];
-    const mouth = { lat: Number(at[1]), lng: Number(at[2]) };
-    return haversineMeters(mouth, row.point) > HAZARD_LANDMARK_RADIUS_M ? [mouth] : [];
+    return at === null ? [] : [{ lat: Number(at[1]), lng: Number(at[2]) }];
   });
+  const apart = (from: LatLng) => (mouth: LatLng) =>
+    haversineMeters(from, mouth) > HAZARD_LANDMARK_RADIUS_M;
+  return mouths.some((mouth) => mouths.some(apart(mouth))) ? mouths.filter(apart(row.point)) : [];
 }
 
 /** The nearest of `landmarks` to `point` within `radiusM`, or `undefined`; ties keep the first. */

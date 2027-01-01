@@ -2936,7 +2936,7 @@ already sent or saved changes.
 named places (564), or with the most a lake can have (1,500), a drawing of 500 corners 5 km across takes about 2 ms, and 10 the first time.
 
 **A river through the lake (added the same day).** A browser check on dev found the hazard on Fish Creek's outlet. The
-landmark load keeps one row for a river's two ends up to a kilometer or so apart, labeled at one of them, so about half
+landmark load keeps one row for a river's two ends up to two kilometers apart, labeled at one of them, so about half
 the rivers and brooks on file (4,988 of 9,553 on the 2026-11-29 load) have an end their label isn't at. Where it is was
 already stored, in the row's ids, and the lake's page is now sent it (`otherMouths`).
 
@@ -2946,7 +2946,8 @@ the bay. Three things the review found first, in words the sheet already had:
 - **The way is from the lake's middle.** The parts the sheet shades follow a lake's bends, so one at the top of an
   arch-shaped pond was "toward the south". Where the part is more than 45° off, it's the bearing.
 - **One half as long as the lake is in no part of it.** Ice along the whole shore read "Near the middle".
-- **A horseshoe has no middle**, as the sheet's own picker has it.
+- **A horseshoe has no middle**, as the sheet's own picker has it, and its sides are told from the hollow between its arms.
+  Nor is anything "near the middle" of a lake over 20 km long, or any way from the middle of a lake it isn't on.
 
 It's worked out only for a hazard that needs it: 33 ms for Champlain, and well under 1 for most lakes.
 

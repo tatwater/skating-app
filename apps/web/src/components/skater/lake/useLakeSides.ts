@@ -12,12 +12,14 @@ export function useLakeSides(
   return useMemo(() => {
     let sides: SectorFrame | null | undefined;
     return () => {
-      sides ??= lake?.polygon
-        ? sectorFrame(
-            lake.polygon as Polygon | MultiPolygon,
-            (lake.interiorPoint ?? undefined) as LatLng | undefined,
-          )
-        : null;
+      // An outline with no sides to it is `null`, and isn't gone over again.
+      if (sides === undefined)
+        sides = lake?.polygon
+          ? sectorFrame(
+              lake.polygon as Polygon | MultiPolygon,
+              (lake.interiorPoint ?? undefined) as LatLng | undefined,
+            )
+          : null;
       return sides;
     };
   }, [lake]);

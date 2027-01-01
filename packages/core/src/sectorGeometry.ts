@@ -31,7 +31,15 @@ import {
   pointInPolygon,
 } from './geometry';
 import { fetchOrigin, fetchProfileMeters, isStrictlyInside } from './lakeGeometry';
-import { type LakeParts, lakeParts, PARTITION_SECTORS, type PartitionSector } from './lakeParts';
+import {
+  hasMiddle,
+  type LakeParts,
+  lakeParts,
+  MIDDLE_RADIUS_OF_LENGTH,
+  PARTITION_SECTORS,
+  PARTS_MAX_LENGTH_M,
+  type PartitionSector,
+} from './lakeParts';
 import { paddedBoxOf, type ShoreNear, shoreNear } from './outlineCrop';
 import { COMPASS_SECTORS, type CompassSector } from './types';
 
@@ -115,11 +123,19 @@ const WAY_MAX_OFF_DEG = 45;
  * Which way a spot lies from the middle of its lake, for "toward the east". The part it's in says so almost
  * always. The parts follow a lake's bends, though (D532): the south side of a horseshoe's north arm is as far
  * north as the lake goes, and there it's the bearing that's true.
+ *
+ * `null` where neither would be: miles from the center of a lake too long to have a middle anyone means, or
+ * farther off than the lake is long, which is a pin filed under a lake it isn't on.
  */
-export function wayFromMiddle(frame: SectorFrame, point: LatLng): PartitionSector {
+export function wayFromMiddle(frame: SectorFrame, point: LatLng): PartitionSector | null {
+  const { balance, radiusM } = frame.parts.middle;
+  const lengthM = radiusM / MIDDLE_RADIUS_OF_LENGTH;
+  if (haversineMeters(balance, point) > lengthM) return null;
+  const bearing = bearingDegrees(balance, point);
+  // Its parts are told apart from the water nearest the hollow, which is one arm or the other.
+  if (!hasMiddle(frame.parts)) return compassSectorFor(bearing);
   const sector = sectorAt(frame, point);
-  if (sector === 'middle') return sector;
-  const bearing = bearingDegrees(frame.parts.middle.center, point);
+  if (sector === 'middle') return lengthM > PARTS_MAX_LENGTH_M ? null : sector;
   const off = bearing - COMPASS_SECTORS.indexOf(sector) * SECTOR_WEDGE_DEG;
   const turned = Math.abs((((off % 360) + 540) % 360) - 180);
   return turned > WAY_MAX_OFF_DEG ? compassSectorFor(bearing) : sector;

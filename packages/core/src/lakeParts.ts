@@ -105,6 +105,8 @@ export interface LakeParts {
     radiusM: number;
     /** How far the balance point itself is from the water: a horseshoe balances in its hollow. */
     offWaterM: number;
+    /** The balance point, on the water or not: what "toward the east" is east of. */
+    balance: LatLng;
   };
   /** Each part before it is clipped to the water. */
   shapes: Record<PartitionSector, Polygon>;
@@ -402,7 +404,14 @@ export function lakePartsOfRings(rings: readonly Ring[]): LakeParts | null {
 
   const [lng, lat] = toLngLat(center) as [number, number];
   const offWaterM = Math.hypot(center[0] - balance.center[0], center[1] - balance.center[1]);
-  return { axisDeg, middle: { center: { lat, lng }, radiusM, offWaterM }, shapes };
+  const [balanceLng, balanceLat] = toLngLat(balance.center) as [number, number];
+  const middle = {
+    center: { lat, lng },
+    radiusM,
+    offWaterM,
+    balance: { lat: balanceLat, lng: balanceLng },
+  };
+  return { axisDeg, middle, shapes };
 }
 
 const span = ([min, max]: readonly [number, number]): number => max - min;

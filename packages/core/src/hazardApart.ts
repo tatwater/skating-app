@@ -5,8 +5,7 @@ import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
 import { positionsOf } from './hazardReshape';
-import { hasMiddle } from './lakeParts';
-import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay } from './landmarks';
+import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay, landmarkNameKey } from './landmarks';
 import { type SectorFrame, wayFromMiddle } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
@@ -117,11 +116,11 @@ const NAMED_WATER: readonly (string | undefined)[] = ['bay', 'narrows'];
 const NAMED_WATER_REACH_M = 500;
 
 /**
- * Every river and brook of a lake's by its name, and each place it meets the shore: its own row's, and any
- * other row's of that name, since a river's two ends are two rows where they're far apart.
+ * Every river and brook of a lake's by its name, however it's spelled, and each place it meets the shore: its
+ * own row's, and any other row's of that name, since a river's two ends are two rows where they're far apart.
  */
 function mouthsByName(landmarks: readonly NamedPlace[]): (river: string) => readonly LatLng[] {
-  const key = (name: string) => name.trim().toLowerCase();
+  const key = (name: string) => landmarkNameKey(name) || name;
   const mouths = new Map<string, LatLng[]>();
   for (const { kind, name, point, otherMouths = [] } of landmarks) {
     if (kind !== 'waterway') continue;
@@ -142,9 +141,9 @@ const GUESSED_SHARE = 0.25;
  * matters, and it isn't known here. An island a mile across is measured from its middle, and says so: as a
  * distance from the island that would send somebody that far out from its shore.
  *
- * A brook that only comes in, or only goes out, is at its mouth. A river that does both is at neither: how far
- * and which way from one end is wrong for whoever knows the other, and for the hazard that lies on it. It's
- * only ever what a hazard is "by", at any place it meets the shore.
+ * A brook that meets the lake at one spot is there. A river that comes in and goes out again, or comes in by two
+ * mouths well apart, is at neither: how far and which way from one is wrong for whoever knows the other, and for
+ * the hazard that lies on it. It's only ever what a hazard is "by", at any place it meets the shore.
  */
 export function hazardPlace(
   {
@@ -273,9 +272,8 @@ function placeOf(
   if (sides == null || (extentMeters ?? 0) > sides.parts.middle.radiusM * IN_ONE_PART)
     return undefined;
   const sector = wayFromMiddle(sides, coord);
-  if (sector !== 'middle') return `Toward the ${COMPASS_WORDS[sector]}`;
-  // A horseshoe's is on the land between its arms, and the report sheet doesn't offer it either.
-  return hasMiddle(sides.parts) ? 'Near the middle' : undefined;
+  if (sector === null) return undefined;
+  return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
 }
 
 /**

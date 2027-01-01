@@ -39,6 +39,10 @@ describe('spotWords', () => {
     expect(spotWords({ lat: 43.65, lng: -72.15 }, body)).toBe('near the middle');
   });
 
+  it('says nothing of a mark that isn’t on the lake at all', () => {
+    expect(spotWords({ lat: 42.6, lng: -73.8 }, body)).toBeNull();
+  });
+
   it('says nothing it doesn’t know', () => {
     expect(spotWords(NORTH, null)).toBeNull();
     expect(spotWords(NORTH, { ...body, frame: null })).toBeNull();

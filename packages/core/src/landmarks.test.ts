@@ -543,6 +543,14 @@ describe('otherMouthsOf', () => {
     expect(otherMouthsOf(creek)).toEqual([{ lat: 44.3022, lng: -74.3482 }]);
   });
 
+  it('is none for a brook whose label a moderator moved off its one mouth', () => {
+    const [, out] = creek.externalIds;
+    expect(otherMouthsOf({ ...creek, externalIds: [out as string] })).toEqual([]);
+    // With two, both are still places it meets the shore.
+    const point = { lat: 44.3, lng: -74.4 };
+    expect(otherMouthsOf({ ...creek, point })).toHaveLength(2);
+  });
+
   it('is none for a brook with one mouth, an id that says no place, or what isn’t a river', () => {
     expect(otherMouthsOf({ ...creek, externalIds: creek.externalIds.slice(0, 1) })).toEqual([]);
     expect(otherMouthsOf({ ...creek, externalIds: ['gnis:1459987', 'osm:way/1'] })).toEqual([]);

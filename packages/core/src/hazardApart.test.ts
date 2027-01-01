@@ -208,10 +208,10 @@ describe('hazardPlace', () => {
       ]);
     });
 
-    it('whose two ends are two rows is the same river, whatever its name’s capitals', () => {
-      const ends = [river('Mill River', at(0, 0)), river('Mill river', at(0, 1_800))];
+    it('whose two ends are two rows is the same river, however its name is spelled', () => {
+      const ends = [river('St. Regis River', at(0, 0)), river('Saint Regis river', at(0, 2_400))];
       expect(said(at(0, 500), ends)).toBeUndefined();
-      expect(said(at(0, 1_700), ends)).toBe('By Mill river');
+      expect(said(at(0, 2_300), ends)).toBe('By Saint Regis river');
     });
 
     it('with the one mouth is at it, as a bridge is', () => {
@@ -325,7 +325,8 @@ describe('tellHazardsApart', () => {
     expect(whereOf([ridge('a', at(4.5e4, 8.9e4))], { ...place, frame })).toEqual([
       'Toward the north',
     ]);
-    expect(whereOf([ridge('a', at(4.5e4, 4.5e4))], { frame })).toEqual(['Near the middle']);
+    // Sixty miles of lake has no middle to be near.
+    expect(whereOf([ridge('a', at(4.5e4, 4.5e4))], { frame })).toEqual([undefined]);
   });
 
   it('two of a kind in one place are told apart by which way each lies', () => {
@@ -441,20 +442,8 @@ describe('tellHazardsApart', () => {
       expect(where({ type: 'ridge_crossing', extentMeters: 3_100 })).toBeUndefined();
     });
 
-    it('is no middle on a horseshoe, which has it on the land', () => {
-      const shoe = lakeOf(
-        [0, 0],
-        [3_000, 0],
-        [3_000, 4_000],
-        [2_600, 4_000],
-        [2_600, 400],
-        [400, 400],
-        [400, 4_000],
-        [0, 4_000],
-      );
-      const { center } = shoe?.parts.middle ?? { center: at(0, 0) };
-      expect(whereOf([ridge('a', center)], { frame: shoe })).toEqual([undefined]);
-      expect(whereOf([ridge('a', at(200, 3_900))], { frame: shoe })[0]).toMatch(/^Toward the /);
+    it('isn’t said of a pin that’s nowhere near the lake it’s filed under', () => {
+      expect(whereOf([ridge('a', at(90_000, 0))], { frame: LONG })).toEqual([undefined]);
     });
 
     it('is worked out only for one that needs it', () => {
