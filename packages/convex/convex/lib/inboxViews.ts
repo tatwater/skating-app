@@ -1846,6 +1846,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           t.lakeCamId === undefined
             ? null
             : { cameraId: t.lakeCamId, wants: t.lakeCamWants ?? null },
+        replyTo: t.replyToEmail ?? null,
       };
       // The side's matched account (D480), required as the filer is and read before the thread, so
       // a long thread can never leave the side saying no account while the hint above names one.

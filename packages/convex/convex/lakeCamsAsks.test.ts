@@ -536,6 +536,17 @@ describe('a ticket’s camera, as staff work it', () => {
     ).rejects.toThrow(OWNER_NAMED_CAMERA);
   });
 
+  test('staff see the address an answer goes to, where it isn’t the account’s own', async () => {
+    const { admin, mine } = await world();
+    const replyTo = async (id: Id<'supportTickets'>) => {
+      const { item } = await admin.as.query(api.inbox.item, { ref: `ticket:${id}` });
+      return (item as unknown as { ticket: { replyTo: string | null } }).ticket.replyTo;
+    };
+    const asked = await mine({ replyTo: 'owner@resort.example' });
+    expect(await replyTo(asked)).toBe('owner@resort.example');
+    expect(await replyTo(await mine({ message: 'And the other one?' }))).toBeNull();
+  });
+
   test('staff pick the camera for one that came by email, change it, and say there is none', async () => {
     const { t, ana, cameraId, waterBodyId } = await world();
     const mod = await person(t, 'mod', { role: 'moderator' });

@@ -44,7 +44,15 @@ const PHOTO_SUBJECT = PHOTO_WORDS.subject;
 // ── The verbs ──────────────────────────────────────────────────────────────────────────────────
 
 /** The verbs a flag handler can draw. */
-export type FlagVerb = 'dismiss' | 'hide' | 'remove' | 'restore' | 'pin' | 'unpin' | 'retract';
+export type FlagVerb =
+  | 'dismiss'
+  | 'fixed'
+  | 'hide'
+  | 'remove'
+  | 'restore'
+  | 'pin'
+  | 'unpin'
+  | 'retract';
 
 /** Whether `can` allows `verb`: only an explicit `null`. */
 export const allows = (can: InboxCanData, verb: FlagVerb): boolean =>
@@ -69,7 +77,7 @@ export type VerbGroup = { id: 'content' | 'flag'; label: string; verbs: FlagVerb
 export function verbGroups(item: Pick<FlagItem, 'can' | 'target'>): VerbGroup[] {
   const { can, target } = item;
   const pick = (verbs: FlagVerb[]) => verbs.filter((v) => allows(can, v));
-  const flag: VerbGroup = { id: 'flag', label: W.groupFlag, verbs: pick(['dismiss']) };
+  const flag: VerbGroup = { id: 'flag', label: W.groupFlag, verbs: pick(['fixed', 'dismiss']) };
   let content: VerbGroup | null = null;
   if (target.exists) {
     const label = TARGET_WORDS[target.targetType];
@@ -186,6 +194,8 @@ export function safetyTitle(item: Pick<FlagItem, 'target' | 'flags'>): string {
         ? W.flaggedAs.hazardNeverThere
         : W.flaggedAs.hazard;
     }
+    case 'lakeCam':
+      return W.flaggedAs.home;
     default:
       return W.flaggedAs.other;
   }

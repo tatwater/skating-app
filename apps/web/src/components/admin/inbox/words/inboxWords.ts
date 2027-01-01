@@ -219,6 +219,8 @@ export const TICKET_CHIP: Readonly<Record<Doc<'supportTickets'>['category'], str
   other: 'other',
   feedback: 'feedback',
 };
+/** A ticket from a lake cam's owner, in its category's place. */
+export const CAMERA_OWNER_CHIP = 'camera owner';
 
 /**
  * A decision as a moderator says it — a decided row's chip and the lock's line ("Decided by Sarah

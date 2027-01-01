@@ -645,6 +645,11 @@ export type TicketView = {
     cameraId: Id<'lakeCams'>;
     wants: NonNullable<Doc<'supportTickets'>['lakeCamWants']> | null;
   } | null;
+  /**
+   * Where somebody writing from the app asked to be answered, when it isn't their account's own address
+   * (B10): every reply goes there. `null` otherwise, and for an emailed ticket.
+   */
+  replyTo: string | null;
 };
 
 /**

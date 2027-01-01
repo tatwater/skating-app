@@ -9,10 +9,12 @@ import { isFailed, read, useConsoleReadSet } from '../../../reads/consoleReads';
 import { useUndo } from '../../../shell/undo';
 import type { AroundState } from '../../around/AroundLine';
 import { AroundSheet } from '../../around/AroundSheet';
+import { FlagCamera } from '../../cams/FlagCamera';
 import { AuthorMenu } from '../../inspector/AuthorMenu';
 import type { InboxHandlerProps } from '../../inspector/handlerRegistry';
 import { ItemMap } from '../../map/ItemMap';
 import { flagSlots } from './FlagView';
+import { allows, liveFlags, reasonsOf } from './flagModel';
 import type { AroundItData, ClaimWeatherData, FlagItem } from './flagTypes';
 import type { WeatherState } from './parts';
 import { LivePhotoReveal } from './photoReveal';
@@ -94,6 +96,15 @@ function FlagInspector({
     ...(map !== undefined && { map }),
     hazardsOf: (id) => <ReportHazards key={id} reportId={id} />,
     accidentOf: (id) => <AccidentForStaff key={id} reportId={id} now={now} />,
+    cameraOf: (id) => (
+      <FlagCamera
+        key={id}
+        cameraId={id}
+        reasons={reasonsOf(liveFlags(item.flags))}
+        now={now}
+        mayFix={allows(item.can, 'fixed')}
+      />
+    ),
     onWrite,
     pane,
     bodyLink: (id) => <Link to="/admin/body/$id" params={{ id }} search={{ from: here }} />,

@@ -2,11 +2,20 @@ import { api } from '@skating/convex/api';
 import { type RefObject, useCallback, useEffect, useState } from 'react';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import { isFailed, read, useConsoleReadSet } from '../../../reads/consoleReads';
+import { CameraLakeLink, PickCamera, TicketCamera } from '../../cams/TicketCamera';
 import { type InboxQuery, inboxHref } from '../../inboxSearch';
 import type { InboxHandlerProps } from '../../inspector/handlerRegistry';
 import { TicketView } from './TicketView';
 import { useTicketDraft } from './ticketDrafts';
-import { anySettling, type DockMode, signedReply, signoffOf, type TicketItem } from './ticketModel';
+import {
+  answeredOrAnswering,
+  anySettling,
+  type DockMode,
+  peopleTarget,
+  signedReply,
+  signoffOf,
+  type TicketItem,
+} from './ticketModel';
 import { useTicketServer, useTicketWrites } from './useTicketWrites';
 
 /**
@@ -70,9 +79,39 @@ export function TicketHandler({ item, locked, now }: InboxHandlerProps) {
   const link = (path: string) =>
     // biome-ignore lint/a11y/useAnchorContent: the view renders its label into it
     linkFor?.(path) ?? <a href={path} />;
+  // Read nullish: a backend a deploy behind serves neither.
+  const camera = ticket.ticket.camera ?? null;
+  const mayPick = ticket.can.note === null && (camera === null || camera.wants === null);
+  const startReply = useCallback(
+    (text: string) => {
+      setMode('reply');
+      setText(text);
+    },
+    [setMode, setText],
+  );
+  const mayStart =
+    ticket.can.reply === null && draft.text.trim() === '' && !answeredOrAnswering(ticket);
   return (
     <TicketView
       item={ticket}
+      camera={
+        camera === null
+          ? { ...(mayPick && { pick: <PickCamera ticketId={ticket.ticket.ticketId} /> }) }
+          : {
+              headLink: <CameraLakeLink cameraId={camera.cameraId} />,
+              panel: (
+                <TicketCamera
+                  key={camera.cameraId}
+                  ticket={ticket.ticket}
+                  camera={camera}
+                  now={now}
+                  lakeInHead={peopleTarget(ticket) === null}
+                  mayPick={mayPick}
+                  onReply={mayStart ? startReply : undefined}
+                />
+              ),
+            }
+      }
       locked={locked}
       now={now}
       clock={clock}

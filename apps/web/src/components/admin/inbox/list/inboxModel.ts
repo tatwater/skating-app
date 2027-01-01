@@ -9,6 +9,7 @@ import {
   andMore,
   askedBy,
   byAuthor,
+  CAMERA_OWNER_CHIP,
   catalogChip,
   DECISION_WORDS,
   DOWN_CHIP,
@@ -145,7 +146,10 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
       if (reason !== undefined) {
         chips.push({
           label: REASON_CHIP[reason],
-          tone: reason === 'unsafe_false_report' && row.decided === null ? 'bad' : 'default',
+          tone:
+            (reason === 'unsafe_false_report' || reason === 'shows_a_home') && row.decided === null
+              ? 'bad'
+              : 'default',
         });
       }
       chips.push({ label: TARGET_CHIP[row.target.targetType], tone: 'default' });
@@ -249,7 +253,9 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
         sub: join(row.fromSkate && FROM_SKATE, row.drawer?.displayName),
       };
     case 'ticket': {
-      const chips: RowChip[] = [{ label: TICKET_CHIP[row.category], tone: 'default' }];
+      const chips: RowChip[] = [
+        { label: row.cameraOwner ? CAMERA_OWNER_CHIP : TICKET_CHIP[row.category], tone: 'default' },
+      ];
       // Kept for a legal reason (D458); read as truthy: a backend a deploy behind serves none.
       if (row.legalHold === true) chips.push({ label: LEGAL_HOLD_CHIP, tone: 'warn' });
       // Read nullish: a backend a deploy behind serves no `email` at all.

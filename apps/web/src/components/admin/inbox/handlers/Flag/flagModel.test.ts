@@ -56,7 +56,16 @@ import {
 import type { FlagItem } from './flagTypes';
 import { closedWords } from './useFlagWrites';
 
-const VERBS: FlagVerb[] = ['dismiss', 'hide', 'remove', 'restore', 'pin', 'unpin', 'retract'];
+const VERBS: FlagVerb[] = [
+  'dismiss',
+  'fixed',
+  'hide',
+  'remove',
+  'restore',
+  'pin',
+  'unpin',
+  'retract',
+];
 
 describe('can is the law', () => {
   test('only an explicit null allows a verb', () => {
@@ -108,11 +117,11 @@ describe('can is the law', () => {
     } as FlagItem;
     expect(verbGroups(body).flatMap((g) => g.verbs)).toEqual(['dismiss']);
   });
-  test('a camera is nobody’s content: dismiss only, named, and its history is its lake’s', () => {
+  test('a camera is nobody’s content: closed as fixed or dismissed, named, and its history is its lake’s', () => {
     const camera = (body: unknown) =>
       ({
         ...PERSON_ITEM,
-        can: CAN_ALL,
+        can: { ...CAN_ALL, fixed: null },
         author: null,
         target: {
           targetType: 'lakeCam',
@@ -124,7 +133,8 @@ describe('can is the law', () => {
         },
       }) as unknown as FlagItem;
     const on = camera(ROB_REPORT.body);
-    expect(verbGroups(on).flatMap((g) => g.verbs)).toEqual(['dismiss']);
+    expect(verbGroups(on)).toEqual([{ id: 'flag', label: 'Flag', verbs: ['fixed', 'dismiss'] }]);
+    expect(safetyTitle(on)).toBe('Flagged: somebody’s home');
     expect(subjectOf(on)).toBe('The resort');
     expect(historyLinkOf(on.target, null)).toEqual({
       kind: 'body',
@@ -146,6 +156,7 @@ describe('can is the law', () => {
       fc.property(
         fc.record({
           dismiss: answer,
+          fixed: answer,
           hide: answer,
           remove: answer,
           restore: answer,
