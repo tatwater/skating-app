@@ -58,6 +58,8 @@ export const LATE_INTERVALS = 3;
 export const LATE_FLOOR_MS = 30 * MINUTE;
 /** The newest looks kept for staff. */
 export const MAX_KEPT_CHECKS = 50;
+/** Dark this long, a camera is listed for staff, in case it has moved. Sooner, it may be a storm. */
+export const DARK_FOR_STAFF_MS = 7 * DAY;
 /** What a picture camera's uptime is measured over. */
 export const UPTIME_WINDOW_MS = 30 * DAY;
 
