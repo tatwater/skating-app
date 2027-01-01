@@ -5,6 +5,7 @@
  */
 
 import {
+  calendarDaysBetween as daysBetween,
   evidenceClause,
   type HazardEvidence,
   type HazardSightings,
@@ -14,30 +15,14 @@ import {
   saysLastSeen,
   skateTimeRange,
   yearIfOld,
-  zonedParts,
 } from '@skating/core';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
-/** Calendar days between two instants (0 = the same day), in the viewer's zone or the one given. */
-export function daysBetween(earlier: number, later: number, timeZone?: string): number {
-  if (timeZone !== undefined) {
-    const [from, to] = [earlier, later].map((ms) => {
-      const { year, month, day } = zonedParts(ms, timeZone);
-      return Date.UTC(year, month - 1, day);
-    }) as [number, number];
-    return Math.round((to - from) / DAY);
-  }
-  return Math.round((startOfDay(later) - startOfDay(earlier)) / DAY);
-}
+/** What a day is here, and under Latest's headings (D678). */
+export { calendarDaysBetween as daysBetween } from '@skating/core';
 
 /** "11:40 AM". */
 export function clockLabel(ms: number): string {

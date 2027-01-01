@@ -112,6 +112,7 @@ export function ReportCard({
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
     ...warningsSaid(card, shownAudience(report) === 'beginner_friendly'),
     ...card.thicknessLabels,
+    ...(card.thicknessSpread !== null ? [card.thicknessSpread] : []),
     ...(title !== undefined ? [title] : []),
   ].join('. ');
   return (
@@ -355,6 +356,11 @@ function BlockBody({
           </span>
         )}
         <ClaimBadges claims={card} />
+        {card.thicknessSpread !== null && (
+          <span data-slot="report-thickness-spread" className="text-assist leading-body text-fg1">
+            {card.thicknessSpread}
+          </span>
+        )}
         <Chips values={card.chips.slice(0, MAX_CHIPS)} />
       </span>
       <span className="flex w-[6.5rem] shrink-0 flex-col items-center gap-(--space-1_5)">

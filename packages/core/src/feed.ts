@@ -10,6 +10,7 @@
 
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
+import { elsewhereLabel, type FilterFit, thicknessSpreadLine } from './filterGroups';
 import type { ChipInput } from './reportFields';
 import { cardHazardLabels, thinIceLabel } from './reportHazards';
 import {
@@ -34,6 +35,7 @@ import type {
   ThicknessMethod,
 } from './types';
 import type { Units } from './units';
+import { calendarDaysBetween, calendarMonthsBetween } from './zonedTime';
 
 /**
  * A feed/report author's public attribution + cosmetic trust (D50). `trustClass` drives the `TrustAvatar`
@@ -244,6 +246,8 @@ export interface FeedCardData {
   hazardsUnread?: true;
   /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
+  /** Where it goes under the filters it was asked with (D675). Absent when they ask for no detail. */
+  filterFit?: FilterFit;
   /**
    * The start of the author's notes (B03 §11) — `notesExcerpt`. Author content, so it rides only
    * where the whole report already rides: a card is only ever built for a visible report.
@@ -374,7 +378,17 @@ export interface PostCardData {
   /** Never empty: a Post with no matching Report is not in the page. */
   reports: FeedCardData[];
   omittedCount: number;
+  /** Its lakes that are under another of the list's headings (`postInGroup`). Never the server's. */
+  elsewhereCount?: number;
+  /** Only on the item a page ends with when it was asked for one, which is no post (`leftOutItem`). */
+  leftOut?: LeftOutReport[];
 }
+
+/** A report a page read past because none of its readings reaches the thickness asked for, and its warnings. */
+export type LeftOutReport = Pick<
+  FeedCardData,
+  'reportId' | 'suitability' | 'thinIce' | 'thinIceMarked' | 'wentThrough'
+>;
 
 /**
  * The Post header, render-ready (A10 / D186). `hasHeader` is the one decision both surfaces make
@@ -396,6 +410,7 @@ export interface PostCardView {
   isFavorite: boolean;
   reports: FeedCardView[];
   omittedLabel: string | null;
+  elsewhereLabel: string | null;
 }
 
 export function omittedReportsLabel(count: number): string | null {
@@ -450,7 +465,11 @@ export function buildPostCardView(
   const body = data.body ?? null;
   return {
     postId: data.postId,
-    hasHeader: title !== null || body !== null || reports.length > 1 || data.omittedCount > 0,
+    hasHeader:
+      title !== null ||
+      body !== null ||
+      reports.length + (data.elsewhereCount ?? 0) > 1 ||
+      data.omittedCount > 0,
     title,
     body,
     relativeTime: formatRelativeTime(data.latestSkateEndTime, now),
@@ -460,6 +479,7 @@ export function buildPostCardView(
     isFavorite: data.isFavorite,
     reports,
     omittedLabel: omittedReportsLabel(data.omittedCount),
+    elsewhereLabel: elsewhereLabel(data.elsewhereCount ?? 0),
   };
 }
 
@@ -502,6 +522,8 @@ export interface FeedCardView {
   hazardLabels: string[];
   /** `3″ · measured once`: what the author found, or nothing where the thin-ice mark says it (D628). */
   thicknessLabels: string[];
+  /** `3 in, and 1.75 in near the inlet`, under a thickness filter only part of it reaches (D676). */
+  thicknessSpread: string | null;
   /** `Went through the ice`, the first mark on the card, or `null` (D503). */
   accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
@@ -523,19 +545,33 @@ export interface FeedCardView {
  * decision #5). Drives the feed's "Older than …" scroll-divider headers: a stable `key` for React
  * lists + a human `label`. Buckets widen with age (day → week → month) so a scrolling feed reads
  * "Today / Yesterday / Earlier this week / …". A future instant (clock skew) buckets as `today`.
+ *
+ * By the calendar, in the reader's own zone (D678): a skate from yesterday afternoon is *Yesterday* at
+ * six in the morning, as it is on the report once it's opened.
  */
 export interface FeedSectionMeta {
-  key: 'today' | 'yesterday' | 'this-week' | 'this-month' | 'older';
+  key: 'today' | 'yesterday' | 'this-week' | 'this-month' | 'last-month' | 'older';
   label: string;
 }
 
-/** The recency bucket for a single skate-end time relative to `now`. Pure (see `formatRelativeTime`). */
-export function feedSectionForTime(skateEndTime: number, now: number): FeedSectionMeta {
-  const diff = now - skateEndTime;
-  if (diff < DAY) return { key: 'today', label: 'Today' };
-  if (diff < 2 * DAY) return { key: 'yesterday', label: 'Yesterday' };
-  if (diff < 7 * DAY) return { key: 'this-week', label: 'Earlier this week' };
-  if (diff < 30 * DAY) return { key: 'this-month', label: 'Earlier this month' };
+/**
+ * The recency bucket for a single skate-end time relative to `now`, in the device's zone or the one given.
+ * For a reader's device: a server's own zone is nobody's.
+ */
+export function feedSectionForTime(
+  skateEndTime: number,
+  now: number,
+  timeZone?: string,
+): FeedSectionMeta {
+  const days = calendarDaysBetween(skateEndTime, now, timeZone);
+  if (days < 1) return { key: 'today', label: 'Today' };
+  if (days < 2) return { key: 'yesterday', label: 'Yesterday' };
+  if (days < 7) return { key: 'this-week', label: 'Earlier this week' };
+  // By the month on the calendar too: on January 1 nothing of December's was this month.
+  const months = calendarMonthsBetween(skateEndTime, now, timeZone);
+  if (months < 1) return { key: 'this-month', label: 'Earlier this month' };
+  if (months < 2) return { key: 'last-month', label: 'Last month' };
+  // A whole month lies between, so this is so even of January 31 on March 1.
   return { key: 'older', label: 'Older than a month' };
 }
 
@@ -555,7 +591,8 @@ const SECTION_RANK: Readonly<Record<FeedSectionMeta['key'], number>> = {
   yesterday: 1,
   'this-week': 2,
   'this-month': 3,
-  older: 4,
+  'last-month': 4,
+  older: 5,
 };
 
 /** A section's place in the feed, newest first: `today` is 0. */
@@ -563,23 +600,29 @@ export function feedSectionRank(key: FeedSectionMeta['key']): number {
   return SECTION_RANK[key];
 }
 
-/**
- * Each recency section as a skate-end-time window `[startMs, endMs)` relative to `now`, newest
- * first — the same boundaries as {@link feedSectionForTime}, for a server that reads a section at a
- * time. `today` runs open-ended into the future (clock skew buckets as today); `older` open-ended
- * into the past.
- */
-export function feedSectionWindows(
-  now: number,
-): { key: FeedSectionMeta['key']; startMs: number; endMs: number }[] {
-  return [
-    { key: 'today', startMs: now - DAY + 1, endMs: Number.POSITIVE_INFINITY },
-    { key: 'yesterday', startMs: now - 2 * DAY + 1, endMs: now - DAY + 1 },
-    { key: 'this-week', startMs: now - 7 * DAY + 1, endMs: now - 2 * DAY + 1 },
-    { key: 'this-month', startMs: now - 30 * DAY + 1, endMs: now - 7 * DAY + 1 },
-    { key: 'older', startMs: Number.NEGATIVE_INFINITY, endMs: now - 30 * DAY + 1 },
-  ];
+/** A skate-end-time window, `[startMs, endMs)`. */
+export interface TimeWindow {
+  startMs: number;
+  endMs: number;
 }
+
+/**
+ * The windows the favorites that lead Latest's sections are read in, newest first (D292): about a section
+ * each, so a busy day can't crowd out the older ones. In whole 24 hours back from `now` and not in days,
+ * since the server doesn't know the reader's zone: which section a favorite is in is for their own device
+ * to say ({@link feedSectionForTime}), and how many of it lead (`latestFeedSections`).
+ */
+export function favoriteReadWindows(now: number): TimeWindow[] {
+  const ends = [0, 1, 2, 7, 30].map((days) => now - days * DAY + 1);
+  return ends.map((end, i) => ({
+    startMs: ends[i + 1] ?? Number.NEGATIVE_INFINITY,
+    endMs: i === 0 ? Number.POSITIVE_INFINITY : end,
+  }));
+}
+
+/** Which of {@link favoriteReadWindows} an instant is in. */
+export const favoriteWindowAt = (t: number, windows: readonly TimeWindow[]): number =>
+  windows.findIndex((w) => t >= w.startMs);
 
 /**
  * Split a feed list into recency sections (Phase 04, decision #5), each key **once**, newest
@@ -660,6 +703,7 @@ export function buildFeedCardView(
     // author marked thin ice and gave no thin figure has a warning too, and no figure to go by on its card.
     thicknessLabels: thinLabel === null ? thicknessLabels(data.thicknessFound, units) : [],
     hazardLabels: cardHazardLabels(data.hazardTypes, data.hazardsUnread),
+    thicknessSpread: thicknessSpreadLine(data.filterFit, units),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     conflicting: data.conflicting === true,
     chips,

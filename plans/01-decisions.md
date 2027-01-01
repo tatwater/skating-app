@@ -8919,6 +8919,11 @@ the side effects a forward write would run.
 
 ## D292 — Favorites lead their own recency section, never the page; each section header is drawn once (amends Phase 04)
 
+> **Amended by [D675](#d675--under-a-filter-a-report-can-leave-unanswered-latest-comes-in-groups-and-nothing-goes-in-above-what-youve-read-b03-amends-d292) (2027-01-01, founder).** Under a filter a report can leave unanswered, the list is in groups instead of recency
+> sections, and no favorite is lifted.
+>
+> **Amended by [D678](#d678--latests-headings-are-days-on-the-readers-own-calendar-b03-amends-d292) (2027-01-01).** A section is days on the reader's own calendar, not spans of 24 hours.
+
 **Decided (2026-11-22, founder).** The feed stays **newest skate first** from the server:
 `posts.listFeed` no longer reorders a page favorites-first. The client splits the list into
 recency sections (Today, Yesterday, Earlier this week, Earlier this month, Older than a month),
@@ -16867,8 +16872,9 @@ sheet's own now, at both sizes.
   presses nothing under it. For every sheet, drawer, question and opened photo, a press within half a second and 30 px of the one that
   opened or closed it is nothing, whatever it lands on, by a finger or a mouse. Anything else works at once: a press
   anywhere else, a key, a screen reader's.
-- **A sheet still sliding in takes no press**, nor does its scrim, for the third of a second it takes. What's under the
-  finger isn't what will be there, so a press aimed at a button closed the sheet, or hit another button going by.
+- **A sheet still sliding in takes no press**, nor does its scrim or the bars round the page, for the third of a second
+  it takes. What's under the finger isn't what will be there, so a press aimed at a button closed the sheet, or hit
+  another button going by.
 - **Back takes a question with the report it was asked from**, both at once.
 - **A page opened at a report's address shows it in place**, and so does one report opened from another. Closed, it leaves
   the list at that report's card.
@@ -17366,7 +17372,120 @@ we'll make some amount of browsing public even without a signin. This is a good 
 
 ---
 
-*D675 to D679 are held for §8.45 of [`phase-B03`](./phases/B03-skater-web.md), Latest's filter groups: built and in review.*
+## D675 — Under a filter a report can leave unanswered, Latest comes in groups, and nothing goes in above what you've read (B03; amends D292)
+
+**Decided (the founder, 2027-01-01):** "The groups sound good to me!" A filter keeps a report that leaves its detail out
+(Phase 04), and under "Thickness at least 3 in" most of the list said no thickness at all, mixed in with those that did.
+
+- **What gives the detail is first, then what doesn't, each under a heading that says so**: "Rated good or better" and "No
+  quality given". A thickness has a group between (D676). Newest first in each, with no Today or Yesterday inside.
+- **With several filters on, a report gives every detail or it goes last**: "Matches your filters", "Missing something you
+  asked for". Age, drive time and weather group nothing, since we know those of every report.
+- **A heading says what was reported.** None says or hints that ice is better or safe (D3).
+- **The headings are always there**, with "None in the reports loaded so far" under one that's empty.
+- **Each group has its own *Load more*.** The pages still come newest first over every group at once, so one read for the
+  last group can bring a report for the first. That one waits behind "Show 1 more" at its own group's foot, and goes in
+  only when it's pressed.
+- **Nothing over what's being read changes height.** A foot with no more to load keeps its room and says "That's all of
+  these", and the line at the top comes, or grows, only while the top is in view.
+- **No report goes under a heading on a guess.** Only the server knows a report's group. For the minutes a new page is on
+  the server from before this, the list is the one it was, with none of the headings.
+- **A warning is no harder to find.** When a later group holds a report that says *Don't go*, thin ice, or that someone
+  went through, or one waits at any group's foot, a line over the first says how many and which, and on the web goes to the
+  first of them. Thin ice its author only marked on the map counts (D655). The accident strip and Recommended stand where
+  they did.
+- **One page at a time.** While a group's page is on its way the other groups' buttons wait, so what comes goes to the group
+  that asked.
+- **No favorite is lifted in groups.** It keeps its star and its time slot. The same goes for a search and one skater's list.
+- **A post with lakes in two groups is in both**, each with its own lakes, and says how many are under another heading.
+- **A lake the weather matched goes in the last group**: no one reported the detail of it.
+- **"Reported with no snow" holds only reports that say there was none.** One that never mentions it, and one with snow in
+  patches, which isn't cover, are under "Some snow, or snow not mentioned".
+
+**On the phone app too**, from the same core. There the end of the scroll asks for more of the last group.
+
+**Cost:** at most one more read for a report in the middle group, its bay's name. In groups the favorites aren't read up
+front.
+
+**Not chosen:** only rewording the filter ("A reading of at least 3 in"). A list per group from the server: there's no
+index a group could be read by, so each would have read past everything in the others.
+
+**Related:** D3, D50, D292, D502, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.45.
+
+---
+
+## D676 — A report with a reading under the thickness asked for says both figures, and where the thin one was (B03; amends Phase 04)
+
+**Decided (the founder, 2027-01-01):** a group between the two for some readings under 3 in, and a card in it reads "3 in, and
+1.75 in by the inlet". The filter had passed a report on its thickest reading alone, and its card gave neither figure.
+
+- **The heading is "Some readings are, or may be, under 3 in"** (the review's finding). It was "Some readings under 3 in", and
+  nobody knows that of an "at least 2 in". It's always the longer one: the pages not loaded yet can hold either.
+
+- **A reading goes in this group if it may have been under the figure**: one that was, a range that starts under it, an "at
+  least" that doesn't reach it, or a spot that gave way, in a poke or two or with no figure. Under "at least 3 in", "2 to 4
+  in", "at least 2 in" and "under 4 in" are here. A guess goes by its figure, and its card says it's one.
+- **Pokes alone are no thickness.** A report with nothing else is under "No thickness given", and its thin-ice mark stays.
+  The first group is "Every thickness given is 3 in or more", which is true beside a count of pokes, or a spot that only
+  held, where nobody gave one.
+- **A spot that didn't hold and has a figure goes by the figure.** The thin-ice mark on its card says what it did.
+- **With several filters on, a thin reading outranks a missing detail.** It's the one to know about.
+- **The line gives the thickest and the thinnest**, in the reader's units, with a guess or a told figure marked as one.
+- **The place is the author's**: a part of the lake, a bay, or their own words in quotes. A spot with no words is "at one
+  spot". The point itself is never sent.
+- **What's shown is on the side of the figure it was put on.** 3 in is 7.62 cm, which everywhere else is 8. Under "at least
+  8 cm" the card says "just under 8 cm". The stored thickness is what's compared, never the rounded one.
+- **A report with no reading that reaches the figure is still left out, and the line at the top says so**: "3 more reports
+  are left out: no reading in them is known to reach 5 in. 2 of them have a warning: Don't go and thin ice." *Known to*,
+  since an "at least 3 in" among them may. Until every page is in, it's "so far". One the accident strip or Recommended shows isn't counted.
+
+**Related:** D3, D502, D675, [`phase-B03`](./phases/B03-skater-web.md) §8.45.
+
+---
+
+## D677 — A drive time with no home set leaves nothing out, and says why (B03; amends Phase 04)
+
+**Decided (2027-01-01):** with no home and nowhere they're traveling from, no lake is within any drive time, so picking one
+emptied Latest and said only that no reports matched.
+
+- **The drive time leaves nothing out until there's a place to measure from.** The list says so over itself ("You haven't
+  set a home yet. We can't tell how far any lake is without one, so these are from any distance."), with *Set home*.
+- **"These are from any distance" is said only over reports that show it.** Over an empty list, or nothing but favorites, which
+  a drive time never leaves out, the line stops at why.
+- **The apps don't ask for it, either**, so a server from before this lists every report too.
+- **The choice is kept**, and works once a home is set and its 30 and 60 minute zones are worked out. Until they are, a drive
+  time under 90 minutes leaves out all but favorites, as it did before this.
+- **The filter says "No home set yet"**, where it had said "From your home".
+- **The same for the lakes the weather matches, and on the map**, which dims none for it and doesn't claim to.
+- **On the phone app too.** There the line shows with the filters folded away. An app from before this gets the same reports
+  with no line to say why: its choices are that or the empty page it had.
+
+**Not chosen:** turning the drive time off where there's no home. It would hide the one place someone learns it needs one.
+
+**Related:** [`phase-04`](./phases/04-drive-time-and-filtering.md), [`phase-B03`](./phases/B03-skater-web.md) §8.45.
+
+---
+
+## D678 — Latest's headings are days on the reader's own calendar (B03; amends D292)
+
+**Decided (2027-01-01):** *Today* held the last 24 hours and *Yesterday* the 24 before. At six on a Friday morning,
+Thursday afternoon's reports were under *Today*, and the same report, opened, said "Yesterday".
+
+- **A heading is a day, by the rule of [D243](#d243--the-test-clock-is-a-pinned-instant-not-the-runners-amends-d40)**:
+  midnight to midnight in the reader's own zone. *Earlier this week* is two to six days back, as far as a day is called by
+  its name.
+- **Past a week, a heading goes by the month on that calendar**: *Earlier this month* is this month alone, *Last month* is
+  new, and *Older than a month* is the rest. On January 1, most of December had been under *Earlier this month*.
+- **One function counts the days** (`calendarDaysBetween` in core) and one beside it the months (`calendarMonthsBetween`),
+  for the headings, the cards and an opened report. A day the clocks change on is a day.
+- **The order of the reports is the same.** What moves is where a heading falls, and so which favorites lead under it.
+- **The server still reads the favorites that lead in spans of 24 hours**, since it doesn't know the reader's zone. Two spans
+  can fall in one day, so the five that may lead a section are counted where it's drawn.
+- **Left open over midnight, they change over by themselves**, on the web and in the phone app.
+
+**Not chosen:** sending the server the reader's zone. A server from before this would refuse the question.
+
+**Related:** D243, D292, D427, [`phase-B03`](./phases/B03-skater-web.md) §8.45.
 
 ---
 

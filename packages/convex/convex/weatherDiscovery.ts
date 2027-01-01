@@ -44,6 +44,7 @@ import {
   WEATHER_TIER_SPECS,
   type WeatherDiscoveryFilter,
   type WeatherMatch,
+  withUsableRadius,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
@@ -230,7 +231,8 @@ export const listBodyResults = query({
     const viewer = await getCurrentProfile(ctx);
     const favorites = await loadFavoriteBodyIds(ctx, viewer?._id ?? '');
     const { bands, home, box } = viewerBands(viewer);
-    const radius: DriveTimeBand | undefined = filters.radiusMinutes;
+    // Nowhere to measure from, and the radius leaves nothing out, as for reports (D677).
+    const radius: DriveTimeBand | undefined = withUsableRadius(filters, home).radiusMinutes;
 
     let cells = await matchedCellsFor(ctx, weather, Date.now());
     let asOfDayMs: number | null = null;
