@@ -8,8 +8,9 @@ profile cleared, unfindable, nobody able to reach your page. What the 30 days th
 your **login**, so you can change your mind.
 
 **And your reports don't go anywhere.** What you *saw* stays — the coordinate, the ice type, the
-thickness, the date — under "Deleted skater", with nothing behind the name. What you *wrote* goes:
-your notes, your comments, your photo captions, permanently.
+thickness, the date — under "Deleted skater", with nothing behind the name. A hazard's page says
+"a skater" instead. What you *wrote* goes: your notes, your comments, your photo captions,
+permanently.
 
 > **Who this is for.** Anyone reasoning about deletion, retention, or why a departed skater's hazard
 > is still on the map. If you're looking for how *content* ages, that's a different mechanism —
@@ -215,8 +216,9 @@ one tap and the message says so, but it's a real trade rather than a free win.
 ### Your own profile
 
 Your profile page stops showing a profile: no avatar, no name but *"Deleted skater"*, no town, bio,
-badges, trust ring or counts — with a line explaining that your reports are still helping people, that
-the words you wrote alongside them are going, and that canceling means setting up from scratch.
+badges, trust ring or counts — with a line explaining that your reports, comments and hazards are
+still here without your name, that the words you wrote in them are going, and that canceling means
+setting up from scratch.
 
 This is not a preview. The row really is empty by the time it renders. And **nobody else can reach the
 page at all** — a ghost is not-found to every other viewer — so the only person who ever sees it is
@@ -346,9 +348,10 @@ The author pointer stops identifying anyone *directly*. This is one write, not a
 Reports, hazards, comments, ratings, confirmations, flags, moderation actions, put-ins, body features
 and any water body or sub-area you drew all stay as they were, minus their prose.
 
-The tombstone reads as **"Deleted skater"** with no avatar, **no handle** (a link to a page that
-deliberately 404s is worse than no link) and **no trust class** — a trust class is a claim about
-whether to weigh someone's *future* reports, and there aren't going to be any.
+The tombstone reads as **"Deleted skater"** (a hazard's page says "a skater", D730) with no avatar,
+**no handle** (a link to a page that deliberately 404s is worse than no link) and **no trust class** —
+a trust class is a claim about whether to weigh someone's *future* reports, and there aren't going to
+be any.
 
 > **Why "pseudonymized" and not "anonymized".** The distinction is legally consequential, so the word
 > is chosen rather than casual: genuinely anonymous data falls outside GDPR entirely, and this doesn't

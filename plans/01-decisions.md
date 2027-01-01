@@ -17953,11 +17953,14 @@ a confirmer across a block without naming them.
 
 ## D730 — A hazard is by "a skater", and a thumbs-down across a block is kept and not counted (B03; amends D647, D719)
 
-**Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open.
+**Decided (the founder, 2027-01-01):** two answers to what D647 and D719 left open, and two that followed from them.
 
 - **A hazard's page says "Reported by a skater"** across a block, and the same when the reporter's account was deleted.
 - ***Not helpful* from somebody the author blocked shows as theirs, as on any report, and is left out of the count.**
   Nothing tells them about a block.
+- **The phone app shows no number beside *Not helpful*.** The button stays, as on the web.
+- **The words on deleting an account say what stays and how it reads**: reports and comments under "Deleted skater", hazards as
+  by "a skater".
 
 **The rest is the builder's calls, which the founder can change:**
 - **The server sends the same in both cases**, with no id, for the pins drawn as one with the hazard too; and it's the same from

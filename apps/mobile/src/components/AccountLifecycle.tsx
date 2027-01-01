@@ -138,9 +138,10 @@ function DeleteAccount() {
         </Paragraph>
         <Paragraph color="foregroundMuted" fontSize={13}>
           Your profile has been cleared and nobody can find you on here any more. Your reports and
-          hazards are still helping other skaters, under “Deleted skater” — but anything you wrote
-          alongside them is deleted for good once it's {DEPARTED_CONTENT_MAX_AGE_DAYS} days old:
-          your notes, your comments, your photo captions. You can browse, but not post.
+          comments are still here, under “Deleted skater”. Your hazards are too, and say “a skater”.
+          But the words you wrote in them (your notes, your comments, your photo captions) are
+          deleted for good once they're {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. You can browse,
+          but not post.
         </Paragraph>
         <Paragraph color="foregroundMuted" fontSize={13}>
           Canceling keeps the account and stops the deletion. It can't bring back your profile or
@@ -160,11 +161,11 @@ function DeleteAccount() {
         town, home location — is cleared immediately, and nobody will be able to find you on here.
       </Paragraph>
       <Paragraph color="foregroundMuted" fontSize={13}>
-        What you <Text fontWeight="700">saw</Text> stays: your reports and hazards keep helping
-        other skaters, under “Deleted skater”, with no way back to you. What you{' '}
-        <Text fontWeight="700">wrote</Text> goes — your notes, comments and photo captions are
-        deleted for good once they're {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. The account itself
-        goes in {DELETION_GRACE_DAYS} days.
+        Your reports and comments <Text fontWeight="700">stay</Text>, under “Deleted skater”. Your
+        hazards stay too, and say “a skater”. The words you wrote in them{' '}
+        <Text fontWeight="700">go</Text>: the text of your notes, comments and photo captions is
+        deleted for good once it's {DEPARTED_CONTENT_MAX_AGE_DAYS} days old. The account itself goes
+        in {DELETION_GRACE_DAYS} days.
       </Paragraph>
       {/* The consent record's six years (D297), said before the tap like everything else here. */}
       <Paragraph color="foregroundMuted" fontSize={13}>
