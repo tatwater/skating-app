@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBan, faFlag } from '@fortawesome/sharp-light-svg-icons';
+import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
 import { useState } from 'react';
 
 import { Button } from '../../kit/button';
@@ -17,6 +18,7 @@ import { Field, FieldLabel } from '../../kit/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../kit/select';
 import { Textarea } from '../../kit/textarea';
 import { FormLine } from '../auth/SystemStage';
+import { CharactersLeft } from '../feedback/CharactersLeft';
 import { INK_PRIMARY } from '../styles';
 
 /**
@@ -25,6 +27,7 @@ import { INK_PRIMARY } from '../styles';
  * stay on the map (D3). Block is red (it takes something away); Flag is the ink primary.
  */
 
+/** `failed`: no answer came. What the server says no with is a toast, and the dialog is `idle` again. */
 export type DialogState = 'idle' | 'busy' | 'failed';
 
 export function BlockDialog({
@@ -53,7 +56,9 @@ export function BlockDialog({
             You won’t see each other’s profiles or comments. Their ice reports stay on the map — a
             block never removes safety information. You can undo this in Settings.
           </DialogDescription>
-          {state === 'failed' && <FormLine>The block didn’t go through. Try again.</FormLine>}
+          {state === 'failed' && (
+            <FormLine>The block didn’t go through. Check your connection and try again.</FormLine>
+          )}
         </DialogBody>
         <DialogFooter>
           <DialogClose render={<Button />}>Cancel</DialogClose>
@@ -149,11 +154,21 @@ export function FlagDialog({
                 <Textarea
                   className="ph-no-capture"
                   value={note}
+                  maxLength={FLAG_NOTE_MAX_CHARS}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="Add any context that helps a moderator."
                 />
+                <CharactersLeft
+                  length={note.length}
+                  max={FLAG_NOTE_MAX_CHARS}
+                  className="self-end"
+                />
               </Field>
-              {state === 'failed' && <FormLine>The flag didn’t go through. Try again.</FormLine>}
+              {state === 'failed' && (
+                <FormLine>
+                  The flag didn’t go through. Check your connection and try again.
+                </FormLine>
+              )}
             </DialogBody>
             <DialogFooter>
               <DialogClose render={<Button type="button" />}>Cancel</DialogClose>

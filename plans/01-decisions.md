@@ -16759,3 +16759,18 @@ dangerously false report a safety issue.
 the count, each is counted to the daily limit, and a moderator closes a lane's together.
 
 **Related:** D3, D32, D180, D248, D289, D502, [`A07c`](./phases/A07c-body-corrections.md).
+
+---
+
+## D646 — A skater's write the server refuses says why, and only silence is the connection (B03; extends D268)
+
+**Decided (2026-12-31, the builder's call):** flagging, blocking and commenting said "Check your connection" for anything
+that went wrong, so somebody whose flagging was restricted was sent to look at their Wi-Fi.
+
+- **The server's reason is a toast, in its words**, and the dialog or box stays as it was with what was typed (D268). That
+  holds for a flag, a block, a comment, a vote on a hazard, deleting a report, canceling a bounty, sharing with a group and
+  *Report no public access*.
+- **"Check your connection" is only for a write that never got an answer**, and is said in place.
+- **A flag's note stops at the server's limit**, and says how many characters are left near the end.
+
+**Related:** D268, D645, [`phase-B03`](./phases/B03-skater-web.md).

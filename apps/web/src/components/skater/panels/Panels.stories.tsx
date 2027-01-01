@@ -1,10 +1,13 @@
+import { FLAG_NOTE_MAX_CHARS } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConvexError } from 'convex/values';
 import type { ReactNode } from 'react';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 
 import { Button } from '../../kit/button';
 import { computedColor, sameColor } from '../../kit/measure';
 import { must } from '../../kit/storyKit';
+import { Toaster } from '../../kit/toast';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { INK_PRIMARY } from '../styles';
 import { BountyPanelView } from './BountyPanelView';
@@ -620,3 +623,52 @@ const deleteCommentStory = (mode: 'light' | 'dark'): Story => ({
 
 export const DeleteCommentLight = deleteCommentStory('light');
 export const DeleteCommentDark = deleteCommentStory('dark');
+
+/**
+ * **A flag the server says no to** (D646): its reason is a toast over the dialog, where it can be read,
+ * and what was picked and typed is still there. The note's last characters count down under its box.
+ */
+export const FlagRefused: Story = {
+  args: {} as never,
+  render: () => (
+    <div className="p-(--space-5)">
+      <FlagDialogView
+        target="report"
+        onSubmit={async () => {
+          throw new ConvexError('Your flagging has been restricted');
+        }}
+      />
+      <Toaster />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Flag' }));
+    const dialog = await within(document.body).findByRole('dialog', { name: 'Flag this report' });
+    const d = within(dialog);
+    await userEvent.click(d.getByRole('radio', { name: 'Spam' }));
+    const box = d.getByRole('textbox', { name: 'Note (optional)' });
+    fireEvent.change(box, { target: { value: 'n'.repeat(FLAG_NOTE_MAX_CHARS - 2) } });
+    // Typing past the end adds only what fits.
+    await userEvent.type(box, 'abcd');
+    await expect(box).toHaveValue(`${'n'.repeat(FLAG_NOTE_MAX_CHARS - 2)}ab`);
+    const left = d.getByText('0 characters left');
+    await waitFor(() =>
+      expect(
+        Math.abs(left.getBoundingClientRect().right - box.getBoundingClientRect().right),
+      ).toBeLessThan(2),
+    );
+
+    await userEvent.click(d.getByRole('button', { name: 'Send' }));
+    // What's on top at its middle is the toast, not the dialog or the scrim.
+    await waitFor(() => {
+      const said = must(document.querySelector<HTMLElement>('[data-slot="toast"]'));
+      expect(said).toHaveTextContent('Your flagging has been restricted');
+      const r = said.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      expect(said.contains(top)).toBe(true);
+    });
+    await expect(d.queryByRole('alert')).toBeNull();
+    await expect(d.getByRole('radio', { name: 'Spam' })).toBeChecked();
+    await expect(d.getByRole('button', { name: 'Send' })).toBeEnabled();
+  },
+};

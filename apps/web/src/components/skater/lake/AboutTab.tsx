@@ -9,6 +9,7 @@ import {
   describeLakeDepth,
   describePendingAccessReports,
   describePublicAccess,
+  FLAG_NOTE_MAX_CHARS,
   type PublicAccess,
   publicMinSeasonsFor,
   type ReferenceLink,
@@ -21,8 +22,9 @@ import { Section } from '@/components/kit/section-slug';
 import { Textarea } from '@/components/kit/textarea';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
-import { limitToasted } from '../../../lib/limitToast';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { WindExposure } from '../../WindExposure';
+import { CharactersLeft } from '../feedback/CharactersLeft';
 import { shapeRows } from './lakeModel';
 import { AccessRulingCard, ModeratorTools } from './ModeratorCard';
 import { TabStack } from './ReportsTab';
@@ -80,7 +82,10 @@ export function PublicAccessView({
         setOpen(false);
         setNote('');
       })
-      .catch(() => setError('Could not send that. Try again.'))
+      // A refusal is a toast, with what was typed still here (D268).
+      .catch((e: unknown) => {
+        if (!toastServerRefusal(e)) setError('Not sent. Check your connection and try again.');
+      })
       .finally(() => setBusy(false));
   };
 
@@ -133,6 +138,7 @@ export function PublicAccessView({
             aria-label={noteRequired ? 'What changed since the review' : 'How you know'}
             value={note}
             rows={2}
+            maxLength={FLAG_NOTE_MAX_CHARS}
             onChange={(e) => setNote(e.target.value)}
             placeholder={
               noteRequired
@@ -140,6 +146,7 @@ export function PublicAccessView({
                 : 'How do you know? (optional)'
             }
           />
+          <CharactersLeft length={note.length} max={FLAG_NOTE_MAX_CHARS} className="self-end" />
           {error && (
             <p role="alert" className="m-0 text-assist text-warn">
               {error}
@@ -280,8 +287,7 @@ export function AboutTab({
   const pending = useQuery(api.waterBodies.pendingAccessReportCount, { waterBodyId });
   const mine = useQuery(api.contentFlags.myAccessFlags, {});
   const clusters = useQuery(api.recurrence.listForBody, { waterBodyId });
-  // A limit's refusal is a toast too (B07-2), beside the form's own "Could not send that".
-  const flag = limitToasted(useMutation(api.contentFlags.flag));
+  const flag = useMutation(api.contentFlags.flag);
 
   const units = useUnits();
   const depth = describeLakeDepth(body, units);

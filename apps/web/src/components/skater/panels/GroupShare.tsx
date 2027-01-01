@@ -5,12 +5,12 @@ import type { Id } from '@skating/convex/dataModel';
 import { GROUP_SHARE_WINDOW_MS, listWords } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { ConvexError } from 'convex/values';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { toast } from '@/components/kit/toast';
 import { useShareDay } from '@/lib/shareDay';
 import { cn } from '@/lib/utils';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { clockLabel, dayLabel } from './panelTime';
 
@@ -263,11 +263,6 @@ function ShareFact({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
-/** A refusal's words for the toast: the server's own when it sent some. */
-function refusalOf(error: unknown, fallback: string): string {
-  return error instanceof ConvexError ? String(error.data) : fallback;
-}
-
 /** The clock, ticking each second while a share waits (the lede counts down). */
 function useTick(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
@@ -296,7 +291,7 @@ export function GroupShare({ postId }: { postId: string }) {
     try {
       await write();
     } catch (error) {
-      toast({ title: refusalOf(error, fallback), tone: 'bad' });
+      if (!toastServerRefusal(error)) toast({ title: fallback, tone: 'bad' });
     } finally {
       setBusy(false);
     }

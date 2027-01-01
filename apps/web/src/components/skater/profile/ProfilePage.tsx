@@ -9,11 +9,11 @@ import { useMemo, useState } from 'react';
 import { useUnits } from '@/lib/units';
 
 import { useRole } from '@/lib/useRole';
-import { limitToasted } from '../../../lib/limitToast';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
+import { toast } from '../../kit/toast';
 import { PostPhotoHost } from '../cards/PostPhotos';
-import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
@@ -68,8 +68,7 @@ export function ProfilePage({
   const details = useQueries(useSignedInQueries(detailQueries));
   const cancelBounty = useMutation(api.bounties.cancel);
   const block = useMutation(api.blocks.block);
-  // A limit's refusal is a toast too (B07-2), beside the dialog's own failed state.
-  const flag = limitToasted(useMutation(api.contentFlags.flag));
+  const flag = useMutation(api.contentFlags.flag);
 
   const [dialog, setDialog] = useState<'block' | 'flag' | null>(null);
   const [blockState, setBlockState] = useState<DialogState>('idle');
@@ -181,9 +180,13 @@ export function ProfilePage({
               onCancel={(id) => {
                 setCanceling(id);
                 cancelBounty({ bountyId: id as Id<'bounties'> })
-                  .catch((error: unknown) =>
-                    toastSaveRefusal(error, 'Your bounty wasn’t canceled. Try again in a moment.'),
-                  )
+                  .catch((error: unknown) => {
+                    if (toastServerRefusal(error)) return;
+                    toast({
+                      title: 'Your bounty wasn’t canceled. Check your connection and try again.',
+                      tone: 'bad',
+                    });
+                  })
                   .finally(() => setCanceling(null));
               }}
             />
@@ -207,7 +210,7 @@ export function ProfilePage({
                   setBlockState('idle');
                   setDialog(null);
                 },
-                () => setBlockState('failed'),
+                (error: unknown) => setBlockState(toastServerRefusal(error) ? 'idle' : 'failed'),
               );
             }}
           />
@@ -227,7 +230,8 @@ export function ProfilePage({
                 ...(note ? { note } : {}),
               }).then(
                 () => setFlagState('sent'),
-                () => setFlagState('failed'),
+                // Refused, the dialog stays open with what was typed (D268).
+                (error: unknown) => setFlagState(toastServerRefusal(error) ? 'idle' : 'failed'),
               );
             }}
           />

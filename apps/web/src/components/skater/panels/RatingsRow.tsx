@@ -2,7 +2,12 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faThumbsDown, faThumbsUp } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type RatingTargetType, SERVER_TROUBLE_WORDS, serverFailureIn } from '@skating/core';
+import {
+  flushErrorMessage,
+  type RatingTargetType,
+  SERVER_TROUBLE_WORDS,
+  serverFailureIn,
+} from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useState } from 'react';
@@ -87,7 +92,7 @@ export function RatingsRowView({
 export function writeError(err: unknown, fallback: string): string {
   // A failure inside the server isn't the connection (B07): never "check your connection" for it.
   if (serverFailureIn(err)) return SERVER_TROUBLE_WORDS;
-  return err instanceof ConvexError ? String(err.data) : fallback;
+  return err instanceof ConvexError ? flushErrorMessage(err) : fallback;
 }
 
 /**

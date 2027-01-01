@@ -105,6 +105,10 @@ describe('writeError', () => {
       'Bounty is not open',
     );
     expect(writeError(new Error('network'), 'fallback')).toBe('fallback');
+    // A refusal that carries more than its words is still said in them.
+    expect(writeError(new ConvexError({ code: 'x', message: 'Not today' }), 'fallback')).toBe(
+      'Not today',
+    );
   });
 
   it('never blames the connection for a failure inside the server (B07)', () => {

@@ -2,7 +2,7 @@ import { limitRefusal, SERVER_TROUBLE_WORDS } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastSaveRefusal } from '../components/skater/onboarding/consentRefusal';
-import { limitToasted, toastLimitRefusal, toastServerRefusal } from './limitToast';
+import { toastLimitRefusal, toastServerRefusal } from './limitToast';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../components/kit/toast', () => ({ toast }));
@@ -38,16 +38,6 @@ describe('a limit’s refusal reaches a toast (B07-2)', () => {
     toast.mockClear();
     expect(toastServerRefusal(new TypeError('Failed to fetch'))).toBe(false);
     expect(toast).not.toHaveBeenCalled();
-  });
-
-  it('a wrapped call toasts and still throws, so the caller keeps its own handling', async () => {
-    const error = refused();
-    const send = limitToasted(async (_body: string) => {
-      throw error;
-    });
-    await expect(send('Glass by the beach.')).rejects.toBe(error);
-    expect(toast).toHaveBeenCalledOnce();
-    await expect(limitToasted(async () => 'ok')()).resolves.toBe('ok');
   });
 
   it('a welcome step’s save says the limit’s words, not its own “not saved”', () => {

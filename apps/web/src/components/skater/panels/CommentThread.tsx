@@ -8,6 +8,7 @@ import {
 import { Link } from '@tanstack/react-router';
 import { type ReactNode, useRef, useState } from 'react';
 
+import { toastServerRefusal } from '../../../lib/limitToast';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -365,9 +366,11 @@ function Compose({
     try {
       await onSubmit(box.body.trim());
       box.onSent(box.body);
-    } catch {
+    } catch (error) {
+      // The words stay either way. A refusal is a toast, in the server's own (D268); the line under the
+      // box is for one that never got an answer.
       box.onFailed();
-      setFailed(true);
+      setFailed(!toastServerRefusal(error));
     }
   };
 
