@@ -317,6 +317,35 @@ describe('where the card goes', () => {
     window.removeEventListener('keydown', under);
   });
 
+  it('shuts the lake under it while it’s open, and lets the focus back to where it came from', async () => {
+    const page = (asking: boolean, more = false) => (
+      <>
+        <aside data-slot="lake-sidebar">
+          <div data-testid="lake">
+            <button type="button">Weather</button>
+          </div>
+          {more && <div data-testid="late" />}
+          <div data-testid="shut" inert />
+        </aside>
+        {asking && <CamOwnerForm cam={RESORT} onDone={onDone} onClose={onClose} />}
+      </>
+    );
+    const { rerender } = render(page(false));
+    screen.getByRole('button', { name: 'Weather' }).focus();
+    rerender(page(true));
+    const card = await screen.findByRole('dialog');
+    expect(screen.getByTestId('lake')).toHaveAttribute('inert');
+    expect(card.closest('[inert]')).toBeNull();
+    // What the lake draws later is under the card too.
+    rerender(page(true, true));
+    await waitFor(() => expect(screen.getByTestId('late')).toHaveAttribute('inert'));
+    rerender(page(false, true));
+    expect(screen.getByTestId('lake')).not.toHaveAttribute('inert');
+    expect(screen.getByTestId('late')).not.toHaveAttribute('inert');
+    expect(screen.getByTestId('shut')).toHaveAttribute('inert');
+    await waitFor(() => expect(screen.getByText('Weather')).toHaveFocus());
+  });
+
   it('on a phone, over the page’s view: Esc takes it from full to half, then closes it', async () => {
     onTestFinished(stubPhone());
     render(

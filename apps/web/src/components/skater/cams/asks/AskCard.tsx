@@ -39,6 +39,27 @@ export function AskCard({
     setPlace(document.querySelector<HTMLElement>(phone ? PAGE_VIEW : LAKE_SIDEBAR_SELECTOR));
   }, [phone]);
 
+  // The lake under the card is out of reach while it's asked, as it is under a report's card
+  // (`LakeBehind`). Reached again before the focus goes back, which is often to something in it.
+  useLayoutEffect(() => {
+    if (phone || place == null) return;
+    const shut = new Set<Element>();
+    const shutAll = () => {
+      for (const child of place.children) {
+        if (child.matches('[data-base-ui-portal]') || child.hasAttribute('inert')) continue;
+        child.setAttribute('inert', '');
+        shut.add(child);
+      }
+    };
+    shutAll();
+    const added = new MutationObserver(shutAll);
+    added.observe(place, { childList: true });
+    return () => {
+      added.disconnect();
+      for (const child of shut) child.removeAttribute('inert');
+    };
+  }, [phone, place]);
+
   // One Esc per screen, and it's this card's: heard before the camera and the lake it lies over, which
   // listen for their own. On a phone it steps the sheet down first, as every sheet's does.
   const close = useRef(onClose);
