@@ -2,18 +2,19 @@
  * **Which elements are open**, for the one thing `emailText` needs of them: whether an end tag met
  * inside an `<svg>` or `<math>` closes an HTML element *around* it. A browser then closes the
  * drawing too, so `<td><svg><path></td><td>words` shows `words`; missing it loses the rest of a
- * person's email. Not a tree builder: names on a stack, with the rules of WHATWG HTML §13.2.6 that
- * decide what an end tag reaches.
+ * person's email.
  *
- * **Where it is simpler than a browser, it keeps an element open that a browser has closed**, which
- * ends a drawing early and shows words: a `<td>` doesn't close the cell before it, and a `<b>`
- * opened in a cell isn't forgotten when the cell closes.
+ * Not a tree builder. A browser's rules for what a misplaced end tag closes are long, and each one
+ * missed would lose somebody's words, so {@link OpenHtml} has none: an element is closed only by
+ * its own end tag met while it is the last one open, and in anything misnested it stays open. So
+ * well-nested mail is read as a browser reads it, and the rest can only end a drawing too early,
+ * which shows the drawing's own text, never too late.
  *
- * Every step is constant time, but for closing, which removes each entry once. So the whole stays
- * linear in the number of tags, however they nest: nothing here ever walks the stack to search it.
+ * Every step is constant time, but for cutting, which removes each entry once. So the whole stays
+ * linear in the number of tags, however they nest: nothing here ever searches a stack.
  */
 
-/** Elements with no content and no end tag. `image` is read as `img`. */
+/** Elements with no content and no end tag (`image` is read as `img`). */
 const VOID = new Set(
   (
     'area base basefont bgsound br col embed frame hr image img input keygen link meta param ' +
@@ -21,55 +22,25 @@ const VOID = new Set(
   ).split(' '),
 );
 
-/** Tags that open nothing when they are met again, and whose end tags close nothing. */
+/** Elements whose end tag closes nothing a drawing is in. */
 const DOCUMENT = new Set(['html', 'head', 'body']);
 
-/**
- * HTML's formatting elements: one closed by the end of an element around it is opened again at the
- * next words, so it stays open until its own end tag.
- */
-const FORMATTING = new Set('a b big code em font i nobr s small strike strong tt u'.split(' '));
-
-/** HTML's "special" elements (void ones aside): an end tag naming any other stops at one. */
-const SPECIAL = new Set(
-  (
-    'address applet article aside blockquote button caption center colgroup dd details dir div dl ' +
-    'dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 header hgroup iframe li ' +
-    'listing main marquee menu nav noembed noframes noscript object ol p plaintext pre script ' +
-    'search section select style summary table tbody td template textarea tfoot th thead title tr ' +
-    'ul xmp'
-  ).split(' '),
-);
-
-/** The elements an end tag can't reach past, as `</div>` in a cell leaves a div around the table. */
-const SCOPE = new Set('applet caption marquee object table td template th'.split(' '));
-
-/** The parts of a table, whose end tags are stopped only by a table inside them. */
-const TABLE_PARTS = new Set('caption colgroup table tbody td tfoot th thead tr'.split(' '));
-
-/** The blocks whose start ends an open `<p>`. */
-const ENDS_P = new Set(
-  (
-    'address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption ' +
-    'figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li listing main menu nav ol p plaintext ' +
-    'pre search section summary ul xmp'
-  ).split(' '),
-);
-
-/** The parts of a table a browser puts around one written without them, and what will do instead. */
-const IMPLIED = new Map([
-  ['td', ['tr']],
-  ['th', ['tr']],
-  ['tr', ['tbody', 'thead', 'tfoot']],
-]);
+/** The parts of a table, which a browser adds itself where they are not written. */
+const TABLE_PARTS = new Set('caption colgroup tbody td tfoot th thead tr'.split(' '));
 
 const HEADING = /^h[1-6]$/;
+/** Any heading's end tag closes whichever heading is open. */
+const sameName = (name: string) => (HEADING.test(name) ? 'h1' : name);
 
-/** Marks kept beside the names; no tag's name starts with `#`. */
-const IS_SPECIAL = '#special';
-const IS_SCOPE = '#scope';
-const IS_TABLE = '#table';
-const IS_HEADING = '#heading';
+/** Whether a start tag opens an element that stays open. */
+export const staysOpen = (name: string) => !VOID.has(name) && !DOCUMENT.has(name);
+
+/** Whether `name` is a part of a table, which only a table can hold. */
+export const isTablePart = (name: string) => TABLE_PARTS.has(name);
+
+/** Whether the end tag `</name>` closes one open outside a drawing even from inside its HTML. */
+export const reachesOut = (name: string) =>
+  name === 'table' || name === 'template' || TABLE_PARTS.has(name);
 
 /**
  * A stack whose entries each carry a few labels, and that knows where the last entry with any label
@@ -83,7 +54,7 @@ export class LabelStack {
     return this.entries.length;
   }
 
-  push(labels: readonly string[]): void {
+  push(...labels: readonly string[]): void {
     for (const label of labels) {
       const places = this.places.get(label);
       if (places === undefined) this.places.set(label, [this.entries.length]);
@@ -97,6 +68,11 @@ export class LabelStack {
     return this.places.get(label)?.at(-1) ?? -1;
   }
 
+  /** Whether the last entry of all is labeled `label`. */
+  endsWith(label: string): boolean {
+    return this.size > 0 && this.last(label) === this.size - 1;
+  }
+
   /** Removes the entry at `size` and every one above it. */
   cutTo(size: number): void {
     while (this.entries.length > size) {
@@ -105,62 +81,32 @@ export class LabelStack {
   }
 }
 
-/** The HTML elements open at a point in an email. Names are lowercase. */
+/** The HTML elements that may be open at a point in an email. Names are lowercase. */
 export class OpenHtml {
   private readonly stack = new LabelStack();
-  /** For each formatting name, the stack's size when each one still open began. */
-  private readonly formatting = new Map<string, number[]>();
 
   /** Reads a start tag. */
   open(name: string): void {
-    if (DOCUMENT.has(name)) return;
-    if (ENDS_P.has(name)) this.close('p');
-    if (VOID.has(name)) return;
-    if (FORMATTING.has(name)) {
-      const begun = this.formatting.get(name);
-      if (begun === undefined) this.formatting.set(name, [this.stack.size]);
-      else begun.push(this.stack.size);
-      return;
-    }
-    if (TABLE_PARTS.has(name) && name !== 'table') {
-      // Outside a table its parts open nothing; inside one, a cell stands in a row, in a body.
-      const table = this.stack.last(IS_TABLE);
-      if (table < 0) return;
-      const around = IMPLIED.get(name);
-      if (around?.every((part) => this.stack.last(part) < table)) this.open(around[0] as string);
-    }
-    const labels = [name];
-    if (SPECIAL.has(name)) labels.push(IS_SPECIAL);
-    if (SCOPE.has(name)) labels.push(IS_SCOPE);
-    if (name === 'table' || name === 'template') labels.push(IS_TABLE);
-    if (HEADING.test(name)) labels.push(IS_HEADING);
-    this.stack.push(labels);
+    if (!staysOpen(name)) return;
+    if (TABLE_PARTS.has(name) && this.stack.last('table') < 0) return; // as a browser ignores it
+    this.stack.push(sameName(name));
   }
 
-  /** Whether an end tag `</name>` closes an open element. */
-  closes(name: string): boolean {
-    return (this.formatting.get(name)?.length ?? 0) > 0 || this.reached(name) >= 0;
-  }
-
-  /** Reads an end tag: what it names closes, with what that holds. */
+  /** Reads an end tag. */
   close(name: string): void {
-    const begun = this.formatting.get(name)?.pop();
-    if (begun !== undefined) {
-      // What it holds closes too, down to the last special element, which outlives it.
-      this.stack.cutTo(Math.max(begun, this.stack.last(IS_SPECIAL) + 1));
-      return;
-    }
-    const at = this.reached(name);
-    if (at >= 0) this.stack.cutTo(at);
+    if (this.endsWith(name)) this.stack.cutTo(this.stack.size - 1);
   }
 
-  /** The index of the element `</name>` closes, or -1 when none is open or one between stops it. */
-  private reached(name: string): number {
-    // Any heading's end tag closes whichever heading is open.
-    const at = this.stack.last(HEADING.test(name) ? IS_HEADING : name);
-    // Nothing stops a `</template>`.
-    if (name === 'template') return at;
-    const stopper = TABLE_PARTS.has(name) ? IS_TABLE : SPECIAL.has(name) ? IS_SCOPE : IS_SPECIAL;
-    return this.stack.last(stopper) > at ? -1 : at;
+  /** Whether `</name>` closes the last element open. */
+  endsWith(name: string): boolean {
+    return this.stack.endsWith(sameName(name));
+  }
+
+  /** Whether the end tag `</name>` may close an open element. */
+  closes(name: string): boolean {
+    return (
+      this.stack.last(sameName(name)) >= 0 ||
+      (TABLE_PARTS.has(name) && this.stack.last('table') >= 0)
+    );
   }
 }

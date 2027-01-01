@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { emailText, type ScannedTag, scanTag } from './emailText';
 
 /**
- * **`emailText` against a real parser** (parse5, the WHATWG parser jsdom uses). Two comparisons:
+ * **`emailText` against a real parser** (parse5, the WHATWG parser jsdom uses). Two comparisons, and a looser third:
  *
  * - a tag's end and its first `class`, `type` and `style` against parse5's tokenizer, over
  *   attribute soup (without `&`, as references in values are not decoded here);
@@ -316,7 +316,7 @@ const documents = (blocks: fc.Arbitrary<string>, closed: boolean) =>
 
 /**
  * Tags opened and closed in any order at all, tables included, with a drawing in most: numbered
- * words, so a lost one can be named. No integration points (an open one in a table is a known limit).
+ * words, so a lost one can be named. No integration points, which have their own cases below.
  */
 const misnested = fc
   .array(
@@ -324,8 +324,8 @@ const misnested = fc
       ...['<', '</'].map((open) =>
         fc
           .constantFrom(
-            ...['div', 'p', 'span', 'a', 'b', 'nobr', 'h1', 'h2', 'ul', 'li', 'dd', 'section'],
-            ...['table', 'tr', 'td', 'template', 'button', 'mtext', 'svg', 'math', 'g'],
+            ...'a b nobr div p span h1 h2 ul li dd section button form dialog'.split(' '),
+            ...'table tr td svg math g mtext'.split(' '),
           )
           .map((name) => `${open}${name}>`),
       ),
@@ -385,6 +385,8 @@ describe('emailText shows the words a browser shows', () => {
       '<p><b></p><svg></b>after',
       '<b><p><svg></b>after',
       '<svg><math></svg>after',
+      '<tr><math></tr><svg></math>after',
+      '<div><table><td><math></div><svg></math>after',
       '<svg><template></svg>after',
       '<template><svg></template>after',
       '<template><td><svg></template>after',
@@ -393,14 +395,38 @@ describe('emailText shows the words a browser shows', () => {
       // And those that do not end it: the drawing's own, and ones with no element to reach.
       '<a><svg><a>x</a>hidden</svg></a>after',
       '<div><svg><desc></div>hidden</desc></svg>after',
-      '<mtext><div><svg></mtext>hidden</svg></div>after',
-      '<div><table><tr><td><svg></div>hidden</svg>after',
       '<body><svg></body>hidden</svg>after',
       '<svg></div>hidden</svg>after',
+      '<table><tr><td><svg><desc>hidden</td><td>after</td></tr></table>',
+      '<table><tr><td><svg><desc>hidden<td>after</table>',
+      '<table><tr><td><svg><desc><table><td>hidden</table></desc></svg></table>after',
+      '<svg><g><foreignObject><svg><g></g></svg>hidden</foreignObject></g></svg>after',
+      '<svg><a><foreignObject><a>x</a><div>hidden</div></foreignObject></a></svg>after',
+      '<template><svg><template></template></svg>hidden</template>after',
+      '<svg><foreignObject><svg><title/><path/></svg></foreignObject></svg>after',
+      '<table><tr><td><svg><style>.a{}</td></tr></table>after',
+      '<svg><style>.a{}<style>.b{}<div>after',
+      '<noscript><table><tr><td><svg></noscript>after',
+      '<p>Hi <button><div>Go<svg><path></button> after</p>',
+      '<form><div>Hi</form><svg><path></div>after',
+      '<b>x<table><tr><td>y</b></td></tr></table><svg><path></b>after',
+      '<li><ul></li><svg></ul>after',
+      '<dialog><div><svg></dialog>after',
+      '<span><li>a<li>b</li><svg></span>after',
+      '<a>x<a>y</a><span></a><svg></span>after',
     ]) {
-      expect(words(emailText(html)), html).toEqual(browserWords(html));
-      expect(words(emailText(html)).join(' '), html).toMatch(/(after|aaaa|aa aa)$/);
+      // A cell breaks a line here, and the tree's words run on, so only characters are compared.
+      const mine = words(emailText(html)).join('');
+      expect(mine, html).toBe(browserWords(html).join(''));
+      expect(mine, html).toMatch(/(after|aaaa)$/);
     }
+  });
+
+  it('and the drawing’s own too, where an end tag names a misnested element around it', () => {
+    // A browser ignores this `</div>`, stopped at the cell. Showing more is the way to be wrong.
+    const html = '<div><table><tr><td><svg></div>label</svg>after';
+    expect(browserWords(html)).toEqual(['after']);
+    expect(words(emailText(html)).join('')).toBe('labelafter');
   });
 
   it('on the review’s cases', () => {

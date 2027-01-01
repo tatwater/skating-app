@@ -34,7 +34,7 @@
 import { cleanBodyText } from './bodyText';
 import { cutUnits, unitCap } from './cut';
 import { decodeEntities } from './entities';
-import { LabelStack, OpenHtml } from './openTags';
+import { isTablePart, LabelStack, OpenHtml, reachesOut, staysOpen } from './openTags';
 
 /** Elements whose content is raw text up to their closing tag; unclosed, the rest of the email is theirs. */
 const RAW_TEXT = new Set(['script', 'style', 'title']);
@@ -124,8 +124,12 @@ const INTEGRATION_POINTS = new Map([
   ['annotation-xml', 'math'],
 ]);
 
-/** How an open integration point is labeled among the open foreign elements. */
+// What an element open inside a drawing is, beside its name (no tag's name starts with `#`): a
+// foreign element, or an integration point, whose content is HTML again. One with neither is HTML.
+const FOREIGN_ELEMENT = '#foreign';
 const POINT = '#point';
+/** The root of each kind of drawing: the last one open says which elements are its points. */
+const ROOTS = { svg: '#svg', math: '#math' } as const;
 
 /** The tags that may sit in `<head>`; any other tag ends it, as a browser's parser does. */
 const HEAD_CONTENT = new Set([
@@ -475,8 +479,12 @@ const HTML_SPACES = /[\t\n ]+/g;
  * (`</desc>`) met while an HTML element inside it is still open, and an HTML element of a foreign
  * name inside one (`<math><mi><desc/></mi><p>`, where a browser's `<desc/>` stays open, so its
  * `</mi>` is ignored too); in both the words after the next breakout show here and not in a
- * browser. And one where a browser shows words and this does not: an integration point left open
- * with its drawing in a table or a `<template>`, whose end tags reach past it. A `<head>` start tag met again in the body starts a head here; a browser ignores it.
+ * browser. An end tag inside a drawing that names an element opened around it and then misnested
+ * ends the drawing here, where a browser may ignore it ({@link OpenHtml}); the words it then shows are
+ * the drawing's own. Three shapes the other way, where a browser shows words that stay hidden here:
+ * `<font>` (see {@link BREAKOUT}); a foreign `<style>`, `<script>` or `<title>` left open when a
+ * later one is closed; and a table started in an integration point left open straight inside another
+ * table. A `<head>` start tag met again in the body starts a head here; a browser ignores it.
  *
  * Total and linear on any string. Without its quote prefixes, never longer than its input; so with
  * them, never longer than its input plus `2 × MAX_QUOTE_DEPTH` per line. A tag, comment or raw-text
@@ -510,14 +518,13 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   let pre = 0;
   const hidden = new Map<string, number>();
   let hiddenDepth = 0;
-  // Inside `<svg>`/`<math>`: which of the two opened first, and the foreign elements open from it
-  // in, so an end tag closes the one it names (only a `</desc>` closes a `<desc>`) and what that
-  // holds. While one of its integration points is open, no HTML tag ends it.
-  let root = '';
-  const foreign = new LabelStack();
-  const inPoint = () => foreign.last(POINT) >= 0;
-  // The HTML elements open around it. Nothing inside an integration point is counted.
+  // The elements open inside the outermost `<svg>` or `<math>`, itself the first; empty outside one.
+  const drawing = new LabelStack();
+  let root = ''; // the outermost one's name
+  // The HTML elements open around it.
   const around = new OpenHtml();
+  // Raw-text elements with no closing tag left in the email, so none is searched for twice.
+  const unclosed = new Set<string>();
   // Quotes: the shown `<blockquote>`s open, and the counts at which each one that is a quote opened;
   // the div depths at which each open wrapper div began.
   let blockquotes = 0;
@@ -527,7 +534,7 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
   // Per line of `parts`, the fewest quotes holding words on it; -1 while it has none.
   const lineDepths: number[] = [-1];
 
-  const unhidden = () => hiddenDepth === 0 && foreign.size === 0;
+  const unhidden = () => hiddenDepth === 0 && drawing.size === 0;
   const shown = () => !inHead && unhidden();
   const push = (whole: string) => {
     let s = whole;
@@ -567,9 +574,34 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     if (collapsed.startsWith(' ') && (lastIsSpace || newlines > 0)) collapsed = collapsed.slice(1);
     push(decodeEntities(collapsed));
   };
-  // A breakout: a browser closes every foreign element open, out to an integration point if it is in
-  // one, and reads the tag as HTML.
-  const breakOut = () => foreign.cutTo(foreign.last(POINT) + 1);
+  // Whether a tag here is a foreign element's: in an integration point's content it is HTML's.
+  const inForeign = () => drawing.endsWith(FOREIGN_ELEMENT);
+  // A breakout: a browser closes the foreign elements open, out to the integration point they are
+  // in if there is one, and reads the tag as HTML.
+  const breakOut = () => {
+    while (inForeign()) drawing.cutTo(drawing.size - 1);
+  };
+  /**
+   * Reads an end tag inside a drawing, and says whether it closed something in it. One naming an
+   * element around the drawing ends it all, and is then read as HTML.
+   */
+  const closeInDrawing = (name: string): boolean => {
+    const at = drawing.last(name);
+    const point = drawing.last(POINT);
+    if (at >= 0) {
+      // Out past an open integration point, only a drawing or a point closes.
+      if (at >= point || FOREIGN.has(name) || INTEGRATION_POINTS.has(name)) drawing.cutTo(at);
+      return true;
+    }
+    if (name === 'p' || name === 'br') breakOut();
+    else if ((point < 0 || reachesOut(name)) && around.closes(name)) {
+      drawing.cutTo(0);
+      // A browser may ignore a misnested one, and so hold the next drawing in this one: then this
+      // one's own end tag ends that too, so it is left as one that may be open.
+      if (!around.endsWith(name)) around.open(root);
+    }
+    return false;
+  };
   const breakTo = (count: number) => {
     if (shown() && newlines < count) push('\n'.repeat(count - newlines));
   };
@@ -631,15 +663,8 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     const selfClosed = lower.charCodeAt(tag.end - 1) === SLASH;
 
     if (closing) {
-      if (foreign.size > 0) {
-        const at = foreign.last(name);
-        if (at >= 0) foreign.cutTo(at);
-        // `</p>` and `</br>` break out too, and so does the end tag of an HTML element around them.
-        else if (name === 'p' || name === 'br') breakOut();
-        else if (!inPoint() && around.closes(name)) breakOut();
-        if (at >= 0 && FOREIGN.has(name)) continue;
-      }
-      if (foreign.size === 0) around.close(name);
+      if (drawing.size > 0 && closeInDrawing(name)) continue;
+      if (drawing.size === 0) around.close(name);
       if (name === 'head') inHead = false;
       else if (name === 'pre') pre = Math.max(0, pre - 1);
       const depth = hidden.get(name) ?? 0;
@@ -661,34 +686,44 @@ export function emailTextWithin(input: string, limit: number): { text: string; s
     }
 
     if (BREAKOUT.has(name)) breakOut();
-    const inForeign = foreign.size > 0;
-    const isPoint = inForeign && INTEGRATION_POINTS.get(name) === root;
+    // In an integration point with no table of its own, a cell is the next one of the table around.
+    const nextCell = drawing.last(POINT) >= 0 && !inForeign() && isTablePart(name);
+    if (nextCell && drawing.last('table') < 0 && around.closes('table')) drawing.cutTo(0);
     if (inHead && !HEAD_CONTENT.has(name)) inHead = false;
     // A foreign `<title/>`, `<style/>` or `<script/>` holds nothing, as in a browser; in HTML, and in
     // an integration point's HTML, the `/` means nothing and the element is raw text to its close.
-    if (RAW_TEXT.has(name) && inForeign && !inPoint() && selfClosed) continue;
+    if (RAW_TEXT.has(name) && inForeign() && selfClosed) continue;
     if (RAW_TEXT.has(name)) {
-      const close = closingTag(lower, name, i);
-      if (close < 0) break;
-      const end = scanTag(lower, close + name.length + 2).end;
-      if (end < 0) break;
-      i = end + 1;
-      continue;
+      const close = unclosed.has(name) ? -1 : closingTag(lower, name, i);
+      if (close >= 0) {
+        const end = scanTag(lower, close + name.length + 2).end;
+        if (end < 0) break;
+        i = end + 1;
+        continue;
+      }
+      // With no close, a foreign one is an element like any other, and ends where the drawing does.
+      if (!inForeign()) break;
+      unclosed.add(name);
     }
     if (name === 'head') {
       inHead = true;
       continue;
     }
-    if (FOREIGN.has(name) || inForeign) {
-      // In an integration point the other tags are HTML's, and its end tag is the one that counts.
-      if (!selfClosed && (FOREIGN.has(name) || isPoint || !inPoint())) {
-        if (!inForeign) root = name;
-        foreign.push(isPoint ? [name, POINT] : [name]);
-      }
-    } else around.open(name);
-    // Held by a foreign element, a `<template>` is only one more of them, and hides nothing after it.
-    if (foreign.size > 0 && !inPoint()) continue;
-    if (FOREIGN.has(name)) continue;
+    if (FOREIGN.has(name) && !inForeign()) {
+      if (drawing.size === 0) root = name;
+      if (!selfClosed) drawing.push(name, FOREIGN_ELEMENT, ROOTS[name as keyof typeof ROOTS]);
+      continue;
+    }
+    if (drawing.size > 0) {
+      // Nothing in a drawing shows, so all that matters here is what its end tags close.
+      if (inForeign()) {
+        const kind = drawing.last(ROOTS.svg) > drawing.last(ROOTS.math) ? 'svg' : 'math';
+        const isPoint = INTEGRATION_POINTS.get(name) === kind;
+        if (!selfClosed) drawing.push(name, isPoint ? POINT : FOREIGN_ELEMENT);
+      } else if (staysOpen(name)) drawing.push(name);
+      continue;
+    }
+    around.open(name);
     if (HIDDEN.has(name)) {
       hidden.set(name, (hidden.get(name) ?? 0) + 1);
       hiddenDepth++;
