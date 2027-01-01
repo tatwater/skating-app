@@ -28,14 +28,17 @@ import {
   healingTag,
   holdingAnswers,
   indefiniteArticle,
+  lastSeenClause,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
+  nobodyElseClause,
   ownAnswerLine,
   passedVerdictLabel,
   relativeWhen,
   reportAnswerWords,
   STALE_HAZARD_MESSAGE,
   STAYS_UP,
+  saysLastSeen,
   stalenessCaveat,
   staysUpLine,
   UNREPORTED_HAZARDS_POSSIBLE,
@@ -637,6 +640,38 @@ describe('the nudge’s articles', () => {
     expect(indefiniteArticle('open water')).toBe('an');
     expect(indefiniteArticle('  Ice heave')).toBe('an');
     expect(indefiniteArticle('pressure ridge')).toBe('a');
+  });
+});
+
+describe('whose the last sighting is, where nobody stands behind it', () => {
+  it('says one the same day as the first only where somebody else has seen it', () => {
+    expect(saysLastSeen({ seenAgainByReporter: true }, 1, 2)).toBe(false);
+    expect(saysLastSeen({ seenByAnother: 'last' }, 1, 1)).toBe(true);
+    expect(saysLastSeen({ seenByAnother: 'before' }, 1, 2)).toBe(true);
+    expect(saysLastSeen({ seenByAnother: 'before' }, 1, 1)).toBe(false);
+  });
+
+  it('says it, and never that nobody else has confirmed one somebody else saw', () => {
+    expect([lastSeenClause('today', {}), nobodyElseClause({})]).toEqual([
+      'last seen today',
+      'nobody else has confirmed it yet',
+    ]);
+    const own = { seenAgainByReporter: true };
+    expect([lastSeenClause('today', own), nobodyElseClause(own)]).toEqual([
+      'last seen today by the same skater',
+      'nobody else has confirmed it yet',
+    ]);
+    const words = [
+      { seenByAnother: 'last' as const },
+      { ...own, seenByAnother: 'before' as const },
+      // A date nobody's answer holds any more is nobody's.
+      { seenByAnother: 'before' as const },
+    ].map((whose) => [lastSeenClause('yesterday', whose), nobodyElseClause(whose)]);
+    expect(words).toEqual([
+      ['last seen yesterday by another skater', null],
+      ['last seen yesterday by the same skater', null],
+      ['last seen yesterday', null],
+    ]);
   });
 });
 

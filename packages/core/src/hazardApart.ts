@@ -1,9 +1,11 @@
 import type { MultiPolygon, Polygon } from 'geojson';
+import { nearestOn } from './crossings';
 import { type DrawnShore, drawnExtent, drawnShore } from './drawnSize';
 import { type BBox, haversineMeters, type LatLng } from './geometry';
 import { hazardTypeLabel } from './hazardCopy';
 import type { HazardShape } from './hazardGeometry';
-import { hazardPlaceLine, nearestLandmarkWithin } from './landmarks';
+import { positionsOf } from './hazardReshape';
+import { HAZARD_LANDMARK_RADIUS_M, hazardPlaceLine, inBay } from './landmarks';
 import { type SectorFrame, sectorAt } from './sectorGeometry';
 import { type HazardType, isPassageMarker } from './types';
 import { aboutLength, type Units } from './units';
@@ -16,12 +18,33 @@ import { COMPASS_WORDS } from './where';
  * Where someone drew something and how big they drew it, and nothing about the ice there (D3).
  */
 
-/** What a list knows of a hazard before telling it from the others. */
-export interface HazardToTell {
+/** A named place on a lake, and how big it is where its source drew it. */
+export interface NamedPlace {
+  name: string;
+  kind?: string | undefined;
+  point: LatLng;
+  areaSqM?: number | undefined;
+}
+
+/** How far off a named place something is, and which way it lies from there. */
+export interface FromLandmark {
+  name: string;
+  meters: number;
+  /** From its middle, for a place so big that how far it is from its edge would be a guess. */
+  fromMiddle?: true | undefined;
+  way: (typeof EIGHT_WAYS)[number];
+}
+
+/** Where a hazard is: its bay and the landmark it's by, or how far it is from the nearest one. */
+export interface HazardPlace {
+  placeLine?: string | undefined;
+  fromLandmark?: FromLandmark | undefined;
+}
+
+/** What a list knows of a hazard before telling it from the others, its place where the server has said it. */
+export interface HazardToTell extends HazardPlace {
   id: string;
   type: HazardType;
-  /** Its bay and the landmark it's by, where the server has said it already. */
-  placeLine?: string | undefined;
   subAreaName?: string | undefined;
   /** What it covers, or just the middle of that: where it's said to be, as the server's place line is. */
   bbox?: BBox | undefined;
@@ -41,7 +64,7 @@ export interface HazardToTell {
 
 /** What the lake has to say where something is by. */
 export interface PlaceNamesNear {
-  landmarks?: readonly { name: string; point: LatLng }[] | undefined;
+  landmarks?: readonly NamedPlace[] | undefined;
   frame?: SectorFrame | null | undefined;
 }
 
@@ -83,6 +106,101 @@ export function wayFrom(from: LatLng, to: LatLng): (typeof EIGHT_WAYS)[number] {
   return EIGHT_WAYS[(Math.round(turn) + 8) % 8] as (typeof EIGHT_WAYS)[number];
 }
 
+/** Water with a name, which no source draws: its label is out in its middle. */
+const NAMED_WATER: readonly (string | undefined)[] = ['bay', 'narrows'];
+
+/** How far from its label that water is taken to go. */
+const NAMED_WATER_REACH_M = 500;
+
+/** How much of a distance can be a guess before it's no longer "about" that far. */
+const GUESSED_SHARE = 0.25;
+
+/**
+ * **Where a hazard is, from its lake's named places**: measured from the nearest edge of what was drawn, since
+ * a long crack can start at a bridge and have its middle a mile off. A place's label stands at its middle, so
+ * its own size comes off too, taken as round, and never by more than "by" itself reaches: past that the shape
+ * matters, and it isn't known here. An island a mile across is measured from its middle, and says so: as a
+ * distance from the island that would send somebody that far out from its shore.
+ */
+export function hazardPlace(
+  {
+    subAreaName,
+    coord,
+    shape,
+  }: {
+    subAreaName?: string | undefined;
+    /** The middle of it, which stands for the whole where the drawing isn't to hand. */
+    coord: LatLng;
+    shape?: HazardShape | undefined;
+  },
+  landmarks: readonly NamedPlace[],
+): HazardPlace {
+  // How far past the line that was drawn it reaches on the map, each side.
+  const width = shape?.bufferMeters ?? 0;
+  // No part of the drawing is farther from its middle than this, so most places need no closer look.
+  const reach =
+    shape === undefined
+      ? 0
+      : positionsOf(shape.geometry.coordinates).reduce(
+          (far, p) => Math.max(far, haversineMeters(coord, p)),
+          0,
+        ) +
+        (shape.radiusMeters ?? 0) +
+        width;
+  let near:
+    | (FromLandmark & { toMiddle: number; toLabel: number; guessed: number; by: boolean })
+    | undefined;
+  for (const { name, kind, point, areaSqM } of landmarks) {
+    const water = areaSqM === undefined && NAMED_WATER.includes(kind);
+    const radius = Math.sqrt((areaSqM ?? 0) / Math.PI);
+    const size = Math.min(radius, HAZARD_LANDMARK_RADIUS_M);
+    const toMiddle = haversineMeters(point, coord);
+    const least = near?.meters ?? FROM_LANDMARK_MAX_M;
+    if (toMiddle - reach - size > least) continue;
+    const at = (shape && nearestOn(point, { shape })) ?? coord;
+    const toLabel = Math.max(0, haversineMeters(point, at) - width);
+    const meters = Math.max(0, toLabel - size);
+    // Two it reaches are both no way off: the nearer its middle, whatever order they come in.
+    const nearer = near === undefined || meters < least || toMiddle < near.toMiddle;
+    if (meters <= least && nearer)
+      near = {
+        name,
+        meters,
+        way: wayFrom(point, at),
+        toMiddle,
+        toLabel,
+        guessed: water ? NAMED_WATER_REACH_M : radius - size,
+        by: meters <= (water ? NAMED_WATER_REACH_M : HAZARD_LANDMARK_RADIUS_M),
+      };
+  }
+  const by = near?.by === true;
+  const placeLine = hazardPlaceLine({
+    ...(subAreaName !== undefined ? { subAreaName } : {}),
+    ...(near !== undefined && by ? { landmarkName: near.name } : {}),
+  });
+  if (near === undefined || by || near.name.toLowerCase() === placeLine?.toLowerCase())
+    return { placeLine };
+  const { name, way, meters, toLabel, guessed } = near;
+  const far =
+    guessed <= meters * GUESSED_SHARE ? { meters } : { meters: toLabel, fromMiddle: true as const };
+  return { placeLine, fromLandmark: { name, way, ...far } };
+}
+
+/**
+ * "By Shaker Bridge", "About 900 ft north of Shaker Bridge", "In the Narrows, about 900 ft north of Shaker Bridge",
+ * "About 0.6 miles north of the middle of Long Island".
+ */
+export function placeWords(
+  { placeLine, fromLandmark }: HazardPlace,
+  units: Units = 'us',
+): string | undefined {
+  if (fromLandmark === undefined) return placeLine;
+  const { name, meters, fromMiddle, way } = fromLandmark;
+  const from = `bout ${aboutLength(meters, units)} ${way} of ${fromMiddle ? 'the middle of ' : ''}${name}`;
+  // With a distance to say, the place line is the bay alone.
+  return placeLine === undefined ? `A${from}` : `${inBay(placeLine)}, a${from}`;
+}
+
 /** Nearer the middle of several than this share of the way out to the furthest is no way from it at all. */
 const MIDDLE_ONE_SHARE = 0.25;
 
@@ -109,21 +227,11 @@ function placeOf(
   { landmarks = [], frame }: PlaceNamesNear,
   units: Units,
 ): string | undefined {
-  const by = coord && nearestLandmarkWithin(coord, landmarks)?.name;
-  const place =
-    hazard.placeLine ??
-    hazardPlaceLine({
-      ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
-      ...(by !== undefined ? { landmarkName: by } : {}),
-    });
-  if (place !== undefined || coord === undefined) return place;
-  // Too far from any to be "by" one: how far off, and which way.
-  const near = nearestLandmarkWithin(coord, landmarks, FROM_LANDMARK_MAX_M);
-  if (near !== undefined) {
-    const far = aboutLength(haversineMeters(near.point, coord), units);
-    return `About ${far} ${wayFrom(near.point, coord)} of ${near.name}`;
-  }
-  if (frame == null) return undefined;
+  const said = placeWords(hazard, units);
+  if (said !== undefined) return said;
+  if (coord === undefined) return hazard.subAreaName;
+  const place = placeWords(hazardPlace({ ...hazard, coord }, landmarks), units);
+  if (place !== undefined || frame == null) return place;
   const sector = sectorAt(frame, coord);
   return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
 }
