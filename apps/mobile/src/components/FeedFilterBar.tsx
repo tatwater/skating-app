@@ -3,6 +3,7 @@ import {
   COLD_CHAIN_THRESHOLDS_F,
   type ColdChainThresholdF,
   DRIVE_TIME_BANDS,
+  DRIVE_TIME_NO_HOME,
   type FeedFilters,
   type IceType,
   numberTyped,
@@ -43,6 +44,7 @@ export function FeedFilterBar({
   filters,
   onChange,
   weather,
+  onSetHome,
 }: {
   filters: FeedFilters;
   onChange: (next: FeedFilters) => void;
@@ -51,6 +53,8 @@ export function FeedFilterBar({
    * weather knobs render disabled with the reason rather than silently matching nothing (call 24).
    */
   weather?: { available: boolean; asOfDayMs: number | null } | undefined;
+  /** Given when there's nowhere to measure a drive time from: the way to setting a home (D677). */
+  onSetHome?: (() => void) | undefined;
 }) {
   const [expanded, setExpanded] = useState(false);
   const count = activeFilterCount(filters);
@@ -100,6 +104,24 @@ export function FeedFilterBar({
           </Button>
         ) : null}
       </XStack>
+
+      {/* Outside what folds away: it's about the list below, whose filter is on either way. */}
+      {onSetHome && filters.radiusMinutes !== undefined ? (
+        <YStack gap="2" alignItems="flex-start">
+          <Text color="foreground" fontSize={13} lineHeight="19px">
+            {`${DRIVE_TIME_NO_HOME.lead} ${DRIVE_TIME_NO_HOME.line}`}
+          </Text>
+          <Button
+            size="sm"
+            variant="quiet"
+            borderWidth={1}
+            borderColor="border"
+            onPress={onSetHome}
+          >
+            {DRIVE_TIME_NO_HOME.action}
+          </Button>
+        </YStack>
+      ) : null}
 
       {expanded ? (
         <YStack gap="3">
