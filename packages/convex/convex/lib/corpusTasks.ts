@@ -88,6 +88,7 @@ import {
   pairFieldsOf,
   pairKeyOf,
   pairStateOf,
+  standsInPairs,
 } from './corpusTaskKinds/pairs';
 import { applyPassTasks, currentPassOf } from './corpusTaskKinds/pass';
 
@@ -678,41 +679,56 @@ export async function syncBodyTasks(
 }
 
 /**
- * **A drawing just approved keeps the pairs it missed while in review.** A drawing in review files no
- * pair (GR2), so a lake it matched that was merged away or removed before the approval left no task
- * naming both. That lake, once back, finds a one-sided lister only through the pairs it left
- * (`leftPairTasksOf`), so it asked nothing until the drift repair's lap. Each such pair is written
- * here as a task that already left: in no count, once per pair, and filed as any other when the lake
- * is back. Call it at the approval, after the drawing's sync. No other moment needs it: once
- * reviewed, a drawing's pair is filed when it is flagged.
+ * **A body keeps the pairs no task that left names.** A body coming back (restored, unmerged, its
+ * review approved) finds a partner that lists it one-sidedly only through the pairs it left
+ * (`leftPairTasksOf`): no index finds every body that lists another. A flag can stand with no such
+ * task, and then the lister's own sync files nothing while its partner is away, and the partner's
+ * return finds nothing:
+ *
+ * - a drawing matched a lake that went, or another drawing still in review, before its approval (a
+ *   drawing in review files no pair, GR2);
+ * - a merge was undone while the other body was removed: the flag came back, but the pair's task was
+ *   decided, and can't reopen on a body that is gone;
+ * - a campaign flagged a removed body, and the body it names went before it was restored.
+ *
+ * So each body `waterBodyId` lists that can't stand in a pair now ({@link standsInPairs}) and doesn't
+ * list it back is written here as a task that already left: in no count, once per pair, and filed as
+ * any other when that body is back. One that lists it back finds the pair by its own list. A pair whose decision stands has no flag, so it is never kept. **Call it
+ * after the sync wherever a body comes to stand, or an undo puts its flags back.** No other moment
+ * needs it: a pair live once leaves a task of its own when either body goes.
  */
 export async function keepMissedPairs(
   ctx: MutationCtx,
-  drawing: Doc<'waterBodies'>,
+  waterBodyId: Id<'waterBodies'>,
   opts: WriterOpts = {},
 ): Promise<void> {
   const now = opts.now ?? Date.now();
-  for (const id of (drawing.duplicateCandidateIds ?? []).slice(0, PAIR_PARTNER_SCAN)) {
-    const lake = await ctx.db.get(id);
-    const because = goneBecause(lake);
-    // A lake still here is the sync's; one deleted never comes back.
-    if (lake === null || because === null) continue;
-    const key = pairKeyOf(drawing._id, id);
+  const body = await ctx.db.get(waterBodyId);
+  // A body away itself keeps them when it comes back.
+  if (body === null || !standsInPairs(body)) return;
+  for (const id of (body.duplicateCandidateIds ?? []).slice(0, PAIR_PARTNER_SCAN)) {
+    if (id === waterBodyId) continue;
+    const other = await ctx.db.get(id);
+    // One standing is the sync's; one deleted never comes back.
+    if (other === null || standsInPairs(other)) continue;
+    if ((other.duplicateCandidateIds ?? []).includes(waterBodyId)) continue;
+    const key = pairKeyOf(waterBodyId, id);
     const kept = await ctx.db
       .query('corpusTasks')
       .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'left'))
       .first();
     if (kept !== null) continue;
-    const [lo, hi] = drawing._id < id ? [drawing._id, id] : [id, drawing._id];
+    const [lo, hi] = waterBodyId < id ? [waterBodyId, id] : [id, waterBodyId];
     await insertTask(ctx, {
       key,
       kind: 'pair',
       lane: 'duplicates',
-      ...pairFieldsOf(drawing, lake),
+      ...pairFieldsOf(body, other),
       status: 'left',
       filedAt: now,
       leftAt: now,
-      leftBecause: because,
+      // As the sync leaves a pair: a drawing in review or rejected is here, so nothing took it away.
+      leftBecause: goneBecause(other) ?? 'notAsserted',
       waterBodyId: lo,
       pairedWaterBodyId: hi,
       subjectId: key,
