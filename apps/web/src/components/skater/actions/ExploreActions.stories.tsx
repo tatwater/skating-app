@@ -739,8 +739,14 @@ export const ImageryFalseColor: Story = {
     const buttons = ['True color', 'False color', 'Shortwave', 'Radar'].map((name) =>
       within(quad).getByRole('button', { name }),
     );
-    await expect(new Set(buttons.map((b) => b.offsetTop)).size).toBe(1);
-    for (const b of buttons) await expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth);
+    const pane = must(quad.querySelector<HTMLElement>('[data-slot="imagery-pane"]'));
+    // The sidebar's width, then a small phone's drawer: 360 px less its margins.
+    for (const width of ['', '328px']) {
+      pane.style.width = width;
+      await expect(new Set(buttons.map((b) => b.offsetTop)).size).toBe(1);
+      for (const b of buttons) await expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth);
+    }
+    pane.style.width = '';
   },
 };
 
