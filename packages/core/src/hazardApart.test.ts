@@ -69,16 +69,66 @@ describe('hazardPlace', () => {
     expect(place(at(0, 240), undefined, island(100))).toBe('By Shaker Bridge');
     // Off its shore, not its middle.
     expect(place(at(0, 400), undefined, island(100))).toBe('About 985 ft north of Shaker Bridge');
-    expect(place(at(0, 1_000), undefined, island(5_000))).toBe(
+    expect(place(at(0, 1_000), undefined, island(160))).toBe(
       'About 0.5 miles north of Shaker Bridge',
     );
   });
+
+  it('measures a big place from its middle, and says so', () => {
+    const island = [{ ...BRIDGE, name: 'Long Island', areaSqM: Math.PI * 600 ** 2 }];
+    // 50 m off its north shore, which “about 1,650 ft north of Long Island” would have sent somebody far past.
+    expect(place(at(0, 650), undefined, island)).toBe(
+      'About 2,150 ft north of the middle of Long Island',
+    );
+    expect(placeWords(hazardPlace({ subAreaName: 'The Broads', coord: at(0, 650) }, island))).toBe(
+      'The Broads, about 2,150 ft north of the middle of Long Island',
+    );
+    // Far enough off, its size hardly matters.
+    expect(place(at(0, 3_000), undefined, island)).toBe('About 1.8 miles north of Long Island');
+  });
+
+  it('never says a distance more than about a quarter out, however big the place', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 5_000 }),
+        fc.integer({ min: 1, max: 7_000 }),
+        (radius, offShore) => {
+          const island = [{ ...BRIDGE, areaSqM: Math.PI * radius ** 2 }];
+          const { placeLine, fromLandmark } = hazardPlace(
+            { coord: at(0, radius + offShore) },
+            island,
+          );
+          const said = fromLandmark?.meters;
+          const from = fromLandmark?.fromMiddle ? radius + offShore : offShore;
+          // “By” is never said of one that’s farther from its shore than that.
+          if (placeLine !== undefined) expect(offShore).toBeLessThan(HAZARD_LANDMARK_RADIUS_M + 10);
+          if (said !== undefined) expect(Math.abs(said - from)).toBeLessThan(said * 0.25 + 30);
+        },
+      ),
+    );
+  });
+
+  it.each(['bay', 'narrows'])(
+    'is by a %s over more of the lake, since its label is out in its middle',
+    (kind) => {
+      const bay = [{ ...BRIDGE, name: 'Fox Bay', kind }];
+      expect(place(at(0, 400), undefined, bay)).toBe('By Fox Bay');
+      expect(place(at(0, 900), undefined, bay)).toBe(
+        'About 0.6 miles north of the middle of Fox Bay',
+      );
+      expect(place(at(0, 2_400), undefined, bay)).toBe('About 1.5 miles north of Fox Bay');
+      // Something nearer with an edge of its own still comes first.
+      const both = [...bay, { ...BRIDGE, point: at(0, 300) }];
+      expect(place(at(0, 400), undefined, both)).toBe('By Shaker Bridge');
+    },
+  );
 
   it('picks the nearest edge to edge, the same one whatever order they come in', () => {
     const spot = fc.record({
       east: fc.integer({ min: -2_000, max: 2_000 }),
       north: fc.integer({ min: -2_000, max: 2_000 }),
-      areaSqM: fc.option(fc.integer({ min: 0, max: 400_000 }), { nil: undefined }),
+      // None so big that its distance is left out.
+      areaSqM: fc.option(fc.integer({ min: 0, max: 100_000 }), { nil: undefined }),
     });
     const corners = fc.array(spot, { minLength: 2, maxLength: 6 });
     fc.assert(
@@ -102,7 +152,9 @@ describe('hazardPlace', () => {
         // Each by itself is never nearer than the one that was picked.
         const alone = landmarks.map((l) => hazardPlace({ coord, shape }, [l]).fromLandmark?.meters);
         if (said.fromLandmark === undefined) expect(alone).toContain(undefined);
-        else for (const m of alone) expect(m ?? 0).toBeGreaterThanOrEqual(said.fromLandmark.meters);
+        else
+          for (const m of alone)
+            expect(Number(m ?? 0)).toBeGreaterThanOrEqual(said.fromLandmark.meters);
         expect(said.fromLandmark?.meters ?? Number.POSITIVE_INFINITY).toBeGreaterThan(
           HAZARD_LANDMARK_RADIUS_M,
         );

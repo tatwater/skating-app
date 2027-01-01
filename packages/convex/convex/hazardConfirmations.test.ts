@@ -516,10 +516,27 @@ describe('an answer that it’s gone leaves the clock alone', () => {
     await say(other, 'fully_healed');
     expect(await same()).toEqual([undefined, 'last']);
     await say(author, 'still_there');
-    expect(await same()).toEqual([undefined, 'before']);
+    expect(await same()).toEqual([true, 'before']);
     // Somebody stands behind it: the count says so.
     await say(other, 'still_there');
     expect(await same()).toEqual([undefined, undefined]);
+  });
+
+  test('gives a date that nobody’s answer holds any more to nobody', async () => {
+    const { t, author, hazardId } = await setup();
+    const now = Date.now();
+    await author.as.mutation(api.hazardConfirmations.confirm, {
+      hazardId,
+      verdict: 'still_there',
+      observedAt: now,
+      ...VIA,
+    });
+    const whose = async () =>
+      (await author.as.query(api.hazards.get, { hazardId }))?.seenAgainByReporter;
+    expect(await whose()).toBe(true);
+    // Somebody's “gone” from before those left the clock alone had refreshed it (D518).
+    await t.run((ctx) => ctx.db.patch(hazardId, { lastConfirmedAt: now + HOUR }));
+    expect(await whose()).toBeUndefined();
   });
 
   test('counts a sighting from earlier the day it’s dated, with nothing newer on the clock', async () => {
@@ -534,7 +551,9 @@ describe('an answer that it’s gone leaves the clock alone', () => {
     expect(await shown()).not.toHaveProperty('seenByAnother');
     await say('still_there', first - HOUR);
     await say('fully_healed', first);
-    expect(await shown()).toMatchObject({ lastConfirmedAt: first, seenByAnother: 'before' });
+    const page = await shown();
+    expect(page).toMatchObject({ lastConfirmedAt: first, seenByAnother: 'before' });
+    expect(page).not.toHaveProperty('seenAgainByReporter');
   });
 
   test('and once a pin is folded into it, by whose pin that was', async () => {

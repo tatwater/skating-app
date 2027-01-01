@@ -302,9 +302,8 @@ describe('a hazard row', () => {
     const today = { firstReportedAt: NOW - HOUR, createdAt: NOW - HOUR, lastConfirmedAt: NOW };
     expect(line({ ...last, ...today })).toBe('Reported today · last seen today by another skater');
     // Theirs was before the reporter's own.
-    expect(line({ seenByAnother: 'before', lastConfirmedAt: NOW })).toBe(
-      'Reported Thursday · last seen today by the same skater',
-    );
+    const own = { seenByAnother: 'before', seenAgainByReporter: true, lastConfirmedAt: NOW };
+    expect(line(own)).toBe('Reported Thursday · last seen today by the same skater');
     // Somebody standing behind it is said as ever.
     expect(line({ ...last, confirmCount: 1, lastConfirmedAt: NOW })).toBe(
       'Reported Thursday · last seen today · confirmed by 1 skater',

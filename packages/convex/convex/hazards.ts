@@ -580,7 +580,7 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   /** The newest sighting anywhere in the cluster: what `freshness` is counted from. */
   clusterLastConfirmedAt?: number;
   /**
-   * Every later sighting of it is its own reporter's, and nobody else stands behind it: so *last seen
+   * Its newest sighting is its own reporter's, and nobody else stands behind it: so *last seen
    * today* can say whose it was wherever it's said, and never reads as somebody else's word.
    */
   seenAgainByReporter?: true;
@@ -602,10 +602,10 @@ async function laterSightings(
   if ((consensus?.confirmCount ?? hazard.confirmCount) > 0) return {};
   const clock = consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt;
   // A sighting the clock doesn't show, from before the day its report gives it, has an answer over it.
-  const answered = hazard.goneCount > 0 || hazard.healingState !== 'none';
+  const answered = hazard.goneCount > 0 || (hazard.healingState ?? 'none') !== 'none';
   if (clock <= hazard.firstReportedAt && !answered) return {};
   const pins = (consensus?.memberIds ?? [hazard._id]) as Id<'hazards'>[];
-  let again = pins.length > 1;
+  let own = pins.length > 1 ? clock : undefined;
   let others: number | undefined;
   for (const pin of pins) {
     const votes = await ctx.db
@@ -615,12 +615,16 @@ async function laterSightings(
     for (const vote of votes) {
       const at = lastSawIt(vote);
       if (at === undefined) continue;
-      if (vote.userId === hazard.createdByUserId) again = true;
+      if (vote.userId === hazard.createdByUserId) own = Math.max(own ?? at, at);
       else others = Math.max(others ?? at, at);
     }
   }
-  if (others !== undefined) return { seenByAnother: others >= clock ? 'last' : 'before' };
-  return again ? { seenAgainByReporter: true } : {};
+  if (others !== undefined && others >= clock) return { seenByAnother: 'last' };
+  return {
+    ...(others !== undefined ? { seenByAnother: 'before' } : {}),
+    // A clock nobody's answer holds any more is nobody's.
+    ...(own !== undefined && own >= clock ? { seenAgainByReporter: true } : {}),
+  };
 }
 
 function toView(

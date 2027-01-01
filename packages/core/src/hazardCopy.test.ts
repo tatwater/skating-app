@@ -653,13 +653,16 @@ describe('whose the last sighting is, where nobody stands behind it', () => {
       'last seen today by the same skater',
       'nobody else has confirmed it yet',
     ]);
-    const words = (['last', 'before'] as const).map((seenByAnother) => [
-      lastSeenClause('yesterday', { seenByAnother }),
-      nobodyElseClause({ seenByAnother }),
-    ]);
+    const words = [
+      { seenByAnother: 'last' as const },
+      { ...own, seenByAnother: 'before' as const },
+      // A date nobody's answer holds any more is nobody's.
+      { seenByAnother: 'before' as const },
+    ].map((whose) => [lastSeenClause('yesterday', whose), nobodyElseClause(whose)]);
     expect(words).toEqual([
       ['last seen yesterday by another skater', null],
       ['last seen yesterday by the same skater', null],
+      ['last seen yesterday', null],
     ]);
   });
 });

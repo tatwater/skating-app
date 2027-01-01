@@ -475,7 +475,7 @@ export type SeenByAnother = 'last' | 'before';
 
 /** Whose the sightings of a hazard are, where nobody stands behind it (`evidenceClause` is `null`). */
 export interface HazardSightings {
-  /** Every later one is its own reporter's. */
+  /** The newest one is its own reporter's. */
   seenAgainByReporter?: boolean | undefined;
   seenByAnother?: SeenByAnother | undefined;
 }
@@ -490,7 +490,7 @@ export function lastSeenClause(
 ): string {
   const seen = `last seen ${day}`;
   if (seenByAnother === 'last') return `${seen} by another skater`;
-  return seenAgainByReporter || seenByAnother === 'before' ? `${seen} by the same skater` : seen;
+  return seenAgainByReporter ? `${seen} by the same skater` : seen;
 }
 
 /** What's said where nobody stands behind it, and `null` once somebody else has seen it: it wouldn't be true. */
