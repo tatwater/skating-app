@@ -2,7 +2,6 @@ import {
   describeSightings,
   SIGHTINGS,
   type Sighting,
-  sightingPinKeys,
   WHOLE_LAKE_ALONE_MESSAGE,
 } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -501,15 +500,18 @@ describe('one more place of the same thing, sent with no place', () => {
 
   test('files no pin and isn’t refused when the pins are sent on their own', async () => {
     const { lake, author, reader } = await world();
-    const settled = await author.as.mutation(api.posts.fileSightingPins, {
-      waterBodyId: lake,
-      idempotencyKey: 'k1',
-      observedFrom: 'on_ice',
-      sightings: [openAt(0), bare],
-    });
+    const file = (sightings: { type: 'open' }[]) =>
+      author.as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'k1',
+        observedFrom: 'on_ice',
+        sightings,
+      });
+    const settled = await file([openAt(0), bare]);
     expect(settled).toHaveLength(1);
-    expect(settled.map((s) => s.key)).toEqual(sightingPinKeys('k1', lake, [openAt(0)]));
     expect(await onMap(reader, lake)).toEqual([settled[0]?.id]);
+    // The same pin a later app's send, without the empty one, asks for.
+    expect(await file([openAt(0)])).toEqual(settled);
   });
 
   test('alone from the ice it’s still refused: that one is all of the lake (D210)', async () => {

@@ -231,7 +231,7 @@ describe('the B03 card fields (§11)', () => {
     });
     const [both, alone] = await cardsFor(t.withIdentity(READER), body);
     expect(both?.thicknessFound).toEqual([
-      { method: 'measured', count: 1, figure: { minCm: 10.16, maxCm: 10.16 } },
+      { method: 'measured', count: 1, figure: { valueCm: 10.16 } },
     ]);
     expect(alone?.thicknessFound).toBeUndefined();
     expect(alone?.thickness).toBeUndefined();
