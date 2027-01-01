@@ -77,6 +77,28 @@ describe('the hazards its author marked apart from it', () => {
     expect(card).not.toHaveProperty('thickness');
   });
 
+  test('are on the card by kind: each once, never a way across, nor what a sighting put up', async () => {
+    const { t, lake, author, reader } = await world();
+    const elsewhere = await seedLake(t, 'Quiet Lake');
+    const quiet = await post(author, elsewhere, PLAIN);
+    await draw(author, lake, { type: 'open_water', seenAt: OFF_ICE }, 900);
+    await draw(author, lake, { type: 'ridge_crossing', seenAt: OFF_ICE }, 1800);
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      hazards: [pinArgs({ type: 'wet_crack' })],
+      sightings: [
+        {
+          type: 'open',
+          where: { point: { coord: { lng: 0.5 + 2700 / 111_320, lat: 0.5 }, radiusMeters: 75 } },
+        },
+      ],
+    });
+    const card = await cardOf(reader, lake, reportId);
+    expect(card).toMatchObject({ hazardTypes: ['wet_crack', 'open_water'] });
+    expect(card).not.toHaveProperty('thinIceMarked');
+    expect(await cardOf(reader, elsewhere, quiet)).not.toHaveProperty('hazardTypes');
+  });
+
   test('one filed with it brings the warning as well, and is never listed twice', async () => {
     const { lake, author, reader } = await world();
     const reportId = await post(author, lake, { ...PLAIN, hazards: [pinArgs()] });

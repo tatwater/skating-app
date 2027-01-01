@@ -11,7 +11,7 @@
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import type { ChipInput } from './reportFields';
-import { thinIceLabel } from './reportHazards';
+import { cardHazardLabels, thinIceLabel } from './reportHazards';
 import {
   humanizeEnum,
   OBSERVED_FROM_LABELS,
@@ -23,6 +23,7 @@ import type { TrustClass } from './reputationConfig';
 import { describeSightings } from './sightingHazards';
 import type { ThinIce } from './thinIce';
 import type {
+  HazardType,
   IceType,
   ObservedFrom,
   Sighting,
@@ -232,6 +233,8 @@ export interface FeedCardData {
   thinIce?: ThinIce;
   /** Its author marked thin ice on the map there that day (D655): the warning, with no figure to give. */
   thinIceMarked?: true;
+  /** What else they marked there that day, one entry a hazard (D657). Absent for none, which says nothing. */
+  hazardTypes?: HazardType[];
   /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
   /**
@@ -486,6 +489,8 @@ export interface FeedCardView {
   isDontGo: boolean;
   /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D502). */
   thinIceLabel: string | null;
+  /** The hazards its author marked, the worst named and the rest counted (`cardHazardLabels`). */
+  hazardLabels: string[];
   /** `Went through the ice`, the first mark on the card, or `null` (D503). */
   accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
@@ -638,6 +643,7 @@ export function buildFeedCardView(
     sightingLabels: describeSightings(data),
     isDontGo: data.suitability === 'dont_go',
     thinIceLabel: thinIceLabel(data, units),
+    hazardLabels: cardHazardLabels(data.hazardTypes),
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,

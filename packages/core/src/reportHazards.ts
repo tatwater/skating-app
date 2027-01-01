@@ -8,6 +8,7 @@
  */
 
 import { type ThinIce, thinIceLead, thinIceMark } from './thinIce';
+import { HAZARD_TYPE_LABELS, type HazardType } from './types';
 import type { Units } from './units';
 import { zonedParts } from './zonedTime';
 
@@ -90,6 +91,52 @@ export const thinIceLabel = (
   units: Units = 'us',
 ): string | null =>
   row.thinIce ? thinIceMark(row.thinIce, units) : row.thinIceMarked ? THIN_ICE_MARKED : null;
+
+/**
+ * Which hazard a card names when there isn't room for them all: how badly it goes for somebody who doesn't
+ * see it. Water under a skater first, then ice that gives way, then what trips them. An order to draw
+ * names in and nothing more: nothing here says any of them is minor.
+ */
+export const HAZARD_TYPES_WORST_FIRST = [
+  'open_water',
+  'thin_ice',
+  'thawed_rotten',
+  'spring_current',
+  'gas_hole',
+  'drain_hole',
+  'wind_hole',
+  'slush_hole',
+  'reef_hole',
+  'wet_crack',
+  'pressure_ridge',
+  'ice_heave',
+  'overflow_slush',
+  'shell_area',
+  'air_pockets',
+  'drilled_hole',
+  // A way across, not a danger (`isPassageMarker`): a card is never sent one.
+  'ridge_crossing',
+] as const satisfies readonly HazardType[];
+
+/** How many kinds a card names before it counts the rest. */
+export const CARD_HAZARD_NAMES = 2;
+
+/**
+ * The hazards a card names: `Open water / lead`, `Pressure ridge`, and `3 more hazards`. The worst come
+ * first and the rest are counted, never dropped. Thin ice is left to its own mark, which every card with it
+ * wears. Empty with none, which says nothing (D3).
+ */
+export function cardHazardLabels(types: readonly HazardType[] = []): string[] {
+  const told: readonly HazardType[] = types.filter((type) => type !== 'thin_ice');
+  const kinds = HAZARD_TYPES_WORST_FIRST.filter((type) => told.includes(type));
+  // One left over is named: its name takes no more room than saying there's one more.
+  const named = kinds.slice(0, kinds.length === CARD_HAZARD_NAMES + 1 ? 3 : CARD_HAZARD_NAMES);
+  const rest = told.filter((type) => !named.some((kind) => kind === type)).length;
+  return [
+    ...named.map((type) => HAZARD_TYPE_LABELS[type]),
+    ...(rest > 0 ? [`${rest} more hazards`] : []),
+  ];
+}
 
 /**
  * The one line for the rest of a lake's hazards, as its page has them now: `4 more known hazards on Lake

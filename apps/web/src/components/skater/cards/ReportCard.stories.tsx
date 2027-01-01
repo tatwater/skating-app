@@ -8,9 +8,10 @@ import {
   CARD_KATE_BLOCKED,
   CARD_PAT,
   CARD_SARAH,
+  CARD_THIN,
   POST_ANA,
 } from '../panels/panelFixtures';
-import { SkaterPair } from '../storySupport';
+import { pairQuads, SkaterPair } from '../storySupport';
 import { FeedCard } from './FeedCard';
 import { ReportCard } from './ReportCard';
 
@@ -397,6 +398,66 @@ export const FromAWatch: Story = {
     const column = rows.getBoundingClientRect();
     for (const box of own.getClientRects()) {
       await expect(box.right).toBeLessThanOrEqual(column.right + 0.5);
+    }
+  },
+};
+
+/** Few, and then more than a card has room for: both with everything else a card can warn of. */
+const MARKED: FeedCardData[] = [
+  { ...CARD_PAT, reportId: 'r21', hazardTypes: ['pressure_ridge', 'open_water'] },
+  {
+    ...CARD_THIN,
+    reportId: 'r22',
+    suitability: 'dont_go',
+    hazardTypes: ['wet_crack', 'spring_current', 'ice_heave', 'open_water', 'wet_crack'],
+  },
+];
+
+/**
+ * The hazards its author marked, at a small phone's width, in a list and inside a post: the worst named,
+ * the rest counted, each whole and on the card's own row of marks.
+ */
+export const Hazards: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="58rem">
+      {() => (
+        <div className="w-[22.5rem] px-(--space-4) py-(--space-5)">
+          {(['row', 'block'] as const).map((variant) => (
+            <div key={variant} className="flex flex-col gap-(--space-3)">
+              {MARKED.map((report) => (
+                <ReportCard
+                  key={report.reportId}
+                  report={report}
+                  now={BOARD_NOW}
+                  href={`/report/${report.reportId}`}
+                  onOpen={() => opened(report.reportId)}
+                  variant={variant}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const cards = within(quad).getAllByRole('link');
+      await expect(cards).toHaveLength(4);
+      for (const [i, card] of cards.entries()) {
+        const marks = [...card.querySelectorAll<HTMLElement>('[data-attr="hazard-mark"]')];
+        await expect(marks.map((mark) => mark.textContent)).toEqual(
+          i % 2 === 0
+            ? ['Open water / lead', 'Pressure ridge']
+            : ['Open water / lead', 'Spring / inlet-outlet current', '3 more hazards'],
+        );
+        const edge = card.getBoundingClientRect().right;
+        for (const mark of marks) {
+          await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+          await expect(mark.scrollWidth).toBeLessThanOrEqual(mark.clientWidth + 1);
+        }
+      }
     }
   },
 };

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   alsoMarkedLabel,
+  cardHazardLabels,
+  HAZARD_TYPES_WORST_FIRST,
   markedTooLine,
   otherHazardsLine,
   seenThatDay,
@@ -10,6 +12,7 @@ import {
   thinIceWarningLead,
 } from './reportHazards';
 import { thinIceOf } from './thinIce';
+import { HAZARD_TYPES } from './types';
 
 const NEW_YORK = 'America/New_York';
 const at = (iso: string) => Date.parse(iso);
@@ -103,5 +106,39 @@ describe('otherHazardsLine', () => {
   it('says nothing with none: not that there are none (D3)', () => {
     expect(line([], [])).toBeNull();
     expect(line(['a'], ['a'])).toBeNull();
+  });
+});
+
+describe('cardHazardLabels', () => {
+  it('names the worst first, whatever order they were marked in', () => {
+    expect(cardHazardLabels(['pressure_ridge', 'open_water'])).toEqual([
+      'Open water / lead',
+      'Pressure ridge',
+    ]);
+  });
+
+  it('counts the rest once there are more than it has room for', () => {
+    expect(
+      cardHazardLabels(['drilled_hole', 'wet_crack', 'gas_hole', 'open_water', 'wet_crack']),
+    ).toEqual(['Open water / lead', 'Gas hole', '3 more hazards']);
+    // Saying there's one more would take as much room as its name.
+    expect(cardHazardLabels(['drilled_hole', 'gas_hole', 'open_water'])).toEqual([
+      'Open water / lead',
+      'Gas hole',
+      'Drilled hole',
+    ]);
+  });
+
+  it('says a kind once, leaves thin ice to its own mark, and says nothing of none', () => {
+    expect(cardHazardLabels(['wet_crack', 'thin_ice', 'wet_crack'])).toEqual([
+      'Wet / working crack',
+    ]);
+    expect(cardHazardLabels(['thin_ice'])).toEqual([]);
+    expect(cardHazardLabels([])).toEqual([]);
+    expect(cardHazardLabels()).toEqual([]);
+  });
+
+  it('has a place for every kind there is, so none can go unsaid', () => {
+    expect([...HAZARD_TYPES_WORST_FIRST].sort()).toEqual([...HAZARD_TYPES].sort());
   });
 });

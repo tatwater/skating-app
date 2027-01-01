@@ -6,7 +6,13 @@
  * Bounded for a live query: one report's pins, and one person's on one lake from that day on.
  */
 
-import { seenThatDay, type ThinIce, thinIceOf } from '@skating/core';
+import {
+  type HazardType,
+  isPassageMarker,
+  seenThatDay,
+  type ThinIce,
+  thinIceOf,
+} from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { resolveSurvivor } from './bodies';
@@ -130,12 +136,27 @@ export async function reportMarks(
 export const thinIceMarkedIn = ({ filed, also }: ReportMarks): boolean =>
   [...filed, ...also].some(({ live }) => live.type === 'thin_ice');
 
+/**
+ * The hazards a row can name. Not a way across a ridge, which is no danger, nor one a sighting put up: the
+ * row says that sighting in its own words already.
+ */
+function hazardTypesIn({ filed, also }: ReportMarks): HazardType[] {
+  const named = new Map<Id<'hazards'>, HazardType>();
+  for (const { pin, live } of [...filed, ...also]) {
+    if (pin.fromSighting !== undefined || isPassageMarker(live.type)) continue;
+    if (live.type !== 'thin_ice') named.set(live._id, live.type);
+  }
+  return [...named.values()];
+}
+
 /** The marks a report wears wherever it is one row among others. */
 export interface RowMarks {
   /** It carries the thin-ice warning for a reading (D502). */
   thinIce?: ThinIce;
   /** Or for a mark of its author's on the map, which gives no figure (D655). */
   thinIceMarked?: true;
+  /** Every other hazard its author marked there that day, one entry each (D657). */
+  hazardTypes?: HazardType[];
   /** It says someone went through the ice (D503), and nothing of who, or how they are. */
   wentThrough?: true;
 }
@@ -148,9 +169,11 @@ export async function rowMarks(
 ): Promise<RowMarks> {
   const marks = await reportMarks(ctx, report, cache);
   const thinIce = thinIceOf(report.iceThickness);
+  const hazardTypes = hazardTypesIn(marks);
   return {
     ...(thinIce ? { thinIce } : {}),
     ...(thinIceMarkedIn(marks) ? { thinIceMarked: true as const } : {}),
+    ...(hazardTypes.length > 0 ? { hazardTypes } : {}),
     ...(report.accident !== undefined ? { wentThrough: true as const } : {}),
   };
 }

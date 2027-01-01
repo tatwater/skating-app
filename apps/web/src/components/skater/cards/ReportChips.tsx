@@ -20,6 +20,8 @@ export interface ReportClaims {
   isDontGo: boolean;
   /** `Thin ice: 1.5″` on a card (D502). The open report says it in its banner instead. */
   thinIceLabel?: string | null;
+  /** The hazards its author marked, on a card (D657). The open report lists them in a section instead. */
+  hazardLabels?: readonly string[];
   /** "Good" — the how-good claim, after the who-claim. */
   qualityLabel: string | null;
   /** "From shore" — only off the ice, where it changes how a reading reads (D191). */
@@ -32,13 +34,14 @@ export interface ReportClaims {
 
 /**
  * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
- * how it was, how it was seen.
+ * what else they marked, how it was, how it was seen.
  */
 export function ClaimBadges({ claims, className }: { claims: ReportClaims; className?: string }) {
   const any =
     claims.accidentLabel != null ||
     claims.suitabilityLabel !== null ||
     claims.thinIceLabel != null ||
+    (claims.hazardLabels?.length ?? 0) > 0 ||
     claims.qualityLabel !== null ||
     claims.vantageLabel !== null ||
     claims.sightingLabels.length > 0 ||
@@ -57,6 +60,11 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
           <Badge variant="outline">{claims.suitabilityLabel}</Badge>
         ))}
       {claims.thinIceLabel != null && <ThinIceMark label={claims.thinIceLabel} />}
+      {claims.hazardLabels?.map((label) => (
+        <Badge key={label} variant="outline" tone="warn" data-attr="hazard-mark">
+          {label}
+        </Badge>
+      ))}
       {claims.qualityLabel !== null && <Badge>{claims.qualityLabel}</Badge>}
       {claims.vantageLabel !== null && <Badge variant="outline">{claims.vantageLabel}</Badge>}
       {claims.sightingLabels.map((label) => (
@@ -78,6 +86,7 @@ export function warningsSaid(claims: ReportClaims, beginnersToo: boolean): strin
     claims.accidentLabel,
     beginnersToo ? null : claims.suitabilityLabel,
     claims.thinIceLabel,
+    claims.hazardLabels,
     claims.conflicting === true ? CONFLICTING : null,
   ].flatMap((said) => said ?? []);
 }

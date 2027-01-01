@@ -16838,3 +16838,16 @@ reports, its weather or how to get there.
 - Each step is an entry of its own, so Back comes to the report again, and then to the feed where it was left.
 
 `water_body_opened` counts these as `report`.
+
+## D657 — A card names the hazards its author marked (B03; extends D655)
+
+**Decided (2026-12-31, the founder):** a card in a list wore *Don't go* and the thin ice mark, and a report with an open
+lead looked the same as one with nothing marked until it was opened.
+
+- **On the same row as the other warnings**, outlined where *Thin ice* is filled: a reader scanning sees the strongest first.
+- **The worst is named and the rest counted**: two kinds, then *3 more hazards*. One left over is named, since its name
+  takes no more room. The order is `HAZARD_TYPES_WORST_FIRST`: water under somebody, then ice that gives way, then what
+  trips them. It decides which names are drawn, and says of none of them that it's minor.
+- **Thin ice keeps its own mark** and isn't named twice. A way across a ridge is no danger and isn't named.
+- **One an answer put up isn't named either**: the card says that answer in its own words already.
+- A hazard the report only answered about is on the open report and not on its card.

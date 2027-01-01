@@ -129,6 +129,7 @@ export function FeedCard({
       {card.accidentLabel ||
       card.suitabilityLabel ||
       card.thinIceLabel ||
+      card.hazardLabels.length > 0 ||
       card.qualityLabel ||
       card.vantageLabel ||
       card.sightingLabels.length > 0 ||
@@ -142,6 +143,12 @@ export function FeedCard({
           ) : null}
           {/* The thin-ice mark (D502), before "Great": the surface can be wonderful and the risk high. */}
           {card.thinIceLabel ? <Badge tone="warning">{card.thinIceLabel}</Badge> : null}
+          {/* What else they marked there that day (D657): the worst named, the rest counted. */}
+          {card.hazardLabels.map((label) => (
+            <Badge key={label} tone="warning">
+              {label}
+            </Badge>
+          ))}
           {card.qualityLabel ? <Badge tone="solid">{card.qualityLabel}</Badge> : null}
           {/* Provenance a reader needs (D191): only off the ice, where it changes how a chip reads. */}
           {card.vantageLabel ? <Badge>{card.vantageLabel}</Badge> : null}
